@@ -203,15 +203,30 @@ export const useFont = (c, f) => {
   c.letterSpacing = f.$tracking + 'px';
   c.fontVariantCaps = 'normal';
 };
+// A canvas has no setting for ligatures that every browser knows, so what a font could join is drawn piece by piece. Text that
+// is read from right to left stays whole, as its pieces would change places.
+export const joinable = /(?<=[!-/:-@[-`{-~])(?=[!-/:-@[-`{-~])|(?<=f)(?=[bfhijklt])|(?<=w)(?=w)/i;
+export const piecesOf = (c, text, font) => font.$ligatures || c.direction === 'rtl' || /[\u0590-\u08ff\ufb1d-\ufefc]/.test(text) ? [text] : text.split(joinable);
+export const widthOf = (c, pieces) => pieces.reduce((sum, piece) => sum + c.measureText(piece).width, 0);
 export const drawText = (c, text, at, font, color, align) => {
   useFont(c, font);
   c.fillStyle = colorOf(color);
-  c.textAlign = aligns[align];
-  c.fillText(text, at.$x, at.$y);
+  const pieces = piecesOf(c, text, font);
+  if (pieces.length < 2) {
+    c.textAlign = aligns[align];
+    c.fillText(text, at.$x, at.$y);
+    return;
+  }
+  let x = at.$x - widthOf(c, pieces) * (align === 1 ? .5 : align === 2 ? 1 : 0);
+  c.textAlign = 'left';
+  for (const piece of pieces) {
+    c.fillText(piece, x, at.$y);
+    x += c.measureText(piece).width;
+  }
 };
 export const measureText = (c, text, font) => {
   useFont(c, font);
-  return c.measureText(text).width;
+  return widthOf(c, piecesOf(c, text, font));
 };
 export const drawImage = (c, address, r) => {
   const image = picture(c, address);

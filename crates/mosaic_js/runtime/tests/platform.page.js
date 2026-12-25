@@ -99,12 +99,25 @@ test('draw: paths, gradients, layers, clips', async () => {
 test('draw: text, and pictures that load later', async () => {
   const picture = document.createElement('canvas');
   picture.width = picture.height = 4, picture.getContext('2d').fillStyle = '#ff00ff', picture.getContext('2d').fillRect(0, 0, 4, 4);
-  const address = picture.toDataURL(), font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $line_height: 1.4 };
+  const address = picture.toDataURL(), font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: true };
   let width, times = 0;
   const { at, again, c } = await drawn(c => { times++, width = m.measureText(c, 'mm', font), m.drawText(c, 'mm', p(0, 20), font, color('#000000'), 0), m.drawImage(c, address, box(50, 50, 40, 40)) });
   await until(() => at(70, 70) === '#ff00ffff'), same(width > 20 && width < 50, true);
   const n = times;
   again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
+});
+test('draw: text without ligatures', () => {
+  const drawn = (text, align, ligatures, direction = 'ltr') => {
+    const out = [], c = { direction, measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };
+    m.drawText(c, text, p(100, 20), font, color('#000000'), align);
+    return [out, m.measureText(c, text, font)];
+  };
+  same(drawn('a != b', 0, true), [['a != b', 100], 60]);
+  same(drawn('a != b', 0, false), [['a !', 100, '= b', 130], 60]);
+  same(drawn('a != b', 1, false), [['a !', 70, '= b', 100], 60]);
+  same(drawn('a != b', 2, false), [['a !', 40, '= b', 70], 60]);
+  same(drawn('fine -->', 0, false), [['f', 100, 'ine -', 110, '-', 160, '>', 170], 80]);
+  same([drawn('plain', 1, false), drawn('א != ב', 0, false)[0], drawn('a != b', 0, false, 'rtl')[0]], [[['plain', 100], 50], ['א != ב', 100], ['a != b', 100]]);
 });
 test('draw: the picture fills what is inside of the padding and the border', async () => {
   let size;

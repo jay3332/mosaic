@@ -203,6 +203,9 @@ impl Page<'_, '_, '_> {
         if self.settings.values().any(|setting| setting.has_figures) {
             add("font-variant-numeric", "font.body", Format::Figures);
         }
+        if self.settings.values().any(|setting| setting.has_apart) {
+            add("font-variant-ligatures", "font.body", Format::Ligatures);
+        }
         add("--ring", "color.focus", Format::Color);
         let part = body.clone();
         let mut add = |name: &str, token: &str, format: Format| {

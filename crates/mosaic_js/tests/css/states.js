@@ -17,7 +17,7 @@ border-top-color border-right-color border-bottom-color border-left-color
 border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius
 box-shadow opacity filter backdrop-filter overflow-x overflow-y cursor mix-blend-mode isolation
 translate rotate scale transform transform-origin z-index top right bottom left
-color font-family font-size font-weight font-style line-height letter-spacing font-variant-numeric text-align text-decoration-line white-space word-break
+color font-family font-size font-weight font-style line-height letter-spacing font-variant-numeric font-variant-ligatures text-align text-decoration-line white-space word-break
 -webkit-line-clamp user-select pointer-events transition-duration transition-timing-function transition-delay animation-name contain --ring`.split(/\s+/);
 // What an element needs around another one that has the gradient.
 const HOLDER = 'position isolation top right bottom left'.split(' ');

@@ -137,7 +137,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | Property | CSS |
 |---|---|
 | `color` | `color` |
-| `font` | `font: [italic] <weight> <size>/<line> <family>`, `letter-spacing` if `tracking` isn't 0 here or around, `font-variant-numeric: tabular-nums` for `tabular`, and `normal` if something around has it. `system` is `system-ui, sans-serif`, `system_mono` `ui-monospace, Menlo, Consolas, monospace`, `system_serif` `ui-serif, Georgia, serif`, `system_rounded` `ui-rounded, system-ui, sans-serif` |
+| `font` | `font: [italic] <weight> <size>/<line> <family>`, `letter-spacing` if `tracking` isn't 0 here or around, `font-variant-numeric: tabular-nums` for `tabular`, and `normal` if something around has it. If some font in the program has no `ligatures`, each says `font-variant-ligatures: none` or `normal`, as `font` sets it back. `system` is `system-ui, sans-serif`, `system_mono` `ui-monospace, Menlo, Consolas, monospace`, `system_serif` `ui-serif, Georgia, serif`, `system_rounded` `ui-rounded, system-ui, sans-serif` |
 | `text_align` | `text-align: start center end justify` |
 
 ### Meaning and focus
