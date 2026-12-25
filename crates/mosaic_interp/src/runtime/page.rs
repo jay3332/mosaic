@@ -3,9 +3,10 @@
 
 use std::rc::{Rc, Weak};
 
+use mosaic_scene::Str;
+
 use super::Runtime;
 use crate::instance::Scope;
-use crate::value::Str;
 use crate::views::scopes_in;
 use crate::{Trap, Value};
 
