@@ -411,6 +411,13 @@ test('focus groups: arrows move, Tab goes on', async () => {
   g._group = 1, document.getElementById('a').focus(), same(await press('ArrowRight'), 'c'), same(await press('ArrowDown'), 'c');
   document.dir = 'rtl', same(await press('ArrowRight'), 'a'), document.dir = '';
 });
+test('a group gets the focus where Tab goes', async () => {
+  let g;
+  page(`<div><button id=x>X</button><p id=p><span id=g><button id=a>A</button><button id=b aria-selected=true>B</button><button id=c>C</button></span></p></div>`, (o, find) => { g = find('#g'), g._group = 0 });
+  const to = el => (m.giveFocus(el), document.activeElement.id), by = id => document.getElementById(id);
+  same(to(by('p')), 'b'), same(to(by('c')), 'c'), same(to(by('p')), 'c'), same(to(by('x')), 'x'), same(to(g), 'b'), same(to(by('a')), 'a');
+  by('b').removeAttribute('aria-selected'), by('x').focus(), same(to(g), 'a');
+});
 test('increment and decrement by arrows', async () => {
   listen();
   let a;

@@ -6,11 +6,25 @@ use super::Lower;
 use super::body::{Body, Val};
 use crate::shape::{Kind, Shape};
 
-/// `!a`. The driver of NVIDIA for OpenGL (580.159.04) turns `!(a < b)` into `a >= b`, although neither is true for NaN, and computes `!(a != b)`
-/// with 16 bits, so that 1000.1 is equal to 1000.2. Mesa 26.2 does the first too, also with `(a < b) == false` and with a choice between two
-/// values. Both leave numbers alone.
+/// `!a`
 pub(super) fn not(a: &str) -> String {
-    format!("((uint({a}) ^ 1u) != 0u)")
+    format!("(!{a})")
+}
+
+/// `a op b` for two numbers. Those with a point are compared by the library, because compilers turn such comparisons around: see `mo_compared`.
+pub(super) fn compared(op: BinaryOp, shape: Shape, a: &str, b: &str) -> String {
+    let (symbol, name, x, y) = match op {
+        BinaryOp::Lt => ("<", "mo_less", a, b),
+        BinaryOp::Le => ("<=", "mo_most", a, b),
+        BinaryOp::Gt => (">", "mo_less", b, a),
+        BinaryOp::Ge => (">=", "mo_most", b, a),
+        _ => ("==", "mo_same", a, b),
+    };
+    if shape == Shape::Float {
+        format!("{name}({x}, {y})")
+    } else {
+        format!("({a} {symbol} {b})")
+    }
 }
 
 impl Body<'_, '_> {
@@ -34,8 +48,8 @@ impl Body<'_, '_> {
         self.cx.equal(a.shape, &a.text, &b.text)
     }
 
-    /// `a op b` for an operator that orders, written as `symbol`.
-    pub fn ordered(&mut self, op: BinaryOp, symbol: &str, a: &Val, b: &Val) -> String {
+    /// `a op b` for an operator that orders.
+    pub fn ordered(&mut self, op: BinaryOp, a: &Val, b: &Val) -> String {
         let (x, y) = (&a.text, &b.text);
         match a.shape {
             Shape::Bool => {
@@ -61,7 +75,7 @@ impl Body<'_, '_> {
                     _ => format!("((({order} - 1) & (-2)) == 0)"),
                 }
             }
-            _ => format!("({x} {symbol} {y})"),
+            _ => compared(op, a.shape, x, y),
         }
     }
 }
@@ -69,7 +83,7 @@ impl Body<'_, '_> {
 impl Lower<'_> {
     fn equal(&mut self, shape: Shape, a: &str, b: &str) -> String {
         let Some(made) = self.shapes.get(shape) else {
-            return format!("({a} == {b})");
+            return compared(BinaryOp::Eq, shape, a, b);
         };
         let name = format!("equal_{}", made.name);
         let (kind, ty, fields) = (made.kind.clone(), made.name.clone(), made.fields.clone());
@@ -120,13 +134,14 @@ impl Lower<'_> {
                         );
                     }
                     _ => {
-                        text += &format!(
-                            "if ({x} < {y}) {{ return 0; }}\nif ({x} > {y}) {{ return 2; }}\n"
-                        );
+                        // After this check, nothing is left that a compiler could get wrong.
                         if shape == Shape::Float {
                             text +=
                                 &format!("if (mo_is_nan({x}) || mo_is_nan({y})) {{ return 3; }}\n");
                         }
+                        text += &format!(
+                            "if ({x} < {y}) {{ return 0; }}\nif ({x} > {y}) {{ return 2; }}\n"
+                        );
                     }
                 }
             }
