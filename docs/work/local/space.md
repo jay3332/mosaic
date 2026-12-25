@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 09:50 UTC
+Updated: 2026-12-25 09:53 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Done
@@ -51,7 +51,7 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 - `make.py` turns the library into one that the checker of today can read. It replaces the built-in components by boxes that lie where a camera would see them, `ScenePart` by `View`, and two things that only `language-3` has. With it, `mosaic check` finds no problem in the six programs. In a file with everything that they don't use it finds two `style.literal` for the color of a `Light`, which is change 9 of the design.
 - **All tests of the six programs pass** in the interpreter (`run.sh`), without `matches_picture`. With the first version, the one of the chair failed, because nothing turned.
 - **The four programs of the first reviewer**, written with the corrected design (`four.py`), pass the checker and their eight tests. They have 552 lines of code instead of 618.
-- The library's own tests pass: the distance of the camera against a search in five cases, the directions of a camera, that what was taken stays under the pointer, and that nothing jumps toward the horizon. Other tests drag a thing in a `Group` that is turned and 1.5 times as large, by 70px and -40px: it goes 70.002px and -40.004px. The hands are tested with a mouse, the arrows, `+` and Shift.
+- The library's own tests pass: the distance of the camera against a search in five cases (and with `distance.py` in 1,000 random ones: never too near, and at most 0.001 % too far), the directions of a camera, that what was taken stays under the pointer, and that nothing jumps toward the horizon. Other tests drag a thing in a `Group` that is turned and 1.5 times as large, by 70px and -40px: it goes 70.002px and -40.004px. The hands are tested with a mouse, the arrows, `+` and Shift.
 - The patch for the specification: `python3 spec/build.py --check` with Typst 0.15.2 finds no reference that leads nowhere, `spec/check_grammar.py` accepts its program, and I looked at the pages of the new chapter.
 - Counted again: 1,728 atoms with a mesh for each length of a rod are 9,506 calls and 147 MB for a card that does nothing, and with one mesh 2 calls and 3.3 MB (`small ~/mosaic-work/target-space/release/space_user_facts calls 12` and `shared 12`).
 
@@ -62,10 +62,10 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 2. **Is anything in the table above too much?** The design had been accepted without it. *Meanwhile: it is built as it stands. Steps 1 to 3 need little of it.*
 3. **A chapter of its own in the specification**, 21, with a sentence or two in others? *Meanwhile: yes. Whoever joins a step takes in the sections that it makes true.*
 4. **`float3` gets `cross`, `turn` and `tilt`, and its parts are 0 unless they are given.** Members of a type of the library need no import, so every program sees them, and one that has added a `cross` itself gets `extend.clash`. In this repository none has. *Meanwhile: yes, in `std/core/vectors.mos`.*
-5. **How large may a model of a stranger be?** *Meanwhile: 5 million triangles and 256 MB, and measured in step 5.*
+5. **What may a model of a stranger cost?** The renderer stops at 1 GB of memory, but not after some time: 30,000 see-through triangles over each other, a file of less than 1 kB, took 25 seconds for 160 by 120 px (README). *Meanwhile: at most 5 million triangles and 256 MB, and a picture that isn't there after 10 seconds is given up, and the log says so. Measured in step 5.*
 
 ## For others
-- **`language-3`**: step 3 needs `event != none`, and defaults in the cases of enums. Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
+- **`language-3`**, which is handed in: step 3 needs `event != none` (`275be1ba`) and defaults in the cases of enums (`6b70c37d`). Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
 - **`pages-contents`**: `IMPORTED` in `crates/mosaic_check/src/library.rs` gets the row `("scene3d", "ui.scene3d")`, and chapter 7 a line like those for `code` and `markdown`. If it isn't joined before step 1, step 1 brings the table along.
 - **`moments-2`**: `at`, angles, `scale`, `poses` and the camera answer to `place` in `Motions`; the numbers of a shape to `size`; materials and lights to `color`. `settle` doesn't wait for clips.
 - **Assets**: `KINDS` in `crates/mosaic_check/src/assets.rs:22` gets `("ModelData", &["glb"])`. Step 5 also needs a way for the interpreter to get the bytes of an asset, and pictures in tests need the same.
@@ -75,11 +75,13 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 ## To go on
 Steps 1 to 3 first, joined one by one; 2 can go on beside 1. Lines are those of `220253b0`; paths are in `crates/mosaic_…` if they don't begin with `std`. The numbers of lines are the reviewer's estimate: about 9,400 without tests.
 
+With each step come its cases in `check/tests/cases`, what the skill and the guide say about it, the sections of the patch that it makes true, and the playground, where a scene is painted with `LOW` and 150,000 pixels.
+
 ### Step 1: a thin way through everything (1,500 to 2,000 lines with tests)
 - **Kinds of views**, first of all. `check/src/comps/signature.rs:31` makes the signatures. Before it, a pass over the syntax trees alone goes through `if`, `match`, `provide` and calls of components to the root view, with the same rules as `body/view/root.rs:45`. A branch without a view says nothing, a circle is flat, two kinds are `space.mixed`. The kind is a field in `ViewSig` and in `ir/src/view.rs:13` (`Component`), because `Ty::View` stays the only type in the IR.
 - **The second list.** `intrinsic_component` (`signature.rs:178`) takes the first component without a kind of node for the list `View`. `ScenePart` gets a place beside `every_view` in `lang.rs:41`, and `every_of` (`body/view/native.rs:29`) gives the list that fits. It is used in `args.rs:110, 456`, `root.rs:495`, `text.rs:70`, `template.rs:41`, `gesture.rs:177, 205`, `templates.rs:211, 306, 393`, `comps/gesture.rs:178`, `comps/platform.rs:137`, `themes/uses.rs:47`, `body/better.rs:413`.
 - **The module.** `std/ui/scene3d.mos` with `Scene3D`, `SceneView`, `Camera`, `Environment`, `Group`, `Mesh`, `Shape` and `Material`. What needs `language-3` waits for step 3: the camera stands still.
-- **`abi`** (`src/lib.rs:40, 76`): kinds of nodes for the scene, a group and a mesh; one new `ValueKind`, a list of `f32` with the number of a case in front, for places, cameras, shapes, materials, environments and lights. It saves an encoder for each (`interp/src/runtime/convert.rs:115, 169`, `ir/src/validate/views.rs:781`, `rt/src/scene_api.rs:381`). Give ids so that `color` of a `Light` and `clip` of a `Model` have their own: today the checker finds a property by its name alone (`check/src/body/view/style.rs:55`).
+- **`abi`** (`src/lib.rs:40, 76`): kinds of nodes for the scene, a group and a mesh. Where `NodeKind::Platform` is named, they need a line too: `ir/src/validate/views.rs:531`, `layout/src/widths.rs:254` and `heights.rs:251`, `scene/src/dump/sight.rs:347`, and in `prove` `scene/mod.rs:646`, `scene/text.rs:436`, `spec/color.rs:282` and `spec/facts.rs:232`. One new `ValueKind`, a list of `f32` with the number of a case in front, for places, cameras, shapes, materials, environments and lights. It saves an encoder for each (`interp/src/runtime/convert.rs:115, 169`, `ir/src/validate/views.rs:781`, `rt/src/scene_api.rs:381`). Give ids so that `color` of a `Light` and `clip` of a `Model` have their own: today the checker finds a property by its name alone (`check/src/body/view/style.rs:55`).
 - **`mosaic_space`**, new: its own small tree, on `mosaic_3d` and `mosaic_abi` only. `mosaic_scene` knows it by a trait. `Node` has at most 176 bytes and one free flag (`scene/src/node.rs:54, 785`), so what a thing has goes behind one pointer.
 - **The picture** is made in `Scene::frame`, where drawings are (`scene/src/frame.rs:476`), never in `paint`. Each scene has one number of an image, whose pixels are replaced, so that nothing grows while it turns. A switch in the scene waits for a new picture: `Memory`, `Offstage`, `tree` and `render` set it, and get `MEDIUM` at once.
 - **What can't paint it yet** says so: one function in `ir` finds the first scene, and `run`, `test` and `build` give an error for terminals, C and JavaScript. Nothing refuses such a kind today: JavaScript would make an empty `<div>` of it (`js/src/css/form.rs:49`).
@@ -127,13 +129,13 @@ For steps 3 and 4:
 3. Hits that pass over chosen objects, and the place in the object. Many rays in one pass for pins and the 16 by 16 points: a tree over boxes, and the boxes of bones before their triangles (`scene.rs:439`).
 4. The opacity of one object with all that is in it, without its inside showing through.
 5. A material that shows only shadows.
-6. A copy of the scene that another thread can paint, and a way to stop a picture.
+6. A copy of the scene that another thread can paint, and a way to stop a picture: when a newer one is wanted, and for question 5.
 7. An open shape with one side casts its shadow only from its front. Today both sides do (`paint.rs:172`, `gpu/mod.rs:858`).
 8. Unit meshes with three scales, and fewer corners for what is small in the picture. `remove` for a list.
 9. A light that doesn't fade, a disc with a hole, and a rod.
 
 Later:
 
-10. For step 5: the names of materials, others for them without reading the model again, and for a node its place, its opacity and its hits. A limit for files: one of less than 1 kB took 25 seconds for 160 by 120 px (README).
+10. For step 5: the names of materials, others for them without reading the model again, and for a node its place, its opacity and its hits. Limits for files (question 5).
 11. For step 6: one canvas for many views, and meshes that stay in memory for the next device.
 12. For step 7: lines with a width in px, a mesh from heights, and functions as materials in both painters, on the processor for a row of places at once.

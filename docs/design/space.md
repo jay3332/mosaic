@@ -536,7 +536,7 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 - In this order: each part gets the value of its motion, then the camera its place, from its middle and its distance, then pins their points. A distance moves by its logarithm. When `follow` changes, only the way from one thing to the other is animated, so the camera doesn't run after them. Its turn is made from its two angles, so looking straight down is no special case.
 - A picture covers the scene inside of its border, also under `pad`.
 - On the processor, `LOW` with about 300,000 pixels while something moves, then `MEDIUM`, with at most half of the threads. What never ends gets 10 pictures a second. 960 by 600 px take 71 to 166 ms with four threads (README). In tests always `MEDIUM`.
-- On a card, all scenes of a device share one canvas, which grows in steps of 256 px. One for each size would take 7.9 GB while somebody resizes a window (computed). A picture is freed a second after it went out of sight, and equal environments are kept once.
+- On a card, all scenes of a device share one canvas, which grows in steps of 256 px. Today there is one for each size, for 120 frames: 8 GB while somebody resizes a scene of 1920 by 1080 px (computed). A picture is freed a second after it went out of sight, and equal environments are kept once.
 - A mesh is kept once for each shape. Boxes without round edges, balls, cylinders and rods are one mesh with three scales, and small ones have fewer corners. 1,728 atoms of a crystal with a mesh for each length of a rod are 9,506 calls and 147 MB, and with one mesh 2 calls and 3.3 MB (tried).
 
 ## Hits and pins
