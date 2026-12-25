@@ -18,7 +18,7 @@ use common::random::{random_cases, seeds};
 use common::rounds::random_loops;
 use common::{Case, Judge, translated};
 use mosaic_ir::Program;
-use mosaic_shader::{Kernel, Language, translate};
+use mosaic_shader::{Kernel, Language};
 
 const BOTH: &str = "#include <cmath>
 #include <cstdint>

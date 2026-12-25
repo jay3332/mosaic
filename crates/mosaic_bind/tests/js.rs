@@ -39,7 +39,7 @@ fn copy(from: &Path, to: &Path) {
 }
 
 /// A project of its own for each test, with all packages in its `node_modules`.
-fn project(name: &str) -> PathBuf {
+fn own_project(name: &str) -> PathBuf {
     let project = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bind-{name}"));
     for (folder, name) in packages_here() {
         copy(&folder, &project.join("node_modules").join(name));
@@ -49,7 +49,7 @@ fn project(name: &str) -> PathBuf {
 
 #[test]
 fn packages() {
-    let project = project("packages");
+    let project = own_project("packages");
     let all = packages_here();
     assert!(all.len() > 4);
     for (folder, name) in all {
@@ -80,7 +80,7 @@ fn packages() {
 /// A file of the project has no version.
 #[test]
 fn files() {
-    let folder = project("files").join("node_modules/shapes");
+    let folder = own_project("files").join("node_modules/shapes");
     let options = JsOptions {
         project: folder,
         ..JsOptions::default()
@@ -97,7 +97,7 @@ fn files() {
 #[test]
 fn mistakes() {
     let options = JsOptions {
-        project: project("mistakes"),
+        project: own_project("mistakes"),
         ..JsOptions::default()
     };
     let shown = |name: &str| bind_js(name, &options).unwrap_err().to_string();
