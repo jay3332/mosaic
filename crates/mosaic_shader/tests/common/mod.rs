@@ -795,6 +795,10 @@ impl Judge {
                 if a.is_nan() && (b.is_nan() || !self.strict && !only_chooses(&case.name)) {
                     return 0.0;
                 }
+                // It was too small before it was rounded.
+                if self.flushes && a.abs() == f32::MIN_POSITIVE && b == 0.0 {
+                    return 0.0;
+                }
                 // Too small for what every graphics card can tell from zero.
                 if !self.exact
                     && a.abs() < f32::MIN_POSITIVE
@@ -841,10 +845,14 @@ impl Judge {
         // 1 divided by such a number is too small to be told from 0, and 0 may have no sign.
         let near = case.alike == Alike::Near
             && has(&|x| x.abs() >= 2f32.powi(126) || x.to_bits() == (-0f32).to_bits());
+        // It may be as far off as `exp2(y * log2(x))`. The logarithm of a number around 1 may be off by 2^-21, whatever it is, and `y` multiplies that.
+        let is_steep = matches!(case.name.as_str(), "near_pow" | "near_pow_f32")
+            && (0.5..=2.0).contains(&f32::from_bits(input[0]).abs())
+            && f32::from_bits(input[1]).abs() > 256.0;
         // Infinity becomes NaN on the way to these colors, and then anything.
         let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
         let is_tiny = self.flushes && has(&f32::is_subnormal);
-        near && !self.near || mixes && !self.strict || is_tiny
+        (near || is_steep) && !self.near || mixes && !self.strict || is_tiny
     }
 
     pub fn finish(mut self) {

@@ -337,6 +337,9 @@ impl Language {
                         }
                         "}" => {
                             depth -= 1;
+                            if depth == 0 {
+                                arrays.clear();
+                            }
                             if in_struct {
                                 in_struct = false;
                                 // The semicolon after it.
