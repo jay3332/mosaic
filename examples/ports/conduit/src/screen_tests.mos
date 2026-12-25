@@ -29,7 +29,7 @@ service Server for http {
   consume clock
   state backend = Backend.sample(noon)
   async func send(request: Request) -> Result<Response, HttpError> {
-    await clock.sleep(delay)
+    if delay > 0ms { await clock.sleep(delay) }
     if refuses && !(request.method is .get) { return .error(.offline) }
     return backend.answer(request, now: noon)
   }
