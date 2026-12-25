@@ -63,7 +63,7 @@ An expression of the program is evaluated symbolically.
 - Cells of services keep their value until the code calls or awaits something, writes to a cell of a service, or tells the parent something. A call on a value of an implementation (`clock.advance(1s)`) isn't followed.
 - All of this counts steps. A function that takes more than 200,000 gives an unknown value, with that reason.
 
-**The question.** A statement is taken apart into questions that all have to hold, 200 at most. Each is asked twice. First with only the facts that say how its quantities came about, which are found by going back from each variable to older ones: of the thousands of facts about a page, a dozen say whether a title fits. What follows from a few facts follows from all, so this can only give *proved*. What has no such proof is asked with all facts, which also gives the example if the answer is no. These questions together may take eight times as many steps as one of them, and then the answer is *unknown*, because it takes too long.
+**The question.** A statement is taken apart into questions that all have to hold, 200 at most. Each is asked up to three times. First with only the facts that say how its quantities came about, which are found by going back from each variable to older ones: of the thousands of facts about a page, a dozen say whether a title fits. Then also with those that say something about its quantities and newer ones, such as that a row and its height fit into a page. What follows from a few facts follows from all, so both can only give *proved*. What has no such proof is asked with all facts, which also gives the example if the answer is no. These questions together may take eight times as many steps as one of them, and then the answer is *unknown*, because it takes too long.
 
 ## Layout
 
@@ -263,7 +263,7 @@ Independent of specs, and cheap because it asks the same model:
 | Contrast of theme pairs | By the checker, exact |
 | Target size of controls | By the checker, no solver, since the size is in the IR: `access.small_target` for a call of the library with a constant size below 24 px, `access.small_view` for other views that can be pressed, and `access.line_height` for what is only high enough in a terminal |
 | Lines that overflow | `layout.overflow`, a warning: a child of a `Row`, `Column` or `Flow` sticks out, for widths 320 px to 7680 px and with words of usual length. Only what has an example is reported, never *unknown*. After the first finding the same is asked without the line that it is about, up to four times |
-| `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for widths 320 px to 7680 px and any text. *refuted* and *unknown* are errors |
+| `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for 320 px to 7680 px of room and any text. A component whose root has a width of its own takes that instead. *refuted* and *unknown* are errors |
 
 Nobody wrote the last two into the program, so they are only about what people do with it:
 

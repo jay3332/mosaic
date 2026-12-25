@@ -249,9 +249,19 @@ impl<'a> Body<'_, 'a> {
         }
         // Texts elsewhere have a `-`, or are in upper case.
         let word = word.replace('-', "_");
-        self.constant_of(ty, &word)
+        let found = self
+            .constant_of(ty, &word)
             .or_else(|| self.constant_of(ty, &word.to_lowercase()))
-            .or_else(|| self.constant_like(ty, &word))
+            .or_else(|| self.constant_like(ty, &word))?;
+        // A case with something in it needs more than its name.
+        let below = self.c.below_optionals(ty);
+        let has_payload = match self.c.kind(below) {
+            Ty::Enum(id, _) => self.c.program.enums[*id].cases.iter().any(|case| {
+                Some(case.name.as_str()) == found.strip_prefix('.') && !case.payload.is_empty()
+            }),
+            _ => false,
+        };
+        (!has_payload).then_some(found)
     }
 
     pub(super) fn is_color(&mut self, ty: TyId) -> bool {
@@ -285,56 +295,6 @@ impl<'a> Body<'_, 'a> {
                 let new = self.constant_in_quotes(value.ty, &written)?;
                 Some((text.span, new))
             })
-    }
-
-    fn is_lanes(&mut self, ty: TyId) -> bool {
-        matches!(self.c.kind(ty), Ty::Opaque(_)) && self.show(ty).starts_with("Lanes<")
-    }
-
-    /// `.all(2)` for `2`, where the same value is needed in all lanes.
-    pub(super) fn in_all_lanes(&mut self, lanes: TyId, value: &str) -> Option<String> {
-        self.is_lanes(lanes).then(|| format!(".all({value})"))
-    }
-
-    /// Says what lanes have in place of an operator: `a.wrapping_mul(.all(2))` for `a * 2`.
-    pub(super) fn with_lanes(
-        &mut self,
-        diagnostic: Diagnostic,
-        op: ast::BinaryOp,
-        (left, a): (&Expr, Span),
-        (right, b): (&Expr, Span),
-        span: Span,
-    ) -> Option<Diagnostic> {
-        if !self.is_lanes(left.ty) && !self.is_lanes(right.ty) {
-            return None;
-        }
-        let names = match op {
-            ast::BinaryOp::Add => ["add", "wrapping_add"],
-            ast::BinaryOp::Sub => ["sub", "wrapping_sub"],
-            ast::BinaryOp::Mul => ["mul", "wrapping_mul"],
-            ast::BinaryOp::Div => ["div", ""],
-            _ => return Some(diagnostic.note("lanes have functions, and no operators")),
-        };
-        let name = names.into_iter().find(|name| {
-            let name = Symbol::new(name);
-            !self.c.value_members(left.ty, name, &self.env).is_empty()
-        });
-        let diagnostic = match name {
-            Some(name) => diagnostic.note(format!(
-                "lanes have functions, and no operators, because each says what happens at the end of a type: `a.{name}(b)`"
-            )),
-            None => diagnostic.note("lanes have functions, and no operators"),
-        };
-        let Some(name) = name else {
-            return Some(diagnostic);
-        };
-        let other = self.c.text(b).to_owned();
-        let other = match self.is_lanes(right.ty) {
-            true => other,
-            false => format!(".all({other})"),
-        };
-        let new = format!("{}.{name}({other})", self.as_object(a));
-        Some(diagnostic.fix(FixStatus::Likely, format!("use `{name}`"), span, new))
     }
 
     /// What was meant by a wrong name isn't unused.

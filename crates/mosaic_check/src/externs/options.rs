@@ -114,11 +114,16 @@ impl<'a> Checker<'a> {
             match plain_text(value) {
                 Some(text) => options.push((name.name, text)),
                 None if matches!(value.kind, ast::ExprKind::Error) => {}
-                None => self.report(Diagnostic::error(
-                    "extern.option",
-                    value.span,
-                    format!("`{of}` needs a text in quotes that is known here"),
-                )),
+                None => {
+                    let message = format!("`{of}` needs a text in quotes that is known here");
+                    let mut diagnostic = Diagnostic::error("extern.option", value.span, message);
+                    if let ast::ExprKind::Number(_) = value.kind {
+                        let new = format!("\"{}\"", self.text(value.span));
+                        let title = "put it in quotes";
+                        diagnostic = diagnostic.fix(FixStatus::Certain, title, value.span, new);
+                    }
+                    self.report(diagnostic);
+                }
             }
         }
         if !seen.contains_key(&Symbol::new("version")) {

@@ -381,6 +381,12 @@ impl<'a> Checker<'a> {
             name.span,
             format!("there is no template `{}` for `{of}`", name.name),
         );
+        if all.is_nothing() {
+            diagnostic = match self.with_import_of_used(diagnostic, name.name, module) {
+                Ok(done) => return self.report(done),
+                Err(diagnostic) => diagnostic,
+            };
+        }
         let infos = &self.templates.infos;
         if let Some(other) = all.templates.first().map(|id| &infos[*id]) {
             let target = self.text(other.ast.target.span);
@@ -466,4 +472,10 @@ struct Called {
     gesture: Option<OtherId>,
     /// Something that can't be used at all.
     other: Option<Def>,
+}
+
+impl Called {
+    fn is_nothing(&self) -> bool {
+        self.templates.is_empty() && self.gesture.is_none() && self.other.is_none()
+    }
 }

@@ -13,6 +13,8 @@ mod blur;
 mod canvas;
 mod damage;
 pub mod device;
+#[cfg(test)]
+mod fake;
 #[cfg(not(target_vendor = "apple"))]
 mod gl;
 mod map;
