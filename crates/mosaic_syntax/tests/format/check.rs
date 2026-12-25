@@ -209,9 +209,18 @@ pub fn long_lines(text: &str) -> Vec<String> {
     for line in text.split_inclusive('\n') {
         let end = start + line.len();
         let (mut after_comma, mut breaks) = (false, false);
+        // The text at the end of a row of a table, such as `("name", "a long text"),`, can stick out.
+        let mut has_last_text = false;
         let mut code_ends = start;
         while let Some(token) = tokens.next_if(|t| (t.span.start as usize) < end) {
-            breaks |= after_comma;
+            let closes = matches!(
+                token.kind,
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace | TokenKind::Comma
+            );
+            let is_text = matches!(token.kind, TokenKind::Str | TokenKind::StrStart);
+            let is_last_text = after_comma && !has_last_text && is_text;
+            breaks |= after_comma && !is_last_text || has_last_text && in_string == 0 && !closes;
+            has_last_text |= is_last_text;
             after_comma = false;
             match token.kind {
                 TokenKind::StrStart => in_string += 1,

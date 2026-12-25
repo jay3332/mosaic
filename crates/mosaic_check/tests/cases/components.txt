@@ -491,6 +491,38 @@ component A {
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
 
+## what a service and its implementation consume
+service base {
+  func one() -> int = 1
+}
+service sum {
+  consume base
+  func total() -> int = base.one()
+}
+service Double for sum {
+  consume base
+  func total() -> int = base.one() * 2
+}
+service Three for sum {
+  func total() -> int = 3
+}
+service Four for sum {
+  consume base
+  func total() -> int = 4
+}
+service Five for sum {
+  consume base, base
+  func total() -> int = base.one() * 5
+}
+component App {
+  consume sum
+  "${sum.total()}"
+}
+>> warning needs.unused 16:11 `base`: the service `Four` doesn't use `base`
+>>   fix (certain): remove `base`: 16:3 `consume base…` -> ``
+>> name.duplicate 20:17 `base`: `base` is needed twice
+>>   20:11 `base`: the first time here
+
 ## members of other instances
 component A { state open = false; Text("$open") }
 component B { Text("${A.open}") }

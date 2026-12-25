@@ -536,6 +536,19 @@ impl<'a> Checker<'a> {
         self.new_cell(comp, cell, info)
     }
 
+    /// Whether a member of an implementation is written in the service and not in the implementation.
+    pub(super) fn is_taken_over(&self, comp: CompId, member: Span) -> bool {
+        let Sort::Service(service) = self.comps[comp].sort else {
+            return false;
+        };
+        let place = self.services[service].place;
+        let is_in = |span: Span| {
+            span.file == member.file && span.start <= member.start && member.end <= span.end
+        };
+        place.ast.name.span != self.program.comps[comp].span
+            && place.ast.members.iter().any(|m| is_in(m.span))
+    }
+
     /// `consume store`
     fn consume(&mut self, comp: CompId, name: Ident, what: Needed, members: &mut Members) {
         if let Some((_, first)) = members.get(&name.name) {
@@ -550,10 +563,18 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        let same = self.comps[comp].consumed.iter().find(|c| {
+        let same = self.comps[comp].consumed.iter().position(|c| {
             c.name.name == name.name && c.name.span != Span::default() && c.is_everywhere
         });
-        if let Some(first) = same.map(|c| c.name.span) {
+        if let Some(at) = same
+            && self.comps[comp].consumed[at].what == what
+            && self.is_taken_over(comp, self.comps[comp].consumed[at].name.span)
+        {
+            // An implementation may say again what the service consumes.
+            self.comps[comp].consumed[at].name = name;
+            return;
+        }
+        if let Some(first) = same.map(|at| self.comps[comp].consumed[at].name.span) {
             self.report(
                 Diagnostic::error(
                     "component.duplicate_member",
