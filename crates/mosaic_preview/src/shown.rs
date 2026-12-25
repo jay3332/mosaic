@@ -43,6 +43,8 @@ pub struct Shown {
     has_turned: bool,
     /// Where tools come in.
     live: Option<Live>,
+    /// The same for the assistive programs.
+    is_another: bool,
 }
 
 impl Shown {
@@ -66,6 +68,7 @@ impl Shown {
             columns: 0,
             has_turned: false,
             live,
+            is_another: true,
         }
     }
 
@@ -93,6 +96,7 @@ impl Shown {
                 self.is_another();
                 self.is_new = true;
                 self.has_turned = true;
+                self.is_another = true;
                 self.look_for_stop(now);
             }
             News::Trouble(trouble) => {
@@ -159,6 +163,7 @@ impl Shown {
         self.over = Some(over);
         self.is_new = true;
         self.has_turned = true;
+        self.is_another = true;
     }
 
     /// How long lines of code are that fit into the window.
@@ -179,6 +184,7 @@ impl Shown {
         if self.over.take().is_some() {
             self.is_new = true;
             self.has_turned = true;
+            self.is_another = true;
             if let Some(program) = &mut self.program {
                 program.input(Input::WindowFocus(true));
             }
@@ -220,7 +226,7 @@ impl Shown {
     }
 
     /// What is on top, for which all is that a person does.
-    fn top(&mut self) -> Option<&mut Preview> {
+    pub fn top(&mut self) -> Option<&mut Preview> {
         self.over.as_mut().or(self.program.as_mut())
     }
 
@@ -376,6 +382,11 @@ impl Shown {
         asks
     }
 
+    /// Whether something else is on top than at the last call.
+    pub fn is_another(&mut self) -> bool {
+        std::mem::take(&mut self.is_another)
+    }
+
     /// Whether the program has stopped.
     pub fn has_stopped(&self) -> bool {
         let session = self.program.as_ref().map(|program| &program.session);
@@ -433,7 +444,7 @@ impl Shown {
     /// The scenes of the last frame, from the lowest to the highest, for a terminal.
     pub fn scenes(&mut self) -> Vec<&Scene> {
         let all = self.program.iter_mut().chain(&mut self.over);
-        all.map(Preview::scene).collect()
+        all.map(|one| &*one.scene()).collect()
     }
 
     /// The color behind everything, `0xRRGGBBAA`.
