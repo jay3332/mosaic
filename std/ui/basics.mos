@@ -84,6 +84,7 @@ export component Link {
 }
 
 /// A piece of code next to words in a `Row` or a `Flow`, or a block of it. Inside of a `Text`, use a `Span` with `font: font.code`.
+/// Code runs from left to right, also on a page that runs from right to left.
 export component Code {
   /// The piece of code.
   property text: string
@@ -98,11 +99,9 @@ export component Code {
   state room = 0px
   state length = 0px
   if block {
-    // Programs are read from the left everywhere. Where a page runs from the right, the left is its end.
-    let is_turned = direction == .right_to_left
     Scroll(
       axis: .horizontal,
-      stick_to_end: is_turned,
+      direction: .left_to_right,
       background: color.fill,
       radius: radius.md,
       pad: space.lg,
@@ -122,8 +121,6 @@ export component Code {
         link: link,
         selectable: true,
         overflow: .clip,
-        text_align: if is_turned { .end } else { .start },
-        min_width: if is_turned { room } else { 0px },
         on resize(size) => length = size.width,
       )
     }

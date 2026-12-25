@@ -47,7 +47,7 @@ export const stepOf = (el, key, shift) => {
     page = Math.max(view - 40, view / 2);
   let by = arrow < 0 ? { PageUp: -page, PageDown: page, ' ': shift ? -page : page, Home: -1e9, End: 1e9 }[key] : arrow % 2 ? 40 : -40;
   const x = arrow < 0 ? sideways : arrow > 1;
-  if (arrow < 0 && x && isMirrored()) by = -by;
+  if (arrow < 0 && x && isMirrored(el)) by = -by;
   if (by && /\bS[xy]\b/.test(el.className) && canScroll(el, x ? by : 0, x ? 0 : by)) return x ? { left: by } : { top: by };
 };
 /**

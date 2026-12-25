@@ -80,6 +80,9 @@ pub(crate) enum Lowest {
 /// Pivots in one check after which the choice of the entering quantity becomes cautious, which rules out cycling.
 const EAGER_PIVOTS: usize = 64;
 
+/// The largest table: 256 MB. It grows with the square of the problem, and nothing as large as this is solved in time.
+const MOST_CELLS: usize = 1 << 24;
+
 #[derive(Clone, Default)]
 pub(crate) struct Simplex {
     states: Vec<State>,
@@ -156,6 +159,11 @@ impl Simplex {
     fn sum(&self, quantity: Quantity) -> &[(Quantity, Rational)] {
         let (first, count) = self.states[quantity.index()].sum;
         &self.parts[first as usize..][..count as usize]
+    }
+
+    /// Whether the table can get so many more rows.
+    fn has_room(&self, rows: usize) -> bool {
+        self.cells.len() + rows * self.stride <= MOST_CELLS
     }
 
     /// Gives a dormant quantity a row.
@@ -371,7 +379,7 @@ impl Simplex {
             }
             Place::Column(_) => {}
             // Integer reasoning looks for equations among the rows.
-            Place::Dormant if self.is_fixed(quantity) => self.wake(quantity),
+            Place::Dormant if self.is_fixed(quantity) && self.has_room(1) => self.wake(quantity),
             Place::Dormant if self.states[i].is_listed => self.satisfied = 0,
             Place::Dormant => {
                 self.states[i].is_listed = true;
@@ -382,7 +390,7 @@ impl Simplex {
     }
 
     /// Gives a row to every dormant quantity that is out of bounds. False if there are none.
-    fn wake_violated(&mut self) -> bool {
+    fn wake_violated(&mut self) -> Result<bool, Stop> {
         let mut found = false;
         let mut at = self.satisfied;
         while let Some(&quantity) = self.bounded.get(at) {
@@ -399,6 +407,11 @@ impl Simplex {
                     self.work += self.states[i].sum.1 as u64 + value.extra_work();
                     continue;
                 }
+                if !self.has_room(1) {
+                    self.work = self.work.max(self.limit);
+                    self.satisfied = at;
+                    return Err(Stop::Limit);
+                }
                 self.wake(quantity);
                 found = true;
             }
@@ -406,7 +419,7 @@ impl Simplex {
             self.bounded.swap_remove(at);
         }
         self.satisfied = at;
-        found
+        Ok(found)
     }
 
     fn suspect(&mut self, quantity: Quantity) {
@@ -518,7 +531,7 @@ impl Simplex {
     pub(crate) fn check(&mut self) -> Result<(), Stop> {
         loop {
             self.repair_rows()?;
-            if !self.wake_violated() {
+            if !self.wake_violated()? {
                 return Ok(());
             }
         }
@@ -646,6 +659,9 @@ impl Simplex {
 
     /// Lowers a quantity as far as the bounds allow. All bounds must hold already, and still hold afterwards.
     pub(crate) fn minimize(&mut self, goal: Quantity, limit: u64) -> Option<Lowest> {
+        if !self.has_room(self.bounded.len() + 1) {
+            return None;
+        }
         // From here on, values move away from where all bounds were checked, so all of them need rows.
         for quantity in std::mem::take(&mut self.bounded).into_iter().chain([goal]) {
             self.states[quantity.index()].is_listed = false;

@@ -198,7 +198,7 @@ impl Scene {
             LayoutPoint::new(layer.pointer.x - left, layer.pointer.y - top),
             LayoutSize::new(safe.width, safe.height),
             node.layout.gap,
-            self.rtl,
+            self.nodes[parent].is_rtl(),
         );
         let to = Point::new(placed.at.x + left, placed.at.y + top);
         Some((to, placed.flipped, limits))
