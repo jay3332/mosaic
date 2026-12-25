@@ -78,7 +78,7 @@ moments('a drag that takes time has a speed', () => {
   same(o._moved, 200), near(told.at(-1).$velocity.$x, 500, 5);
 });
 moments('finding inside of a view', () => {
-  const { el } = show(false, '<div><button>Save</button><div role="group" aria-label="Answers"><button>Save</button><p data-text>a</p></div><p data-text>empty</p></div>');
+  const { el } = show(false, '<div><button aria-label="Save"></button><div role="group" aria-label="Answers"><button aria-label="Save"></button><p data-text>a</p></div><p data-text>empty</p></div>');
   const [button, group] = ['button', 'group'].map(role => m.ROLES.indexOf(role)), [, answers, empty] = el.children;
   same(m.findWithin(answers, button, 'Save') === answers.firstChild, true), same(m.findAllWithin(answers, button).length, 1);
   // The view itself isn't inside of it.
