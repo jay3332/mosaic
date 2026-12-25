@@ -17,7 +17,8 @@ fn wgsl_is_valid() {
     let (program, cases) = common::cases();
     for case in &cases {
         let module = translate(&program, &[case.func], Language::Wgsl).expect("it could be");
-        let text = module.text.clone() + "@compute @workgroup_size(1) fn main() {}\n";
+        let text =
+            module.text.clone() + "fn mo_keep() {}\n@compute @workgroup_size(1) fn main() {}\n";
         let parsed = naga::front::wgsl::parse_str(&text)
             .unwrap_or_else(|error| panic!("{}: {}", case.name, error.emit_to_string(&text)));
         validate(&parsed, &text, &case.name);
