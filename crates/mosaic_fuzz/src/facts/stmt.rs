@@ -167,7 +167,9 @@ impl Writer {
             }
             6 if self.home == Home::State || !self.here.is_lambda => {
                 self.kept.insert(ty);
-                format!("kept{ty} = {}", self.ask(focus))
+                let value = self.ask(focus);
+                self.kept_changed();
+                format!("kept{ty} = {value}")
             }
             7 => {
                 let call = self.in_lambda(|w| match w.wanted() {
@@ -183,6 +185,21 @@ impl Writer {
         };
         self.line(&text);
         false
+    }
+
+    /// A state got a value that isn't one of the variables. For the checker of today a computed value may read any state, so nothing is
+    /// known about it any more.
+    fn kept_changed(&mut self) {
+        let all = self.all_at(Home::State);
+        if self.home != Home::State || all.is_empty() {
+            return;
+        }
+        self.calls += 1;
+        for known in &mut self.facts {
+            if matches!(known, Known::Yes { vars, .. } if *vars == all) {
+                *known = Known::Perhaps(Doubt::default());
+            }
+        }
     }
 
     /// A variable with a part whose own refinement type takes all values of this one, and that part.
