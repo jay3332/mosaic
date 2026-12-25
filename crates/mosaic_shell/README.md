@@ -30,6 +30,8 @@ impl App for Program {
 - **Only when asked for**: after `watch_session` the program hears `Notice::Sleep`, `Wake` and `Ending`, and the system waits a few seconds until it has
   saved. `show_notification` gives each notification a number, to replace or withdraw it, and to hear that it was clicked, which button, or that it was
   closed. The system asks the user for the permission at the first one. A program that calls neither has nothing of their code in it.
+- **The clipboard** has text (`write_clipboard`, `read_clipboard`), or for programs that want more the same thing in several forms at once:
+  `offer_clipboard` takes text, HTML, a PNG, files, and types of the program's own by their name. What is large can be an `Offer::later`, which is only made when somebody pastes it. `clipboard_forms` says what is there without reading it, and `read_clipboard_as` asks for one form.
 - **Waiting costs nothing**: a window without events doesn't wake the processor. The tests count that.
 
 Features: `accessibility` (on), `x11` and `wayland` (on; Linux needs at least one), `gpu` (off).
@@ -209,7 +211,18 @@ app, and its manifest has
 </activity>
 ```
 
-and, for notifications from Android 13 on, `<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />` beside `<application>`. Without it nobody sees
+and, for programs that call `offer_clipboard` with more than text and HTML, beside the activity
+
+```xml
+<provider
+    android:name="dev.mosaic.Clipboard"
+    android:authorities="name.of.the.package.clipboard"
+    android:exported="false"
+    android:grantUriPermissions="true" />
+```
+
+with the name of the package in front of `.clipboard`. Without it only text and HTML are copied, and the log says so. For notifications from Android 13 on it has
+`<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />` beside `<application>`. Without it nobody sees
 them, and the program hears `Refused`.
 
 Code shrinkers need `-keep class dev.mosaic.** { *; }`. A transparent window needs a translucent theme. `run` returns at once, and the program starts with
@@ -225,6 +238,7 @@ go back to: then the program closes its window.
 | Linux | `run` returns an error when the display server ends, also when the user logs out. A copied text stays after the program ends if the desktop has a clipboard manager (KDE) or keeps it itself (GNOME). For that the program waits up to half a second at its end. |
 | The middle button | On Linux it pastes what was selected last, in any program. A program takes part in that with `Options::primary_selection`: it gives what the user has selected to `write_primary_selection`, and calls `read_primary_selection` when the middle button is pressed over a text field. Without the option, nothing connects to it. The text goes when the program ends. GNOME has it turned off from version 50 on, and then there is nothing to read. Other systems don't have it. |
 | `accent`, `text_scale` | The system only tells them, and nothing changes by itself. iOS, Android before 12 and GNOME before 47 have no accent color, and macOS has no text size for all programs. For GNOME in X11 the text size is a part of the scale already, so it is 1 there. |
+| The clipboard in several forms | A program that only copies and pastes text starts nothing for it. **Windows** and **macOS** have one thread for it from the first use on, because other programs can hold up whoever reads. Another program has a limited time, 20 to 30 seconds without progress and at most two minutes, and may give 256 MB at most, on phones 64 MB. What is a picture is checked, but not whether HTML is harmless: that is for the program that shows it. **Pictures** are also there as what older programs know (`CF_DIB` on Windows), and those are read as PNG. **After the program ends** the last system knows is there: on Windows and macOS what was promised is made then, for at most ten seconds, on Linux the desktop decides, and on Android only text and HTML stay. **Files** are the paths of the system. On phones they are copies when they come from others, of any size. On iOS a copied file shows as its type, such as `image/png`, and reading `Files` gives it, too. **Reading** what another program has copied shows a notice on Android 12 and later, and a question on iOS 16 and later. `clipboard_forms` doesn't. |
 | Sleep and the end of the session | Only after `watch_session`: before that nothing listens. **Linux**: logind, whose sleep and shutdown wait for the program, for 5 seconds if nobody has set another time; the session managers of GNOME and Xfce; the portal in a sandbox, which knows nothing of sleep; SIGTERM and SIGHUP; and the end of the display server. KDE in Wayland has no word of its own for logging out: it closes the windows, so `CloseRequested` comes first. **Windows** waits about 2 seconds at sleep and 5 at the end, and installers that end programs say the same. **macOS** waits 30 seconds at sleep. A program that watches is not asked with `CloseRequested` when the user logs out. **Phones** say `Suspended`, which is all that they have. |
 | Notifications | Nothing is connected, loaded or asked before the first one. Text is never markup: what a server on **Linux** would take for some is escaped. Linux has the service of the desktop, or the portal in a sandbox, which doesn't tell that a notification was closed. Some services there show no buttons; then a click is all that comes. **Windows** has toasts. The first one writes the name of the program into the registry, under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId`, because without it Windows shows none, and only five buttons fit. When a toast goes to the list by itself, nothing is told. **macOS** shows those of a program that isn't in a bundle with `osascript`: no buttons, and nothing comes after `Shown`. From a bundle it asks the user, as **iOS** and **Android** 13 do, but a bundle in a temporary folder is refused without a question. One that comes soon after another one may be only in the list of macOS, and not on the screen. On phones a click on a button brings the program to the front, too. A click on a notification of an earlier run only starts the program. |
 | macOS | Control and a click is a secondary click. The title bar becomes light and dark with the system. A hidden or covered window gets no frames. A click that starts a move, a dialog or a menu goes on after the call. |

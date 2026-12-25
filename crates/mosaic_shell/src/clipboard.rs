@@ -97,6 +97,8 @@ impl Offer {
     ///
     /// It is called on another thread, so that windows go on meanwhile, except on macOS. It gives what was copied, and not what there is now: a copy of
     /// what it needs belongs to it. With none, or with another form than this, the other program gets nothing.
+    ///
+    /// Some systems want a part of it at once, and then it is called soon after the copy: files on macOS, iOS and Android, text and HTML on Android.
     pub fn later(form: Form, make: impl Fn() -> Option<Content> + Send + Sync + 'static) -> Self {
         Self {
             form,

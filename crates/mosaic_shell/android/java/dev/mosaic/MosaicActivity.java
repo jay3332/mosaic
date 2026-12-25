@@ -527,6 +527,8 @@ public class MosaicActivity extends Activity
 
     /** The clipboard for more than text. */
     Class<?> board() {
+        // Android 7 can only make this on the main thread. Other threads get the same one afterwards.
+        getSystemService(Context.CLIPBOARD_SERVICE);
         return Clipboard.class;
     }
 

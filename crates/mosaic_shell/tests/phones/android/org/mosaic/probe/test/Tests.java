@@ -1051,6 +1051,8 @@ public final class Tests extends Instrumentation {
         final Other other = (Other) startActivitySync(start);
         until("the other program is in front", () -> other.isFocused);
         try {
+            // Android 7 can only make it on the main thread.
+            runOnMainSync(() -> other.getSystemService(Context.CLIPBOARD_SERVICE));
             return use.with((ClipboardManager) other.getSystemService(Context.CLIPBOARD_SERVICE));
         } finally {
             forget();

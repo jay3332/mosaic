@@ -231,7 +231,9 @@ fn many_forms_go_both_ways() {
             .ends_with("utf-8\"><b>Größe</b> 语")
     );
     assert_eq!(other.paste("public.utf8-plain-text"), "Größe 语".as_bytes());
-    let files = "ObjC.deepUnwrap(board.pasteboardItems).map(i => i.stringForType('public.file-url').js).join(' ')";
+    let files = "const all = board.pasteboardItems, files = []; \
+        for (let i = 0; i < all.count; i++) files.push(ObjC.unwrap(all.objectAtIndex(i).stringForType('public.file-url'))); \
+        files.filter(file => file).join(' ')";
     assert_eq!(
         output(&mut other.run(files)).trim(),
         "file:///tmp/a%20b file:///c"
