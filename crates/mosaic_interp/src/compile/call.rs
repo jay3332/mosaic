@@ -176,6 +176,7 @@ impl<'p> Compiler<'p> {
                 self.emit(Op::Foreign { func: id, v, n });
                 self.result_from_value(start, v, ty, want)
             }
+            _ if self.sorts_by_key(id, args) => self.sort_by_key(id, args, ty, want),
             _ => {
                 let window = self.window(args.iter());
                 self.emit_call(Op::Call {
@@ -187,6 +188,77 @@ impl<'p> Compiler<'p> {
                 self.result_at(window, 0, ty, want)
             }
         }
+    }
+
+    /// Whether this is what `list.sorted(by: …)` does in the library, with keys that can be worked out before: a call of `List.sorted_with` with
+    /// the function `(a, b) => by(a).compare(by(b))`.
+    fn sorts_by_key(&self, id: FuncId, args: &[Expr]) -> bool {
+        let program = self.program;
+        let sort = &program.funcs[id];
+        let [_, order] = args else { return false };
+        let ExprKind::Closure(order, captures) = &order.kind else {
+            return false;
+        };
+        let order = &program.funcs[*order];
+        let FuncBody::Expr(body) = &order.body else {
+            return false;
+        };
+        let ExprKind::Call(compare, _, keys) = &body.kind else {
+            return false;
+        };
+        let [a, b] = &keys[..] else { return false };
+        let is_key = |key: &Expr, item: u32| {
+            let ExprKind::CallValue(by, item_of) = &key.kind else {
+                return false;
+            };
+            let is_local = |e: &Expr, at| matches!(e.kind, ExprKind::Local(LocalId(i)) if i == at);
+            is_local(by, 0) && matches!(&item_of[..], [e] if is_local(e, item))
+        };
+        // Nobody else can put these functions into the file of the library.
+        sort.name.as_str().split('<').next() == Some("List.sorted_with")
+            && order.name.as_str().starts_with("List.sorted.lambda")
+            && sort.span.file == order.span.file
+            && captures.len() == 1
+            && program.funcs[*compare].name.as_str().ends_with(".compare")
+            && is_key(a, 1)
+            && is_key(b, 2)
+            && intrinsics::sorting::has_order(program, a.ty)
+    }
+
+    /// Sorts at once if the function that gives the keys allows it, and lets the library do it otherwise.
+    fn sort_by_key(
+        &mut self,
+        id: FuncId,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
+        let window = self.window(args.iter());
+        let above = self.top;
+        let (v, _) = (self.new_value(), self.new_value());
+        for i in 0..2 {
+            self.copy(Register::V(v + i), Register::V(window.1 + i));
+        }
+        let k = self.library_index(id, intrinsics::sorting::BY_KEY);
+        self.emit(Op::Library { k, v, n: 2 });
+        let (by_library, done) = (self.label(), self.label());
+        self.emit(Op::IfNone {
+            s: v,
+            to: by_library.0,
+        });
+        let result = Register::V(window.1);
+        self.shift(result, Register::V(v));
+        self.emit(Op::Jump { to: done.0 });
+        self.place(by_library);
+        self.top = above;
+        self.emit_call(Op::Call {
+            func: id,
+            hops: 0,
+            n: window.0,
+            v: window.1,
+        });
+        self.place(done);
+        self.result_at(window, 0, ty, want)
     }
 
     /// How many blocks the code of a function is outside of here.

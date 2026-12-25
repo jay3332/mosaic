@@ -344,6 +344,12 @@ impl Scope {
         &at.cells[index as usize]
     }
 
+    /// Whether the value of a cell can have functions or views in it.
+    pub(crate) fn is_opaque(&self, index: u16) -> bool {
+        let cell = self.plan.cells[self.block][index as usize];
+        self.plan.opaque.contains(cell.index())
+    }
+
     /// The block instance around it that belongs to a block of the source, which it is itself in or directly.
     pub(crate) fn at_block(self: &Rc<Self>, block: BlockId) -> &Rc<Self> {
         let mut at = self;

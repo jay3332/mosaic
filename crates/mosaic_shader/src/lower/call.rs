@@ -18,6 +18,9 @@ const NATIVE: &[(&str, &str)] = &[
     ("float.pow", "mo_pow"),
     ("float.cbrt", "mo_cbrt"),
     ("float.hypot", "mo_hypot"),
+    ("float32.sin", "mo_sin"),
+    ("float32.exp", "mo_exp"),
+    ("float32.pow", "mo_pow"),
 ];
 
 /// Intrinsics that are one call of a helper.
