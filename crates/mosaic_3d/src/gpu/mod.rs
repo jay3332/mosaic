@@ -178,6 +178,8 @@ pub struct Stats {
 pub struct GpuPainter {
     frame: u64,
     pipelines: HashMap<How, Pipeline>,
+    /// Those that the device can't make, and why. Compiling takes long, so it isn't asked again in every frame.
+    refused: HashMap<How, String>,
     meshes: HashMap<u64, Kept<Triangles>>,
     /// Vertices of meshes that were bent.
     poses: HashMap<u64, Kept<Buffer>>,
@@ -451,6 +453,7 @@ impl GpuPainter {
         for pipeline in self.pipelines.drain() {
             device.free_pipeline(pipeline.1);
         }
+        self.refused.clear();
         for (buffer, _) in self.streams.iter_mut().flat_map(|s| s.drain(..)) {
             device.free_buffer(buffer);
         }
@@ -963,6 +966,9 @@ impl GpuPainter {
         if self.pipelines.contains_key(&how) {
             return Ok(());
         }
+        if let Some(reason) = self.refused.get(&how) {
+            return Err(Error::Device(reason.clone()));
+        }
         let (text, layouts): (Text, &[Layout]) = match how.kind {
             Kind::Solid { .. } | Kind::Clear | Kind::Glass | Kind::Tint => (
                 SCENE,
@@ -1038,7 +1044,10 @@ impl GpuPainter {
                 },
                 samples: how.samples,
             })
-            .map_err(Error::Device)?;
+            .map_err(|reason| {
+                self.refused.insert(how, reason.clone());
+                Error::Device(reason)
+            })?;
         self.pipelines.insert(how, pipeline);
         Ok(())
     }
