@@ -132,7 +132,7 @@ fn what_makes_no_sense() {
     let text = folder.run(&["test", "removes everything"]).ended(2);
     assert_eq!(
         text,
-        "error: no test of small has `removes everything` in its name\n  There are `adds one`.\n"
+        "error: no test of small has `removes everything` in its name\n  There is `adds one`.\n"
     );
     let text = folder.run(&["test", "adds", "one"]).ended(2);
     assert_eq!(
@@ -162,10 +162,10 @@ fn what_never_ends_is_stopped() {
     let folder =
         Folder::package("test \"turns\" {\n  var i = 0\n  while i >= 0 { i = (i + 1) % 7 }\n}\n");
     let text = folder.run(&["test"]).ended(1);
-    assert!(
-        text.contains("error[program.interrupted]: this doesn't end"),
-        "{text}"
-    );
+    // On a busy machine the time is over before the steps are.
+    let reasons = ["this doesn't end", "the test takes longer than"];
+    let is_said = |reason| text.contains(&format!("error[program.interrupted]: {reason}"));
+    assert!(reasons.into_iter().any(is_said), "{text}");
 }
 
 #[test]

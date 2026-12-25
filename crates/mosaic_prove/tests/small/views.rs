@@ -405,6 +405,7 @@ impl Small {
                     None => match kind.expect("a name") {
                         NodeKind::Text => "text".into(),
                         NodeKind::Image => "source".into(),
+                        NodeKind::Span => "text".into(),
                         NodeKind::Icon => "data".into(),
                         kind => panic!("what is this for {kind:?}?"),
                     },
@@ -591,6 +592,8 @@ impl Small {
                 PropId::Sticky => "Sticky",
                 PropId::Overflow => "Overflow",
                 PropId::TextAlign => "TextAlign",
+                PropId::Wrap => "TextWrap",
+                PropId::TextDirection => "TextDirection",
                 PropId::BorderTopStyle
                 | PropId::BorderEndStyle
                 | PropId::BorderBottomStyle

@@ -219,6 +219,11 @@ fn a_key_that_stops() {
 }
 
 #[test]
+fn editing() {
+    check_functions("editing.mos", include_str!("library/editing.mos"), "");
+}
+
+#[test]
 fn bytes() {
     check_functions("bytes.mos", include_str!("library/bytes.mos"), "");
 }

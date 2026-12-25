@@ -1,5 +1,7 @@
 //! From the words of `mosaic_shell` to those of `mosaic_scene`, and back.
 
+use std::ops::Range;
+
 use mosaic_scene::{Input, Key, Modifiers, NamedKey, Point, Size, Str, TextInputState};
 use mosaic_shell as shell;
 
@@ -170,24 +172,31 @@ fn bytes(text: &str, characters: u32) -> usize {
 }
 
 /// What an input method does, for the field whose text it was told.
-pub(super) fn ime(event: &shell::Ime, field: &str) -> Vec<Input> {
-    let range = |range: &std::ops::Range<usize>| {
-        Input::Select(characters(field, range.start), characters(field, range.end))
+pub(super) fn ime(event: &shell::Ime, field: &str) -> Input {
+    let range = |text: &str, part: &Range<usize>| {
+        (characters(text, part.start), characters(text, part.end))
     };
     match event {
-        shell::Ime::Preedit { text, cursor } => {
-            let selection = cursor
-                .as_ref()
-                .map(|c| (characters(text, c.start), characters(text, c.end)));
-            let text = Str::new(text);
-            vec![Input::Compose { text, selection }]
-        }
+        shell::Ime::Preedit {
+            text,
+            cursor,
+            replace,
+        } => Input::Compose {
+            text: Str::new(text),
+            over: replace.as_ref().map(|part| range(field, part)),
+            selection: cursor.as_ref().map(|part| range(text, part)),
+        },
         shell::Ime::Commit { text, replace } => {
-            let mut inputs: Vec<Input> = replace.iter().map(range).collect();
-            inputs.push(Input::Text(Str::new(text)));
-            inputs
+            let text = Str::new(text);
+            match replace.as_ref().map(|part| range(field, part)) {
+                Some((from, to)) => Input::Replace { from, to, text },
+                None => Input::Text(text),
+            }
         }
-        shell::Ime::Select(selected) => vec![range(selected)],
+        shell::Ime::Select(selected) => {
+            let (from, to) = range(field, selected);
+            Input::Select(from, to)
+        }
     }
 }
 
@@ -297,7 +306,19 @@ mod tests {
             text: "x".into(),
             replace: Some(1..7),
         };
-        let inputs = ime(&commit, text);
-        assert!(matches!(inputs[..], [Input::Select(1, 3), Input::Text(_)]));
+        let input = ime(&commit, text);
+        assert!(matches!(input, Input::Replace { from: 1, to: 3, .. }));
+        let again = shell::Ime::Preedit {
+            text: "ä𝄞".into(),
+            cursor: Some(2..6),
+            replace: Some(1..7),
+        };
+        let Input::Compose {
+            over, selection, ..
+        } = ime(&again, text)
+        else {
+            panic!("composing")
+        };
+        assert_eq!((over, selection), (Some((1, 3)), Some((1, 2))));
     }
 }

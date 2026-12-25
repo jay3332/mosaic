@@ -80,6 +80,12 @@ impl Failure {
     }
 }
 
+/// "There is `a`." or "There are `a`, `b`.", for whoever has named something else. `names` say what there is, and `count` how many.
+pub(crate) fn there_are(count: usize, names: &str) -> String {
+    let verb = if count == 1 { "is" } else { "are" };
+    format!("There {verb} {names}.")
+}
+
 impl Answer for Failure {
     fn text(&self, style: Style) -> String {
         let mut out = format!(

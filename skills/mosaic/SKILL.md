@@ -9,13 +9,15 @@ A language for user interfaces, with one source for the web, native windows and 
 
 ## How to work
 
+If there is no command `mosaic`, ask whether you may install it: `curl -fsSL https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.sh | sh`, or on Windows `irm https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.ps1 | iex`.
+
 1. **Start from what works.** `mosaic new garden --template app` makes a package (or `site`, `terminal`, `library`). For a whole screen, open the one below that is nearest to it, and change it. `mosaic outline` lists the components of a package with their properties and events.
 2. **Look it up.** `mosaic docs Button` shows an API, `mosaic docs draw` a word of the language with an example, `mosaic docs pick a date` searches, and `mosaic icons delete` finds icons by meaning.
 3. **Check after each edit**: `mosaic check`. `mosaic fix` makes the fixes that are certain, `mosaic explain <code>` says more about a message, and `mosaic fmt` formats.
 4. **See it**: `mosaic tree src/main.mos --size 390x844,1280x800 --dark both` prints each view with its words, place and size, and lists problems: what is cut off, can't be read, has no name or can't be reached with the keyboard. `src/main.mos:Ask --props '{"name": "Ana"}'` shows one component, and `--after 'click button "Delete"'` does something first, for what comes later, such as an open dialog.
    `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good.
    `mosaic try src/main.mos 'type "New item" "Milk"; press enter'` uses the program, and says what each action changed.
-5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. Say what you didn't try, such as a real browser.
+5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. Say what you didn't try, such as a real browser.
 6. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
 
 The server `mosaic mcp` has most of this as tools.
@@ -111,6 +113,8 @@ Programs with a test each, in `screens/`. Their look comes from the theme.
 | [checkout.mos](screens/checkout.mos) | A form with the order beside it, which stays in sight, and above it on phones |
 
 ## Read when needed
+
+If you may not open these files, `docs` has them too: the tool with the words `references/state.md`, or `mosaic docs references/state.md`.
 
 | File | For |
 |---|---|

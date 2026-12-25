@@ -1,0 +1,101 @@
+struct Sale { id: int, who: string, items: int, total: float, state: SaleState }
+
+enum SaleState {
+  case paid
+  case packed
+  case sent
+  case late
+  computed title: string = match self {
+    case paid => "Paid"
+    case packed => "Packed"
+    case sent => "Sent"
+    case late => "Late"
+  }
+  computed tone: Tone = match self { case late => .danger  case sent => .success  case _ => .neutral }
+}
+
+const orders = [
+  Sale(2041, "Ana de Vries", 3, 64.5, .late),
+  Sale(2042, "Tom Okafor", 1, 18.0, .paid),
+  Sale(2043, "Café Lindqvist", 12, 212.4, .packed),
+  Sale(2044, "Mira Schulz", 2, 39.9, .sent),
+  Sale(2045, "Jonas Weber", 5, 88.0, .sent),
+]
+
+const sold: List<float> = [820.0, 910.0, 760.0, 1040.0, 1180.0, 1420.0, 990.0]
+const sold_before: List<float> = [790.0, 850.0, 800.0, 930.0, 1010.0, 1230.0, 940.0]
+
+export component Main {
+  SidebarLayout(
+    title: "Crumb",
+    navigation: Column(gap: space.xxs) {
+      NavItem("Today", href: "/", icon: .layout_dashboard)
+      NavItem("Orders", href: "/orders", icon: .package, count: orders.count)
+      NavItem("Breads", href: "/breads", icon: .wheat)
+      NavItem("Settings", href: "/settings", icon: .settings)
+    },
+  ) {
+    Page(
+      title: "Today",
+      subtitle: "Thursday, 24 June. One order is late.",
+      actions: Button(use Primary, icon: .plus, on click {}) { "New order" },
+    ) {
+      // What people came for stands first and is larger. The numbers beside it support it.
+      Card {
+        Stat(
+          label: "Sold this week",
+          value: sold.sum().money("EUR", digits: 0),
+          change: "+9%",
+          tone: .success,
+          note: "than last week",
+        )
+        Chart(
+          label: "Sold per day",
+          names: ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"],
+          kind: .bars,
+          series: [Series("This week", sold), Series("Last week", sold_before)],
+          format: v => v.money("EUR", digits: 0),
+        )
+      }
+      Section("Orders", actions: Link("All orders", href: "/orders")) {
+        Table(
+          label: "Orders",
+          rows: orders,
+          key: o => "${o.id}",
+          sorted_by: "Total",
+          descending: true,
+          // On a phone it is a list of these.
+          row: o => ListRow(title: o.who, text: o.state.title) { o.total.money("EUR") },
+          columns: [
+            TableColumn("Who", text: o => o.who),
+            TableColumn(
+              "Items",
+              text: o => "${o.items}",
+              order: (a, b) => a.items.compare(b.items),
+              align: .end,
+            ),
+            TableColumn(
+              "Total",
+              text: o => o.total.money("EUR"),
+              order: (a, b) => a.total.compare(b.total),
+              align: .end,
+            ),
+            TableColumn(
+              "State",
+              text: o => o.state.title,
+              view: o => Badge(o.state.title, tone: o.state.tone),
+            ),
+          ],
+        )
+      }
+    }
+  }
+}
+
+test "is a list on a phone" {
+  let wide = render Main() at (1280px, 800px)
+  expect wide.has(.table, "Orders")
+  let narrow = render Main() at (390px, 800px)
+  expect !narrow.has(.table, "Orders")
+  expect narrow.text.contains("Café Lindqvist")
+}

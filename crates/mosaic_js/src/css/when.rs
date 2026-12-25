@@ -284,6 +284,36 @@ impl When {
     }
 }
 
+/// The same without saying of a view that is there at most once that it isn't like something: it is missing, or it is there and something of that isn't so.
+/// `:has` can't be in itself, so a selector can only say such a thing of what has nothing more inside.
+pub(crate) fn unfolded(all: &All) -> When {
+    let each = |when: &When, fact: &dyn Fn(Nested) -> Fact| {
+        let one = |all: &All| When::fact(fact(all.clone().into()));
+        when.0.iter().map(one).fold(When::never(), When::or)
+    };
+    let mut out = When::always();
+    for term in all {
+        let part = match (&term.fact, term.holds) {
+            (Fact::Content(id, once, inside), true) => {
+                each(&unfolded(inside), &|all| Fact::Content(*id, *once, all))
+            }
+            (Fact::Parent(id, around), true) => {
+                each(&unfolded(around), &|all| Fact::Parent(*id, all))
+            }
+            (Fact::Content(id, true, inside), false) if !inside.is_empty() => {
+                let missing = Fact::Content(*id, true, All::new().into());
+                let not = When(vec![inside.to_vec()]).not();
+                let not = not.0.iter().map(unfolded).fold(When::never(), When::or);
+                let there = each(&not, &|all| Fact::Content(*id, true, all));
+                When::fact(missing).not().or(there)
+            }
+            _ => When::always().and_term(term),
+        };
+        out = out.and(&part);
+    }
+    out
+}
+
 /// Views further inside than this don't change what is said about the content.
 const DEEPEST: usize = 6;
 
@@ -970,6 +1000,64 @@ mod tests {
         assert!(of(true, hovered).and(&of(true, hovered).not()).is_never());
         // Of several, one can be hovered and another one pressed.
         assert_eq!(of(false, hovered).and(&of(false, pressed)).0[0].len(), 2);
+    }
+
+    /// The same for all ways in which three views can be in each other, and never something that has more inside and isn't there.
+    #[test]
+    fn unfolds_what_is_not_inside() {
+        let term = |fact, holds| Term { fact, holds };
+        let (hovered, pressed) = (
+            Fact::State(Interaction::Hovered),
+            Fact::State(Interaction::Pressed),
+        );
+        let inner = vec![
+            term(
+                Fact::Content(3, true, vec![term(hovered, true)].into()),
+                false,
+            ),
+            term(
+                Fact::Content(3, true, vec![term(pressed, true)].into()),
+                true,
+            ),
+        ];
+        let middle = vec![term(Fact::Content(2, true, inner.into()), false)];
+        let all = vec![term(Fact::Content(1, true, middle.into()), false)];
+        let found = unfolded(&all);
+        /// Whether it holds for something in which these views are in each other, the last of which is in these states.
+        fn holds(all: &All, there: &[Marker], states: &[Interaction]) -> bool {
+            all.iter().all(|t| {
+                t.holds
+                    == match &t.fact {
+                        Fact::Content(id, _, inside) => {
+                            there.first() == Some(id) && holds(inside, &there[1..], states)
+                        }
+                        Fact::State(state) => there.is_empty() && states.contains(state),
+                        _ => panic!("another fact"),
+                    }
+            })
+        }
+        fn is_simple(all: &All) -> bool {
+            all.iter().all(|t| match &t.fact {
+                Fact::Content(_, _, inside) => {
+                    is_simple(inside)
+                        && (t.holds || inside.iter().all(|t| !matches!(t.fact, Fact::Content(..))))
+                }
+                _ => true,
+            })
+        }
+        assert!(
+            !is_simple(&all) && found.0.iter().all(is_simple),
+            "{found:?}"
+        );
+        let both = [Interaction::Hovered, Interaction::Pressed];
+        for depth in 0..=3 {
+            for states in [&[][..], &both[..1], &both[1..], &both] {
+                let there = &[1, 2, 3][..depth];
+                let wanted = holds(&all, there, states);
+                let is = found.0.iter().any(|all| holds(all, there, states));
+                assert_eq!(is, wanted, "{there:?} {states:?} {found:?}");
+            }
+        }
     }
 
     #[test]

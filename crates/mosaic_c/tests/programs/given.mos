@@ -1,0 +1,36 @@
+//! What a component gives to views that others show: numbers that change, and views in a list that `focus.to` finds.
+
+component Labels {
+  property all: List<string>
+  property children: View
+  consume focus
+  func last() { focus.to("row-b") }
+  Column {
+    for name in all { Row(id: "row-$name", focusable: true, label: name) { Text(name) } }
+    children
+    Button("last", on click => last())
+  }
+}
+
+component App {
+  state count = 5
+  func badge(n: int) -> View = Text("n is $n", id: "badge")
+  Column {
+    Labels(all: ["a", "b"]) { badge(count) }
+    Button("less", on click => count -= 2)
+  }
+}
+
+test "a number in a view that somebody else shows" {
+  let view = render App()
+  for n in [3, 1, -1] {
+    view.find(.button, "less").click()
+    expect view.by_id("badge").text == "n is $n"
+  }
+}
+
+test "a view in a list, by its id" {
+  let view = render App()
+  view.find(.button, "last").click()
+  expect view.by_id("row-b").focused
+}

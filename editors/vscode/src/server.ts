@@ -8,7 +8,8 @@ export function mosaicProgram(): string | undefined {
   return findProgram(setting, surroundings(firstFolder()));
 }
 
-function firstFolder(): string | undefined {
+/** The folder that is open, or the first of several. */
+export function firstFolder(): string | undefined {
   return vscode.workspace.workspaceFolders?.find(f => f.uri.scheme === 'file')?.uri.fsPath;
 }
 

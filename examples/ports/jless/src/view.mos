@@ -239,7 +239,8 @@ component LastLine {
 
   computed input_width = cell_width * (most_input + 1)
 
-  Row {
+  // As high with a message as with the button, so that the lines above stay where they are.
+  Row(min_height: control.target) {
     if let message = message {
       Text(
         message.text,
@@ -259,7 +260,7 @@ component LastLine {
     } else {
       Text(":", fill: true)
       if input.is_empty {
-        Button(use Quiet, height: cell_height, pad_x: 0px, font: font.code, on click => help()) {
+        Button(use Quiet, height: control.target, pad_x: 0px, font: font.code, on click => help()) {
           "F1 for help"
         }
       } else {

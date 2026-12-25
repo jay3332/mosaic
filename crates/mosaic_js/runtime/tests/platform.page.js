@@ -131,8 +131,8 @@ test('draw: text, and pictures that load later', async () => {
   again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
 });
 test('draw: text without ligatures', () => {
-  const drawn = (text, align, ligatures, direction = 'ltr') => {
-    const out = [], c = { direction, measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };
+  const drawn = (text, align, ligatures) => {
+    const out = [], c = { measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };
     m.drawText(c, text, p(100, 20), font, color('#000000'), align);
     return [out, m.measureText(c, text, font)];
   };
@@ -141,7 +141,27 @@ test('draw: text without ligatures', () => {
   same(drawn('a != b', 1, false), [['a !', 70, '= b', 100], 60]);
   same(drawn('a != b', 2, false), [['a !', 40, '= b', 70], 60]);
   same(drawn('fine -->', 0, false), [['f', 100, 'ine -', 110, '-', 160, '>', 170], 80]);
-  same([drawn('plain', 1, false), drawn('א != ב', 0, false)[0], drawn('a != b', 0, false, 'rtl')[0]], [[['plain', 100], 50], ['א != ב', 100], ['a != b', 100]]);
+  same([drawn('plain', 1, false), drawn('א != ב', 0, false)[0], drawn('a != ב', 0, false)[0]], [[['plain', 100], 50], ['א != ב', 100], ['a != ב', 100]]);
+});
+test('draw: a text has its own direction, and the sides of the page', () => {
+  const font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: true };
+  const drawn = (text, align, ligatures = true) => {
+    const c = { measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => { c.x ??= x } };
+    m.drawText(c, text, p(100, 20), { ...font, $ligatures: ligatures }, color('#000000'), align);
+    return [c.direction, c.textAlign, c.x];
+  };
+  const texts = ['Hello!', '(שלום) a', '١٢ a', '+12%', '\u200f12', '«Да»'];
+  const directions = () => texts.map(text => drawn(text, 0)[0]);
+  same(directions(), ['ltr', 'rtl', 'ltr', 'ltr', 'rtl', 'ltr']);
+  same([0, 1, 2, 3].map(align => drawn('שלום', align)[1]), ['left', 'center', 'right', 'left']);
+  document.dir = 'rtl';
+  try {
+    same(directions(), ['ltr', 'rtl', 'ltr', 'ltr', 'rtl', 'ltr']);
+    same([0, 1, 2, 3].map(align => drawn('Hello', align)[1]), ['right', 'center', 'left', 'right']);
+    same([0, 2].map(align => drawn('a != b', align, false)[2]), [40, 100]);
+  } finally {
+    document.dir = '';
+  }
 });
 test('draw: the picture fills what is inside of the padding and the border', async () => {
   let size;

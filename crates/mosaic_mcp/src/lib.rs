@@ -2,11 +2,13 @@
 //!
 //! [`run`] speaks the Model Context Protocol over the standard input and output, which is what an agent starts `mosaic mcp` for, and
 //! [`serve_http`] does the same over HTTP. What an agent can do there is what a person can do with the commands of the same names, and
-//! `render`: all of it comes from `mosaic_tools`. [`install`] writes the guides into the folders where agents look for them.
+//! `render`: all of it comes from `mosaic_tools`. [`install`] writes the guides into the folders where agents look for them, and
+//! [`edited`](edited()) answers programs that want to know about problems after each change.
 //!
 //! How it works is described in the README of this crate.
 #![forbid(unsafe_code)]
 
+mod edited;
 mod http;
 pub mod install;
 mod problems;
@@ -14,6 +16,7 @@ mod project;
 mod protocol;
 mod seeing;
 mod server;
+pub mod settings;
 mod skills;
 mod stdio;
 mod tools;
@@ -22,9 +25,10 @@ use std::io::{self, Write};
 use std::panic;
 use std::sync::Mutex;
 
+pub use edited::edited;
 pub use http::{Key, serve as serve_http};
 pub use project::Project;
-pub use skills::{File, SKILLS, Skill};
+pub use skills::{File, Guide, SKILLS, Skill, guide};
 pub use stdio::serve;
 
 /// How many bytes a message can have. The longest useful one asks for a page of documentation.

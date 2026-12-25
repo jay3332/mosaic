@@ -688,3 +688,69 @@ const spare = 3
 ## a module that exports nothing
 component Card { "a" }
 const spare = 3
+
+## a mistyped name in `consume` and `needs`
+component Page {
+  consume storge
+  state shown = ""
+  mount { shown = storage.get("a") ?? "" }
+  Text(shown)
+}
+func stamp() -> string needs { storge } = storage.get("a") ?? ""
+func other() -> string needs { storage } = stamp()
+>> name.unknown 2:11 `storge`: there is no service or context `storge` here
+>>   fix (likely): use `storage`: 2:11 `storge` -> `storage`
+>> name.unknown 7:32 `storge`: there is no service or context `storge` here
+>>   fix (likely): use `storage`: 7:32 `storge` -> `storage`
+
+## an extension of a type that does not exist
+struct Node { id: int }
+extend Nodee {
+  computed value: int = 1
+  func twice() -> int = 2
+  static func make() -> Node = Node(1)
+}
+func main() {
+  let n = Node(1)
+  print("${n.value} ${n.twice()} ${Node.make().id} ${n.other}")
+}
+>> name.unknown 2:8 `Nodee`: there is no type `Nodee` here
+>>   fix (likely): use `Node`: 2:8 `Nodee` -> `Node`
+>> type.unknown_member 9:56 `other`: `Node` has no member `other`
+
+## an extension of a type with a part that does not exist
+struct Cache<T> { items: List<T> = [] }
+extend<T: Equatable> Cache<Unknown9> {
+  func count() -> int = 0
+}
+func main() {
+  let cache = Cache<int>()
+  print("${cache.count()}")
+}
+>> name.unknown 2:28 `Unknown9`: there is no type `Unknown9` here
+
+## traits that do not exist
+struct Fish { id: int }
+trait Animal {
+  func name() -> string
+  func speak() -> string = self.name()
+}
+extend Fish: Anmal { func name() -> string = "Fish" }
+func hear<T: Animal>(x: T) -> string = x.speak()
+func hear_all<T: Animl>(all: List<T>) -> string = all.map(x => x.speak()).join(" ") + (if let x = all.first { hear(x) } else { "" })
+func main() {
+  print(hear(Fish(1)) + Fish(1).speak())
+  print(hear_all([Fish(1)]))
+}
+>> name.unknown 6:14 `Anmal`: there is no trait `Anmal` here
+>>   fix (likely): use `Animal`: 6:14 `Anmal` -> `Animal`
+>> name.unknown 8:18 `Animl`: there is no trait `Animl` here
+>>   fix (likely): use `Animal`: 8:18 `Animl` -> `Animal`
+
+## a struct with a mistake in its fields
+struct Draft { text: string = "", lines: List+string> = [], next: Draft? = none }
+func main() {
+  let d = Draft()
+  print("${d.next?.text ?? ""}")
+}
+>> syntax.expected 1:46 `+`: expected a field, a function or `}`, but found `+`

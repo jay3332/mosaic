@@ -196,7 +196,12 @@ fn filtered<const BYTES: usize>(pixmap: &Pixmap) -> Vec<u8> {
             continue;
         }
         last = pixels;
-        for (to, p) in row[BYTES..].chunks_exact_mut(BYTES).zip(pixels) {
+        for (to, p) in row[BYTES..]
+            .as_chunks_mut::<BYTES>()
+            .0
+            .iter_mut()
+            .zip(pixels)
+        {
             let [r, g, b, a] = p.to_le_bytes();
             let straight = |c: u8| match u32::from(a) {
                 255 => c,

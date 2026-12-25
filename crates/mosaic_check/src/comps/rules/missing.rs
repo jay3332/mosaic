@@ -27,6 +27,35 @@ struct Start {
 }
 
 impl Checker<'_> {
+    /// Several functions of a component that use the same service without saying so are one mistake: it lacks a `consume`.
+    pub(crate) fn consume_for_all(&mut self) {
+        let comps = self.comps.iter_enumerated();
+        let lacking = comps.filter(|(_, info)| {
+            info.undeclared.len() > 1 && info.made_for.is_none() && info.sort != Sort::Primitive
+        });
+        let mut found: Vec<(CompId, Symbol, Vec<Span>)> = Vec::new();
+        for (comp, info) in lacking {
+            for (name, at) in &info.undeclared {
+                match found.iter_mut().find(|(c, n, _)| *c == comp && n == name) {
+                    Some((.., places)) => places.push(*at),
+                    None => found.push((comp, *name, vec![*at])),
+                }
+            }
+        }
+        for (comp, name, places) in found.into_iter().filter(|(.., places)| places.len() > 1) {
+            let reported = self.diagnostics.iter().enumerate().filter(|(_, d)| {
+                d.code == "context.not_consumed" && places.contains(&d.span) && !d.fixes.is_empty()
+            });
+            let reported: Vec<usize> = reported.map(|(at, _)| at).collect();
+            for at in reported {
+                let mut diagnostic = self.diagnostics[at].clone();
+                diagnostic.fixes.clear();
+                diagnostic.notes.clear();
+                self.diagnostics[at] = self.with_consume(comp, diagnostic, &[name]);
+            }
+        }
+    }
+
     /// Reports what is missing for the app and for tests. The services that a component of a library needs are up to those
     /// who use it.
     pub(super) fn missing_implementations(&mut self) {

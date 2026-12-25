@@ -409,13 +409,13 @@ fn icons_that_follow_the_line() {
     let mut world = World::new(200.0, 100.0);
     // The left half. It is one text for both, as in the library.
     let path: crate::Str = "M0 0h10v20h-10z".into();
-    let icon = |mirrors: bool| crate::Icon {
+    let icon = |mirrored: bool| crate::Icon {
         name: "test".into(),
         size: 20.0,
         path: path.clone(),
         stroke: 0.0,
         fill_rule: mosaic_paint::FillRule::NonZero,
-        mirrors,
+        mirrored,
     };
     let node = world.add(
         view(NodeKind::Icon)
@@ -425,10 +425,10 @@ fn icons_that_follow_the_line() {
     );
     // The icon is only set where it changes, so that the direction alone has to change what is painted.
     let mut last = None;
-    let mut is_left = |mirrors: bool, rtl: bool| {
+    let mut is_left = |mirrored: bool, rtl: bool| {
         world.scene.set_rtl(rtl);
-        if last.replace(mirrors) != Some(mirrors) {
-            world.set(node, 0, Value::Icon(std::rc::Rc::new(icon(mirrors))));
+        if last.replace(mirrored) != Some(mirrored) {
+            world.set(node, 0, Value::Icon(std::rc::Rc::new(icon(mirrored))));
         }
         world.check();
         let [x, y] = [0, 1].map(|side| world.at(node)[side] as i32);

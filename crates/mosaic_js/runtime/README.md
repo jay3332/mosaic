@@ -9,6 +9,7 @@ reset.css     rules for the browser's own elements
 build.mjs     builds examples: does what the generator will do, with the bundler that bench/web has
 examples/     hello, counter, rows, todo: .mos, app.js, app.css, index.html, parts.json (parts that are used), bench.json (selectors for bench/web)
 tests/        node tests/run.mjs [part of a file name] [part of a test name]
+dom/          a small DOM for test blocks in Node: see the README of the crate
 ```
 
 Five modules have no section below, only comments: `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
@@ -367,7 +368,7 @@ const w0 = watch(o, () => known ? width : unknown, …);       // `remember` tak
 load(o, 2, false, () => known ? columns() : unknown, …);     // starts when the size is known
 ```
 
-The last argument of `watchSize` tells which sides the component uses: 1 is the width, 2 the height, 3 both, with `(w, h) => …`. A change of the other side alone is no new size: nothing runs, and there is no turn. So two components with the same root node each have a call of their own.
+The last argument of `watchSize` tells which sides the component uses: 1 is the width, 2 the height, 3 both, with `(w, h) => …`. A change of the other side alone is no new size: nothing runs, and there is no turn. So two components with the same root node each have a call of their own. If the root can be replaced, all of its roots share one function, `const told = w => { … }`: another root with the same size is nothing new.
 
 If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, …)` for its own root. The next root can be as large as the one before, and that is no new size either: `w => { if (!known || w !== width) { … } }`.
 `resize` hears of both sides, after all cells have their values: `watchSize(o, n, (w, h) => …)`.
@@ -575,6 +576,7 @@ What several modules use counts for none of them. Everything together is 23.9 kB
 
 Remove a line when it is done.
 
+- The shorter forms of components in section 2: one that is used once is written into its user, and one without state, effects and blocks has no instance.
 - Tokens inside of values that come from outside of a part with another theme have to be set by the program.
 - There is no helper for classes of a parent that follow from children that change (`fx`, `fy`, `s`): see *Classes that change* in [`CSS.md`](CSS.md).
 - A `Text` that is the only child of a `Box` needs no element of its own.

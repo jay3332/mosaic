@@ -1,4 +1,4 @@
-//! `Random` and `TestRandom`.
+//! `Random`.
 
 /// The next numbers from `low` to `high`.
 func next_ints(count: int, low: int, high: int, random: Random) -> List<int> {
@@ -19,20 +19,11 @@ test "the numbers of the specification" {
   // The 53 highest bits of the numbers that the reference implementation gives.
   var random = Random(seed: 1234567)
   let bits = 9007199254740992.0
-  for number in [3153236189995295.0, 1564046978124417.0, 4793697232518735.0] { expect random.float() * bits == number }
+  for number in [3153236189995295.0, 1564046978124417.0, 4793697232518735.0] {
+    expect random.float() * bits == number
+  }
   expect first(0) * bits == 7956156453446585.0
   expect first(-1) * bits == 8051922005355685.0
-}
-
-test "a seed gives the same as in a test" {
-  for seed in [1, 7, -5, int.least, int.greatest] {
-    let service = TestRandom(seed: seed)
-    var random = Random(seed: seed)
-    for _ in 1..50 { expect random.float() == service.float() }
-    for _ in 1..50 { expect random.int(-10, 10) == service.int(-10, 10) }
-    expect random.int(int.least, int.greatest) == service.int(int.least, int.greatest)
-    expect random.id() == service.id()
-  }
 }
 
 test "all numbers are in their range, and all of them come" {

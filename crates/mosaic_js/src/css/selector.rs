@@ -10,7 +10,7 @@ use super::symbol::{Owner, Symbol, Symbols};
 use super::text::number;
 use super::view::{Meaning, ViewId};
 use super::web::Web;
-use super::when::{All, Fact, Switch, Term, When};
+use super::when::{All, Fact, Switch, Term, When, unfolded};
 
 /// A selector for one element of a view, with the queries around it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -260,11 +260,20 @@ impl Selectors<'_, '_, '_> {
             _ => None,
         };
         let mut out = Vec::new();
+        let mut compounds = Vec::with_capacity(when.0.len());
         for all in &when.0 {
-            let Some(compound) = self.compound(view, all, only_parent, switch) else {
-                debug_assert!(false, "a condition that no selector can say: {all:?}");
+            if let Some(compound) = self.compound(view, all, only_parent, switch) {
+                compounds.push((all.clone(), compound));
                 continue;
-            };
+            }
+            for all in unfolded(all).0 {
+                match self.compound(view, &all, only_parent, switch) {
+                    Some(compound) => compounds.push((all, compound)),
+                    None => debug_assert!(false, "a condition that no selector can say: {all:?}"),
+                }
+            }
+        }
+        for (all, compound) in &compounds {
             for around in &arounds {
                 let mut before = page(all);
                 before += if compound.before.is_empty() {

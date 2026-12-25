@@ -2,7 +2,7 @@
 
 Typing into views of one's own, and shortcuts of the window. It answers [additions](additions.md) 17, "To be designed" 1 and 3, and there under "What is still missing" the numbers 9, 15 and 18, and of 22 `History<T>` and pasting files. The reports that asked for it are [`ports.md`](../work/local/ports.md) (21, 38), [`ports-2.md`](../work/local/ports-2.md), [`ports-3.md`](../work/local/ports-3.md) and the programs `kilo`, `sqlime`, `sheet`, `seven_guis`, `drawing_board` and `piano_roll`.
 
-**Everything here is designed, and nothing is built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
+**Everything here is designed, and only steps 1, 2a and 3 are built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
 
 "Checked" means: the code ran in today's `mosaic check`, with stand-ins for `Key` and `graphemes`, which it doesn't have for constants. "Tried" means: a page that does it by hand ran in Chromium without a window, with composing played through its debugging protocol. Safari, Firefox, a real phone, a real input method and a real screen reader weren't there.
 
@@ -635,7 +635,7 @@ component Page {
 
 - For a letter and for a named key, Shift has to be as it is written. For a sign it doesn't matter, because on many keyboards one needs Shift to type `?`.
 - `shortcut.fits(k)` asks it. `k.shortcut("z", shift: true)` and `k.types("n")` of [additions 1](additions.md#1-keys) are short for it.
-- `shortcut.label()` gives the text in the way of the system, such as `⇧⌘Z` or `Ctrl+Shift+Z`. `Keys(shortcut: save.keys)` shows it as a key, and nothing for `none`. `Keys("Esc")` stays for other texts.
+- `shortcut.label()` gives the text in the way of the system, such as `⇧⌘Z` or `Ctrl+Shift+Z`. `Keys(shortcut: save.keys)` shows it as a key, and nothing for `none`. `label` is written in Mosaic and asks `system.platform()`, so every target has it, and code that shows a shortcut can be tested as on any system with a `system` of its own. In a browser the platform is `web`, which doesn't say whose keyboard it is. Until the runtime tells that, a Mac's browser shows `Ctrl+S` too. `Keys("Esc")` stays for other texts.
 
 **`Command`** exists in `std/ui/pickers.mos`. It moves to `std/core`, and gets `disabled`, `more_keys` and a `Shortcut` in place of the text.
 
@@ -1002,7 +1002,7 @@ Errors, unless it says warning. `mosaic fix` makes those marked *certain*.
 | `shortcut.twice` | "“Save” has these keys already, and comes first." In one list | |
 | `shortcut.browser` (warning) | "In a browser, Ctrl+W closes the tab before the program hears it." For W, T and N with the shortcut key, if the program has the target `web`. On a Mac Q, H and M are said in the same way | |
 | `command.unheard` (warning) | "“Find” is only in a menu, so its keys do nothing while that is closed. Add `commands: [find]` to the view around." | *certain*, on the root view of the component |
-| `type.mismatch` | for `keys: "⌘S"`: "`keys` is a `Shortcut` now, which shows itself as the system writes it" | *certain*: `Shortcut("s")` |
+| `type.mismatch` | for `keys: "⌘S"`: "`Shortcut("s")` is shown as ⌘S or Ctrl+S, …". For a text that is none, such as `"Ctrl+Click"`: "other texts at the end of a `MenuItem` are its `detail`" | *certain*: `Shortcut("s")` |
 | `event.guard` | its text gets `paste` as the third event | |
 
 `event.unknown` knows these names: `input`, `type`, `typed`, `beforeinput`, `textInput`, `compositionend`, `insertText` lead to `text`. `copy` leads to the argument `copy`, `select` and `selectionchange` to `selection_change`, `shortcut` to `command`.
@@ -1021,7 +1021,7 @@ While a program is developed, the scene reports with its other problems (`Proble
 | --- | --- | --- | --- |
 | macOS | `NSTextInputClient` | all of it; the rectangle is that of the caret | nothing. Accents by holding a key come only with `selection`; elsewhere the key repeats |
 | iOS | `UITextInput` on a hidden view | all of it, but the rectangles of a selection are empty | `Purpose::Code`: no capital letters, corrections, spelling, curly quotes and dashes |
-| Android | `InputConnection` | commit, compose, delete around, select. A word that is taken in is **deleted first** and then composed | the word stays until the end (below). `Purpose::Code`: `TYPE_TEXT_FLAG_NO_SUGGESTIONS` with `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`, as terminals there do it, so that keyboards send letters one by one |
+| Android | `InputConnection` | commit, compose, delete around, select. A word that is composed again stays until something else is there | `Purpose::Code`: `TYPE_TEXT_FLAG_NO_SUGGESTIONS` with `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`, as terminals there do it, so that keyboards send letters one by one |
 | Windows | IMM32 | composing, place of the window | later: `WM_IME_REQUEST`, so that a finished word can be converted again and suggestions see the words around |
 | Wayland | `zwp_text_input_v3`, for ibus and fcitx | words around, kind, place, composing, deleting | purpose `terminal` for `Purpose::Code` |
 | X11 | XIM, for ibus and fcitx | composing in place, place of the window | nothing. XIM isn't told the words around |

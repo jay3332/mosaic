@@ -105,10 +105,23 @@ On the other systems you see an empty box with its `label`. Show something else 
 
 ## The other way round
 
-You don't have to write a whole program in Mosaic. `mosaic build --lib` turns the components that you `export` into something that others can use:
+You don't have to write a whole program in Mosaic. `mosaic build --lib` turns the components and functions that you `export` into a **library for C**, and so for nearly every language: create the view, set properties, get events. The result in `dist/lib` has a library that the system loads, one that becomes a part of a program, and the header for both. From a package `mail` with a component `Inbox`, a program in C uses it like this:
 
-- a **web component** or a component for **React**, with your properties and events;
-- a **library for C** with a header, and so for nearly every language: create the view, set properties, get events.
+```c
+#include "mail.h"
+
+static void opened(void *context, const char *id) { printf("%s\n", id); }
+
+int main(void) {
+  inbox *it = inbox_new();
+  inbox_set_unread(it, 12);
+  inbox_on_open(it, opened, NULL);
+  mosaic_open_window(inbox_view(it), "Inbox", 0, 0);
+  return mosaic_run();
+}
+```
+
+Instead of opening a window, a program can send input itself and take the picture as pixels. **Web components** and components for **React** will come later.
 
 So one screen of an existing program can be the first one in Mosaic.
 

@@ -27,10 +27,10 @@ use std::collections::HashMap;
 use mosaic_base::{BitSet, Diagnostic, Idx, IndexVec, Span, Symbol};
 
 use crate::{
-    App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, Extern,
-    ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp, Kernel,
-    KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId, Struct,
-    StructId, Test, Token, TyId, effects, locale, text, visit::write,
+    App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, ExprKind,
+    Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp,
+    Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId,
+    Struct, StructId, Test, Token, TyId, effects, locale, text, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -98,7 +98,7 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
 /// implement a trait or a type argument can't be known, which the checker doesn't let through.
 pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program, Box<Diagnostic>> {
     if let Some(target) = options.target {
-        target::settle(&mut program, target);
+        target::settle(&mut program, target, options.tests);
     }
     let mut m = Mono::new(program, options);
     m.roots();
@@ -656,7 +656,9 @@ impl<'a> Mono<'a> {
                 let mut fields = decl.fields.clone();
                 for field in &mut fields {
                     field.ty = self.ty(field.ty, &args, span);
-                    field.default = None;
+                    let default = field.default.take();
+                    field.has_other_default =
+                        default.is_some_and(|code| !matches!(code.expr.kind, ExprKind::None));
                 }
                 self.new.structs[new].fields = fields;
                 self.defaults.push((old, new, args));

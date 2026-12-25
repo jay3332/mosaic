@@ -1,6 +1,6 @@
 //! What a view looks like, in CSS: everything that doesn't change where things are.
 
-use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, PropId, TextAlign};
+use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, PropId, TextAlign, TextWrap};
 use mosaic_ir::Expr;
 
 use super::layout::Look;
@@ -43,7 +43,13 @@ const BLENDS: &[&str] = &[
     "difference",
 ];
 const LINES: &[&str] = &["solid", "dashed", "dotted"];
-const TEXT_ALIGNS: &[&str] = &["start", "center", "end", "justify"];
+/// Sides, because `start` in a browser is where the text itself starts, by its first letter.
+const TEXT_ALIGNS: &[&str] = &["left", "center", "right", "justify"];
+/// The same for pages that can be mirrored: `--start` and `--end` are the other way round where they are.
+const SIDED_ALIGNS: &[&str] = &["var(--start,left)", "center", "var(--end,right)", "justify"];
+/// The last line of a paragraph isn't stretched.
+const LAST_LINES: &[&str] = &["auto", "auto", "auto", "left"];
+const SIDED_LAST_LINES: &[&str] = &["auto", "auto", "auto", "var(--start,left)"];
 const FITS: &[&str] = &["cover", "contain", "fill", "none"];
 /// `Align` as a point of the box.
 const POINTS: &[&str] = &[
@@ -77,6 +83,9 @@ const _: () = assert!(CURSORS.len() == Cursor::ALL.len());
 const _: () = assert!(BLENDS.len() == Blend::ALL.len());
 const _: () = assert!(LINES.len() == LineStyle::ALL.len());
 const _: () = assert!(TEXT_ALIGNS.len() == TextAlign::ALL.len());
+const _: () = assert!(SIDED_ALIGNS.len() == TextAlign::ALL.len());
+const _: () = assert!(LAST_LINES.len() == TextAlign::ALL.len());
+const _: () = assert!(SIDED_LAST_LINES.len() == TextAlign::ALL.len());
 const _: () = assert!(FITS.len() == Fit::ALL.len());
 const _: () = assert!(POINTS.len() == mosaic_abi::Align::ALL.len());
 const _: () = assert!(SIDED.len() == POINTS.len());
@@ -92,6 +101,10 @@ pub(crate) struct Setting {
     pub has_figures: bool,
     /// Some font in the program draws every letter and sign apart, without ligatures.
     pub has_apart: bool,
+    /// Some text in the program is `.justify`, so that every alignment has to say what the last line does.
+    pub has_justified: bool,
+    /// Whether the lines of a `Span` are never higher than those of the text around it, if that is known.
+    pub is_lower: Option<bool>,
     /// The view has an element for a gradient that goes outward.
     pub has_helper: bool,
     /// The same, and it says how far that one reaches under the border.
@@ -106,6 +119,8 @@ pub(crate) struct Setting {
     pub is_pressed: bool,
     /// Something in it can show its exit when it is gone, and is placed in it then.
     pub is_left: bool,
+    /// It covers something in the same `Box` that CSS would paint in front of it.
+    pub covers: bool,
     /// What `enter` and `exit` add to.
     pub normal: Normal,
     /// These ask for its opacity.
@@ -149,7 +164,18 @@ pub(crate) fn add(
     copy(PropId::Blend, "mix-blend-mode", Format::Word(BLENDS));
     copy(PropId::Z, "z-index", Format::Whole);
     copy(PropId::Color, "color", Format::Color);
-    copy(PropId::TextAlign, "text-align", Format::Word(TEXT_ALIGNS));
+    let (aligns, last_lines) = match setting.can_mirror {
+        true => (SIDED_ALIGNS, SIDED_LAST_LINES),
+        false => (TEXT_ALIGNS, LAST_LINES),
+    };
+    copy(PropId::TextAlign, "text-align", Format::Word(aligns));
+    if setting.has_justified {
+        copy(
+            PropId::TextAlign,
+            "text-align-last",
+            Format::Word(last_lines),
+        );
+    }
     copy(PropId::CaretColor, "--caret", Format::Color);
     copy(PropId::SelectionColor, "--picked", Format::Color);
     copy(PropId::PlaceholderColor, "--hint", Format::Color);
@@ -159,10 +185,14 @@ pub(crate) fn add(
         copy(PropId::Fit, "object-fit", Format::Word(FITS));
         copy(PropId::Align, "object-position", Format::Word(points));
     }
+    let degrees = match setting.normal.flips {
+        true => Format::IconDegrees,
+        false => Format::Degrees,
+    };
     for (prop, name, format, usual) in [
         (PropId::Cursor, "cursor", Format::Word(CURSORS), NOTHING),
         (PropId::Scale, "scale", Format::SignedNumber, "1"),
-        (PropId::Rotate, "rotate", Format::Degrees, "0deg"),
+        (PropId::Rotate, "rotate", degrees, "0deg"),
     ] {
         if let Some(text) = state.text(prop, format).filter(|text| text != usual) {
             look.set(name, text);
@@ -200,7 +230,7 @@ pub(crate) fn add(
     ];
     let is_placed = sticks.into_iter().any(|class| look.classes.has(class))
         || state.place.parent.has(Classes::REL);
-    if setting.is_left && !setting.has_helper && !is_placed {
+    if (setting.is_left || setting.covers) && !setting.has_helper && !is_placed {
         look.set("position", "relative");
     }
     background(look, kind, state, setting);
@@ -259,8 +289,10 @@ pub(crate) fn add(
         (false, true) => look.set("text-decoration-line", "line-through"),
         (false, false) => {}
     }
-    if kind == NodeKind::Icon {
-        icon(look, state);
+    match kind {
+        NodeKind::Icon => icon(look, state, setting),
+        NodeKind::Span => span(look, state, setting),
+        _ => {}
     }
     if state.test(PropId::HoverOnly) == Some(Test::True) {
         look.set("pointer-events", "none");
@@ -296,8 +328,39 @@ pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>, setting: &Set
     }
 }
 
+/// A part of a text.
+fn span(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
+    if state.case(PropId::Wrap) == Some(TextWrap::Off as u8) {
+        look.set("white-space", "pre");
+    }
+    let raise = state.text(PropId::Raise, Format::SignedPx);
+    if let Some(raise) = raise.filter(|raise| raise != "0") {
+        // Not `vertical-align`, which makes the line higher.
+        look.set("position", "relative");
+        look.set("bottom", raise);
+    }
+    // A line is as high as that of the text, unless the font of a part has a higher one. For a browser every part has a say, and one in another
+    // font stands a little higher or lower. One without a height has none.
+    let line = state.part(PropId::Font, Part::FontLine, Format::Px);
+    if let Some(line) = line {
+        let line = if line == "0" { "0px".into() } else { line };
+        let line = match setting.is_lower {
+            Some(true) => "0".into(),
+            Some(false) => line,
+            None => format!("clamp(0px,({line} - 1lh)*1e5,{line})"),
+        };
+        look.set("line-height", line);
+    }
+}
+
 /// The style sheet of the elements draws lines of width 2.
-fn icon(look: &mut Look, state: &State<'_, '_>) {
+fn icon(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
+    if setting.can_mirror && state.test(PropId::Mirror) != Some(Test::False) {
+        let flip = state.part(PropId::Data, Part::IconMirrored, Format::Flip);
+        if let Some(flip) = flip.filter(|flip| flip != "1") {
+            look.set("--flip", flip);
+        }
+    }
     if state.test(PropId::Data) == Some(Test::Filled) {
         look.set("fill", "currentColor");
         look.set("stroke", "none");

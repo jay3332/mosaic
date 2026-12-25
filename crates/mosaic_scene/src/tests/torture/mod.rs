@@ -619,12 +619,14 @@ impl Stage {
         let values = ["", "x", "hello", "a\nb", "é", "👩‍👩‍👧", "שלום", " "];
         let text: crate::Str = pick(r, &values).into();
         let (from, to) = (r.below(8), r.below(8));
-        let input = match r.below(5) {
+        let input = match r.below(6) {
             0 => Input::Text(text),
             1 => Input::Paste(text),
             2 => Input::Select(from, to),
+            3 => Input::Replace { from, to, text },
             _ => Input::Compose {
                 text,
+                over: one_in(r, 3).then(|| (r.below(8), r.below(8))),
                 selection: one_in(r, 2).then_some((from, to)),
             },
         };

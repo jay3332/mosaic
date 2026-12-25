@@ -16,6 +16,9 @@ const MOST_PLACES: usize = 5;
 pub(crate) struct Broken {
     /// The places of the mistakes.
     places: Map<FileId, Vec<Span>>,
+    /// Where the word before each mistake ends, if it is in the same line. In `expect a.count  1`, what is wrong with
+    /// `a.count` is what is missing after it.
+    before: Vec<Span>,
     /// Items and statements of these files.
     units: Vec<Span>,
     /// Files in which an `import` has a mistake, so that names may be missing.
@@ -23,6 +26,8 @@ pub(crate) struct Broken {
     /// The first line of `extend` items, and the fields and cases of types. After a mistake there, nobody knows what has
     /// which members.
     heads: Vec<Span>,
+    /// Services with their members. After a mistake between those, one may be missing.
+    services: Vec<(Span, Vec<Span>)>,
     /// Where a name stands that is declared in one of these files, after the place of the declaration.
     uses: Vec<(Span, Span)>,
     /// Mistakes whose meaning is clear, with the texts that their fixes change.
@@ -37,7 +42,7 @@ fn is_understood(mistake: &Diagnostic) -> bool {
 
 impl Broken {
     /// Remembers mistakes that the parser found.
-    pub fn note(&mut self, file: FileId, diagnostics: &[Diagnostic]) {
+    pub fn note(&mut self, file: FileId, text: &str, diagnostics: &[Diagnostic]) {
         let errors = diagnostics.iter().filter(|d| d.is_error());
         let (understood, errors): (Vec<_>, Vec<_>) = errors.partition(|d| is_understood(d));
         for mistake in understood {
@@ -46,6 +51,13 @@ impl Broken {
             self.understood.extend(edits.map(|edit| edit.span));
         }
         let places: Vec<Span> = errors.into_iter().map(|d| d.span).collect();
+        self.before.extend(places.iter().filter_map(|place| {
+            let before = &text[..place.start as usize];
+            let end = before.trim_end_matches([' ', '\t']);
+            let end_of_word = end.len() as u32;
+            let is_word = end.len() < before.len() && !end.ends_with('\n');
+            is_word.then(|| Span::new(file, end_of_word, end_of_word))
+        }));
         if !places.is_empty() {
             self.places.insert(file, places);
         }
@@ -90,8 +102,12 @@ impl Broken {
         };
         let lost = self.places.iter().filter(|(_, places)| {
             places.iter().any(|place| {
+                let is_between = |(service, members): &(Span, Vec<Span>)| {
+                    around(place, service) && !members.iter().any(|m| around(place, m))
+                };
                 !self.units.iter().any(|unit| around(place, unit))
                     || self.heads.iter().any(|h| around(place, h))
+                    || self.services.iter().any(is_between)
             })
         });
         lost.map(|(file, _)| *file).collect()
@@ -99,12 +115,19 @@ impl Broken {
 
     /// The innermost statement or item around each mistake.
     fn confused(&self) -> Vec<Span> {
-        let places = self.places.values().flatten();
-        let around = places.filter_map(|place| {
-            let units = self.units.iter().filter(|unit| {
-                unit.file == place.file && unit.start <= place.start && place.start <= unit.end
-            });
-            units.min_by_key(|unit| unit.len()).copied()
+        let places = self.places.values().flatten().chain(&self.before);
+        // A mistake where one ends and the next one starts can belong to either of them.
+        let around = places.flat_map(|place| {
+            let innermost = |is_around: fn(u32, &Span) -> bool| {
+                let units = self.units.iter();
+                units
+                    .filter(|unit| unit.file == place.file && is_around(place.start, unit))
+                    .min_by_key(|unit| unit.len())
+                    .copied()
+            };
+            let before = innermost(|at, unit| unit.start < at && at <= unit.end);
+            let after = innermost(|at, unit| unit.start <= at && at < unit.end);
+            before.into_iter().chain(after)
         });
         let mut confused: Vec<Span> = around.collect();
         let is_in = |declared: Span| confused.iter().any(|unit| is_inside(declared, *unit));
@@ -120,7 +143,8 @@ impl<'a> Checker<'a> {
     pub fn take_syntax(&mut self) {
         for file in self.project.files() {
             let parsed = self.project.parsed(file);
-            self.broken.note(file, &parsed.diagnostics);
+            let text = &self.project.sources().file(file).text;
+            self.broken.note(file, text, &parsed.diagnostics);
             for item in &parsed.module.items {
                 self.broken.unit(item.span);
                 self.broken_members(item);
@@ -141,6 +165,11 @@ impl<'a> Checker<'a> {
                 for func in &declared.funcs {
                     self.broken.unit(func.span);
                 }
+                return;
+            }
+            ast::ItemKind::Service(of) => {
+                let members = of.members.iter().map(|member| member.span).collect();
+                self.broken.services.push((item.span, members));
                 return;
             }
             _ => return,
@@ -195,12 +224,13 @@ impl<'a> Checker<'a> {
         let confused = self.broken.confused();
         let partial = self.partly_checked();
         let lost = self.without_items();
-        // What is wrong itself isn't unused as well.
+        // What is wrong itself, or what a mistake is about, isn't unused as well.
         let wrong: Set<(FileId, u32)> = self
             .diagnostics
             .iter()
             .filter(|d| d.is_error())
-            .map(|d| (d.span.file, d.span.start))
+            .flat_map(|d| d.labels.iter().map(|label| label.span).chain([d.span]))
+            .map(|at| (at.file, at.start))
             .collect();
         // Nor is what stands in code that nothing gets to.
         let dead = self
@@ -225,7 +255,7 @@ impl<'a> Checker<'a> {
             let in_broken = self.broken.places.contains_key(&at.file);
             let may_be_lost = matches!(
                 d.code,
-                "name.unknown" | "type.unknown_member" | "import.unknown_item"
+                "name.unknown" | "type.unknown_member" | "import.unknown_item" | "component.root"
             ) && lost.contains(&at.file);
             let missing_import = d.code == "name.unknown" && self.broken.imports.contains(&at.file);
             let is_moot = is_unused

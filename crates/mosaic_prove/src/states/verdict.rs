@@ -45,7 +45,7 @@ impl<'p> Prover<'p> {
         } = maybe;
         if !spots.is_empty() {
             let mut walk = Walk::new(explored, None);
-            match walk.to_any(&spots) {
+            match walk.reach(&spots) {
                 Ok(_) if shows => {
                     let steps = explored.proof_steps;
                     return Verdict::Proved(stats(&explored.m().g.cx, steps));
@@ -178,7 +178,7 @@ impl<'p> Prover<'p> {
         if self.assumed.usual_window {
             walk.most_queries = QUERIES_FOR_UNASKED;
         }
-        let found = walk.to_any(&spots);
+        let found = walk.reach(&spots);
         found.ok()?;
         refutation.map(|refutation| Verdict::Refuted(Box::new(refutation)))
     }

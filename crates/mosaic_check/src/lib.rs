@@ -34,6 +34,7 @@ mod look;
 mod lost;
 mod member_hints;
 mod members;
+mod misfits;
 mod names;
 mod needed;
 pub mod package;

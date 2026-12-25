@@ -13,7 +13,9 @@ use mosaic_fuzz::compare::Job;
 use mosaic_fuzz::compare::check::Checker;
 use mosaic_fuzz::make::{self, Settings};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Program, TyId};
+use mosaic_ir::{
+    Const, Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Program, TyId, TypeTable,
+};
 
 /// Compares functions without parameters in every way of building, and says how many there were.
 fn compare(program: &Rc<Program>, funcs: &[FuncId], describe: impl Fn(usize) -> String) -> usize {
@@ -32,16 +34,6 @@ fn compare(program: &Rc<Program>, funcs: &[FuncId], describe: impl Fn(usize) -> 
                 describe(0).lines().next().unwrap_or_default()
             )
         });
-        for (r, (i, f, x)) in ran.iter().zip(&finished) {
-            eprintln!(
-                "DBG {i} {} {:?} {:?} | {:?} {:?}",
-                program.funcs[*f].name,
-                r.printed.first(),
-                format!("{:?}", r.end).chars().take(60).collect::<String>(),
-                x.printed.first(),
-                format!("{:?}", x.end).chars().take(60).collect::<String>()
-            );
-        }
         let wrong = ran
             .into_iter()
             .map(Ran::comparable)
@@ -64,6 +56,30 @@ fn compare(program: &Rc<Program>, funcs: &[FuncId], describe: impl Fn(usize) -> 
         }
     }
     finished.len()
+}
+
+/// A function that writes texts in a language has a parameter for it. This one calls it with English.
+fn in_english(program: &mut Program, func: FuncId) -> FuncId {
+    let f = &program.funcs[func];
+    if f.params == 0 {
+        return func;
+    }
+    let (ty, span) = (f.locals.raw[0].ty, f.span);
+    let tag = Expr::new(
+        ExprKind::Const(Const::Str("en".into())),
+        TypeTable::STR,
+        span,
+    );
+    let locale = Expr::new(ExprKind::Struct(vec![tag]), ty, span);
+    let call = ExprKind::Call(func, Vec::new(), vec![locale]);
+    let around = Func {
+        params: 0,
+        locals: IndexVec::new(),
+        defaults: Vec::new(),
+        body: FuncBody::Expr(Expr::new(call, f.ret, span)),
+        ..f.clone()
+    };
+    program.funcs.push(around)
 }
 
 /// Programs in source, from the fuzzer. Each prints what it computes.
@@ -103,12 +119,15 @@ fn programs_of_the_fuzzer() {
                     .funcs
                     .iter_enumerated()
                     .find(|(_, f)| f.span.file == file && f.name.as_str() == main)?;
-                // One that writes numbers for people gets the language from the component that calls it.
-                (func.1.params == 0).then_some((i, func.0))
+                Some((i, func.0))
             })
             .collect();
-        let funcs: Vec<FuncId> = mains.iter().map(|(_, func)| *func).collect();
-        done += compare(&whole.fast, &funcs, |i| {
+        let mut program = Program::clone(&whole.fast);
+        let funcs: Vec<FuncId> = mains
+            .iter()
+            .map(|(_, func)| in_english(&mut program, *func))
+            .collect();
+        done += compare(&Rc::new(program), &funcs, |i| {
             format!(
                 "seed {}\n{}",
                 start + (part * 40 + mains[i].0) as u64,

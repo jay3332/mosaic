@@ -18,6 +18,7 @@ mosaic_abi.workspace = true
 mosaic_scene.workspace = true
 mosaic_interp.workspace = true
 mosaic_paint.workspace = true
+mosaic_prove = { path = "../mosaic_prove" }
 mosaic_text.workspace = true
 # Both are small, and have no unsafe code that we would have to write otherwise.
 terminal_size = "0.4"

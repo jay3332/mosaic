@@ -131,6 +131,7 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
     }
     let open = open_comps(program);
     let constant = |code: &Code| uses.constant(&code.expr);
+    let is_left_to_right = program.is_left_to_right();
     program
         .comps
         .iter_enumerated()
@@ -143,6 +144,9 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
                     Given::Always(value) => Some(value.clone()),
                     _ => None,
                 },
+                CellKind::Environment(name) if is_left_to_right && name == "direction" => {
+                    Some(Value::Variant(0, Vec::new().into()))
+                }
                 _ => None,
             };
             comp.cells.iter_enumerated().map(value).collect()

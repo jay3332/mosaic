@@ -10,6 +10,8 @@ test('a program has the languages of the browser, and follows them', () => {
   const listeners = [], heard = [];
   Object.defineProperty(globalThis, 'navigator', { value: { languages: ['fr-CH', 'de-CH', 'en'] }, configurable: true });
   globalThis.addEventListener = (type, f) => listeners.push([type, f]);
+  const root = {};
+  globalThis.document = { documentElement: root, querySelectorAll: () => [] };
   const s = program(), here = l.localeHere(s, tag => ({ $tag: tag }));
   same(here._v, { $tag: 'de-CH' });
   same(l.localeHere(s, () => 0) === here, true);
@@ -26,6 +28,7 @@ test('a program has the languages of the browser, and follows them', () => {
   change(['en-GB', 'de']);
   change(['ja-JP']);
   same(heard, ['de-CH', 'en-GB', 'en-JP']);
+  same(root, { lang: 'en-JP', dir: 'ltr' });
   same(listeners.length, 1);
 });
 test('a locale stays ready', () => {

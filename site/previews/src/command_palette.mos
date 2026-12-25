@@ -7,7 +7,7 @@ export component Preview {
   state red = false
   state searching = false
   computed commands = [
-    Command("Add a target", group: "Tonight", icon: .plus, keys: "⌘N", run: () => add()),
+    Command("Add a target", group: "Tonight", icon: .plus, keys: Shortcut("n"), run: () => add()),
     Command("Sort by name", group: "Tonight", icon: .arrow_down_a_z, run: () => targets = targets.sorted()),
     Command("Start again", group: "Tonight", icon: .rotate_ccw, words: "clear", run: () => targets = []),
     Command("Red light", group: "View", icon: .moon, words: "night dark", run: () => red = !red),

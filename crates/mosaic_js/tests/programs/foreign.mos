@@ -44,6 +44,10 @@ extern js "./library.mjs" {
   func walk(items: List<int>, visit: ((int) -> int)? = none) -> int
   func each(items: List<int>, change: (int) -> int) -> List<int>
   func visit(words: List<string>?, options: Options = Options(), seen: (string, int) -> void) -> List<int>?
+  func once(run: () -> void) -> () -> void = "run => { let left = 1; return () => { if (!left--) throw Error('twice'); run() } }"
+  pure func scale(from: float, to: float) -> (float) -> float = "(a, b) => x => a + (b - a) * x"
+  pure func repeats(text: string) -> Result<((int) -> string)?, string> = "text => { if (!text) throw Error('empty'); return text === '-' ? null : n => text.repeat(n) }"
+  func sum_by(items: List<int>, of: (int) -> int) -> int = "(items, of) => items.reduce((sum, item) => sum + of(item), 0)"
   async func later(n: int) -> int
   async func later_or_not(n: int) -> Result<int, string> = "later"
 }
@@ -96,6 +100,29 @@ func ok_visit() -> string needs { } {
 func ok_fields() -> string needs { } = "${draw(Look())} ${draw(Look(name: "b"))} ${draw(Look(size: 3, wide: true))}"
 func ok_arguments() -> string needs { } = "${told(1)} ${told(1, 2)} ${told(1, c: 3)}"
 func ok_walk() -> string needs { } = "${walk([1, 2])} ${walk([1, 2], n => n * 10)}"
+func twice(give: ((int) -> string)?) -> string {
+  if let known = give { return known(2) }
+  return "none"
+}
+func ok_given() -> string needs { } {
+  once(() => print("once"))()
+  let shown = ["ab", "-", ""].map(text => match repeats(text) {
+    case ok(some) => twice(some)
+    case error(e) => e
+  })
+  return "${scale(0.0, 10.0)(0.25)} ${shown.join(" ")}"
+}
+func bad_given() -> int needs { } {
+  let run = once(() => {})
+  run()
+  run()
+  return 0
+}
+// What foreign code passes to a function can be read with other foreign functions.
+func ok_asks() -> int needs { } {
+  let c = start_counter(5)
+  return sum_by([1, 2], n => n * next(c))
+}
 func ok_whole() -> int = echo(5.0)
 func ok_constants() -> string needs { } = "${most} ${moment()}"
 func ok_percent() -> int = int(percent(100))

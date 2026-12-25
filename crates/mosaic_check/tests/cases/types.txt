@@ -621,3 +621,62 @@ func g(b: Block) -> bool = b is .heading("a")
 >>   5:22 `int`: declared here
 >> match.payload 8:33 `.heading("a")`: the case `heading` has 2 parts, and this pattern is for 1
 >>   fix (likely): use `_` for the parts that don't matter: 8:45 `` -> `, _`
+
+## a type that does not fit the value, and uses that are right
+struct Note { text: string, weight: float = "heavy" }
+const limit: string = 10
+func title(done: bool) -> int {
+  if done { return "Done" }
+  return "Open"
+}
+component Timer {
+  property step: bool = 1
+  state left: float = 25min
+  computed shown: List<int> = ["a", "b"]
+  watch left { left = left - 1s }
+  Column {
+    Text(left.clock_text())
+    Text(title(left <= 0ms))
+    Text(shown.join(", "))
+    if limit > 3 { Timer(step: 2) }
+  }
+}
+func weigh(note: Note) -> float {
+  let factor: string = 1.5
+  return note.weight + factor
+}
+>> type.mismatch 1:45 `"heavy"`: this is a `string`, and a `float` is expected
+>>   fix (likely): write the type `string`: 1:37 `float` -> `string`
+>> type.mismatch 2:23 `10`: this is an `int`, and a `string` is expected
+>>   fix (likely): write the type `int`: 2:14 `string` -> `int`
+>> type.mismatch 4:20 `"Done"`: this is a `string`, and an `int` is expected
+>>   5:10 `"Open"`: the same here
+>>   fix (likely): write the type `string`: 3:27 `int` -> `string`
+>> type.mismatch 8:25 `1`: this is an `int`, and a `bool` is expected
+>>   fix (likely): write the type `int`: 8:18 `bool` -> `int`
+>> type.mismatch 9:23 `25min`: this is a `Duration`, and a `float` is expected
+>>   fix (likely): write the type `Duration`: 9:15 `float` -> `Duration`
+>> type.mismatch 10:32 `"a"`: this is a `string`, and an `int` is expected
+>>   10:37 `"b"`: here too
+>>   fix (likely): write the type `List<string>`: 10:19 `List<int>` -> `List<string>`
+>> type.mismatch 20:24 `1.5`: this is a `float`, and a `string` is expected
+>>   fix (likely): write it as a text: 20:24 `1.5` -> `"1.5"`
+
+## a wrong value that nothing else follows from
+component Timer {
+  state left: Duration = "25min"
+  computed twice: Duration = left * 2.0
+  Text(if left > 3 { left } else { twice.clock_text() })
+}
+>> type.mismatch 2:26 `"25min"`: this is a `string`, and a `Duration` is expected
+>>   fix (likely): write the type `string`: 2:15 `Duration` -> `string`
+>> type.operator 4:11 `left > 3`: `>` can't compare a `Duration` with an `int`
+>>   fix (likely): give the number the unit `ms`: 4:19 `` -> `ms`
+
+## a number that is declared as a text
+component Pen {
+  state pen: string = 4px
+  Text("a", width: pen * 2.0, height: pen / 2.0)
+}
+>> type.mismatch 2:23 `4px`: this is a `px`, and a `string` is expected
+>>   fix (likely): write the type `px`: 2:14 `string` -> `px`

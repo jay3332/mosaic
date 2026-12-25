@@ -73,13 +73,13 @@ impl Default for ImageNode {
 #[derive(Debug)]
 pub(crate) struct IconNode {
     pub icon: Rc<Icon>,
+    /// Its path is the other way round.
+    pub mirrored: bool,
     /// Thickness of its lines at its own size, or 0 when it is filled.
     pub lines: f32,
     /// Tells its path from others.
     pub number: u32,
     pub path: Rc<Path>,
-    /// The path is that of the mirror.
-    pub mirrored: bool,
 }
 
 impl PartialEq for IconNode {
@@ -89,8 +89,6 @@ impl PartialEq for IconNode {
             && self.lines == other.lines
             && self.icon.size == other.icon.size
             && self.icon.fill_rule == other.icon.fill_rule
-            // The next change of the direction asks for it.
-            && self.icon.mirrors == other.icon.mirrors
     }
 }
 
@@ -111,7 +109,8 @@ pub(crate) struct Pictures {
     /// Asked for since the last time the host was told.
     pub wanted: Vec<ImageRef>,
     icons: Vec<Option<Parsed>>,
-    /// Where the path data of an icon is in memory and the size of the mirror it is seen in, or 0, and the number of the icon.
+    /// The number of an icon by where its path data is in memory, and by the bits of the size of its canvas, which is negative
+    /// if it is shown the other way round.
     numbers: QuickMap<(usize, u32), u32>,
     /// Icons were removed, so their numbers will mean others.
     pub renumbered: bool,
@@ -146,10 +145,10 @@ impl Pictures {
         }
     }
 
-    /// Reads the path of an icon, or finds it. `mirrored` gives the one that a mirror shows.
+    /// Reads the path of an icon, or finds it. If it is `mirrored`, left and right change places.
     pub fn icon(&mut self, icon: &Icon, mirrored: bool) -> (u32, Rc<Path>) {
-        let mirror = if mirrored { icon.size.to_bits() } else { 0 };
-        let key = (icon.path.address(), mirror);
+        let size = if mirrored { -icon.size } else { icon.size };
+        let key = (icon.path.address(), size.to_bits());
         if let Some(&number) = self.numbers.get(&key)
             && let Some(Some(parsed)) = self.icons.get(number as usize)
         {
@@ -287,7 +286,7 @@ mod tests {
             path: path.clone(),
             stroke: 2.0,
             fill_rule: FillRule::NonZero,
-            mirrors: false,
+            mirrored: true,
         };
         let mut pictures = Pictures::default();
         let line = Str::from("M4 12h16");
@@ -295,10 +294,11 @@ mod tests {
         assert!(!path.is_empty());
         let (again, same) = pictures.icon(&icon(&line), false);
         assert!(first == again && Rc::ptr_eq(&path, &same));
-        // The one in a mirror has a number of its own.
-        let (mirrored, other) = pictures.icon(&icon(&line), true);
-        assert!(mirrored != first && !Rc::ptr_eq(&path, &other));
-        assert_eq!(pictures.icon(&icon(&line), true).0, mirrored);
+        let (other, turned) = pictures.icon(&icon(&line), true);
+        assert!(other != first && turned.bounds() == path.bounds());
+        let arrow = Str::from("M4 12h2");
+        let bounds = pictures.icon(&icon(&arrow), true).1.bounds();
+        assert_eq!((bounds.left, bounds.right), (18.0, 20.0));
         for n in 0..3 * MOST_ICONS {
             pictures.icon(&icon(&Str::from(format!("M4 {n}h16"))), false);
         }

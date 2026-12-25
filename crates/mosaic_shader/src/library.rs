@@ -23,6 +23,15 @@ fn names(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| word.starts_with("mo_"))
 }
 
+type Gets = fn(Language) -> bool;
+
+/// What the names of blocks end with that only some languages get, in place of the block without that end.
+const SPECIAL: [(&str, Gets); 3] = [
+    ("_high", Language::has_mulhi),
+    ("_exact", Language::keeps_nan),
+    ("_glsl", |language| matches!(language, Language::Glsl)),
+];
+
 /// The helpers that `text` uses, and those that they use, in the dialect. Loops may take so many rounds together.
 pub(crate) fn needed(text: &str, language: Language, rounds: u32) -> String {
     let blocks: Vec<_> = blocks()
@@ -39,12 +48,16 @@ pub(crate) fn needed(text: &str, language: Language, rounds: u32) -> String {
     // Everything comes after what it uses.
     let mut used: Vec<String> = Vec::new();
     for (name, text) in blocks.iter().rev() {
-        let (plain, is_high) = match name.strip_suffix("_high") {
-            Some(plain) => (plain, true),
-            None => (*name, false),
+        let own = SPECIAL
+            .iter()
+            .find_map(|(end, gets)| Some((name.strip_suffix(end)?, gets(language))));
+        let is_there = |name: String| blocks.iter().any(|(other, _)| *other == name);
+        let has_own = || {
+            let mut ends = SPECIAL.iter().filter(|(_, gets)| gets(language));
+            ends.any(|(end, _)| is_there(format!("{name}{end}")))
         };
-        let has_both = blocks.iter().any(|(n, _)| *n == format!("{plain}_high"));
-        if !wanted.contains(plain) || (has_both && is_high != language.has_mulhi()) {
+        let (plain, fits) = own.unwrap_or_else(|| (*name, !has_own()));
+        if !fits || !wanted.contains(plain) {
             continue;
         }
         wanted.extend(names(text));

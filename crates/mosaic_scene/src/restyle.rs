@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::{Extent, Interaction, NodeKind, PropId, Sticky, Tristate};
-use mosaic_layout::LayoutStyle;
+use mosaic_layout::{Edges, LayoutStyle};
 
 use crate::layer::Limits;
 use crate::look::{Inherited, Look, case, set_layout, yes};
@@ -406,7 +406,7 @@ impl Scene {
     }
 
     /// Brings a node's layout style up to date with what the scene itself adds: room for items of a lazy container
-    /// that don't exist, and sizes relative to the anchor of a layer.
+    /// that don't exist, sizes relative to the anchor of a layer, and the edges of the window that the system covers.
     pub(crate) fn adjust_layout(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
@@ -414,7 +414,14 @@ impl Scene {
             .layer()
             .map(|layer| (layer.limits, layer.is_in_window()));
         let base = node.base_layout().clone();
-        if pads == (0.0, 0.0) && layer.is_none() {
+        let [top, right, bottom, left] = self.window.insets;
+        let covered = (ix == self.root && self.window.insets != [0.0; 4]).then_some(Edges {
+            top,
+            end: if self.rtl { left } else { right },
+            bottom,
+            start: if self.rtl { right } else { left },
+        });
+        if pads == (0.0, 0.0) && layer.is_none() && covered.is_none() {
             if self.nodes[ix]
                 .own
                 .as_ref()
@@ -426,7 +433,13 @@ impl Scene {
             }
             return;
         }
-        let style = adjusted(&base, pads, layer);
+        let mut style = adjusted(&base, pads, layer);
+        if let Some(covered) = covered {
+            style.pad.top += covered.top;
+            style.pad.end += covered.end;
+            style.pad.bottom += covered.bottom;
+            style.pad.start += covered.start;
+        }
         let node = &mut self.nodes[ix];
         node.own().base = Some(base);
         if !same_layout(&node.layout, &style) {
@@ -563,6 +576,7 @@ impl Scene {
             old.focus_ring != new.focus_ring && shows_ring,
             old.color != new.color,
         );
+        let resizes = old.text.line != new.text.line;
         match node.kind {
             NodeKind::Text | NodeKind::Span | NodeKind::TextInput => {
                 if reshapes {
@@ -571,7 +585,15 @@ impl Scene {
                     self.repaint_text(ix);
                 }
             }
-            NodeKind::Icon if color => self.mark_paint(ix, Flags::REPAINT),
+            NodeKind::Icon => {
+                // Without a size it is as high as a line.
+                if resizes {
+                    self.mark_layout(ix, false);
+                }
+                if resizes || color {
+                    self.mark_paint(ix, Flags::REPAINT);
+                }
+            }
             _ => {}
         }
         if ring {
@@ -655,11 +677,13 @@ impl Scene {
     fn update_icon(&mut self, ix: u32) {
         let mut icon = None;
         let mut lines = f32::NAN;
+        let mut mirror = true;
         self.each_value(ix, Group::Content, |prop, value| match (prop, value) {
             (PropId::Data, Value::Icon(data)) => icon = Some(data.clone()),
             (PropId::Data, _) => icon = None,
             (PropId::StrokeWidth, Value::F32(v)) => lines = *v,
             (PropId::StrokeWidth, _) => lines = f32::NAN,
+            (PropId::Mirror, value) => mirror = *value != Value::Bool(false),
             _ => {}
         });
         let new = icon.map(|icon| {
@@ -670,14 +694,14 @@ impl Scene {
             } else {
                 own
             };
-            let mirrored = icon.mirrors && self.rtl;
+            let mirrored = self.rtl && mirror && icon.mirrored;
             let (number, path) = self.pictures.icon(&icon, mirrored);
             Box::new(crate::picture::IconNode {
                 icon,
+                mirrored,
                 lines,
                 number,
                 path,
-                mirrored,
             })
         });
         let node = &mut self.nodes[ix];
@@ -688,12 +712,24 @@ impl Scene {
         if old == new.as_ref() {
             return;
         }
-        let resized = old.map(|i| i.icon.size) != new.as_ref().map(|i| i.icon.size);
+        // It is as large as a line of text, whatever it shows, but nothing has no size.
+        let resized = old.is_some() != new.is_some();
+        // One that is mirrored is turned the other way.
+        let is_turned = node.is_mirrored() != new.as_ref().is_some_and(|new| new.mirrored);
+        if is_turned {
+            self.remember(ix);
+        }
+        let node = &mut self.nodes[ix];
         node.content = new.map_or(Content::None, Content::Icon);
         if resized {
             self.mark_layout(ix, false);
         }
-        self.mark_paint(ix, Flags::REPAINT);
+        let what = if is_turned {
+            Flags::REPAINT.and(Flags::MOVED)
+        } else {
+            Flags::REPAINT
+        };
+        self.mark_paint(ix, what);
     }
 }
 

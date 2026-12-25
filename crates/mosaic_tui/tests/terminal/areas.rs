@@ -96,7 +96,23 @@ fn bars_of_a_drawing() {
                 origin: Point::new(n as f32 * 41.0 + 5.7, 18.3),
                 size: Size::new(21.1, size.height - 18.3),
             };
-            canvas.fill_rect(bar, &Paint::Solid(0x2060_e0ff), 3.0);
+            // One of them is a path that is round at its end only, as in the charts of the library.
+            if n != 1 {
+                canvas.fill_rect(bar, &Paint::Solid(0x2060_e0ff), 3.0);
+                continue;
+            }
+            let (left, top) = (bar.origin.x, bar.origin.y);
+            let (right, bottom) = (left + bar.size.width, top + bar.size.height);
+            let at = mosaic_paint::Point::new;
+            let mut path = Path::new();
+            path.move_to(at(left, bottom));
+            path.line_to(at(left, top + 4.0));
+            path.quad_to(at(left, top), at(left + 4.0, top));
+            path.line_to(at(right - 4.0, top));
+            path.quad_to(at(right, top), at(right, top + 4.0));
+            path.line_to(at(right, bottom));
+            path.close();
+            canvas.fill_path(path, &Paint::Solid(0x2060_e0ff), FillRule::NonZero);
         }
     }));
     world.add(&view(NodeKind::Canvas).size(128.0, 128.0));

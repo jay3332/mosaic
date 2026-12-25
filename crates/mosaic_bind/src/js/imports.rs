@@ -57,14 +57,29 @@ const OPERATORS: &[&str] = &[
     "await",
 ];
 
-/// What a script imports, and whether it says somewhere that it is a module.
-pub(super) fn imports(text: &str) -> (Vec<Import>, bool) {
+/// What a script says about where it runs.
+#[derive(Default, Debug)]
+pub(super) struct Found {
+    /// What it imports.
+    pub imports: Vec<Import>,
+    /// Whether it says somewhere that it is a module.
+    pub is_module: bool,
+    /// Where it asks with [`MODE`] whether somebody is looking for mistakes.
+    pub modes: Vec<Range<usize>>,
+}
+
+/// What every bundler replaces with a text.
+pub(super) const MODE: &str = "process.env.NODE_ENV";
+
+/// Reads a script.
+pub(super) fn imports(text: &str) -> Found {
     let mut reader = Reader {
         text: text.as_bytes(),
         at: 0,
     };
     let mut found = Vec::new();
     let mut is_module = false;
+    let mut modes = Vec::new();
     let mut open = Vec::new();
     let mut before = Before::Operator;
     // The last word, if nothing came after it, and the last sign.
@@ -127,6 +142,9 @@ pub(super) fn imports(text: &str) -> (Vec<Import>, bool) {
                 if is_field {
                     continue;
                 }
+                if now == "process" && is_mode(&text[start..]) {
+                    modes.push(start..start + MODE.len());
+                }
                 if OPERATORS.contains(&now) {
                     before = Before::Operator;
                 }
@@ -175,7 +193,21 @@ pub(super) fn imports(text: &str) -> (Vec<Import>, bool) {
             }
         }
     }
-    (found, is_module)
+    Found {
+        imports: found,
+        is_module,
+        modes,
+    }
+}
+
+/// Whether a text begins with [`MODE`] as a value, and not as the place for one.
+fn is_mode(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix(MODE) else {
+        return false;
+    };
+    let is_longer = rest.bytes().next().is_some_and(is_part);
+    let rest = rest.trim_start();
+    !is_longer && (!rest.starts_with('=') || rest.starts_with("=="))
 }
 
 fn is_part(byte: u8) -> bool {
@@ -281,7 +313,7 @@ mod tests {
     use super::imports;
 
     fn names(text: &str) -> Vec<String> {
-        let (found, _) = imports(text);
+        let found = imports(text).imports;
         for import in &found {
             assert_eq!(
                 text[import.at.clone()][1..import.name.len() + 1],
@@ -302,6 +334,17 @@ mod tests {
             names(text),
             ["a", "b", "./d.js", "e", "f", "h", "i", "late j", "m"]
         );
+    }
+
+    #[test]
+    fn questions_for_the_mode() {
+        let text = "if (process.env.NODE_ENV !== 'production') a(\"process.env.NODE_ENV\", `${process.env.NODE_ENV}`); \
+                    process.env.NODE_ENV = 1; o.process.env.NODE_ENV; process.env.NODE_ENVY; // process.env.NODE_ENV";
+        let found = imports(text).modes;
+        let at: Vec<usize> = found.iter().map(|at| at.start).collect();
+        let first = text.find("process").expect("one");
+        assert_eq!(at, [first, text.find("${").expect("one") + 2]);
+        assert!(found.into_iter().all(|at| &text[at] == super::MODE));
     }
 
     #[test]
@@ -337,7 +380,7 @@ mod tests {
             "x = import.meta.url",
             "a();export default 1",
         ] {
-            assert!(imports(text).1, "{text}");
+            assert!(imports(text).is_module, "{text}");
         }
         for text in [
             "module.exports = 1",
@@ -346,7 +389,7 @@ mod tests {
             "a = { export: 1 }",
             "'export {}'",
         ] {
-            assert!(!imports(text).1, "{text}");
+            assert!(!imports(text).is_module, "{text}");
         }
     }
 

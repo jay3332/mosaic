@@ -173,7 +173,7 @@ pub trait Tree {
         None
     }
     /// Height of one line of a `TextInput` with several lines. It scrolls what doesn't fit, so it can be less high than its content, down to that.
-    /// `None` for one that is always as high as its content.
+    /// `None` for one with a single line, which is in the middle where it's higher or lower than that.
     fn one_line(&self, id: Self::Id) -> Option<f32> {
         let _ = id;
         None

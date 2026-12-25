@@ -4,7 +4,7 @@ The web target leaves layout to the browser. This document says which CSS gives 
 It is meant to be followed literally: [`tests/css`](../../tests/css/README.md) reads the style sheet below out of this file, gives random trees the classes described here, and compares every box in a browser with the engine.
 Boxes are the same in Chromium, Firefox and Safari except where [the end of this document](#where-a-browser-differs) says so.
 
-Contents: [Parts](#parts) · [Stylesheet](#stylesheet) · [Classes of a view](#classes-of-a-view) · [Containers](#containers) · [Other views](#other-views) · [What a view says about its content](#what-a-view-says-about-its-content) ·
+Contents: [Parts](#parts) · [Stylesheet](#stylesheet) · [Classes of a view](#classes-of-a-view) · [Containers](#containers) · [Other views](#other-views) · [Text and its directions](#text-and-its-directions) · [What a view says about its content](#what-a-view-says-about-its-content) ·
 [When things change](#when-things-change) · [Properties and their CSS](#properties-and-their-css) · [Why](#why) · [Where a browser differs](#where-a-browser-differs)
 
 ## Parts
@@ -20,7 +20,7 @@ The `<body>` has the class `C` and is as large as the window, so the outermost v
 
 The class of a container must be on the parent element of its children's elements. Nothing may stand between them, except where this document says so. Comments and empty text nodes are fine.
 
-Most views are one element. A few are two or three: text that is cut, `TextInput`, `Scroll`, a `Grid` with `.fit` or `.fill` and limits, and [some pictures and canvases](#pictures-of-two-elements). Then *the view* is the outermost one. It has the classes and values of the tables below, and everything that its parent looks at.
+Most views are one element. A few are two or three: text that is cut or has a `text_direction`, `TextInput`, `Scroll`, a `Grid` with `.fit` or `.fill` and limits, and [some pictures and canvases](#pictures-of-two-elements). Then *the view* is the outermost one. It has the classes and values of the tables below, and everything that its parent looks at.
 
 ## Stylesheet
 
@@ -53,10 +53,10 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
 /* What is inside of `.cut`: text, and fields, which cover its padding. */
-.ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; }
-.clip { white-space: pre; overflow: clip; }
-.cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; margin: 0; padding: inherit; border: 0; }
-.cut > textarea { field-sizing: content; min-height: 100%; max-height: 100%; }
+.ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; unicode-bidi: plaintext; }
+.clip { white-space: pre; overflow: clip; unicode-bidi: plaintext; }
+.cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; min-height: 100%; max-height: 100%; margin: 0; padding: inherit; border: 0; }
+.cut > textarea { field-sizing: content; }
 .area { grid-auto-rows: minmax(0, 1fr); }
 
 /* Scrolls: what scrolls, S…, is a plain block around the container of the children, X Y Z. `.scroll` is an element around both. */
@@ -120,7 +120,7 @@ img.ratio { width: fit-content; }
 .oy > :is(.fy, .fl):not(img) { height: var(--ny) !important; min-height: min(100%, var(--xy)) !important; max-height: none !important; }
 
 /* A word that is longer than its place breaks. */
-.C > .tx, .B > .tx { max-width: 100%; }
+.R > .tx, .C > .tx:not(.w), .B > .tx { max-width: 100%; }
 
 /* What cuts or scrolls something shrinks, and what holds such a view. A field with several lines keeps one. */
 .C > .s:not(.h, .ratio), .C > .s.fl { flex-shrink: 1; min-height: var(--line, 0px); }
@@ -128,6 +128,7 @@ img.ratio { width: fit-content; }
 
 /* Content of scrolls is never narrower than it wants to be along the axis. */
 .X > .m { flex-shrink: 0; }
+.X > .tx { max-width: none; }
 .X > .fx, .X > .fl { min-width: max-content; }
 .Z > .m:not(.w, .L) { min-width: max-content; }
 
@@ -238,7 +239,7 @@ Words used in the tables:
 | When | Classes | Values |
 |---|---|---|
 | It can be cut short, whatever the height is | `s` | `--line` for a `TextInput` with several lines, see [there](#other-views) |
-| `Text`, own width, no `max_width`, and the height isn't one that gives the width | `tx` | |
+| `Text` without `max_width`, unless its width is in px or `%`, or the height gives it. With `fill`, whatever its width is | `tx` | |
 | `Box`, and a child [doesn't fill](#what-a-view-says-about-its-content) x | `ox` | |
 | `Box`, and a child doesn't fill y | `oy` | |
 | Fills x or has `fill`, in a `Box` with `ox` | | `--nx:` `min_width`, `--xx:` `max_width`, those that are set |
@@ -258,6 +259,8 @@ Words used in the tables:
 | Borders | | `border-block-width: top bottom; border-inline-width: start end`. Colors and styles of single edges are logical too: `border-block-start-color`, `border-inline-end-style` and so on. Browsers divide a corner between two edges along the line from its outer to its inner corner |
 
 `offset_x` and `offset_y` don't take part in layout: `translate: calc(x * var(--dir, 1)) y`, with `--dir: -1` in right-to-left content. `z` is `z-index`.
+
+`theme: T` is no class but the attribute `data-theme`, on the element itself. The rule of each theme that is used so sets all tokens that the program has as variables, in its light or its dark form. A program that sets no theme for a part has none of these rules. A `Layer` is always inside the element of the view that it is written in, also while the browser shows it above everything else. So it has the theme of that part without doing anything, and so has its scrim.
 
 ### Alignment
 
@@ -329,7 +332,9 @@ With `overflow: .ellipsis` or `.clip` it is two elements. The view also has the 
 | `.ellipsis`, one line | `ell` | |
 | `.ellipsis`, `max_lines: 3` | `ell` | `-webkit-line-clamp: 3; word-break: normal` |
 | `.ellipsis`, `max_lines: 0` | `ell` | `-webkit-line-clamp: none; word-break: normal` |
+| `.ellipsis`, `wrap: .off`, `max_lines: 3` or 0 | `ell` | `text-overflow: ellipsis; word-break: normal`, and `-webkit-line-clamp: 3`, or `99999` for 0 |
 | `.clip` | `clip` | `max-height: 3lh` with `max_lines: 3` |
+| `.wrap`, with a `text_direction` | | `display: flow-root`. With `max_lines: 3` also `overflow: clip; max-height: 3lh` |
 
 ```html
 <p class="m cut"><span class="ell">A long title</span></p>
@@ -337,18 +342,18 @@ With `overflow: .ellipsis` or `.clip` it is two elements. The view also has the 
 
 One element is enough for `.ellipsis` where one character more or less doesn't matter: `<p class="m ell" style="min-width: 0">` can shrink to nothing as well, but the views around it count one character as its least width instead of 0.
 
-**TextInput** is two elements. The view also has the class `cut`, and `area` when it is `multiline`. In it is the `<input>` or `<textarea rows=1>`, with the padding of the view as a negative margin:
+**TextInput** is two elements. The view also has the classes `cut` and `area`. In it is the `<input>` or `<textarea rows=1>`, with the padding of the view as a negative margin:
 
 ```html
-<div class="m cut" style="padding-block: 8px; padding-inline: 12px"><input style="margin-block: -8px; margin-inline: -12px"></div>
+<div class="m cut area" style="padding-block: 8px; padding-inline: 12px"><input style="margin-block: -8px; margin-inline: -12px"></div>
 ```
 
-The field inherits the padding and so covers all of the view, and a click anywhere in it places the caret. Without padding there is no margin. The border belongs to the view. A `<textarea>` is as high as its text, and scrolls when the view is lower.
-Where there is little room, a view with `area` gets lower, down to one line: `--line: calc(1lh + 18px)` with the frame, and at most `max_height`.
+The field inherits the padding and so covers all of the view, and a click anywhere in it places the caret. Without padding there is no margin. The border belongs to the view. An `<input>` keeps its line in the middle, whether the view is higher than it or lower, and that is where the baseline is. A `<textarea>` begins at the top, is as high as its text, and scrolls when the view is lower.
+Where there is little room, a view that is `multiline` gets lower, down to one line: `--line: calc(1lh + 18px)` with the frame, and at most `max_height`.
 
 **Image** is an `<img>`. It says how the picture fits into its box with `object-fit`, and which part stays or where it stands with `object-position`, out of its `align`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
 
-**Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes. Some are two elements, see below. The `<path>` of an icon that `mirrors` has the attribute `data-m`, and one rule turns all of them around on a page from right to left: `[data-m]{transform:scaleX(var(--dir,1));transform-origin:50%}`. It is only in the style sheet of a program that has such an icon and can be shown from right to left.
+**Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes. It is as large as a line of the font around it, `--icon: 1lh`, unless its `width` or `height` says something else. Some are two elements, see below.
 
 **Canvas** is a `<canvas>`. The style sheet has the rules that make it ask for no room, whatever its `width` and `height` attributes are. With `aspect` it is two elements, because browsers size replaced elements with a ratio by other rules: the view is a `<div>` that also has the class `rel`, and the `<canvas>` in it has the class `over`.
 
@@ -357,7 +362,7 @@ Where there is little room, a view with `area` gets lower, down to one line: `--
 Browsers size replaced elements by rules of their own, and Safari by others than Chromium and Firefox. Where that shows, the view is a `<div>` that also has the class `rel`, and what is drawn is in it and has the class `over`, as for a `Canvas` with `aspect`:
 
 ```html
-<div class="m fx hy pic icon rel by" style="--icon: 24px; --by: calc((100% + 8px) / 1 - 8px); padding: 4px"><svg class="over" viewBox="0 0 24 24">…</svg></div>
+<div class="m fx hy pic icon rel by" style="--icon: 1lh; --by: calc((100% + 8px) / 1 - 8px); padding: 4px"><svg class="over" viewBox="0 0 24 24">…</svg></div>
 ```
 
 - An `Icon`, unless its height is in px, or is own while the width is own or px. With `fill` it always is. So the usual icons are one element.
@@ -367,6 +372,49 @@ An `Icon` with `by` has its natural width in `--icon`, without the frame, and li
 An `Icon` of two elements that fills or is filled along a `Row`, `Flow` or horizontal `Scroll` and has a `max_width` also gets `--least: var(--icon)`.
 
 **Platform** views are a `<div>` with the class `cut` around whatever the native component makes.
+
+### Text and its directions
+
+There are two directions: that of the page, and that of a text ([chapter 12](../../spec/src/chapters/12-text.typ)). The page has `dir="rtl"` on `<html>` or it doesn't, and that decides where children, padding and the lines of a text begin. A text runs as its first letter does, on every page: "+12%" and "Hello!" look the same everywhere.
+HTML knows only one direction for both, so a few rules take them apart.
+
+| Where | CSS | What it does |
+|---|---|---|
+| every element, in the reset | `unicode-bidi: plaintext` | Each line of the program's text finds its direction by itself |
+| in a `Text` with `Span`s, all of these | `unicode-bidi: normal` | They are parts of one text. With `plaintext`, each would be a small paragraph for itself |
+| `<body>` | `text-align: var(--start, left)` | Lines begin on the side of the page. The initial value `start` would mean that of each text |
+| `text_align: .start`, `.end` | `text-align: var(--start, left)`, `var(--end, right)` | |
+| `text_align: .justify` | `text-align: justify; text-align-last: var(--start, left)` | |
+| `text_direction: .right_to_left` | `direction: rtl; unicode-bidi: normal` | It is on the element *in* the view: on the `<span>` in a `Text`, which needs one for that, and on the `<input>`. The padding of the view would change its sides with it |
+| `Icon` with data that are `mirrored`, unless `mirror: false` | `--flip: var(--dir, 1)` | `path { scale: var(--flip, 1) 1; transform-origin: 50% }` turns it round |
+
+Three custom properties say what a page that runs from the right has the other way round:
+
+```css
+[dir=rtl] { --dir: -1; --start: right; --end: left }
+[dir=rtl] [dir=ltr] { --dir: 1; --start: left; --end: right }
+```
+
+What isn't used is left out. A program that is never shown from right to left has none of it: `left` and `right`, and `padding-left` in place of `padding-inline-start`. It can be if it has a language that is written that way, or if a test sets `direction`. In every other program `direction` is a constant, so what a component does only from right to left isn't there either.
+
+The margins of an `<input>` with a `text_direction` are the only ones that need more thought: `margin-inline-start` is on the side where *its* lines begin, and the padding that it covers is on the sides of the *page*. If `pad_start` and `pad_end` are `S` and `E`, and `D` is 1 for a text from the left and -1 for one from the right:
+
+```css
+margin-inline: calc((S + E) * -.5 - (S - E) * .5 * D * var(--dir, 1)) calc((S + E) * -.5 + (S - E) * .5 * D * var(--dir, 1))
+```
+
+On a `<canvas>`, `direction` of the context is set for each text by its first letter, and `textAlign` is `left`, `center` or `right`.
+
+Lines have these rules besides:
+
+| Property | CSS |
+|---|---|
+| `wrap: .balance` | `text-wrap: balance` |
+| `wrap: .off`, of a `Text` or a `Span` | `white-space: pre` |
+| `raise: 6px` of a `Span` | `position: relative; bottom: 6px`. `vertical-align` would make the line higher |
+| `font` of a `Span` whose `line` is not higher than that of the text | `line-height: 0`, after `font` |
+| `font` of a `Span` whose `line` is higher | nothing more |
+| `font` of a `Span`, where it isn't known which is higher | `line-height: clamp(0px, (20px - 1lh) * 1e5, 20px)` for a line of 20px. In `line-height`, `1lh` is a line of the element around it, so this is 0 or 20px |
 
 **Custom layouts** are a `<div>` with the class `rel`. Its children are `position: absolute; grid-area: 1 / 1`, which places them in its content box, and get `inset-inline-start`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
 
@@ -541,7 +589,7 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`.box { grid-template: minmax(0, 1fr) / 100% }`** makes percentages and `.fill` in a `Box` mean the box. With `auto` tracks a child that is too large would make the cell larger than the box, and `.center` would center in that. `100%` as the height of the row is the same in Chromium, but not in Firefox when the box hugs.
 - **`.cl` has a grid with `minmax(0, 1fr)` both ways** for the same reason as text that is cut: its least width is 0 for everything around it, and the natural width is that of the container in it.
 - **`ox` and `oy`.** In a cell, `width: 100%` counts as the natural width of its content while the box looks for its own. With `width: 0; min-width: 100%` it counts as 0, because the percentage is 0 there, and is all of the box afterwards. So `min_width` becomes the width, and `max_width` a limit inside of `min-width`.
-- **`tx`**: `overflow-wrap: break-word` breaks a word only if the box is narrower than it, but the least width of a flex item or a hugging box is that of the word. In a `Row` this is what is wanted.
+- **`tx`**: `overflow-wrap: break-word` breaks a word only if the box is narrower than it, but the least width of a flex item or a hugging box is that of the word. In a `Row` this is what is wanted as long as the word fits the row: `max-width` is stronger than that least width, which `min-width: auto` never lets go beyond it.
 - **`minmax(0, 1fr)`**: a plain `1fr` can't be narrower than its content, so columns of the same weight would have different widths.
 - **`.grid { grid-auto-rows: minmax(max-content, auto) }`**: rows hug. With `auto` alone, a row with a scroll or picture in it would get lower than its content when the grid has too little height.
 - **`span min(var(--span), var(--in))`**: a span of more columns than there are would add columns.
@@ -562,9 +610,13 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`--kt` and the like.** Where the content scrolls itself, a browser subtracts its padding, so without `--kt: -12px` a view would stick 12px below the edge. They are custom properties because a sticky view can be anywhere in the scroll, and each scroll sets all of them again so that nothing comes from one further out.
   `auto`, for the axis along which it doesn't scroll, keeps a view from being moved when it sticks out there.
 - **`al`, `str` and `normal`** are there for pictures and views with `aspect`. Where these are stretched, Firefox takes the wrong side as given, so they get `width: 100%` instead, which only the parent's `align` allows. Safari needs `height: auto` for a picture's height to follow from its width, and that would be stretched in a row.
-- **`.cut` has `grid-auto-rows: max-content`**, so that text in a view that is lower than a line keeps its height and its baseline. `area` replaces that with `minmax(0, 1fr)`: a `<textarea>` is as high as its view.
+- **`.cut` has `grid-auto-rows: max-content`**, so that text in a view that is lower than a line keeps its height and its baseline. `area` replaces that with `minmax(0, 1fr)`: a field is as high as its view.
 
-Right-to-left needs nothing but `dir="rtl"`: all properties here are logical.
+- **`line-height: 0` of a `Span`.** Each part of a line asks for its own height around its own baseline. Two fonts with a line of 20px have their baselines at different places in it, so together they would need 21 or 22px. Section 12 counts the line of a `Span` only if it is higher than that of the text.
+- **`-webkit-line-clamp: 99999`.** Where lines aren't broken, `text-overflow` ends each of them with "…". In a `-webkit-box`, Chromium does that only for lines that `line-clamp` counts, and with `none` it counts none.
+- **`text-align: var(--start, left)`, not `match-parent`.** That would say the same without a custom property, but Chromium knows it only as `-webkit-match-parent`.
+
+All sides in the style sheet are logical, so the rest of a page from right to left needs nothing but `dir="rtl"`.
 
 ## Where a browser differs
 
@@ -578,6 +630,8 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 - **An `Icon` across several rows or columns.** In a browser its size is a length that is given, and in the engine it is that of the content. Tracks that hug make room for what is given first. This only matters if something else is across some of the same tracks, and as many: they can then be a few pixels larger in the browser.
 - **Pictures that can't be loaded** have the size 0 in the engine. A browser may show the `alt` text in place of one, which takes space.
 - **Text** breaks into lines by the browser's own rules and font metrics, unless the program is built with `.exact`.
+- **A line that ends in "…"** on a page of the other direction, as English on a page in Hebrew, begins on its own side in a browser: at the left of its box, a few px before the place where it would end at the right. The engine moves it to the right, as every other line that fits.
+- **`wrap: .balance`** needs Safari 17.5 or newer. Older ones break the lines as without it.
 - **Chinese and Japanese punctuation** that is half as wide (section 12.3) is `text-spacing-trim: normal`, which is the initial value, so nothing has to be written for it. Only Chromium has it, since version 123. Firefox (152) and Safari (26.3) don't know the property and set all signs in full, so a line of such text can be longer there and break earlier. Chromium differs from section 12.3 in this:
   - It does it only in fonts with the feature `halt`. Some fonts of macOS don't have that, such as Songti.
   - At the end of a line, only brackets and quotation marks get narrower, not commas, full stops, colons and semicolons, and none that a space follows.

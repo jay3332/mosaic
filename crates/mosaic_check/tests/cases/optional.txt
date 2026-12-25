@@ -518,3 +518,15 @@ func same(name: string?) -> bool = "Ana" == name ?? ""
 >>   fix (certain): replace `none` first: 2:75 `` -> `(`, 2:88 `` -> `)`
 >> type.not_optional 3:36 `"Ana" == name`: `??` takes all of this as the value that may be `none`, and it is a `bool`
 >>   fix (likely): replace `none` first: 3:45 `` -> `(`, 3:55 `` -> `)`
+
+## the largest item of a list that may be empty
+struct Line2 { id: int  price: float }
+func next(lines: List<Line2>) -> int = (lines.map(l => l.id).max() ?? 0) + 1
+func cheapest(prices: List<float>) -> float = prices.min() ?? 0.0
+func right(prices: List<float>) -> float = prices.min_by(p => p) ?? prices.max()
+>> type.not_optional 2:41 `lines.map(l => l.id).max()`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   note: `max()` stops the program if the list is empty, and `max_by(x => x)` is `none` then
+>>   fix (certain): use `.max_by(x => x)`: 2:61 `.max()` -> `.max_by(x => x)`
+>> type.not_optional 3:47 `prices.min()`: this is a `float`, which is never `none`, so `??` has nothing to replace
+>>   note: `min()` stops the program if the list is empty, and `min_by(x => x)` is `none` then
+>>   fix (certain): use `.min_by(x => x)`: 3:53 `.min()` -> `.min_by(x => x)`

@@ -12,7 +12,7 @@ Look comes from the theme through tokens. `mosaic docs tokens` says what each is
 | `motion` | `quick settle enter exit page` |
 | `control` | `small 28 · height 36 · large 44 · icon 16 · target 24 · track 24 · entry 32 · line 40 · bar 56` |
 
-**Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark, also with your own colors.
+**Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark, also with your own colors. For others: `back.readable()` is white or black, and `color.accent.readable_on([color.surface])` the nearest color that can be read there.
 
 ## A theme
 
@@ -20,7 +20,7 @@ Look comes from the theme through tokens. `mosaic docs tokens` says what each is
 theme Orchard {
   look {
     hue = 140.0 // of grays and backgrounds
-    accent_hue = 150.0 // of what stands out
+    accent_hue = 150.0 // of `color.accent`, and links and rings follow that
     vividness = 0.9
     tint = 1.4 // how much of the hue the grays have
     roundness = 1.5 // 0 is square

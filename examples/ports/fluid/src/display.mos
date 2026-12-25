@@ -1,9 +1,8 @@
-//! From the smoke to what one sees: light and shade, rays and glow, and then a file, because numbers can't be painted as they are.
+//! From the smoke to what one sees: light and shade, rays and glow, and then the colors of the pixels.
 
 import bloom.{bloom}
 import field.{Field, Raster}
 import light.{Light}
-import png.{png}
 import settings.{Settings}
 import shaders
 import sunrays.{sunrays}
@@ -28,38 +27,38 @@ export func display(dye: Field<Light>, settings: Settings, aspect: float, grid: 
   })
 }
 
-/// A file with the smoke in front of `back`, or in front of nothing. The brighter the smoke, the less is seen of what is behind it.
-export func picture(light: Field<Light>, back: Color?) -> Bytes {
+/// Red, green, blue and alpha of each pixel, with the smoke in front of `back`, or in front of nothing. The brighter the smoke, the less is
+/// seen of what is behind it.
+export func colors(light: Field<Light>, back: Color?) -> Bytes {
   let grid = light.grid
   let red = float(back?.red ?? 0)
   let green = float(back?.green ?? 0)
   let blue = float(back?.blue ?? 0)
-  var rows: Bytes = []
+  var all: Bytes = []
   for y in 0..<grid.height {
-    // Files begin at the top.
+    // Pictures begin at the top.
     let row = (grid.height - 1 - y) * grid.width
-    // No change between neighbors, says PNG with this.
-    rows.push(0)
     for x in 0..<grid.width {
       let it = light.cells[row + x]
       let cover = min(it.peak, 1.0)
       let grain = grain(x, y)
       if back == none {
-        // Files have the color of the smoke itself, not mixed with how much of it there is.
+        // Pictures have the color of the smoke itself, not mixed with how much of it there is.
         let part = 255.0 / max(cover, 0.0001)
-        rows.push(byte(it.red * part, grain))
-        rows.push(byte(it.green * part, grain))
-        rows.push(byte(it.blue * part, grain))
-        rows.push(byte(cover * 255.0, grain))
+        all.push(byte(it.red * part, grain))
+        all.push(byte(it.green * part, grain))
+        all.push(byte(it.blue * part, grain))
+        all.push(byte(cover * 255.0, grain))
       } else {
         let rest = 1.0 - cover
-        rows.push(byte(it.red * 255.0 + red * rest, grain))
-        rows.push(byte(it.green * 255.0 + green * rest, grain))
-        rows.push(byte(it.blue * 255.0 + blue * rest, grain))
+        all.push(byte(it.red * 255.0 + red * rest, grain))
+        all.push(byte(it.green * 255.0 + green * rest, grain))
+        all.push(byte(it.blue * 255.0 + blue * rest, grain))
+        all.push(255)
       }
     }
   }
-  return png(grid.width, grid.height, rows, has_alpha: back == none)
+  return all
 }
 
 /// The whole number below or above, as `grain` decides. Always the nearest one would make steps in soft light that one can see.
@@ -86,22 +85,19 @@ func as_seen(light: float) -> float {
 
 const two: Field<Light> = Field(Raster(1, 2), cells: [Light(0.5, 0.0, 0.0), Light(0.0, 3.0, 0.0)])
 
-/// The part of the file with the pixels, and the zero before each row.
-func pixels(file: Bytes) -> Bytes = file.slice(48, file.count - 20)
-
 test "what is dim shows the background, and the top row comes first" {
-  let bytes = pixels(picture(two, rgb(0, 0, 200)))
+  let bytes = colors(two, rgb(0, 0, 200))
   expect bytes.count == 8
-  expect bytes.slice(0, 4) == [0, 0, 255, 0]
-  expect bytes[5] == 127 || bytes[5] == 128
-  expect bytes.slice(6, 8) == [0, 100]
+  expect bytes.slice(0, 4) == [0, 255, 0, 255]
+  expect bytes[4] == 127 || bytes[4] == 128
+  expect bytes.slice(5, 8) == [0, 100, 255]
 }
 
-test "without a background, the file says how much of the smoke there is" {
-  let bytes = pixels(picture(two, none))
-  expect bytes.slice(0, 5) == [0, 0, 255, 0, 255]
-  expect bytes.slice(5, 9) == [0, 255, 0, 0]
-  expect bytes[9] == 127 || bytes[9] == 128
+test "without a background, the picture says how much of the smoke there is" {
+  let bytes = colors(two, none)
+  expect bytes.slice(0, 4) == [0, 255, 0, 255]
+  expect bytes.slice(4, 7) == [255, 0, 0]
+  expect bytes[7] == 127 || bytes[7] == 128
 }
 
 test "the grain rounds as often up as the number wants" {

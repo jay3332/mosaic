@@ -2,6 +2,10 @@
 Link("a", href: "‹/¦›alpha")
 === link.nowhere warning view
 Text { Span("a", href: ‹"https://example.org"¦"example.org"›) }
+=== shortcut.text view
+Keys(shortcut: Shortcut("‹a¦A›"))
+=== shortcut.text view
+Keys(shortcut: Shortcut.types("‹n¦⌘N›"))
 === component.duplicate_member
 component Alpha { state n = 0; state ‹m¦n› = 1; "$n" }
 === component.self

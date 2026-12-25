@@ -193,6 +193,7 @@ impl Small {
                         name: f.name.name,
                         ty: self.ty_or(&f.ty, quietly),
                         default: None,
+                        has_other_default: false,
                         is_private: f.is_private,
                     });
                     let fields = fields.collect();

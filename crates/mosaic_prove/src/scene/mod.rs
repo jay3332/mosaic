@@ -64,6 +64,9 @@ pub struct Scene {
     inside: Vec<CompId>,
 }
 
+/// The call of a component, the scope around it and the locals there.
+pub type Made = (Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>);
+
 /// An instance of a component in the view.
 #[derive(Clone, Debug)]
 pub struct Shown {
@@ -71,8 +74,8 @@ pub struct Shown {
     pub scope: Scope,
     /// When it is there.
     pub there: Formula,
-    /// How it was made: the call, the scope around it and the locals there. `None` for the component that is looked at.
-    pub made: Option<(Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>)>,
+    /// How it was made. `None` for the component that is looked at.
+    pub made: Option<Made>,
     /// How many nodes there were before it.
     pub nodes_before: usize,
 }

@@ -1,6 +1,6 @@
 //! Goes through all functions, constants and defaults, and checks the code of each.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
@@ -86,7 +86,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(super) fn env_of(&self, func: FuncId, generics: Rc<[GenericParam]>) -> Env {
+    pub(super) fn env_of(&self, func: FuncId, generics: Arc<[GenericParam]>) -> Env {
         let info = &self.funcs[func];
         Env {
             module: info.module,
@@ -125,7 +125,7 @@ impl<'a> Checker<'a> {
         }
         let names = info.names.clone();
         let needs = info.needs.clone().unwrap_or_default();
-        let generics: Rc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
+        let generics: Arc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
         let env = self.env_of(id, generics);
         let this = self.this_of(owner);
         match source {

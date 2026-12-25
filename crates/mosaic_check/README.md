@@ -56,18 +56,25 @@ A diagnostic is for somebody who doesn't know yet what the rule is.
 - Names from other languages are known: `hover` in a rule, `useState`, `.flex_start`, `string.length`. See `suggest` and `body/meant.rs`.
 - Every code has an entry in `codes`, with an example that is wrong and one that is right. Both are checked by a test, and `mosaic explain` shows them.
 
-Things that follow from an error elsewhere are left out in `finish.rs`: a name isn't unused if the code that would use it couldn't be read.
+Things that follow from an error elsewhere are left out in `finish.rs`: a name isn't unused if the code that would use it couldn't be read. `misfits.rs` leaves out what is wrong with the uses of a declaration whose type doesn't fit its value. What people from other languages write is in `suggest/`, and `body/meant.rs`, `body/unknown.rs`, `body/hidden.rs` and `body/called_on.rs` find what a name that nothing has stands for at its place. A name that doesn't exist hides more where it is declared, and the checker remembers that:
+
+- `extend Nodee { … }`: its members are missing on the type that was meant (`Checker::homeless`).
+- `extend Fish: Anmal` and `<T: Anmal>`: the type may have any trait and any member (`Checker::may_have_more`).
+- `consume storge`: nothing is said about the service that is used without being consumed.
+- `f(missing, x => x.id)`: a type parameter that only the wrong argument says is of the type `Error` for the other ones (`Body::unknown_after_mistake`).
 
 ## Tests
 
 | Test | What it does |
 |---|---|
-| `golden` | the programs in `tests/cases`, with exactly the diagnostics that stand there. Every fix is applied, and has to help. Programs without errors go through all steps of the IR |
+| `golden` | the programs in `tests/cases`, with exactly the diagnostics that stand there. Every fix is applied, and has to help. Programs without errors go through all steps of the IR. `habits.txt` and `habits_in_tests.txt` have what people write who know other languages and frameworks |
 | `lowered` | what becomes of components, as text |
 | `spec` | every example and every error rule of the specification |
 | `examples`, `documents` | everything in `examples`, the guide, the skills and what `mosaic new` starts with: nothing is said about it |
 | `precedence` | which value counts, against the algorithm of the specification |
 | `random` | programs that were changed at random: no panic, places that exist, fixes that don't break anything |
+| `random_packages` | the same for packages that use each other |
+| `large` | deep nesting, long chains, big literals and many components end in time and without a full stack |
 | `index…`, `look` | what tools ask |
 | `library`, `themes` | the library in `std` by itself, and its colors for every hue |
 
@@ -75,4 +82,5 @@ Things that follow from an error elsewhere are left out in `finish.rs`: a name i
 UPDATE=1 cargo test -p mosaic_check --test golden          # writes what was found; look at the changes
 CASES=themes,style cargo test -p mosaic_check --test golden
 ROUNDS=100000 SEED=7 cargo test -p mosaic_check --test random
+LAST=folder cargo test -p mosaic_check --test random       # keeps what each thread is at, for a program that never ends
 ```

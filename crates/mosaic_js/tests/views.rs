@@ -1,4 +1,5 @@
-//! Programs with views, in Chromium: they do and show the same as in the interpreter. Without Playwright nothing is tested.
+//! Programs with views do and show the same as in the interpreter: in Chromium, and as far as it goes in Node with a small DOM, for which nothing has to be installed.
+//! Without Playwright, only that is tested.
 //!
 //! `MOSAIC_ALL=1` takes all examples and all modules of the standard library, which takes some minutes.
 
@@ -6,7 +7,7 @@ mod common;
 
 use std::rc::Rc;
 
-use common::app::{App, browser, build, repository, run_tests};
+use common::app::{App, Outcome, browser, build, repository, run_tests, run_tests_in_node};
 use mosaic_abi::{Role, Tristate};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::Memory;
@@ -19,12 +20,24 @@ fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
 }
 
+/// Its root views have different widths, and the width decides which one is shown. The checker doesn't take that (`layout.cyclic`).
+const REFUSED: &str = "a_root_that_is_replaced.mos";
+
 /// The programs that check the model of the specification print what the model says, in both kinds of builds.
 #[test]
 fn scenarios() {
-    if !common::has_browser() {
-        return;
+    if common::has_browser() {
+        check_scenarios(run_tests);
     }
+}
+
+/// The same without a browser.
+#[test]
+fn scenarios_in_node() {
+    check_scenarios(run_tests_in_node);
+}
+
+fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
     let folder = "spec/model/scenarios";
     let mut names: Vec<String> = std::fs::read_dir(repository().join(folder))
         .expect("the scenarios")
@@ -34,7 +47,7 @@ fn scenarios() {
                 .into_string()
                 .expect("a name")
         })
-        .filter(|name| name.ends_with(".mos"))
+        .filter(|name| name.ends_with(".mos") && name != REFUSED)
         .collect();
     names.sort();
     assert!(!names.is_empty());
@@ -44,7 +57,7 @@ fn scenarios() {
             .map(|name| build(&format!("{folder}/{name}"), &Entry::Tests, is_dev))
             .collect();
         let mut wrong = Vec::new();
-        for (name, tests) in names.iter().zip(run_tests(&apps)) {
+        for (name, tests) in names.iter().zip(run(&apps)) {
             let source = std::fs::read_to_string(repository().join(folder).join(name)).unwrap();
             let (_, wanted) = source.split_once("/* log\n").expect("a log");
             let wanted = wanted.split("*/").next().unwrap_or("").trim_end();
@@ -120,39 +133,49 @@ fn test_blocks() {
     }
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
-    let builds = TESTED
-        .iter()
-        .chain(more)
-        .flat_map(|path| [(path, true), (path, false)]);
-    for (path, is_dev) in builds {
-        let app = build(path, &Entry::Tests, is_dev);
-        let program = Rc::clone(&app.program);
-        let found = run_tests(&[app]).remove(0);
-        assert_eq!(
-            found.len(),
-            program.tests.len(),
-            "{path}: {:?}",
-            found[0].error
-        );
-        for (i, found) in found.iter().enumerate() {
-            let platform = Box::new(Memory::default());
-            let mut runtime = Runtime::new(Rc::clone(&program), platform, Default::default());
-            let end = runtime.run_test(i);
-            let platform: &mut dyn std::any::Any = runtime.platform();
-            let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
-            let wanted = end.as_ref().map_or_else(|trap| trap.code().name(), |()| "");
-            if found.code() != wanted && !is_rounded(&end)
-                || found.printed != memory.printed.join("\n")
-            {
-                let error = found.error.as_deref().unwrap_or("it is right");
-                wrong.push(format!(
-                    "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\n",
-                    found.name
-                ));
-            }
+    for path in TESTED.iter().chain(more) {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same without a browser, where nothing has an exact place.
+#[test]
+fn test_blocks_in_node() {
+    let mut wrong = Vec::new();
+    for path in TESTED {
+        wrong.extend(differences(path, true, run_tests_in_node));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The tests of a program that end in another way than in the interpreter, or print something else.
+fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -> Vec<String> {
+    let app = build(path, &Entry::Tests, is_dev);
+    let program = Rc::clone(&app.program);
+    let found = run(&[app]).remove(0);
+    let error = found.first().and_then(|found| found.error.as_ref());
+    assert_eq!(found.len(), program.tests.len(), "{path}: {error:?}");
+    let mut wrong = Vec::new();
+    for (i, found) in found.iter().enumerate() {
+        let platform = Box::new(Memory::default());
+        let mut runtime = Runtime::new(Rc::clone(&program), platform, Default::default());
+        let end = runtime.run_test(i);
+        let platform: &mut dyn std::any::Any = runtime.platform();
+        let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
+        let wanted = end.as_ref().map_or_else(|trap| trap.code().name(), |()| "");
+        if found.code() != wanted && !is_rounded(&end) || found.printed != memory.printed.join("\n")
+        {
+            let error = found.error.as_deref().unwrap_or("it is right");
+            wrong.push(format!(
+                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\n",
+                found.name
+            ));
+        }
+    }
+    wrong
 }
 
 /// A place that the interpreter gives as 1239.00006 px is 1239 px in Chromium, which counts in 64ths.
@@ -213,13 +236,18 @@ impl Item {
             && top + height <= y + h + 3.0
     }
 
+    /// `other` is what the interpreter shows.
     fn is_at(&self, other: &Self) -> bool {
         // Glyphs are a little wider in one of them.
         let is_text = matches!(self.role.as_str(), "text" | "heading");
         let near = |i: usize| {
             (self.at[i] - other.at[i]).abs() <= if i == 2 && is_text { 12.0 } else { 6.0 }
         };
-        (0..4).all(near) || self.role == "text" && near(0)
+        // The interpreter gives the whole view for a text, and the browser only its letters: inside of it, and at its start or at its end if they stick out.
+        let start = self.at[0] - other.at[0];
+        let end = other.at[0] + other.at[2] - self.at[0] - self.at[2];
+        let is_at_a_side = start.abs().min(end.abs()) <= 12.0;
+        (0..4).all(near) || self.role == "text" && (is_at_a_side || other.has_inside(self))
     }
 }
 
@@ -353,7 +381,16 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         r#"click button "Count 3"; click button "Count 4"; click button "Wide"; click button "Most 0"; click button "Most 1"; click button "Placed"; click button "Placed"; click button "Wide"; click button "Count 5"; click button "Count 6"; click button "Count 7""#,
     ),
     ("examples/dashboard.mos", [900, 700], ""),
-    ("examples/apps/stack", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/from_the_right",
+        [900, 700],
+        r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
+    (
+        "examples/settings.mos",
+        [900, 700],
+        r#"click radio "Dark"; press tab"#,
+    ),
 ];
 
 /// Assistive technology hears the same from Chromium as from the interpreter, and everything is at the same place, at first and after real clicks and keys.

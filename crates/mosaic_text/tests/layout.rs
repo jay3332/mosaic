@@ -6,7 +6,9 @@
 mod common;
 
 use common::*;
-use mosaic_text::{Align, FontDb, Overflow, Paragraph, ParagraphStyle, Span, TextStyle};
+use mosaic_text::{
+    Align, Direction, Family, FontDb, Overflow, Paragraph, ParagraphStyle, Span, TextStyle, Wrap,
+};
 
 const PANGRAM: &str = "The quick brown fox jumps over the lazy dog, and then it naps.";
 
@@ -387,15 +389,249 @@ fn alignment() {
             "0.0..124.4 \"and then it naps.\"",
         ],
     );
-    // From right to left, the start is on the right.
-    if cfg!(feature = "shaping") {
-        check("שלום", Align::Start, &["166.7..200.0 \"שלום\""]);
-        check("שלום", Align::End, &["0.0..33.3 \"שלום\""]);
-        check(
-            "Hi\nשלום",
-            Align::Start,
-            &["0.0..15.6 \"Hi\"", "166.7..200.0 \"שלום\""],
-        );
+}
+
+/// The layout decides which side a line keeps to, and its letters in which direction it is read.
+#[test]
+#[cfg(feature = "shaping")]
+fn sides_are_those_of_the_layout() {
+    let mut db = many();
+    let mut check = |text: &str, rtl, align, expected: &[&str]| {
+        let mut p = with(text, |s| (s.align, s.rtl) = (align, rtl));
+        p.layout(&mut db, 200.0);
+        assert_eq!(lines(&p, text), expected);
+    };
+    let text = "Hi\nשלום";
+    let left = ["0.0..15.6 \"Hi\"", "0.0..33.3 \"שלום\""];
+    let right = ["184.4..200.0 \"Hi\"", "166.7..200.0 \"שלום\""];
+    check(text, false, Align::Start, &left);
+    check(text, false, Align::End, &right);
+    check(text, true, Align::Start, &right);
+    check(text, true, Align::Justify, &right);
+    check(text, true, Align::End, &left);
+
+    // What is too wide shows where it begins.
+    let text = "שלום שלום שלום\nabcdefghijkl";
+    for rtl in [false, true] {
+        let mut p = with(text, |s| {
+            (s.overflow, s.rtl, s.align) = (Overflow::Clip, rtl, Align::End)
+        });
+        p.layout(&mut db, 50.0);
+        let [hebrew, latin] = p.lines() else {
+            panic!("two lines")
+        };
+        assert_near(hebrew.x() + hebrew.width(), 50.0);
+        assert_near(latin.x(), 0.0);
+    }
+}
+
+/// Numbers and signs are written from left to right in all languages.
+#[test]
+#[cfg(feature = "shaping")]
+fn texts_without_letters() {
+    let mut db = many();
+    for text in ["+12%", "-10°", "(3)", "12 / 34", ""] {
+        let mut p = with(text, |s| s.rtl = true);
+        p.layout(&mut db, 200.0);
+        // Nothing decides about the caret in an empty field but the layout.
+        assert!(!p.lines()[0].is_rtl(), "{text:?}");
+        assert_eq!(p.direction_at(0) == Direction::RightToLeft, text.is_empty());
+        let mut from_left = plain(text);
+        from_left.layout(&mut db, 200.0);
+        let shift = 200.0 - from_left.size().width;
+        for (a, b) in glyphs(&p, 0).iter().zip(glyphs(&from_left, 0)) {
+            assert_eq!(a.0, b.0);
+            assert_near(a.1, b.1 + shift);
+        }
+    }
+    // By hand it's the other way.
+    let mut p = with("12!", |s| s.direction = Direction::RightToLeft);
+    p.layout(&mut db, 200.0);
+    let mark = db.font(db_font(&p)).glyph('!').unwrap();
+    assert_eq!(glyphs(&p, 0)[0].0, mark);
+}
+
+/// Spaces at the end count as long as nothing is broken there.
+#[test]
+fn spaces_have_a_width() {
+    let mut db = FontDb::bundled();
+    let mut other = FontDb::bundled();
+    let mut width = |text: &str| {
+        let mut p = plain(text);
+        (p.natural_width(&mut other), p.least_width(&mut other))
+    };
+    let space = width("a a").0 - 2.0 * width("a").0;
+    assert!(space > 3.0);
+    assert_near(width("    ").0, 4.0 * space);
+    assert_eq!(width("    ").1, 0.0);
+    assert_near(width("a  ").0, width("a").0 + 2.0 * space);
+    assert_near(width("a  ").1, width("a").0);
+    assert_near(width("a  \nb").0, width("a  ").0);
+    assert_near(width("a\tb\t").0, width("\t\t").0);
+
+    // They hang where there is no room for them, and after a line that had to be broken.
+    let (word, both) = (width("one").0, width("one  ").0);
+    let mut p = with("one  ", |s| s.align = Align::End);
+    let mut places = |room: f32| {
+        p.layout(&mut db, room);
+        (p.lines()[0].x(), p.lines()[0].width())
+    };
+    assert_eq!(places(100.0), (100.0 - both, both));
+    assert_eq!(places(both - 2.0), (0.0, both - 2.0));
+    assert_eq!(places(word), (0.0, word));
+    assert_eq!(places(100.0), (100.0 - both, both));
+    let text = "one  two  ";
+    let mut p = with(text, |s| s.align = Align::End);
+    p.layout(&mut db, 60.0);
+    let [first, last] = p.lines() else {
+        panic!("two lines")
+    };
+    assert_near(first.width(), word);
+    assert!(last.width() > width("two").0 + space);
+}
+
+/// The shape of a pyramid is worse than two lines that are equally long.
+#[test]
+fn balanced_lines() {
+    let mut db = FontDb::bundled();
+    let mut broken = |text: &str, width: f32, wrap, max_lines| {
+        let mut p = with(text, |s| (s.wrap, s.max_lines) = (wrap, max_lines));
+        p.layout(&mut db, width);
+        let chars: Vec<char> = text.chars().collect();
+        let lines = p.lines().iter();
+        lines
+            .map(|l| chars[l.range()].iter().collect::<String>())
+            .collect::<Vec<_>>()
+    };
+    let title = "A short title that is a little too long";
+    assert_eq!(
+        broken(title, 240.0, Wrap::Auto, 0),
+        ["A short title that is a little too ", "long"]
+    );
+    let equal = ["A short title that ", "is a little too long"];
+    assert_eq!(broken(title, 240.0, Wrap::Balance, 0), equal);
+    assert_eq!(broken(title, 240.0, Wrap::Balance, 2), equal);
+    assert_eq!(broken(title, 600.0, Wrap::Balance, 0), [title]);
+    // Each hard line by itself.
+    let two = format!("{title}\n{title}\nEnd");
+    let mut expected = equal.to_vec();
+    expected.extend([equal[0], equal[1], "End"]);
+    assert_eq!(broken(&two, 240.0, Wrap::Balance, 0), expected);
+    // If lines are missing, those that are there are full.
+    let full = broken(title, 100.0, Wrap::Auto, 2);
+    assert_eq!(broken(title, 100.0, Wrap::Balance, 2), full);
+    // Long texts are no titles, and words stay whole.
+    let long = [title; 6].join(" ");
+    let usual = broken(&long, 200.0, Wrap::Auto, 0);
+    assert!(usual.len() > mosaic_text::MOST_BALANCED);
+    assert_eq!(broken(&long, 200.0, Wrap::Balance, 0), usual);
+    let word = "An Unbreakablecompound of it";
+    let usual = broken(word, 90.0, Wrap::Auto, 0);
+    assert_eq!(broken(word, 90.0, Wrap::Balance, 0), usual);
+}
+
+#[test]
+fn text_that_stays_on_its_line() {
+    let mut db = FontDb::bundled();
+    let text = "Run it at once\nand again";
+    let mut p = with(text, |s| s.wrap = Wrap::Off);
+    let natural = p.natural_width(&mut db);
+    assert_eq!(p.least_width(&mut db), natural);
+    p.layout(&mut db, 40.0);
+    assert_eq!(p.lines().len(), 2);
+    assert_near(p.lines()[0].width(), natural);
+    // Each line that is too long says so.
+    let mut p = with(text, |s| {
+        (s.wrap, s.overflow) = (Wrap::Off, Overflow::Ellipsis)
+    });
+    assert_eq!(p.least_width(&mut db), 0.0);
+    p.layout(&mut db, 80.0);
+    assert_eq!(p.lines().len(), 2);
+    assert!(p.lines()[0].width() <= 80.0 && p.is_truncated());
+    assert!(!p.lines()[0].is_hard() && p.lines()[1].is_hard());
+
+    // Only some words.
+    let style = TextStyle::default();
+    let kept = TextStyle {
+        kept: true,
+        ..style
+    };
+    let parts = |texts: &[(&str, bool)]| {
+        let style = |is_kept| if is_kept { kept } else { style };
+        let spans = texts.iter().map(|(text, is_kept)| Span {
+            text,
+            style: style(*is_kept),
+        });
+        Paragraph::new(&spans.collect::<Vec<_>>(), ParagraphStyle::default())
+    };
+    let shown = |p: &Paragraph, texts: &[(&str, bool)]| -> Vec<String> {
+        let chars: Vec<char> = texts.iter().flat_map(|t| t.0.chars()).collect();
+        let lines = p.lines().iter();
+        lines.map(|l| chars[l.range()].iter().collect()).collect()
+    };
+    let texts = [
+        ("Write ", false),
+        ("git commit -m", true),
+        (" at the end", false),
+    ];
+    let mut p = parts(&texts);
+    p.layout(&mut db, 110.0);
+    assert_eq!(
+        shown(&p, &texts),
+        ["Write ", "git commit -m ", "at the end"]
+    );
+    let command = plain("git commit -m").natural_width(&mut db);
+    assert_near(p.least_width(&mut db), command);
+    // It isn't torn apart even where it is too wide, but two of them are.
+    p.layout(&mut db, 50.0);
+    let lines = ["Write ", "git commit -m ", "at the ", "end"];
+    assert_eq!(shown(&p, &texts), lines);
+    let texts = [("one two ", true), ("three four", true)];
+    let mut p = parts(&texts);
+    p.layout(&mut db, 90.0);
+    assert_eq!(shown(&p, &texts), ["one two ", "three four"]);
+}
+
+/// Lines of a paragraph are equally high, whatever fonts are in them, unless a part has higher lines itself.
+#[test]
+fn parts_with_another_baseline() {
+    let mut db = FontDb::bundled();
+    let style = TextStyle::default();
+    let mut laid = |part: TextStyle| {
+        let span = |text, style| Span { text, style };
+        let spans = [span("Look at ", style), span("code", part)];
+        let mut p = Paragraph::new(&spans, ParagraphStyle::default());
+        let height = p.layout(&mut db, 500.0).height;
+        let ys: Vec<f32> = p.runs(0).map(|r| r.y).collect();
+        (height, p.first_baseline(), ys)
+    };
+    let plain = laid(style);
+    let code = TextStyle {
+        family: Family::MONO,
+        size: 14.0,
+        ..style
+    };
+    assert_eq!(laid(code), plain);
+    let large = TextStyle {
+        size: 30.0,
+        ..style
+    };
+    assert_eq!(laid(large), plain);
+    let high = TextStyle {
+        line: 36.0,
+        ..large
+    };
+    assert_eq!(laid(high).0, 36.0);
+    // Raised words move alone.
+    for raise in [6.0, -3.0, 40.0] {
+        let small = TextStyle {
+            size: 11.0,
+            raise,
+            ..style
+        };
+        let (height, baseline, ys) = laid(small);
+        assert_eq!((height, baseline), (plain.0, plain.1));
+        assert_eq!(ys, [baseline, baseline - raise]);
     }
 }
 
@@ -676,10 +912,10 @@ fn both_directions() {
     assert_eq!(glyphs(&p, 0)[0].0, mark);
     assert!(p.lines()[0].is_rtl());
     // Spaces at the end hang out on the left.
-    let mut p = plain("שלום  ");
-    p.layout(&mut db, 100.0);
+    let mut p = with("שלום  שלום", |s| s.rtl = true);
+    p.layout(&mut db, 40.0);
     let line = p.lines()[0];
-    assert!((line.x() - 66.67).abs() < 0.02 && (line.width() - 33.33).abs() < 0.02);
+    assert!((line.x() - 6.67).abs() < 0.02 && (line.width() - 33.33).abs() < 0.02);
     assert!(p.runs(0).next().unwrap().x < line.x() - 5.0);
     assert_near(p.runs(0).map(|r| r.ink.1).sum(), line.width());
 }

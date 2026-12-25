@@ -5,8 +5,9 @@ use std::io::{self, ErrorKind, IsTerminal};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 
-use mosaic_mcp::{Key, Project, install};
-use mosaic_tools::files::describe;
+use mosaic_mcp::settings::Missing;
+use mosaic_mcp::{Key, Project, install, settings};
+use mosaic_tools::files::{describe, shown};
 use mosaic_tools::{Exit, Failure};
 
 use crate::arguments::Call;
@@ -14,7 +15,10 @@ use crate::output::Output;
 
 /// Serves an agent until it is done, or with `--http` everybody on this computer who knows the address.
 pub fn mcp(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
-    let project = Project::new(&call.path())?;
+    let project = match call.paths().first() {
+        Some(folder) => Project::new(folder)?,
+        None => Project::found(Path::new("."), &|name| env::var_os(name))?,
+    };
     // Paths in answers begin where the program works, and those that an agent sends begin in its project.
     env::set_current_dir(project.root())
         .map_err(|error| no_folder(project.root(), &describe(&error)))?;
@@ -77,9 +81,40 @@ fn over_http(
 /// Lists the guides, or copies them.
 pub fn skills(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     match call.value("install") {
-        Some(folder) => output.answer(&install::install(Path::new(&folder))?),
+        Some(folder) => {
+            let exit = output.answer(&install::install(Path::new(&folder))?)?;
+            for settings in settings::missing(Path::new(&folder)) {
+                add_server(&settings, output)?;
+            }
+            Ok(exit)
+        }
         None => output.answer(&install::guides()),
     }
+}
+
+/// Adds the server to the settings of a program without plugins. If they are there already, a person has to agree.
+fn add_server(settings: &Missing, output: &mut Output) -> Result<(), Failure> {
+    let file = shown(&settings.file);
+    let can_ask = !output.json && io::stdin().is_terminal() && io::stdout().is_terminal();
+    if settings.is_there() && settings.can_add() && can_ask {
+        output.write(&format!("Add the server to `{file}`? [y/N] "))?;
+        let mut answer = String::new();
+        let _ = io::stdin().read_line(&mut answer);
+        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+            return Ok(());
+        }
+    } else if settings.is_there() || !settings.can_add() {
+        if !output.json {
+            let lines = &settings.lines;
+            output.write(&format!("\n`{file}` has no server yet. Add this:\n{lines}"))?;
+        }
+        return Ok(());
+    }
+    settings.add()?;
+    if !output.json {
+        output.write(&format!("added the server to {file}\n"))?;
+    }
+    Ok(())
 }
 
 fn no_folder(folder: &Path, reason: &str) -> Failure {

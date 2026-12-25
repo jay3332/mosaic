@@ -26,10 +26,10 @@
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
 /* What is inside of `.cut`: text, and fields, which cover its padding. */
-.ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; }
-.clip { white-space: pre; overflow: clip; }
-.cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; margin: 0; padding: inherit; border: 0; }
-.cut > textarea { field-sizing: content; min-height: 100%; max-height: 100%; }
+.ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; unicode-bidi: plaintext; }
+.clip { white-space: pre; overflow: clip; unicode-bidi: plaintext; }
+.cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; min-height: 100%; max-height: 100%; margin: 0; padding: inherit; border: 0; }
+.cut > textarea { field-sizing: content; }
 .area { grid-auto-rows: minmax(0, 1fr); }
 
 /* Scrolls: what scrolls, S…, is a plain block around the container of the children, X Y Z. `.scroll` is an element around both. */
@@ -93,7 +93,7 @@ img.ratio { width: fit-content; }
 .oy > :is(.fy, .fl):not(img) { height: var(--ny) !important; min-height: min(100%, var(--xy)) !important; max-height: none !important; }
 
 /* A word that is longer than its place breaks. */
-.C > .tx, .B > .tx { max-width: 100%; }
+.R > .tx, .C > .tx:not(.w), .B > .tx { max-width: 100%; }
 
 /* What cuts or scrolls something shrinks, and what holds such a view. A field with several lines keeps one. */
 .C > .s:not(.h, .ratio), .C > .s.fl { flex-shrink: 1; min-height: var(--line, 0px); }
@@ -101,6 +101,7 @@ img.ratio { width: fit-content; }
 
 /* Content of scrolls is never narrower than it wants to be along the axis. */
 .X > .m { flex-shrink: 0; }
+.X > .tx { max-width: none; }
 .X > .fx, .X > .fl { min-width: max-content; }
 .Z > .m:not(.w, .L) { min-width: max-content; }
 

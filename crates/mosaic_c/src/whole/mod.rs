@@ -112,7 +112,15 @@ impl From<driver::Error> for Error {
 ///
 /// When the compiler or the library isn't there, or the program has something that can't be translated.
 pub fn build(program: Program, sources: &SourceMap, whole: &Whole) -> Result<Built, Error> {
-    let output = translate(program, sources, whole.options, whole.component)?;
+    let system = whole.options.target.system.name();
+    let platform = match whole.fronts {
+        [Front::Window] => Some(system),
+        [Front::Terminal] => Some("terminal"),
+        // It turns out when it runs, or a test compares it with something else.
+        _ => None,
+    };
+    let platform = platform.map(Symbol::new);
+    let output = translate_for(program, sources, whole.options, whole.component, platform)?;
     link(&output, whole)
 }
 
@@ -126,6 +134,17 @@ pub fn translate(
     sources: &SourceMap,
     options: &Options,
     component: Option<Symbol>,
+) -> Result<Output, Error> {
+    translate_for(program, sources, options, component, None)
+}
+
+/// The same for one platform, if it is known: then what only others need is left out.
+fn translate_for(
+    program: Program,
+    sources: &SourceMap,
+    options: &Options,
+    component: Option<Symbol>,
+    platform: Option<Symbol>,
 ) -> Result<Output, Error> {
     let mut program = program;
     if options.tests {
@@ -147,7 +166,7 @@ pub fn translate(
     if program.app.is_none() {
         return Err(Error::NothingToShow);
     }
-    let program = ready(program, options)?;
+    let program = ready(program, options, platform)?;
     let roots = Roots::app_of(&program);
     let output = generate_program(&program, sources, options, roots);
     if !output.problems.is_empty() {
@@ -332,8 +351,16 @@ pub fn build_library(
 }
 
 /// Leaves what the program uses, and improves it.
-fn ready(program: Program, options: &Options) -> Result<Program, Error> {
-    let program = mono::mono(program).map_err(Error::Program)?;
+fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Result<Program, Error> {
+    // Who doesn't say the platform compares programs, and may look at everything that is exported.
+    let only = match platform {
+        Some(_) => mono::MonoOptions {
+            target: platform,
+            ..mono::MonoOptions::app()
+        },
+        None => mono::MonoOptions::default(),
+    };
+    let program = mono::mono_with(program, &only).map_err(Error::Program)?;
     Ok(opt::opt(program, &level(options)))
 }
 

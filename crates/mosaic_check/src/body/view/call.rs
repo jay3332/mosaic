@@ -1,6 +1,6 @@
 //! Calls of components.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::{EventId, NodeKind};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -775,7 +775,7 @@ impl<'a> Body<'_, 'a> {
     /// `Payments(key: "…")`, with the values of its properties.
     pub(super) fn service_values(
         &mut self,
-        sig: &Rc<ViewSig>,
+        sig: &Arc<ViewSig>,
         given: Given<'a>,
     ) -> Vec<(CellId, Code)> {
         self.enter(Ret::Nothing, false);
@@ -787,14 +787,14 @@ impl<'a> Body<'_, 'a> {
             .collect()
     }
 
-    fn service_arguments(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
+    fn service_arguments(&mut self, sig: &Arc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
         if let Some(comp) = sig.comp() {
             self.c.uses_comp(comp);
         }
         let Some(hidden) = self.hidden_properties(sig, given) else {
             return Vec::new();
         };
-        let known = Rc::new(without(&sig.sig, &hidden));
+        let known = Arc::new(without(&sig.sig, &hidden));
         let callee = Callee {
             sig: known.clone(),
             known: Vec::new(),
@@ -815,7 +815,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// An implementation of a service as a value, for tests and the app.
-    pub(in crate::body) fn make_service(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Expr {
+    pub(in crate::body) fn make_service(&mut self, sig: &Arc<ViewSig>, given: Given<'a>) -> Expr {
         let values = self.service_arguments(sig, given);
         let Some(comp) = sig.comp() else {
             return self.error(given.span);

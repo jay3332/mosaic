@@ -149,7 +149,8 @@ impl<'p> Gen<'p> {
         if !matches!(func.body, FuncBody::Expr(_)) {
             unreachable!("only functions with a body capture something");
         }
-        let owner = needs_owner.then(|| self.owner());
+        // One of a component is written where its instance is known.
+        let owner = (needs_owner || func.owner.is_some()).then(|| self.owner());
         self.function(id, &slots, owner).into()
     }
 

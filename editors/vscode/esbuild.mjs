@@ -1,8 +1,9 @@
-// Bundles the extension into dist/ and copies the grammar, which the other editors share, into syntaxes/.
+// Bundles the extension into dist/, and copies the grammar, which the other editors share, into syntaxes/, and the guides for
+// agents into agents/, which has the form of a plugin for Cursor.
 //
 //   node esbuild.mjs [--production | --watch]
 
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { context } from 'esbuild';
@@ -11,6 +12,12 @@ const production = process.argv.includes('--production');
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 
 copyFileSync(here('../textmate/mosaic.tmLanguage.json'), here('syntaxes/mosaic.tmLanguage.json'));
+
+const guides = here('../../skills/');
+rmSync(here('agents/mosaic/skills'), { recursive: true, force: true });
+for (const name of readdirSync(guides).filter(name => existsSync(join(guides, name, 'SKILL.md')))) {
+  cpSync(join(guides, name), here(`agents/mosaic/skills/${name}`), { recursive: true });
+}
 
 /** Writes the licenses of the packages in the bundle beside it, which they ask for. */
 const licenses = {

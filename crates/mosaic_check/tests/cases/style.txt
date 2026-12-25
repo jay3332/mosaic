@@ -736,3 +736,80 @@ component A {
 >> style.condition 5:14 `false == pressed`: `pressed` is a condition itself, and nothing can be compared with it
 >>   fix (certain): write `!pressed`: 5:14 `false == pressed` -> `!pressed`
 >> style.condition 6:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
+
+## shortcuts that are texts
+component Page {
+  Column {
+    Tooltip("Save", keys: "⌘S")
+    Tooltip("Redo", keys: "Ctrl+Shift+Z")
+    Tooltip("Add", keys: "N")
+    Tooltip("Reload", keys: "F5")
+    Tooltip("Zoom", keys: "Ctrl+Click")
+    Keys(shortcut: Shortcut("S"))
+    Keys(shortcut: Shortcut("Ctrl+Shift+Z"))
+    Keys(shortcut: Shortcut("s"))
+    Keys(shortcut: Shortcut.types("N"))
+    Keys(shortcut: Shortcut.types("?"))
+    Keys(shortcut: Shortcut("Enter", shift: true))
+    Keys(shortcut: Shortcut(""))
+  }
+}
+func shown(text: string) -> Shortcut = Shortcut(text)
+>> type.mismatch 3:27 `"⌘S"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   fix (certain): write `Shortcut("s")`: 3:27 `"⌘S"` -> `Shortcut("s")`
+>> type.mismatch 4:27 `"Ctrl+Shift+Z"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   fix (certain): write `Shortcut("z", shift: true)`: 4:27 `"Ctrl+Shift+Z"` -> `Shortcut("z", shift: true)`
+>> type.mismatch 5:26 `"N"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   fix (certain): write `Shortcut.types("n")`: 5:26 `"N"` -> `Shortcut.types("n")`
+>> type.mismatch 6:29 `"F5"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   fix (certain): write `Shortcut.key(.f5)`: 6:29 `"F5"` -> `Shortcut.key(.f5)`
+>> type.mismatch 7:27 `"Ctrl+Click"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   note: any other text at the end of a `MenuItem` is its `detail`
+>> shortcut.text 8:29 `"S"`: a shortcut has one small letter, digit or sign
+>>   fix (certain): write `Shortcut("s")`: 8:20 `Shortcut("S")` -> `Shortcut("s")`
+>> shortcut.text 9:29 `"Ctrl+Shift+Z"`: a shortcut has one small letter, digit or sign
+>>   fix (certain): write `Shortcut("z", shift: true)`: 9:20 `Shortcut("Ctrl+Shift+Z")` -> `Shortcut("z", shift: true)`
+>> shortcut.text 11:35 `"N"`: a shortcut has one small letter, digit or sign
+>>   fix (certain): write `Shortcut.types("n")`: 11:20 `Shortcut.types("N")` -> `Shortcut.types("n")`
+>> shortcut.text 13:29 `"Enter"`: a shortcut has one small letter, digit or sign
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>> shortcut.text 14:29 `""`: a shortcut has one small letter, digit or sign
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+
+## a theme that only brings tokens
+theme Brand { color { sea = #0000ff } }
+theme Loose { color { accent = #0000ff } }
+export component Page { Box(background: color.sea, width: 10px, height: 10px) }
+>> warning name.unused 2:7 `Loose`: nothing in this module uses the theme `Loose`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
+>>   fix (likely): export it: 2:1 `` -> `export `
+
+## a theme that brings tokens for a program
+theme Brand { color { sea = #0000ff } }
+theme Loose { color { accent = #0000ff } }
+component Page { Box(background: color.sea, width: 10px, height: 10px) }
+app Main { theme = Base; window Main { Page() } }
+>> warning name.unused 2:7 `Loose`: nothing in this program uses the theme `Loose`
+>>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
+
+## percentages beside lengths
+component Card {
+  property share: float = 1.0
+  computed less = self.width - 50%
+  computed is_half = self.width == 50%
+  computed more = share > 50%
+  computed sum = 100px + 20
+  Text("$less $is_half $more $sum", width: .fill)
+}
+>> type.operator 3:19 `self.width - 50%`: `-` doesn't work between a `px` and a `Ratio`
+>>   note: a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`
+>> type.operator 4:22 `self.width == 50%`: `==` can't compare a `px` with a `Ratio`
+>>   note: a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`
+>> type.operator 6:18 `100px + 20`: `+` doesn't work between a `px` and a number
+>>   fix (likely): give the number the unit `px`: 6:28 `` -> `px`

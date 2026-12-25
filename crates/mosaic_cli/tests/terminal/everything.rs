@@ -131,6 +131,13 @@ fn torment(play: &mut Play, random: &mut Random) -> Vec<String> {
             }
         };
         done.push(what);
+        // Ctrl+Z puts it in the background. There is no shell that could bring it back, so it comes back by itself.
+        for _ in 0..100 {
+            if play.screen().is_on_other_page() || play.has_ended() {
+                break;
+            }
+            play.rest(50);
+        }
         let screen = play.screen().text();
         // What the sheet over a program that has stopped says, as far as it fits.
         assert!(

@@ -56,7 +56,7 @@ component ToolButton {
         hidden: true,
       )
     }
-    Tooltip(tool.label, keys: keys_of_tool(tool))
+    Tooltip("${tool.label} — ${keys_of_tool(tool)}")
   }
 }
 

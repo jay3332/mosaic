@@ -1,0 +1,42 @@
+//! A page that runs from right to left: what stands at the start is on the right, and the keys go the way that they point.
+
+app Trips {
+  window Main { Page() }
+}
+
+component Page {
+  state guests = 40.0
+  state page = 2
+  state day: Words = "Tuesday"
+  state name = "Ana"
+  state open = "home"
+  Scroll(size: .fill) {
+    Column(pad: space.lg, pad_end: space.group, gap: space.lg, width: 480px) {
+      Row(gap: space.sm) {
+        Button(icon: .arrow_forward, on click => page += 1) { "Next" }
+        Text("Page $page")
+        Spacer()
+        Text(if direction is .right_to_left { "from the right" } else { "from the left" })
+      }
+      TextField(label: "Name", value: bind name, hint: "As in your passport")
+      Slider(label: "Guests", value: bind guests, high: 100.0)
+      Tabs(label: "Days", options: ["Monday", "Tuesday", "Wednesday"], name: d => d, value: bind day) {
+        Text(day)
+      }
+      Tree(
+        label: "Folders",
+        items: [
+          TreeItem("home", "Home", children: [TreeItem("photos", "Photos"), TreeItem("files", "Files")]),
+        ],
+        selected: open,
+        on select(id) => open = id,
+      )
+      Pagination(page: bind page, count: 5)
+      Row(gap: space.md, align: .start) {
+        Text("A longer text that is broken into lines", fill: true)
+        Text("End", width: 80px, text_align: .end)
+      }
+      Box(height: 40px, width: 100%, align: .bottom_end) { Text("At the end", offset_x: 10px) }
+    }
+  }
+}

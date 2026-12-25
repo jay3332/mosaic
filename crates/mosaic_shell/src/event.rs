@@ -219,19 +219,22 @@ pub struct Key {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ime {
     /// Text being composed, to be shown underlined at the caret but not part of the content yet. It replaces the previous one; an empty one ends
-    /// the composition.
+    /// the composition, and what it stood for is there again.
     Preedit {
         /// The text.
         text: String,
         /// The caret or the part being converted, in bytes of `text`. None hides the caret.
         cursor: Option<Range<usize>>,
+        /// It is shown instead of this part of [`TextInput::text`](crate::TextInput::text) and not of the selection, in bytes: a word that is
+        /// already there and is composed again, as the keyboards of Android do it with the word at the caret. It stays the same until the end.
+        replace: Option<Range<usize>>,
     },
-    /// Text to insert at the selection. It also ends the composition.
+    /// Text to insert at the selection, or instead of what was replaced by the text being composed. It also ends the composition.
     Commit {
         /// The text.
         text: String,
-        /// Replace this part of [`TextInput::text`](crate::TextInput::text) instead of the selection, in bytes: autocorrection, or an accent
-        /// chosen for the letter before. The caret goes behind the new text, as always.
+        /// Replace this part of [`TextInput::text`](crate::TextInput::text) instead, in bytes: autocorrection, or an accent chosen for the letter
+        /// before. The caret goes behind the new text, as always.
         replace: Option<Range<usize>>,
     },
     /// The keyboard moved the selection in [`TextInput::text`](crate::TextInput::text), in bytes.

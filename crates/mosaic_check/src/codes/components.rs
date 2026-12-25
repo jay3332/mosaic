@@ -57,6 +57,31 @@ component Mark {
 "#,
     ),
     warning(
+        "access.line_height",
+        "The control is high enough in a terminal, but not elsewhere",
+        "A line of a terminal is 16px high, and so is a button in it. In a window or a browser, controls need at least 24px. A token of the theme can be both: `control.target` is 16px in `TerminalTheme` and 24px in `Base`, and a theme may have tokens of its own for each. An app whose only target is `terminal` can write `16px`.",
+        r#"
+app Notes {
+  targets { terminal, linux }
+  window Main() { Page() }
+}
+
+component Page {
+  Button(height: 16px, on click => print("saved")) { "Save" }
+}
+"#,
+        r#"
+app Notes {
+  targets { terminal, linux }
+  window Main() { Page() }
+}
+
+component Page {
+  Button(height: control.target, on click => print("saved")) { "Save" }
+}
+"#,
+    ),
+    warning(
         "access.in_picture",
         "The control is inside of a picture",
         "People who only hear the program are told what a picture shows, and nothing about what is inside. Give the role `.image` only to the part that shows something, and put the controls next to it.",

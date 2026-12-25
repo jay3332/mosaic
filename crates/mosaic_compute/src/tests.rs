@@ -86,9 +86,11 @@ impl Card for Fake {
         self.fate.buffers.set(self.fate.buffers.get() + 1);
         Ok(Buffer(self.buffers.add(vec![0xdead_beef; words * items])))
     }
-    fn write(&mut self, buffer: Buffer, words: &[u32]) {
+    fn write(&mut self, buffer: Buffer, words: &[u32]) -> Result<(), Trouble> {
+        self.call()?;
         self.fate.written.set(self.fate.written.get() + words.len());
         self.buffers.get(buffer.0).unwrap().copy_from_slice(words);
+        Ok(())
     }
     fn free(&mut self, buffer: Buffer) {
         self.fate.buffers.set(self.fate.buffers.get() - 1);

@@ -124,9 +124,12 @@ fn results_are_taken_apart() {
         format!("a => {{ const r = h(a) ? {ok} : {error}; if (r._tag === 1) k(); return r }}");
     let wanted = "a=>{let r=h(a)?{_tag:0,_0:g(a)}:{_tag:1,_0:`${a}`};return r._tag===1&&k(),r}";
     assert_eq!(small(&twice), wanted);
-    // Conditions of styles ask for the case of a value that is made only for that.
+    // Conditions of styles ask for the case of a value that is made only for that. Parameters stay.
     let asked = "(a, b) => a ? { _tag: 3, _0: b.c }?._tag === 3 : false";
-    assert_eq!(small(asked), "a=>!!a");
+    assert_eq!(small(asked), "(a,b)=>!!a");
+    // A `Tristate` made from a `bool` becomes a word.
+    let word = "a => [null, 'false', 'true', 'mixed'][(a ? 2 : 1) ?? 0]";
+    assert_eq!(small(word), "a=>a?\"true\":\"false\"");
 }
 
 #[test]

@@ -14,8 +14,8 @@ const RESULTS: usize = 12;
 
 /// What interfaces usually show for something, where that isn't what the icon shows by itself, and what other sets of icons call it.
 const USUAL: &[(&str, &str)] = &[
-    ("arrow_back", "back previous return"),
-    ("arrow_forward", "next forward continue"),
+    ("arrow_back", "previous"),
+    ("arrow_forward", "next continue"),
     ("at_sign", "mention"),
     ("badge_check", "verified"),
     ("ban", "block forbidden prohibited"),
@@ -30,9 +30,9 @@ const USUAL: &[(&str, &str)] = &[
     ("chart_column", "chart graph statistics analytics"),
     ("chart_line", "graph"),
     ("check", "done ok confirm accept success tick checkmark"),
-    ("chevron_back", "back previous"),
+    ("chevron_back", "caret previous"),
     ("chevron_down", "expand dropdown caret more"),
-    ("chevron_forward", "next details"),
+    ("chevron_forward", "caret next"),
     ("chevron_left", "caret"),
     ("chevron_right", "caret"),
     ("chevron_up", "collapse caret less"),
@@ -169,7 +169,7 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("camera", "photo_camera"),
     ("car", "directions_car"),
     ("chart_line", "show_chart"),
-    ("chevron_back", "navigate_before chevron_backward"),
+    ("chevron_back", "navigate_before"),
     ("chevron_down", "keyboard_arrow_down"),
     ("chevron_forward", "navigate_next"),
     ("chevron_left", "keyboard_arrow_left"),

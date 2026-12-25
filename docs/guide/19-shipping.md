@@ -2,7 +2,7 @@
 
 `mosaic run` is for you. `mosaic build` makes something for others.
 
-`mosaic build` makes pages for the web, apps for the system that you are on, and programs for terminals. All of it is being tested. Building for another system than your own, phones, `mosaic prove`, `mosaic bench`, `why` and `diff` are being written.
+`mosaic build` makes pages for the web, apps for the system that you are on and for phones, and programs for terminals. All of it is being tested. `mosaic bench`, `why` and `diff` are being written.
 
 ## Describe the program
 
@@ -33,7 +33,9 @@ component Home {
 |---|---|
 | `mosaic build --target web` | A folder `dist` with HTML, CSS and a little JavaScript. Any web server can deliver it |
 | `mosaic build --target macos` | An app and a disk image to give away. On a Mac |
-| `mosaic build --target windows`, or `linux` | A program for that system, on a computer that has it |
+| `mosaic build --target windows`, or `linux` | A program for that system. On another one it needs a compiler for it: `brew install mingw-w64` or `zig` on a Mac |
+| `mosaic build --target ios` | A project for Xcode with the finished program in it, for the simulator, your phone and the App Store. On a Mac |
+| `mosaic build --target android` | An `.apk` to try and an `.aab` for Google Play. Needs the NDK of Android Studio |
 | `mosaic build --target terminal` | One file that runs in a terminal, with nothing else needed |
 | `mosaic build` | All targets of the `app` that can be built on this computer |
 

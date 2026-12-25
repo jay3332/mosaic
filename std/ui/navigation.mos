@@ -766,10 +766,10 @@ export component Disclosure {
   }
 
   func arrow() -> View = Icon(
-    .chevron_right,
+    .chevron_forward,
     size: control.icon,
     color: color.text_muted,
-    rotate: if open { 90deg } else if direction == .right_to_left { 180deg } else { 0deg },
+    rotate: if open { 90deg } else { 0deg },
     animate: motion.settle,
   )
 

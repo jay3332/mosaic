@@ -1,0 +1,9 @@
+{
+  "name": "mosaic",
+  "description": "Writes, checks and shows user interfaces in Mosaic: skills, tools, and problems after each edit of a .mos file",
+  "author": { "name": "jay3332", "url": "https://jay3332.tech" },
+  "homepage": "https://github.com/jay3332/mosaic",
+  "repository": "https://github.com/jay3332/mosaic",
+  "license": "MIT",
+  "keywords": ["mosaic", "ui", "user interface", "components"]
+}

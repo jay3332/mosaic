@@ -41,6 +41,11 @@ layout Steps(by: px) {
 }
 component Page { Steps(by: 4px) { "a"; "b" } }
 
+## the own size of a drawing and of a layout
+draw Dot { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, self.width / 4, #ff0000) } }
+layout Wide { func arrange(children: List<Child>, limits: Limits) -> Size { return Size(self.width / 2, self.height / 2) } }
+component Page { Column { Dot(size: 20px); Wide { "a" } } }
+
 ## a shader
 draw Aurora(time: Duration, low: Color, high: Color) {
   func pixel(at: Point, size: Size) -> Color {
@@ -473,3 +478,57 @@ draw Dots(levels: List<float>, on_painted: () -> void, scale: (float) -> px) {
 >>   note: it calls a function value that can have effects
 >>   note: a `draw` only paints, and does it again whenever something that it uses has changed
 >> warning statement.unused 5:55 `level * 2.0`: nothing uses this value, and making it does nothing else
+
+## functions of shaders in other languages
+draw Glow(center: Point = Point(0px, 0px), light: float3 = float3(0.0, 1.0, 0.0)) {
+  func pixel(at: Point, size: Size) -> Color {
+    let near = distance(at, center) / 100px
+    let up = light.normalize()
+    let bright = length(light) + dot(up, light) + mix(up, light, 0.5).x + light.xy.y
+    let edge = smoothstep(0.0, 1.0, near) + fract(bright)
+    gl_FragColor = vec4(1.0, 1.0, 1.0, edge)
+    return Color.rgb(1, 2, 3)
+  }
+}
+>> name.unknown 3:16 `distance`: there is no name `distance` here
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>>   fix (likely): call it on the `Point`: 3:16 `distance(at, center)` -> `at.distance(center)`
+>> type.unknown_member 4:20 `normalize`: `float3` has no member `normalize`
+>>   fix (likely): use `normalized`: 4:20 `normalize()` -> `normalized`
+>> name.unknown 5:18 `length`: there is no name `length` here
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>> name.unknown 5:34 `dot`: there is no name `dot` here
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>> name.unknown 5:51 `mix`: there is no name `mix` here
+>>   note: `a.mix(b, 50%)` is for colors, `a.mix(b, 0.5)` for `float2`, `float3` and `float4`, and `a.lerp(b, 0.5)` for a `float`.
+>> type.unknown_member 5:81 `xy`: `float3` has no member `xy`
+>>   note: `float2` has the parts `x` and `y`, `float3` also `z`, and `float4` also `w`; each stands alone, as in `float2(v.x, v.y)`
+>> name.unknown 6:16 `smoothstep`: there is no name `smoothstep` here
+>>   note: It is `t * t * (3.0 - 2.0 * t)` for `let t = ((x - low) / (high - low)).clamp(0.0, 1.0)`.
+>> name.unknown 6:45 `fract`: there is no name `fract` here
+>>   note: it is `x - x.floor()` in Mosaic
+>> name.unknown 7:5 `gl_FragColor`: there is no name `gl_FragColor` here
+>>   note: A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.
+>> name.unknown 7:20 `vec4`: there is no name `vec4` here
+>>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>> type.unknown_member 8:18 `rgb`: `Color` has no member `rgb`
+>>   fix (certain): use `rgb` alone: 8:12 `Color.` -> ``
+
+## words of shaders that stand for something else
+func walk(xs: List<int>) -> int {
+  print("${step} ${distance}")
+  return length
+}
+>> name.unknown 2:12 `step`: there is no name `step` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>> name.unknown 2:20 `distance`: there is no name `distance` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>> name.unknown 3:10 `length`: there is no name `length` here
+
+## a mistake in a function that `pixel` calls
+func faded(a: Color, by: flot) -> Color = a
+draw Glow {
+  func pixel(at: Point, size: Size) -> Color = faded(#ff0000, by: 0.5)
+}
+>> name.unknown 1:26 `flot`: there is no type `flot` here
+>>   fix (likely): use `float`: 1:26 `flot` -> `float`

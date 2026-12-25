@@ -43,6 +43,7 @@ name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`
 needs.missing: let `…` use `…`
 needs.unused: remove `…`
+shortcut.text: write `…`
 statement.key: remove it
 style.condition: write `…`
 syntax.argument: move it into the parentheses

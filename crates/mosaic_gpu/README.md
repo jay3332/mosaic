@@ -128,9 +128,13 @@ Ten starts there with a window of 1920 by 1080 (`--example bench start`). Times 
 | --- | ---: | ---: | ---: |
 | The processor, everything | 3,752 | 4,013 |  |
 | The processor, the round glass | 48.2 | 49.4 |  |
-| The card, the first frame with its shaders | 2,192 | 2,192 | 186 |
+| The card, the first frame, if the driver has kept nothing | 2,214 | 3,244 |  |
+| The card, the first frame, if it has kept the shaders | 19.0 | 28.4 |  |
 | The card, everything, until it is painted | 0.12 | 0.12 | 0.079 |
 | The card, the round glass, until it is painted | 0.032 | 0.032 | 0.0092 |
+
+So an effect over a whole window needs a card, and its first frame takes 2 to 3 s once, until the driver has compiled the shaders. The first frames are from ten
+starts for each row.
 
 What it adds to a program with the software renderer, at `opt-level = "z"`, with fat LTO, one codegen unit, `panic = "abort"`, stripped, with everything of
 `Painter` in use, but without `mosaic_shell`:

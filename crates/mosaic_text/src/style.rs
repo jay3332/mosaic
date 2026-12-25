@@ -22,6 +22,10 @@ pub struct TextStyle {
     /// Letters and signs that the font draws as one, or differently next to each other. What a script can't do without,
     /// such as the joined letters of Arabic, stays.
     pub ligatures: bool,
+    /// Lines aren't broken inside of it, only before and after.
+    pub kept: bool,
+    /// How far it stands above its line in px, or below it if negative. The line stays as high as it is.
+    pub raise: f32,
     /// Number of the color to paint it with. Layout only hands it back.
     pub color: u16,
 }
@@ -37,6 +41,8 @@ impl Default for TextStyle {
             tracking: 0.0,
             tabular: false,
             ligatures: true,
+            kept: false,
+            raise: 0.0,
             color: 0,
         }
     }
@@ -55,6 +61,7 @@ impl TextStyle {
         self.size = clean(self.size, 0.0, 10_000.0);
         self.line = clean(self.line, 0.0, 100_000.0);
         self.tracking = clean(self.tracking, -10_000.0, 10_000.0);
+        self.raise = clean(self.raise, -10_000.0, 10_000.0);
         self
     }
 }
@@ -71,12 +78,12 @@ pub struct Span<'a> {
 /// Which side lines keep to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Align {
-    /// Where reading starts: left, or right for text that is read from the right.
+    /// Where the layout starts, whatever the direction of the text is: see [`ParagraphStyle::rtl`].
     #[default]
     Start,
     /// The middle.
     Center,
-    /// Where reading ends.
+    /// Where the layout ends.
     End,
     /// Both sides, except for the last line of each paragraph.
     Justify,
@@ -94,14 +101,29 @@ pub enum Overflow {
     Clip,
 }
 
+/// Where lines are broken.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Wrap {
+    /// Each line takes as much as fits.
+    #[default]
+    Auto,
+    /// As many lines as with `Auto`, but as equally long as they can be. For titles: text of more than
+    /// [`MOST_BALANCED`] lines is broken as usual.
+    Balance,
+    /// Only where the text itself has a line break.
+    Off,
+}
+
+/// The most lines that [`Wrap::Balance`] makes equally long.
+pub const MOST_BALANCED: usize = 6;
+
 /// Which side reading starts from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Direction {
-    /// Decided by the first letter of each paragraph. From the left if it has none.
+    /// Decided by the first letter of each hard line. From the left if it has none, as numbers and signs are written
+    /// in all languages.
     #[default]
     Auto,
-    /// Decided by the first letter of each paragraph. From the right if it has none.
-    AutoElseRight,
     /// From the left.
     LeftToRight,
     /// From the right.
@@ -120,8 +142,13 @@ pub struct ParagraphStyle {
     pub overflow: Overflow,
     /// Most lines to show. 0 is no limit.
     pub max_lines: u32,
+    /// Where lines are broken.
+    pub wrap: Wrap,
     /// Which side reading starts from.
     pub direction: Direction,
+    /// The layout around it runs from right to left. That decides about the sides that lines keep to, and not about the
+    /// order of letters.
+    pub rtl: bool,
     /// Keep an empty line after a line break at the end of the text, where a caret can go. For text fields.
     pub editable: bool,
 }

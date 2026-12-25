@@ -494,7 +494,10 @@ impl<'a> Body<'_, 'a> {
             ),
         };
         let mut diagnostic = Diagnostic::error("refine.unproved", span, message);
-        if let (Some(wrong), Verdict::Sometimes) = (misfit.value, misfit.verdict) {
+        let is_possible = |(term, _): &(Term, Number)| !self.c.terms.is_result(*term);
+        if let (Some(wrong), Verdict::Sometimes) = (misfit.value, misfit.verdict)
+            && misfit.example.iter().all(is_possible)
+        {
             let when: Vec<String> = misfit
                 .example
                 .iter()

@@ -6,8 +6,13 @@ export component Preview {
   state photos = 12
   Row {
     MenuButton(label: "Photo") {
-      MenuItem("Turn right", icon: .rotate_cw, keys: "R", on click => turn = (turn + 90) % 360)
-      MenuItem("Undo", icon: .undo_2, keys: "⌘Z", disabled: turn == 0, on click => turn = 0)
+      MenuItem(
+        "Turn right",
+        icon: .rotate_cw,
+        keys: Shortcut.types("r"),
+        on click => turn = (turn + 90) % 360,
+      )
+      MenuItem("Undo", icon: .undo_2, keys: Shortcut("z"), disabled: turn == 0, on click => turn = 0)
       MenuItem("Grid", icon: .grid_3x3, checked: grid, on click => grid = !grid)
       MenuItem("Delete", icon: .trash, danger: true, on click => photos -= 1)
     }

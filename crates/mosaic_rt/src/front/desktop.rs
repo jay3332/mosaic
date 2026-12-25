@@ -76,7 +76,7 @@ fn appearance_of(cx: &Shell) -> Appearance {
     Appearance {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
-        right_to_left: turns::is_rtl(&now.language),
+        right_to_left: turns::is_rtl(),
     }
 }
 
@@ -568,9 +568,8 @@ impl App for Program {
                 let field = self
                     .view(window)
                     .map_or(String::new(), |view| view.field.clone());
-                for input in keys::ime(&event, &field) {
-                    self.input(cx, window, place, input);
-                }
+                let input = keys::ime(&event, &field);
+                self.input(cx, window, place, input);
             }
             Event::Drop(drop) => {
                 let point = |p: mosaic_shell::Point| Point::new(p.x, p.y);

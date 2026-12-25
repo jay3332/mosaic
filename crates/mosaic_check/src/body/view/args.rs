@@ -1,6 +1,6 @@
 //! The arguments of a call of a component, sorted by what they are for.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
@@ -22,9 +22,9 @@ use crate::text::{list_of_names, similar};
 pub(super) struct Use<'a> {
     /// What is called. `None` after a mistake in the head of a template.
     pub on: Option<OtherId>,
-    pub sig: Rc<ViewSig>,
+    pub sig: Arc<ViewSig>,
     /// What every view takes.
-    pub every: Rc<ViewSig>,
+    pub every: Arc<ViewSig>,
     pub given: Given<'a>,
     /// The types of its properties, with its type arguments in them.
     pub types: Vec<TyId>,
@@ -106,7 +106,7 @@ impl Use<'_> {
 
 impl<'a> Body<'_, 'a> {
     /// Finds out what each argument is for.
-    pub(super) fn sorted(&mut self, on: OtherId, sig: Rc<ViewSig>, given: Given<'a>) -> Use<'a> {
+    pub(super) fn sorted(&mut self, on: OtherId, sig: Arc<ViewSig>, given: Given<'a>) -> Use<'a> {
         let every = self.c.every_of(&sig);
         let mut call = Use {
             on: Some(on),
@@ -129,10 +129,22 @@ impl<'a> Body<'_, 'a> {
             match &arg.kind {
                 ArgKind::Value { name, mode, value } => {
                     self.raw_in_branches(value);
+                    let marks = self.c.diagnostics.len();
                     let Some(name) = self.argument_name(&mut call, *name, value, i, arg.span)
                     else {
                         call.is_wrong = true;
+                        let end = self.c.diagnostics.len();
                         self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+                        // `align .center` without the `:` isn't in a wrong place.
+                        let is_unknown = |d: &Diagnostic| {
+                            d.code == "name.unknown" && d.span.start == value.span.start
+                        };
+                        if self.c.diagnostics[end..].iter().any(is_unknown)
+                            && end > marks
+                            && self.c.diagnostics[end - 1].code == "call.order"
+                        {
+                            self.c.diagnostics.remove(end - 1);
+                        }
                         continue;
                     };
                     let own = call.sig.prop(name.name);

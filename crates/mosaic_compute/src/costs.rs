@@ -5,6 +5,9 @@
 const COPY: f64 = 0.4;
 /// Starting threads and waiting for them, in nanoseconds.
 const START: f64 = 60_000.0;
+/// What a card has to save each time to get a kernel for the first time, in nanoseconds. Preparing one takes 2 to 30 ms, but a card that
+/// never gets it may be several times faster without anybody finding out.
+const SAVED: f64 = 25_000.0;
 
 /// What is known about a kernel. All of it is in nanoseconds per item, and 0 as long as it isn't known.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -66,8 +69,7 @@ impl Cost {
         let trips = if load.from_card > 0 { 2.0 } else { 1.0 };
         let there = trips * latency + (load.to_card + load.from_card) as f64 * COPY;
         if self.card == 0.0 {
-            // One that is only a little faster isn't worth preparing the kernel for it.
-            return here > 3.0 * there;
+            return here > there + SAVED;
         }
         there + load.items as f64 * self.card < here
     }
@@ -127,7 +129,9 @@ impl Costs {
             out.push_str(&hex(*key));
             for part in [cost.one, cost.many, cost.card] {
                 out.push(' ');
-                out.push_str(&((part * 1000.0).round() as u64).to_string());
+                // 0 means that it isn't known, so what is known is at least 1.
+                let least = u64::from(part > 0.0);
+                out.push_str(&((part * 1000.0).round() as u64).max(least).to_string());
             }
             out.push('\n');
         }
@@ -171,6 +175,15 @@ mod tests {
         costs.set(7, Cost::default());
         assert_eq!(Costs::read(&costs.write()), costs);
         assert_ne!(key(&["a", "b"]), key(&["ab", ""]));
+        // What takes hardly any time is still known.
+        costs.set(
+            8,
+            Cost {
+                card: 0.0001,
+                ..cost
+            },
+        );
+        assert_eq!(Costs::read(&costs.write()).get(8).card, 0.001);
         let odd = "nonsense\n0000000000000009 1 2\n00000000000000a0 1000 -5 3\n0000000000000008 1000 2000 3000";
         let read = Costs::read(odd);
         assert_eq!(read.0.len(), 1);
@@ -216,6 +229,108 @@ mod tests {
             ..Load::default()
         };
         assert!(!is_for_card(least / 2) && cost.is_for_card(&there, 200_000.0, 8));
+    }
+
+    /// A kernel, how many lists it has, what is known about it (nanoseconds per item on one thread, on all, and on the card), and
+    /// microseconds for so many items: on the processor; on the card, with sending the lists and reading the result; reading a list; on the
+    /// card if everything stays there. These are middles of ten runs of the example `speed`, with OpenGL, an RTX PRO 6000 Blackwell that
+    /// answers after 10.5 µs, and 12 threads of a Xeon w5-2465X. A card with little to do sleeps: it keeps a low clock and a slow bus.
+    type Measured = (&'static str, usize, [f64; 3], [[f64; ITEMS.len()]; 4]);
+
+    const ITEMS: [usize; 10] = [
+        2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 10_000_000,
+    ];
+
+    #[rustfmt::skip]
+    const MEASURED: [Measured; 8] = [
+        ("add, awake", 1, [0.405, 0.251, 0.012], [
+            [2.9, 5.5, 10.5, 19.5, 47.5, 79.9, 193.0, 486.0, 1770.0, 24000.0],
+            [43.2, 44.9, 48.0, 54.4, 83.0, 103.0, 211.0, 492.0, 2450.0, 59400.0],
+            [23.4, 24.6, 26.8, 31.2, 51.2, 62.9, 142.0, 336.0, 2080.0, 55800.0],
+            [17.9, 17.7, 17.5, 17.9, 18.5, 19.2, 20.4, 23.2, 28.1, 140.0],
+        ]),
+        ("blur, awake", 2, [5.955, 1.573, 0.013], [
+            [13.3, 33.1, 65.8, 126.0, 327.0, 581.0, 648.0, 1180.0, 3500.0, 39300.0],
+            [47.6, 50.6, 55.2, 66.4, 126.0, 181.0, 299.0, 733.0, 2760.0, 58000.0],
+            [24.0, 25.5, 29.1, 36.0, 53.1, 82.9, 164.0, 362.0, 2180.0, 51300.0],
+            [19.2, 19.1, 19.2, 19.2, 20.1, 20.6, 24.8, 26.5, 34.1, 152.0],
+        ]),
+        ("hash, awake", 1, [5.821, 1.296, 0.012], [
+            [13.4, 32.6, 64.2, 128.0, 325.0, 1400.0, 607.0, 1190.0, 2000.0, 35100.0],
+            [43.9, 45.7, 48.6, 58.6, 86.3, 187.0, 290.0, 585.0, 1500.0, 57900.0],
+            [23.4, 25.3, 26.8, 31.7, 53.7, 87.1, 162.0, 330.0, 920.0, 54300.0],
+            [18.2, 17.9, 17.7, 18.2, 19.3, 20.3, 24.5, 27.3, 30.0, 142.0],
+        ]),
+        ("rounds, awake", 1, [168.211, 41.284, 0.041], [
+            [339.0, 459.0, 483.0, 762.0, 1670.0, 3300.0, 6430.0, 16900.0, 29500.0, 342_000.0],
+            [44.7, 108.0, 82.3, 75.4, 110.0, 149.0, 276.0, 611.0, 1340.0, 59800.0],
+            [23.1, 31.9, 31.2, 35.8, 55.0, 74.2, 161.0, 333.0, 735.0, 55700.0],
+            [19.5, 20.5, 20.0, 20.2, 23.0, 26.3, 28.1, 43.9, 58.4, 430.0],
+        ]),
+        ("add, asleep", 1, [0.397, 0.191, 0.065], [
+            [2.2, 5.6, 10.1, 19.3, 41.8, 91.8, 162.0, 468.0, 1180.0, 28900.0],
+            [57.9, 71.9, 84.7, 120.0, 215.0, 479.0, 791.0, 1870.0, 3720.0, 72100.0],
+            [30.3, 37.2, 42.4, 58.6, 108.0, 178.0, 341.0, 854.0, 1710.0, 56200.0],
+            [27.3, 28.4, 29.6, 32.0, 31.9, 27.6, 32.0, 32.0, 67.1, 682.0],
+        ]),
+        ("blur, asleep", 2, [7.031, 1.677, 0.178], [
+            [13.4, 33.7, 65.8, 126.0, 326.0, 604.0, 640.0, 1440.0, 3770.0, 40700.0],
+            [63.2, 80.3, 105.0, 160.0, 414.0, 700.0, 1300.0, 2590.0, 6460.0, 88400.0],
+            [31.5, 36.3, 44.1, 64.9, 119.0, 214.0, 376.0, 853.0, 1740.0, 56300.0],
+            [27.0, 29.2, 30.3, 31.4, 32.4, 31.3, 32.1, 36.7, 43.1, 1810.0],
+        ]),
+        ("hash, asleep", 1, [5.811, 1.472, 0.065], [
+            [15.8, 37.3, 73.8, 146.0, 363.0, 1300.0, 580.0, 1570.0, 2250.0, 34900.0],
+            [62.5, 72.5, 90.2, 130.0, 378.0, 753.0, 994.0, 1960.0, 4600.0, 73600.0],
+            [31.1, 37.8, 43.3, 59.4, 118.0, 197.0, 377.0, 856.0, 1760.0, 55700.0],
+            [29.1, 28.6, 32.5, 34.9, 34.3, 30.4, 31.4, 35.8, 41.0, 676.0],
+        ]),
+        ("rounds, asleep", 1, [168.336, 26.084, 0.071], [
+            [339.0, 644.0, 513.0, 731.0, 1600.0, 3180.0, 6510.0, 16000.0, 31200.0, 342_000.0],
+            [203.0, 344.0, 302.0, 376.0, 496.0, 780.0, 1090.0, 2350.0, 5220.0, 70700.0],
+            [33.7, 43.6, 50.5, 65.4, 116.0, 198.0, 376.0, 830.0, 1750.0, 54300.0],
+            [28.4, 30.1, 31.0, 33.6, 35.6, 34.2, 40.4, 47.9, 70.0, 738.0],
+        ]),
+    ];
+
+    /// In everything that was measured, the choice is at most about twice as slow as the best one.
+    #[test]
+    fn the_choice_is_never_far_from_the_best() {
+        let mut worst = (0.0, String::new());
+        for (name, lists, [one, many, card], [processor, both, reading, stays]) in MEASURED {
+            for (i, items) in ITEMS.into_iter().enumerate() {
+                let sent = Load {
+                    items,
+                    to_card: lists * items,
+                    from_card: items,
+                    to_processor: 0,
+                };
+                let there = Load {
+                    items,
+                    to_processor: lists * items,
+                    ..Load::default()
+                };
+                let read = processor[i] + lists as f64 * reading[i];
+                let choices = [(sent, processor[i], both[i]), (there, read, stays[i])];
+                // A card that is known, and one that has never run the kernel.
+                for card in [card, 0.0] {
+                    let cost = Cost { one, many, card };
+                    if cost.processor(items, 12) < crate::processor::WORTH_THREADS / 2.0 {
+                        // Nobody asks for so little.
+                        continue;
+                    }
+                    for (load, on_processor, on_card) in &choices {
+                        let is_for_card = cost.is_for_card(load, 10_500.0, 12);
+                        let time = if is_for_card { on_card } else { on_processor };
+                        let times = time / on_card.min(*on_processor);
+                        if times > worst.0 {
+                            worst = (times, format!("{name}, {cost:?}, {load:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(worst.0 < 2.5, "{worst:?}");
     }
 
     #[test]

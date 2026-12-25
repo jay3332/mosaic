@@ -217,7 +217,7 @@ def line_item(c, S, scroll):
     X, Y, covers = asks(c, "h")
     n, l = NL(c, X, Y, covers, "h")
     M = INF if c.max_width is None else c.max_width
-    if c.kind == "Image" and c.max_width is None and not scroll and X[0] not in ("px", "%"): M = S
+    if c.kind in ("Image", "Text") and c.max_width is None and not scroll and X[0] not in ("px", "%"): M = S
     t = X[0]
     m = 0 if t in ("px", "%") or c.kind in ("Image", "Icon") else min(l, M)
     if scroll and t == "fr": m = n
@@ -346,7 +346,9 @@ def baseline(v):
     bottom = v.border_top + max(v.h - v.border_y, v.pad_y)
     if v.kind in ("Text", "TextInput") and v.d["words"]:
         line = v.lead_y + v.d["ascent"]
-        return line if v.d["one_line"] is None else min(line, bottom)
+        if v.kind == "Text": return line
+        if v.d["one_line"] is not None: return min(line, bottom)
+        return line + (v.h - natural_height(v) - v.inset_y) / 2
     if v.kind in ("Text", "TextInput"): return v.h
     if v.kind == "Scroll" and not v.children: return bottom
     if not v.children or v.kind == "Custom": return v.h

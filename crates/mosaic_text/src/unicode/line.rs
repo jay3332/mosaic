@@ -1,4 +1,5 @@
-//! Line break opportunities. UAX 14, rules LB1 to LB31.
+//! Line break opportunities. UAX 14, rules LB1 to LB31, except that signs such as the point of ".app" and the slash of
+//! "/usr" belong to the word that they begin: see [`begins_word`].
 
 use super::{Props, lb};
 
@@ -147,6 +148,10 @@ const fn plain(class: u8) -> bool {
 const fn letter(class: u8) -> bool {
     matches!(class, lb::AL | lb::HL | lb::DOTTED_CIRCLE)
 }
+/// Signs that end a word nearly always.
+const fn sign(class: u8) -> bool {
+    matches!(class, lb::IS | lb::SY | lb::EX)
+}
 const fn aksara(class: u8) -> bool {
     matches!(class, lb::AK | lb::DOTTED_CIRCLE)
 }
@@ -155,6 +160,15 @@ const fn hangul(class: u8) -> bool {
 }
 const fn picture(class: u8) -> bool {
     matches!(class, lb::ID | lb::EB | lb::EM)
+}
+
+/// True if points, commas, slashes and the like from a unit on belong to what comes after them, as in ".5", ".gitignore"
+/// and "/usr/bin". The algorithm of Unicode only knows this for numbers, and otherwise keeps "and .app" together. Browsers
+/// break there too.
+fn begins_word(units: &[Unit], i: usize) -> bool {
+    use lb::*;
+    let next = units[i..].iter().find(|u| !sign(u.class));
+    next.is_some_and(|u| letter(u.class) || picture(u.class) || hangul(u.class) || u.class == NU)
 }
 
 /// Decides between units `i - 1` and `i`.
@@ -187,7 +201,7 @@ fn decide(units: &[Unit], i: usize, solid: usize, flags: u32, number: Number) ->
     if a == WJ || b == WJ || a == GL || b == GL && !matches!(a, SP | HY | HH) {
         return Never;
     }
-    if matches!(b, CL | CP | EX | SY) {
+    if matches!(b, CL | CP) || matches!(b, EX | SY) && !(a == SP && begins_word(units, i)) {
         return Never;
     }
     // LB14, LB15a
@@ -213,7 +227,7 @@ fn decide(units: &[Unit], i: usize, solid: usize, flags: u32, number: Number) ->
     }
     // LB15c, LB15d
     if b == IS {
-        return if a == SP && next_class == Some(NU) {
+        return if a == SP && begins_word(units, i) {
             Allowed
         } else {
             Never
@@ -225,6 +239,14 @@ fn decide(units: &[Unit], i: usize, solid: usize, flags: u32, number: Number) ->
     }
     if a == SP {
         return Allowed;
+    }
+    // Not "in /" and "usr".
+    if sign(a)
+        && begins_word(units, i)
+        && (units[..i].iter().rfind(|u| !sign(u.class)))
+            .is_none_or(|u| matches!(u.class, SP | BK | CR | LF | NL))
+    {
+        return Never;
     }
     // LB19, LB19a
     if b == QU && (!ub.is(INITIAL) || !ua.is(EAST_ASIAN) || next.is_none_or(|u| !u.is(EAST_ASIAN)))
@@ -316,6 +338,24 @@ mod tests {
         assert_eq!(pieces("今日は。"), ["今", "日", "は。"]);
         assert_eq!(pieces("a\u{A0}b\u{200B}c"), ["a\u{A0}b\u{200B}", "c"]);
         assert_eq!(pieces("one\ntwo\r\nthree"), ["one\n", "two\r\n", "three"]);
+    }
+
+    #[test]
+    fn signs_that_begin_a_word() {
+        assert_eq!(pieces("a.b, .app and .5"), ["a.b, ", ".app ", "and ", ".5"]);
+        assert_eq!(pieces("in /usr/bin"), ["in ", "/usr/", "bin"]);
+        assert_eq!(
+            pieces("then ./run !important"),
+            ["then ", "./run ", "!important"]
+        );
+        // Signs that stand alone stay where they are, as in French.
+        assert_eq!(
+            pieces("Vraiment ? Non ; si !"),
+            ["Vraiment ? ", "Non ; ", "si !"]
+        );
+        assert_eq!(pieces("a / b ... (c /d)"), ["a / ", "b ... ", "(c ", "/d)"]);
+        assert_eq!(pieces("( /d )"), ["( /d )"]);
+        assert_eq!(pieces("/usr/bin"), ["/usr/", "bin"]);
     }
 
     #[test]

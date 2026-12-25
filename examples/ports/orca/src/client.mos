@@ -2,7 +2,6 @@
 
 import clock.{Clock}
 import cursor.{Cursor}
-import history.{History}
 import io.{Io}
 import orca.{Orca}
 import palette.{Palette}
@@ -45,7 +44,8 @@ export struct Client {
   io: Io = Io()
   cursor: Cursor = Cursor()
   clock: Clock = Clock()
-  history: History = History([['.']])
+  /// What the grid looked like after each change by hand.
+  history: History<List<char>> = History(['.'])
   palette: Palette = Palette()
   /// What is typed into the prompt, while it is open.
   prompt: string? = none
@@ -180,7 +180,7 @@ export struct Client {
     recut(patch.lines().map(line => line.count).max(), patch.lines().count)
     orca.write_block(0, 0, patch)
     fit()
-    history = History([orca.cells])
+    history = History(orca.cells)
   }
 
   /// Files that were dropped: patches wait in the prompt to be put somewhere, and others can be a theme.
@@ -219,7 +219,7 @@ export struct Client {
     let (columns, rows) = (max(room.0, right + 1), max(room.1, bottom + 1))
     if (columns, rows) != (orca.width, orca.height) {
       recut(columns, rows)
-      history = History([orca.cells])
+      history = History(orca.cells)
     }
     // The last patch may have been larger.
     select(cursor.x, cursor.y)
@@ -366,7 +366,7 @@ test "a new grid fills the window and forgets the rest" {
   client.reset()
   expect client.orca.text == "...\n..." && client.orca.frame == 0 && client.modules.is_empty
   expect client.cursor.is_single && !client.clock.paused
-  expect client.history.undo() == none
+  expect !client.history.can_undo
 }
 
 test "another device gives the beat" {

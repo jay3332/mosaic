@@ -397,11 +397,7 @@ impl<'a> Body<'_, 'a> {
         value: &'a ast::Expr,
         ty: TyId,
     ) -> Code {
-        let reported = self.c.diagnostics.len();
         let code = self.code(|b| b.check(value, ty));
-        if self.is_template() {
-            self.c.unfit_value(value, reported, "template.property");
-        }
         if raw {
             self.c.notes.raw(value);
         } else {

@@ -5,7 +5,7 @@ export component Preview {
   Row(justify: .center) {
     Button(icon: .send, disabled: sent, on click => sent = true) {
       if sent { "Sent" } else { "Send" }
-      Tooltip("Arrives on Friday", keys: "⌘↵")
+      Tooltip("Arrives on Friday", keys: Shortcut.key(.enter, command: true))
     }
   }
 }

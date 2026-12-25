@@ -37,6 +37,7 @@ when a command is in both.
 - With `--json`, exactly one JSON value on standard output, also for failures; with `--watch`, one for each check, each on its own line.
 - Without it, answers are on standard output and failures on standard error.
 - `lsp` and `mcp` say on standard error what they wait for if a person has started them in a terminal, and nothing otherwise.
+- `build` says on standard error that it still works, after 5 seconds in a terminal and after 20 elsewhere, but never with `--json`.
 
 ## Tests
 

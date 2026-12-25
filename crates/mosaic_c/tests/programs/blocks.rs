@@ -112,14 +112,18 @@ fn blocks_of_the_library() {
     let mut cases: Vec<Case> = (of_std.iter())
         .map(|name| Case {
             name: format!("std_{}", name.replace('/', "_")),
-            path: root().join(format!("std/{name}.mos")),
-            shows: None,
+            ..Case::new(&root().join(format!("std/{name}.mos")))
         })
         .collect();
-    cases.extend(Case::all(
-        &root().join("crates/mosaic_interp/tests/library"),
-    ));
-    for name in ["blocks", "focus", "lazy", "owners", "pages", "settled"] {
+    let of_interpreter = root().join("crates/mosaic_interp/tests/library");
+    cases.extend(Case::all(&of_interpreter));
+    // It uses the file beside it by the name that a test of the interpreter gives that file.
+    let user = cases.iter_mut().find(|case| case.name == "private_user");
+    let user = user.expect("it is there");
+    user.modules = vec![("private_members.mos", of_interpreter.join("private.mos"))];
+    for name in [
+        "blocks", "focus", "given", "lazy", "owners", "pages", "settled",
+    ] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
         ));
@@ -136,6 +140,14 @@ fn blocks_of_the_examples() {
     });
     cases.extend(Case::all(&root().join("examples/apps")));
     each(&cases, &compare);
+}
+
+/// Any other program, to look into something: `FILE=…`.
+#[test]
+#[ignore = "needs a file"]
+fn blocks_of_a_file() {
+    let file = std::env::var("FILE").expect("FILE is the path of a program");
+    each(&[Case::new(std::path::Path::new(&file))], &compare);
 }
 
 /// The programs that were written again in Mosaic.

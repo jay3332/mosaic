@@ -334,7 +334,12 @@ pub(crate) fn find(scene: &Scene, view: Option<NodeId>, role: Role, label: &str)
     let fits = |item: &&Item| item.role == role && (label.is_empty() || item.label == label);
     let found = items.iter().filter(fits).map(|item| item.node).collect();
     let view = view.map(|view| name(&describe(scene, view)));
-    Found { found, items, view }
+    Found {
+        found,
+        items,
+        view,
+        label: label.to_owned(),
+    }
 }
 
 /// What a search gave.
@@ -343,6 +348,8 @@ pub(crate) struct Found {
     items: Vec<Item>,
     /// What was looked in, if it isn't the screen.
     view: Option<String>,
+    /// The label that was looked for, or nothing.
+    label: String,
 }
 
 impl Found {
@@ -352,7 +359,18 @@ impl Found {
             return Ok(node);
         }
         let view = self.view.as_deref();
-        Err(not_one(what, self.found.len(), &self.items, view))
+        // Somebody who knows what is written on a view easily takes another role for it: a `SearchField` isn't a `.text_field`.
+        let mut others = self.items.iter().filter(|item| {
+            self.found.is_empty() && !self.label.is_empty() && item.label == self.label
+        });
+        let hint = others.next().map_or_else(String::new, |other| {
+            let role = match other.role {
+                Role::None => "none",
+                role => role.name(),
+            };
+            format!(", but a view with this label and the role `{role}`")
+        });
+        Err(not_one(what, self.found.len(), &self.items, view, &hint))
     }
 }
 
@@ -373,6 +391,7 @@ pub(crate) fn by_id(scene: &Scene, id: &str) -> Result<NodeId, Trap> {
             found.len(),
             &items(scene),
             None,
+            "",
         )),
     }
 }
@@ -380,8 +399,13 @@ pub(crate) fn by_id(scene: &Scene, id: &str) -> Result<NodeId, Trap> {
 /// The one view that was found, as [`Found::only`] has it.
 pub(crate) fn only(scene: &Scene, found: Vec<NodeId>, what: &str) -> Result<NodeId, Trap> {
     let items = items(scene);
-    let view = None;
-    Found { found, items, view }.only(what)
+    Found {
+        found,
+        items,
+        view: None,
+        label: String::new(),
+    }
+    .only(what)
 }
 
 /// Most views that a message lists.
@@ -400,7 +424,8 @@ fn name(item: &Item) -> String {
     }
 }
 
-fn not_one(what: &str, count: usize, items: &[Item], view: Option<&str>) -> Trap {
+/// `hint` is what is there instead.
+fn not_one(what: &str, count: usize, items: &[Item], view: Option<&str>, hint: &str) -> Trap {
     let mut message = match count {
         0 => format!("there is no {what}"),
         _ => format!("there are {count} views where one {what} is meant"),
@@ -408,6 +433,7 @@ fn not_one(what: &str, count: usize, items: &[Item], view: Option<&str>) -> Trap
     if let Some(view) = view {
         let _ = write!(message, " in this {view}");
     }
+    message.push_str(hint);
     message.push_str(match (items.is_empty(), view) {
         (true, None) => ". Nothing is on the screen",
         (true, Some(_)) => ". Nothing is in it",

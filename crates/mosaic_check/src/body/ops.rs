@@ -88,7 +88,7 @@ impl<'a> Body<'_, 'a> {
         match op {
             ast::UnaryOp::Neg => {
                 if let ast::ExprKind::Number(number) = &operand.kind {
-                    let value = self.number(number, true, span, want);
+                    let value = self.number(number, operand.span, true, span, want);
                     self.c.index.types.push((operand.span, value.ty));
                     return value;
                 }

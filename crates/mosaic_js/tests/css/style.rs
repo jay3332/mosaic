@@ -145,11 +145,8 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
             }
         }
         Some(NodeKind::Icon) => {
-            let size = float(node.picture.width.into());
-            out.push((
-                P::Data,
-                structure(vec![string("x"), size, string(""), float(2.0)]),
-            ));
+            let data = vec![string("x"), float(24.0), string(""), float(2.0)];
+            out.push((P::Data, structure(data)));
         }
         Some(NodeKind::Text) if node.words.cut => {
             // The two have the same sizes.
@@ -181,7 +178,13 @@ pub fn tree(arena: &Arena, id: u32) -> Static {
             base,
             rules: Vec::new(),
         },
-        attributes: format!("data-v={}", kind.name()),
+        attributes: match kind {
+            // An icon is as large as a line of its font.
+            NodeKind::Icon => {
+                format!("data-v=Icon style=line-height:{}px", node.picture.width)
+            }
+            _ => format!("data-v={}", kind.name()),
+        },
         content: content(node),
         children: node
             .children

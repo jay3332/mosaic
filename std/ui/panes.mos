@@ -773,7 +773,8 @@ component TimeTile {
     hidden: true,
     align: .center,
     fill: true,
-    min_width: 56px,
+    // The letters of a terminal are wider than those of `font.caption` in a window.
+    min_width: if look.ruled { 56px } else { 72px },
     max_width: 96px,
     pad_x: space.xs,
     pad_y: space.md,
@@ -1544,4 +1545,16 @@ test "a photo that is let go goes on or comes back" {
   // Pushed back at the end, it stays.
   expect turn_of(-20px, speed: 500px, width: 300px) == 0
   expect turn_of(150px, speed: 0px, width: 300px) == -1
+}
+
+test "the arrow keys move the line between two parts to where they point" {
+  let view =
+    render SplitPane(first: Text("One"), second: Text("Two"), size: 200px) with { direction: .right_to_left }
+  let line = view.find(.separator)
+  let before = line.value
+  line.focus()
+  view.press(.left)
+  expect line.value != before
+  view.press(.right)
+  expect line.value == before
 }

@@ -17,9 +17,9 @@ impl Checker<'_> {
 
     /// Whether a type has an extension or a bound for a trait that doesn't exist. That was reported, and the trait was meant to
     /// be one that is missing now.
-    pub fn may_have_more(&self, ty: TyId) -> bool {
+    pub fn may_have_more(&self, ty: TyId, env: &Env) -> bool {
         if let Ty::Param(_, name) = self.kind(ty) {
-            return self.unbound.contains(name);
+            return self.unbound.contains(&(env.module, *name));
         }
         let mut without = self.without_trait.iter();
         without.any(|(pattern, count)| self.unify(*pattern, ty, &mut vec![None; *count]))
@@ -36,7 +36,8 @@ impl Checker<'_> {
             Ty::Error | Ty::Never => return true,
             Ty::Param(i, _) => {
                 let param = env.generics.get(*i as usize);
-                return param.is_some_and(|g| has_bound(g, of, args)) || self.may_have_more(ty);
+                return param.is_some_and(|g| has_bound(g, of, args))
+                    || self.may_have_more(ty, env);
             }
             Ty::SelfTy => return env.this_trait == Some(of),
             _ => {}
@@ -84,7 +85,7 @@ impl Checker<'_> {
             Ty::Tuple(parts) if comparable => parts
                 .iter()
                 .all(|p| self.search(*p, of, args, env, depth + 1)),
-            _ => self.may_have_more(ty),
+            _ => self.may_have_more(ty, env),
         }
     }
 

@@ -1,0 +1,91 @@
+error[spec.refuted]: `Button` sticks out of its `Row` by 57.25px when `self.width` is 320px and `title` is 209px wide
+  --> app.mos:12:12
+12 |     assert fits(self)
+   |            ^^^^^^^^^^ 
+ --> app.mos:8:5
+8 |     Button { "Share" }
+  |     ^^^^^^^^^^^^^^^^^^ this is 72.25px wide and ends at 361.25px
+ --> app.mos:5:3
+5 |   Row(pad: 16px, gap: 12px) {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 304px
+  note: in this example, `title` is "Geschwindigkeitsbegrenzung"
+  note: the views in the `Row` are 40px, 209px and 72.25px wide with 12px between them, and there is room for 288px
+  fix (proved): cut `title` with `overflow: .ellipsis`
+  fix (proved): let the `Row` scroll sideways
+
+error[spec.refuted]: `self.height == 72px` is false when `self.width` is 320px and `title` is 229.5px wide
+  --> app.mos:13:12
+13 |     assert self.height == 72px
+   |            ^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:13:12
+13 |     assert self.height == 72px
+   |            ^^^^^^^^^^^^^^^^^^^ `self.height` is 80px
+  note: in this example, `title` is "The meeting moves to Thursday"
+  fix (proved): cut `title` with `overflow: .ellipsis`
+
+error[spec.refuted]: `Text` is cut: it is 40px wide and needs 42px when `count` is -10 and "-10" is 42px wide
+  --> app.mos:23:37
+23 |     assert forall t in self.texts { t.width >= t.natural_width }
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:20:5
+20 |     Text("$count", overflow: .clip)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is 40px wide and 24px high, at 0px from the start and -2px from the top
+  --> app.mos:23:37
+23 |     assert forall t in self.texts { t.width >= t.natural_width }
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ `t.width` is 40px and `t.natural_width` is 42px
+
+warning[layout.overflow]: `Text` sticks out of its `Row` by 2px at the bottom
+  --> app.mos:20:5
+20 |     Text("$count", overflow: .clip)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:19:3
+19 |   Row(width: 40px, height: 20px) {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 20px
+  note: it is 24px high and ends at 22px
+  fix (proved): let the `Row` grow: `min_height: 20px`
+
+error[spec.refuted]: `Box` and `Box` overlap when `self.width` is 278px and `wide` is true
+  --> app.mos:35:13
+35 |     assert !self.children[0].overlaps(self.children[1])
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:30:5
+30 |     Box(width: if wide { 200px } else { 80px }, height: 20px, align_self: .start)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is 200px wide and 20px high, at 0px from the start and 40px from the top
+  --> app.mos:31:5
+31 |     Box(width: 80px, height: 20px, align_self: .end)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is 80px wide and 20px high, at 198px from the start and 40px from the top
+
+error[spec.refuted]: `TextInput` has no label when `hint` is ""
+  --> app.mos:46:12
+46 |     assert accessible(self)
+   |            ^^^^^^^^^^^^^^^^ 
+  --> app.mos:42:5
+42 |     TextInput(value: "", label: hint, height: 40px)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is 320px wide and 40px high, at 0px from the start and 0px from the top
+
+error[spec.refuted]: `self.height <= 300px` is false when `self.width` is 320px and `names` has 13 items
+  --> app.mos:57:12
+57 |     assert self.height <= 300px
+   |            ^^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:57:12
+57 |     assert self.height <= 300px
+   |            ^^^^^^^^^^^^^^^^^^^^ `self.height` is 308px
+
+error[spec.refuted]: `v.bottom <= 200px` is false for `Text` number 9 when `self.width` is 320px and `names` has 9 items
+  --> app.mos:58:40
+58 |     assert forall v in self.children { v.bottom <= 200px }
+   |                                        ^^^^^^^^^^^^^^^^^ 
+  --> app.mos:53:25
+53 |     for name in names { Text(name, height: 20px) }
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^ this is 320px wide and 20px high, at 0px from the start and 192px from the top
+  --> app.mos:58:40
+58 |     assert forall v in self.children { v.bottom <= 200px }
+   |                                        ^^^^^^^^^^^^^^^^^ `v.bottom` is 212px
+
+error[spec.contradiction]: no input meets these conditions together, so nothing is checked
+  --> app.mos:67:11
+67 |     given self.width <= 400px
+   |           ^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:65:11
+65 |     given self.width >= 800px
+   |           ^^^^^^^^^^^^^^^^^^^ together with this one

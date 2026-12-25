@@ -4,6 +4,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use mosaic_base::json::Json;
+use mosaic_ir::stacks::PileId;
 use mosaic_ir::{CellId, CompId, Program, TyId};
 use mosaic_paint::{Pixmap, Renderer, png};
 use mosaic_scene::{Called, Checks, Host, Input, Line, NodeId, Problem, Scene, Size};
@@ -56,7 +57,7 @@ impl Default for Setup {
             look: Look {
                 dark: false,
                 reduced_motion: false,
-                rtl: false,
+                rtl: None,
             },
             theme: None,
             tokens: Vec::new(),
@@ -541,9 +542,20 @@ impl Session {
         self.runtime.shown(self.window)
     }
 
+    /// All components that the window shows, from the outside to the inside, and the themes that are in force around each of them.
+    pub fn piles(&self) -> Vec<(CompId, PileId)> {
+        self.runtime.piles_of(self.window)
+    }
+
     /// Where the view of a node is in the source.
     pub fn source_of(&self, node: NodeId) -> Option<mosaic_base::Span> {
         self.runtime.span_of(self.window, node)
+    }
+
+    /// Every place that says something about the view of a node: where it is written, and if it is the root of a component, where that
+    /// is used, and so on, from the inside to the outside.
+    pub fn sources_of(&self, node: NodeId) -> Vec<mosaic_base::Span> {
+        self.runtime.spans_of(self.window, node)
     }
 
     /// The scene of the window.
@@ -736,6 +748,16 @@ fn surround(runtime: &mut Runtime, program: &Program, setup: &Setup) -> Result<(
                 known.join(", ")
             )));
         };
+        let comp_of = &program.comps[comp];
+        if let Some(prop) = comp_of.props.iter().find(|prop| prop.default.is_none()) {
+            let cell = &comp_of.cells[prop.cell];
+            return Err(Wrong(format!(
+                "`{implementation}` can't take the place of `{service}` here, because nothing gives it a value for `{}`, a `{}`. Give the \
+                 property a default, or write a service without it for this",
+                cell.name,
+                mosaic_ir::print::ty(program, cell.ty)
+            )));
+        }
         runtime.stand_in(id, comp);
     }
     runtime.set_usual(Usual {

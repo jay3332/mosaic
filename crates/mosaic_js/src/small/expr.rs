@@ -62,6 +62,22 @@ pub fn simplify(e: &mut Expr) {
                 *e = Expr::Num(tag);
             }
         }
+        // A number is there.
+        Expr::Binary(Binary::Else, sides) if is_number(&sides.0) => {
+            *e = std::mem::replace(&mut sides.0, Expr::Undefined);
+        }
+        // `["a", "b"][c ? 0 : 1]` is `c ? "a" : "b"`.
+        Expr::Index(parts, _) => {
+            if let (Expr::Array(items), Expr::Cond(chosen)) = &mut **parts
+                && items.iter().all(only_reads)
+                && let [Some(then), Some(or_else)] =
+                    [&chosen.1, &chosen.2].map(|i| items.get(place(i)?).cloned())
+            {
+                let test = std::mem::replace(&mut chosen.0, Expr::Undefined);
+                *e = Expr::cond(test, then, or_else);
+                simplify(e);
+            }
+        }
         Expr::Unary(Unary::Not, of) => {
             if let Expr::Bool(value) = **of {
                 *e = Expr::Bool(!value);
@@ -96,10 +112,28 @@ pub fn simplify(e: &mut Expr) {
     }
 }
 
+/// Whether this is a number, whichever way it goes.
+fn is_number(e: &Expr) -> bool {
+    match e {
+        Expr::Num(_) => true,
+        Expr::Cond(parts) => is_number(&parts.1) && is_number(&parts.2),
+        _ => false,
+    }
+}
+
+/// The place in a list that a constant stands for.
+fn place(e: &Expr) -> Option<usize> {
+    match e {
+        Expr::Num(n) if *n >= 0.0 && n.fract() == 0.0 => Some(*n as usize),
+        _ => None,
+    }
+}
+
 /// Whether nobody notices when this isn't calculated.
 fn only_reads(e: &Expr) -> bool {
     match e {
-        Expr::Num(_) | Expr::Str(_) | Expr::Bool(_) | Expr::Undefined | Expr::Var(_) => true,
+        Expr::Num(_) | Expr::Str(_) | Expr::Bool(_) => true,
+        Expr::Null | Expr::Undefined | Expr::Var(_) => true,
         Expr::Member(of, ..) => only_reads(of),
         Expr::Array(parts) => parts.iter().all(only_reads),
         Expr::Object(props) => {

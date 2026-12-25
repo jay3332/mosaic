@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 
@@ -122,8 +122,8 @@ pub(super) struct Table<'a, T> {
     shapes: &'a mut dyn Shapes<T>,
     /// Types with their numbers.
     types: Lists<T>,
-    shape_of: Vec<Option<Rc<Shape<T>>>>,
-    domain_of: Vec<Option<Rc<Domain>>>,
+    shape_of: Vec<Option<Arc<Shape<T>>>>,
+    domain_of: Vec<Option<Arc<Domain>>>,
     has_values: HashMap<Type, bool>,
     patterns: Lists<Node>,
     /// Rows of patterns: the first one and the rest. The entry for [`EMPTY`] isn't used.
@@ -240,17 +240,17 @@ impl<'a, T: Copy + Eq + Hash> Table<'a, T> {
         Type(id)
     }
 
-    pub(super) fn shape(&mut self, ty: Type) -> Rc<Shape<T>> {
+    pub(super) fn shape(&mut self, ty: Type) -> Arc<Shape<T>> {
         let at = ty.0 as usize;
         if let Some(shape) = &self.shape_of[at] {
             return shape.clone();
         }
-        let shape = Rc::new(self.shapes.shape(self.types.items[at]));
+        let shape = Arc::new(self.shapes.shape(self.types.items[at]));
         self.shape_of[at] = Some(shape.clone());
         shape
     }
 
-    pub(super) fn domain(&mut self, ty: Type) -> Rc<Domain> {
+    pub(super) fn domain(&mut self, ty: Type) -> Arc<Domain> {
         if let Some(domain) = &self.domain_of[ty.0 as usize] {
             return domain.clone();
         }
@@ -281,7 +281,7 @@ impl<'a, T: Copy + Eq + Hash> Table<'a, T> {
             Shape::Color => Domain::Open(&["#000000", "#ffffff", "#808080"]),
             Shape::Opaque => Domain::Opaque,
         };
-        let domain = Rc::new(domain);
+        let domain = Arc::new(domain);
         self.domain_of[ty.0 as usize] = Some(domain.clone());
         domain
     }

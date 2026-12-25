@@ -7,7 +7,7 @@ from pathlib import Path
 PREFIXES = {
     "NodeKind": "NODE", "EventId": "ON", "Align": "ALIGN", "Justify": "JUSTIFY", "Axis": "AXIS", "Sticky": "STICKY", "Overflow": "OVERFLOW",
     "TextAlign": "TEXT_ALIGN", "Repeat": "REPEAT", "LineStyle": "LINE", "Cursor": "CURSOR", "Blend": "BLEND", "Fit": "FIT", "Anchor": "ANCHOR",
-    "Role": "ROLE", "Tristate": "TRISTATE", "Live": "LIVE", "InputKind": "INPUT", "Interaction": "IS",
+    "Role": "ROLE", "Tristate": "TRISTATE", "Live": "LIVE", "InputKind": "INPUT", "Interaction": "IS", "TextWrap": "WRAP", "TextDirection": "TEXT",
 }
 
 ENUMS = r"named_enum! \{(?:\s*///[^\n]*)*\s*pub enum (\w+) \{(.*?)\n    \}\n\}"

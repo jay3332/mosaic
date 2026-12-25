@@ -70,7 +70,7 @@ impl<'a> Checker<'a> {
         &mut self,
         module: ModuleId,
         path: &'a ast::Path,
-    ) -> Option<(CompId, std::rc::Rc<ViewSig>)> {
+    ) -> Option<(CompId, std::sync::Arc<ViewSig>)> {
         let span = path.parts.last()?.span;
         let entry = self.path_entry(path, module, Wanted::Value)?;
         let sig = match entry.def {

@@ -566,7 +566,11 @@ impl Compute {
         }
         let here = here.ok_or_else(|| Trouble::Refused("a list was nowhere".into()))?;
         let there = self.room(node.items, node.words)?;
-        self.card()?.write(there.1, &here);
+        let card = self.card()?;
+        if let Err(trouble) = card.write(there.1, &here) {
+            card.free(there.1);
+            return Err(trouble);
+        }
         node.state.borrow_mut().there = Some(there);
         Ok(there.1)
     }

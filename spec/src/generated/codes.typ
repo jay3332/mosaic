@@ -113,6 +113,8 @@
   ("self.transitions", false, [Only in the design, in #raw("proving.md"), for something that this text doesn't cover.]),
   ("self.width", false, []),
   ("service.generic", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
+  ("shortcut.browser", false, [Only in the design, in #raw("typing.md"), for something that this text doesn't cover.]),
+  ("shortcut.twice", false, [Only in the design, in #raw("typing.md"), for something that this text doesn't cover.]),
   ("site.address", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("storage.failed", false, []),
   ("storage.full", false, []),

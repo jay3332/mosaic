@@ -200,9 +200,10 @@ fn thousands_of_errors() {
 
 #[test]
 fn thousands_of_fixes() {
-    // Each of them needs a unit, which is only a likely fix: a function around it could be meant.
-    let lines = (0..300).map(|i| format!("export const a{i}: px = {i}1\n"));
-    let program = lines.collect::<String>();
+    let program = format!(
+        "export func last() -> int {{\n  var n = 0\n{}  return n\n}}\n",
+        "  n++\n".repeat(300)
+    );
     let folder = Folder::package(&program);
     let text = folder.run(&["fix", "--all"]).ended(0);
     let is_fixed = |line: &&str| line.starts_with("fixed ");

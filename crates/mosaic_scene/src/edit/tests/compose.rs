@@ -135,6 +135,69 @@ fn an_input_method_corrects_a_word() {
     assert_eq!(desk.state(), "th|e cat^");
 }
 
+/// It is one change, and one step to undo. The program never has the text without the word.
+#[test]
+fn a_correction_is_one_change() {
+    let mut desk = Desk::new("teh cat|", field());
+    desk.replace((0, 3), "the");
+    assert_eq!(desk.state(), "the| cat");
+    assert_eq!(*desk.changes.borrow(), ["the cat"]);
+    desk.key("Control-z");
+    assert_eq!(desk.state(), "teh cat|");
+    // Out of the text, and the wrong way around.
+    desk.replace((100, 4), "dog");
+    assert_eq!(desk.state(), "teh dog|");
+    // What was being composed counts no longer.
+    desk.compose("xy", None);
+    desk.replace((0, 3), "the");
+    assert_eq!(desk.state(), "the| dog");
+}
+
+/// A keyboard on a phone takes in the word that the caret touches.
+#[test]
+fn a_word_is_composed_again() {
+    let mut desk = Desk::new("say hel|o now", field());
+    let word = Some((4, 8));
+    desk.compose_for("helo", word, Some((3, 3)));
+    assert_eq!(desk.state(), "say hel|o now");
+    // Nothing has changed, so the program hears nothing.
+    assert!(desk.changes.borrow().is_empty());
+    desk.compose_for("hello", word, None);
+    assert_eq!(desk.state(), "say hello| now");
+    assert_eq!(desk.value(), "say hello now");
+    desk.world.check();
+    // It was only tried, and the word is there again.
+    desk.compose("", None);
+    assert_eq!(desk.state(), "say hel|o now");
+    assert_eq!(desk.value(), "say helo now");
+    desk.compose_for("hello", word, None);
+    desk.insert("hello");
+    assert_eq!(desk.state(), "say hello| now");
+    // One step, and what was selected is selected again.
+    desk.key("Control-z");
+    assert_eq!(desk.state(), "say hel|o now");
+    desk.key("Control-y");
+    assert_eq!(desk.state(), "say hello| now");
+    // All of it is deleted.
+    desk.compose_for("hello", Some((4, 9)), None);
+    desk.insert("");
+    assert_eq!(desk.state(), "say | now");
+    desk.key("Control-z");
+    assert_eq!(desk.state(), "say hello| now");
+}
+
+/// Looking at a word is no step.
+#[test]
+fn a_word_that_was_only_touched() {
+    let mut desk = Desk::new("a |", field());
+    desk.run("'b'");
+    desk.compose_for("b", Some((2, 3)), None);
+    desk.insert("b");
+    assert_eq!(desk.state(), "a b|");
+    desk.key("Control-z");
+    assert_eq!(desk.state(), "a |");
+}
+
 #[test]
 fn composed_text_is_underlined() {
     let spec = field().size(100.0, 30.0);

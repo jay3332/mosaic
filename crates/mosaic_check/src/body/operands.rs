@@ -7,6 +7,9 @@ use mosaic_syntax::ast::{self, BinaryOp as Op};
 use super::Body;
 use super::mismatch::as_angle;
 
+/// What a percentage means beside a length.
+pub(super) const PERCENT: &str = "a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`";
+
 impl<'a> Body<'_, 'a> {
     /// An operator between types that it doesn't work on.
     pub(super) fn wrong_operands(
@@ -141,6 +144,15 @@ impl<'a> Body<'_, 'a> {
                 }
                 (Ty::Int(_), Ty::Float | Ty::Dim(_)) | (Ty::Float | Ty::Dim(_), Ty::Int(_)) => {
                     diagnostic = diagnostic.note("`to_float()` gives the nearest `float`");
+                }
+                (Ty::Float, Ty::Float32) | (Ty::Float32, Ty::Float) => {
+                    let side = if x == TypeTable::FLOAT { b } else { a };
+                    let new = wrap(self, side, "float");
+                    let title = "make both a `float`";
+                    diagnostic = diagnostic.fix(FixStatus::Likely, title, side.span, new);
+                }
+                (Ty::Dim(_), Ty::Dim(_)) if x != y && [x, y].contains(&TypeTable::RATIO) => {
+                    diagnostic = diagnostic.note(PERCENT);
                 }
                 (Ty::Dim(_), Ty::Dim(_)) => {
                     diagnostic = diagnostic.note(if x == y {
@@ -286,6 +298,9 @@ impl<'a> Body<'_, 'a> {
         other: &ast::Expr,
         ty: TyId,
     ) -> Diagnostic {
+        if ty == TypeTable::RATIO {
+            return diagnostic.note(PERCENT);
+        }
         let unit = super::call::unit_word(dimension).trim_start_matches('1');
         let name = self.show(dimension);
         if let ast::ExprKind::Number(_) = other.kind {

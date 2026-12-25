@@ -19,7 +19,7 @@ use crate::{
     font::{FontDb, FontId},
     geometry::Size,
     shape::Glyph,
-    style::{Direction, Overflow, ParagraphStyle, Span, TextStyle},
+    style::{Direction, Overflow, ParagraphStyle, Span, TextStyle, Wrap},
 };
 use block::{Part, Shaped};
 use lines::Fragment;
@@ -263,7 +263,7 @@ impl Paragraph {
                     at += 1;
                     block.newline = 2;
                 }
-                push_part(block, style);
+                push_part(block, style, span.style.kept);
                 self.blocks.push(Block {
                     start: at,
                     ..Block::default()
@@ -271,7 +271,7 @@ impl Paragraph {
                 let last = self.blocks.len() - 1;
                 block = &mut self.blocks[last];
             }
-            push_part(block, style);
+            push_part(block, style, span.style.kept);
             self.spans.push(SpanEnd { end: at, color });
         }
         // A line break at the end of the text only starts a line when a caret has to go there.
@@ -380,7 +380,7 @@ impl Paragraph {
         }
     }
 
-    /// Width of the widest line if no line has to be broken.
+    /// Width of the widest line if no line has to be broken, with the spaces at its end.
     pub fn natural_width(&mut self, db: &mut FontDb) -> f32 {
         self.prepare(db);
         if let Some(natural) = self.natural {
@@ -410,6 +410,9 @@ impl Paragraph {
         self.prepare(db);
         if self.style.overflow != Overflow::Wrap {
             return 0.0;
+        }
+        if self.style.wrap == Wrap::Off {
+            return self.natural_width(db);
         }
         if let Some(least) = self.least {
             return least;
@@ -490,10 +493,17 @@ impl Paragraph {
         &self.style
     }
 
-    /// The direction that text without a direction of its own takes at a position: that of its hard line.
+    /// The direction of the hard line at a position. An empty one has that of the layout.
     pub fn direction_at(&self, index: usize) -> Direction {
         let block = &self.blocks[self.block_at(index)];
         match &block.shaped {
+            _ if block.chars.is_empty() && self.style.direction == Direction::Auto => {
+                if self.style.rtl {
+                    Direction::RightToLeft
+                } else {
+                    Direction::LeftToRight
+                }
+            }
             Some(s) if s.base == 1 => Direction::RightToLeft,
             _ => Direction::LeftToRight,
         }
@@ -520,11 +530,13 @@ impl Paragraph {
     }
 }
 
-fn push_part(block: &mut Block, style: u16) {
+/// Gives a style to the characters that have none yet. A line can break between two parts that are `kept` together each
+/// by itself.
+fn push_part(block: &mut Block, style: u16, kept: bool) {
     let end = block.len();
     match block.parts.last_mut() {
-        Some(last) if last.style == style => last.end = end,
         Some(last) if last.end == end => {}
+        Some(last) if last.style == style && !kept => last.end = end,
         None if end == 0 => {}
         _ => block.parts.push(Part { end, style }),
     }
@@ -532,6 +544,9 @@ fn push_part(block: &mut Block, style: u16) {
 
 /// Lines are broken to fit.
 fn wraps(style: &ParagraphStyle) -> bool {
+    if style.wrap == Wrap::Off {
+        return false;
+    }
     match style.overflow {
         Overflow::Wrap => true,
         Overflow::Ellipsis => style.max_lines != 1,

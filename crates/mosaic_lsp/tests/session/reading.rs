@@ -118,7 +118,7 @@ fn hovers_know_themes_templates_and_apps() {
     );
     assert!(accent.contains("data:image/svg+xml") && accent.contains("*In `Base`*"));
     for (part, wanted) in [
-        ("look { accent‸_hue", "look.accent_hue: float = 40"),
+        ("look { accent‸_hue", "look.accent_hue: Hue = 40"),
         ("(use Lo‸ud", "For what people should see first."),
         ("when hov‸ered", "hovered: bool"),
         ("set wid‸th", "property width: Extent"),

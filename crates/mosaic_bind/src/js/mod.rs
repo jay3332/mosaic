@@ -20,6 +20,7 @@ mod world;
 
 use std::thread;
 
+pub(crate) use held::unsure;
 pub use ship::{Shipped, address, ship_js, with_addresses};
 
 use crate::model::Library;

@@ -279,6 +279,8 @@ pub(crate) fn text_style(font: &Font, fonts: &mut FontDb) -> TextStyle {
         tabular: font.tabular,
         ligatures: font.ligatures,
         color: 0,
+        kept: false,
+        raise: 0.0,
     }
 }
 

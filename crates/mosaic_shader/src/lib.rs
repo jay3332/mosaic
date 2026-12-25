@@ -23,8 +23,9 @@
 //! - `float32` is what the language says with Metal and CUDA, whose `+ - * /` follow IEEE 754 if the compiler isn't told otherwise. GLSL and
 //!   WGSL let the compiler compute `a * b + c` with one rounding instead of two and divide by multiplying, and have no way to forbid it, so
 //!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.
-//! - GLSL, WGSL and HLSL let the compiler assume that nothing is NaN, and GLSL has 0 without a sign. So a comparison with NaN can give
-//!   anything there, and with it `min`, `max`, `clamp` and mixing colors. `x.is_nan()` and `x == x` look at the bits and are right.
+//! - GLSL and WGSL let the compiler assume that arithmetic never gives NaN, and GLSL has 0 without a sign. So `0.0 / 0.0`, the difference of
+//!   two infinities and the root of a negative number can be any number there, and so can what comes of them, such as a color that is
+//!   mixed with them. What is NaN is compared as everywhere, also by `min`, `max`, `clamp`, `match` and `is_nan`.
 //! - Everywhere, numbers below about 1.2e-38 can be taken for 0.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
@@ -49,7 +50,8 @@ pub use dialect::Language;
 pub use kernel::{Kernel, Param};
 pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
-/// How many rounds the loops of one run can take together. Loops with a small count that is known when translating aren't counted.
+/// How many rounds the loops of one run can take together. Loops aren't counted if their number of rounds, and that of all loops in them, is
+/// known when translating and small.
 pub const MOST_ROUNDS: u32 = 65_536;
 
 /// The same for an item of a [`Kernel`], which may go through a long list.

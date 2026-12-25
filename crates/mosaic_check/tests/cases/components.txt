@@ -775,7 +775,7 @@ component Page {
 >> component.unknown_argument 7:23 `40%`: only the first property of `Progress` can be given without its name
 >>   fix (likely): name it `value`: 7:23 `` -> `value: `
 >> component.unknown_argument 8:15 `value`: `Text` has no property `value`
->>   note: it has `text`, `children`, `overflow`, `max_lines`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
 
 ## what a component of the library has
 component People {
@@ -986,10 +986,6 @@ export draw Dot(kind: Kind) {
 >>   16:26 `Kind`: the same here
 >>   19:23 `Kind`: the same here
 >>   fix (likely): export `Kind` too: 2:1 `` -> `export `
->> type.unknown_implied 20:119 `black`: `Paint` has nothing named `.black`
->>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
->> type.unknown_implied 20:135 `white`: `Paint` has nothing named `.white`
->>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
 
 ## a type with the name of a component
 struct Grid { width: int = 1 }

@@ -7,7 +7,7 @@ mod budget;
 mod facts;
 mod states;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::EventId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -80,7 +80,7 @@ const MEASURES: [&str; 2] = ["update_time", "memory"];
 const PROFILES: [&str; 1] = ["mid_android"];
 
 /// Whether `self.name` is a fact that only specs can use.
-pub(super) fn is_fact(name: Symbol) -> bool {
+pub(crate) fn is_fact(name: Symbol) -> bool {
     let name = name.as_str();
     let mut all = [
         &SIZES[..],
@@ -655,7 +655,7 @@ fn asks(name: Symbol, param: &str, ty: TyId) -> Callee {
         is_async: false,
     };
     Callee {
-        sig: Rc::new(sig),
+        sig: Arc::new(sig),
         known: Vec::new(),
         this: None,
         defaults: Defaults::None,

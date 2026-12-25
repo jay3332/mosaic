@@ -22,7 +22,7 @@ const OWN: &[Entry] = &[Entry {
 
 /// Every code there is.
 pub fn all() -> impl Iterator<Item = &'static Entry> {
-    codes::all().chain(OWN)
+    codes::all().chain(codes::stops()).chain(OWN)
 }
 
 /// An answer about codes.
@@ -165,7 +165,10 @@ impl Answer for Explained {
 
 #[cfg(test)]
 mod tests {
+    use mosaic_interp::tools::Outcome;
+
     use super::*;
+    use crate::workspace::Workspace;
 
     #[test]
     fn a_code_however_it_is_written() {
@@ -217,6 +220,60 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    /// Stops whose examples need more than a test has, and what.
+    const NOT_RUN: &[(&str, &str)] = &[
+        ("extern.argument", "a library"),
+        ("extern.callback", "a library"),
+        ("extern.closed", "a library"),
+        ("extern.failed", "a library"),
+        ("extern.result", "a library"),
+        ("gpu.too_long", "a graphics card"),
+        ("program.out_of_memory", "all memory"),
+    ];
+
+    /// Codes with which the tests of an example stop, or what the checker says about it.
+    fn stops_with(example: &str) -> Result<Vec<&'static str>, String> {
+        let mut workspace = Workspace::in_memory("example");
+        workspace.set_modules(&[("main.mos", example)]);
+        let found = mosaic_check::check(workspace.project()).diagnostics;
+        let own = found.iter();
+        let own = own.filter(|one| !workspace.project().is_std(one.span.file));
+        // A mistake can leave something behind that is worth a warning.
+        let own: Vec<_> = own.filter(|one| one.is_error()).collect();
+        if !own.is_empty() {
+            return Err(format!("{own:?}"));
+        }
+        let tested = crate::test::run(&workspace, None, None).map_err(|why| format!("{why:?}"))?;
+        assert!(tested.passed + tested.failed <= 1, "one test is enough");
+        let failed = tested
+            .results
+            .iter()
+            .filter_map(|result| match &result.outcome {
+                Outcome::Failed(failure) => Some(failure.trap.code().name()),
+                _ => None,
+            });
+        Ok(failed.collect())
+    }
+
+    #[test]
+    fn examples_stop_with_their_code() {
+        let mut wrong = Vec::new();
+        for entry in codes::stops() {
+            let runs = NOT_RUN.iter().all(|(code, _)| *code != entry.code);
+            assert!(!runs || entry.wrong.contains("test \""), "{}", entry.code);
+            for (example, expected) in [
+                (entry.wrong, Ok(vec![entry.code])),
+                (entry.right, Ok(Vec::new())),
+            ] {
+                let found = stops_with(example);
+                if found != expected && (runs || found.is_err()) {
+                    wrong.push(format!("{}: {found:?} in\n{example}", entry.code));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 
     /// The examples of the codes here are right about them.

@@ -357,17 +357,17 @@ const STORIES: &[Story] = &[
         "drag image 80,40; shortcut z; shortcut y",
         &[
             &[
-                "App.lines: [] -> [Line(",
+                "App.drawing.value: [] -> [Line(",
                 "and 9 before it",
                 "\"Drawing with 0 lines\" -> \"Drawing with 1 lines\"",
                 "- Text \"Draw something\"",
             ],
             &[
-                "App.lines",
-                "App.undone",
+                "App.drawing.value",
+                "App.drawing.future: [] -> [[Line(",
                 "button \"Redo\", no longer disabled",
             ],
-            &["App.lines", "button \"Redo\", now disabled"],
+            &["App.drawing.value", "button \"Redo\", now disabled"],
         ],
     ),
     (
@@ -457,11 +457,11 @@ const STORIES: &[Story] = &[
                 "text_field \"Contents of B2\", value \"4.20\" -> \"=A1\"",
             ],
             &[
-                "sheet.cells[Place(column: 1, row: 1)].text: \"4.20\" -> \"=A1\"",
+                "sheet.history.value[Place(column: 1, row: 1)].text: \"4.20\" -> \"=A1\"",
                 "button \"Undo\", no longer disabled",
             ],
             &[
-                "sheet.cells[Place(column: 1, row: 1)].text: \"=A1\" -> \"4.20\"",
+                "sheet.history.value[Place(column: 1, row: 1)].text: \"=A1\" -> \"4.20\"",
                 "button \"Undo\", now disabled",
             ],
         ],

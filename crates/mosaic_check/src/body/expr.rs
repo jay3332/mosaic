@@ -3,6 +3,7 @@
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
+use mosaic_syntax::lexer::whole_bytes;
 
 use super::control::last_value;
 use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
@@ -215,7 +216,7 @@ impl<'a> Body<'_, 'a> {
         let constant = |c, ty| Expr::new(ExprKind::Const(c), ty, span);
         match &e.kind {
             K::Error => self.error(span),
-            K::Number(number) => self.number(number, false, span, want),
+            K::Number(number) => self.number(number, span, false, span, want),
             K::Bool(b) => constant(Const::Bool(*b), TypeTable::BOOL),
             K::Char(c) => constant(Const::Char(*c), TypeTable::CHAR),
             K::Color(c) => constant(Const::Color(*c), TypeTable::COLOR),
@@ -338,10 +339,11 @@ impl<'a> Body<'_, 'a> {
 
     // Literals
 
-    /// A number with its sign, for the type that is expected.
+    /// A number with its sign, for the type that is expected. Without the sign it stands at `at`.
     pub(super) fn number(
         &mut self,
         number: &ast::Number,
+        at: Span,
         negative: bool,
         span: Span,
         want: Want,
@@ -355,10 +357,10 @@ impl<'a> Body<'_, 'a> {
         if let Some(unit) = number.unit {
             let (ty, one) = unit_of(unit);
             if ty == TypeTable::BYTES {
-                // Whole numbers are exact. The lexer has made sure that the others give whole bytes.
+                // Exact, also where a `float` isn't. The lexer has made sure that it is a whole number of bytes.
                 let bytes = match number.value {
                     NumberValue::Int(n) => i128::from(n) * one as i128,
-                    NumberValue::Float(f) => (f * one).round() as i128,
+                    NumberValue::Float(_) => whole_bytes(self.c.text(at)),
                 };
                 let bytes = if negative { -bytes } else { bytes };
                 return self.whole_number(bytes, IntTy::I64, ty, span);

@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "mosaic": { "command": "mosaic", "args": ["mcp"] }
+  }
+}

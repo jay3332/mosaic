@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use mosaic_base::Idx;
+use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program, ServiceId,
@@ -257,7 +258,7 @@ impl<'c, 'p> Views<'c, 'p> {
             .filter(|(_, value)| value != "0")
             .map(|(name, value)| format!(".{name} = {value}"))
             .collect();
-        let calls = self.define_library_calls(out);
+        let calls = self.define_library_calls(out) + &self.define_direction(out);
         let or_null = |is_there: bool, name: &'static str| if is_there { name } else { "NULL" };
         let constants = or_null(
             !self.sheet.constants.is_empty(),
@@ -336,6 +337,27 @@ impl<'c, 'p> Views<'c, 'p> {
             _ = write!(text, ", .{field} = {name}");
         }
         text
+    }
+
+    /// Says which way windows run, if one of the languages of the program is written from right to left.
+    fn define_direction(&self, out: &mut Pieces) -> String {
+        let answer = match self.cx.program.directions() {
+            Directions::LeftToRight => return String::new(),
+            Directions::RightToLeft => "  return true;\n".to_owned(),
+            Directions::Both => {
+                let languages = self.cx.languages_for("locale_right_to_left");
+                let mut needs = Needs::default();
+                needs.add(Item::Languages);
+                out.need_all(self.cx, &needs);
+                format!(
+                    "  mos_str tag = mos_locale_here({languages});\n  bool is_so = mos_locale_right_to_left(tag, {languages});\n  \
+                     mos_str_drop(tag);\n  return is_so;\n"
+                )
+            }
+        };
+        let name = self.global("runs_right_to_left".into());
+        out.push(&format!("static bool {name}(void) {{\n{answer}}}\n"));
+        format!(", .right_to_left = {name}")
     }
 
     /// The windows, and the functions that open them. How many there are.

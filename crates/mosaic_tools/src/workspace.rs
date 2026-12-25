@@ -11,7 +11,7 @@ use std::{env, fs};
 
 use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap};
-use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Version};
+use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Publish, Version};
 use mosaic_check::{Checked, Project, Seen};
 
 use crate::answer::Failure;
@@ -105,6 +105,7 @@ impl Workspace {
             manifest: None,
             git: None,
             links: Vec::new(),
+            publish: Publish::default(),
         });
         Self {
             path: PathBuf::new(),
@@ -258,6 +259,25 @@ impl Workspace {
     /// The modules of the package that was opened, in the order of their paths.
     pub fn files(&self) -> impl Iterator<Item = FileId> {
         self.files_of(self.package())
+    }
+
+    /// The modules of the package that was opened which are in a file or folder, or all of them without one.
+    pub fn files_in(&self, place: Option<&Path>) -> Vec<FileId> {
+        let all: Vec<FileId> = self.files().collect();
+        let Some(place) = place.map(one_path) else {
+            return all;
+        };
+        let is_meant = |file: &FileId| {
+            let found = self.place(*file);
+            found.is_some_and(|found| found.starts_with(&place))
+        };
+        let some: Vec<FileId> = all.iter().copied().filter(is_meant).collect();
+        // `mosaic.toml` stands for the whole package.
+        if some.is_empty() && place.ends_with("mosaic.toml") {
+            all
+        } else {
+            some
+        }
     }
 
     /// The modules of one of the packages.

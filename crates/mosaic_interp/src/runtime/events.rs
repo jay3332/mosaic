@@ -262,6 +262,7 @@ impl Runtime {
         scope: Option<&Rc<Scope>>,
         args: &[Value],
     ) -> Result<bool, Trap> {
+        self.begin_handler(func);
         let mut args = args.to_vec();
         let chunk = self.compiled(func)?;
         if chunk.is_async {

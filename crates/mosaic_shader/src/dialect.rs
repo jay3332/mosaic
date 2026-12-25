@@ -13,8 +13,8 @@
 //!   stopped. Metal and CUDA have no variables that each run has for itself, so they pass a reference. The others have one, and `RUN` is
 //!   nothing.
 //!
-//! There is no `?:`, and `&&` and `||` have nothing on their right that does more than compute: in older HLSL both sides always run. What was
-//! compared with floating-point numbers is negated as `((uint(x) ^ 1u) != 0u)`: see `not` in `lower/ops.rs`.
+//! There is no `?:`, and `&&` and `||` have nothing on their right that does more than compute: in older HLSL both sides always run. Where NaN can
+//! be, `mo_less`, `mo_most` and `mo_same` compare numbers with a point: see `mo_compared` in `library.txt`.
 
 /// A language that graphics cards are programmed in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -91,6 +91,12 @@ impl Language {
     /// Whether there is an instruction for the upper half of a product.
     pub(crate) const fn has_mulhi(self) -> bool {
         self.passes_run()
+    }
+
+    /// Whether compilers keep to the rules for NaN when they rewrite comparisons: with the options above, and because the devices for Metal turn
+    /// its fast arithmetic off.
+    pub(crate) const fn keeps_nan(self) -> bool {
+        matches!(self, Self::Metal | Self::Hlsl | Self::Cuda)
     }
 
     /// What has to be in front of everything else.

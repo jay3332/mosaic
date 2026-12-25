@@ -161,37 +161,19 @@ fn listen(node: Number, handlers: &'static [Handler], cx: Cx, is_gesture: bool) 
         } else {
             more.listeners.push(listener);
         }
-        let has_many = more.listeners.len() > 1;
+        let has_gestures = more.gestures > 0;
         if let Some((scene, id)) = rt.at(node) {
             events_of(&listener).for_each(|event| scene.listen(id, event));
-            if has_many {
-                follow_presses(rt, node);
+            // A gesture can claim a press, whatever phases it has. The others only hear that it is over if the scene says when it began and ends.
+            if has_gestures {
+                use EventId as E;
+                let presses = [E::PointerDown, E::PointerUp, E::PointerCancel];
+                presses
+                    .into_iter()
+                    .for_each(|event| scene.listen(id, event));
             }
         }
     });
-}
-
-/// With several listeners on a node, one can claim a press. The others only hear that it is over if the scene says when it began and ends.
-fn follow_presses(rt: &mut Runtime, node: Number) {
-    use EventId as E;
-    let presses = [
-        E::PointerDown,
-        E::PointerMove,
-        E::PointerUp,
-        E::PointerCancel,
-    ];
-    let listens = |more: &crate::nodes::More| {
-        let mut events = more.listeners.iter().flat_map(events_of);
-        events.any(|event| presses.contains(&event))
-    };
-    let entry = rt.nodes.get(node).and_then(|entry| entry.more.as_ref());
-    if entry.is_some_and(|more| listens(more))
-        && let Some((scene, id)) = rt.at(node)
-    {
-        [E::PointerDown, E::PointerUp, E::PointerCancel]
-            .iter()
-            .for_each(|event| scene.listen(id, *event));
-    }
 }
 
 /// After a layout that gave the node another width, if `width` is set, or another height, if `height` is, `mos_resized` is

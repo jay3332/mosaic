@@ -73,7 +73,7 @@ pub(crate) trait Card {
     fn buffer(&mut self, words: usize, items: usize) -> Result<Buffer, Trouble>;
 
     /// Fills a buffer from the start.
-    fn write(&mut self, buffer: Buffer, words: &[u32]);
+    fn write(&mut self, buffer: Buffer, words: &[u32]) -> Result<(), Trouble>;
 
     /// Frees a buffer. What was started with it still gets done.
     fn free(&mut self, buffer: Buffer);

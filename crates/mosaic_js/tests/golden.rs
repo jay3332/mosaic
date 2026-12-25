@@ -11,21 +11,22 @@ use mosaic_js::code::{Facts, Gen};
 use mosaic_js::js::write::{PROGRAM, Style, write};
 use mosaic_js::{Entry, Options};
 
-/// Compiles the functions of a file that begin with `main`, and gives the script without the runtime.
+/// Compiles the app of a file, or its functions that begin with `main`, and gives the script without the runtime.
 fn compile(name: &str, source: &str, is_dev: bool) -> String {
     script_of(&Project::single(name, source), name, is_dev)
 }
 
 /// The same for a file of a project.
 fn script_of(project: &Project, name: &str, is_dev: bool) -> String {
-    let checked = mosaic_check::check(project);
+    let mut checked = mosaic_check::check(project);
     for found in &checked.diagnostics {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         assert!(checked.is_ok(), "{shown}");
     }
+    let is_app = mosaic_check::start(project, &mut checked).is_ok();
     let keep = MonoOptions {
-        keep_all: true,
-        ..Default::default()
+        keep_all: !is_app,
+        ..MonoOptions::app()
     };
     let program = mono_with(checked.program, &keep).expect("a program that ends");
     let passes = OptOptions {
@@ -34,18 +35,22 @@ fn script_of(project: &Project, name: &str, is_dev: bool) -> String {
         } else {
             OptLevel::Release
         },
-        keep_unused: true,
+        keep_unused: !is_app,
         ..Default::default()
     };
     let program = opt(program, &passes);
+    let entry = if is_app { Entry::App } else { Entry::default() };
     let options = if is_dev {
-        Options::dev(Entry::default())
+        Options::dev(entry)
     } else {
-        Options::release(Entry::default())
+        Options::release(entry)
     };
     let facts = Facts::of(&program, &options);
     let mut g = Gen::new(&facts, &options);
-    let file = project.find(name);
+    if is_app {
+        g.app();
+    }
+    let file = project.find(name).filter(|_| !is_app);
     for (id, f) in program.funcs.iter_enumerated() {
         let name = f.name.as_str();
         if Some(f.span.file) == file && name.starts_with("main") && !name.contains('.') {

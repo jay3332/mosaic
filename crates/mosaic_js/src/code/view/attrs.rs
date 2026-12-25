@@ -116,6 +116,9 @@ impl<'p> Gen<'p> {
             children.extend(self.views_in(&node.children, Some(&parent), is_alone));
             self.frame().is_lazy = outer;
         }
+        if of.layer.events.contains(EventId::Drag) {
+            elements[inner].set("class", "drag");
+        }
         self.handlers(
             &node.handlers,
             &host.inner,
@@ -229,6 +232,11 @@ impl<'p> Gen<'p> {
                     outer.is_some_and(|(layer, _)| layer.events.contains(event))
                 })
         };
+        if layer.events.contains(EventId::Drag) {
+            let list = js::Expr::from(inner.var(&mut self.script.vars)).member("classList");
+            let add = js::Expr::method(list, "add", vec![js::Expr::str("drag")]);
+            self.once(vec![Stmt::expr(add)]);
+        }
         self.handlers(
             &usage.usage.outer_handlers,
             &inner,
@@ -348,9 +356,12 @@ impl<'p> Gen<'p> {
             let test = js::Expr::cond(known.into(), test, js::Expr::Bool(false));
             return (Vec::new(), test, bits);
         };
-        let bits = self.bits_of(code);
+        let ends = ends(expr);
+        // The names of tokens stay the same whatever the theme is.
+        let is_fixed = |e: &Expr| matches!(ends.get(&address(e)), Some(End::Fixed(_)));
+        let bits = self.bits_besides(code, &is_fixed);
         let comp = self.body.cells.comp();
-        let outer = std::mem::replace(&mut self.views.ends, ends(expr));
+        let outer = std::mem::replace(&mut self.views.ends, ends);
         let (stmts, value) = self.apart(|g| g.with_code(comp, code, |g| g.value(expr, Want::Read)));
         self.views.ends = outer;
         (stmts, value, bits)

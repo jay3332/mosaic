@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::Body;
 use super::flexible::is_float_literal;
+use super::operands::PERCENT;
 use super::ops::not;
 use crate::decl::Structural;
 
@@ -139,6 +140,10 @@ impl<'a> Body<'_, 'a> {
                     e.span,
                     format!("{name}({text})"),
                 );
+                break;
+            }
+            if value.ty == TypeTable::RATIO {
+                diagnostic = diagnostic.note(PERCENT);
                 break;
             }
             if let ast::ExprKind::Number(_) = e.kind

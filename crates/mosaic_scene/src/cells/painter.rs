@@ -48,7 +48,8 @@ pub struct CellsBox {
     pub edges: IRect,
     /// Its edges without rounding: left, top, right, bottom. They are between cells where a size is a part of another.
     pub exact: [f32; 4],
-    /// Its width and height in px as the program wants them, where that is less than a cell. 0 otherwise.
+    /// Its width and height in px as the program wants them, where that is less than a cell. 0 otherwise. What fills
+    /// something thin is as thin as that.
     pub meant: [f32; 2],
     /// How round its corners are, in px: top left, top right, bottom right, bottom left.
     pub radii: [f32; 4],
@@ -219,6 +220,8 @@ impl CellsText<'_> {
 pub struct CellsIcon<'a> {
     /// The name it has in the source.
     pub name: &'a str,
+    /// It is shown the other way round.
+    pub mirrored: bool,
     /// The cells it has.
     pub area: IRect,
     /// Where it starts and ends from the left, in cells. It can be between them, where something as wide as the icon isn't
@@ -232,8 +235,6 @@ pub struct CellsIcon<'a> {
     pub color: u32,
     /// How far it is turned, in degrees.
     pub turn: f32,
-    /// It is seen as in a mirror, with left and right in each other's place.
-    pub mirrored: bool,
 }
 
 /// A picture.

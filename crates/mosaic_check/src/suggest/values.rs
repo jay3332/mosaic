@@ -9,6 +9,12 @@ const DERIVED: &str = "Declare it with `computed total = …`. It is always up t
 const OKLCH: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.";
 pub(super) const CHANNELS: &str = "A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.";
 const GRADIENT: &str = "`gradient([color.accent, color.danger], angle: 90deg)` spreads colors along a line, and `.linear`, `.radial` and `.conic` take the place of each one: `Stop(color.accent, at: 0%)`.";
+const VECTORS: &str = "`float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.";
+const MIX: &str = "`a.mix(b, 50%)` is for colors, `a.mix(b, 0.5)` for `float2`, `float3` and `float4`, and `a.lerp(b, 0.5)` for a `float`.";
+const PIXEL: &str = "`func pixel(at: Point, size: Size) -> Color` knows where it is by its parameters: `at.x / size.width` goes from 0 to 1.";
+const SHADER_TIME: &str = "A `draw` gets what changes as a parameter: `draw Waves(time: Duration) { … }`, and an `animate` or `clock.frame()` changes the state that is given.";
+const SMOOTH: &str =
+    "It is `t * t * (3.0 - 2.0 * t)` for `let t = ((x - low) / (high - low)).clamp(0.0, 1.0)`.";
 const PATH: &str = "a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.";
 /// Where the values of a theme are.
 pub(crate) const OWN_THEME: &str = "a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.";
@@ -41,6 +47,9 @@ const OK: &str = "`.ok(value)` and `.error(reason)` make a `Result`.";
 const EXPECT: &str =
     "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
 const NOTHING: &str = "A missing value is `none`.";
+
+/// Functions of shaders whose names stand for other things without the parentheses.
+pub(crate) const ONLY_CALLED: &[&str] = &["length", "distance", "dot", "mix", "step"];
 
 pub(super) const VALUES: &[Foreign] = &[
     // Printing
@@ -99,8 +108,25 @@ pub(super) const VALUES: &[Foreign] = &[
         "gradient([color.accent, color.danger])",
         GRADIENT,
     ),
-    gone("vec3", CHANNELS),
-    gone("vec4", CHANNELS),
+    // Shaders
+    near("vec2", "float2", VECTORS),
+    near("vec3", "float3", VECTORS),
+    near("vec4", "float4", VECTORS),
+    near("gl_FragColor", "return", CHANNELS),
+    near("fragColor", "return", CHANNELS),
+    near("iTime", "", SHADER_TIME),
+    near("iResolution", "size", PIXEL),
+    near("uv", "at", PIXEL),
+    near("fragCoord", "at", PIXEL),
+    near("length", "v.length", VECTORS),
+    near("distance", "(a - b).length", VECTORS),
+    near("normalize", "v.normalized", VECTORS),
+    near("dot", "a.dot(b)", VECTORS),
+    near("mix", "a.mix(b, 0.5)", MIX),
+    near("lerp", "a.lerp(b, 0.5)", MIX),
+    near("fract", "x - x.floor()", ""),
+    near("step", "if x < edge { 0.0 } else { 1.0 }", ""),
+    near("smoothstep", "t * t * (3.0 - 2.0 * t)", SMOOTH),
     near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
     near("lab", "oklch(0.6, 0.15, 250.0)", OKLCH),
     near("useEffect", "watch", EFFECT),

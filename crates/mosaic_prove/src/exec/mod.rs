@@ -30,8 +30,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
+use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{
-    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, ThemeId, Ty, TyId,
+    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 
@@ -205,14 +206,16 @@ pub struct Environment {
     pub cells: HashMap<Symbol, Value>,
     /// Tokens, where they were looked at.
     pub tokens: HashMap<u32, Value>,
-    /// Themes that may be in use, each with when it is: the two of the app, or any one of a program without an app.
-    pub themes: Rc<Vec<(Formula, ThemeId)>>,
+    /// Themes that a window may have, each with when it has it: the two of the app, or any one of a program without an app.
+    pub themes: Rc<Vec<(Formula, PileId)>>,
 }
 
 /// Runs code.
 pub struct Machine<'p> {
     /// The program.
     pub program: &'p Program,
+    /// Which themes are in force where, and what tokens are there.
+    pub(crate) stacks: Rc<Stacks>,
     /// Constraints on everything, and the boxes.
     pub g: Geometry,
     /// Strings.
@@ -295,6 +298,7 @@ impl<'p> Machine<'p> {
     pub fn new(program: &'p Program, g: Geometry) -> Self {
         Self {
             program,
+            stacks: Rc::new(Stacks::of(program)),
             g,
             texts: Texts::default(),
             scene: Scene::default(),

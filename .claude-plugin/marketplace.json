@@ -1,0 +1,12 @@
+{
+  "name": "mosaic",
+  "description": "Mosaic, a programming language for user interfaces",
+  "owner": { "name": "jay3332", "url": "https://jay3332.tech" },
+  "plugins": [
+    {
+      "name": "mosaic",
+      "source": "./editors/agents",
+      "description": "Writes, checks and shows user interfaces in Mosaic: skills, tools, and problems after each edit of a .mos file"
+    }
+  ]
+}

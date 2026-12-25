@@ -187,7 +187,7 @@ template Calm for Button {
 template Calm for Button {
   set opacity = "half"
 }
->> template.property 2:17 `"half"`: this is a `string`, and a `Ratio` is expected
+>> type.mismatch 2:17 `"half"`: this is a `string`, and a `Ratio` is expected
 
 ## a template that uses itself
 template Calm for Button {

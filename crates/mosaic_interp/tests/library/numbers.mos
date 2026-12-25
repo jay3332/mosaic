@@ -158,6 +158,42 @@ test "colors" {
   expect rgb(1, 2, 3).hex() == "#010203"
 }
 
+test "sizes that a float can't hold" {
+  expect 9007199254740.993kb == 9007199254740993b && -9007199254740993.0b == -9007199254740993b
+  expect 9.223372036854775807e9gb == 9223372036854775807b
+}
+
+test "a color that can be read on others" {
+  // It stays if it can be read already, also on nothing.
+  expect (#767676).readable_on([#ffffff]) == #767676 && (#ff0000).readable_on([]) == #ff0000
+  expect (#949494).readable_on([#ffffff], least: 3.0) == #949494
+  // Otherwise it moves no further than it has to.
+  let gray = (#949494).readable_on([#ffffff])
+  expect gray.contrast(#ffffff) >= 4.5 && gray.contrast(#ffffff) < 4.8
+  let blue = (#3366cc).readable_on([#101014, #20202c])
+  expect blue.contrast(#101014) >= 4.5 && blue.contrast(#20202c) >= 4.5
+  expect blue.lightness > (#3366cc).lightness && (blue.hue - (#3366cc).hue).abs() < 3.0
+  // A white that is a little too weak becomes white.
+  expect (#f2f2f2).readable_on([#767676]) == #ffffff
+  // No color can be read on both. White is better on the first two, and black on the others.
+  expect (#808080).readable_on([#000000, #808080]) == #ffffff
+  expect (#ffffff).readable_on([#ffffff, #707070]) == #000000
+  // On one color there is always an answer.
+  var checked = 0
+  for red in 0..5 {
+    for green in 0..5 {
+      for blue in 0..5 {
+        let back = rgb(red * 51, green * 51, blue * 51)
+        for front in [#ff4040, #30a050, #8080ff, back] {
+          expect front.readable_on([back]).contrast(back) >= 4.5
+          checked += 1
+        }
+      }
+    }
+  }
+  expect checked == 864
+}
+
 test "numbers in other bases" {
   expect int.parse("ff", base: 16) == 255 && int.parse("+Ff", base: 16) == 255
   expect int.parse("-101", base: 2) == -5 && int.parse("zz", base: 36) == 1295

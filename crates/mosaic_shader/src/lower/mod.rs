@@ -31,6 +31,17 @@ pub(super) enum What {
     Global(GlobalId),
 }
 
+/// What is known about the loops of a function, or of one round of a loop.
+#[derive(Clone, Copy, Default, Debug)]
+pub(super) struct Loops {
+    /// Rounds that aren't counted while running.
+    pub rounds: u32,
+    /// Whether how often one of them runs depends on something that is computed.
+    pub vary: bool,
+    /// Whether something leaves the loop around it early.
+    pub left: bool,
+}
+
 /// A translated function.
 #[derive(Debug)]
 pub(super) struct Instance {
@@ -41,8 +52,7 @@ pub(super) struct Instance {
     /// What the function in the shader gives: also the last value of a first parameter that it changes.
     pub whole: Shape,
     pub uses_run: bool,
-    /// Rounds of loops that aren't counted while running.
-    pub rounds: u32,
+    pub loops: Loops,
 }
 
 /// The code of a function or constant.

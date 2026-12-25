@@ -28,7 +28,16 @@ impl<'p> Gen<'p> {
         if self.views.dressed.is_none() {
             let plan = self.plan();
             let mut found = std::collections::HashSet::new();
-            let mut goes_on = true;
+            // Calls that do something with the roots, whatever becomes of the component that they are in.
+            for (id, of) in plan.uses.iter_enumerated() {
+                let is_watched = plan.sized.contains_key(&of.comp);
+                let is_watched = is_watched && plan.is_root(of.comp, What::Use(id));
+                let is_asked = of.outer.is_some() || is_watched || self.claims_root(id);
+                if is_asked && !plan.is_fixed(of.usage.comp) {
+                    found.insert(of.usage.comp);
+                }
+            }
+            let mut goes_on = !found.is_empty();
             while goes_on {
                 goes_on = false;
                 for (id, of) in plan.uses.iter_enumerated() {
@@ -37,8 +46,7 @@ impl<'p> Gen<'p> {
                         continue;
                     }
                     // What is done to the root of a component is done to that of the component which is its root.
-                    let is_root = found.contains(&of.comp) && plan.is_root(of.comp, What::Use(id));
-                    if of.outer.is_some() || is_root {
+                    if found.contains(&of.comp) && plan.is_root(of.comp, What::Use(id)) {
                         found.insert(comp);
                         goes_on = true;
                     }
@@ -108,6 +116,8 @@ impl<'p> Gen<'p> {
         });
         let update = self.updater(o, &mut frame, Vec::new(), Vec::new(), Vec::new());
         self.declare_functions();
+        let told = self.told_size();
+        self.out.extend(told);
         self.out.append(&mut frame.first);
         self.out.extend(self.body.cells.late());
         self.out.extend(template);
@@ -482,6 +492,11 @@ impl<'p> Gen<'p> {
                 }
                 walk_mut::expr(self, e);
             }
+            fn stmts(&mut self, stmts: &mut Vec<Stmt>) {
+                walk_mut::stmts(self, stmts);
+                // A component that isn't put anywhere.
+                stmts.retain(|stmt| !matches!(stmt.kind, Js::Expr(js::Expr::Var(_))));
+            }
         }
         let mut fill = Fill { holes: found, same };
         let frame = self.frame();
@@ -489,8 +504,6 @@ impl<'p> Gen<'p> {
         let rest = [&mut frame.first, &mut frame.make, &mut frame.last];
         for stmts in pieces.chain(rest) {
             fill.stmts(stmts);
-            // A component that isn't put anywhere.
-            stmts.retain(|stmt| !matches!(stmt.kind, Js::Expr(js::Expr::Var(_))));
         }
     }
 

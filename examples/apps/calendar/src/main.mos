@@ -117,7 +117,7 @@ export component Main {
         Segments(label: "Show", options: Range.cases, name: r => r.title, value: bind range)
         Button(use Primary, icon: .plus, on click => add()) {
           "New event"
-          Tooltip("Add an event", keys: "N")
+          Tooltip("Add an event", keys: Shortcut.types("n"))
         }
       }
       match range {

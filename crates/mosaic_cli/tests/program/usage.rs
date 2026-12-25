@@ -12,6 +12,7 @@ fn help_and_version() {
         "new",
         "check",
         "test",
+        "prove",
         "fix",
         "fmt",
         "tree",

@@ -38,6 +38,14 @@ pub(crate) struct Draw<'a> {
     far: f32,
 }
 
+impl Draw<'_> {
+    /// Whether its front is seen through its back or the other way around, so that one has to be painted after the other.
+    pub fn is_seen_through_itself(&self) -> bool {
+        let is_flat = self.pose.is_none() && self.mesh.is_flat();
+        self.material.both_sides && self.material.is_transparent() && !is_flat
+    }
+}
+
 /// What a light sees, on one square of the texture that all shadows share.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Shadow {

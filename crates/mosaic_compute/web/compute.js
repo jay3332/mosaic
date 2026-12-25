@@ -554,7 +554,11 @@ export function connect(only) {
     mc_program: (text, length, lists, count, result) =>
       attempt(() => slots.programs.add(compute.card.program(read(text, length), [...view(lists, count)], result))),
     mc_buffer: (words, items) => attempt(() => slots.buffers.add(compute.card.buffer(words, items))),
-    mc_write: (buffer, at, count) => attempt(() => compute.card.write(slots.buffers.get(buffer), view(at, count))),
+    mc_write: (buffer, at, count) =>
+      attempt(() => {
+        compute.card.write(slots.buffers.get(buffer), view(at, count));
+        return 1;
+      }),
     mc_free: (buffer) => attempt(() => compute.card.free(slots.buffers.take(buffer))),
     mc_run: (program, numbers, count, lists, length, out) =>
       attempt(() => {

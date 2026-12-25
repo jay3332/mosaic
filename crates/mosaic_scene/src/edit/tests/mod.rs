@@ -198,9 +198,27 @@ impl Desk {
     }
 
     pub fn compose(&mut self, text: &str, selection: Option<(u32, u32)>) {
+        self.compose_for(text, None, selection);
+    }
+
+    /// Composes a part of the text again.
+    pub fn compose_for(
+        &mut self,
+        text: &str,
+        over: Option<(u32, u32)>,
+        selection: Option<(u32, u32)>,
+    ) {
         let ix = self.ix();
         let World { scene, host, .. } = &mut self.world;
-        crate::edit::compose(scene, ix, &text.into(), selection, host);
+        crate::edit::compose(scene, ix, &text.into(), over, selection, host);
+        scene.deliver(host);
+    }
+
+    /// An input method puts text in the place of a part.
+    pub fn replace(&mut self, over: (u32, u32), text: &str) {
+        let ix = self.ix();
+        let World { scene, host, .. } = &mut self.world;
+        crate::edit::insert_over(scene, ix, over, &text.into(), host);
         scene.deliver(host);
     }
 

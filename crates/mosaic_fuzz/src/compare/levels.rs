@@ -131,12 +131,3 @@ impl Levels {
         made
     }
 }
-
-/// Whether releases may differ from what isn't optimized: chapters 14 and 15 decide by the text of
-/// a program what waits for a size, and what the inputs of an `async computed` are, and the
-/// optimizer still takes away what it doesn't need.
-pub fn may_differ(source: &str) -> bool {
-    ["self.width", "self.height", "async computed"]
-        .iter()
-        .any(|part| source.contains(part))
-}

@@ -215,7 +215,11 @@ impl Finder {
             any_code(&from.root, &path)?
         } else if name.starts_with('#') {
             let all = own.as_ref()?.json.get("imports")?;
-            let paths = targets_of(all, name, &["browser", "import", "module-sync", "default"]);
+            let paths = targets_of(
+                all,
+                name,
+                &["browser", "import", "module-sync", "production", "default"],
+            );
             paths.iter().find_map(|path| inside(&from.root, path))?
         } else {
             let (package, entry) = split(name).ok()?;
@@ -500,7 +504,7 @@ fn targets(exports: &Json, key: &str, first: &str) -> Vec<String> {
         }
     };
     // Who imports it with `import`, and then everybody else.
-    let import = [first, "import", "module-sync", "default"];
+    let import = [first, "import", "module-sync", "production", "default"];
     let others = [
         first,
         "import",
@@ -675,6 +679,10 @@ mod tests {
             ["./x.js"]
         );
         assert!(targets(&json(r#""./x.js""#), "./y", "types").is_empty());
+        let modes = json(
+            r#"{"import": {"development": "./d.js", "production": "./p.js", "default": "./x.js"}}"#,
+        );
+        assert_eq!(targets(&modes, ".", "browser")[0], "./p.js");
     }
 
     #[test]

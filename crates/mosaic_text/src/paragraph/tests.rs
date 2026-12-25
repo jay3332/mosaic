@@ -158,6 +158,8 @@ fn random_style(random: &mut Random, ligatures: Family) -> TextStyle {
         tracking: random.pick(&[0.0, 0.0, 0.0, 1.5, -0.5]),
         tabular: random.below(5) == 0,
         ligatures: random.below(5) != 0,
+        kept: random.below(8) == 0,
+        raise: random.pick(&[0.0, 0.0, 0.0, 6.0, -4.0]),
         color: random.below(3) as u16,
     }
 }
@@ -216,13 +218,12 @@ impl Check<'_> {
         let mut widest = 0f32;
         for (n, line) in p.lines().iter().enumerate() {
             let range = line.range();
-            // Lines follow each other, with nothing but line breaks in between.
-            assert!(
-                range.start >= at
-                    && self.chars[at..range.start]
-                        .iter()
-                        .all(|c| Char::new(*c).is_newline())
-            );
+            // Lines follow each other, with nothing but line breaks in between. If lines aren't broken, each can be cut.
+            assert!(range.start >= at);
+            let is_break = |c: &char| Char::new(*c).is_newline();
+            if wraps(p.style()) || !p.is_truncated() {
+                assert!(self.chars[at..range.start].iter().all(is_break));
+            }
             assert!(
                 range.end >= range.start
                     && (range.end > range.start || line.is_hard() || p.is_truncated())
@@ -233,7 +234,14 @@ impl Check<'_> {
             assert!(line.height() >= p.style().text.line - 0.001);
             assert!(line.width().is_finite() && line.width() >= -0.001);
             let single = p.next(range.start) >= (line.first + line.ink) as usize;
-            if p.style().overflow != Overflow::Clip && !single {
+            // What is kept together can be too wide.
+            let kept = p.looks.iter().any(|l| l.text.kept);
+            let is_cut = match p.style().overflow {
+                Overflow::Ellipsis => !wraps(p.style()) || !kept,
+                Overflow::Wrap => wraps(p.style()) && !kept,
+                Overflow::Clip => false,
+            };
+            if is_cut && !single {
                 assert!(
                     line.width() <= self.width + TOLERANCE + 0.001,
                     "{} > {}",
@@ -269,7 +277,12 @@ impl Check<'_> {
             ink += run.ink.1;
             x = Some(run.x + run.width);
         }
-        assert!(near(ink, line.width()), "{ink} {}", line.width());
+        // Spaces at the end only count for the width where there is a line break.
+        if line.is_hard() && line.ink < line.end {
+            assert!(ink <= line.width() + 0.02, "{ink} {}", line.width());
+        } else {
+            assert!(near(ink, line.width()), "{ink} {}", line.width());
+        }
 
         // Every character is there exactly once, and reading a fragment goes in one direction.
         let mut cells: Vec<Cell> = Vec::new();
@@ -423,6 +436,8 @@ fn any_text_keeps_the_rules() {
                 Direction::LeftToRight,
                 Direction::RightToLeft,
             ]),
+            wrap: random.pick(&[Wrap::Auto, Wrap::Auto, Wrap::Auto, Wrap::Balance, Wrap::Off]),
+            rtl: random.below(4) == 0,
             editable: random.below(2) == 0,
         };
         let _report = Report(format!("seed {seed}: {text:?}\n{spans:?}\n{style:?}"));

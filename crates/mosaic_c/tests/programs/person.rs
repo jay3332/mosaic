@@ -147,7 +147,7 @@ impl Person {
         let look = Look {
             dark: false,
             reduced_motion: false,
-            rtl: false,
+            rtl: None,
         };
         let options = Options {
             look,

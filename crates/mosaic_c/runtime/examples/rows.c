@@ -70,7 +70,7 @@ static MOS_LITERAL(w_pizza, 5, 5, "pizza");
 static MOS_LITERAL(w_mouse, 5, 5, "mouse");
 static MOS_LITERAL(w_keyboard, 8, 8, "keyboard");
 
-static const mos_icon x = {MOS_STR(s_x), 24, MOS_STR(s_x_path), 2, 0};
+static const mos_icon x = {MOS_STR(s_x), 24, MOS_STR(s_x_path), 2, 0, false};
 static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false, true};
 static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false, true};
 

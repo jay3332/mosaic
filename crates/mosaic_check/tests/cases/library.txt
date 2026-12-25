@@ -106,6 +106,7 @@ func f(ways: Map<string, Way>) -> string = json.encode(ways, names: .camel)
 func f(a: int, b: int) -> int = wrapping_add(a, b)
 >> name.unknown 1:33 `wrapping_add`: there is no name `wrapping_add` here
 >>   note: Whole numbers have it as a member: `a.wrapping_add(b)`.
+>>   fix (likely): call it on the `int`: 1:33 `wrapping_add(a, b)` -> `a.wrapping_add(b)`
 
 ## json of something that has none
 import json

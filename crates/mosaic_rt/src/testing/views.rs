@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::path::Path;
 
-use mosaic_abi::{Interaction, Role, Tristate};
+use mosaic_abi::{Interaction, NodeKind, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size, System};
 
@@ -13,7 +13,8 @@ use super::tree::{self, describe};
 use super::{At, Code, Look, Shown, Trap, busy, do_what_is_left, leave_test, state, time};
 use crate::abi::{Frame, List, Surroundings, TextRef, c_text};
 use crate::core::{borrow, give_list, give_new};
-use crate::runtime::with;
+use crate::host::Program;
+use crate::runtime::{at_work, with};
 use crate::turns;
 
 /// `mos_view`
@@ -31,6 +32,29 @@ pub(crate) struct Bounds {
     width: f64,
     height: f64,
 }
+
+impl Bounds {
+    fn new(corner: Point, size: Size) -> Self {
+        Self {
+            x: corner.x.into(),
+            y: corner.y.into(),
+            width: size.width.into(),
+            height: size.height.into(),
+        }
+    }
+}
+
+/// `mos_painted`
+#[repr(C)]
+pub(crate) struct Painted {
+    bounds: Bounds,
+    opacity: f64,
+    scale: f64,
+    rotate: f64,
+}
+
+/// How long something may move before [`mos_test_settle`] gives up, in ms.
+const SETTLES: f64 = 10_000.0;
 
 unsafe extern "C" {
     fn mos_test_open(
@@ -139,6 +163,15 @@ fn look<R>(of: u32, at: At, f: impl FnOnce(&Scene, NodeId) -> R) -> R {
     see(window, at, |scene| Ok(f(scene, node)))
 }
 
+/// Looks at a window with everything where it is without motion.
+fn see_at_rest<R>(window: usize, at: At, f: impl FnOnce(&Scene) -> R) -> R {
+    if state(|state| state.windows[window].is_moving) {
+        at_work(window, |scene| scene.at_rest(&mut Program { window }, f))
+    } else {
+        see(window, at, |scene| Ok(f(scene)))
+    }
+}
+
 /// Does something with a view.
 fn touch(of: u32, at: At, f: impl FnOnce(&mut Hands<'_>, NodeId) -> Result<(), Trap>) {
     let (window, node) = found(of, at);
@@ -200,29 +233,36 @@ pub(crate) unsafe extern "C" fn mos_test_render(
     });
     // SAFETY: the caller promises both, and no turn runs.
     let open = |root, around| unsafe { mos_test_open(given, level, root, around) };
-    show(view, around, open).unwrap_or_else(|trap| trap.stop(at));
+    let is_moving = or(look.motion, usual.motion);
+    show(view, is_moving, around, open).unwrap_or_else(|trap| trap.stop(at));
     view as u32
 }
 
 /// Opens a window for a `TestView`.
 fn show(
     view: usize,
+    is_moving: bool,
     around: Surroundings,
     open: impl FnOnce(u32, *const Surroundings) -> *mut Frame,
 ) -> Result<(), Trap> {
     let mut scene = crate::front::new_scene();
     scene.set_system(System::Other);
-    scene.set_still(true);
+    scene.set_still(!is_moving);
     state(|state| {
         state.views[view] = state.windows.len();
         state.windows.push(Shown {
             next: None,
             seen: 0,
             is_stale: true,
+            is_moving,
         });
     });
     let size = Size::new(around.window_width as f32, around.window_height as f32);
-    busy(|| turns::open_with(scene, resize(size), around, open));
+    let window = busy(|| turns::open_with(scene, resize(size), around, open));
+    if is_moving {
+        // Its time has to be known from the first frame on.
+        time::know(window);
+    }
     do_what_is_left().map(drop)
 }
 
@@ -233,13 +273,14 @@ pub(crate) extern "C" fn mos_test_restart(view: u32, at: At) {
         do_what_is_left()?;
         let window = window_of(view);
         let around = with(|rt| rt.windows[window].around);
+        let is_moving = state(|state| state.windows[window].is_moving);
         busy(|| {
             turns::close(window);
             // SAFETY: the window has closed, and no turn runs.
             unsafe { mos_test_end_services(view) };
             crate::host::turn_is_over();
         });
-        show(view as usize, around, |root, around| {
+        show(view as usize, is_moving, around, |root, around| {
             // SAFETY: as before.
             unsafe { mos_test_open_again(view, root, around) }
         })
@@ -254,6 +295,39 @@ fn resize(size: Size) -> Input {
         scale: 1.0,
         insets: [0.0; 4],
     }
+}
+
+/// `view.settle()`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_settle(view: u32, at: At) {
+    settle(window_of(view), at).unwrap_or_else(|trap| trap.stop(at));
+}
+
+/// Lets time pass until nothing moves but what repeats forever.
+fn settle(window: usize, at: At) -> Result<(), Trap> {
+    do_what_is_left()?;
+    let mut left = SETTLES;
+    while see(window, at, |scene| Ok(scene.is_moving())) {
+        if left <= 0.0 {
+            let mut names = see(window, at, |scene| {
+                let views: Vec<_> = scene.moving_views().collect();
+                Ok(Vec::from_iter(
+                    views.iter().map(|view| hands::name(scene, *view)),
+                ))
+            });
+            names.sort_unstable();
+            names.dedup();
+            let message = format!(
+                "after {}s, something still moves: {}",
+                SETTLES / 1000.0,
+                names.join(", ")
+            );
+            return Err(Trap::new(Code::TestWaits, message));
+        }
+        time::pass_in(window, time::TEST_FRAME)?;
+        left -= time::TEST_FRAME;
+    }
+    Ok(())
 }
 
 /// `view.resize(…)`
@@ -575,13 +649,31 @@ pub(crate) extern "C" fn mos_found_focused(of: u32, at: At) -> bool {
 /// `found.bounds`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_found_bounds(of: u32, at: At) -> Bounds {
-    let Some((corner, size)) = look(of, at, tree::place) else {
+    let (window, node) = found(of, at);
+    let place = see_at_rest(window, at, |scene| tree::place(scene, node));
+    let Some((corner, size)) = place else {
         Trap::new(Code::TestGone, "this view isn't shown, so it has no bounds").stop(at)
     };
-    Bounds {
-        x: corner.x.into(),
-        y: corner.y.into(),
-        width: size.width.into(),
-        height: size.height.into(),
-    }
+    Bounds::new(corner, size)
+}
+
+/// `found.shown`: how it is painted, also while it leaves.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_shown(of: u32, at: At) -> Painted {
+    let (window, node) = state(|state| state.found[of as usize]);
+    let is_open = with(|rt| rt.windows[window].is_open());
+    see(window, at, |scene| {
+        let shown = scene.shown(node).filter(|_| is_open);
+        let shown = shown
+            .ok_or_else(|| Trap::new(Code::TestGone, "this view isn't on the screen any more"))?;
+        // A link in a text has no box of its own. What is around its letters is known.
+        let letters = (scene.kind(node) == Some(NodeKind::Span)).then(|| tree::place(scene, node));
+        let (corner, size) = letters.flatten().unwrap_or((shown.at, shown.size));
+        Ok(Painted {
+            bounds: Bounds::new(corner, size),
+            opacity: shown.opacity.into(),
+            scale: shown.scale.into(),
+            rotate: shown.rotate.into(),
+        })
+    })
 }

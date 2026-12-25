@@ -546,10 +546,10 @@ kernel twice(a: int, b: int = 2) -> int { reference = a * b }
 func f(n: int, xs: List<int>) -> int {
   let one = twice.over(n)
   let found = twice.over(xs, "a")
-  return twice.over(xs.map(x => x), n).count + found.count + one.count
+  return twice.over(xs.map(x => x), n).count + found.count
 }
 >> kernel.over 3:19 `over`: `over` runs `twice` for every item of a list, and none is given
 >>   note: for one set of values, call `twice(…)` itself
->>   fix (likely): remove `over`: 3:17 `.over` -> ``
+>>   fix (likely): remove `over`: 3:18 `.over` -> ``
 >> type.mismatch 4:30 `"a"`: `b` must be a `List<int>`, or an `int` for all of them, and this is a `string`
 >>   1:22 `b`: declared here

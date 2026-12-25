@@ -523,7 +523,7 @@ fn time_passes_only_when_it_is_told_to() {
     session.set_look(Look {
         dark: true,
         reduced_motion: false,
-        rtl: false,
+        rtl: None,
     });
     assert!(session.tree().contains("night"));
 }
@@ -635,7 +635,7 @@ component App {
     session.set_look(Look {
         dark: true,
         reduced_motion: false,
-        rtl: false,
+        rtl: None,
     });
     assert_eq!(count(&mut session, blue), 0);
     assert_eq!(count(&mut session, red), 0);

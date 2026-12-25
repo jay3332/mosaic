@@ -2,6 +2,9 @@
 
 use std::rc::Rc;
 
+use mosaic_base::Span;
+use mosaic_ir::FuncId;
+
 use super::Runtime;
 use crate::instance::{Flags, Scope};
 use crate::views::scopes_in;
@@ -25,6 +28,15 @@ const LEFT: Flags = Flags::WATCHES
 /// What to do with an instance whose flag is set. True if it started something.
 type Look = fn(&mut Runtime, &Rc<Scope>) -> Result<bool, Trap>;
 
+/// Something that the program begins by itself, or because of what it has done itself.
+#[derive(Clone, Copy)]
+pub(super) struct Begun {
+    /// What to say if it never ends.
+    pub what: &'static str,
+    /// Where it is written.
+    pub at: Span,
+}
+
 impl Runtime {
     /// One turn: runs the code that is its cause, and finishes it. After a stop, nothing runs.
     pub(super) fn turn(&mut self, cause: &str, code: impl FnOnce(&mut Self) -> Result<(), Trap>) {
@@ -46,6 +58,7 @@ impl Runtime {
 
     pub(super) fn begin_turn(&mut self) {
         self.is_in_turn = true;
+        self.begun = None;
         // Any window can depend on any service.
         self.windows
             .iter_mut()
@@ -92,11 +105,26 @@ impl Runtime {
         self.frame_waiters.clear();
     }
 
+    /// A handler is about to run.
+    pub(super) fn begin_handler(&mut self, func: FuncId) {
+        self.begun = Some(Begun {
+            what: "this runs again and again, because what it changes leads to the same event",
+            at: self.program.funcs[func].span,
+        });
+    }
+
+    /// The stop of a program that doesn't come to an end. `message` is for one that has begun nothing by itself.
+    pub(super) fn endless(&self, message: &str) -> Trap {
+        match self.begun {
+            Some(Begun { what, at }) => Trap::new(Code::TurnEndless, what).at(at),
+            None => Trap::new(Code::TurnEndless, message),
+        }
+    }
+
     /// Something happens in this round of the turn, if it still may.
     pub(super) fn work(&mut self) -> Result<(), Trap> {
         if self.rounds_left == 0 {
-            return Err(Trap::new(
-                Code::TurnEndless,
+            return Err(self.endless(
                 "what the program does in this turn leads to more of the same, without an end",
             ));
         }

@@ -116,3 +116,14 @@ test "the way through a program" {
   expect after(["to /a", "back to /b"]) == "/b false"
   expect after(["back"]) == "/b false"
 }
+
+test "a seed gives a `TestRandom` and a `Random` the same numbers" {
+  for seed in [1, 7, -5, int.least, int.greatest] {
+    let service = TestRandom(seed: seed)
+    var random = Random(seed: seed)
+    for _ in 1..50 { expect random.float() == service.float() }
+    for _ in 1..50 { expect random.int(-10, 10) == service.int(-10, 10) }
+    expect random.int(int.least, int.greatest) == service.int(int.least, int.greatest)
+    expect random.id() == service.id()
+  }
+}

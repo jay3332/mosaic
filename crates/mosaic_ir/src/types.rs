@@ -286,6 +286,9 @@ pub struct Field {
     pub ty: TyId,
     /// Used when a construction leaves it out. Constructions in the IR always have every field.
     pub default: Option<Code>,
+    /// Whether there is a default that isn't written as `none`. `mono` sets it, because it leaves out the defaults themselves where nothing
+    /// is read from JSON.
+    pub has_other_default: bool,
     /// Only the module of the struct can see it, so a value that is shown to people leaves it out.
     pub is_private: bool,
 }

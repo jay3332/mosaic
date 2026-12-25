@@ -9,7 +9,7 @@ mod sizes;
 
 use std::collections::{HashMap, HashSet};
 
-use mosaic_abi::NodeKind;
+use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec, define_index};
 use mosaic_ir::style::{Layer, Style, Styles};
 use mosaic_ir::visit::{Visitor, read as walk};
@@ -18,7 +18,7 @@ use mosaic_ir::{
     PatternVar, Program, ThemeId, View,
 };
 
-use super::element::Element;
+use super::element::{Element, case, constant};
 use crate::Options;
 use crate::css::{self, Count, Css, Meaning, ViewCss, ViewId};
 pub(in crate::code) use search::{is_view, outermost};
@@ -706,6 +706,17 @@ impl<'p> Plan<'p> {
             for name in of.element.names(of.node) {
                 sheet.element(name);
             }
+            // What `announce` makes.
+            if constant(&of.style, PropId::Live).and_then(case) > Some(0) {
+                sheet.element("away");
+            }
+            if of.layer.events.contains(EventId::Drag) {
+                sheet.element("drag");
+            }
+        }
+        let mut outer = self.uses.iter().filter_map(|of| of.outer.as_ref());
+        if outer.any(|(layer, _)| layer.events.contains(EventId::Drag)) {
+            sheet.element("drag");
         }
         if wanted.has_text {
             sheet.element("p");

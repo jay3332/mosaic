@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::rules::Decl;
+use super::{Target, Value};
 
 /// How declarations can be put together.
 #[derive(Clone, Copy, Debug)]
@@ -128,6 +129,45 @@ const SIDES: [Sides; 6] = [
         usual: "0",
     },
 ];
+
+/// Values that a program sets for two or four sides alike are set once.
+pub(super) fn sides_at_once(mut values: Vec<Value>) -> Vec<Value> {
+    let mut join = |sides: &[&str], all: &str| {
+        let place = |side: &&str| {
+            let is_it = |v: &Value| matches!(&v.target, Target::Style(name) if name == side);
+            values.iter().position(is_it)
+        };
+        let Some(places) = sides.iter().map(place).collect::<Option<Vec<_>>>() else {
+            return;
+        };
+        let first = Value {
+            target: Target::Style(all.to_owned()),
+            ..values[places[0]].clone()
+        };
+        let is_same = |i: &usize| {
+            let target = first.target.clone();
+            let value = values[*i].clone();
+            Value { target, ..value } == first
+        };
+        if places.iter().all(is_same) {
+            values[places[0]] = first;
+            let mut i = 0;
+            values.retain(|_| {
+                i += 1;
+                !places[1..].contains(&(i - 1))
+            });
+        }
+    };
+    for sides in &SIDES {
+        let [start, end, bottom, left] = sides.logical;
+        join(&sides.logical, sides.all);
+        if let Some([block, inline]) = sides.pairs {
+            join(&[start, bottom], block);
+            join(&[end, left], inline);
+        }
+    }
+    values
+}
 
 /// Declarations in the shortest form that says the same.
 pub(crate) fn combined(values: &[Decl], style: Style) -> Vec<Decl> {

@@ -71,8 +71,8 @@ export component Main {
 
   func commands() -> List<Command> {
     let always = [
-      Command(title: "New note", icon: .file_plus, keys: "⌘N", run: () => add()),
-      Command(title: "Search", icon: .search, keys: "⌘F", run: () => focus.to("search")),
+      Command(title: "New note", icon: .file_plus, keys: Shortcut("n"), run: () => add()),
+      Command(title: "Search", icon: .search, keys: Shortcut("f"), run: () => focus.to("search")),
       Command(title: "Show both pages", group: "View", icon: .columns_2, run: () => pane = .both),
       Command(title: "Only write", group: "View", icon: .pencil, run: () => pane = .write),
       Command(title: "Only read", group: "View", icon: .book_open, run: () => pane = .read),

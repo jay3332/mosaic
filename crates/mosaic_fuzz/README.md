@@ -29,10 +29,10 @@ Without arguments it lists everything. `run` ends with 0 if nothing was found; o
 `hunt` does the same as `run` with as many processes as the machine has cores, for hours. A program can end its process, by asking for all memory for example; then the programs of that process are looked at again in halves until one is left. Each new kind of finding is told at once, and every minute how many programs there were since the last one:
 
 ```sh
-cargo run --release -p mosaic_fuzz -- hunt ui --from 1000000 --count 1000000 --memory 6 --without unsigned_minus
+cargo run --release -p mosaic_fuzz -- hunt ui --from 1000000 --count 1000000 --memory 6
 ```
 
-A mistake that random programs come upon all the time hides others, so features can be switched off. For now that is `-` before unsigned numbers, for which the checker finds no type sometimes (`corpus/open/unsigned_minus.mos`).
+A mistake that random programs come upon all the time hides others. Until it is corrected, its feature can be left out with `--without`. What is known to be wrong is in `corpus/open`.
 
 `shrink` works on the tree of the program and finds out anew what each smaller one must print, so the result is a right program with a right expectation. `reduce file command` does it for any text and any command.
 
@@ -63,8 +63,6 @@ They run programs without an interface: the generators can say so for more, and 
 ```sh
 cargo run --release -p mosaic_fuzz --features js,c -- run pure --count 10000 --parts interp,js,c
 ```
-
-Releases may still differ from a program that isn't optimized where chapters 14 and 15 decide by its text: what waits for a size, and the inputs of an `async computed`. Programs with `self.width`, `self.height` or `async computed` are therefore only compared with the level for development (`compare::levels::may_differ`).
 
 ## Adding a backend
 
