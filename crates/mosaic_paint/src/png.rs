@@ -87,54 +87,17 @@ fn predict(filter: u8, left: u8, above: u8, corner: u8) -> u8 {
     }
 }
 
-/// Writes a picture as a PNG file, without an alpha channel if everything is opaque.
+/// Writes a picture as a PNG file, without an alpha channel if everything is opaque, and with a palette if it has at most 256 colors.
 ///
 /// Reading it again gives exactly the same pixels.
 pub fn encode(pixmap: &Pixmap) -> Vec<u8> {
-    let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
     let opaque = pixmap.pixels().iter().all(|p| p >> 24 == 255);
-    let bpp = if opaque { 3 } else { 4 };
-    let stride = width * bpp;
-    let mut above = vec![0; stride];
-    let mut row = Vec::with_capacity(stride);
-    let mut filtered = vec![0; stride];
-    let mut best = vec![0; stride];
-    let mut data = Vec::with_capacity((stride + 1) * height);
-    for pixels in pixmap.pixels().chunks_exact(width.max(1)) {
-        row.clear();
-        for p in pixels {
-            let [r, g, b, a] = p.to_le_bytes();
-            let straight = |c: u8| match u32::from(a) {
-                0 => 0,
-                a => ((u32::from(c) * 255 + a / 2) / a) as u8,
-            };
-            row.extend_from_slice(&[straight(r), straight(g), straight(b), a][..bpp]);
-        }
-        // The usual way to choose: the filter whose output is closest to zero.
-        let mut least = u64::MAX;
-        let mut chosen = 0;
-        for filter in 0..5 {
-            let mut sum = 0;
-            for i in 0..stride {
-                let (left, corner) = if i < bpp {
-                    (0, 0)
-                } else {
-                    (row[i - bpp], above[i - bpp])
-                };
-                let v = row[i].wrapping_sub(predict(filter, left, above[i], corner));
-                filtered[i] = v;
-                sum += u64::from((v as i8).unsigned_abs());
-            }
-            if sum < least {
-                (least, chosen) = (sum, filter);
-                std::mem::swap(&mut best, &mut filtered);
-            }
-        }
-        data.push(chosen);
-        data.extend_from_slice(&best);
-        std::mem::swap(&mut above, &mut row);
-    }
-
+    let numbered = if opaque { numbered(pixmap) } else { None };
+    let (color, data, palette) = match numbered {
+        Some((data, palette)) => (3, data, palette),
+        None if opaque => (2, filtered::<3>(pixmap), Vec::new()),
+        None => (6, filtered::<4>(pixmap), Vec::new()),
+    };
     let mut out = SIGNATURE.to_vec();
     let mut chunk = |name: &[u8; 4], data: &[u8]| {
         out.extend_from_slice(&(data.len() as u32).to_be_bytes());
@@ -147,11 +110,106 @@ pub fn encode(pixmap: &Pixmap) -> Vec<u8> {
     let mut header = Vec::new();
     header.extend_from_slice(&pixmap.width().to_be_bytes());
     header.extend_from_slice(&pixmap.height().to_be_bytes());
-    header.extend_from_slice(&[8, if opaque { 2 } else { 6 }, 0, 0, 0]);
+    header.extend_from_slice(&[8, color, 0, 0, 0]);
     chunk(b"IHDR", &header);
-    chunk(b"IDAT", &compress_to_vec_zlib(&data, 7));
+    if !palette.is_empty() {
+        chunk(b"PLTE", &palette);
+    }
+    chunk(b"IDAT", &compress_to_vec_zlib(&data, 6));
     chunk(b"IEND", &[]);
     out
+}
+
+/// Rows with the number of a color for each pixel, and red, green and blue of each color. Nothing if there are more than 256 colors.
+fn numbered(pixmap: &Pixmap) -> Option<(Vec<u8>, Vec<u8>)> {
+    const PLACES: usize = 1024;
+    let width = pixmap.width().max(1) as usize;
+    let mut palette = Vec::new();
+    let mut places: [Option<(u32, u8)>; PLACES] = [None; PLACES];
+    let mut data = Vec::with_capacity((width + 1) * pixmap.height() as usize);
+    let mut above: &[u32] = &[];
+    let mut last = None;
+    for pixels in pixmap.pixels().chunks_exact(width) {
+        if pixels == above {
+            data.push(2);
+            data.resize(data.len() + width, 0);
+            continue;
+        }
+        above = pixels;
+        data.push(0);
+        for pixel in pixels {
+            let number = match last {
+                Some((known, number)) if known == *pixel => number,
+                _ => {
+                    let mut place = (pixel.wrapping_mul(0x9e37_79b1) >> 22) as usize;
+                    loop {
+                        match places[place] {
+                            Some((known, number)) if known == *pixel => break number,
+                            Some(_) => place = (place + 1) % PLACES,
+                            None => {
+                                let number = u8::try_from(palette.len() / 3).ok()?;
+                                palette.extend_from_slice(&pixel.to_le_bytes()[..3]);
+                                places[place] = Some((*pixel, number));
+                                break number;
+                            }
+                        }
+                    }
+                }
+            };
+            last = Some((*pixel, number));
+            data.push(number);
+        }
+    }
+    Some((data, palette))
+}
+
+/// Rows with so many bytes for each pixel, each with the number of its filter in front.
+fn filtered<const BYTES: usize>(pixmap: &Pixmap) -> Vec<u8> {
+    let width = pixmap.width().max(1) as usize;
+    let stride = width * BYTES;
+    // With a pixel in front of each row that has nothing.
+    let mut above = vec![0; stride + BYTES];
+    let mut row = vec![0; stride + BYTES];
+    let mut tried = vec![0; stride];
+    let mut best = vec![0; stride];
+    let mut data = Vec::with_capacity((stride + 1) * pixmap.height() as usize);
+    let mut last: &[u32] = &[];
+    for pixels in pixmap.pixels().chunks_exact(width) {
+        if pixels == last {
+            data.push(2);
+            data.resize(data.len() + stride, 0);
+            continue;
+        }
+        last = pixels;
+        for (to, p) in row[BYTES..].chunks_exact_mut(BYTES).zip(pixels) {
+            let [r, g, b, a] = p.to_le_bytes();
+            let straight = |c: u8| match u32::from(a) {
+                255 => c,
+                0 => 0,
+                a => ((u32::from(c) * 255 + a / 2) / a) as u8,
+            };
+            to.copy_from_slice(&[straight(r), straight(g), straight(b), a][..BYTES]);
+        }
+        // The usual way to choose: the filter whose output is closest to zero.
+        let mut least = u64::MAX;
+        let mut chosen = 0;
+        for filter in 0..5 {
+            let around = row[BYTES..].iter().zip(&row).zip(&above[BYTES..]).zip(&above);
+            let mut sum = 0;
+            for (to, (((here, left), above), corner)) in tried.iter_mut().zip(around) {
+                *to = here.wrapping_sub(predict(filter, *left, *above, *corner));
+                sum += u64::from((*to as i8).unsigned_abs());
+            }
+            if sum < least {
+                (least, chosen) = (sum, filter);
+                std::mem::swap(&mut best, &mut tried);
+            }
+        }
+        data.push(chosen);
+        data.extend_from_slice(&best);
+        std::mem::swap(&mut above, &mut row);
+    }
+    data
 }
 
 struct Header {
