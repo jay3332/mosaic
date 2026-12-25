@@ -123,6 +123,11 @@ test "colors" {
   expect rgb(1, 2, 3).hex() == "#010203"
 }
 
+test "sizes that a float can't hold" {
+  expect 9007199254740.993kb == 9007199254740993b && -9007199254740993.0b == -9007199254740993b
+  expect 9.223372036854775807e9gb == 9223372036854775807b
+}
+
 test "numbers in other bases" {
   expect int.parse("ff", base: 16) == 255 && int.parse("+Ff", base: 16) == 255
   expect int.parse("-101", base: 2) == -5 && int.parse("zz", base: 36) == 1295

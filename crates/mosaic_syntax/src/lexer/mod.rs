@@ -15,7 +15,7 @@ use crate::parser::recover::MAX_DIAGNOSTICS;
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 pub(crate) use numbers::unit;
-pub use numbers::{color_value, number_value};
+pub use numbers::{color_value, number_value, whole_bytes};
 pub(crate) use raw::Marks;
 pub(crate) use text::{dedent, line_breaks, unescape};
 
