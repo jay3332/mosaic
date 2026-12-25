@@ -1,8 +1,8 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 11:35 UTC
-Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, and this report
+Updated: 2026-12-25 12:45 UTC
+Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit in `crates/mosaic_rt` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. Jay: yes, "if requested by the programmer of course".
 
@@ -21,6 +21,28 @@ The answer of the board to `local/desktops`, in its order: `accent` and `text_sc
    - `Shell::write_primary_selection(text)` and `Shell::read_primary_selection()`. The answer is `Notice::Clipboard` with the number of the request.
    - On Windows, macOS, iOS and Android the first does nothing, and the second answers with none.
    - It follows GNOME's switch `gtk-enable-primary-paste`. In GNOME 50 that is off until the user turns it on.
+
+3. **`Notice::Sleep`, `Wake` and `Ending`**, after `Shell::watch_session()`. Before that nothing listens, and nobody waits for the program. The program saves in the call, and the system waits until it returns.
+
+   | | Sleep and wake | End of the session |
+   | --- | --- | --- |
+   | Linux | logind, with an inhibitor of the kind "delay": 5 s if nobody has set another time | The same inhibitor for switching off; the session managers of GNOME and Xfce; the portal's monitor in a sandbox; SIGTERM and SIGHUP; the end of the display server |
+   | Windows | `WM_POWERBROADCAST`, about 2 s | `WM_ENDSESSION`. The question before it is always answered with yes. Installers that end programs say the same, so the program ends after it |
+   | macOS | `NSWorkspace`, 30 s | `applicationShouldTerminate` with the reason of a logout. Windows aren't asked with `CloseRequested` then |
+   | iOS, Android | Nothing: they say `Suspended` | Nothing |
+
+   Not there: KDE in Wayland has no word of its own for the end. It closes the windows, so `CloseRequested` comes first. A sandbox hears nothing of sleep.
+
+5. **Notifications with a number for each**: `Shell::show_notification`, `replace_notification`, `withdraw_notification`, and `Notice::Notification` with `Shown`, `Refused`, `Clicked`, `Action(place)` or `Closed`. All but the first are the last word for a number, and a number that is gone can come back with `replace_notification`.
+
+   | | |
+   | --- | --- |
+   | Linux | `org.freedesktop.Notifications`, or the portal in a sandbox. Text that a server would read as markup is escaped. A click brings a token along with which `focus_window` may raise a window |
+   | Windows | Toasts, through our own calls of the Windows Runtime on a thread that starts with the first one. The first one writes the name of the program into the registry of the user, because Windows shows none without it |
+   | macOS, iOS | `UNUserNotificationCenter`, whose framework is loaded at the first one. On macOS a program outside of a bundle has `osascript`: no buttons, and nothing after `Shown` |
+   | Android | `NotificationManager`. The manifest has to name `POST_NOTIFICATIONS` |
+
+   The system asks for the permission at the first one and never before (macOS, iOS, Android 13 and later). `mosaic_rt` had messages without numbers already, see *For others*.
 
 ## How it was tested
 

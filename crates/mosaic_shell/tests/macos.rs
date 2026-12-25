@@ -751,19 +751,19 @@ fn sleep_and_the_end_of_the_session() {
 }
 
 /// The probe as an installed program, with a name of its own so that the system asks about it.
-fn installed_probe(folder: &Folder) -> PathBuf {
-    let app = folder.join("Probe.app");
+fn installed_probe(folder: &Path, number: u32) -> PathBuf {
+    let app = folder.join(format!("Probe{number}.app"));
     let programs = app.join("Contents/MacOS");
     std::fs::create_dir_all(&programs).unwrap();
     std::fs::copy(probe_path(""), programs.join("probe")).unwrap();
-    let id = format!("org.mosaic.Probe{}", std::process::id());
+    let id = format!("org.mosaic.Probe{}.n{number}", std::process::id());
     let list = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>{id}</string>
   <key>CFBundleExecutable</key><string>probe</string>
-  <key>CFBundleName</key><string>Probe</string>
+  <key>CFBundleName</key><string>Probe{number}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
 </dict></plist>"#
@@ -776,7 +776,40 @@ fn installed_probe(folder: &Folder) -> PathBuf {
     );
     let register = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
     output(Command::new(register).arg(&app));
-    programs.join("probe")
+    app
+}
+
+/// A program that Launch Services has started: `open` connects it with two pipes that have names.
+struct Opened(Probe, PathBuf);
+
+impl Opened {
+    fn new(folder: &Folder, app: PathBuf) -> Self {
+        const SCRIPT: &str = r#"cd "$1" && mkfifo in out || exit 1
+cat out &
+open -n -W --env PROBE_TOLD=1 --stdin "$1/in" --stdout "$1/out" "$2" &
+exec cat > in"#;
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", SCRIPT, "sh"])
+            .arg(folder.join(""))
+            .arg(&app);
+        Self(Probe::run(command), app)
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        let program = self.1.join("Contents/MacOS/probe");
+        // The program isn't a child of ours. Nobody else has one in this folder.
+        let found = Command::new("pgrep").arg("-f").arg(program).output();
+        let numbers = String::from_utf8_lossy(&found.unwrap().stdout).into_owned();
+        let _ = Command::new("kill")
+            .args(numbers.split_whitespace())
+            .status();
+        if self.1.starts_with("/Applications") {
+            let _ = std::fs::remove_dir_all(&self.1);
+        }
+    }
 }
 
 #[test]
@@ -787,31 +820,78 @@ fn notifications_have_numbers() {
     loose.tell("notify -e|--help \"<b>");
     loose.wait_for(&["notice Notification(RequestId(1), Shown)"]);
     drop(loose);
-    let folder = Folder::new("mac-notes");
-    let mut probe = Probe::start(
-        Command::new(installed_probe(&folder)),
-        &[("PROBE_TOLD", "1")],
-    );
-    probe.wait_for(&["frame 1 "]);
-    probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
-    std::thread::sleep(Duration::from_secs(3));
-    if let Some(image) = screenshot(&folder) {
-        image.keep("question");
+    for (number, opened) in [(1, false), (2, true), (3, true)] {
+        let folder = Folder::new(&format!("mac-notes-{number}"));
+        let place = if number == 3 {
+            PathBuf::from("/Applications")
+        } else {
+            folder.join("")
+        };
+        let app = installed_probe(&place, number);
+        eprintln!("== {} {opened}", app.display());
+        let mut opened = if opened {
+            Opened::new(&folder, app)
+        } else {
+            let command = Command::new(app.join("Contents/MacOS/probe"));
+            Opened(Probe::start(command, &[("PROBE_TOLD", "1")]), app)
+        };
+        let probe = &mut opened.0;
+        let first = probe.wait(&["frame 1 "], Duration::from_secs(20));
+        eprintln!("{first:?}");
+        probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
+        std::thread::sleep(Duration::from_secs(3));
+        if let Some(image) = screenshot(&folder) {
+            image.keep(&format!("question{number}"));
+        }
+        let look = |name: &str| {
+            let center = output(Command::new("pgrep").args(["-x", "NotificationCenter"]));
+            let center = mac::Element::program(center.trim().parse().unwrap());
+            let windows = center.list("AXWindows");
+            let all = windows.iter().map(|w| w.describe(0)).collect::<String>();
+            eprintln!("-- {name}\n{all}");
+            center
+        };
+        let center = look("question");
+        eprintln!("allow {}", center.act_on("Probe", "Allow"));
+        let answer = probe.wait(
+            &["notice Notification(RequestId(1), "],
+            Duration::from_secs(10),
+        );
+        eprintln!("the answer: {answer:?}");
+        let mut log = Command::new("sh");
+        log.args(["-c", "log show --last 40s --style compact --info --predicate 'subsystem == \"com.apple.UserNotifications\" OR process == \"usernoted\"' | grep -i probe | tail -25 | cut -c1-400"]);
+        eprintln!("{}", output(&mut log));
+        if answer.is_some_and(|a| a.contains("Refused")) {
+            continue;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        if let Some(image) = screenshot(&folder) {
+            image.keep("shown");
+        }
+        let center = look("shown");
+        eprintln!("yes {}", center.act_on("Hello", "Yes"));
+        std::thread::sleep(Duration::from_secs(1));
+        probe.tell("notify Second|text");
+        std::thread::sleep(Duration::from_secs(3));
+        let center = look("second");
+        eprintln!("click {}", center.act_on("Second", "AXPress"));
+        std::thread::sleep(Duration::from_secs(1));
+        probe.tell("notify Third|text");
+        std::thread::sleep(Duration::from_secs(3));
+        let center = look("third");
+        eprintln!("close {}", center.act_on("Third", "Close"));
+        std::thread::sleep(Duration::from_secs(1));
+        probe.tell("notify Fourth|text");
+        std::thread::sleep(Duration::from_secs(2));
+        probe.tell("renotify 4 Fifth|text");
+        std::thread::sleep(Duration::from_secs(3));
+        look("replaced");
+        probe.tell("withdraw 4");
+        std::thread::sleep(Duration::from_secs(2));
+        look("withdrawn");
+        eprintln!("{}", probe.lines().join("\n"));
+        break;
     }
-    let center = Command::new("pgrep")
-        .args(["-x", "NotificationCenter"])
-        .output()
-        .unwrap();
-    let center = String::from_utf8_lossy(&center.stdout).trim().parse().ok();
-    eprintln!("the notification center is process {center:?}");
-    if let Some(center) = center.filter(|_| mac::allowed()) {
-        eprintln!("{}", mac::Element::program(center).describe(0));
-    }
-    let answer = probe.wait(
-        &["notice Notification(RequestId(1), "],
-        Duration::from_secs(5),
-    );
-    eprintln!("the answer: {answer:?}");
 }
 
 /// The main display, or nothing when that isn't allowed.

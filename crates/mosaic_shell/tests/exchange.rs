@@ -113,8 +113,11 @@ fn shares_the_clipboard(desk: &mut Desk) {
     // Only somebody who does something in a window may copy.
     desk.tap(A);
     until("the long text arrives", || clipboard(desk) == long);
+    // Without a type it asks xdg-mime, if that is there, which may say in KDE that this is no text.
     let mut other = desk.command("sh");
-    other.args(["-c", "exec wl-copy < \"$0\""]).arg(&file);
+    other
+        .args(["-c", "exec wl-copy -t text/plain < \"$0\""])
+        .arg(&file);
     assert!(other.status().unwrap().success());
     desk.chord(CTRL, V);
     probe.wait_for(&["notice Clipboard", "Grüße 语 🙂"]);
