@@ -11,12 +11,13 @@ std::fs::write(format!("{}.mos", bound.module), &bound.text)?;    // also: `warn
 ```
 
 ```sh
-cargo run -p mosaic_bind --example bind -- zlib.h --link z --only 'gz*' --needs 'gzopen=files'
-cargo run -p mosaic_bind --example bind -- marked --project some/folder -o src/marked.mos
+mosaic bind zlib.h --link z --only 'gz*' --needs 'gzopen=files'
+mosaic bind marked --out src/marked.mos
+cargo run -p mosaic_bind --example bind -- marked --project some/folder -o src/marked.mos    # the same without the rest of Mosaic
 ```
 
-The example takes the options that `mosaic bind` will have. They are read by `Args`, so that the command, the example and the tests have the
-same ones.
+`Args` reads the options, so that the command, the example and the tests have the same ones. What only the command does is in
+`mosaic_tools::bind`: it writes the place of a header of your own relative to the module, and never writes over a file with something else in it.
 
 ## How it is divided
 
