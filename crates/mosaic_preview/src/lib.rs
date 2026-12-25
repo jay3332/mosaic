@@ -8,8 +8,10 @@
 //! | [`trouble`] | Mistakes, in words for what lies over the program |
 //! | [`world`] | This computer, as programs see it |
 //! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
+//! | [`interrupt`] | Ctrl+C in the terminal ends what is in a window |
 //! | [`tell`] | Tells whoever started it what happens |
 
+mod interrupt;
 mod preview;
 mod shown;
 mod source;
@@ -29,8 +31,8 @@ use std::time::Instant;
 
 use mosaic_base::obj;
 use mosaic_interp::Look;
-use mosaic_tools::stage::{self, Surroundings};
-use mosaic_tools::{Color, Exit, Failure};
+use mosaic_tools::stage::{self, Subject, Surroundings};
+use mosaic_tools::{Color, Exit, Failure, Workspace};
 
 use source::Source;
 
@@ -97,14 +99,57 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
     tell::begin(run.json, run.color);
     let (workspace, subject) = stage::open(run.what.as_deref())?;
     let (target, why) = target(&run, &source::targets(&workspace))?;
+    if target == Target::Terminal {
+        return in_terminal(run, why, workspace, subject, start);
+    }
+    let (show, source) = prepare(run.clone(), target, why, workspace, subject, start);
+    match window::run(show, source) {
+        Ok(ended) => ended,
+        Err(_) if run.target.is_none() => {
+            // `DISPLAY` can be left over from a display that is gone.
+            let why = "The display here can't be reached, so it ran in the terminal.";
+            let (workspace, subject) = stage::open(run.what.as_deref())?;
+            in_terminal(run, Some(why), workspace, subject, start)
+        }
+        Err(failure) => Err(failure),
+    }
+}
+
+fn in_terminal(
+    run: Run,
+    why: Option<&'static str>,
+    workspace: Workspace,
+    subject: Subject,
+    start: Instant,
+) -> Result<Exit, Failure> {
+    if run.json {
+        let picture =
+            "in a terminal, standard output is for the picture of the program and not for JSON";
+        return Err(
+            Failure::usage(picture).hint("`mosaic tree --json` says what is on the screen.")
+        );
+    }
+    let (show, source) = prepare(run, Target::Terminal, why, workspace, subject, start);
+    terminal::run(show, source)
+}
+
+fn prepare(
+    run: Run,
+    target: Target,
+    why: Option<&'static str>,
+    workspace: Workspace,
+    subject: Subject,
+    start: Instant,
+) -> (Show, Source) {
     let what = source::title(&workspace, &subject);
+    let around = Surroundings {
+        terminal: target == Target::Terminal,
+        ..run.around.clone()
+    };
     let source = Source {
         workspace,
         subject,
-        around: Surroundings {
-            terminal: target == Target::Terminal,
-            ..run.around.clone()
-        },
+        around,
     };
     let show = Show {
         run,
@@ -112,10 +157,7 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
         why,
         start,
     };
-    match target {
-        Target::Terminal => terminal::run(show, source),
-        _ => window::run(show, source),
-    }
+    (show, source)
 }
 
 /// What both kinds of places need to show a program.

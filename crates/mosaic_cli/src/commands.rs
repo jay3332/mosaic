@@ -155,9 +155,12 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "run",
         about: "Runs a program, and shows each change that is saved",
-        details: "State stays where the changed program still has a place for it. A mistake lies over the program until it is corrected. \
-                  What the program stores is apart from what the finished one has.\n\n\
-                  Ctrl+C or closing the window ends it. In a terminal, `q` does too, unless the program uses it.",
+        details: "State stays where the changed program still has a place for it. What is wrong lies over the program until it is \
+                  corrected. Ctrl+C or closing the window ends it. In a terminal, `q` does too, unless the program uses it.\n\n\
+                  Without a display it runs in the terminal. There, what it prints is shown at its end, or goes straight to standard \
+                  error if that is somewhere else. When standard output isn't a terminal, only the first picture is written, as text.\n\n\
+                  It keeps its files and what it has stored apart from those of the finished program: in `mosaic/run` where the system \
+                  keeps the data of programs, or in the folder that `MOSAIC_DATA` names.",
         arguments: &[seeing::WHAT],
         options: &run::OPTIONS,
         example: "mosaic run examples/todo.mos",

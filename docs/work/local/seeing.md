@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 05:11 UTC
+Updated: 2026-12-25 05:32 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -54,10 +54,10 @@ Where the instructions go, in percent:
 - **Next**: run the tests (`crates/mosaic_tools/src/stage/render/tests.rs`, `crates/mosaic_cli/tests/program/render.rs`), look at every kind of sheet, very tall components in columns, states such as hover and focus, speed.
 
 ### `run`
-- **Finished, first version**: `mosaic run [what]` shows a package, a file or a component in a window, or in the terminal with `--target terminal`, without a display and for programs that are only for terminals. What is saved shows at once, and state stays. What is wrong lies over the program, with its place, its lines and a button for fixes that are certain. It goes away when it is corrected. A stop of the program is shown in the same way.
-- Where: `crates/mosaic_preview` is a library now, no program of its own any more. Its `lib.rs` says where a program runs, `source.rs` loads on another thread and watches, `shown.rs` lays problems over the program, `problems.mos` is how they look, `window.rs` and `terminal.rs` are the two places, `world.rs` is the storage, files and http that a program has, and `tell.rs` is what the command says. The options are in `crates/mosaic_cli/src/commands/run.rs`. Windows need the main thread, so `main.rs` has `on_main_thread`.
-- **Red**: the tests in `crates/mosaic_preview/src/preview/tests.rs` don't compile yet, because they use the program as it was before. `README.md` there is old too.
-- Next, in this order: these tests, tests of the command in `crates/mosaic_cli/tests/program/run.rs`; lines of code in the size of the window; a clean end with Ctrl+C in a window; the terminal when the display can't be reached; http without `curl`; pictures in sway and Xvfb; time and size.
+- **Finished, second version**: `mosaic run [what]` shows a package, a file, an address or a component in a window, or in the terminal with `--target terminal`, without a display and for programs that are only for terminals. What is saved shows at once, and state stays. What is wrong lies over the program, with its place, its lines and a button for fixes that are certain. A stop of the program is shown in the same way, and code without an end stops after 10 seconds.
+- Where: `crates/mosaic_preview`, whose `README.md` has a table of its files. `mosaic_tools::run` has what the shared branch brought for terminals: the network, files and storage of a program, and the watchdog. Its own loop for the terminal and its sheet were left out, because `mosaic_preview` does the same for windows and terminals in one way.
+- Being tested: `crates/mosaic_preview/src/shown/tests.rs` and `crates/mosaic_cli/tests/terminal/runs.rs`.
+- Next, in this order: pictures in Xvfb and sway; `mosaic new` and `mosaic run` as a beginner; the terminal when the display can't be reached; time and size.
 - `--target web` says that it isn't there yet: `mosaic_js` can't make views.
 
 ### `try`
