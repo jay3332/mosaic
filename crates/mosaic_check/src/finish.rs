@@ -1,6 +1,6 @@
 //! Which diagnostics are shown in the end, and in which order.
 
-use mosaic_base::diagnostic::{Edit, Label};
+use mosaic_base::diagnostic::{Edit, Fix, Label};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_syntax::ast;
 
@@ -265,7 +265,13 @@ impl<'a> Checker<'a> {
             !(follows || missing_import || may_be_lost || in_broken && !d.is_error() || is_moot)
         });
         self.rename_uses();
-        self.diagnostics.iter_mut().for_each(with_articles);
+        let sources = &self.project.sources;
+        for diagnostic in &mut self.diagnostics {
+            with_articles(diagnostic);
+            for fix in &mut diagnostic.fixes {
+                in_braces(fix, |file| &sources.file(file).text);
+            }
+        }
         for file in self.project.files() {
             let parsed = self.project.parsed(file);
             self.diagnostics.extend(parsed.diagnostics.iter().cloned());
@@ -337,6 +343,62 @@ impl<'a> Checker<'a> {
             }
         }
     }
+}
+
+/// Directly behind the `$` of a text only one name counts: `$self.name` is `$self`, and then `.name`. So what a fix makes of
+/// such a name stands in `{ }`, as in `${self.name}`.
+fn in_braces<'t>(fix: &mut Fix, text_of: impl Fn(FileId) -> &'t str) {
+    let mut names: Vec<Span> = Vec::new();
+    for edit in &fix.edits {
+        if let Some(name) = name_in_text(text_of(edit.span.file), edit.span)
+            && !names.contains(&name)
+        {
+            names.push(name);
+        }
+    }
+    for name in names {
+        let edits = std::mem::take(&mut fix.edits);
+        let (mut own, others): (Vec<Edit>, Vec<Edit>) =
+            edits.into_iter().partition(|edit| is_inside(edit.span, name));
+        fix.edits = others;
+        own.sort_by_key(|edit| edit.span.start);
+        let text = text_of(name.file);
+        let mut new = String::new();
+        let mut at = name.start;
+        for edit in &own {
+            new += &text[at as usize..edit.span.start as usize];
+            new += &edit.text;
+            at = edit.span.end;
+        }
+        new += &text[at as usize..name.end as usize];
+        if new.is_empty() || new.starts_with('{') || is_plain_name(&new) {
+            fix.edits.append(&mut own);
+        } else {
+            let text = format!("{{{new}}}");
+            fix.edits.push(Edit { span: name, text });
+        }
+    }
+}
+
+fn is_in_name(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Whether a text is a name that can stand behind a `$` without `{ }`.
+fn is_plain_name(text: &str) -> bool {
+    text.chars().all(is_in_name) && !text.starts_with(|c: char| c.is_numeric()) && !is_keyword(text)
+}
+
+/// The name directly behind the `$` of a text that a place is in, or stands at the beginning or end of.
+fn name_in_text(text: &str, at: Span) -> Option<Span> {
+    let (start, end) = (at.start as usize, at.end as usize);
+    let before = text.get(..start)?.trim_end_matches(is_in_name);
+    let after = text.get(end..)?.trim_start_matches(is_in_name);
+    let (start, end) = (before.len(), text.len() - after.len());
+    let is_name = !text[start..end].is_empty() && text[start..end].chars().all(is_in_name);
+    let slashes = before.strip_suffix('$')?;
+    let is_escaped = (slashes.len() - slashes.trim_end_matches('\\').len()) % 2 == 1;
+    (is_name && !is_escaped).then(|| Span::new(at.file, start as u32, end as u32))
 }
 
 /// Writes "an" before types and names that need it, which are put into messages in many places.
