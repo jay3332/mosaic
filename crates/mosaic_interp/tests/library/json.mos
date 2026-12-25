@@ -157,6 +157,26 @@ func said(read: Result<Visit, json.JsonError>) -> string = match read {
   case error(e) => "${e.path}: ${e.message}"
 }
 
+func usual() -> string? = none
+
+struct Settings {
+  name: string? = "Ana"
+  sizes: List<int>? = []
+  note: string? = none
+  other: string? = usual()
+  more: json.Json? = .number(1)
+}
+
+test "what was cleared stays so" {
+  let cleared = Settings(name: none, sizes: none, more: .null)
+  let text = json.encode(cleared)
+  expect text == "{\"name\":null,\"sizes\":null,\"other\":null,\"more\":null}"
+  expect json.decode<Settings>(text) == .ok(cleared)
+  expect json.decode<Settings>("{}") == .ok(Settings())
+  // `null` would be a value there.
+  expect json.encode(Settings(more: none)) == "{\"name\":\"Ana\",\"sizes\":[],\"other\":null}"
+}
+
 struct Change {
   name: string
   image: json.Json?

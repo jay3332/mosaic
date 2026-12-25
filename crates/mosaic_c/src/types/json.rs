@@ -217,8 +217,10 @@ impl Cx<'_> {
                         format!("x->{}", self.layouts.field_name(*id, i as u32)),
                     )
                 };
+                let leaves_out = |f| self.json_forms.leaves_out_none(self.program, f);
+                let left_out: Vec<bool> = (fields.clone()).map(|(_, f)| leaves_out(f)).collect();
                 let fields: Vec<_> = fields.map(entry).collect();
-                self.write_object(needs, &mut text, &fields, true, "  ");
+                self.write_object(needs, &mut text, &fields, &left_out, "  ");
             }
             Repr::Tuple(parts) => {
                 text.push_str("  mos_json_open(w, '[');\n");
@@ -242,13 +244,15 @@ impl Cx<'_> {
         needs: &mut Needs,
         text: &mut String,
         entries: &[(String, TyId, String)],
-        leave_out: bool,
+        left_out: &[bool],
         indent: &str,
     ) {
         _ = writeln!(text, "{indent}mos_json_open(w, '{{');");
-        for (name, ty, place) in entries {
+        for (i, (name, ty, place)) in entries.iter().enumerate() {
             text.push_str(indent);
-            if leave_out && let Some(is_there) = self.is_some(*ty, place) {
+            if left_out.get(i) == Some(&true)
+                && let Some(is_there) = self.is_some(*ty, place)
+            {
                 _ = write!(text, "if ({is_there}) ");
             }
             _ = writeln!(
@@ -335,7 +339,7 @@ impl Cx<'_> {
                     )
                 };
                 let entries: Vec<_> = case.payload.iter().enumerate().map(entry).collect();
-                self.write_object(needs, text, &entries, false, "      ");
+                self.write_object(needs, text, &entries, &[], "      ");
             }
             text.push_str("      mos_json_close(w, '}');\n      break;\n");
         }
