@@ -10,7 +10,7 @@ mod sizes;
 use std::collections::{HashMap, HashSet};
 
 use mosaic_abi::NodeKind;
-use mosaic_base::{Idx, IndexVec, define_index};
+use mosaic_base::{Idx, IndexVec, Span, define_index};
 use mosaic_ir::style::{Layer, Style, Styles};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
@@ -106,6 +106,8 @@ pub(in crate::code) struct Plan<'p> {
     pub text: Option<ViewId>,
     pub views: IndexVec<ViewId, ViewCss>,
     pub sheet: String,
+    /// Views whose style has more conditions at once than a sheet can say.
+    pub too_much: Vec<Span>,
     /// Components that ask for their own size, and what they use of it.
     pub sized: HashMap<CompId, Sides>,
     /// The boxes that stand for the roots of components until their size is known.
@@ -151,6 +153,7 @@ impl<'p> Plan<'p> {
             text: None,
             views: IndexVec::new(),
             sheet: String::new(),
+            too_much: Vec::new(),
             sized: HashMap::new(),
             stand_ins: HashMap::new(),
             starts,
@@ -714,8 +717,22 @@ impl<'p> Plan<'p> {
             sheet.element(name);
         }
         let sheet = sheet.finish();
+        self.too_much = (sheet.too_much.iter())
+            .map(|view| self.place_of(*view).unwrap_or_default())
+            .collect();
         self.views = sheet.views;
         self.sheet = sheet.text;
+    }
+
+    /// Where a view is written.
+    fn place_of(&self, view: ViewId) -> Option<Span> {
+        let node = self.nodes.iter().find(|of| of.view == view);
+        let usage = || {
+            let is_it = |of: &&UsePlan<'_>| of.views.iter().any(|(_, own)| *own == view);
+            self.uses.iter().find(is_it)
+        };
+        node.map(|of| of.node.span)
+            .or_else(|| usage().map(|of| of.usage.span))
     }
 
     /// Makes the views of a call, after those of the calls that its component is made of.

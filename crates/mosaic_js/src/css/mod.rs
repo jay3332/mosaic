@@ -31,6 +31,8 @@
 //! - What the runtime plays (`enter`, `exit`, and `animate` for a new place among siblings) is that without conditions around it.
 //! - The distance of `enter` and `exit` is exact if the view's own `scale` and `rotate` are the same in all states.
 //! - If themes have different `motion.enter` or `motion.exit`, transitions without a motion of their own have that of the first theme.
+//! - A style can have so many conditions that depend on each other and on nothing else that no rules can be written for it. [`Sheet::too_much`] says for
+//!   which views that is so.
 //! - Where themes set with `theme:` are in each other, tokens are always those of the nearest one. But a rule for `dark`, or for a token whose *kind* of value
 //!   differs between themes, asks only whether such a theme is anywhere around.
 //!
@@ -38,6 +40,7 @@
 //! [`Styles::outer`]: mosaic_ir::style::Styles::outer
 
 mod cascade;
+mod cases;
 mod finish;
 mod form;
 mod layout;
@@ -214,7 +217,7 @@ impl<'p> Css<'p> {
     }
 
     /// Says that the page has elements with this name, for which the browser's own look has to be taken away. Classes of the runtime count too: `away` for text
-    /// that is only there for assistive technology, `drag` for what can be dragged, and `e` for text that can be empty.
+    /// that is only there for assistive technology, and `drag` for what can be dragged.
     pub fn element(&mut self, name: &str) {
         if !self.elements.contains(name) {
             self.elements.insert(name.into());
@@ -239,6 +242,8 @@ pub struct Sheet {
     pub text: String,
     /// By [`ViewId`].
     pub views: IndexVec<ViewId, ViewCss>,
+    /// Views whose style has more conditions at once than rules can be written for. The sheet isn't right for these.
+    pub too_much: Vec<ViewId>,
 }
 
 /// What the elements of a view need. For a view that a call makes, only what the call adds.

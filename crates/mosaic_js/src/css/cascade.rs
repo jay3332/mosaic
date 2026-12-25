@@ -18,7 +18,7 @@ use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
 use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
-use super::when::{Set, When, can_meet, sets};
+use super::when::{Set, When, can_meet, is_cut, sets};
 
 type C = Classes;
 
@@ -356,6 +356,9 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         }
         let whens: Vec<When> = same.iter().map(|(.., when)| when.clone()).collect();
         let mut rows = sets(&whens, &|_, _| true);
+        if is_cut(&rows) {
+            self.web.give_up(parent);
+        }
         // Later ones win, so more conditions come after fewer.
         rows.sort_by_key(|set| set.on.len());
         let usual = place(&|_| false);
@@ -377,6 +380,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             changes.push((when.seen_inside(parent.marker(), has_theme), place));
             kept.push((on, place));
         }
+        self.web.give_up_if_lost(parent);
         Context {
             place: usual,
             classes: self.place_by_classes(parent).seen(),
@@ -500,6 +504,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 }
             }
         }
+        web.give_up_if_lost(view);
         (Written { rules, inherited }, blocking)
     }
 
@@ -513,6 +518,9 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let mut all = sets(&whens, &|on, i| {
             on.iter().any(|j| joint[some[i]] & joint[some[*j]] != 0)
         });
+        if is_cut(&all) {
+            self.web.give_up(view);
+        }
         for i in all
             .iter_mut()
             .flat_map(|set| set.on.iter_mut().chain(&mut set.from))
