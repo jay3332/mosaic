@@ -69,7 +69,7 @@ impl<'p> Views<'p> {
     pub fn new(made: &'p Made) -> Self {
         Self {
             made,
-            styles: Styles::new(&made.program),
+            styles: Styles::for_queries(&made.program),
             known: HashMap::new(),
             roots: HashMap::new(),
         }

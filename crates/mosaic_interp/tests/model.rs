@@ -15,6 +15,7 @@ scenarios! {
     a_condition_names_more_than_it_reads
     a_height_that_nobody_uses
     a_root_that_is_replaced
+    a_rule_in_a_view_that_is_given
     await_that_does_not_wait
     branches_that_depend_on_the_width
     callback_after_the_end

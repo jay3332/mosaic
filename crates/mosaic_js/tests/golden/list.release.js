@@ -64,5 +64,5 @@ const T = template('<p class="m tx">Nothing to do</p>');
 const T2 = template('<div class="m C a"><p class="m tx"> </p><\!----><button class="m tx">Only open ones</button></div>');
 const T3 = template('<span class="m tx">Open</span>');
 const T4 = template('<span class="m tx">Done</span>');
-const T5 = template('<div class="m R b"><p class="m tx"> </p><button class="m R"></button></div>');
+const T5 = template('<div class="m R b"><p class="m tx e"> </p><button class="m R"></button></div>');
 on('click', onClick), on('keydown', onRepeat), runAdopted(List_Main, document.body);

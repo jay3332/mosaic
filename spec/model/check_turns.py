@@ -920,6 +920,32 @@ def sizes_that_depend_on_sizes():
     return m
 
 
+@scenario
+def a_rule_in_a_view_that_is_given():
+    """A rule about the width reads that of the component in which it stands, as code does. The model has no other rules than code."""
+
+    def shown(name):
+        pad = lambda x: 20 if x.width < 500 else 10
+        told = lambda x: x.log(f"{x.name} gives {x.width} now")
+        inside = Comp("Inside", props={"name": ""}, view=[Node("box")], mounts=[lambda x: x.log(f"{x.name} gives {x.width}")], watches=[(lambda x: x.width, told)])
+        return Node("box", {"pad": pad}, [Use(inside, {"name": name})])
+
+    half = Comp(
+        "Half",
+        props={"children": []},
+        view=[Node("column", {"width": 300}, [Slot(lambda x: x.children)])],
+        mounts=[lambda x: x.log(f"half is {x.width} wide")],
+    )
+    page = Comp("Page", view=[Node("box", children=[Use(half, {"children": [shown(name) for name in ("a rule", "a call", "code")]})])])
+    shrink = text("shrink", click=lambda x: x.set(size=400))
+    m = Machine()
+    m.open(Comp("App", state={"size": 600}, view=[Node("column", children=[shrink, Node("box", {"width": lambda x: x.size}, [Use(page)])])]))
+    m.run()
+    assert len(m.frames) == 1
+    m.click("shrink")
+    return m
+
+
 def page():
     return Comp(
         "Page",
