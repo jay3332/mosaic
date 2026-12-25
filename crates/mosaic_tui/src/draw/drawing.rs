@@ -1,7 +1,7 @@
 //! What a `Canvas` paints: lines as braille dots, eight in a cell, and areas as blocks.
 
 use mosaic_paint::{
-    Affine, Border, Canvas, Computed, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap,
+    Affine, Border, Canvas, Color, Computed, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap,
     PlacedGlyph, Point, RRect, Rect, Renderer, Shadow, Stroke,
 };
 use mosaic_scene::{CellPainter, CellsDrawing, CellsText};
@@ -40,25 +40,68 @@ const BLOCKS: [(char, u8); 12] = [
     ('▜', 0b1010_1111),
 ];
 
-/// Paints lines and small things into one picture, and larger ones into another.
+/// From this thickness in dots on, a line is an area.
+const THICK: f32 = 2.0;
+
+/// Paints lines and small things into one picture, and larger ones into another. The third is black where an area is in
+/// front of the lines that are there, and white where it is the other way round.
 struct Split<'a> {
     lines: Canvas<'a>,
     areas: Canvas<'a>,
+    order: Canvas<'a>,
 }
 
 impl<'a> Split<'a> {
     fn both(&mut self, f: impl Fn(&mut Canvas<'a>)) {
         f(&mut self.lines);
         f(&mut self.areas);
+        f(&mut self.order);
     }
 
-    /// Where something belongs. The dots of a chart would get lost among areas.
-    fn of(&mut self, bounds: &Rect) -> &mut Canvas<'a> {
+    /// Paints something where it belongs. The dots of a chart would get lost among areas.
+    fn put(&mut self, bounds: &Rect, paint: &Paint<'_>, f: impl Fn(&mut Canvas<'a>, &Paint<'_>)) {
         let bounds = self.lines.current_transform().bounds(bounds);
-        if bounds.width().min(bounds.height()) < 2.5 {
-            &mut self.lines
-        } else {
-            &mut self.areas
+        self.put_as(bounds.width().min(bounds.height()) < 2.5, paint, f);
+    }
+
+    fn put_as(
+        &mut self,
+        is_line: bool,
+        paint: &Paint<'_>,
+        f: impl Fn(&mut Canvas<'a>, &Paint<'_>),
+    ) {
+        if is_line {
+            f(&mut self.lines, paint);
+            f(&mut self.order, &Color::WHITE.into());
+            return;
+        }
+        f(&mut self.areas, paint);
+        if matches!(paint, Paint::Color(color) if color.a == 255) {
+            f(&mut self.order, &Color::BLACK.into());
+        }
+    }
+
+    /// A rectangle whose edges are between dots, unless it is turned. Half of a dot would be another color beside it.
+    fn on_dots(&self, rect: &Rect) -> Rect {
+        let m = self.lines.current_transform();
+        if m.b != 0.0 || m.c != 0.0 || m.a <= 0.0 || m.d <= 0.0 {
+            return *rect;
+        }
+        let side = |from: f32, to: f32, scale: f32, by: f32| {
+            let (first, last) = ((from * scale + by).round(), (to * scale + by).round());
+            // Something thin is a line, and what is there is at least a dot.
+            if (to - from) * scale < 1.0 {
+                return (from, to);
+            }
+            ((first - by) / scale, (last.max(first + 1.0) - by) / scale)
+        };
+        let (left, right) = side(rect.left, rect.right, m.a, m.e);
+        let (top, bottom) = side(rect.top, rect.bottom, m.d, m.f);
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
         }
     }
 
@@ -117,7 +160,14 @@ impl Painter for Split<'_> {
     }
 
     fn fill_rrect(&mut self, shape: &RRect, paint: &Paint<'_>) {
-        self.of(&shape.rect).fill_rrect(shape, paint);
+        let mut shape = *shape;
+        shape.rect = self.on_dots(&shape.rect);
+        let dot = 1.0 / self.lines.current_transform().mean_scale().max(1e-3);
+        if shape.radii.iter().all(|r| r.x <= dot && r.y <= dot) {
+            // So small a corner looks like a mistake.
+            shape = RRect::new(shape.rect, [0.0; 4]);
+        }
+        self.put(&shape.rect, paint, |c, paint| c.fill_rrect(&shape, paint));
     }
 
     // Drawings have no boxes with borders and shadows.
@@ -126,7 +176,9 @@ impl Painter for Split<'_> {
     fn shadow(&mut self, _: &RRect, _: &Shadow) {}
 
     fn fill_path(&mut self, path: &Path, rule: FillRule, paint: &Paint<'_>) {
-        self.of(&path.bounds()).fill_path(path, rule, paint);
+        self.put(&path.bounds(), paint, |c, paint| {
+            c.fill_path(path, rule, paint)
+        });
     }
 
     fn stroke_path(&mut self, path: &Path, stroke: &Stroke<'_>, paint: &Paint<'_>) {
@@ -134,19 +186,22 @@ impl Painter for Split<'_> {
             width: self.thick(stroke.width),
             ..*stroke
         };
+        let is_line = stroke.width * self.lines.current_transform().mean_scale() < THICK;
         match self.to_dots(&path.bounds(), stroke.width) {
-            Some(m) => {
-                self.lines.save();
-                self.lines.transform(&m);
-                self.lines.stroke_path(path, &stroke, paint);
-                self.lines.restore();
-            }
-            None => self.lines.stroke_path(path, &stroke, paint),
+            Some(m) => self.put_as(is_line, paint, |c, paint| {
+                c.save();
+                c.transform(&m);
+                c.stroke_path(path, &stroke, paint);
+                c.restore();
+            }),
+            None => self.put_as(is_line, paint, |c, paint| {
+                c.stroke_path(path, &stroke, paint)
+            }),
         }
     }
 
     fn computed(&mut self, computed: &Computed<'_>) {
-        self.of(&computed.rect).computed(computed);
+        self.areas.computed(computed);
     }
 
     // Letters are characters, and come separately.
@@ -177,12 +232,13 @@ impl Drawer<'_> {
             ((part.right - part.left) * ACROSS) as u32,
             ((part.bottom - part.top) * DOWN) as u32,
         );
-        let (mut lines, mut areas) = (Pixmap::new(size.0, size.1), Pixmap::new(size.0, size.1));
+        let [mut lines, mut areas, mut order] = [(); 3].map(|()| Pixmap::new(size.0, size.1));
         let bounds = lines.bounds();
-        let (mut first, mut second) = (Renderer::new(), Renderer::new());
+        let [mut first, mut second, mut third] = [(); 3].map(|()| Renderer::new());
         let mut split = Split {
             lines: first.paint(&mut lines, bounds),
             areas: second.paint(&mut areas, bounds),
+            order: third.paint(&mut order, bounds),
         };
         let mut to_dots = Affine::scale(1.0 / DOT, 1.0 / DOT);
         to_dots.e = -(part.left * ACROSS) as f32;
@@ -194,7 +250,7 @@ impl Drawer<'_> {
         drop(split);
         for y in part.top..part.bottom {
             for x in part.left..part.right {
-                self.put_dots(x, y, part, &lines, &areas);
+                self.put_dots(x, y, part, [&lines, &areas, &order]);
             }
         }
         let mut texts = texts.into_iter().peekable();
@@ -231,13 +287,16 @@ impl Drawer<'_> {
         }
     }
 
-    fn put_dots(&mut self, x: i32, y: i32, part: IRect, lines: &Pixmap, areas: &Pixmap) {
+    fn put_dots(&mut self, x: i32, y: i32, part: IRect, [lines, areas, order]: [&Pixmap; 3]) {
         let own = self.look.bg;
         let at = |pixels: &Pixmap, n: i32| {
             let (x, y) = ((x - part.left) * ACROSS, (y - part.top) * DOWN);
             straight(pixels.get(x + n % ACROSS, y + n / ACROSS))
         };
-        let line: [(u32, u32); 8] = std::array::from_fn(|n| at(lines, n as i32));
+        let line: [(u32, u32); 8] = std::array::from_fn(|n| match at(order, n as i32) {
+            (color, a) if a >= 128 && color >> 24 < 128 => (0, 0),
+            _ => at(lines, n as i32),
+        });
         let area: [(u32, u32); 8] = std::array::from_fn(|n| at(areas, n as i32));
         let has_line = line.iter().any(|(_, a)| *a >= SEEN);
         let has_area = area.iter().any(|(_, a)| *a > 0);

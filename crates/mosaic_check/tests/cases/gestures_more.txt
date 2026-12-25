@@ -287,7 +287,7 @@ template Held for Box { use Hold(least: 3px) }
 >> component.unknown_argument 14:53 `width`: the gesture `Hold` has no parameter `width`
 >>   note: views have `width`: it stands next to `use Hold`, not in it
 >> template.unknown 15:27 `Nothing`: there is no template `Nothing` for `Box`
->>   note: there are `Held`, `Outline`
+>>   note: there are `Held`
 >> call.not_callable 16:5 `Hold`: `Hold` is a gesture, so it can't be called
 >>   note: `use Hold` among the arguments of a view attaches it
 >> call.not_callable 22:14 `Hold`: `Hold` is a gesture, so it can't be called

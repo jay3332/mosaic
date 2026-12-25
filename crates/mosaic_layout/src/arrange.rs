@@ -4,7 +4,7 @@ use mosaic_abi::{Align, Justify};
 
 use crate::{
     Layout, NodeCache, Rect, Tree, UNLIMITED,
-    child::{Child, Rooms, inside},
+    child::{Child, Rooms, in_line, inside},
     flex,
     heights::{Line, column_item},
     tree::{Flags, if_so, positive},
@@ -179,7 +179,7 @@ impl<I: Copy + Eq> Layout<I> {
             Model::Grid => self.place_grid(tree, id, room),
             Model::Custom => {
                 // At its own height, its children are where they were when that was found, unless it ran again since.
-                if full.height != cache.natural_height.get() {
+                if full.height != cache.natural_height.get() || cache.has(Flags::UNBOUNDED) {
                     self.run_custom(tree, id, room.width, room.height);
                 } else if cache.has(Flags::RAN_FOR_HEIGHT) || cache.has(Flags::RTL) != self.rtl {
                     self.run_custom(tree, id, room.width, UNLIMITED);
@@ -270,7 +270,7 @@ impl<I: Copy + Eq> Layout<I> {
         let mut rooms = Rooms::NONE;
         if !hugs {
             self.items.clear();
-            for child in inside(tree, id) {
+            for child in in_line(tree, id) {
                 let part = child.room();
                 rooms.add(part);
                 let item = column_item(&child, room.height, room.given, model.scrolls());
@@ -279,7 +279,7 @@ impl<I: Copy + Eq> Layout<I> {
             let gaps = gap * rooms.gaps() as f32;
             free = flex::resolve(&mut self.items, room.height - gaps);
         } else if cache.has(Flags::FOLDS) {
-            inside(tree, id).for_each(|child| rooms.add(child.room()));
+            in_line(tree, id).for_each(|child| rooms.add(child.room()));
         } else {
             rooms.add(1.0);
         }
@@ -288,9 +288,13 @@ impl<I: Copy + Eq> Layout<I> {
         let mut gaps = rooms.walk();
         let mut y = f64::from(start);
         let mut i = 0;
-        for &id in tree.children(id) {
-            let child = Child::known(tree, id);
-            if child.is_layer() {
+        for child in inside(tree, id) {
+            let width = child.cache.width.get();
+            let x = child.place_x(align).offset(room.width - width);
+            if child.is_apart() {
+                let (y, height) = (tree.apart(child.id).unwrap_or(0.0), child.own_height());
+                let given = child.wants.gives_height();
+                self.place(&child, room.rect(x, y, width, height), height, given);
                 continue;
             }
             let height = if hugs {
@@ -299,8 +303,6 @@ impl<I: Copy + Eq> Layout<I> {
                 self.items[i].size
             };
             let given = room.given || child.wants.gives_height();
-            let width = child.cache.width.get();
-            let x = child.place_x(align).offset(room.width - width);
             let part = child.room();
             let (before, after) = gaps(part);
             y += before * gap;

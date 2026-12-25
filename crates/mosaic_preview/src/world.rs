@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, OperationId, Platform, Request, decode_picture, picture_from,
+    Answer, FileFailure, OperationId, Platform, Request, Sharing, decode_picture, picture_from,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -275,7 +275,7 @@ impl Platform for World {
             }
             Request::Share { text, url, .. } => {
                 say(&format!("A preview shares nothing: {text} {url}\n"));
-                Answer::Agreed(false)
+                Answer::Shared(Sharing::Cancelled)
             }
             Request::Foreign { function, .. } => {
                 return Err(function.missing(mosaic_interp::Code::Unsupported));

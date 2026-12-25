@@ -134,7 +134,7 @@ pub fn path_to(module: &Module, name: Span) -> Option<Vec<Node<'_>>> {
     None
 }
 
-trait ContainsSpan {
+pub trait ContainsSpan {
     fn contains_span(self, other: Self) -> bool;
 }
 

@@ -3,14 +3,15 @@
 //! What gives different results on different backends, such as the case of letters outside of ASCII (which depends on the version of
 //! Unicode), is left to the program.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::eval::{Eval, Result, Stop};
+use super::evaluate::Why;
 use super::value::Value;
 use crate::{IntTy, Ty, const_intrinsics as c, intrinsics::normalized};
 
-/// Longest text and list made while compiling.
-const LONGEST: usize = 1 << 16;
+/// Longest text and list made while compiling. Whoever has less time stops before that, because every item is work.
+pub(super) const LONGEST: usize = 10_000_000;
 
 fn i32_of(value: i128) -> Result<i32> {
     i32::try_from(value).map_err(|_| Stop::Unknown)
@@ -37,7 +38,7 @@ fn channel(color: u32, shift: u32) -> Value {
 
 /// Calls an intrinsic that doesn't change its arguments. `ret` is the type of its result.
 pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) -> Result {
-    use Value::{Char, Color, Float, Int, List, Map, Str};
+    use Value::{Char, Color, Float, Int, List, Map, Set, Str};
     let name = normalized(name);
     let int = |i: usize| Ok(Int(i as i128));
     let text = |s: String| {
@@ -50,11 +51,14 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
     let whole = |value: Option<i32>| Ok(Int(value.ok_or(Stop::Trap)?.into()));
     for arg in &args {
         if let Str(s) = arg {
-            eval.work(s.len() / 16)?;
+            eval.go_through(s.len() / 16)?;
         }
     }
     match (name.as_str(), args.as_slice()) {
-        ("panic", _) => Err(Stop::Trap),
+        ("panic", [Str(message)]) => {
+            eval.why = Some(Why::Panic(message.to_string()));
+            Err(Stop::Trap)
+        }
 
         (
             "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add" | "saturating_sub",
@@ -143,11 +147,11 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
 
         ("string.count", [Str(s)]) => int(c::count(s)),
         ("string.chars", [Str(s)]) => {
-            eval.work(s.len())?;
+            eval.go_through(s.len())?;
             Ok(Value::list(s.chars().map(Char).collect()))
         }
         ("string.from_chars", [List(chars)]) => {
-            eval.work(chars.len())?;
+            eval.go_through(chars.len())?;
             let one = |v: &Value| if let Char(ch) = v { Some(*ch) } else { None };
             let joined: Option<String> = chars.iter().map(one).collect();
             text(joined.ok_or(Stop::Unknown)?)
@@ -170,12 +174,13 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
         }
         ("string.split", [Str(s), Str(separator)]) => {
             let pieces = c::split(s, separator);
-            eval.work(pieces.len())?;
+            eval.go_through(pieces.len())?;
             Ok(Value::list(pieces.into_iter().map(Value::text).collect()))
         }
         ("string.trim", [Str(s)]) => Ok(Value::text(c::trim(s))),
 
-        ("list.count" | "set.count", [List(items)]) => int(items.len()),
+        ("list.count", [List(items)]) => int(items.len()),
+        ("set.count", [Set(items)]) => int(items.len()),
         ("map.count", [Map(entries)]) => int(entries.len()),
         ("list.at", [List(items), Int(at)]) => {
             let at = usize::try_from(*at).map_err(|_| Stop::Trap)?;
@@ -187,17 +192,17 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
         }
         ("list.slice", [List(items), Int(from), Int(to)]) => {
             let (from, to) = (position(*from, items.len()), position(*to, items.len()));
-            eval.work(to.saturating_sub(from))?;
+            eval.go_through(to.saturating_sub(from))?;
             let part = items.get(from..to).unwrap_or_default();
             Ok(Value::list(part.to_vec()))
         }
         ("list.concat", [List(a), List(b)]) => {
-            eval.work(a.len() + b.len())?;
+            eval.go_through(a.len() + b.len())?;
             Ok(Value::list(a.iter().chain(b.iter()).cloned().collect()))
         }
         ("list.filled", [Int(count), value]) if (0..=LONGEST as i128).contains(count) => {
             let count = *count as usize;
-            eval.work(count)?;
+            eval.go_through(count)?;
             Ok(Value::list(vec![value.clone(); count]))
         }
         ("list.join", [List(items), Str(separator)]) => {
@@ -207,34 +212,35 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
                 .collect();
             let parts = parts.ok_or(Stop::Unknown)?;
             let length: usize = parts.iter().map(|p| p.len() + separator.len()).sum();
-            eval.work(parts.len() + length / 16)?;
+            eval.go_through(parts.len() + length / 16)?;
             if length > LONGEST {
                 return Err(Stop::Unknown);
             }
             text(c::join(parts, separator))
         }
 
-        ("map.get", [Map(entries), key]) => {
-            let found = eval.find_key(entries, key)?;
-            Ok(Value::option(found.map(|i| entries[i].1.clone())))
-        }
+        ("map.get", [Map(entries), key]) => Ok(Value::option(entries.get(key).cloned())),
         ("map.keys", [Map(entries)]) => {
-            eval.work(entries.len())?;
+            eval.go_through(entries.len())?;
             Ok(Value::list(
                 entries.iter().map(|(k, _)| k.clone()).collect(),
             ))
         }
         ("map.values", [Map(entries)]) => {
-            eval.work(entries.len())?;
+            eval.go_through(entries.len())?;
             Ok(Value::list(
                 entries.iter().map(|(_, v)| v.clone()).collect(),
             ))
         }
-        ("set.from", [List(items)]) => eval.set(items.to_vec()),
-        ("set.to_list", [List(items)]) => Ok(List(items.clone())),
-        ("set.contains", [List(items), item]) => {
-            Ok(Value::Bool(eval.find(items.iter(), item)?.is_some()))
+        ("set.from", [List(items)]) => {
+            eval.go_through(items.len())?;
+            Ok(Value::set(items.iter().cloned()))
         }
+        ("set.to_list", [Set(items)]) => {
+            eval.go_through(items.len())?;
+            Ok(Value::list(items.iter().map(|(k, ())| k.clone()).collect()))
+        }
+        ("set.contains", [Set(items), item]) => Ok(Value::Bool(items.find(item).is_some())),
         _ => Err(Stop::Unknown),
     }
 }
@@ -246,7 +252,7 @@ pub(super) fn call_mut(
     mut this: Value,
     args: Vec<Value>,
 ) -> Result<(Value, Value)> {
-    use Value::{Int, List, Map};
+    use Value::{Int, List, Map, Set};
     let name = normalized(name);
     let result = match (name.as_str(), &mut this, args.as_slice()) {
         ("list.push", List(items), [item]) => {
@@ -254,44 +260,43 @@ pub(super) fn call_mut(
             if items.len() >= LONGEST {
                 return Err(Stop::Unknown);
             }
-            Rc::make_mut(items).push(item.clone());
+            items.change().push(item.clone());
             Value::Void
         }
         ("list.insert", List(items), [item, Int(at)]) => {
-            eval.work(items.len())?;
+            eval.go_through(items.len())?;
             let at = usize::try_from(*at).map_err(|_| Stop::Trap)?;
             if at > items.len() {
                 return Err(Stop::Trap);
             }
-            Rc::make_mut(items).insert(at, item.clone());
+            items.change().insert(at, item.clone());
             Value::Void
         }
         ("list.remove", List(items), [Int(at)]) => {
-            eval.work(items.len())?;
+            eval.go_through(items.len())?;
             let at = usize::try_from(*at).map_err(|_| Stop::Trap)?;
             if at >= items.len() {
                 return Err(Stop::Trap);
             }
-            Rc::make_mut(items).remove(at)
+            items.change().remove(at)
         }
         ("map.remove", Map(entries), [key]) => {
-            let found = eval.find_key(entries, key)?;
-            eval.work(entries.len())?;
-            Value::option(found.map(|at| Rc::make_mut(entries).remove(at).1))
+            eval.go_through(entries.len())?;
+            let entries = Arc::make_mut(entries);
+            Value::option(entries.find(key).map(|at| entries.remove(at)))
         }
-        ("set.insert", List(items), [item]) => {
-            let found = eval.find(items.iter(), item)?;
-            if found.is_none() {
-                eval.own(items)?;
-                Rc::make_mut(items).push(item.clone());
+        ("set.insert", Set(items), [item]) => {
+            let is_new = items.find(item).is_none();
+            if is_new {
+                eval.own_keys(items)?.insert(item.clone(), ());
             }
-            Value::Bool(found.is_none())
+            Value::Bool(is_new)
         }
-        ("set.remove", List(items), [item]) => {
-            let found = eval.find(items.iter(), item)?;
+        ("set.remove", Set(items), [item]) => {
+            let found = items.find(item);
             if let Some(at) = found {
-                eval.work(items.len())?;
-                Rc::make_mut(items).remove(at);
+                eval.go_through(items.len())?;
+                Arc::make_mut(items).remove(at);
             }
             Value::Bool(found.is_some())
         }

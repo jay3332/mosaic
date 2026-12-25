@@ -48,10 +48,29 @@ pub extern "C" fn mos_clock_now() -> f64 {
 /// How far the clocks here are from UTC at a time, in ms.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_clock_utc_offset(at: f64) -> f64 {
-    if with(|rt| rt.fake.is_some()) {
-        return Fake::OFFSET;
+    with(|rt| rt.offsets([at])[0])
+}
+
+impl crate::runtime::Runtime {
+    /// The same for several times, by the clocks that this place has now.
+    pub(crate) fn offsets<const N: usize>(&self, at: [f64; N]) -> [f64; N] {
+        if self.fake.is_some() {
+            return [Fake::OFFSET; N];
+        }
+        // `localtime_r` may go on with what was right when it was first called.
+        #[cfg(unix)]
+        // SAFETY: nothing here changes the variables of the environment, which this reads.
+        unsafe {
+            tzset();
+        }
+        at.map(utc_offset)
     }
-    utc_offset(at)
+}
+
+#[cfg(unix)]
+unsafe extern "C" {
+    /// Finds out which time zone the system has now. Only some systems have it in `libc`.
+    fn tzset();
 }
 
 /// Goes on with the next frame.
@@ -98,7 +117,7 @@ impl Random {
     }
 }
 
-fn since_1970() -> f64 {
+pub(crate) fn since_1970() -> f64 {
     #[cfg(not(target_family = "wasm"))]
     {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);

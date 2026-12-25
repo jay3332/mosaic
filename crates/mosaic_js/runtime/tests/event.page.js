@@ -402,8 +402,8 @@ test('surroundings', async () => {
   let o;
   page(`<div></div>`, p => { o = p, m.follow(o, m.surroundings(), 1 | 4 | 8 | 16, 1), o._u = d => log.push([m.around._dark, m.around._less, m.around._mirrored]) });
   same([m.around._width, m.around._height, m.around._dark], [800, 600, false]);
-  await input('media', { colorScheme: 'dark' }), await pause(50), same(taken(), [[true, false, false]]), turn(() => m.setDark(false)), await pause(10), same(taken(), [[false, false, false]]), turn(() => m.setDark()), await pause(10), taken();
-  await input('media', { colorScheme: 'light', reducedMotion: 'reduce' }), await pause(50), same(taken().at(-1), [false, true, false]), document.dir = 'rtl', await pause(10), same(taken(), [[false, true, true]]);
+  await input('media', { colorScheme: 'dark' }), await pause(50), same(taken(), [[true, false, 0]]), turn(() => m.setDark(false)), await pause(10), same(taken(), [[false, false, 0]]), turn(() => m.setDark()), await pause(10), taken();
+  await input('media', { colorScheme: 'light', reducedMotion: 'reduce' }), await pause(50), same(taken().at(-1), [false, true, 0]), document.dir = 'rtl', await pause(10), same(taken(), [[false, true, 1]]);
   document.dir = '', await input('media', { reducedMotion: 'no-preference' }), await pause(50), taken();
 });
 test('the number of a slider, and nothing where none was given', () => {

@@ -62,6 +62,7 @@ fn input_can_be_read_again() {
             key: Key {
                 named: mosaic_scene::NamedKey::F12,
                 text: name.clone(),
+                base: "x".into(),
                 modifiers: held,
                 repeated: true,
                 command: false,

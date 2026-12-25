@@ -8,7 +8,7 @@
 //! [`OWN_HEIGHT`] for the size, and numbers of cells from [`EXTRA`] on for the properties that the copy will have.
 
 use mosaic_abi::PropId;
-use mosaic_base::{IndexVec, Span, Symbol};
+use mosaic_base::{Idx, IndexVec, Span, Symbol};
 use mosaic_ir::visit::{Visitor, VisitorMut, each_expr, read, write};
 use mosaic_ir::{
     Attr, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Expr, ExprKind, FuncId,
@@ -103,10 +103,9 @@ impl Body<'_, '_> {
             locals: Default::default(),
         };
         // The theme is in force for everything in the component, not only for its root view.
-        let of_theme = PropId::from_name("theme");
         let (theme, attrs): (Vec<Attr>, Vec<Attr>) = std::mem::take(&mut usage.outer)
             .into_iter()
-            .partition(|a| Some(a.prop) == of_theme);
+            .partition(|a| a.prop == PropId::Theme);
         let mut sheet = Sheet {
             attrs,
             rules: std::mem::take(&mut usage.outer_rules),
@@ -427,6 +426,9 @@ impl Checker<'_> {
             let copy = self.program.funcs[*func].clone();
             let made = self.new_func(copy.name, copy.span, new);
             self.program.funcs[made] = copy;
+            // What functions do is known by now, and the copy does the same.
+            debug_assert_eq!(made.index(), self.does.len());
+            self.does.push(self.does[func.index()]);
             funcs.insert(*func, made);
         }
         comp.generics.extend(one.generics.iter().cloned());

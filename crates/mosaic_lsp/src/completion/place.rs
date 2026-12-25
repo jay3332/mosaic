@@ -9,7 +9,7 @@ use mosaic_base::{Span, Symbol};
 use mosaic_check::Project;
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{
-    ArgKind, ExprKind, Func, ItemKind, MemberKind, StmtKind, ThemeEntry, TypeKind,
+    ArgKind, Expr, ExprKind, Func, ItemKind, MemberKind, StmtKind, ThemeEntry, TypeKind,
 };
 use mosaic_syntax::token::{Token, TokenKind};
 
@@ -54,7 +54,13 @@ pub enum Place {
     Template {
         /// The component that it has to be for.
         of: Option<Symbol>,
+        /// It is among the arguments of a view, where gestures can stand as well.
+        is_argument: bool,
     },
+    /// A phase after `go`.
+    Phase,
+    /// What an `explore` changes, after these names and a dot.
+    Varied(Vec<Symbol>),
     /// A part of the path of an import, after these.
     ImportPath(Vec<Symbol>),
     /// Something that is imported from this module.
@@ -92,6 +98,8 @@ pub enum Fixed {
     Measure,
     /// `impl simd`
     Version,
+    /// `impl web "…"`
+    Platform,
     /// `verify exhaustive`
     Proof,
 }
@@ -116,9 +124,9 @@ pub enum Next {
     Name,
     /// `render A()` and `test "a"`
     Rendered {
-        /// Services can still be given.
+        /// Services can still be given. They stand before the size.
         with: bool,
-        /// A size can still be given.
+        /// A size can be given.
         at: bool,
     },
     /// `budget a <= b`
@@ -138,7 +146,11 @@ pub enum Inside {
     Theme,
     App,
     Gesture,
-    Primitive,
+    /// A phase of a gesture.
+    Phase,
+    Layout,
+    Draw,
+    Platform,
     Kernel,
     Explore,
 }
@@ -223,7 +235,12 @@ impl Probe {
             return Place::Next(next);
         }
         match self.around.before.map(|token| token.kind) {
-            Some(TokenKind::Impl) => return Place::Fixed(Fixed::Version),
+            Some(TokenKind::Impl) => {
+                return Place::Fixed(match self.item_around() {
+                    Some(ItemKind::Platform(_)) => Fixed::Platform,
+                    _ => Fixed::Version,
+                });
+            }
             Some(TokenKind::Verify) => return Place::Fixed(Fixed::Proof),
             _ => {}
         }
@@ -233,7 +250,7 @@ impl Probe {
     }
 
     /// The item around the name.
-    fn item_around(&self) -> Option<&ItemKind> {
+    pub fn item_around(&self) -> Option<&ItemKind> {
         let mut items = self.parsed().module.items.iter();
         let around =
             items.find(|item| item.span.start <= self.name.start && self.name.end <= item.span.end);
@@ -271,7 +288,7 @@ impl Probe {
         }
         let mut depth = 0;
         let (mut has_in, mut has_if) = (false, false);
-        // What can still be given to something that is rendered.
+        // What can still be given to something that is rendered: first services, then a size.
         let (mut with, mut at_size) = (true, true);
         for (i, token) in before.iter().enumerate().rev() {
             match token.kind {
@@ -304,7 +321,7 @@ impl Probe {
                     return Some(Next::Name);
                 }
                 TokenKind::With => with = false,
-                TokenKind::At => at_size = false,
+                TokenKind::At => (with, at_size) = (false, false),
                 TokenKind::Render if i + 1 < before.len() && (with || at_size) => {
                     return Some(Next::Rendered { with, at: at_size });
                 }
@@ -358,7 +375,11 @@ impl Probe {
                 None => self.value(path),
             },
             (Node::Ident(_), Node::Expr(e)) => match &e.kind {
-                ExprKind::Member { .. } | ExprKind::Implied(_) => Place::Dot,
+                ExprKind::Member { object, .. } => match varied(above, object) {
+                    Some(before) => Place::Varied(before),
+                    None => Place::Dot,
+                },
+                ExprKind::Implied(_) => Place::Dot,
                 // `render A() with { clock }`
                 ExprKind::Render(_) => Place::Service,
                 _ => Place::Nothing,
@@ -410,6 +431,9 @@ impl Probe {
                 }
                 _ => Place::Nothing,
             },
+            (Node::Ident(_), Node::Stmt(stmt)) if matches!(stmt.kind, StmtKind::Go(_)) => {
+                Place::Phase
+            }
             (Node::Ident(ident), Node::Func(func)) => match is_need(func, ident.span) {
                 true => Place::Service,
                 false => Place::Nothing,
@@ -486,6 +510,7 @@ impl Probe {
             Some(Node::Item(item)) => match &item.kind {
                 ItemKind::Service(_) => Inside::Service,
                 ItemKind::Gesture(_) => Inside::Gesture,
+                ItemKind::Platform(_) => Inside::Platform,
                 _ => Inside::Component,
             },
             _ => Inside::Component,
@@ -500,6 +525,7 @@ impl Probe {
         Some(match above.iter().nth_back(1)? {
             Node::Use(_) => Place::Template {
                 of: target(above).or_else(|| callee(above)),
+                is_argument: matches!(above.iter().nth_back(2), Some(Node::Arg(_))),
             },
             _ if !is_first => Place::Dot,
             Node::Type(ty) => match above.iter().nth_back(2) {
@@ -536,7 +562,15 @@ impl Probe {
             Some(TokenKind::On) => return Place::Event,
             Some(TokenKind::Vary | TokenKind::Across) => return Place::Fixed(Fixed::Dimension),
             Some(TokenKind::Judge) => return Place::Fixed(Fixed::Measure),
-            Some(TokenKind::Use) => return Place::Template { of: None },
+            Some(TokenKind::Go) => return Place::Phase,
+            Some(TokenKind::Use) => {
+                // A template begins a line with it, a view has it in its arguments.
+                let of = before.iter().rev().nth(1).map(|token| token.kind);
+                return Place::Template {
+                    of: None,
+                    is_argument: matches!(of, Some(TokenKind::LParen | TokenKind::Comma)),
+                };
+            }
             Some(TokenKind::Set) => return Place::Set { of: None },
             Some(TokenKind::Consume | TokenKind::Needs) => return Place::Service,
             Some(TokenKind::Import) => return Place::ImportPath(Vec::new()),
@@ -591,7 +625,8 @@ impl Probe {
         let mut words = words
             .skip_while(|token| matches!(token.kind, TokenKind::Export | TokenKind::Intrinsic));
         let inside = match words.next().map(|token| token.kind) {
-            Some(TokenKind::Component | TokenKind::Platform) => Inside::Component,
+            Some(TokenKind::Component) => Inside::Component,
+            Some(TokenKind::Platform) => Inside::Platform,
             Some(TokenKind::Service) => Inside::Service,
             Some(TokenKind::Struct) => Inside::Struct,
             Some(TokenKind::Enum) => Inside::Enum,
@@ -601,7 +636,8 @@ impl Probe {
             Some(TokenKind::Theme) => Inside::Theme,
             Some(TokenKind::App) => Inside::App,
             Some(TokenKind::Gesture) => Inside::Gesture,
-            Some(TokenKind::Layout | TokenKind::Draw) => Inside::Primitive,
+            Some(TokenKind::Layout) => Inside::Layout,
+            Some(TokenKind::Draw) => Inside::Draw,
             Some(TokenKind::Kernel) => Inside::Kernel,
             Some(TokenKind::Explore) => Inside::Explore,
             Some(TokenKind::Spec) => return Place::Clause,
@@ -619,7 +655,10 @@ impl Probe {
                 .iter()
                 .any(|t| t.kind == TokenKind::When) =>
             {
-                Inside::Template
+                match self.item_around() {
+                    Some(ItemKind::Gesture(_)) => Inside::Phase,
+                    _ => Inside::Template,
+                }
             }
             _ if tokens[start..open]
                 .iter()
@@ -694,6 +733,41 @@ fn explored(path: &[Node]) -> Option<Fixed> {
         return Some(Fixed::Measure);
     }
     (rest.len() == 1 && dimensions.any(|(what, _)| what.span == e.span)).then_some(Fixed::Dimension)
+}
+
+/// What stands before the dot, if an `explore` changes what comes after it: `theme.color` or `self`.
+fn varied(above: &[Node], object: &Expr) -> Option<Vec<Symbol>> {
+    let [Node::Item(item), Node::Expr(what), ..] = above else {
+        return None;
+    };
+    let ItemKind::Explore(explore) = &item.kind else {
+        return None;
+    };
+    let mut dimensions = explore.vary.iter().chain(&explore.across);
+    if !dimensions.any(|(e, _)| e.span == what.span) {
+        return None;
+    }
+    let mut names = Vec::new();
+    let mut e = object;
+    loop {
+        match &e.kind {
+            ExprKind::Member { object, name, .. } => {
+                names.push(name.name);
+                e = object;
+            }
+            ExprKind::Name(name) => {
+                names.push(*name);
+                break;
+            }
+            ExprKind::SelfValue => {
+                names.push(Symbol::new("self"));
+                break;
+            }
+            _ => return None,
+        }
+    }
+    names.reverse();
+    Some(names)
 }
 
 /// The component that is used around a place.

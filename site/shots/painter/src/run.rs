@@ -153,7 +153,8 @@ impl Window {
         }
         let setup = Setup {
             size: Size::new(frame.width, frame.height),
-            scale: frame.scale,
+            // A cell is never a part of one, however large the picture is.
+            scale: if frame.is_terminal { 1.0 } else { frame.scale },
             look: frame.look,
             // What moves is where it goes to, so that pictures don't depend on when they are taken.
             still: true,
@@ -289,7 +290,7 @@ impl Window {
             return terminal::picture(self.session.scene(), scale, look.dark, self.caret);
         }
         if self.frame.is_transparent {
-            self.scene().set_backdrop(0);
+            self.scene().remove_backdrop();
         }
         self.session.picture()
     }

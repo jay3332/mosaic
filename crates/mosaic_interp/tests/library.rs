@@ -300,6 +300,11 @@ fn services() {
     );
 }
 
+#[test]
+fn seams() {
+    check("seams.mos", include_str!("library/seams.mos"), "undone");
+}
+
 const ANSWERS: &str =
     "files\nhttp\nnot found\nThere is a file with this name already\none\n3 bytes\ngone\n200 hello";
 

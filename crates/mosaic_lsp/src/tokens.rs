@@ -11,7 +11,7 @@ use mosaic_syntax::token::TokenKind;
 use mosaic_tools::position::to_editor;
 
 use crate::analysis::Analysis;
-use crate::declared::member_word;
+use crate::declared::{is_phase, member_word};
 use crate::protocol::Reply;
 use crate::question::Question;
 use crate::walk::{Node, visit};
@@ -175,6 +175,7 @@ fn meaning(analysis: &Analysis, definition: &Definition) -> (u32, u32) {
             Some("state") => ("state", 0),
             Some("property") => ("property", 0),
             Some("token") => ("token", 0),
+            None if is_phase(&analysis.project, definition.span) => ("enumMember", 0),
             _ => ("property", READONLY),
         },
         DefinitionKind::TypeParam => ("typeParameter", 0),

@@ -129,7 +129,7 @@ ${turn(page, href)}
 
   const order = [...site.pages.values()];
   const numberOf = page => (page.section ? page.section.groups.flatMap(g => g.pages).indexOf(page) : order.indexOf(page)) + 1;
-  const count = page => `${page.lines.toLocaleString('en')} lines${page.files.length > 1 ? ` in ${page.files.length} files` : ''}`;
+  const count = page => `${page.lines.toLocaleString('en')} lines${page.count > 1 ? ` in ${page.count} files` : ''}`;
 
   page.missing = () => {
     const href = (path, hash = '') => path + (hash && `#${hash}`);

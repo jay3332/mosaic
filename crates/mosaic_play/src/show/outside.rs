@@ -3,7 +3,9 @@
 use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
-use mosaic_interp::platform::{Answer, FileFailure, HttpFailure, OperationId, Platform, Request};
+use mosaic_interp::platform::{
+    Answer, FileFailure, HttpFailure, OperationId, Platform, Request, Sharing,
+};
 use mosaic_interp::{Str, Trap};
 
 use super::Wanted;
@@ -65,13 +67,12 @@ impl Platform for Outside {
             Request::Http { .. } => Answer::Http(Err(HttpFailure::Offline)),
             Request::ReadFile(_) => Answer::Bytes(Err(FileFailure::NotFound)),
             Request::ListFolder(_) => Answer::Names(Err(FileFailure::NotFound)),
-            Request::WriteFile { .. } | Request::RemoveFile(_) | Request::SaveAs(..) => {
-                Answer::Done(Err(denied))
-            }
+            Request::WriteFile { .. } | Request::RemoveFile(_) => Answer::Done(Err(denied)),
             // There is nobody else who could change something.
             Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
             Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
-            Request::Notify { .. } | Request::Share { .. } => Answer::Agreed(false),
+            Request::Notify { .. } | Request::SaveAs(..) => Answer::Agreed(false),
+            Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::ReadClipboard => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))

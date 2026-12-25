@@ -265,6 +265,26 @@ impl Lower {
             mosaic_ir::ThemeId(0),
             mosaic_ir::ThemeId(self.b.program.themes.len() as u32 - 1),
         );
+        // Those for terminals only if somebody says so.
+        let themes = &self.b.program.themes;
+        let named = |setting: &str, other| {
+            let mut settings = app
+                .settings
+                .iter()
+                .filter(|(name, _)| name.name.as_str() == setting);
+            let Some((_, value)) = settings.next() else {
+                return other;
+            };
+            let ast::ExprKind::Name(name) = &value.kind else {
+                panic!("the name of a theme")
+            };
+            let mut all = themes
+                .iter_enumerated()
+                .filter(|(_, theme)| theme.name == *name);
+            all.next().expect("a theme with this name").0
+        };
+        let terminal_theme = named("terminal_theme", theme);
+        let terminal_dark_theme = named("terminal_dark_theme", dark_theme);
         self.b.program.app = Some(App {
             name: app.name.name,
             id: "org.example.app".into(),
@@ -275,8 +295,8 @@ impl Lower {
             targets: Vec::new(),
             theme,
             dark_theme,
-            terminal_theme: theme,
-            terminal_dark_theme: dark_theme,
+            terminal_theme,
+            terminal_dark_theme,
             fidelity: Default::default(),
             optimize: Default::default(),
             windows,

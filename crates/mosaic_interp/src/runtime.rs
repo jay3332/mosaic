@@ -1,5 +1,6 @@
 //! A running program.
 
+mod again;
 mod cells;
 mod changes;
 mod convert;
@@ -128,6 +129,8 @@ pub struct Runtime {
     exit_token: Option<TokenId>,
     settle_token: Option<TokenId>,
     outermost: theme::Outermost,
+    /// The app has other themes for terminals.
+    is_terminal: bool,
 
     // Turns
     is_in_turn: bool,
@@ -284,7 +287,6 @@ impl Runtime {
             code: Compiled::default(),
             plans: Plans::default(),
             mounts: HashMap::new(),
-            platform,
             fonts: options.fonts,
             stack: Stack::default(),
             ticks: TICKS,
@@ -329,6 +331,7 @@ impl Runtime {
             exit_token: token("motion.exit"),
             settle_token: token("motion.settle"),
             outermost: theme::Outermost::new(token),
+            is_terminal: platform.name() == "terminal",
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
             pass: 0,
@@ -360,6 +363,7 @@ impl Runtime {
             names: None,
             keeping: None,
             recorder: None,
+            platform,
             program,
         }
     }

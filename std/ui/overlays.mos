@@ -605,8 +605,10 @@ export service toasts {
 export component Toasts {
   consume toasts
   if !toasts.shown.is_empty {
+    // In front of dialogs, where it can be used too.
     Layer(
       anchor: .window_bottom,
+      z: 1,
       gap: space.lg,
       width: .hug,
       max_width: min(440px, window.width - 2 * space.lg),

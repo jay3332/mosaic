@@ -579,27 +579,29 @@ const KEYS: [(&str, NamedKey); 29] = [
 extern "C" fn mos_page_key(
     name: *mut u8,
     length: usize,
+    base: *mut u8,
+    base_length: usize,
     held: u32,
     repeated: bool,
     command: bool,
 ) -> bool {
-    let name = taken_text(name, length);
+    let (name, base) = (taken_text(name, length), taken_text(base, base_length));
     let named = KEYS.iter().find(|(other, _)| *other == name);
     let named = match named {
         Some((_, key)) => *key,
         None if name.chars().count() == 1 => NamedKey::Character,
         None => NamedKey::Other,
     };
-    let text = match named {
-        NamedKey::Character if command => name.to_lowercase(),
-        NamedKey::Character | NamedKey::Space => name,
-        _ => String::new(),
+    let (text, base) = match named {
+        NamedKey::Character | NamedKey::Space => (name, base),
+        _ => (String::new(), String::new()),
     };
     input(Input::Key {
         time: page!(now()),
         key: Key {
             named,
             text: Str::new(&text),
+            base: Str::new(&base),
             modifiers: modifiers(held),
             repeated,
             command,

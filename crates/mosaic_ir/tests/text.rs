@@ -182,3 +182,35 @@ fn the_validator_misses_what_is_not_written_down() {
         text.inputs.push(CellId(0));
     });
 }
+
+#[test]
+fn what_a_view_as_a_value_gets_can_wait_for_a_size() {
+    let mut b = Builder::new();
+    let card = b.component("Card");
+    let is_wide = b.prop(card, "is_wide", T::BOOL, None);
+    b.view(card, ROOT, text("card"));
+    let page = b.component("Page");
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let given = lt(px(100.0), cell(width, T::PX));
+    let usage = instance(card, vec![(is_wide, given)]);
+    let value = make(ExprKind::MakeView(Box::new(usage)), T::VIEW);
+    let slot = View::Slot {
+        value: Code::constant(value),
+        span: Span::default(),
+    };
+    b.view(page, ROOT, slot);
+    b.view(page, ROOT, text("after it"));
+
+    let program = mono(b.finish()).expect("nothing is generic");
+    assert_valid(&program, Stage::Mono);
+    let views = &comp(&program, "Page").blocks[ROOT].views;
+    let View::Slot { value, .. } = &views[0] else {
+        panic!("another view");
+    };
+    let ExprKind::MakeView(usage) = &value.expr.kind else {
+        panic!("another value");
+    };
+    assert!(value.needs_size);
+    assert!(usage.props[0].1.needs_size);
+    assert!(!views[1].waits());
+}

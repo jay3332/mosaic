@@ -401,15 +401,18 @@ impl Runtime {
         }
         let lazy = items.lazy.as_mut().expect("the column is lazy");
         (lazy.places, items.blocks) = stay.into_iter().unzip();
+        // Some may have changed places, and one that has the focus stays, wherever it is now.
+        let places = lazy.places.iter().map(|at| *at as u32);
+        self.scene_of(place.window).name_items(node, places);
         place.moved.set(true);
         Ok(())
     }
 
     /// Makes exactly these items of a lazy column exist.
-    pub(super) fn lazy_range(
+    pub(super) fn lazy_ranges(
         &mut self,
         view: &Rc<NodeView>,
-        range: Range<u32>,
+        ranges: &[Range<u32>],
         window: u32,
     ) -> Result<(), Trap> {
         let Some(node) = view.plan.clone() else {
@@ -424,7 +427,7 @@ impl Runtime {
         let mut children = view.children.take();
         let result = match &mut children[..] {
             [Item::For(items)] if items.lazy.is_some() => {
-                self.make_range(plan, items, range, &view.scope, &place)
+                self.make_ranges(plan, items, ranges, &view.scope, &place)
             }
             _ => Ok(()),
         };
@@ -436,31 +439,35 @@ impl Runtime {
         result
     }
 
-    fn make_range(
+    fn make_ranges(
         &mut self,
         plan: &ForPlan,
         items: &mut Items,
-        range: Range<u32>,
+        ranges: &[Range<u32>],
         scope: &Rc<Scope>,
         place: &Place,
     ) -> Result<(), Trap> {
         let lazy = items.lazy.as_mut().expect("the column is lazy");
-        let range = range.start as usize..(range.end as usize).min(lazy.values.len());
+        let count = lazy.values.len();
+        let wanted = |at: &usize| {
+            let holds = |range: &Range<u32>| range.contains(&(*at as u32));
+            ranges.iter().any(holds)
+        };
         let places = std::mem::take(&mut lazy.places);
         let blocks = std::mem::take(&mut items.blocks);
         let kept: Vec<Option<usize>> = places
             .iter()
             .enumerate()
-            .map(|(i, at)| range.contains(at).then_some(i))
+            .map(|(i, at)| wanted(at).then_some(i))
             .collect();
         self.remove_others(&blocks, &kept, place)?;
-        let wanted = range.clone();
         let mut old = places
             .into_iter()
             .zip(blocks)
-            .filter(|(at, _)| wanted.contains(at))
+            .filter(|(at, _)| wanted(at))
             .peekable();
-        for at in range {
+        let all = ranges.iter().cloned().flatten().map(|at| at as usize);
+        for at in all.take_while(|at| *at < count) {
             let block = match old.next_if(|(place, _)| *place == at) {
                 Some((_, block)) => block,
                 None => {

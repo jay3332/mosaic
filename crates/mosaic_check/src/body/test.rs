@@ -51,6 +51,10 @@ impl<'a> Checker<'a> {
         let mut body = Body::new(self, env(), names(), None);
         body.test = Some(Rc::from([]));
         let given = body.given_to_test(&ast.with);
+        let is_unclear = body.is_with_unclear;
+        if is_unclear {
+            self.unclear_with.insert(span);
+        }
         let info = FuncInfo::made(module, Owner::Made, names());
         let func = self.new_func(Symbol::new("test"), span, info);
         self.program.funcs[func].is_async = true;
@@ -192,19 +196,22 @@ impl<'a> Body<'_, 'a> {
     fn entry_of_with(&mut self, name: Ident) -> Option<Entry> {
         let found = self.c.lookup(self.env.module, name.name).map(|e| e.def);
         let entry = match found {
-            Some(Def::Service(id)) => {
-                self.c.index.refer(name.span, self.c.services[id].place.def);
-                return Some(Entry::Service(id));
+            Some(def @ (Def::Service(_) | Def::Context(_))) => return self.need_of(def, name.span),
+            Some(Def::Error) => {
+                self.is_with_unclear = true;
+                return None;
             }
-            Some(Def::Context(id)) => {
-                self.c.index.refer(name.span, self.c.contexts[id].def);
-                return Some(Entry::Context(id));
-            }
-            Some(Def::Error) => return None,
             _ => self.c.setting(name.name).map(Entry::Context),
         };
         if entry.is_some() || SETTINGS.contains(&name.name.as_str()) {
             return entry;
+        }
+        let module = self.env.module;
+        if found.is_none()
+            && let Some(def) = self.c.need_elsewhere(name.name, module)
+        {
+            self.c.unknown_name(name, module, Wanted::Need, &[]);
+            return self.need_of(def, name.span);
         }
         let message = match found {
             Some(def) => format!(
@@ -214,6 +221,7 @@ impl<'a> Body<'_, 'a> {
             ),
             None => format!("there is no service or context `{}`", name.name),
         };
+        let mut meant = None;
         let mut diagnostic = Diagnostic::error("test.with", name.span, message);
         // The service that something implements is most likely meant.
         let implemented = match found {
@@ -222,8 +230,9 @@ impl<'a> Body<'_, 'a> {
         };
         let implemented = implemented
             .and_then(|comp| self.c.program.comps[comp].implements.as_ref())
-            .map(|i| self.c.program.services[i.service].name);
+            .map(|i| i.service);
         if let Some(service) = implemented {
+            let service = self.c.program.services[service].name;
             diagnostic = diagnostic
                 .note(format!(
                     "it is the service `{service}` that gets another implementation: `{service}: {}()`",
@@ -236,13 +245,13 @@ impl<'a> Body<'_, 'a> {
                     service.as_str(),
                 );
         } else {
-            let module = self.env.module;
             let names = self.c.modules[module].names.iter().chain(&self.c.prelude);
             let names = names.filter(|(_, e)| matches!(e.def, Def::Service(_) | Def::Context(_)));
             let mut names: Vec<&str> = names.map(|(name, _)| name.as_str()).collect();
             names.extend(SETTINGS);
             names.sort_unstable();
             if let Some(better) = similar(name.name.as_str(), names) {
+                meant = Some(Symbol::new(better));
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
                     format!("use `{better}`"),
@@ -252,7 +261,26 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.report(diagnostic);
-        None
+        // What is missing then isn't another mistake.
+        let meant = meant.and_then(|name| self.c.lookup(module, name));
+        let meant = meant.map(|e| e.def).or(implemented.map(Def::Service));
+        let meant = meant.and_then(|def| self.need_of(def, name.span));
+        self.is_with_unclear |= meant.is_none();
+        meant
+    }
+
+    fn need_of(&mut self, def: Def, at: Span) -> Option<Entry> {
+        match def {
+            Def::Service(id) => {
+                self.c.index.refer(at, self.c.services[id].place.def);
+                Some(Entry::Service(id))
+            }
+            Def::Context(id) => {
+                self.c.index.refer(at, self.c.contexts[id].def);
+                Some(Entry::Context(id))
+            }
+            _ => None,
+        }
     }
 
     /// The value of an entry after `with`. `name` alone is short for `name: name`.

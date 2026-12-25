@@ -236,7 +236,12 @@ impl CompPlan {
                     loads.push(LoadPlan {
                         cell: index(id),
                         last: last.map(|(id, _)| index(id)),
-                        call: planner.quick(call, root),
+                        call: Quick::Chunk(Rc::new(compile::awaited(
+                            source,
+                            planner.home(root),
+                            &call.locals,
+                            &call.expr,
+                        ))),
                         fallible: *fallible,
                         inputs: text.inputs,
                         waits: call.needs_size,

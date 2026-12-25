@@ -12,7 +12,7 @@ use crate::members::Env;
 use crate::types::Wanted;
 
 /// The settings of an app.
-const SETTINGS: [&str; 9] = [
+const SETTINGS: [&str; 10] = [
     "id",
     "title",
     "version",
@@ -20,6 +20,7 @@ const SETTINGS: [&str; 9] = [
     "theme",
     "dark_theme",
     "terminal_theme",
+    "terminal_dark_theme",
     "fidelity",
     "optimize",
 ];
@@ -136,7 +137,7 @@ impl<'a> Checker<'a> {
     fn setting_type(&mut self, name: &str) -> Option<TyId> {
         match name {
             "id" | "title" | "version" | "icon" => Some(TypeTable::STR),
-            "theme" | "dark_theme" | "terminal_theme" => self.theme_ty(),
+            "theme" | "dark_theme" | "terminal_theme" | "terminal_dark_theme" => self.theme_ty(),
             "fidelity" => self.enum_called("Fidelity"),
             "optimize" => self.enum_called("Optimize"),
             _ => None,
@@ -144,7 +145,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of an enum of the library.
-    pub(super) fn enum_called(&mut self, name: &str) -> Option<TyId> {
+    pub(crate) fn enum_called(&mut self, name: &str) -> Option<TyId> {
         let id = *self.lang.enums.get(&Symbol::new(name))?;
         Some(self.enum_type(id))
     }

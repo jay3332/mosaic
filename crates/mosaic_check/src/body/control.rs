@@ -752,6 +752,12 @@ impl<'a> Body<'_, 'a> {
                 format!("no arm is for {list}")
             },
         );
+        let diagnostic = match self.c.kind(ty) {
+            Ty::Refined(_) => diagnostic.note(format!(
+                "a `match` doesn't look at the condition of `{shown}`; `case _` can be the last arm"
+            )),
+            _ => diagnostic,
+        };
         let mut patterns: Vec<&str> = Vec::new();
         for missing in &coverage.missing {
             patterns.push(&missing.pattern);
