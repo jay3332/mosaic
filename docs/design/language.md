@@ -281,6 +281,8 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
+`[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
+
 ```toml
 name = "mail"
 version = "1.2.0"

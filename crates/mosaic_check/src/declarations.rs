@@ -1,7 +1,7 @@
 //! What must hold between declarations: implementations are complete and don't overlap, members have different names,
 //! types are finite, and exported declarations only name exported types.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncId, Impl, TraitId, Ty, TyId, TypeTable};
@@ -351,7 +351,7 @@ impl<'a> Checker<'a> {
                     ret: TypeTable::ERROR,
                     ..Sig::clone(&have)
                 };
-                self.funcs[given].sig = Some(Rc::new(sig));
+                self.funcs[given].sig = Some(Arc::new(sig));
             }
         }
         let Some((span, message)) = problem else {

@@ -121,7 +121,7 @@ component ChoiceRow {
   state shift = false
   /// The keyboard is at a button in the row, which gets its keys for itself.
   state within = false
-  computed room = space.lg + choice_box
+  computed room = space.lg + control.mark
 
   func press(k: Key) -> bool {
     if within { return false }
@@ -174,9 +174,6 @@ component ChoiceRow {
   }
 }
 
-/// How wide the square of a `Checkbox` is.
-const choice_box = 18px
-
 /// A box, and beside it the rest, which decides about the height. The square of the box ends where the rest begins. It is in the middle, but
 /// not lower than in a row with two lines, so that it stands beside the first lines. In a terminal it stands in the first one.
 layout ChoiceParts(room: px) {
@@ -189,7 +186,7 @@ layout ChoiceParts(room: px) {
     rest.place(x: room, y: 0px, width: width - room)
     let height = max(rest.height, box_height)
     box.place(
-      x: room - choice_box - (box.natural_width - choice_box) / 2,
+      x: room - control.mark - (box.natural_width - control.mark) / 2,
       y: (min(height, first_lines) - box_height) / 2,
     )
     if children.count > 2 { children[2].place(x: 0px, y: 0px, height: height) }
@@ -546,7 +543,7 @@ component Tile {
       ) {
         // An edge, which it needs on a dark picture and on one of its own color. In a terminal it would fill cells.
         Box(
-          size: if look.ruled { choice_box + 4px } else { 0px },
+          size: if look.ruled { control.mark + 4px } else { 0px },
           radius: min(radius.xs, 5px) + 2px,
           background: color.surface_raised,
           shadow: shadow.sm,
@@ -613,8 +610,8 @@ export component SelectionBar {
       fill: true,
       min_width: 0px,
       // The cross stands above the boxes of a list below, and the words above its words.
-      start: 1px + space.lg + choice_box / 2,
-      words: 1px + space.lg * 2 + choice_box,
+      start: 1px + space.lg + control.mark / 2,
+      words: 1px + space.lg * 2 + control.mark,
       gap: space.sm,
     ) {
       IconButton(icon: .x, label: "Clear", on click => chosen_change([]))
@@ -1128,7 +1125,7 @@ export component Table<T> {
     sort(column, by.descending, order)
   }
 
-  computed least = least_width + if chosen == none { 0px } else { space.lg + choice_box }
+  computed least = least_width + if chosen == none { 0px } else { space.lg + control.mark }
 
   /// Whether some of the rows are chosen, or all. Keys of others don't count.
   computed choice: Tristate = if let before = chosen { choice_of(rows.map(key), before) } else { .unset }
@@ -1185,7 +1182,7 @@ export component Table<T> {
         if let before = chosen {
           ChoiceParts(
             role: .table_row,
-            room: space.lg + choice_box,
+            room: space.lg + control.mark,
             border_bottom: if look.ruled { Border(color.line) } else { .off },
             focus_group: .horizontal,
           ) {

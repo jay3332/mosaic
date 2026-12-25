@@ -219,7 +219,7 @@ impl Build<'_> {
             .and(text);
         let object = cache.path(key, compiler.object_suffix());
         let needed = cache.path(key, "d");
-        if object.exists() && (!unit.includes || cache::is_current(&object, &needed, &unit.name)) {
+        if object.exists() && (!unit.includes || cache::is_current(&object, &needed, unit.name)) {
             cache::touch(&object);
             return Object::of(object, unit);
         }
@@ -312,8 +312,10 @@ impl Build<'_> {
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned()),
         );
-        args.extend(self.link.iter().cloned());
-        args.extend(rust.needs.iter().cloned());
+        let needs = self.link.iter().chain(&rust.needs);
+        args.extend(needs.map(|arg| compiler.as_link_argument(arg)));
+        let is_shared = self.options.library == Some(Linked::Shared)
+            || (self.options.library.is_none() && args.iter().any(|arg| arg == "-shared"));
         let names = self
             .output
             .header
@@ -339,26 +341,36 @@ impl Build<'_> {
             key = key.and(cache::stamp(file).as_bytes());
         }
         let kept = cache.path(key, "program");
-        let is_there = kept.exists();
+        // What Microsoft's linker reads instead of the library itself.
+        let for_linker = (self.options.library == Some(Linked::Shared)
+            && compiler.target.system == crate::target::System::Windows { gnu: false })
+        .then(|| kept.with_extension("lib"));
+        let is_there = kept.exists() && for_linker.as_ref().is_none_or(|file| file.exists());
         if !is_there {
-            let made = cache.temporary("program");
+            let mut made = cache.temporary("program");
+            // Windows writes the name under which a library is linked into it, and into the file for its linker.
+            let own = cache.temporary("exports");
             let done = match self.options.library {
                 Some(Linked::Static) => self.archive(compiler, cache, objects, rust, &made)?,
-                Some(Linked::Shared) => {
-                    let files = cache.temporary("exports");
-                    std::fs::create_dir_all(&files).map_err(|e| Error::file(&files, &e))?;
-                    self.share(compiler, &files, &mut args)?;
-                    let done = output(&mut link_command(compiler, objects, &made, &args));
-                    _ = std::fs::remove_dir_all(&files);
-                    done?
+                _ if is_shared => {
+                    std::fs::create_dir_all(&own).map_err(|e| Error::file(&own, &e))?;
+                    made = own.join(self.program.file_name().unwrap_or_default());
+                    self.share(compiler, &own, &made, &mut args)?;
+                    output(&mut link_command(compiler, objects, &made, &args))?
                 }
-                None => output(&mut link_command(compiler, objects, &made, &args))?,
+                _ => output(&mut link_command(compiler, objects, &made, &args))?,
             };
+            if done.is_fine {
+                if let Some(file) = &for_linker {
+                    cache::take(&made.with_extension("lib"), file)?;
+                }
+                cache::take(&made, &kept)?;
+            }
+            _ = std::fs::remove_file(&made);
+            _ = std::fs::remove_dir_all(&own);
             if !done.is_fine {
-                _ = std::fs::remove_file(&made);
                 return Err(Error::Link { message: done.text });
             }
-            cache::take(&made, &kept)?;
         }
         cache::touch(&kept);
         if let Some(folder) = self.program.parent() {
@@ -367,6 +379,11 @@ impl Build<'_> {
         // A program that is running can't be written to, but it can be replaced.
         _ = std::fs::remove_file(self.program);
         std::fs::copy(&kept, self.program).map_err(|e| Error::file(self.program, &e))?;
+        if let Some(file) = for_linker {
+            cache::touch(&file);
+            let to = self.program.with_extension("lib");
+            std::fs::copy(&file, &to).map_err(|e| Error::file(&to, &e))?;
+        }
         Ok(!is_there)
     }
 }
