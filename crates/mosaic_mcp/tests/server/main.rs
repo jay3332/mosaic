@@ -3,5 +3,6 @@
 mod common;
 mod http;
 mod outside;
+mod seeing;
 mod stdio;
 mod tools;

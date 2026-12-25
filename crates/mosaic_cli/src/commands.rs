@@ -380,7 +380,9 @@ pub const COMMANDS: &[Command] = &[
         about: "Runs the server for coding agents, which they start by themselves",
         details: "It speaks the Model Context Protocol over standard input and output. An agent needs these lines, in the file where it \
                   keeps its servers: `{\"mcpServers\": {\"mosaic\": {\"command\": \"mosaic\", \"args\": [\"mcp\"]}}}`\n\n\
-                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.",
+                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.\n\n\
+                  With `--http` it is for agents on this computer that can only connect to an address. Who has the address can use the \
+                  server, so give it to nobody else.",
         arguments: &[Argument {
             name: "folder",
             about: "The project. Without it, the current folder, or the package around it",
@@ -388,12 +390,20 @@ pub const COMMANDS: &[Command] = &[
             needed: false,
             many: false,
         }],
-        options: &[Opt {
-            name: "http",
-            letter: None,
-            about: "Serves everybody on this computer over HTTP at this port instead. 0 takes a free one",
-            value: Some(Value::Word("port", Vec::new)),
-        }],
+        options: &[
+            Opt {
+                name: "http",
+                letter: None,
+                about: "Serves over HTTP at this port instead, and prints the address. 0 takes a free port",
+                value: Some(Value::Word("port", Vec::new)),
+            },
+            Opt {
+                name: "key",
+                letter: None,
+                about: "The end of the address, so that it stays the same. Without it, it is a new random word each time",
+                value: Some(Value::Word("word", Vec::new)),
+            },
+        ],
         example: "mosaic mcp",
         run: agents::mcp,
     },
