@@ -156,8 +156,10 @@ export func chosen_same(a: float32, b: float32) -> int = if a == b { 0 } else { 
 export func chosen_other(a: float32, b: float32) -> int = if a != b { 0 } else { 1 }
 export func chosen_false(a: float32, b: float32) -> (bool, bool) =
   (if a < b { false } else { true }, if a >= b { false } else { true })
-export func chosen_part(a: float32, b: float32) -> (float32, float32) =
-  (if a < b { 0.0 } else { 1.0 }, 1.0 - if a < b { 1.0 } else { 0.0 })
+export func chosen_part(a: float32, b: float32) -> (float32, float32) {
+  let less: float32 = if a < b { 1.0 } else { 0.0 }
+  return (if a < b { 0.0 } else { 1.0 }, 1.0 - less)
+}
 export func chosen_early(a: float32, b: float32) -> bool {
   if a < b { return false }
   return true
@@ -184,11 +186,11 @@ export func chosen_elsewhere(a: float32, b: float32) -> (bool, bool, bool) =
   (opposite_of(a < b), !opposite_of(a == b), !opposite_of(a != b))
 export func chosen_in_loops(a: float32, b: float32) -> int {
   var n = 0
-  for i in 0..<5 {
+  for _ in 0..<5 {
     if a < b { break }
     n += 1
   }
-  for i in 0..<5 {
+  for _ in 0..<5 {
     if !(a >= b) { continue }
     n += 10
   }

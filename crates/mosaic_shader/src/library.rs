@@ -23,8 +23,10 @@ fn names(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| word.starts_with("mo_"))
 }
 
+type Gets = fn(Language) -> bool;
+
 /// What the names of blocks end with that only some languages get, in place of the block without that end.
-const SPECIAL: [(&str, fn(Language) -> bool); 3] = [
+const SPECIAL: [(&str, Gets); 3] = [
     ("_high", Language::has_mulhi),
     ("_exact", Language::keeps_nan),
     ("_glsl", |language| matches!(language, Language::Glsl)),
@@ -54,7 +56,7 @@ pub(crate) fn needed(text: &str, language: Language, rounds: u32) -> String {
             let mut ends = SPECIAL.iter().filter(|(_, gets)| gets(language));
             ends.any(|(end, _)| is_there(format!("{name}{end}")))
         };
-        let (plain, fits) = own.unwrap_or_else(|| (name, !has_own()));
+        let (plain, fits) = own.unwrap_or_else(|| (*name, !has_own()));
         if !fits || !wanted.contains(plain) {
             continue;
         }
