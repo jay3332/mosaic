@@ -1,9 +1,12 @@
 //! Messages over HTTP, for agents that can't start a program themselves, or several that share one server.
 //!
 //! The protocol needs very little of HTTP: one address that takes a message with `POST` and gives the answer. What is more work is not to
-//! trust anybody. Only this computer is listened to, but every page in a browser on it can send requests, too: so a request has to name
-//! this computer (`Host`), which one from a page that has made its own name lead here doesn't, and it can't come from a page (`Origin`).
+//! trust anybody. Only this computer is listened to, but everybody on it can send requests, and every page in a browser, too. So the
+//! address ends with a [`Key`], which only those know who were told. And a request has to name this computer (`Host`), which one from a
+//! page that has made its own name lead here doesn't, and it can't come from a page (`Origin`).
 
+use std::fmt;
+use std::hint::black_box;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -12,6 +15,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use mosaic_base::base64;
 use mosaic_base::json::Json;
 
 use crate::LONGEST;
@@ -20,9 +24,6 @@ use crate::protocol::{
     self, Era, MODERN, Message, Problem, Request, acknowledged, answer, refusal,
 };
 use crate::server::{Job, Step, start_worker, step};
-
-/// Where messages go to.
-pub const PATH: &str = "/mcp";
 
 /// How many clients can be connected.
 const CLIENTS: usize = 64;
@@ -37,8 +38,43 @@ const LOOK: Duration = Duration::from_millis(200);
 /// How often a client that waits for changes gets a sign of life.
 const ALIVE: Duration = Duration::from_secs(15);
 
-/// Serves everybody who connects, for as long as the program runs. The listener has to be one of this computer alone.
-pub fn serve(listener: &TcpListener, project: Project) -> io::Result<()> {
+/// The word in the address of a server, `http://127.0.0.1:8000/<key>`. Who doesn't know it learns nothing and can do nothing.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Key(String);
+
+impl Key {
+    /// One that nobody can guess: 128 bits from the system.
+    pub fn random() -> io::Result<Self> {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
+        Ok(Self(
+            bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+        ))
+    }
+
+    /// One that somebody has chosen, of letters, digits, `-` and `_`. Everything else could mean something in an address.
+    pub fn new(word: &str) -> Option<Self> {
+        let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-_".contains(&byte);
+        (!word.is_empty() && word.bytes().all(is_plain)).then(|| Self(word.to_owned()))
+    }
+
+    /// Whether a path is `/` and this word. How long that takes doesn't tell how much of it is right.
+    fn opens(&self, path: &str) -> bool {
+        let given = path.strip_prefix('/').unwrap_or_default();
+        let pairs = given.bytes().zip(self.0.bytes());
+        let different = pairs.fold(0, |all, (a, b)| black_box(all | (a ^ b)));
+        given.len() == self.0.len() && different == 0
+    }
+}
+
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Serves everybody who knows the key, for as long as the program runs. The listener has to be one of this computer alone.
+pub fn serve(listener: &TcpListener, key: &Key, project: Project) -> io::Result<()> {
     let address = listener.local_addr()?;
     if !address.ip().is_loopback() {
         let message = "only programs on this computer may connect";
@@ -60,6 +96,7 @@ pub fn serve(listener: &TcpListener, project: Project) -> io::Result<()> {
                 stream,
                 start: Vec::new(),
                 address,
+                key,
             };
             if count.fetch_add(1, Ordering::Relaxed) >= CLIENTS {
                 count.fetch_sub(1, Ordering::Relaxed);
@@ -81,12 +118,13 @@ pub fn serve(listener: &TcpListener, project: Project) -> io::Result<()> {
 }
 
 /// A connection.
-struct Client {
+struct Client<'a> {
     stream: TcpStream,
     /// What was read of the next request already.
     start: Vec<u8>,
     /// Where this server is.
     address: SocketAddr,
+    key: &'a Key,
 }
 
 /// What comes before a message.
@@ -149,7 +187,13 @@ impl Head {
     }
 
     /// Checks everything that can be known without the message, and gives its length.
-    fn check(&self, address: SocketAddr) -> Result<usize, Refusal> {
+    fn check(&self, address: SocketAddr, key: &Key) -> Result<usize, Refusal> {
+        if !key.opens(&self.path) {
+            return Err((
+                404,
+                "messages go to the address that `mosaic mcp` has printed",
+            ));
+        }
         let host = self.get("host")?.ok_or((400, "`Host` is missing"))?;
         if !is_here(host) {
             return Err((403, "`Host` has to be this computer"));
@@ -160,9 +204,6 @@ impl Head {
             if !is_here(host) || !host.ends_with(&port) {
                 return Err((403, "pages in a browser can't use this server"));
             }
-        }
-        if self.path != PATH {
-            return Err((404, "messages go to `/mcp`"));
         }
         if self.method != "POST" {
             return Err((405, "messages come with `POST`"));
@@ -197,7 +238,7 @@ fn is_here(host: &str) -> bool {
     name.eq_ignore_ascii_case("localhost") || ["127.0.0.1", "[::1]"].contains(&name)
 }
 
-impl Client {
+impl Client<'_> {
     /// Answers one request after the other until the client is done.
     fn serve(&mut self, jobs: &SyncSender<Job<'_>>) -> io::Result<()> {
         self.stream.set_nodelay(true)?;
@@ -208,7 +249,7 @@ impl Client {
                 Some(Err((status, reason))) => return self.refuse(status, reason),
                 None => return Ok(()),
             };
-            let length = match head.check(self.address) {
+            let length = match head.check(self.address, self.key) {
                 Ok(length) => length,
                 Err((status, reason)) => return self.refuse(status, reason),
             };
@@ -455,30 +496,9 @@ fn decoded(value: &str) -> Vec<u8> {
     let inside = value
         .strip_prefix("=?base64?")
         .and_then(|rest| rest.strip_suffix("?="));
-    inside.and_then(from_base64).unwrap_or_else(|| value.into())
-}
-
-fn from_base64(text: &str) -> Option<Vec<u8>> {
-    let text = text.trim_end_matches('=');
-    let mut out = Vec::new();
-    for group in text.as_bytes().chunks(4) {
-        let mut bits = 0u32;
-        for byte in group {
-            let value = match byte {
-                b'A'..=b'Z' => byte - b'A',
-                b'a'..=b'z' => byte - b'a' + 26,
-                b'0'..=b'9' => byte - b'0' + 52,
-                b'+' => 62,
-                b'/' => 63,
-                _ => return None,
-            };
-            bits = bits << 6 | u32::from(value);
-        }
-        bits <<= 6 * (4 - group.len());
-        let bytes = bits.to_be_bytes();
-        out.extend_from_slice(&bytes[1..group.len().max(1)]);
-    }
-    Some(out)
+    inside
+        .and_then(base64::decode)
+        .unwrap_or_else(|| value.into())
 }
 
 #[cfg(test)]
@@ -513,32 +533,54 @@ mod tests {
     }
 
     #[test]
+    fn keys() {
+        let key = Key::new("a-Word_1").unwrap();
+        assert!(key.opens("/a-Word_1"));
+        for path in [
+            "",
+            "/",
+            "a-Word_1",
+            "//a-Word_1",
+            "/a-Word_1/",
+            "/a-Word_",
+            "/a-Word_12",
+            "/a-word_1",
+            "/a-Word%5F1",
+        ] {
+            assert!(!key.opens(path), "{path}");
+        }
+        for word in ["", "a b", "a/b", "..", "a?b", "a%20", "ü", "a\n"] {
+            assert!(Key::new(word).is_none(), "{word}");
+        }
+        let (one, other) = (Key::random().unwrap(), Key::random().unwrap());
+        assert!(one != other);
+        assert_eq!(Key::new(&one.to_string()).map(|key| key.0.len()), Some(32));
+    }
+
+    #[test]
     fn heads() {
-        let head = Head::read(b"POST /mcp?a HTTP/1.1\r\nHost: a\r\nX-A:  b c \r\nx-a: d").unwrap();
-        assert_eq!((head.method.as_str(), head.path.as_str()), ("POST", "/mcp"));
+        let head = Head::read(b"POST /key?a HTTP/1.1\r\nHost: a\r\nX-A:  b c \r\nx-a: d").unwrap();
+        assert_eq!((head.method.as_str(), head.path.as_str()), ("POST", "/key"));
         assert_eq!(head.get("host"), Ok(Some("a")));
         assert_eq!(head.get("nothing"), Ok(None));
         assert!(head.get("x-a").is_err() && head.stays);
         for broken in [
             "",
-            "POST /mcp",
-            "POST /mcp HTTP/2",
-            "POST  /mcp HTTP/1.1",
-            "POST /mcp HTTP/1.1\r\nno colon",
-            "POST /mcp HTTP/1.1\r\nHost : a",
-            "POST /mcp HTTP/1.1\r\nA: b\r\n folded: c",
-            "POST /mcp HTTP/1.1\r\nA: b\nC: d",
+            "POST /key",
+            "POST /key HTTP/2",
+            "POST  /key HTTP/1.1",
+            "POST /key HTTP/1.1\r\nno colon",
+            "POST /key HTTP/1.1\r\nHost : a",
+            "POST /key HTTP/1.1\r\nA: b\r\n folded: c",
+            "POST /key HTTP/1.1\r\nA: b\nC: d",
         ] {
             assert!(Head::read(broken.as_bytes()).is_err(), "{broken}");
         }
     }
 
     #[test]
-    fn base64() {
+    fn values_in_base64() {
         assert_eq!(decoded("=?base64?w7xiZXI=?="), "über".as_bytes());
-        assert_eq!(decoded("=?base64?YQ==?="), b"a");
-        assert_eq!(decoded("=?base64?YWI=?="), b"ab");
-        assert_eq!(decoded("=?base64?YWJj?="), b"abc");
         assert_eq!(decoded("=?base64??="), b"");
         assert_eq!(decoded("=?base64?*?="), b"=?base64?*?=");
         assert_eq!(decoded("plain"), b"plain");
