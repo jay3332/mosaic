@@ -571,7 +571,15 @@ fn a_rule_can_ask_for_the_widths_of_two_components() {
     css.root(outer, around);
     css.root(inner, root);
     let sheet = css.finish();
-    assert_eq!(own(&sheet), "");
+    assert_eq!(
+        own(&sheet),
+        ".c{container:a/inline-size}.d{container:b/inline-size}.a{height:100px}\
+         @container a (width<700px){.a>*{min-height:100%}}\
+         @container b (width<300px){.a{overflow:auto hidden;--kb:auto;--ke:0px;--ks:0px;--kt:auto}\
+         .a>*{flex-direction:row;height:100%;min-width:100%;width:max-content}}\
+         @container a (width<700px){@container b (width<300px){.a>*{min-height:auto}}.b{flex:1 0px}\
+         @container b (width<300px){*>*>.b{align-self:stretch;flex:none}}}"
+    );
 }
 
 /// A view of which every part of its size depends on conditions of its own has more cases than there can be rules. Nobody gets a wrong sheet then.
