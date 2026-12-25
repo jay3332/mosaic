@@ -10,7 +10,7 @@ The families in the folder `fonts` beside `mosaic.toml` are there everywhere. `f
 - **`crates/mosaic_font`**, only for tools: reads `.ttf`, `.otf`, `.ttc` and `.woff2`, writes WOFF2, and makes a font smaller to given letters.
 - **A `.woff2` alone works in `mosaic run`, `test`, `render` and `tree`**, under its real name. Before, only pages knew it, by the name of the file.
 - **Fonts in folders inside of `fonts` are found**, four deep, because fonts from the web are packed like that. They were left out without a word.
-- **A program's own Inter is used, and not the one of Mosaic.** Of two registered fonts that fit equally well, the first was taken, so `test` and `render` showed another font than the window.
+- **A program's own Inter is used, and not the one of Mosaic.** Of fonts that fit equally well, those of Mosaic come last now. Before, `test` and `render` showed Mosaic's Inter, and the window that of the program. If the program has only one weight of it, the others still come from Mosaic's in `test` and `render`.
 - **What can't be used has a message** with the file and what to do: `.woff` and other kinds, empty, damaged, larger than 160 MB. Nothing shows these yet, see a and c.
 
 ## The interface
@@ -24,7 +24,7 @@ The families in the folder `fonts` beside `mosaic.toml` are there everywhere. `f
 | `open(place)` | The data of a file, unpacked, and the fonts in it (`FaceInfo`: `families`, `weight` from and to, `italic`, `can_slant`, `optical`, `index`). Files that are as before, by size and time, aren't read twice in a process |
 | `Fonts::of(&workspace)` | All of a program: `Font { name, package, file, face }`, the program's own first. A family that two packages have is there once, all of it from the first |
 | `.family(name)`, `.licenses()`, `.problems`, `.register(&mut db)` | Finding a family as `FontDb` does; each license once with its families; files that can't be used; adding them to a scene |
-| `stage::OwnFonts` with `among`, `add_to`, `read` | The same for a program that runs here, as `fonts-mac` made it. It reads through `open` now |
+| `stage::OwnFonts` with `among`, `add_to`, `read` | The same for a program that runs here, as `fonts-mac` made it. It reads through `open` now, and the program's own come first. **All lists have the best font first**, also `fonts/all.txt` |
 
 `mosaic_font` itself:
 
@@ -73,7 +73,7 @@ The same walk says which families are used: those in a constant, or all if one i
 ## What it costs
 - **Two new crates, only in tools.** `skera` 0.10 (MIT or Apache-2.0, from Google's fontations, as `read-fonts` is) makes fonts smaller. It brings `write-fonts` and `skrifa`. To write that here would be thousands of lines for all kinds of rules for shaping. `brotli` 9.1 (BSD-3-Clause and MIT, from Dropbox) packs and unpacks. A decoder alone would be about 600 lines and a dictionary of 122 kB, and a packer as good as this one much more. WOFF2 itself is written here.
 - In a tool they are about 1 MB each before the linker has made it smaller. `mosaic` as people get it wasn't measured.
-- **A package without the folder:** not measured yet.
+- **A package without the folder:** each time that a program is checked, shown or built, one attempt to open the folder, which takes less than 2 µs, for each package. No line of this branch is in a program, beside the order of equal fonts in `mosaic_text`. What `fonts-mac` does at the start of a native program, looking for `fonts/all.txt`, wasn't measured.
 
 ## Questions
 1. The license OFL lets an author reserve the name of a font, and then a changed font must not have it. A font with fewer letters is probably a changed one, and I am no lawyer. I propose: leave out letters, unless the license beside the font reserves a name that is in the name of the family. Then the whole font goes along, and a note says why. None of the fonts of Mosaic and of the site is like that: that of STIX Two Math reserves "TM Math". Should it be like that?
@@ -81,4 +81,4 @@ The same walk says which families are used: those in a constant, or all if one i
 
 ## For others
 - **`panic = "abort"` in the release profile also ends tools.** `skera` panics for about one of eight damaged fonts. `mosaic_font` looks for what makes it do so before, and 160,000 damaged files find nothing any more, but only a profile with `unwind` for `mosaic` could catch what nobody has found.
-- Changed outside of the paths that my task names: `mosaic_text` (`FaceInfo` and `faces` are public; of equal registered fonts the last one counts) and `Project::fonts`.
+- Changed outside of the paths that my task names: `mosaic_text` (`FaceInfo` and `faces` are public; of fonts that fit equally well, those of Mosaic come last) and `Project::fonts`.
