@@ -1,4 +1,4 @@
-# `mosaic build` for phones
+# `mosaic build` for phones and other systems
 
 Status: working
 Updated: 2026-12-25 12:08 UTC
@@ -11,6 +11,7 @@ Paths: those of [`build-4`](build-4.md), which is in it, `crates/mosaic_rt/andro
 - **Files that come with a program** are found on Android, where they stay in the package.
 - **The content of a window lies beside what the system covers.** `todo` had its title under the clock of the iPhone. A browser does the same for pages, so it is the same on all targets now, and it's in the specification ([windows](../../../spec/src/chapters/20-apps.typ)). It follows the keyboard, so that what is at the bottom stays above it.
 - A program for Android is linked as the library that Android loads, with the one name that Java calls and nothing else to be seen from outside.
+- **Programs for other systems than its own**: a Mac or a Linux computer with MinGW makes `.exe` and `.msi`, and a Mac with Zig the program and the AppImage for Linux, both for `x86_64`. The first one takes a minute, because the parts of Mosaic in Rust are compiled for that system, and the next ones a second. On GitHub a Mac builds `counter` and `todo` for both, and a Windows and a Linux machine start them.
 - **A job on GitHub** builds `todo` and `album`, starts them in an iPhone simulator and an Android emulator, and keeps a picture of each. Here: `python3 crates/mosaic_cli/tests/examples/phone.py ios`.
 
 ## How it was tested

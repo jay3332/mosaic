@@ -87,3 +87,37 @@ jobs:
             phones/*.png
             phones/*.log
           retention-days: 3
+      # A Mac with these tools makes programs for all other systems, too.
+      - if: matrix.system == 'ios'
+        run: |
+          brew install zig mingw-w64
+          python3 -u crates/mosaic_cli/tests/examples/run.py --target windows --target linux --out elsewhere counter todo
+      - if: matrix.system == 'ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: elsewhere
+          path: elsewhere
+          retention-days: 3
+
+  elsewhere:
+    name: Programs from a Mac on ${{ matrix.os }}
+    needs: phones
+    if: ${{ !cancelled() && (!startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: elsewhere
+          path: elsewhere
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends xvfb
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python3 -u crates/mosaic_cli/tests/examples/run.py --made elsewhere

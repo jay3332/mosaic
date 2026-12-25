@@ -117,7 +117,7 @@ def the_program(folder):
 
 def start(target, folder, windows):
     """What is wrong, nothing, or `None` if it wasn't started."""
-    if target == "terminal" and SYSTEM == "windows" or target == SYSTEM and not windows:
+    if target == "terminal" and SYSTEM == "windows" or target == SYSTEM and not windows or target not in ("terminal", SYSTEM):
         return None
     program = the_program(folder)
     if program is None:
@@ -141,16 +141,33 @@ def pages(names, out):
     return dict(json.loads(line) for line in ran.stdout.splitlines())
 
 
+def from_elsewhere(out):
+    """Starts the programs for this system that another one has built with `--out`."""
+    wrong = 0
+    for folder in sorted((out / SYSTEM).iterdir()):
+        # They were on their way without the right to be started.
+        for file in folder.iterdir():
+            if not file.suffix:
+                file.chmod(0o755)
+        problem = start(SYSTEM, folder, True)
+        wrong += problem != ""
+        print(f"{folder.name}: {'there is no program' if problem is None else problem or 'fine'}")
+    return 1 if wrong else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("only", nargs="*", help="parts of the paths of examples")
-    parser.add_argument("--target", action="append", help="web, terminal, or the name of this system. All of them without it")
+    parser.add_argument("--target", action="append", help="web, terminal, or the name of a system. Without it, the first two and this system")
     parser.add_argument("--windows", action="store_true", help="also start programs with windows")
     parser.add_argument("--tool", default=ROOT / "target/debug" / ("mosaic.exe" if SYSTEM == "windows" else "mosaic"), type=Path)
     parser.add_argument("--out", type=Path, help="keep the results in this folder")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     parser.add_argument("--develop", action="store_true")
+    parser.add_argument("--made", type=Path, help="build nothing, and start what another system has built for this one with `--out`")
     options = parser.parse_args()
+    if options.made:
+        return from_elsewhere(options.made)
     targets = options.target or ["web", "terminal", SYSTEM]
     known = {}
     for line in (HERE / "known.txt").read_text(encoding="utf-8").splitlines():
