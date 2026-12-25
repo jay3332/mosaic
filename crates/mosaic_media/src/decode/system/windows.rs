@@ -504,3 +504,102 @@ impl Parts for Media {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod trial {
+    use super::*;
+
+    /// Where in `all` the best match for `part` is, by the sum of the differences.
+    fn place(all: &[f32], part: &[f32]) -> (usize, f32) {
+        let mut best = (usize::MAX, f32::MAX);
+        for at in 0..all.len().saturating_sub(part.len()) {
+            let far = all[at..].iter().zip(part).step_by(7);
+            let far: f32 = far.map(|(a, b)| (a - b).abs()).sum();
+            if far < best.1 {
+                best = (at, far);
+            }
+        }
+        (best.0, best.1 * 7.0 / part.len().max(1) as f32)
+    }
+
+    #[test]
+    fn what_windows_says() {
+        let Some(folder) = std::env::var_os("MEDIA_TRIAL") else {
+            return;
+        };
+        for entry in std::fs::read_dir(folder).expect("a folder").flatten() {
+            println!("== {}", entry.path().display());
+            let open = || {
+                let file = std::fs::File::open(entry.path()).expect("a file");
+                Media::new(Box::new(file))
+            };
+            let mut media = match open() {
+                Ok(media) => media,
+                Err(error) => {
+                    println!("{error}");
+                    continue;
+                }
+            };
+            let channels = usize::from(media.channels);
+            let pull = |media: &mut Media, most: usize| {
+                let mut parts = Vec::new();
+                while parts.len() < most
+                    && let Ok(Some(part)) = media.pull()
+                {
+                    parts.push(part);
+                }
+                parts
+            };
+            let parts = pull(&mut media, usize::MAX);
+            let all: Vec<f32> = parts
+                .iter()
+                .flat_map(|part| &part.samples)
+                .copied()
+                .collect();
+            let first = parts.first().map_or(0, |part| part.frame);
+            println!(
+                "rate {} channels {channels} parts {} frames {}",
+                media.rate,
+                parts.len(),
+                all.len() / channels
+            );
+            for part in parts.iter().take(4).chain(parts.iter().rev().take(2).rev()) {
+                println!(
+                    "  time {} count {}",
+                    part.frame,
+                    part.samples.len() / channels
+                );
+            }
+            for to in [0, 1, 1023, 1024, 1025, 1800, 5000, 9000, 9999, 15000, 1800] {
+                for fresh in [false, true] {
+                    if fresh {
+                        media = open().unwrap_or_else(|error| panic!("{error}"));
+                    }
+                    if let Err(error) = media.jump(to) {
+                        println!("  to {to}: {error}");
+                        continue;
+                    }
+                    let rest = pull(&mut media, usize::MAX);
+                    let count: usize = rest.iter().map(|part| part.samples.len() / channels).sum();
+                    let labels: Vec<_> = rest
+                        .iter()
+                        .take(4)
+                        .map(|part| {
+                            let (at, far) = place(&all, &part.samples);
+                            (
+                                part.frame,
+                                part.samples.len() / channels,
+                                (at / channels) as i64 + first,
+                                far,
+                            )
+                        })
+                        .collect();
+                    println!(
+                        "  to {to} fresh {fresh}: {} parts, {count} frames, (time, count, true time, far) {labels:?}",
+                        rest.len()
+                    );
+                }
+            }
+        }
+    }
+}
