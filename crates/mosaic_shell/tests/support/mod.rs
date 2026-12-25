@@ -10,7 +10,11 @@ pub mod mac;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(target_os = "linux")]
+pub mod wayland_server;
+#[cfg(target_os = "linux")]
 pub mod wayland_user;
+#[cfg(target_os = "linux")]
+pub mod wayland_wire;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
