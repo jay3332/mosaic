@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 12:52 UTC
+Updated: 2026-12-25 13:00 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts, and **this branch is the first**: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window, in a terminal and hidden. It can be merged by itself. What comes next goes onto `local/live-2`: `log`, `wait` for something, passwords, the title while a tool is there, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -39,19 +39,19 @@ Two designs were written without knowing each other: A from the side of the prog
 | How often `try` asks | B asks for the views before and after each action. Changed: once, after it. Before it, only the view that the action names is looked for, and all of them again only if it isn't there | The views are the longest part of an answer, and a program stands still while it collects them |
 
 ## How it was tested
-On GitHub's computers with `gh workflow run try.yml --ref local/live -f crates='…'`, after taking in the shared branch of 12:20 UTC. On Linux at `0e1de9b3`, with `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` for the same crates, which say nothing. On Windows at `4053353e`. macOS is running, and both others once more with the last commits.
+On GitHub's computers with `gh workflow run try.yml --ref local/live -f crates='…'`, after taking in the shared branch of 12:20 UTC: on Linux at `56355653`, with `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` for the same crates, which say nothing, and on Windows at `e5e95ed2`. macOS is still running, at `7f77bac0`.
 
 | Passed | Linux | Windows |
 | --- | --- | --- |
 | `mosaic_live` | 26 | 23, with named pipes |
 | `mosaic_preview` | 25, and 1 left out that measures | 25, and 1 left out |
-| `mosaic_cli` | 139, and 2 left out. 32 of them in a pseudo terminal | 101, 1 left out, and **1 failed**: `build::says_what_is_in_the_way`, corrected since |
-| `mosaic_tools` | 215, and **1 failed** | |
+| `mosaic_cli` | 139, and 2 left out. 32 of them in a pseudo terminal | 102, and 1 left out |
+| `mosaic_tools` | 215, and **1 failed** | 210, and the same **1 failed** |
 | `mosaic_interp`, with `check` | 319, and 1 left out | |
 | `mosaic_scene` | 505 | |
 | `mosaic_mcp`, `mosaic_lsp`, `mosaic_play`, `mosaic_base` | 56, 106, 20, 13 | |
 
-**The one that fails**, `docs::tests::an_example_is_of_the_thing_itself`, asks for an example of `Border.color` and gets none. It is about the documentation of the library, which this branch doesn't touch; the job `Tools` of the shared branch (`6fc7bc77`) is red, too.
+**The one that fails**, `docs::tests::an_example_is_of_the_thing_itself`, asks for an example of `Border.color` and gets none. The command of the shared branch (`6cefacd0`), without this branch, has none for it either, and in the last run of `local/join` the job `Tools` is green.
 
 **`tree` and `try` print the same as before for a component.** Before anything was changed, their answers for 41 programs of `examples` were written down (text and JSON, light and dark, two sizes, from right to left, `--source`, and four lists of actions for each program): 486 answers.
 - With `a4e0a5a1`, before the shared branch was taken in again, all 486 were the same, byte for byte.
@@ -80,5 +80,7 @@ Both are about what comes after this part. Until there is an answer, the parts t
 
 ## For others
 - **`editor-preview`, for `mosaic run --follow`.** The door can carry that with one more action: `{"act": {"show": "src/card.mos", "at": [12, 3], "text": "…"}}`. `text` is the file as the editor has it, if it isn't saved. In `mosaic_preview`, the thread that reads the files gets it as an order, next to the one for fixes, looks for the component or `preview` around this place, and shows it as after an edit. The answer is what is shown then, with its name, or why nothing new is: mistakes, or no component there. The language server finds the window with `mosaic_live::apps`, by the folder of the package and a new field `follows` in the first words of the program. It sends a place only when the last one was answered, and always the newest, so fast typing can't pile up. A program that was started without `--follow` refuses. That is about 30 lines in `mosaic_live`, 100 in `mosaic_preview` and 60 in `mosaic_lsp`. The way back, a click in the window that leads to the line in the editor, needs a question that waits until something was chosen; `wait` is built for that.
+- **On Windows, 7 tests of `mosaic_cli` and 13 of `mosaic_tools` failed** before anybody had run them there. Messages wrote whole paths, because Windows gives a folder in two forms; that is corrected with the same lines as on `local/build-4`, so that both can be merged. The tests of the tools gave Git a folder in the form that it can't read.
+- Changed outside of the paths, each in a commit of its own: `mosaic_scene` (what is behind a dialog that fades away, no small buttons and cut rings in terminals, `at_rest` may paint, the contrast of the same two colors is computed once), `mosaic_interp` (see *Done*), `mosaic_base` (`json::write_text`), and a sentence each in `README.md` and `skills/mosaic/SKILL.md`.
 - With Cargo 1.101, test programs are in `target/debug/build/<crate>/<hash>/out` and no longer in `target/debug/deps`. `mosaic_shell` and `mosaic_rt` know that already, `mosaic_tui` does now.
 - `mosaic_live` gets this line in the table of `architecture.md`: "What a running program and a tool say to each other, how they find each other, and who may | base, abi".
