@@ -1,6 +1,6 @@
 # Playground
 Status: working
-Updated: 2026-12-25 10:31 UTC
+Updated: 2026-12-25 10:45 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: two steps in `.github/workflows/pages.yml`, and small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
 
 ## Done
