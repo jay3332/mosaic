@@ -37,6 +37,10 @@ component Bravo { Alpha«‹¦(content: "x")› { "bravo" }» }
 === event.unhandled
 component Alpha { event pick(); Button("alpha", on click => pick()) }
 component Bravo { «Alpha(‹on pick => {}¦›)» }
+=== event.unheard warning
+component Alpha { event pick(); mount { ‹¦defer ›«pick()» }; "alpha" }
+=== event.unheard warning
+component Alpha { event pick(); Text("alpha", on ‹appear¦disappear› => «pick()») }
 === event.unknown
 component Alpha { event pick(); Button("alpha", on click => pick()) }
 component Bravo { Alpha(on pick => {}‹¦, on nothing => {}›) }

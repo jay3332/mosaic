@@ -123,6 +123,8 @@ struct Parser<'a> {
     /// The first comment not yet passed.
     comment: usize,
     ctx: Ctx,
+    /// In the block of a `test`.
+    in_test: bool,
     /// Levels of nesting around the current position.
     depth: u32,
     /// Levels of nesting inside what the current function has parsed so far.
@@ -157,6 +159,7 @@ impl<'a> Parser<'a> {
             diagnostics,
             braces_in_strings,
             comment: 0,
+            in_test: false,
             ctx: Ctx::BLOCK,
             depth: 0,
             height: 0,
