@@ -268,6 +268,12 @@ fn collections() {
 }
 
 #[test]
+fn optional() {
+    let source = functions_of_tests(include_str!(library!("optional.mos")));
+    check("optional", &Project::single("optional.mos", source));
+}
+
+#[test]
 fn json() {
     let source = functions_of_tests(include_str!(library!("json.mos")));
     check("json", &Project::single("json.mos", source));

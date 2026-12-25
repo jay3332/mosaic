@@ -79,6 +79,25 @@ func swapped(xs: List<string>, i: int, j: int) -> List<string> {
   ys[j] = t
   return ys
 }
+func behind(tree: Tree?, more: List<Row?>, i: int, n: int) -> (Tree?, List<Row?>, int?) {
+  var t = tree
+  var rs = more
+  t?.value = n
+  t?.left?.value -= 1
+  t?.left?.right = t?.right
+  rs[i]?.n += n
+  rs[i]?.tags.push("y")
+  rs[0]?.tags[0] += rs[0]?.name ?? ""
+  let left = rs[i]?.tags.pop()
+  return (t, rs, left?.count)
+}
+func behind_key(rows: Map<string, Row>, key: string, n: int) -> (Map<string, Row>, string?) {
+  var rs = rows
+  rs[key]?.n = n
+  rs["a"]?.tags.push(key)
+  let last = rs["a"]?.tags.pop()?.repeated(2)
+  return (rs, last)
+}
 func inserted(xs: List<string>, x: string, i: int) -> List<string> { var ys = xs; ys.insert(x, at: i); return ys }
 func removed(xs: List<string>, i: int) -> (string, List<string>) { var ys = xs; let x = ys.remove(at: i); return (x, ys) }
 func popped(xs: List<Row>) -> (Row?, int) { var ys = xs; let x = ys.pop(); return (x, ys.count) }

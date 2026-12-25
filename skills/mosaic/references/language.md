@@ -54,7 +54,7 @@ func first_even(numbers: List<int>) -> int? {
 - `1..5` includes 5, `0..<n` doesn't include `n`. `for (i, x) in xs.enumerated()`, `for (key, value) in map`.
 - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
-- `text?.count` is `none` when `text` is. `value?` at the end of an expression returns early with the `none` or the error.
+- `text?.count` is `none` when `text` is. `page?.count += 1` and `page?.lines.push(x)` change what is in an optional, or in an entry of a map as in `pages[id]?.count += 1`, and do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
 - `.value` of a `Result` is what is in `ok`, or `none`.
 - A value that needs several statements: `run(() => { … return x })`.
 - List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.

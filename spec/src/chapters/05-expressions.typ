@@ -328,6 +328,8 @@ The first rule is tried first. The second one is for a `b` that is an optional i
 
 If the rest of the chain has the type $U$, the whole has the type $U#code("?")$; but if $U$ is an optional already, just $U$, and if it is `void`, then `void`.
 
+`a?.m = e` and a call `a?.f(x)` of a mutating function change the value in `a` (#sec("statements-assignment")).
+
 *`e?`* takes the value out, or leaves the function. Let $R$ be the result type of the innermost function or lambda around it.
 
 #table(

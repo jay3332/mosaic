@@ -9,12 +9,12 @@ use mosaic_interp::tools::{Action, Given, Session, Setup, show_items};
 use mosaic_ir::Program;
 use mosaic_scene::Size;
 
-struct Acted {
+pub struct Acted {
     session: Session,
 }
 
 /// Shows a component of a file.
-fn start(file: &str, source: &str, component: &str, props: &[(&str, &str)]) -> Acted {
+pub fn start(file: &str, source: &str, component: &str, props: &[(&str, &str)]) -> Acted {
     let project = Project::single(file, source);
     let program: Rc<Program> = super::compile(&project);
     let json = |text: &str| mosaic_base::json::Json::parse(text).expect("this is JSON");
@@ -53,7 +53,7 @@ impl Acted {
     }
 
     #[track_caller]
-    fn act(&mut self, actions: &str) {
+    pub fn act(&mut self, actions: &str) {
         for action in Action::parse_all(actions).expect("these are actions") {
             if let Err(trap) = self.session.act(&action) {
                 panic!("{action}: {trap}\n{}", self.session.tree());
@@ -61,18 +61,24 @@ impl Acted {
         }
     }
 
+    /// What was printed since the last time.
+    pub fn printed(&mut self) -> Vec<String> {
+        let memory = self.session.platform::<Memory>();
+        std::mem::take(&mut memory.expect("the one that was given").printed)
+    }
+
     fn text(&mut self) -> String {
         show_items(&self.session.items())
     }
 
     #[track_caller]
-    fn shows(&mut self, text: &str) {
+    pub fn shows(&mut self, text: &str) {
         let shown = self.text();
         assert!(shown.contains(text), "there is no {text:?} in\n{shown}");
     }
 
     #[track_caller]
-    fn hides(&mut self, text: &str) {
+    pub fn hides(&mut self, text: &str) {
         let shown = self.text();
         assert!(!shown.contains(text), "there is {text:?} in\n{shown}");
     }

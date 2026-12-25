@@ -3,6 +3,7 @@
 //! their pictures.
 
 mod acted;
+mod language;
 mod theme;
 
 use std::path::Path;
