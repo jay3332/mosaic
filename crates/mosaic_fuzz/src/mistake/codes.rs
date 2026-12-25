@@ -23,6 +23,8 @@ pub fn codes_of(chapter: &str) -> Vec<Code> {
         .collect()
 }
 
+const OF_LANGUAGES: &str = "it needs files of other languages next to the program";
+
 /// Codes without a program here, and why.
 pub const NOT_COVERED: &[(&str, &str)] = &[
     (
@@ -52,6 +54,15 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "kernel.unknown",
         "which questions a solver can't answer depends on the solver",
     ),
+    ("language.form", OF_LANGUAGES),
+    ("language.hole", OF_LANGUAGES),
+    ("language.mark", OF_LANGUAGES),
+    ("language.missing", OF_LANGUAGES),
+    ("language.number", OF_LANGUAGES),
+    ("language.pieces", OF_LANGUAGES),
+    ("language.plain", OF_LANGUAGES),
+    ("language.unknown", OF_LANGUAGES),
+    ("language.unused", OF_LANGUAGES),
     (
         "package.changed",
         "it needs a repository of versions and a lock file",

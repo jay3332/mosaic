@@ -89,7 +89,7 @@ Row‹ ¦
 ›{ "alpha" }
 === syntax.bare_block stmt
 ‹if true ¦›{ print("alpha") }
-=== syntax.keyword
+=== syntax.keyword free
 ‹const seventeen =¦let alpha =› 1
 === syntax.misplaced
 const seventeen = 1
