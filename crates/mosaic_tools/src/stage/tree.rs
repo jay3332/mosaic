@@ -70,6 +70,13 @@ struct Draft {
 impl Tree {
     /// What the window of a stage shows now.
     pub(super) fn of(session: &Session, play: &Play) -> Self {
+        Self {
+            lines: fold(Self::with_all(session, play).lines),
+        }
+    }
+
+    /// The same, with a line for each of several views in a row that are the same.
+    pub(super) fn with_all(session: &Session, play: &Play) -> Self {
         let looked_at = match &play.subject {
             Subject::Component { file, .. } => Some(file.as_str()),
             Subject::App(_) => None,
@@ -146,7 +153,7 @@ impl Tree {
                 .is_none_or(|next| next.view.depth <= lines[at].view.depth);
             shorten(&mut lines[at].view, is_last);
         }
-        Self { lines: fold(lines) }
+        Self { lines }
     }
 
     /// As text, with where each view is in the source at the end of its line.
@@ -564,6 +571,18 @@ fn number(value: f32) -> Json {
 }
 
 impl Tree {
+    /// One view with all that is inside, by itself.
+    pub(super) fn part(lines: &[TreeLine]) -> Self {
+        let least = lines.first().map_or(0, |line| line.view.depth);
+        let lines = lines.iter().cloned().map(|mut line| {
+            line.view.depth -= least;
+            line
+        });
+        Self {
+            lines: fold(lines.collect()),
+        }
+    }
+
     /// For programs: a list of views, each with those `inside` it.
     pub fn json(&self, sources: &SourceMap) -> Json {
         fn level(lines: &[TreeLine], sources: &SourceMap) -> Json {
