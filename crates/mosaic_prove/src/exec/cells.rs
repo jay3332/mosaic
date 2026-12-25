@@ -179,7 +179,8 @@ impl Machine<'_> {
             let window = |is_dark| self.stacks.window(Window::new(false, is_dark));
             let mut all: Vec<PileId> = match &self.program.app {
                 Some(app) => {
-                    let has_terminal = app.targets.iter().any(|target| target == "terminal");
+                    let is_terminal = app.targets.iter().any(|target| target == "terminal");
+                    let has_terminal = is_terminal && self.has_cells;
                     let has_window = !has_terminal || app.targets.len() > 1;
                     let kinds = [(has_window, false), (has_terminal, true)];
                     let kinds = kinds.into_iter().filter(|(is_there, _)| *is_there);

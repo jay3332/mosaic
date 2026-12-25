@@ -192,14 +192,13 @@ impl Machine<'_> {
         self.set_needs(if both { a + b } else { a.max(b) });
     }
 
-    /// Compares lengths in an assertion. `None` if this isn't that. `is_plain` says that no size of the layout takes part.
+    /// Compares lengths in an assertion. `None` if this isn't that.
     pub(crate) fn judged_comparison(
         &mut self,
         op: BinaryOp,
         ty: TyId,
         a: &Value,
         b: &Value,
-        is_plain: bool,
     ) -> Option<Formula> {
         use BinaryOp::*;
         let judging = self.judging.clone()?;
@@ -213,7 +212,7 @@ impl Machine<'_> {
         // What always lies this far apart by the rules of the layout isn't equal. In an example, everything is a number, and the engine has
         // rounded it.
         let is_known = judging.slack <= slack_to_prove() && (&a - &b).as_constant().is_some();
-        if is_plain || is_known || self.is_exact(&a, &b) {
+        if is_known || self.is_exact(&a, &b) {
             slack = &none;
         }
         if judging.is_given {

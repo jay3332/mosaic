@@ -146,7 +146,7 @@ impl Machine<'_> {
             .map(|(id, _)| id);
         let le = mosaic_ir::BinaryOp::Le;
         if let Some(px) = px
-            && let Some(holds) = self.judged_comparison(le, px, &a, &b, false)
+            && let Some(holds) = self.judged_comparison(le, px, &a, &b)
         {
             return holds;
         }

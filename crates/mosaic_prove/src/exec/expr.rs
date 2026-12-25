@@ -90,8 +90,9 @@ impl Machine<'_> {
                     let types = &self.program.types;
                     has_no_layout(types, a) && has_no_layout(types, b)
                 };
-                if matches!(op, Lt | Le | Gt | Ge | Eq | Ne)
-                    && let Some(holds) = self.judged_comparison(*op, a.ty, &x, &y, is_plain)
+                if !is_plain
+                    && matches!(op, Lt | Le | Gt | Ge | Eq | Ne)
+                    && let Some(holds) = self.judged_comparison(*op, a.ty, &x, &y)
                 {
                     return Value::Bool(holds);
                 }
@@ -754,6 +755,9 @@ fn has_no_layout(types: &TypeTable, e: &Expr) -> bool {
             has_no_layout(types, a)
         }
         ExprKind::Binary(_, a, b) => has_no_layout(types, a) && has_no_layout(types, b),
+        ExprKind::Call(_, _, values) => values.iter().all(|value| has_no_layout(types, value)),
+        ExprKind::If(_, a, Some(b)) => has_no_layout(types, a) && has_no_layout(types, b),
+        ExprKind::Block(before, Some(a)) => before.is_empty() && has_no_layout(types, a),
         // `t.to.width` is a state with this name.
         ExprKind::SpecAttr(of, _) => matches!(types.get(of.ty), Ty::StateRef(_)),
         _ => false,

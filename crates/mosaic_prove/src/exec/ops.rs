@@ -1,7 +1,9 @@
 //! Operators and conversions.
 
+use std::collections::HashSet;
+
 use mosaic_ir::{BinaryOp, Conversion, Dim, IntTy, Ty, TyId, UnaryOp, const_intrinsics as c};
-use mosaic_solver::{Formula, Rational, Term};
+use mosaic_solver::{Definition, Formula, Rational, Term};
 
 use super::Machine;
 use super::expr::whole;
@@ -201,11 +203,27 @@ impl Machine<'_> {
         self.outside_unless_finite(&exact, digits);
         match digits {
             None => {
-                let is_whole = |t: &Term| self.g.cx.is_whole(t);
-                if !(is_whole(x) && is_whole(y) && is_whole(&exact)) {
-                    self.computed.insert(exact.clone());
-                }
-                exact
+                let before = self.rounded_often(x).max(self.rounded_often(y));
+                let often = match before {
+                    _ if self.is_never_rounded(op, x, y, &exact) => before,
+                    None => Some(false),
+                    Some(_) => Some(true),
+                };
+                let Some(often) = often else {
+                    return exact;
+                };
+                let is_input = exact.constant().is_zero() && exact.parts().len() == 1;
+                let result = if is_input && self.rounded_often(&exact).is_none() {
+                    // `d * 3 / 3` isn't always `d`, which nobody has rounded, so it gets a name of its own.
+                    let own = self.g.cx.real("", self.g.cx.range(&exact));
+                    let same = self.g.cx.eq(&own, &exact);
+                    self.g.cx.fact(same);
+                    own
+                } else {
+                    exact
+                };
+                *self.computed.entry(result.clone()).or_default() |= often;
+                result
             }
             Some(digits) => self.g.cx.rounded_to(exact, products, digits),
         }
@@ -444,12 +462,71 @@ impl Machine<'_> {
         }
     }
 
+    /// Whether an operation on two sizes always gives a number that a `float` has.
+    fn is_never_rounded(&self, op: BinaryOp, x: &Term, y: &Term, exact: &Term) -> bool {
+        let is_whole = |t: &Term| self.g.cx.is_whole(t);
+        if is_whole(x) && is_whole(y) && is_whole(exact) {
+            return true;
+        }
+        let is_power = |t: &Term| {
+            let value = t.as_constant().map(|v| v.to_f64().abs());
+            value.is_some_and(|v| v.is_normal() && v.to_bits() << 12 == 0)
+        };
+        match op {
+            BinaryOp::Mul => is_power(x) || is_power(y),
+            BinaryOp::Div => is_power(y),
+            // Sizes that the window gives are multiples of 1/64, and so are their sums.
+            _ => {
+                let g = &self.g;
+                let given = [&g.given_width, &g.given_height, &g.window.0, &g.window.1];
+                let is_fine = |t: &Term| {
+                    let is_part = |v: &Rational| (v * &Rational::from(64)).is_integer();
+                    is_part(t.constant())
+                        && (t.parts().iter())
+                            .all(|(var, by)| by.is_integer() && given.contains(&&Term::from(*var)))
+                };
+                is_fine(x) && is_fine(y)
+            }
+        }
+    }
+
+    /// Whether the program has rounded a size more than once, or `None` if it never has. The largest of some and one of two are as rounded as
+    /// what they are chosen from.
+    fn rounded_often(&self, size: &Term) -> Option<bool> {
+        let mut seen = HashSet::new();
+        let mut open = vec![size];
+        let mut often = None;
+        while let Some(size) = open.pop() {
+            if let Some(known) = self.computed.get(size) {
+                often = often.max(Some(*known));
+                continue;
+            }
+            for (var, _) in size.parts() {
+                if !seen.insert(*var) {
+                    continue;
+                }
+                match &self.g.cx.solver.vars().info(*var).definition {
+                    Some(Definition::Ite(_, terms)) => open.extend(terms),
+                    Some(Definition::Max(terms) | Definition::Min(terms)) => open.extend(terms),
+                    None => {}
+                }
+            }
+        }
+        often
+    }
+
     /// Whether a size is less than another one, and whether it is the same, if the program has rounded one of them and they may be almost the
     /// same: then either is possible.
     pub(super) fn order(&mut self, a: &Term, b: &Term) -> Option<(Formula, Formula)> {
-        if !self.computed.contains(a) && !self.computed.contains(b) {
+        if self.computed.is_empty() {
             return None;
         }
+        // Rounding once keeps the order, so what is at most a `float` isn't more than it afterwards.
+        let keeps_order = match (self.rounded_often(a), self.rounded_often(b)) {
+            (None, None) => return None,
+            (Some(false), None) | (None, Some(false)) => true,
+            _ => false,
+        };
         // Far more than rounding makes of the largest sizes that there are, and far less than anybody sees.
         let slack = Term::from(Rational::new(1, 1 << 24));
         let is_less = self.g.cx.lt(&(a + &slack), b);
@@ -467,6 +544,10 @@ impl Machine<'_> {
         self.g.cx.fact(less.clone().implies(!&is_more));
         self.g.cx.fact(equal.clone().implies(!&less & !is_less & !is_more));
         let more = !(less.clone() | &equal);
+        if keeps_order {
+            self.g.cx.fact(self.g.cx.le(a, b).implies(!&more));
+            self.g.cx.fact(self.g.cx.le(b, a).implies(!&less));
+        }
         let turned = (more, equal.clone());
         self.orders.insert((b.clone(), a.clone()), turned);
         let known = (less, equal);

@@ -25,7 +25,7 @@ mod theme;
 mod unknown;
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -224,10 +224,13 @@ pub struct Machine<'p> {
     pub(crate) stacks: Rc<Stacks>,
     /// Tokens that are constant in a theme.
     pub(crate) worked_out: Rc<WorkedOut>,
-    /// Sizes that the program computes, and so rounds.
-    computed: HashSet<Term>,
+    /// Sizes that the program computes, and so rounds: whether that happens more than once on the way.
+    computed: HashMap<Term, bool>,
     /// What [`Machine::order`] has said.
     orders: HashMap<(Term, Term), (Formula, Formula)>,
+    /// Whether the themes of a terminal are asked about, too. Its sizes are rounded to cells afterwards, so whether everything fits there is
+    /// another question.
+    pub(crate) has_cells: bool,
     /// The component that is looked at.
     pub(crate) shown: Option<mosaic_ir::CompId>,
     /// Constraints on everything, and the boxes.
@@ -316,8 +319,9 @@ impl<'p> Machine<'p> {
             program,
             stacks: Rc::new(Stacks::of(program)),
             worked_out: Rc::default(),
-            computed: HashSet::new(),
+            computed: HashMap::new(),
             orders: HashMap::new(),
+            has_cells: true,
             shown: None,
             g,
             texts: Texts::default(),

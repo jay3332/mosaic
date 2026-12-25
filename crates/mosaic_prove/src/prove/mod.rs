@@ -33,9 +33,9 @@ pub(crate) fn slack_to_refute() -> Rational {
     Rational::new(1, 16)
 }
 
-/// How precisely an example has to meet the conditions of a `spec`, in px.
+/// How precisely an example has to meet the conditions of a `spec`, in px. They are about inputs, which no layout has rounded.
 pub(crate) fn slack_of_givens() -> Rational {
-    Rational::new(1, 64)
+    Rational::ZERO
 }
 
 /// The most reasons that an unknown answer names.
@@ -414,6 +414,7 @@ impl<'p> Prover<'p> {
         if self.assumed.usual_texts {
             machine.texts.usual = Some(self.options.measure.clone());
         }
+        machine.has_cells = !self.assumed.usual_window;
         let scope = machine.show(comp);
         if self.assumed.usual_window {
             let g = &mut machine.g;

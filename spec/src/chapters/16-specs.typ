@@ -81,6 +81,10 @@ The answer for an assertion is one of these:
 #error-rule("spec.refuted")[An assertion is refuted.]
 #error-rule("spec.unknown")[An assertion is neither proved nor refuted.]
 
+*Sizes.* What the layout gives is rounded to numbers of 32 bits, so two edges that meet can be a tiny bit apart. Where a size, an edge or a position of a view takes part, $a <= b$, $a >= b$ and $a = b$ are also proved if the difference is at most 1/32 px, and nothing is refuted because of a difference below 1/16 px. `<`, `>` and `!=` get nothing of this, so a statement and its opposite are never both proved. Everything else is compared as the program compares it: constants, tokens, properties, state, and what is computed from them, with its rounding. So `0.1px + 0.2px == 0.3px` is false. A `given` has no tolerance.
+
+*Themes.* An assertion holds in all themes that the component can be in: those of the `app`, or those of the program without one, and each one that the program names with `theme:`. If `terminal` is among the targets, it also holds in the themes of a terminal.
+
 *Tested* is a fourth word, for what was only tried with some inputs, such as a kernel with `verify sampled(n)`. It can't be given for an `assert`, and nobody may call it proved.
 
 `spec.unknown` says something about the implementation and not about the program. It is the one case, with #code-ref("kernel.unknown"), in which an implementation can reject a program that another one accepts. So there is a part of the language where the answer can't be _unknown_:
