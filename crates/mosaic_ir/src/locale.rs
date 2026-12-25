@@ -507,6 +507,7 @@ impl Pass {
             locals: IndexVec::from_iter([self.new_local(span)]),
             expr: Expr::new(ExprKind::Match(Box::new(given), arms), self.ty, span),
             deps: BitSet::new(),
+            needs_size: false,
         })
     }
 

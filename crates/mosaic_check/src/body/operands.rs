@@ -5,6 +5,7 @@ use mosaic_ir::{Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::Body;
+use super::mismatch::as_angle;
 
 impl<'a> Body<'_, 'a> {
     /// An operator between types that it doesn't work on.
@@ -42,6 +43,17 @@ impl<'a> Body<'_, 'a> {
             )
         };
         let mut diagnostic = Diagnostic::error("type.operator", span, message);
+        let sign_there = Span::new(span.file, a.span.end, b.span.start);
+        if self
+            .c
+            .text(sign_there)
+            .trim_start()
+            .starts_with(&format!("{sign}="))
+        {
+            let diagnostic = self.wrong_change(diagnostic, op, (left, right), (a, b), span);
+            self.report(diagnostic);
+            return;
+        }
         let (kx, ky) = (self.c.kind(x).clone(), self.c.kind(y).clone());
         let below_x = self.c.below_optionals(x);
         let below_y = self.c.below_optionals(y);
@@ -114,7 +126,7 @@ impl<'a> Body<'_, 'a> {
                     };
                     let new = wrap(self, side, name);
                     diagnostic = diagnostic.fix(
-                        FixStatus::Certain,
+                        FixStatus::Likely,
                         format!("make both a `{name}`"),
                         side.span,
                         new,
@@ -152,18 +164,89 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
+    /// The same for `a += b`, where `a` has to stay a place: only `b` or the whole line can be written in another way.
+    fn wrong_change(
+        &mut self,
+        diagnostic: Diagnostic,
+        op: Op,
+        (left, right): (&Expr, &Expr),
+        (a, b): (&'a ast::Expr, &'a ast::Expr),
+        span: Span,
+    ) -> Diagnostic {
+        let (x, y) = (left.ty, right.ty);
+        if self.c.below_optionals(x) != x || self.c.below_optionals(y) != y {
+            let side = if self.c.below_optionals(x) != x { a } else { b };
+            return diagnostic
+                .label(side.span, "this can be `none`")
+                .note("`??` gives another value in that case, and `if let` tests it");
+        }
+        if self.is_growing(left)
+            && let Some(fix) = self.start_as(left, y)
+        {
+            let mut diagnostic = diagnostic;
+            diagnostic.fixes.push(fix);
+            return diagnostic;
+        }
+        let place = self.c.text(a.span);
+        let value = self.c.text(b.span);
+        // What finds the place would run twice.
+        let twice = !place.contains('(');
+        match (self.c.kind(x).clone(), self.c.kind(y).clone()) {
+            (Ty::Str, _) if op == Op::Add && !value.contains(['"', '\n']) => diagnostic.fix(
+                FixStatus::Likely,
+                "put it into a text",
+                b.span,
+                match b.kind {
+                    ast::ExprKind::Number(_) => format!("\"{value}\""),
+                    _ => format!("\"${{{value}}}\""),
+                },
+            ),
+            (Ty::List(_), Ty::List(_)) if op == Op::Add && x == y && twice => diagnostic.fix(
+                FixStatus::Likely,
+                "use `concat`",
+                span,
+                format!("{place} = {place}.concat({value})"),
+            ),
+            (Ty::List(item), _) if op == Op::Add && self.fits(y, item) => diagnostic.fix(
+                FixStatus::Likely,
+                "use `push`",
+                span,
+                format!("{place}.push({value})"),
+            ),
+            (Ty::Int(IntTy::I32), Ty::Float) => {
+                let diagnostic =
+                    diagnostic.note(format!("`{place}` is an `int`, which keeps no fraction"));
+                match twice {
+                    true => diagnostic.fix(
+                        FixStatus::Likely,
+                        "round what comes out",
+                        span,
+                        format!("{place} = (float({place}) {} {value}).round()", op.text()),
+                    ),
+                    false => diagnostic,
+                }
+            }
+            (Ty::Float | Ty::Float32, Ty::Int(int)) if int == IntTy::I32 || int.bits() < 32 => {
+                self.with_float(diagnostic, y, x, b.span)
+            }
+            (Ty::Dim(_), _) if !matches!(op, Op::Mul | Op::Div) => {
+                self.dimension_note(diagnostic, x, b, y)
+            }
+            (Ty::Int(_), Ty::Int(_)) => {
+                diagnostic.note("both sides must have the same integer type")
+            }
+            _ => diagnostic,
+        }
+    }
+
     /// The conversion of a whole number at `span` that stands beside a `float` or `float32`.
     fn with_float(&self, diagnostic: Diagnostic, whole: TyId, to: TyId, span: Span) -> Diagnostic {
         let Some(new) = self.as_float(whole, to, span) else {
             return diagnostic;
         };
         let (whole, name) = (self.show(whole), self.show(to));
-        // `float(n).to_float32()` can lose digits.
-        let status = match new.starts_with(&format!("{name}(")) {
-            true => FixStatus::Certain,
-            false => FixStatus::Likely,
-        };
-        diagnostic.fix(status, format!("make the `{whole}` a `{name}`"), span, new)
+        let title = format!("make the `{whole}` a `{name}`");
+        diagnostic.fix(FixStatus::Likely, title, span, new)
     }
 
     /// Whether a value is the variable that is being assigned to.
@@ -190,9 +273,10 @@ impl<'a> Body<'_, 'a> {
             );
         }
         let text = self.c.text(other.span);
-        if matches!(dimension, TypeTable::PX | TypeTable::FR | TypeTable::DEG)
-            && self.fits(ty, TypeTable::FLOAT)
-        {
+        if dimension == TypeTable::DEG && self.fits(ty, TypeTable::FLOAT) {
+            return as_angle(diagnostic, other.span, text);
+        }
+        if matches!(dimension, TypeTable::PX | TypeTable::FR) && self.fits(ty, TypeTable::FLOAT) {
             return diagnostic.fix(
                 FixStatus::Likely,
                 format!("make the number a `{name}`"),

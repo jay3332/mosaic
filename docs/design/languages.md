@@ -272,7 +272,7 @@ Nothing of this appears in a program without a folder `languages` and without `l
 | `language.unused` | warning | An entry whose text isn't in the program. If one is missing that is nearly the same, both are named together. If only the name of a hole changed, the fix is certain |
 | `language.hole` | error | A hole that the text doesn't have. A warning if one was left out |
 | `language.form` | error | A form that the language doesn't have (`few` in German), or a missing one (Russian without `many`). When a text has forms in one language, those that need them must have them too. Japanese doesn't, because there one text is right for all numbers |
-| `language.plain` | warning | A literal that is shown, but goes through a `string` on its way: "Make `title` a `Words`", as a certain fix, or `raw` |
+| `language.plain` | warning | A literal that is shown, but goes through a `string` on its way: "Make `title` a `Words`", as a fix that somebody has to look at, because `raw` before the text can be meant as well |
 | `language.pieces` | warning | A sentence made of parts, such as `"Delete " + kind`, or a literal in a hole. The order of words differs between languages |
 | `language.number` | warning | A `float`, `Date`, `Time` or `Duration` in a hole of a text without `text()`, `money()`, … |
 | `language.mark` | error | A `<1>` that isn't closed or that the text doesn't have |

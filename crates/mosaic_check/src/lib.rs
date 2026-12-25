@@ -7,6 +7,7 @@ mod assets;
 mod body;
 mod bounds;
 mod checker;
+mod circles;
 pub mod codes;
 mod collect;
 mod comps;
@@ -48,6 +49,7 @@ mod themes;
 mod tokens;
 mod traits;
 mod types;
+mod unused;
 mod used;
 
 pub use apps::start;

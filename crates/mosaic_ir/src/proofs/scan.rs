@@ -248,6 +248,9 @@ impl<'p> Scan<'p> {
             match &comp.kind {
                 CompKind::Layout(func) | CompKind::Draw(func) => {
                     open.extend(params(&program.funcs[*func]));
+                    if let Some(pixel) = &comp.pixel {
+                        open.extend(params(&program.funcs[pixel.func]));
+                    }
                 }
                 CompKind::Platform(_) => {
                     let events = comp.events.iter().flat_map(|event| &event.params);

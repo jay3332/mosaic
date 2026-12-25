@@ -1,0 +1,116 @@
+//! Declarations for the package `shapes`.
+
+/// Where something is.
+export enum Side {
+  case left
+  case right
+  case top
+}
+
+export extern js "shapes" version "1" {
+  /// A point.
+  struct ShapesPoint {
+    x: float
+    y: float
+  }
+
+  /// A shape on the page.
+  type Shape = "Shape"
+
+  /// How a shape looks.
+  struct Look {
+    /// A color, such as `red`.
+    color: string? = none
+    width: string? = none
+    side: Side? = none
+    points: List<ShapesPoint>
+    parent: Look? = none
+  }
+
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+
+  /// JavaScript's `Date`: a moment, in milliseconds since 1970.
+  type JsDate = "Date"
+
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+  func js_date(ms: float) -> JsDate = "(ms) => new Date(ms)"
+  func js_date_ms(date: JsDate) -> float = "(date) => date.getTime()"
+
+  /// The version.
+  const version: string
+  const origin: ShapesPoint
+  const count: int
+
+  /// The area of a shape.
+  pure func area(points: List<ShapesPoint>) -> float
+
+  /// Draws a `Shape`, with a look.
+  ///
+  /// `mode` is `source-over` or `xor`.
+  func draw(
+    target: Shape,
+    look: Look? = none,
+    mode: string? = none,
+    on_click: ((ShapesPoint) -> void)? = none,
+  ) =
+    "(target, look, mode, on_click) => module.draw(target, { ...look, ...(on_click && { onClick: on_click }) }, mode)"
+
+  /// A program has the name of an element, but no element.
+  func show(target: Shape, into: string)
+
+  func find(name: string) -> Shape?
+
+  /// Two forms, of which the second one works.
+  func parse(text: string) -> ShapesPoint
+
+  func largest(values: List<float>) -> float = "(values) => module.largest(...values)"
+  async func load(url: string) -> Result<Shape, string>
+  async func wait(ms: float) -> Result<void, string>
+  func when(date: JsDate, side: Side) -> JsDate
+  func each(points: List<ShapesPoint>, callback: (ShapesPoint, int) -> bool)
+
+  func groups(points: Map<string, List<ShapesPoint>>, names: Set<string>, pair: (float, string)) -> Bytes
+
+  func same(a: ShapesPoint, b: ShapesPoint) -> bool
+
+  // Check: Do 64 bits hold every number? The package has `bigint`, which has no limit. A larger one from it
+  // stops the program.
+  func large(value: int64) -> int64
+
+  /// What can't be said.
+  func anything(value: JsValue)
+
+  func several() -> JsValue?
+  func maker() -> () -> void
+
+  /// `key` is `color`, `width`, `side`, `points`, `parent`, `for` or `onClick`.
+  func computed(key: string)
+
+  /// `tree` is the package's `Tree`, as JSON.
+  func walk(tree: JsValue)
+
+  func match_(match_: string) -> float = "module.match"
+
+  /// Makes a shape.
+  func shapes(name: string) -> Shape = "module.default"
+
+  // `Shape`
+  func new_shape(name: string, look: Look? = none, on_click: ((ShapesPoint) -> void)? = none) -> Shape =
+    "(name, look, on_click) => new module.Shape(name, { ...look, ...(on_click && { onClick: on_click }) })"
+  func shape_make() -> Shape = "() => module.Shape.make()"
+  func shape_name(shape: Shape) -> string = "(shape) => shape.name"
+
+  /// Moves it.
+  func shape_move_to(shape: Shape, x: float, y: float) -> Shape = "(shape, x, y) => shape.moveTo(x, y)"
+
+  func shape_get_area(shape: Shape) -> float = "(shape) => shape.getArea()"
+  func shape_add_all(shape: Shape, others: List<Shape>) = "(shape, others) => shape.addAll(...others)"
+  async func shape_load(shape: Shape, url: string) -> Result<string, string> =
+    "(shape, url) => shape.load(url)"
+}
+
+// Left out:
+// - has a type from a package that isn't installed: `load(options)`, `other`
+// - has a name that can't be written in Mosaic: `Look.for`

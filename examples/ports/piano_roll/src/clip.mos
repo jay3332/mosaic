@@ -1,0 +1,107 @@
+//! What is copied, as text for the clipboard. Other text is ignored when something is pasted.
+
+import lanes.{Lane, LaneItem}
+import note_editing.{highest_note}
+import track.{Note, last_tick}
+
+/// Notes, or the values of one lane. Their ticks count from the start of what was copied.
+export enum Clip {
+  case notes(List<Note>)
+  case values(Lane, List<LaneItem>)
+
+  computed text: string = match self {
+    case notes(notes) => json.encode(NotesClip(kind: "piano_notes", notes: notes))
+    case values(lane, items) => json.encode(ValuesClip(kind: "control_events", lane: lane, items: items))
+  }
+
+  /// The text can be from anywhere, so what can't be in a song is left out.
+  static func read(text: string) -> Clip? {
+    if let clip = json.decode<NotesClip>(text).value, clip.kind == "piano_notes" {
+      return .notes(clip.notes.filter(is_note))
+    }
+    let clip = json.decode<ValuesClip>(text).value else { return none }
+    if clip.kind != "control_events" { return none }
+    return .values(clip.lane, clip.items.filter(i => is_tick(i.tick) && fits(i.value, clip.lane)))
+  }
+}
+
+/// A note that began before what was chosen has a tick below 0.
+func is_tick(tick: int) -> bool = tick >= -last_tick && tick <= last_tick
+
+func is_note(note: Note) -> bool =
+  is_tick(note.tick)
+  && is_tick(note.duration)
+  && note.duration >= 0
+  && note.number == note.number.clamp(0, highest_note)
+  && note.velocity == note.velocity.clamp(1, 127)
+
+/// A file can have a faster tempo than one can draw.
+func fits(value: float, lane: Lane) -> bool = value >= 0.0 && (lane == .tempo || value <= lane.highest)
+
+struct NotesClip {
+  kind: string
+  notes: List<Note>
+}
+
+struct ValuesClip {
+  kind: string
+  lane: Lane
+  items: List<LaneItem>
+}
+
+/// Notes for the clipboard, from the start of the selection, or else from the first of them.
+export func copied_notes(notes: List<Note>, start: int? = none) -> Clip? {
+  let first = notes.map(n => n.tick)
+  if first.is_empty { return none }
+  let from = start ?? first.min()
+  return .notes(notes.map(n => n.with(tick: n.tick - from)))
+}
+
+export func copied_values(lane: Lane, items: List<LaneItem>) -> Clip? {
+  if items.is_empty { return none }
+  let from = items.map(i => i.tick).min()
+  return .values(lane, items.map(i => i.with(tick: i.tick - from)))
+}
+
+const pair: List<Note> = [
+  Note(id: 3, tick: 480, duration: 240, number: 60, velocity: 90),
+  Note(id: 4, tick: 960, duration: 120, number: 64, velocity: 100),
+]
+
+test "notes go to the clipboard and back" {
+  let clip = copied_notes(pair, start: 240) else { return }
+  expect Clip.read(clip.text) == .notes([pair[0].with(tick: 240), pair[1].with(tick: 720)])
+}
+
+test "without a selection the first note is at the start" {
+  expect copied_notes(pair) == .notes([pair[0].with(tick: 0), pair[1].with(tick: 480)])
+  expect copied_notes([]) == none
+}
+
+test "values go to the clipboard and back with their lane" {
+  let items = [LaneItem(id: 1, tick: 100, value: 7.0), LaneItem(id: 2, tick: 50, value: 9.0)]
+  let clip = copied_values(.controller(11), items) else { return }
+  expect clip == .values(.controller(11), [items[0].with(tick: 50), items[1].with(tick: 0)])
+  expect Clip.read(clip.text) == clip
+}
+
+test "what can't be in a song isn't pasted" {
+  let good = pair[0]
+  let bad = [
+    good.with(number: 128),
+    good.with(number: -1),
+    good.with(velocity: 0),
+    good.with(duration: -1),
+    good.with(tick: 2000000000),
+  ]
+  expect Clip.read(Clip.notes(bad.concat([good])).text) == .notes([good])
+  let items = [-1.0, 0.0, 127.0, 128.0, 1000000000000.0].map(v => LaneItem(tick: 0, value: v))
+  expect Clip.read(Clip.values(.controller(7), items).text) == .values(.controller(7), items.slice(1, 3))
+  expect Clip.read(Clip.values(.tempo, items).text) == .values(.tempo, items.drop(1))
+}
+
+test "other text is not a clip" {
+  for text in ["", "hello", "[1, 2]", "{}", "{\"kind\": \"other\", \"notes\": []}"] {
+    expect Clip.read(text) == none
+  }
+}

@@ -579,6 +579,9 @@ def main():
                 out += changes
     text = "\n".join(out) + "\n"
     (OUT / "cldr.txt").write_text(text, encoding="utf-8")
+    # What the checker needs of it, which would have all of it in it otherwise.
+    forms = [line for line in text.splitlines(keepends=True) if line[0] in "=@pok"]
+    (OUT / "forms.txt").write_text("".join(forms), encoding="utf-8")
     print(len(bases), "languages,", len(text.encode()), "bytes")
     (OUT / "names.txt").write_text(own_names(bases, regions), encoding="utf-8")
     (OUT / "english.txt").write_text(english_names(bases, regions), encoding="utf-8")

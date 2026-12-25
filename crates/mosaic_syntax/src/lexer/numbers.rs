@@ -43,7 +43,7 @@ fn split(text: &str) -> (&str, &str) {
     text.split_at(i)
 }
 
-fn unit(suffix: &str) -> Option<Unit> {
+pub(crate) fn unit(suffix: &str) -> Option<Unit> {
     Some(match suffix {
         "px" => Unit::Px,
         "fr" => Unit::Fr,
@@ -165,8 +165,12 @@ impl Lexer<'_> {
         match last.kind {
             T::RParen | T::RBracket | T::RBrace | T::Number | T::Char | T::Color => true,
             T::Str | T::StrEnd | T::True | T::False | T::None => true,
-            // `c ? .5 : 1` is far more likely than `x?.0` with a space in it.
-            T::Question | T::Not => touches,
+            // `x? .0`, but `c ? .5 : 1`
+            T::Question => {
+                let start = last.span.start;
+                touches || before.next().is_some_and(|t| t.span.end == start)
+            }
+            T::Not => touches,
             // `raw .5`
             T::Raw | T::Bind | T::Expect | T::Watch | T::When => touches,
             kind if kind.is_name() => true,
@@ -312,6 +316,14 @@ impl Lexer<'_> {
                 | "f64"
         ) || (suffix.starts_with(['u', 'i']) && suffix[1..].parse::<u8>().is_ok());
         if typed {
+            let is_float = suffix.to_lowercase().starts_with(['f', 'd']);
+            let is_whole = digits.bytes().all(|b| b.is_ascii_digit() || b == b'_');
+            let (title, text) = if is_float && is_whole {
+                // Without it, `10f / 4` would become a division of whole numbers.
+                (format!("write `{digits}.0`"), ".0")
+            } else {
+                (format!("remove `{suffix}`"), "")
+            };
             self.report(
                 Diagnostic::error(
                     "syntax.unit",
@@ -319,7 +331,7 @@ impl Lexer<'_> {
                     format!("numbers have no type suffix such as `{suffix}`"),
                 )
                 .note("The type of a number comes from where it is used.")
-                .fix(FixStatus::Certain, format!("remove `{suffix}`"), span, ""),
+                .fix(FixStatus::Certain, title, span, text),
             );
             return;
         }
@@ -342,7 +354,9 @@ impl Lexer<'_> {
             Diagnostic::error("syntax.unit", span, format!("`{suffix}` is not a unit"))
                 .note("Units are `px fr deg ms s min h % x kb mb`.");
         if matches!(lower.as_str(), "em" | "rem") {
-            if let Ok(value) = digits.replace('_', "").parse::<f64>() {
+            if let Ok(value) = digits.replace('_', "").parse::<f64>()
+                && (value * 16.0).is_finite()
+            {
                 let text = format!("{}px", value * 16.0);
                 diagnostic = diagnostic
                     .fix(

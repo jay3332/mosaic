@@ -86,6 +86,7 @@
       { pattern: new RegExp('\\/\\*(?:' + comment + ')*(?:\\*\\/|$)'), greedy: true },
       { pattern: /\/\/.*/, greedy: true }
     ],
+    'raw-string': { pattern: /(#+)(?:"""[^]*?"""|"(?!"")[^\n]*?")\1/, greedy: true, alias: 'string' },
     'triple-quoted-string': {
       pattern: new RegExp('"""(?:\\\\[^]|(?!""")[^\\\\$]|\\$(?!\\{)|\\$\\{' + code + '\\})*"""'),
       greedy: true,

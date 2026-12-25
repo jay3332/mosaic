@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-# Only for `tests/blocks.rs`, `tests/library.rs`, `tests/words.rs` and `tests/components`, which compile the standard library with the checker: `cargo test --features check`.
+# Only for `tests/blocks.rs`, `tests/library.rs`, `tests/pixels.rs`, `tests/words.rs` and `tests/components`, which compile the standard library with the checker: `cargo test --features check`.
 check = ["dep:mosaic_check"]
 
 [dependencies]
@@ -20,6 +20,7 @@ mosaic_ir.workspace = true
 mosaic_locale = { workspace = true, features = ["data"] }
 mosaic_paint.workspace = true
 mosaic_scene.workspace = true
+mosaic_shader.workspace = true
 mosaic_text.workspace = true
 
 [dev-dependencies]
@@ -32,6 +33,10 @@ required-features = ["check"]
 
 [[test]]
 name = "library"
+required-features = ["check"]
+
+[[test]]
+name = "pixels"
 required-features = ["check"]
 
 [[test]]

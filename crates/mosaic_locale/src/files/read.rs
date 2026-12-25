@@ -25,6 +25,8 @@ pub struct File {
     entries: Vec<Entry>,
     /// The entries of each text.
     places: HashMap<Message, Vec<usize>>,
+    /// The texts whose translation has a mistake, with their scopes. They aren't among the entries, but they aren't missing either.
+    wrong: Vec<(Option<String>, Message)>,
 }
 
 /// A text with its translation.
@@ -117,6 +119,7 @@ impl File {
                 file,
                 entries: Vec::new(),
                 places: HashMap::new(),
+                wrong: Vec::new(),
             },
             written: Vec::new(),
         };
@@ -134,6 +137,13 @@ impl File {
         let places = self.places.get(text)?;
         let mut entries = places.iter().map(|i| &self.entries[*i]);
         entries.find(|entry| entry.scope.as_deref() == scope)
+    }
+
+    /// Whether there is a translation for a place in the program that has a mistake, which is told already.
+    pub(super) fn is_wrong(&self, used: &Used) -> bool {
+        let is_here = |scope: &Option<String>| scope.is_none() || *scope == used.scope;
+        let mut wrong = self.wrong.iter();
+        wrong.any(|(scope, text)| *text == used.text && is_here(scope))
     }
 
     /// The translation for a place in the program, if there is one that is finished and fits. One for its scope comes first.
@@ -238,6 +248,7 @@ impl Reader<'_> {
             also: None,
         };
         let Some(said) = self.said(&entry.value, &around) else {
+            self.read.wrong.push((scope.map(str::to_owned), text));
             return;
         };
         let place = self.read.entries.len();

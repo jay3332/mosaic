@@ -18,7 +18,7 @@ mod pattern;
 mod pools;
 mod postfix;
 mod primary;
-mod recover;
+pub(crate) mod recover;
 mod stmt;
 mod style;
 mod system;
@@ -165,6 +165,7 @@ impl<'a> Parser<'a> {
             names: NameCache::new(),
             pools: pools::Pools::default(),
         };
+        parser.expect_lexed();
         parser.pass_errors();
         parser
     }
@@ -176,7 +177,8 @@ impl<'a> Parser<'a> {
         self.report_braces_in_strings();
         self.report_late_module_docs();
         self.restore_split_tokens();
-        self.diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
+        self.doubt_fixes();
+        self.sort_diagnostics();
         Parsed {
             module,
             tokens: self.tokens,

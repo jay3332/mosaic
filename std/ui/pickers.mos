@@ -280,7 +280,9 @@ export component ListBox<T: Equatable> {
   }
 }
 
-/// One choice out of many, in a list that opens.
+/// One choice out of many, in a list that opens. With `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
+///
+/// `use Quiet` leaves the outline out until the pointer is over it, for one in each row of a table or a list. `use Small` makes it lower.
 export component Select<T: Equatable> {
   property label: Words
   property options: List<T>
@@ -294,49 +296,72 @@ export component Select<T: Equatable> {
   property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
+  /// `use Small` sets it.
+  property height: px = control.height
+  /// `use Quiet` sets it.
+  property quiet: bool = false
   event change(value: T)
   consume focus
   /// Where the open list begins.
   state start: int? = none
   state field_width = 0px
   computed chosen_at = if let chosen = value { options.index_of(chosen) } else { none }
+  /// About as wide as the longest name, so that what stands beside it seldom moves with a choice.
+  computed widest =
+    7px * min(options.fold(placeholder.count, (most, option) => max(most, name(option).count)), 24)
 
   Field(
     label: if hide_label { "" } else { label },
     hint: hint,
     error: error,
     named: true,
+    width: if hide_label { .auto } else { .fill },
     on label_click => focus.to("choice"),
   ) {
-    Row(
-      id: "choice",
-      use Outline(wrong: error != "", opens: true, open: start != none),
-      role: .combo_box,
-      label: label,
-      hint: if error == "" { hint } else { error },
-      value_text: value.map(name) ?? placeholder,
-      expanded: start != none,
-      // What `row` shows can be higher than a line.
-      height: if row == none { control.height } else { .hug },
-      min_height: control.height,
-      pad_x: space.md,
-      gap: space.xs,
-      on resize(size) => field_width = size.width,
-      on click => start = if start == none { chosen_at ?? 0 } else { none },
-      on key(k) {
-        if start != none { return false }
-        if k.is(.down) || k.is(.up) {
-          start = chosen_at ?? 0
-        } else if k.is(.character) {
-          start = jump(options.map(name), k.text.lower(), chosen_at ?? -1) ?? chosen_at ?? 0
-        } else {
-          return false
-        }
-        return true
-      },
-    ) {
+    if quiet {
+      // The words begin where those above and below them begin, and the room beside them reaches out.
+      Row {
+        QuietPlace(by: space.sm + if control.height < 24px { 0px } else { 1px }, min_width: 0px) { choice() }
+      }
+    } else {
+      choice()
+    }
+  }
+
+  func choice() -> View = Column(
+    id: "choice",
+    use Outline(wrong: error != "", opens: true, open: start != none),
+    role: .combo_box,
+    label: label,
+    hint: if error == "" { hint } else { error },
+    value_text: value.map(name) ?? placeholder,
+    expanded: start != none,
+    // What `row` shows can be higher than a line.
+    height: if row == none { height } else { .hug },
+    min_height: height,
+    pad_x: if quiet || height < control.height { space.sm } else { space.md },
+    justify: .center,
+    when quiet && error == "" && start == none && !focus_visible {
+      set background = .clear
+      set border = Border(.clear)
+    },
+    when quiet && start == none && hovered && !disabled { set background = color.hover },
+    on resize(size) => field_width = size.width,
+    on click => start = if start == none { chosen_at ?? 0 } else { none },
+    on key(k) {
+      if start != none { return false }
+      if k.is(.down) || k.is(.up) {
+        start = chosen_at ?? 0
+      } else if k.is(.character) {
+        start = jump(options.map(name), k.text.lower(), chosen_at ?? -1) ?? chosen_at ?? 0
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    ChoiceAndIcon(gap: space.xs, wish: if quiet || row != none { 0px } else { widest }) {
       Box(
-        fill: true,
         min_width: 0px,
         pad_y: if row == none { 0px } else { space.xs },
         color: if value == none { color.text_muted } else { color.text },
@@ -352,44 +377,79 @@ export component Select<T: Equatable> {
         }
       }
       Icon(.chevrons_up_down, size: control.icon, color: color.text_muted)
-      if start != none {
-        Layer(
-          anchor: .below,
-          gap: space.xs,
-          width: .hug,
-          // It keeps away from the edge of the window.
-          pad_end: space.sm,
-          min_width: field_width + space.sm,
-          max_width: max(field_width, widest_list) + space.sm,
-          transform_origin: .top_start,
-          enter: Transition(opacity: 0%, scale: 0.97),
-          exit: .fade,
-          on dismiss => start = none,
-          on key(k) {
-            if k.is(.tab) { start = none }
-            return false
-          },
-        ) {
-          EntryPanel {
-            if options.is_empty {
-              Row(use Entry, cursor: .auto, color: color.text_muted) { Text("Nothing to choose from") }
-            }
-            Entries(
-              label: label,
-              items: options,
-              name: name,
-              row: row,
-              value: value,
-              start: start,
-              on choose(option) {
-                change(option)
-                start = none
-              },
-            )
+    }
+    if start != none {
+      Layer(
+        anchor: .below,
+        gap: space.xs,
+        width: .hug,
+        // It keeps away from the edge of the window.
+        pad_end: space.sm,
+        min_width: field_width + space.sm,
+        max_width: max(field_width, widest_list) + space.sm,
+        transform_origin: .top_start,
+        enter: Transition(opacity: 0%, scale: 0.97),
+        exit: .fade,
+        on dismiss => start = none,
+        on key(k) {
+          if k.is(.tab) { start = none }
+          return false
+        },
+      ) {
+        EntryPanel {
+          if options.is_empty {
+            Row(use Entry, cursor: .auto, color: color.text_muted) { Text("Nothing to choose from") }
           }
+          Entries(
+            label: label,
+            items: options,
+            name: name,
+            row: row,
+            value: value,
+            start: start,
+            on choose(option) {
+              change(option)
+              start = none
+            },
+          )
         }
       }
     }
+  }
+}
+
+export template Quiet for Select {
+  set quiet = true
+}
+
+export template Small for Select {
+  set height = control.small
+}
+
+/// What is chosen has all the room that the icon leaves. Where there is no width, it is as wide as it wants to be, and at least `wish`.
+layout ChoiceAndIcon(gap: px, wish: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (chosen, icon) = (children[0], children[1])
+    let icon_height = icon.measure(width: icon.natural_width).height
+    let room = if limits.width == px.unlimited {
+      max(chosen.natural_width, wish)
+    } else {
+      max(limits.width - gap - icon.natural_width, 0px)
+    }
+    let chosen_height = chosen.measure(width: room).height
+    let height = max(chosen_height, icon_height)
+    chosen.place(x: 0px, y: (height - chosen_height) / 2, width: room)
+    icon.place(x: room + gap, y: (height - icon_height) / 2)
+    return Size(room + gap + icon.natural_width, height)
+  }
+}
+
+/// As wide as what is in it, which reaches out of its place by the same at both sides.
+layout QuietPlace(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = min(children[0].natural_width, limits.width + by * 2)
+    children[0].place(x: -by, y: 0px, width: width)
+    return Size(max(width - by * 2, 0px), children[0].height)
   }
 }
 

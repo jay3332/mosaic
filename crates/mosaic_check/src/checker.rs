@@ -190,7 +190,7 @@ pub(crate) struct Checker<'a> {
     pub texts: Texts,
     /// The translations of the package that is checked.
     pub translations: Vec<File>,
-    /// The parameters of the function of a shader. Among them, `Layer` means what is behind it.
+    /// The type of a parameter that may be what is behind an effect. There, `Layer` means that.
     pub behind_at: Option<Span>,
 
     /// Default values that were checked.
@@ -368,6 +368,7 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.check_themes();
             self.idle_watches();
+            self.type_circles();
             self.component_rules();
             self.primitives();
             self.shaders();
@@ -375,6 +376,9 @@ impl<'a> Checker<'a> {
         }
         self.check_literals();
         self.index.finish();
+        if self.look.files.is_none() {
+            self.unused_declarations();
+        }
         self.finish_diagnostics();
         let checked = Checked {
             program: self.program,

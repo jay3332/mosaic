@@ -10,6 +10,12 @@ struct Options {
   name: string? = none
 }
 
+struct Look {
+  size: int? = none
+  name: string? = none
+  wide: bool = false
+}
+
 enum Mode { case fast  case slow }
 
 type Percent = int where self >= 0 && self <= 100
@@ -33,6 +39,9 @@ extern js "./library.mjs" {
   pure func other_mode(m: Mode) -> Mode = "x => ({ fast: 'slow', slow: 'fast' })[x]"
   func parse(text: string) -> Result<int, string>
   func fail(text: string) -> int
+  func draw(look: Look) -> string
+  func told(a: int, b: int? = none, c: int? = none) -> int
+  func walk(items: List<int>, visit: ((int) -> int)? = none) -> int
   func each(items: List<int>, change: (int) -> int) -> List<int>
   func visit(words: List<string>?, options: Options = Options(), seen: (string, int) -> void) -> List<int>?
   async func later(n: int) -> int
@@ -83,6 +92,10 @@ func ok_visit() -> string needs { } {
   all.push("${(visit(["a", "b"], seen: (word, i) => { print("$word $i") }) ?? []).count}")
   return all.join(" ")
 }
+// What is left out isn't there, so that it doesn't take the place of what the library has.
+func ok_fields() -> string = "${draw(Look())} ${draw(Look(name: "b"))} ${draw(Look(size: 3, wide: true))}"
+func ok_arguments() -> string = "${told(1)} ${told(1, 2)} ${told(1, c: 3)}"
+func ok_walk() -> string = "${walk([1, 2])} ${walk([1, 2], n => n * 10)}"
 func ok_whole() -> int = echo(5.0)
 func ok_constants() -> string needs { } = "${most} ${moment()}"
 func ok_percent() -> int = int(percent(100))

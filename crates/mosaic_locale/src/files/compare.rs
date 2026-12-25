@@ -91,7 +91,10 @@ pub fn compare<'a>(texts: &'a Texts, file: &'a File, files: &'a [File]) -> State
     let count = to_translate.len();
     let mut missing: Vec<Vec<&Used>> = Vec::new();
     for places in to_translate {
-        let has_none = |used: &&Used| chain.iter().all(|file| file.translation(used).is_none());
+        let has_none = |used: &&Used| {
+            let mut files = chain.iter();
+            files.all(|file| file.translation(used).is_none() && !file.is_wrong(used))
+        };
         let lacking: Vec<&Used> = places.into_iter().filter(has_none).collect();
         if !lacking.is_empty() {
             missing.push(lacking);

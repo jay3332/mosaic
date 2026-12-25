@@ -15,14 +15,16 @@ service FakeWindow for window {
   func close() { is_open = false }
 }
 
+/// A text as a person reads it. On the screen most spaces are no-break ones, which look the same: see `kept`.
+func read(text: string) -> string = text.replace("\u{A0}", with: " ")
+
 test "finds documents" {
   let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   // Without what is hidden, ignored, or no Markdown.
   expect view.find_all(.list_item).map(item => item.label)
     == ["README.md", "docs/deep/Old Notes.markdown", "docs/plan.md"]
-  expect view.text.contains("3 documents")
-    && view.text.contains("The start")
-    && view.text.contains("Only text")
+  let text = read(view.text)
+  expect text.contains("3 documents") && text.contains("The start") && text.contains("Only text")
   expect view.find(.list_item, "README.md").selected
 }
 
@@ -77,7 +79,7 @@ test "help in the pager" {
   let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   view.press(.enter)
   view.find(.button, "Help").click()
-  expect view.has(.region, "Keys") && view.text.contains("go to bottom")
+  expect view.has(.region, "Keys") && read(view.text).contains("go to bottom")
   view.type("?")
   expect !view.has(.region, "Keys")
 }
@@ -88,12 +90,13 @@ test "copies, and says so for three seconds" {
   let view = render Main() with { files: FakeFiles(), clipboard, clock }
   view.press(.enter)
   view.type("c")
-  expect clipboard.text.starts_with("# The start") && view.find(.status).text.contains("Copied contents")
+  expect clipboard.text.starts_with("# The start")
+    && read(view.find(.status).text).contains("Copied contents")
   clock.advance(2s)
   view.type("c")
   // The first message ends, and doesn't take the second one away.
   clock.advance(2s)
-  expect view.find(.status).text.contains("Copied contents")
+  expect read(view.find(.status).text).contains("Copied contents")
   clock.advance(1s)
   expect view.find(.status).text.contains("README.md")
 }
@@ -125,7 +128,7 @@ test "a file that can't be read" {
   view.press(.enter)
   files.change("docs/deep/Old Notes.markdown", none)
   view.type("e")
-  expect view.find(.status).text.contains("no such file or directory") && view.has(.article)
+  expect read(view.find(.status).text).contains("no such file or directory") && view.has(.article)
 }
 
 test "edits a document" {
@@ -139,7 +142,7 @@ test "edits a document" {
   expect view.text.contains("Not saved")
   view.shortcut("s")
   expect files.texts["README.md"]?.ends_with("!") == true
-  expect view.find(.list_item, "README.md").text.contains("just now")
+  expect read(view.find(.list_item, "README.md").text).contains("just now")
 }
 
 test "an edit that can't be saved" {
@@ -166,7 +169,9 @@ test "opens what is typed" {
   ask("gitlab.com/owner/name")
   expect view.has(.heading, "From GitLab")
   ask("docs")
-  expect view.find_all(.list_item).map(item => item.label) == ["deep/Old Notes.markdown", "plan.md"]
+  // The `.gitignore` is in the folder above, which is not where this search begins.
+  expect view.find_all(.list_item).map(item => item.label)
+    == ["built.tmp.md", "deep/Old Notes.markdown", "plan.md"]
   ask("none.md")
   expect view.text.contains("unable to open file: open none.md: no such file or directory")
 }

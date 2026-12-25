@@ -61,6 +61,7 @@ impl<'a> Body<'_, 'a> {
             locals: value.locals.clone(),
             expr,
             deps: Default::default(),
+            needs_size: false,
         };
         let mut set = |rank: usize, prop: PropId, expr: Expr| {
             let value = with(expr);
@@ -185,6 +186,7 @@ impl<'a> Body<'_, 'a> {
             locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         };
         let yes = Expr::new(ExprKind::Const(Const::Bool(true)), TypeTable::BOOL, span);
         match &whole.kind {

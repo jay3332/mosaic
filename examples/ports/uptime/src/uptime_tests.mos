@@ -1,0 +1,212 @@
+//! The tests of the calculator, with the names and numbers of the original.
+
+import status.{Status}
+import uptime_calculator.{Unit, UptimeCalculator, kept_days, kept_minutes}
+
+func utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0) -> Instant =
+  Date(year, month, day).start().plus(1h * hour + 1min * minute + 1s * second)
+
+const evening: Instant = Instant(1691873219000.0)
+
+/// A calculator that got these beats at one moment.
+func after(beats: List<(Status, float)>, at: Instant = evening) -> UptimeCalculator {
+  var calculator = UptimeCalculator()
+  for (status, ping) in beats { calculator.add(status, ping, at) }
+  return calculator
+}
+
+test "the moment of these tests" { expect evening == utc(2023, 8, 12, 20, 46, 59) }
+
+test "get minutely key returns the start of the minute" {
+  for second in [0, 1, 59] {
+    expect float(Unit.minute.start(utc(2023, 8, 12, 20, 46, second))) * 1000.0 == utc(2023, 8, 12, 20, 46).ms
+  }
+}
+
+test "get daily key returns the start of the day" {
+  for moment in [
+    utc(2023, 8, 12, 20, 46),
+    utc(2023, 8, 12, 23, 45, 30),
+    utc(2023, 8, 12, 23, 59, 59),
+    utc(2023, 8, 12),
+  ] {
+    expect float(Unit.day.start(moment)) * 1000.0 == utc(2023, 8, 12).ms
+  }
+  // Half past five in the morning in Hong Kong is still the day before in UTC
+  let abroad = utc(2023, 12, 23, 5, 38, 39).plus(-8h)
+  expect float(Unit.day.start(abroad)) * 1000.0 == utc(2023, 12, 22).ms
+}
+
+test "every status is counted in its own way" {
+  let calculator = after([(.up, 10.0), (.down, 0.0), (.pending, 0.0), (.maintenance, 0.0)])
+  let bucket = calculator.minutes[0]
+  expect (bucket.up, bucket.down, bucket.maintenance) == (1, 2, 1)
+  expect calculator.hours[0].with(start: bucket.start) == bucket
+  expect calculator.days[0].with(start: bucket.start) == bucket
+}
+
+test "last daily uptime data tracks up" {
+  let calculator = after([(.up, 0.0)])
+  expect calculator.days.last?.up == 1
+}
+
+test "last 24 hours of nothing" {
+  let result = UptimeCalculator().last_24_hours(evening)
+  expect result.share == 0
+  expect result.average_ping == none
+}
+
+test "last 24 hours with one up" {
+  let result = after([(.up, 100.0)]).last_24_hours(evening)
+  expect result.share == 1
+  expect result.average_ping == 100
+}
+
+test "last 24 hours with pings" {
+  expect after([(.up, 100.0), (.up, 200.0)]).last_24_hours(evening).average_ping == 150
+  let result = after([(.up, 0.0), (.up, 100.0), (.up, 400.0)]).last_24_hours(evening)
+  expect result.share == 1
+  expect result.average_ping == 166.66666666666666
+}
+
+test "last 24 hours without anything that was up" {
+  for status in Status.cases.filter(s => !(s is .up)) {
+    let result = after([(status, 0.0)]).last_24_hours(evening)
+    expect result.share == 0
+    expect result.average_ping == none
+  }
+}
+
+test "last 24 hours with up and down" {
+  let half = after([(.down, 0.0), (.up, 0.5)]).last_24_hours(evening)
+  expect half.share == 0.5
+  expect half.average_ping == 0.5
+  let other = after([(.up, 123.0), (.down, 0.0)]).last_24_hours(evening)
+  expect other.share == 0.5
+  expect other.average_ping == 123
+}
+
+const four_of_five: List<(Status, float)> = [(.up, 0.0), (.up, 0.0), (.up, 0.0), (.up, 1.0), (.down, 0.0)]
+
+test "last 24 hours remember the last beats when none came later" {
+  let calculator = after(four_of_five)
+  for later in [0h, 24h, 48h] {
+    let result = calculator.last_24_hours(evening.plus(later))
+    expect result.share == 0.8
+    expect result.average_ping == 0.25
+  }
+}
+
+test "last 7 days" {
+  expect UptimeCalculator().last_7_days(evening).share == 0
+  expect after([(.up, 0.0)]).last_7_days(evening).share == 1
+  expect after([(.up, 0.0), (.down, 0.0)]).last_7_days(evening).share == 0.5
+  expect after([(.down, 0.0)]).last_7_days(evening).share == 0
+  expect after(four_of_five).last_7_days(evening).share == 0.8
+  expect after(four_of_five).last_7_days(evening.plus(7 * 24h)).share == 0.8
+}
+
+/// One beat a day, up and down in turns, and what comes out of each of them.
+func in_turns(days: int, each: (int, int, UptimeCalculator, Instant) -> bool) -> (
+  UptimeCalculator,
+  Instant,
+  bool,
+) {
+  var calculator = UptimeCalculator()
+  var now = evening
+  var up = 0
+  var down = 0
+  var is_right = true
+  var goes_up = true
+  for _ in 0..<days {
+    now = now.plus(24h)
+    if goes_up { up += 1 } else { down += 1 }
+    calculator.add(if goes_up { .up } else { .down }, 0.0, now)
+    goes_up = !goes_up
+    is_right = is_right && each(up, down, calculator, now)
+  }
+  return (calculator, now, is_right)
+}
+
+test "last 30 days with one check a day" {
+  let (calculator, now, is_right) = in_turns(
+    30,
+    (up, down, calculator, now) => calculator.last_30_days(now).share == float(up) / float(up + down),
+  )
+  expect is_right
+  // Seven days, and the last one was down
+  expect calculator.last_7_days(now).share == 3.0 / 7.0
+}
+
+test "last year with one check a day" {
+  let (calculator, now, is_right) = in_turns(
+    365,
+    (up, down, calculator, now) => calculator.last_year(now).share == float(up) / float(up + down),
+  )
+  expect is_right
+  expect calculator.last_year(now).share == 183.0 / 365.0
+  expect calculator.last_30_days(now).share == 15.0 / 30.0
+  expect calculator.last_7_days(now).share == 4.0 / 7.0
+}
+
+/// Numbers that look random and are the same every time.
+func next(seed: int) -> int = wrapping_add(wrapping_mul(seed, 1103515245), 12345)
+
+test "worst case scenario: a year of beats every seven minutes" {
+  var calculator = UptimeCalculator()
+  var now = evening
+  var (up, down) = (0, 0)
+  var seed = 42
+  // A year reaches back to the beginning of a day, so the first hours after the start fall out of it.
+  let counted_from = utc(2023, 8, 13)
+  for _ in 0..<(365 * 24 * 60 / 7) {
+    now = now.plus(7min)
+    seed = next(seed)
+    let status = Status.cases[seed >> 16 & 3]
+    calculator.add(status, 0.0, now)
+    if now.ms >= counted_from.ms {
+      match status {
+        case up { up += 1 }
+        case down | pending { down += 1 }
+        case maintenance {}
+      }
+    }
+  }
+  expect calculator.minutes.count == kept_minutes
+  expect calculator.hours.count == 720
+  expect calculator.days.count == kept_days
+  expect calculator.last_year(now).share == float(up) / float(up + down)
+}
+
+test "lookups make no buckets" {
+  let calculator = after([(.up, 1.0)])
+  let _ = calculator.uptime(kept_minutes, .minute, evening.plus(24h))
+  expect calculator.minutes.count == 1
+  expect calculator.latest(60, .minute, evening) == calculator.minutes
+  expect calculator.latest(60, .minute, evening.plus(24h)) == []
+}
+
+test "the newest bucket comes first, and beats that come late find theirs" {
+  var calculator = UptimeCalculator()
+  for minute in [0, 2, 1, 2] { calculator.add(.up, 0.0, evening.plus(1min * minute)) }
+  let found = calculator.latest(10, .minute, evening.plus(2min))
+  expect found.map(b => b.up) == [2, 1, 1]
+  expect calculator.latest(2, .minute, evening.plus(2min)).count == 2
+  // A question about an earlier moment doesn't see what came after it
+  expect calculator.latest(10, .minute, evening).count == 1
+}
+
+test "lengths of time in letters" {
+  let calculator = after(four_of_five)
+  for duration in ["90m", "24h", "7d", "2w", "3M", "1y"] {
+    expect calculator.over(duration, evening).map(u => u.share) == .ok(0.8)
+  }
+  expect calculator.over("1441m", evening) == .error("The maximum number of minutes is 1440")
+  expect calculator.over("721h", evening) == .error("The maximum number of hours is 720")
+  expect calculator.over("2y", evening) == .error("The maximum number of days is 365")
+  expect calculator.over("99999999w", evening) == .error("The maximum number of days is 365")
+  expect calculator.over("h", evening) == .error("Invalid duration: h")
+  expect calculator.over("", evening) == .error("Invalid duration: ")
+  expect calculator.over("-1h", evening) == .error("Invalid duration: -1h")
+  expect calculator.over("5s", evening) == .error("Unsupported unit (s) for badge duration 5s")
+}

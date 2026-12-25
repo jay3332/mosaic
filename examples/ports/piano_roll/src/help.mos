@@ -1,0 +1,25 @@
+//! The dialog with the keyboard shortcuts.
+
+import desk.{desk}
+import shortcuts.{shortcut_help}
+
+export component Help {
+  consume desk
+
+  Dialog(
+    title: "Keyboard Shortcut",
+    width: 640px,
+    cancel: "Close",
+    on close => desk.close_question(),
+    actions: Box(),
+  ) {
+    Flow(gap: space.xl, line_gap: space.sm) {
+      for (keys, what) in shortcut_help key what {
+        Row(width: 270px, gap: space.xs, align: .center) {
+          Text(what, fill: true, color: color.text)
+          for key in keys { Keys(key) }
+        }
+      }
+    }
+  }
+}

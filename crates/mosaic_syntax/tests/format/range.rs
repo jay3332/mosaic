@@ -74,6 +74,19 @@ fn imports() {
     );
 }
 
+/// What comes next on the line stays outside of a comment, and apart.
+#[test]
+fn imports_that_change_places_on_a_line() {
+    gives(
+        "«import b // why\nimport a» const x  = 1\n",
+        "import a\nimport b // why\n const x  = 1\n",
+    );
+    gives(
+        "«import app.core import app.{Text as z}»import math.{b}\n",
+        "import app.{Text as z}\nimport app.core\nimport math.{b}\n",
+    );
+}
+
 #[test]
 fn nothing_to_do() {
     assert_eq!(changed("const a = 1\n|\nconst b  = 2\n"), Ok(None));
@@ -96,6 +109,22 @@ fn errors_in_the_item_are_returned() {
     assert!(errors.contains("syntax."), "{errors}");
     let errors = changed("«const a  = 1\nfunc f(){a( }»\n").unwrap_err();
     assert!(errors.contains("syntax."), "{errors}");
+}
+
+/// What is wrong with an item can stand after it.
+#[test]
+fn errors_behind_the_item_are_returned() {
+    for text in [
+        "«const a: int = 1\nimport 5\n»",
+        "«const a: int = 1\nimport (c)»\n",
+        "«const a: int = 1\nimport ..b\n»",
+        "«func f() { \u{200b}»",
+        "«const a: int = 1\nimport 5\n»const b = 1",
+    ] {
+        let errors = changed(text).expect_err(text);
+        assert!(errors.contains("syntax."), "{text}: {errors}");
+    }
+    gives("«const a  = 1»\nconst = 2\n", "const a = 1\nconst = 2\n");
 }
 
 /// Formatting every item of a program on its own gives the same as formatting all of it, but for the space between

@@ -19,30 +19,31 @@ impl<'a> Body<'_, 'a> {
         self.as_value(value, e)
     }
 
+    /// Reports an `if` without `else` whose value is needed.
+    pub(super) fn missing_else(&mut self, e: &ast::Expr) -> Expr {
+        // Its value was dropped, or has no type, only because of this.
+        let follows = |d: &Diagnostic| {
+            matches!(d.code, "statement.unused" | "type.unknown") && is_inside(d.span, e.span)
+        };
+        self.c.diagnostics.retain(|d| !follows(d));
+        self.c.pending_unused.retain(|p| !follows(&p.diagnostic));
+        self.report(
+            Diagnostic::error(
+                "type.missing_else",
+                e.span,
+                "without `else`, this `if` has no value when its condition is false",
+            )
+            .note("add `else { … }` with the value for that case"),
+        );
+        self.error(e.span)
+    }
+
     /// Makes sure that something has a value.
     pub(super) fn as_value(&mut self, value: Expr, e: &'a ast::Expr) -> Expr {
         match *self.c.kind(value.ty) {
             Ty::Void => {
-                let mut inner = e;
-                while let ast::ExprKind::Paren(e) = &inner.kind {
-                    inner = e;
-                }
-                if let ast::ExprKind::If(i) = &inner.kind
-                    && i.or_else.is_none()
-                {
-                    // Its value was dropped only because of this.
-                    self.c
-                        .diagnostics
-                        .retain(|d| d.code != "statement.unused" || !is_inside(d.span, e.span));
-                    self.report(
-                        Diagnostic::error(
-                            "type.missing_else",
-                            e.span,
-                            "without `else`, this `if` has no value when its condition is false",
-                        )
-                        .note("add `else { … }` with the value for that case"),
-                    );
-                    return self.error(e.span);
+                if lacks_else(e) {
+                    return self.missing_else(e);
                 }
                 let message = match &e.kind {
                     ast::ExprKind::Call(call) => {
@@ -59,7 +60,14 @@ impl<'a> Body<'_, 'a> {
                     e.span,
                     "a task can only be named, awaited or left alone, not used as a value",
                 );
-                let diagnostic = if self.can_wait() {
+                let diagnostic = match called_by_name(e) {
+                    Some(name) => self.with_hidden(diagnostic, name),
+                    None => diagnostic,
+                };
+                let diagnostic = if !diagnostic.notes.is_empty() {
+                    // With `await`, a function that hides another one often calls itself for ever.
+                    diagnostic
+                } else if self.can_wait() {
                     self.with_await(diagnostic, e, result)
                 } else if let Some(word) = self.computed_word(e) {
                     diagnostic.fix(
@@ -357,7 +365,15 @@ impl<'a> Body<'_, 'a> {
                 ),
             );
             if int == IntTy::I32 {
-                diagnostic = diagnostic.note("`int64` holds larger numbers: `let n: int64 = …`");
+                // Bits, as in a checksum or a color, are written like this.
+                let is_bits = ["0x", "0b"]
+                    .iter()
+                    .any(|b| self.c.text(span).starts_with(b));
+                diagnostic = diagnostic.note(if is_bits && value <= IntTy::U32.range().1 {
+                    "`uint32` holds 32 bits: `let bits: uint32 = …`"
+                } else {
+                    "`int64` holds larger numbers: `let n: int64 = …`"
+                });
             }
             self.report(diagnostic);
             return Expr::new(ExprKind::Error, ty, span);
@@ -699,6 +715,29 @@ pub(super) fn unit_in(e: &ast::Expr) -> Option<Dim> {
 pub(super) fn dimension(ty: &Ty) -> Option<Dim> {
     match ty {
         Ty::Dim(dim) => Some(*dim),
+        _ => None,
+    }
+}
+
+/// Whether something is an `if` without `else`, perhaps in parentheses.
+pub(super) fn lacks_else(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Paren(inner) => lacks_else(inner),
+        ast::ExprKind::If(i) => i.or_else.is_none(),
+        _ => false,
+    }
+}
+
+/// The name in `login(name)`.
+fn called_by_name(e: &ast::Expr) -> Option<ast::Ident> {
+    let ast::ExprKind::Call(call) = &e.kind else {
+        return None;
+    };
+    match call.callee.kind {
+        ast::ExprKind::Name(name) => Some(ast::Ident {
+            name,
+            span: call.callee.span,
+        }),
         _ => None,
     }
 }

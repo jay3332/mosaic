@@ -1,0 +1,267 @@
+//! A page about the state of some monitors that anybody may see: what is on it, and what it says as a whole.
+
+import addresses.{Address}
+import maintenance.{Maintenance}
+import status.{Status}
+import words
+
+/// A monitor on a page.
+export struct Entry {
+  monitor: int
+  /// Its name leads to an address.
+  is_linked: bool = false
+  /// Another address than the one that is asked, or nothing.
+  url: string = ""
+
+  /// Where its name leads. Everybody can see a page, so a name and a password in the address are left out.
+  func link(own: string) -> string? = if is_linked {
+    Address.parse(if url.trim() == "" { own } else { url })?.text
+  } else {
+    none
+  }
+}
+
+export struct Group {
+  id: int
+  name: string
+  entries: List<Entry> = []
+}
+
+export enum PageTheme { case auto  case light  case dark }
+
+export enum IncidentStyle {
+  case info
+  case warning
+  case danger
+  case primary
+  case light
+  case dark
+}
+
+/// Something that happened, told by a person.
+export struct Incident {
+  id: int = 0
+  title: string = ""
+  content: string = ""
+  style: IncidentStyle = .warning
+  created: Instant = Instant(0.0)
+  updated: Instant? = none
+  /// It stands on top of the page until somebody resolves it.
+  is_active: bool = true
+}
+
+export struct PublicPage {
+  id: int = 0
+  /// Its name in the address: `/status/shop`.
+  slug: string
+  title: string
+  description: string = ""
+  footer: string = ""
+  theme: PageTheme = .auto
+  /// Seconds until it loads everything again.
+  refresh_every: int = 300
+  shows_tags: bool = false
+  shows_powered_by: bool = true
+  /// Only the last state in place of the uptime of a day.
+  shows_only_last: bool = false
+  groups: List<Group> = []
+  /// The newest first.
+  incidents: List<Incident> = []
+
+  computed monitors: List<int> = groups.flat_map(g => g.entries.map(e => e.monitor))
+  computed going_on: List<Incident> = incidents.filter(i => i.is_active)
+  computed past: List<Incident> = incidents.filter(i => !i.is_active)
+
+  /// Puts a monitor into the first group, and makes one if there is none.
+  mutating func add(monitor: int, id: int) {
+    if groups.is_empty { groups = [Group(id, name: words.first_group)] }
+    groups[0].entries.push(Entry(monitor))
+  }
+
+  /// A new group stands on top, where one sees it.
+  mutating func add_group(id: int) { groups.insert(Group(id, name: words.new_group), at: 0) }
+
+  /// Moves an entry to a place in the same group or in another one.
+  mutating func move(monitor: int, to_group: int, at: int) {
+    let entry = groups.flat_map(g => g.entries).find(e => e.monitor == monitor) else { return }
+    let from = groups.find_index(g => g.entries.any(e => e.monitor == monitor)) ?? 0
+    let before = groups[from].entries.find_index(e => e.monitor == monitor) ?? 0
+    let to = groups.find_index(g => g.id == to_group) else { return }
+    groups[from].entries.remove_where(e => e.monitor == monitor)
+    // What stood behind it moved up
+    let place = if from == to && before < at { at - 1 } else { at }
+    groups[to].entries.insert(entry, at: place.clamp(0, high: groups[to].entries.count))
+  }
+
+  /// Moves an entry up or down by one line, and at the end of its group into the next one.
+  mutating func step(monitor: int, by: int) {
+    let g = groups.find_index(g => g.entries.any(e => e.monitor == monitor)) else { return }
+    let i = groups[g].entries.find_index(e => e.monitor == monitor) ?? 0
+    if i + by >= 0 && i + by < groups[g].entries.count {
+      move(monitor, to_group: groups[g].id, at: if by < 0 { i - 1 } else { i + 2 })
+    } else if let next = groups.get(g + by) {
+      move(monitor, to_group: next.id, at: if by < 0 { next.entries.count } else { 0 })
+    }
+  }
+
+  mutating func step_group(id: int, by: int) {
+    let g = groups.find_index(g => g.id == id) else { return }
+    if g + by < 0 || g + by >= groups.count { return }
+    let group = groups.remove(g)
+    groups.insert(group, at: g + by)
+  }
+
+  mutating func change(entry: Entry) {
+    for g in groups.indices {
+      for i in groups[g].entries.indices {
+        if groups[g].entries[i].monitor == entry.monitor { groups[g].entries[i] = entry }
+      }
+    }
+  }
+
+  /// Everything about a monitor that doesn't exist any more.
+  mutating func forget(monitor: int) {
+    for i in groups.indices { groups[i].entries.remove_where(e => e.monitor == monitor) }
+  }
+}
+
+export enum Overall {
+  /// Nothing on the page has a beat.
+  case nothing
+  case all_up
+  case partial
+  case all_down
+  case maintenance
+}
+
+/// What the last beats of a page say together. What waits for another try counts as not up.
+export func overall(statuses: List<Status>) -> Overall {
+  if statuses.is_empty { return .nothing }
+  if statuses.contains(.maintenance) { return .maintenance }
+  if statuses.all(s => s is .up) { return .all_up }
+  return if statuses.contains(.up) { .partial } else { .all_down }
+}
+
+/// The name of a page in its address, or why it can't have it.
+export func check_slug(text: string, others: List<string>) -> Result<string, string> {
+  let slug = text.trim().lower()
+  if slug == "" { return .error(words.slug_empty) }
+  // Letters and digits, with single dashes between them
+  let is_plain =
+    slug.split("-").all(part => part != "" && part.chars().all(c => (c >= 'a' && c <= 'z') || c.is_digit()))
+  if !is_plain { return .error(words.slug_invalid) }
+  if others.contains(slug) { return .error(words.slug_taken) }
+  return .ok(slug)
+}
+
+/// How many incidents a page of the past shows at once.
+export const incidents_at_once: int = 10
+
+export struct PastIncidents {
+  /// Under the day on which each was created, the newest first.
+  days: List<(Date, List<Incident>)>
+  has_more: bool
+}
+
+/// The first `count` of what is over, by day.
+export func past_incidents(incidents: List<Incident>, count: int, offset: Duration) -> PastIncidents {
+  let newest = incidents.sorted(i => -i.created.ms)
+  let days = newest.take(count).grouped(i => Date.at(i.created, offset))
+  return PastIncidents(days.entries, has_more: newest.count > count)
+}
+
+/// Maintenance that a page tells about: what goes on, and nothing that is only planned.
+export func shown_maintenance(
+  all: List<Maintenance>,
+  page: int,
+  now: Instant,
+  offset: Duration,
+) -> List<Maintenance> = all.filter(m => m.pages.contains(page) && m.stage(now, offset) is .under_maintenance)
+
+test "overall status" {
+  expect overall([]) is .nothing
+  expect overall([.up, .up]) is .all_up
+  expect overall([.up, .down]) is .partial
+  expect overall([.down, .pending]) is .all_down
+  expect overall([.up, .maintenance]) is .maintenance
+}
+
+test "check slug" {
+  expect check_slug(" My-Page2 ", []) == .ok("my-page2")
+  expect check_slug("", []) == .error("Slug cannot be empty")
+  for text in ["a b", "a--b", "-a", "a-", "ä", "a_b", "a/b"] {
+    expect check_slug(text, []) == .error("Invalid Slug")
+  }
+  expect check_slug("Shop", ["shop"]) == .error("The slug is already taken. Please choose another slug.")
+}
+
+test "monitors move between groups" {
+  var page = PublicPage(slug: "a", title: "A")
+  for i in 1..3 { page.add(i, id: 10) }
+  page.add_group(11)
+  expect page.groups.map(g => g.name) == ["Untitled Group", "Services"]
+  page.move(1, to_group: 10, at: 2)
+  expect page.monitors == [2, 1, 3]
+  page.move(3, to_group: 10, at: 0)
+  expect page.monitors == [3, 2, 1]
+  page.move(2, to_group: 11, at: 0)
+  expect page.groups.map(g => g.entries.map(e => e.monitor)) == [[2], [3, 1]]
+  page.move(2, to_group: 10, at: 9)
+  expect page.groups.map(g => g.entries.map(e => e.monitor)) == [[], [3, 1, 2]]
+  page.forget(1)
+  expect page.monitors == [3, 2]
+}
+
+test "monitors and groups move by one" {
+  var page = PublicPage(
+    slug: "a",
+    title: "A",
+    groups: [
+      Group(1, name: "x", entries: [Entry(1), Entry(2)]),
+      Group(2, name: "y"),
+      Group(3, name: "z", entries: [Entry(3)]),
+    ],
+  )
+  let now = (p: PublicPage) => p.groups.map(g => g.entries.map(e => e.monitor))
+  page.step(1, by: 1)
+  expect now(page) == [[2, 1], [], [3]]
+  page.step(1, by: 1)
+  expect now(page) == [[2], [1], [3]]
+  page.step(1, by: 1)
+  expect now(page) == [[2], [], [1, 3]]
+  page.step(1, by: -1)
+  page.step(1, by: -1)
+  expect now(page) == [[2, 1], [], [3]]
+  page.step(2, by: -1)
+  expect now(page) == [[2, 1], [], [3]]
+  page.step_group(1, by: 1)
+  expect page.groups.map(g => g.id) == [2, 1, 3]
+  page.step_group(2, by: -1)
+  expect page.groups.map(g => g.id) == [2, 1, 3]
+  page.change(Entry(1, is_linked: true))
+  expect page.groups[1].entries == [Entry(2), Entry(1, is_linked: true)]
+}
+
+test "a name on a page leads somewhere only if somebody wants it" {
+  let own = "https://ada:secret@shop.example.com/health"
+  expect Entry(1).link(own) == none
+  expect Entry(1, is_linked: true).link(own) == "https://shop.example.com/health"
+  expect Entry(1, is_linked: true, url: " https://shop.example.com ").link(own) == "https://shop.example.com"
+  // What a push monitor or a group has before somebody writes an address
+  expect Entry(1, is_linked: true).link("https://") == none
+  expect Entry(1, is_linked: true, url: "javascript:alert(1)").link(own) == none
+}
+
+test "past incidents stand under their day" {
+  let day = (n: int) => Date(2026, 3, n).start().plus(12h)
+  let all = [
+    Incident(1, created: day(1)),
+    Incident(2, created: day(3)),
+    Incident(3, created: day(3).plus(1h)),
+    Incident(4, created: day(2)),
+  ]
+  let past = past_incidents(all, count: 3, offset: 0s)
+  expect past.has_more
+  expect past.days.map(d => (d.0.iso, d.1.map(i => i.id))) == [("2026-03-03", [3, 2]), ("2026-03-02", [4])]
+  expect !past_incidents(all, count: 4, offset: 0s).has_more
+}

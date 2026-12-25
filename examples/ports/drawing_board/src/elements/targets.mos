@@ -1,0 +1,185 @@
+//! The shapes that an arrow can end at, and the places on them where it likes to end.
+
+import elements.board.{Board}
+import elements.element.{Binding, Element}
+import vec.{Segment, Vec}
+
+/// How close to a shape an arrow has to end to be bound. Further away, when the board is small.
+export func binding_reach(zoom: float) -> float = (15.0 / (min(zoom, 1.0) * 1.5)).clamp(15.0, 30.0)
+
+/// Between the line of a shape and an arrow that ends there.
+export func gap(target: Element) -> float = 5.0 + target.look.width / 2.0
+
+/// Keeps a place from being exactly in the middle, where an arrow wouldn't know its direction.
+export func tidy_place(place: Vec) -> Vec {
+  let tidy = (x: float) => if (x - 0.5).abs() < 0.0001 { 0.5001 } else { x.clamp(-10.0, 10.0) }
+  if place.x.is_nan() || place.y.is_nan() { return Vec(0.5001, 0.5001) }
+  return Vec(tidy(place.x), tidy(place.y))
+}
+
+export extend Board {
+  /// The place that a bound arrow points at.
+  func focus_of(binding: Binding) -> Vec? {
+    let target = get(binding.to) else { return none }
+    let place = tidy_place(binding.place)
+    return Vec(target.x + target.width * place.x, target.y + target.height * place.y).turned(
+      center(target),
+      target.angle,
+    )
+  }
+
+  /// A place on the board as a share of a shape, so that it moves and grows with it.
+  func share_of(target: Element, focus: Vec) -> Vec {
+    if target.width < 1.0 || target.height < 1.0 { return tidy_place(Vec(0.5, 0.5)) }
+    let at = straight(target, focus)
+    let least = gap(target)
+    return tidy_place(Vec(
+      (at.x - target.x) / max(target.width, least),
+      (at.y - target.y) / max(target.height, least),
+    ))
+  }
+
+  /// The shapes that are close enough, from the highest to the lowest, with their distances. Inside it is above 0.
+  func targets_at(place: Vec, zoom: float) -> List<(Element, float)> {
+    let reach = binding_reach(zoom)
+    var out: List<(Element, float)> = []
+    for e in all.reversed() {
+      if !e.is_target || !bounds(e).grown(reach).contains(place) { continue }
+      let is_in = is_inside(e, place)
+      let away = distance(e, place)
+      if !is_in && away >= reach { continue }
+      if !e.is_locked {
+        out.push((e, if is_in { away } else { -away }))
+      }
+      // Nothing can be reached through a filled shape.
+      if is_in && e.has_fill { break }
+    }
+    return out
+  }
+
+  /// The shape that an arrow would end at here. The closest edge counts, but a small shape on a large one wins.
+  func target_at(place: Vec, zoom: float) -> Element? {
+    let found = targets_at(place, zoom).sorted(by: t => t.1.abs())
+    let best = found.first else { return none }
+    let box = bounds(best.0)
+    let area = max(0.00001, box.width * box.height)
+    let smaller = found.find(t => {
+      if t.0.id == best.0.id || t.1 < 0.0 { return false }
+      let other = bounds(t.0)
+      let size = max(0.00001, other.width * other.height)
+      let across = max(0.0, min(other.right, box.right) - max(other.left, box.left))
+      let down = max(0.0, min(other.bottom, box.bottom) - max(other.top, box.top))
+      return across * down / size > 0.25 && size / area < 0.75
+    })
+    return if best.1 >= 0.0 { smaller?.0 ?? best.0 } else { best.0 }
+  }
+
+  /// The middles of the four sides, where arrows snap: right, bottom, left, top.
+  func side_middles(target: Element) -> List<Vec> {
+    let box = target.box
+    var places = [
+      Vec(box.right, box.center.y),
+      Vec(box.center.x, box.bottom),
+      Vec(box.left, box.center.y),
+      Vec(box.center.x, box.top),
+    ]
+    if target.kind == .diamond {
+      // The middle of a round corner is a bit inside of its tip.
+      let tips = target.tips.map(p => p.plus(target.at))
+      let across = (target.roundness?.radius((tips[0].x - tips[3].x).abs()) ?? 0.0) / 4.0
+      let down = (target.roundness?.radius((tips[1].y - tips[0].y).abs()) ?? 0.0) / 4.0
+      places = [
+        Vec(tips[1].x - across, tips[1].y),
+        Vec(tips[2].x, tips[2].y - down),
+        Vec(tips[3].x + across, tips[3].y),
+        Vec(tips[0].x, tips[0].y + down),
+      ]
+    }
+    return places.map(p => p.turned(center(target), target.angle))
+  }
+
+  /// The middle of a side, when a place outside of the shape is close to it.
+  func snapped_to_side(target: Element, place: Vec, zoom: float) -> Vec? {
+    let reach = binding_reach(zoom) + target.look.width / 2.0
+    let middle = side_middles(target).find(p => p.distance(place) <= reach) else { return none }
+    return if is_inside(target, place) { none } else { middle }
+  }
+
+  /// Where an arrow that ends beside a shape points at: the middle of a side, or where its line crosses a diagonal
+  /// of the shape. So it looks at the middle, and not past it.
+  func aim(arrow: Element, place: Vec, target: Element, at_start: bool, zoom: float, snaps: bool) -> Vec {
+    if snaps {
+      if let middle = snapped_to_side(target, place, zoom) { return middle }
+    }
+    if arrow.width < 3.0 && arrow.height < 3.0 { return place }
+    let count = arrow.points.count
+    var from = on_board(arrow, arrow.points[if at_start { 1 } else { count - 2 }])
+    if count == 2 {
+      if let other = if at_start { arrow.end } else { arrow.start } { from = focus_of(other) ?? from }
+    }
+    let box = target.box
+    let is_boxy = target.kind == .rectangle || target.kind == .text
+    let pairs = if is_boxy {
+      [Segment(box.corners[0], box.corners[2]), Segment(box.corners[1], box.corners[3])]
+    } else {
+      [
+        Segment(Vec(box.center.x, box.top), Vec(box.center.x, box.bottom)),
+        Segment(Vec(box.left, box.center.y), Vec(box.right, box.center.y)),
+      ]
+    }
+    let shorter = if target.kind == .rectangle { 15.0 } else { 0.0 }
+    let diagonals = pairs.map(d => {
+      let way = d.to.minus(d.from).unit().times(shorter)
+      let turned = (p: Vec) => p.turned(box.center, target.angle)
+      return Segment(turned(d.from.plus(way)), turned(d.to.minus(way)))
+    })
+    let far = from.plus(place.minus(from).times(2.0 * from.distance(place) + box.width + box.height))
+    let found = diagonals.compact_map(d => d.crossing(Segment(from, far))).min_by(p => p.distance(from))
+    return if let hit = found {
+      if is_inside(target, hit) { hit } else { place }
+    } else {
+      place
+    }
+  }
+}
+
+const card = Element(id: "card", kind: .rectangle, x: 0.0, y: 0.0, width: 200.0, height: 100.0)
+
+test "an arrow is bound close to a shape, and further away on a small board" {
+  let board = Board.of([card])
+  expect board.target_at(Vec(-10.0, 50.0), zoom: 1.0)?.id == "card"
+  expect board.target_at(Vec(-20.0, 50.0), zoom: 1.0) == none
+  expect board.target_at(Vec(-20.0, 50.0), zoom: 0.4)?.id == "card"
+  expect board.target_at(Vec(100.0, 50.0), zoom: 1.0)?.id == "card"
+}
+
+test "a small shape on a large one is meant" {
+  let small = card.with(id: "small", x: 60.0, y: 20.0, width: 40.0, height: 40.0)
+  let board = Board.of([small, card])
+  expect board.target_at(Vec(80.0, 40.0), zoom: 1.0)?.id == "small"
+  let filled = card.with(look: card.look.with(background: "#ffffff"))
+  expect Board.of([small, filled]).target_at(Vec(80.0, 40.0), zoom: 1.0)?.id == "card"
+}
+
+test "an arrow snaps to the middle of a side" {
+  let board = Board.of([card])
+  expect board.snapped_to_side(card, Vec(-6.0, 55.0), zoom: 1.0) == Vec(0.0, 50.0)
+  expect board.snapped_to_side(card, Vec(-6.0, 80.0), zoom: 1.0) == none
+  expect board.snapped_to_side(card, Vec(6.0, 50.0), zoom: 1.0) == none
+}
+
+test "an arrow aims at a diagonal" {
+  let arrow = Element(id: "a", kind: .arrow, x: -100.0, y: 30.0, width: 90.0, points: [.zero, Vec(90.0, 0.0)])
+  let board = Board.of([card, arrow])
+  let aim = board.aim(arrow, Vec(-10.0, 30.0), card, at_start: false, zoom: 1.0, snaps: true)
+  expect aim.distance(Vec(60.0, 30.0)) < 0.001
+}
+
+test "a place moves with its shape" {
+  let board = Board.of([card.with(angle: 0.5)])
+  let turned = board.get("card") ?? card
+  let share = board.share_of(turned, Vec(30.0, 80.0))
+  let focus = board.focus_of(Binding(to: "card", place: share)) ?? .zero
+  expect focus.distance(Vec(30.0, 80.0)) < 0.001
+  expect tidy_place(Vec(0.5, 20.0)) == Vec(0.5001, 10.0)
+}

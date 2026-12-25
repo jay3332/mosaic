@@ -309,6 +309,15 @@ fn braces_over_lines() {
             "{\n  m.git = \"https://a.b/m\", # m\n  z.path = \"z\", # z\n  m.version = \"1\"\n}",
             "{\n  z.path = \"z\" # z\n}",
         ),
+        // Both parts in one line, with something before and after it.
+        (
+            "{\n  z.path = \"z\",\n  m.git = \"https://a.b/m\", m.version = \"1\",\n  a.path = \"a\",\n}",
+            "{\n  z.path = \"z\",\n  a.path = \"a\",\n}",
+        ),
+        (
+            "{\n  z.path = \"z\",\n  m.git = \"https://a.b/m\",  m.version = \"1\" # m\n  # The end.\n}",
+            "{\n  z.path = \"z\"\n  # The end.\n}",
+        ),
     ] {
         let line = |braces: &str| format!("dependencies = {braces}\n");
         assert_removed(&line(before), "m", &line(after));

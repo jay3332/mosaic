@@ -1,0 +1,72 @@
+//! Small parts that the panels are made of.
+
+/// A panel that floats above the board.
+export component Island {
+  property children: View
+  Box(background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.md) { children }
+}
+
+/// A part of the panel with its name above it.
+export component Part {
+  property title: string
+  property children: View
+  Column(gap: raw 6px, role: .group, label: title) {
+    // As the labels of the controls in the library.
+    Text(title, font: font.label, hidden: true)
+    children
+  }
+}
+
+/// One of several choices that stand next to each other, with a small picture.
+export component Choice {
+  property name: string
+  property keys: string = ""
+  property is_chosen: bool = false
+  property children: View
+  event choose(with_alt: bool)
+  Box(
+    role: .radio,
+    label: name,
+    checked: is_chosen,
+    size: 32px,
+    radius: radius.md,
+    align: .center,
+    cursor: .pointer,
+    animate: motion.quick,
+    background: if is_chosen { color.accent_soft } else { color.surface_sunken },
+    border: if is_chosen { color.accent } else { .off },
+    color: if is_chosen { color.on_accent_soft } else { color.text },
+    when hovered && !is_chosen { set background = color.surface_sunken.covered(color.hover) },
+    when pressed { set background = color.surface_sunken.covered(color.press) },
+    on click(p) => choose(p.modifiers.alt),
+  ) {
+    children
+    Tooltip(name, keys: keys)
+  }
+}
+
+/// Something to do, with a small picture.
+export component Tap {
+  property icon: IconData
+  property name: string
+  property keys: string = ""
+  event tap()
+  Box(
+    role: .button,
+    label: name,
+    size: 32px,
+    radius: radius.md,
+    align: .center,
+    cursor: .pointer,
+    animate: motion.quick,
+    background: color.surface_sunken,
+    color: color.text,
+    when hovered { set background = color.surface_sunken.covered(color.hover) },
+    when pressed { set background = color.surface_sunken.covered(color.press) },
+    when disabled { set opacity = 40%  set cursor = .not_allowed },
+    on click => tap(),
+  ) {
+    Icon(icon, size: control.icon)
+    Tooltip(name, keys: keys)
+  }
+}

@@ -1340,3 +1340,23 @@ struct D /* m */ { /// n
   (struct B (field x (docs "h") int))
   (struct C (field x int))
   (struct D (field x (docs "n") int)))
+
+=== raw strings
+const a = #"\d+ "quoted" $5 ${b}"#
+const b = ##"a "# \"##
+const c = #""#
+const d = #"""
+    a \n
+
+      $b "c"
+    """#
+const e = #"""a"b"""#
+const f = "${#"\"#}"
+---
+(module
+  (const a "\\d+ \"quoted\" $5 ${b}")
+  (const b "a \"# \\")
+  (const c "")
+  (const d "a \\n\n\n  $b \"c\"\n")
+  (const e "a\"b")
+  (const f (str "\\")))

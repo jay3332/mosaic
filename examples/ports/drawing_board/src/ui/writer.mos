@@ -1,0 +1,61 @@
+//! The field for the text that is being written. It lies exactly where the text will be.
+
+import elements.colors.{ink}
+import elements.element.{Element}
+import elements.labels.{room}
+import ui.desk.{desk}
+import ui.picture.{align_of, degrees, font_of, text_scale}
+
+export component Writer {
+  consume desk, focus
+  property is_dark: bool
+  computed element: Element? = desk.board.get(desk.editor.writing?.id).map(e => desk.board.placed(e))
+
+  watch desk.settings {
+    if element != none && !desk.is_typing { focus.to("writer") }
+  }
+
+  if let text = element {
+    // The field breaks lines where the drawing does: at the width that the shape has. Without a shape, a line needs
+    // room for its next letter.
+    let spare = if let shape = desk.board.container_of(text) {
+      max(room(shape, text).x - text.width, 0.0) + 1.0
+    } else if text.words.is_loose {
+      40.0
+    } else {
+      1.0
+    }
+    let before = match text.words.across {
+      case start => 0.0
+      case center => spare / 2.0
+      case end => spare
+    }
+    Box(
+      offset_x: 1px * (text.x - before),
+      offset_y: 1px * text.y,
+      width: 1px * (text.width + spare),
+      height: 1px * (text.height + 2.0),
+      rotate: degrees(text.angle),
+      opacity: 1% * text.look.opacity,
+      align: .top_start,
+    ) {
+      TextInput(
+        id: "writer",
+        label: "Text",
+        value: text.words.original,
+        multiline: true,
+        autofocus: true,
+        scale: text_scale(text),
+        transform_origin: .top_start,
+        width: 1px * (text.width + spare) / text_scale(text),
+        height: 1px * (text.height + 2.0) / text_scale(text),
+        font: font_of(text),
+        color: ink(text.look.stroke, is_dark),
+        caret_color: ink(text.look.stroke, is_dark),
+        text_align: align_of(text),
+        focus_ring: .clear,
+        on change(typed) => desk.write(typed),
+      )
+    }
+  }
+}

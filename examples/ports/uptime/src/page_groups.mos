@@ -1,0 +1,134 @@
+//! The groups of a status page, as everybody sees them.
+
+import beat_bar.{BeatBar}
+import config.{config}
+import monitor.{Monitor}
+import pieces.{StatusPill, TagChip, UptimePill}
+import places.{closed_groups, with_closed_groups}
+import public_page.{Entry, Group, PublicPage}
+import record.{Record}
+import tags.{labels}
+import texts
+
+export component PageGroups {
+  property page: PublicPage
+  /// What was loaded last.
+  property seen: Map<int, Record>
+  consume router
+  computed closed = closed_groups(router.path)
+
+  func toggle(id: int) {
+    let new = if closed.contains(id) { closed.filter(g => g != id) } else { closed.concat([id]) }
+    router.replace(with_closed_groups(router.path, new))
+  }
+
+  Column(gap: space.xl) {
+    for group in page.groups key group.id {
+      GroupPart(
+        group,
+        page: page,
+        seen: seen,
+        is_open: !closed.contains(group.id),
+        on toggle => toggle(group.id),
+      )
+    }
+  }
+}
+
+component GroupPart {
+  property group: Group
+  property page: PublicPage
+  property seen: Map<int, Record>
+  property is_open: bool
+  event toggle()
+  consume config
+
+  Column(gap: space.md) {
+    Row(
+      role: .button,
+      label: group.name,
+      expanded: is_open,
+      gap: space.sm,
+      align_self: .start,
+      radius: radius.sm,
+      cursor: .pointer,
+      on click => toggle(),
+    ) {
+      Icon(
+        .chevron_right,
+        size: 18px,
+        color: color.text_muted,
+        rotate: if is_open { 90deg } else { 0deg },
+        animate: motion.settle,
+      )
+      Text(group.name, font: font.heading, role: .heading, level: 2)
+    }
+    if is_open {
+      Column(
+        background: color.surface_raised,
+        border: color.line,
+        radius: radius.lg,
+        shadow: shadow.sm,
+        pad_y: space.xs,
+        enter: .expand,
+      ) {
+        if group.entries.is_empty {
+          Text(texts.page_no_monitors, pad: space.lg, text_align: .center, color: color.text_muted)
+        }
+        for entry in group.entries key entry.monitor {
+          if let monitor = config.tree.get(entry.monitor) {
+            EntryRow(entry, monitor: monitor, page: page, record: seen[entry.monitor] ?? Record())
+          }
+        }
+      }
+    }
+  }
+}
+
+component EntryRow {
+  property entry: Entry
+  property monitor: Monitor
+  property page: PublicPage
+  property record: Record
+  consume config
+
+  Box(width: .fill, pad_x: space.lg, pad_y: space.md) {
+    let what = Column(gap: space.xs) {
+      Row(gap: space.md) {
+        if page.shows_only_last {
+          StatusPill(record.status)
+        } else {
+          UptimePill(record.stats.day?.share, status: record.status)
+        }
+        if let address = entry.link(own: monitor.question.url) {
+          Link(monitor.name, href: address, overflow: .ellipsis, fill: true)
+        } else {
+          Text(monitor.name, overflow: .ellipsis, fill: true, min_width: 0px)
+        }
+      }
+      if page.shows_tags && !monitor.tags.is_empty {
+        Flow(gap: space.xs) {
+          for tag in labels(monitor.tags, config.tags) { TagChip(tag) }
+        }
+      }
+    }
+    let bar = BeatBar(
+      record.public_beats,
+      size_of: .middle,
+      interval: monitor.pace.interval,
+      times: config.settings.bar_times,
+    )
+    if self.width >= 600px {
+      Row(gap: space.xl) {
+        Box(fill: true, min_width: 0px) { what }
+        Box(fill: true, min_width: 0px) { bar }
+      }
+    } else {
+      Column(gap: space.sm) {
+        what
+        // There is no room for more words
+        BeatBar(record.public_beats, size_of: .middle, interval: monitor.pace.interval)
+      }
+    }
+  }
+}
