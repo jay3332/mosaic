@@ -1001,9 +1001,7 @@ mod tests {
         let shape = |points: &[(f32, f32)]| {
             let mut path = Path::new();
             path.move_to(p(points[0].0, points[0].1));
-            points[1..]
-                .iter()
-                .for_each(|&(x, y)| path.line_to(p(x, y)));
+            points[1..].iter().for_each(|&(x, y)| path.line_to(p(x, y)));
             path.close();
             path
         };

@@ -277,6 +277,9 @@ fn library() {
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
         ));
     }
+    cases.push(Case::new(
+        &root().join("crates/mosaic_js/tests/from_the_right"),
+    ));
     try_all(&cases);
 }
 

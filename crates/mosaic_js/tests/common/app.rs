@@ -32,11 +32,12 @@ pub fn build(path: &str, entry: &Entry, is_dev: bool) -> App {
     if is_app {
         start(&project, &mut checked).unwrap_or_else(|found| panic!("{path}: {}", found.message));
     }
+    // Some scenarios of the model have sizes that depend on themselves, to say what happens then.
     let shown: String = (checked.diagnostics.iter())
-        .filter(|found| found.is_error())
+        .filter(|found| found.is_error() && found.code != "layout.cyclic")
         .map(|found| mosaic_base::render::text(project.sources(), found, false))
         .collect();
-    assert!(checked.is_ok(), "{shown}");
+    assert!(shown.is_empty(), "{path}:\n{shown}");
     let keep = if is_app {
         MonoOptions::app()
     } else {

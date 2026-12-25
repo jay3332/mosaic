@@ -15,13 +15,27 @@ use super::look::needs_helper;
 use super::shortest::shortest;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
-use super::when::{When, together};
+use super::when::{Set, When, choices, sets};
 
 /// A view in another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Child {
     pub view: ViewId,
     pub count: Count,
+    /// Where it is there only in some cases.
+    pub choices: Vec<Choice>,
+}
+
+/// The number of something that goes one of several ways, and of the way.
+pub type Choice = (u32, u32);
+
+impl Child {
+    /// Whether this one and the other one are never there together.
+    fn is_apart(&self, other: &Self) -> bool {
+        let is_other = |a: &Choice, b: &Choice| a.0 == b.0 && a.1 != b.1;
+        let mut choices = self.choices.iter();
+        choices.any(|a| other.choices.iter().any(|b| is_other(a, b)))
+    }
 }
 
 /// How often a view is directly in another one.
@@ -196,6 +210,18 @@ impl<'a, 'p> Web<'a, 'p> {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// What is never in a view together with any of what calls make of this node.
+    pub fn apart(&self, parent: ViewId, node: ViewId) -> Vec<Marker> {
+        let children = self.children_of(parent);
+        let own = children.iter().filter(|c| self.node(c.view) == node);
+        let own: Vec<&Child> = own.collect();
+        let others = children.iter();
+        others
+            .filter(|c| own.iter().all(|own| own.is_apart(c)))
+            .map(|c| c.view.marker())
+            .collect()
+    }
+
     pub fn form(&self, view: ViewId) -> Form {
         self.forms
             .get(&self.node(view))
@@ -282,18 +308,10 @@ impl<'a, 'p> Web<'a, 'p> {
     ) -> (Vec<When>, Vec<Option<T>>) {
         let (blocks, mut whens) = self.conditions(view, props);
         whens.truncate(MOST);
-        // Each row has one condition more than an earlier one.
-        let mut together = vec![When::always()];
-        for when in &whens {
-            let more: Vec<When> = together
-                .iter()
-                .map(|other| other.clone().and(when))
-                .collect();
-            together.extend(more);
-        }
-        let rows = together.iter().enumerate().map(|(row, together)| {
+        let rows = choices(&whens);
+        let rows = rows.into_iter().enumerate().map(|(row, can_be)| {
             let on = |i: usize| row >> i & 1 == 1;
-            if together.is_never() {
+            if !can_be {
                 return None;
             }
             let applies = |block: &&Block| match &block.when {
@@ -315,8 +333,7 @@ impl<'a, 'p> Web<'a, 'p> {
     ) -> bool {
         let (blocks, whens) = self.conditions(view, props);
         // Most views are always the same.
-        let sets = together(&whens, &|_, _| true);
-        sets.iter().any(|(on, _)| {
+        sets(&whens, &|_, _| true).iter().any(|Set { on, .. }| {
             let applies = |block: &&Block| match &block.when {
                 None => true,
                 Some(when) => whens
@@ -427,10 +444,16 @@ impl<'a, 'p> Web<'a, 'p> {
             SIZE
         };
         let (whens, rows) = self.table(view, props, &|state| as_child(kind, state, main));
-        Content(FACTS.map(|(get, _)| {
+        Content(FACTS.map(|(get, says)| {
+            // Whoever asks whether something is cut when it is stretched also asks whether it is cut in any case. To leave it open there makes
+            // the condition much shorter: without that, it says of everything inside that it doesn't fill the height.
+            let is_open = |does: &Inside| says == Change::CutStretched && does.cut_short;
             let rows: Vec<Option<bool>> = rows
                 .iter()
-                .map(|row| row.map(|mut does| *get(&mut does)))
+                .map(|row| {
+                    row.filter(|does| !is_open(does))
+                        .map(|mut does| *get(&mut does))
+                })
                 .collect();
             shortest(&whens, &rows)
         }))
@@ -609,9 +632,12 @@ impl<'a, 'p> Web<'a, 'p> {
     fn form_of_text(&self, node: ViewId) -> Form {
         let cuts = |state: &State<'_, 'p>| {
             let overflow = state.case(PropId::Overflow);
-            overflow.is_some_and(|case| case != Overflow::Wrap as u8) || state.flag(PropId::Clip)
+            overflow.is_some_and(|case| case != Overflow::Wrap as u8)
+                || state.flag(PropId::Clip)
+                || state.case(PropId::TextDirection).is_some()
         };
-        if self.group_can(node, &[PropId::Overflow, PropId::Clip], &cuts) {
+        let props = [PropId::Overflow, PropId::Clip, PropId::TextDirection];
+        if self.group_can(node, &props, &cuts) {
             return Form::Cut;
         }
         let has_most = |state: &State<'_, 'p>| state.is_positive(PropId::MaxLines);

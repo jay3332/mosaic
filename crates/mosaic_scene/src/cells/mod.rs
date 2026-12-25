@@ -508,6 +508,7 @@ impl<'a> CellWalk<'a> {
                 let start = at.x as f32 + at.rest_x;
                 self.out.icon(&CellsIcon {
                     name: &icon.icon.name,
+                    mirrored: icon.mirrored,
                     area,
                     exact: [start, start + width].map(|x| x / f32::from(self.geometry.grid.x)),
                     clip: self.cells(self.clip),

@@ -18,7 +18,10 @@ const NOWHERE: &str = "http://127.0.0.1:9";
 /// How programs are built.
 pub struct Native {
     root: PathBuf,
+    /// For the programs of one test: two of different tests can have the same name.
     folder: PathBuf,
+    /// What all programs share.
+    cache: PathBuf,
     library: Option<PathBuf>,
     test_library: Option<PathBuf>,
 }
@@ -45,9 +48,13 @@ pub struct Made {
 
 impl Native {
     pub fn new(root: &Path) -> Self {
+        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("programs");
+        let thread = std::thread::current();
+        let test = thread.name().unwrap_or("other").replace("::", "_");
         Self {
             root: root.to_owned(),
-            folder: PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("programs"),
+            cache: folder.join("cache"),
+            folder: folder.join(test),
             library: std::env::var_os("MOSAIC_LIBRARY").map(PathBuf::from),
             test_library: std::env::var_os("MOSAIC_TEST_LIBRARY").map(PathBuf::from),
         }
@@ -103,7 +110,7 @@ impl Native {
             extra: &[],
             link: &[],
             links: &source.links,
-            cache: &self.folder.join("cache"),
+            cache: &self.cache,
             program: &folder.join("app"),
         };
         mosaic_c::whole::link(&output, &whole).map_err(|error| error.to_string())?;

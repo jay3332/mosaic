@@ -1,6 +1,6 @@
 //! The arguments of a call of a component, sorted by what they are for.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
@@ -22,9 +22,9 @@ use crate::text::{list_of_names, similar};
 pub(super) struct Use<'a> {
     /// What is called. `None` after a mistake in the head of a template.
     pub on: Option<OtherId>,
-    pub sig: Rc<ViewSig>,
+    pub sig: Arc<ViewSig>,
     /// What every view takes.
-    pub every: Rc<ViewSig>,
+    pub every: Arc<ViewSig>,
     pub given: Given<'a>,
     /// The types of its properties, with its type arguments in them.
     pub types: Vec<TyId>,
@@ -106,7 +106,7 @@ impl Use<'_> {
 
 impl<'a> Body<'_, 'a> {
     /// Finds out what each argument is for.
-    pub(super) fn sorted(&mut self, on: OtherId, sig: Rc<ViewSig>, given: Given<'a>) -> Use<'a> {
+    pub(super) fn sorted(&mut self, on: OtherId, sig: Arc<ViewSig>, given: Given<'a>) -> Use<'a> {
         let every = self.c.every_of(&sig);
         let mut call = Use {
             on: Some(on),

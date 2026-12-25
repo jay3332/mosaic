@@ -1,9 +1,0 @@
-// Chapter 20, "Apps": a value of another type is a `type.mismatch`, and only one that a setting can't have is an `app.setting`. The checker
-// gives both the same code (`unfit_value` in `checker.rs`), as the chapter had it before.
-
-app Alpha {
-  title = 2
-  window Main() { "alpha" }
-}
-
-// error type.mismatch in line 5

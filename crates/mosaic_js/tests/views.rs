@@ -241,8 +241,11 @@ impl Item {
         let near = |i: usize| {
             (self.at[i] - other.at[i]).abs() <= if i == 2 && is_text { 12.0 } else { 6.0 }
         };
-        // The interpreter gives the whole view for a text, and the browser only its letters.
-        (0..4).all(near) || self.role == "text" && (near(0) || other.has_inside(self))
+        // The interpreter gives the whole view for a text, and the browser only its letters: inside of it, and at its start or at its end if they stick out.
+        let start = self.at[0] - other.at[0];
+        let end = other.at[0] + other.at[2] - self.at[0] - self.at[2];
+        let is_at_a_side = start.abs().min(end.abs()) <= 12.0;
+        (0..4).all(near) || self.role == "text" && (is_at_a_side || other.has_inside(self))
     }
 }
 
@@ -347,6 +350,11 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/from_the_right",
+        [900, 700],
+        r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
     (
         "examples/settings.mos",
         [900, 700],
@@ -462,6 +470,21 @@ fn files_in(folder: &str) -> Vec<String> {
     files
         .map(|file| format!("{folder}/{}", name(file).to_string_lossy()))
         .collect()
+}
+
+/// The same function gives views in several places.
+#[test]
+fn views_from_a_function_start() {
+    if !common::has_browser() {
+        return;
+    }
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser");
+    let path = "crates/mosaic_js/tests/programs/again.mos";
+    for is_dev in [true, false] {
+        let app = build(path, &Entry::App, is_dev);
+        let page = app.folder.to_str().expect("a path that is text");
+        common::node(&folder, "run.mjs", &["open", page]);
+    }
 }
 
 /// Every example starts without a message in the console, in the builds that people get.

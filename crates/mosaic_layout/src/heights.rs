@@ -189,6 +189,17 @@ impl<I: Copy + Eq> Layout<I> {
         self.baseline_of(tree, child.id)
     }
 
+    /// Distance from the top of a child to its baseline, once what is inside it has its place.
+    #[inline]
+    pub(crate) fn baseline_in_line<T: Tree<Id = I>>(
+        &mut self,
+        tree: &T,
+        child: &Child<'_, T>,
+    ) -> f32 {
+        let text = child.text_baseline();
+        text.unwrap_or_else(|| self.baseline_of(tree, child.id))
+    }
+
     /// Distance from the top of a view to its first baseline, or to its bottom edge if it has no text. The view has to be arranged.
     pub(crate) fn baseline_of<T: Tree<Id = I>>(&mut self, tree: &T, top: I) -> f32 {
         // Goes from first child to first child until something knows the answer, then comes back adding positions.
@@ -203,13 +214,14 @@ impl<I: Copy + Eq> Layout<I> {
             let model = Model::of(tree.kind(id), tree.style(id));
             if model == Model::Leaf {
                 let baseline = cache.baseline.get();
+                let height = cache.rect.get().height;
                 break if baseline.is_nan() {
-                    cache.rect.get().height
+                    height
                 } else if tree.one_line(id).is_some() {
                     // It scrolls its lines.
                     baseline.min(bottom_of_scroll(tree.style(id), cache))
                 } else {
-                    baseline
+                    baseline + above_line(tree, id, || cache.height.get())
                 };
             }
             match first_of_baseline(tree, id, model) {
@@ -270,6 +282,17 @@ pub(crate) fn leaf_height<T: Tree>(tree: &T, id: T::Id) {
     };
     cache.baseline.set(baseline);
     finish_height(style, cache, height);
+}
+
+/// How much further down the line of a `TextInput` is than it would be in one that is as high as that line: it stays in the
+/// middle. With several lines it's at the top, as in every other view.
+#[inline]
+pub(crate) fn above_line<T: Tree>(tree: &T, id: T::Id, height: impl FnOnce() -> f32) -> f32 {
+    if tree.kind(id) == NodeKind::TextInput && tree.one_line(id).is_none() {
+        (height() - tree.cache(id).natural_height.get()) / 2.0
+    } else {
+        0.0
+    }
 }
 
 /// Records what is known once the height of the content of a node is.

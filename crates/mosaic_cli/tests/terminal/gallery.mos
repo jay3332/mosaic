@@ -430,7 +430,7 @@ component Layers {
   Column(gap: space.lg) {
     Row(gap: space.md) {
       MenuButton(label: "More", icon: .ellipsis) {
-        MenuItem(text: "Rename", icon: .pencil, keys: "F2", on click => said = "rename")
+        MenuItem(text: "Rename", icon: .pencil, keys: Shortcut.key(.f2), on click => said = "rename")
         MenuItem(text: "By name", checked: true, on click => said = "by name")
         MenuItem(text: "Not now", disabled: true, on click => said = "not now")
         MenuLine()
@@ -455,7 +455,7 @@ component Layers {
       ) { "Toast" }
       Button(on click => said = "hint") {
         "Hint"
-        Tooltip("Saves to this device", keys: "Ctrl+S")
+        Tooltip("Saves to this device", keys: Shortcut("s"))
       }
       Button(on click => seen = 1) { "Photos" }
     }
@@ -486,7 +486,13 @@ component Layers {
     if is_searching {
       CommandPalette(
         commands: [
-          Command(title: "New trip", group: "Trips", icon: .plus, keys: "Ctrl+N", run: () => said = "new"),
+          Command(
+            title: "New trip",
+            group: "Trips",
+            icon: .plus,
+            keys: Shortcut("n"),
+            run: () => said = "new",
+          ),
           Command(title: "Open a trip", group: "Trips", icon: .folder, run: () => said = "open"),
           Command(title: "Settings", group: "App", icon: .settings, run: () => said = "settings"),
         ],

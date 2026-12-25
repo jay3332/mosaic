@@ -297,6 +297,13 @@ test "charlie" with { motion: true } { expect true }
 >> test.motion 12:23 `motion`: to look at a moment, the test has to move the time, and there is no `TestClock` here
 >>   fix (likely): give it a clock that the test can move: 12:23 `` -> `clock: TestClock(), `
 
+## what is read from a component that doesn't exist
+component Counter { "1" }
+test "a" { expect (render Missing()).text == "1" }
+test "b" { expect render Missing().text == "1" }
+>> name.unknown 2:27 `Missing`: there is no name `Missing` here
+>> name.unknown 3:26 `Missing`: there is no name `Missing` here
+
 ## what is read from a rendered component, without parentheses
 component Counter { state n = 1; Button("$n", on click => n += 1) }
 struct Pages { func first() -> View = Counter() }

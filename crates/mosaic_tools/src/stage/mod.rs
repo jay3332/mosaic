@@ -46,8 +46,9 @@
 //!
 //! - **The same every time.** Clocks, random numbers and made-up values are always the same, and nothing depends on the
 //!   machine.
-//! - **Nothing gets out.** The network, files and foreign code are never reached. What the program asked for is in
-//!   [`Stage::unanswered`], and what waits for it shows how it waits. A stand-in answers: `services` in the surroundings.
+//! - **Nothing gets out.** The network, files and foreign code are never reached. Only the program's own pictures are read, those
+//!   of `asset`. What the program asked for is in [`Stage::unanswered`], and what waits for it shows how it waits. A stand-in
+//!   answers: `services` in the surroundings.
 //! - **It ends.** Code that never ends is stopped, and [`Stage::stop`] says where.
 //! - **Only what matters counts.** A program with errors isn't run, and [`Refusal::Errors`] leads to what `mosaic check` says.
 //!   But errors in files that the subject doesn't need, directly or through others, don't prevent it: it runs without those
@@ -66,6 +67,7 @@
 
 mod notes;
 mod offstage;
+mod render;
 mod script;
 mod seen;
 mod subject;
@@ -73,21 +75,27 @@ mod surroundings;
 #[cfg(test)]
 mod tests;
 mod tree;
+mod trying;
 
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
-use mosaic_interp::tools::{Restored, Session, sample};
+use mosaic_interp::tools::{Action, Restored, Session, sample};
 use mosaic_interp::{Code, Options};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 pub use notes::{Notes, Stop};
 pub use offstage::Offstage;
+pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
 pub use script::Play;
 pub(crate) use script::Script;
 pub use seen::{Seen, Sight};
 pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
 pub use tree::{More, Tree, TreeLine};
+pub use trying::{
+    Attempt, Changes, Happened, Moved, Part, SentEvent, StateChange, Step, Steps, Told, Tried,
+    ViewChange,
+};
 
 use crate::answer::{Answer, Failure};
 use crate::report::View;
@@ -100,6 +108,11 @@ pub(crate) const MOST: f32 = 16_384.0;
 
 /// Steps of the program after which it counts as endless. That is about a second.
 const STEPS: u64 = 100_000_000;
+
+/// How long motion has to come to rest before a look, in ms. What still moves then moves for ever.
+const REST: f64 = 1000.0;
+/// The time between two pictures on most displays.
+const FRAME: f64 = 1000.0 / 60.0;
 
 /// Why something can't be shown.
 #[derive(Clone, Debug)]
@@ -153,7 +166,49 @@ impl Stage {
         }
         let mut stage = Self { play, session };
         stage.fit();
+        stage.prepare()?;
         Ok(stage)
+    }
+
+    /// Does what is to be done before anybody looks, and lets what moves because of it come to rest.
+    fn prepare(&mut self) -> Result<(), Failure> {
+        let steps = Steps::read(&self.play.around.after)?.all;
+        for told in &steps {
+            if let Err(trap) = self.session.act(&told.action) {
+                if self.session.stopped().is_some() {
+                    break;
+                }
+                // The first line says what is wrong, and the others what is on the screen.
+                let mut lines = trap.message().lines();
+                let why = lines.next().unwrap_or_default();
+                let failure = Failure::usage(format!("`{}` can't be done: {why}", told.text));
+                return Err(lines.fold(failure, Failure::hint));
+            }
+            if matches!(told.action, Action::Focus(_)) {
+                // Whoever wants to see what has the focus wants to see how it shows that.
+                let scene = self.session.scene();
+                let node = scene.focused();
+                scene.focus(node, true);
+            }
+        }
+        if steps.is_empty() {
+            return Ok(());
+        }
+        let end = self.session.now() + REST;
+        while let Some(next) = self.session.next()
+            && self.session.next_code().is_none_or(|code| next < code)
+            && next < end
+        {
+            let wait = (next - self.session.now()).max(FRAME);
+            if self.session.advance(wait).is_err() {
+                break;
+            }
+        }
+        let is_resized = |told: &Told| matches!(told.action, Action::Resize(_));
+        if !steps.iter().any(is_resized) {
+            self.fit();
+        }
+        Ok(())
     }
 
     /// Makes the window as high as what is in it, if nobody said how high it is.
@@ -201,7 +256,8 @@ impl Stage {
         outside.expect("a stage begins with it, and a session keeps its platform")
     }
 
-    /// What is shown, for a heading: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this one.
+    /// What is shown, for a heading: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this
+    /// one if the program gave it one, or its name in the program.
     pub fn name(&mut self) -> String {
         let mut name = match (&self.play.subject, &self.play.program.app) {
             (Subject::App(place), Some(app)) => match place {
@@ -216,6 +272,10 @@ impl Stage {
             let title = titles.iter().rev().find(|(of, _)| *of == window);
             if let Some((_, title)) = title {
                 name.push_str(&format!(" {title:?}"));
+            } else if let Some(app) = &self.play.program.app
+                && let Some(declared) = app.windows.get(window as usize)
+            {
+                name.push_str(&format!(" {}", declared.name));
             }
         }
         name
@@ -237,8 +297,11 @@ impl Stage {
         };
         let problems = problems.filter(|problem| !(is_component && is_cut(problem)));
         let problems = problems.map(|problem| {
-            let place = self.session.source_of(problem.node);
-            (problem, place)
+            // Where it is written, or used if it is of the library, says most about what is wrong.
+            let places = self.session.sources_of(problem.node);
+            let is_own = |span: &&Span| self.play.is_own(**span);
+            let place = places.iter().find(is_own).or(places.last());
+            (problem, place.copied())
         });
         let problems = problems.collect();
         let made_up = self.samples().into_iter();
@@ -311,7 +374,8 @@ impl Stage {
 }
 
 fn start(play: &Play) -> Result<Session, Failure> {
-    let platform = Box::new(Offstage::new(&play.around));
+    let mut platform = Box::new(Offstage::new(&play.around));
+    platform.assets = play.places.clone();
     let options = Options {
         step_limit: Some(STEPS),
         ..Options::default()
@@ -322,16 +386,21 @@ fn start(play: &Play) -> Result<Session, Failure> {
 
 /// How high the window has to be for what is in it. In front of it can be anything, which gets the usual height.
 fn height(session: &mut Session) -> f32 {
+    match bottom(session) {
+        Some(lowest) if lowest >= 1.0 => lowest.ceil(),
+        _ => HIGH,
+    }
+}
+
+/// How far what is in the window reaches down. Nothing if something is in front of it.
+fn bottom(session: &mut Session) -> Option<f32> {
     let scene = session.scene();
     let bottom = |node| scene.rect(node).map(|(at, size)| at.y + size.height);
     let lowest = scene
         .children(scene.root())
         .filter_map(bottom)
         .fold(0.0, f32::max);
-    match scene.open_layers().next() {
-        None if lowest >= 1.0 => lowest.ceil(),
-        _ => HIGH,
-    }
+    scene.open_layers().next().is_none().then_some(lowest)
 }
 
 /// The tokens for text and controls with larger sizes.

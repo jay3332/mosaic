@@ -116,6 +116,8 @@ impl<'p> Gen<'p> {
         });
         let update = self.updater(o, &mut frame, Vec::new(), Vec::new(), Vec::new());
         self.declare_functions();
+        let told = self.told_size();
+        self.out.extend(told);
         self.out.append(&mut frame.first);
         self.out.extend(self.body.cells.late());
         self.out.extend(template);

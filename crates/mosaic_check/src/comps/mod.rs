@@ -14,7 +14,7 @@ pub(crate) mod services;
 mod signature;
 pub(crate) mod specs;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use gesture::Phase;
 use mosaic_abi::NodeKind;
@@ -37,7 +37,7 @@ use crate::templates::TemplateId;
 #[derive(Debug)]
 pub(crate) struct ViewSig {
     /// Its type parameters and properties, as parameters of a call.
-    pub sig: Rc<Sig>,
+    pub sig: Arc<Sig>,
     /// The definition of each property.
     pub prop_defs: Vec<DefinitionId>,
     /// The cells of the properties, for what has instances.
@@ -50,7 +50,7 @@ pub(crate) struct ViewSig {
 /// An event as handlers see it.
 #[derive(Clone, Debug)]
 pub(crate) struct EventSig {
-    pub sig: Rc<Sig>,
+    pub sig: Arc<Sig>,
     pub optional: bool,
     pub def: DefinitionId,
 }
@@ -115,7 +115,7 @@ pub(crate) enum InstanceKind {
     Cell(CellId, Change),
     Func(FuncId),
     /// An event, with its number.
-    Event(u32, Rc<Sig>),
+    Event(u32, Arc<Sig>),
 }
 
 /// How the value of a cell changes.
@@ -193,7 +193,7 @@ pub(crate) struct CompInfo<'a> {
     pub module: ModuleId,
     pub env: Env,
     pub names: TypeParams,
-    pub members: Rc<Map<Symbol, InstanceName>>,
+    pub members: Arc<Map<Symbol, InstanceName>>,
     pub consumed: Vec<Consumed>,
     pub cells: IndexVec<CellId, CellInfo<'a>>,
     /// Cells for facts about the window and the instance, by their names.
@@ -330,7 +330,7 @@ impl<'a> Checker<'a> {
             module,
             env,
             names,
-            members: Rc::default(),
+            members: Arc::default(),
             consumed: Vec::new(),
             cells: IndexVec::new(),
             facts: Map::default(),
@@ -425,7 +425,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The signature of something that views can call.
-    pub fn view_sig(&self, id: OtherId) -> Option<Rc<ViewSig>> {
+    pub fn view_sig(&self, id: OtherId) -> Option<Arc<ViewSig>> {
         self.views.get(&id).cloned()
     }
 
