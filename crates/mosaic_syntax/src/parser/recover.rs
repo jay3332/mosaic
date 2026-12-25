@@ -81,8 +81,8 @@ pub(super) struct State {
     pub(super) view_end: Option<usize>,
     /// How many tags could not be converted to views.
     pub(super) broken_tags: u32,
-    /// Whether the file has a function called `range` or `enumerate`, once somebody asked.
-    pub(super) python_names: Option<[bool; 2]>,
+    /// Words of other languages that the file declares or imports, once somebody asked.
+    pub(super) own_words: OnceCell<Vec<&'static str>>,
     /// `>=` tokens whose `>` closed type arguments, with the original token.
     splits: Vec<(usize, Token)>,
 }

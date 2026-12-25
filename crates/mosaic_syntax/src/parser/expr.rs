@@ -235,7 +235,7 @@ impl Parser<'_> {
             let start = left.span.start;
             let kind = match op {
                 Op::Is => {
-                    if self.at(T::Ident) && self.word() == "not" && !self.second_touches(T::Dot) {
+                    if self.at(T::Ident) && self.word() == "not" && !self.at_case_not() {
                         negated = Some(self.tok.span);
                         self.bump();
                     }
@@ -589,6 +589,7 @@ impl Parser<'_> {
     fn at_word_not(&self) -> bool {
         let next = self.nth_token(1);
         self.word() == "not"
+            && !(next.kind == T::LParen && self.is_own("not"))
             && !next.newline_before
             && next.span.start > self.tok.span.end
             && (next.kind.is_name()
@@ -596,6 +597,14 @@ impl Parser<'_> {
                     next.kind,
                     T::LParen | T::True | T::False | T::Not | T::Str | T::StrStart
                 ))
+    }
+
+    /// At `not` after `is`: true for `not.a`, and for a case of the file with this name.
+    #[cold]
+    fn at_case_not(&self) -> bool {
+        let next = self.nth_token(1);
+        let is_last = next.newline_before || !starts_operand(next.kind);
+        self.second_touches(T::Dot) || is_last && self.is_own("not")
     }
 
     /// `not a` or `not a == b`, which is about the whole comparison there.
