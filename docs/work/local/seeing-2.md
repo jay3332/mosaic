@@ -1,6 +1,6 @@
 # Seeing, second part
 Status: working
-Updated: 2026-12-25 14:58 UTC
+Updated: 2026-12-25 18:41 UTC
 Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic_tools/src/{stage,run}`, for icons `crates/mosaic_check/{build.rs,src/{icons,project,used}.rs}`, and for windows what stands under *For others*
 
 ## Done
@@ -51,7 +51,11 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 - **With a component, only the first of these in each window.** All of a list would be the whole picture again.
 - A test that has failed is shown as it was then. Its code doesn't run any more, so `--size` and `--dark` change nothing.
 
-COSTS_OF_TESTS
+**Tests:** `cargo test -p mosaic_tools --lib stage::tested`, `cargo test -p mosaic_cli --test program seeing`, `cargo test -p mosaic_mcp --test server seeing` and `cargo test -p mosaic_interp --test tool_runs`. At 18:41 the first three haven't run yet with what is here. Until `32bfb50af` their programs were in an old syntax, so they can't have passed. The programs themselves were tried with `mosaic test` of an earlier build, and pass and fail there as the tests expect.
+
+`docs/work/local/seeing-2/samples` is a package for trying the command by hand: a name that two files have, a test that fails in the middle, one without anything on the screen, two with a clock, one that never ends, and one with two windows.
+
+Nobody has measured what `--test` costs, nor whether `mosaic test` is as fast as before. From the code: the end of a test is one run of this test, or two with `disappear`, tasks or `defer`, and a failed one is shown once also with `--dark both`. `mosaic test` still goes its own way, through `run_tests`.
 
 ### A window without a size
 It is 1280 by 800, and smaller if the screen is, with its bars and the frame of the window: with `mosaic run`, in built programs, and in windows that a library opens. All of them have it from `WindowOptions` in `mosaic_shell`. The same counts for a size that the program says. A `min_width` still holds, and so does the size of a window that can't be resized or has a place of its own, which Mosaic never asks for. Phones and terminals give the size themselves.
@@ -60,10 +64,12 @@ It is 1280 by 800, and smaller if the screen is, with its bars and the frame of 
 |---|---|---|
 | X11 | Xvfb with openbox and without a window manager, 1024 by 768 and 1920 by 1080, also with twice the pixels and with a panel | `_NET_WORKAREA`, and the window manager says how large the frame gets |
 | Wayland | GNOME's mutter and KDE's KWin without a display, in both sizes: 1024 by 732 with our title bar, and 1280 by 800 | `configure_bounds`. Nothing is known where a server doesn't send it |
-| Windows | WINDOWS | the work area of the monitor, less the frame |
-| macOS | MACOS | `visibleFrame` of the screen, less the title bar |
+| Windows | Nobody has compiled or tried it, only read it | the work area of the monitor, less the frame |
+| macOS | Nobody has compiled or tried it, only read it | `visibleFrame` of the screen, less the title bar |
 
 On X11 with several monitors, the work area is that of all of them together, so a window can still be larger than one.
+
+Tested at 18:35 with a build of 18:07, which has the same code: `x11` 11 passed, `rare` 15 passed, and `docs/work/local/seeing-2/sizes.sh` for mutter and KWin. **Not run:** the test in `src/options.rs`, which didn't compile until `d3614e174` because two modules there were called `tests`, and the test file `wayland`.
 
 ### What the icons cost
 Release builds, with others compiling at the same time (load 15 to 25 on 4 cores): the best of 30 runs, and instructions from `valgrind --tool=callgrind`. The build before is `85a613d03`, and the one after has the shared branch of 14:03 in it too.
@@ -103,6 +109,12 @@ With the shared branch at `ab4539ea9`, on Linux only.
 1. Join the shared branch with the patch that stands under *For others*, then `cargo test -p mosaic_preview`, where a new test should ask for the tree of the second window (`shown/tests.rs` has one for the first).
 2. Run what the table under *How the windows were tested* names as not run.
 3. The interpreter makes all windows when its platform is `web`, where the spec has only the first (`Runtime::start` in `mosaic_interp/src/runtime/windows.rs`). The board has said to leave that until the page and the interpreter are compared with two windows.
+
+For `--test` and the size of windows:
+
+4. Run what *A test as a sample* and *A window without a size* name as not run, then `clippy` for `mosaic_tools`, `mosaic_interp`, `mosaic_cli`, `mosaic_mcp` and `mosaic_shell`.
+5. `cargo check -p mosaic_shell` for Windows and macOS. In `Window::place` (`windows/window.rs`), a monitor that the system says nothing about counts as one of 1 px, so the window would be that small: `first_size` needs a 0 there.
+6. Compare the time of `mosaic test` in `examples/apps/sheet` with a build from before.
 
 The tools of `mosaic mcp` came with `local/live`, so they are not done here.
 
