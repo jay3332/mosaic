@@ -55,6 +55,10 @@ pub(super) struct Seat {
     tablets: Option<Proxy>,
     /// Of the last key or button, which the server wants to see with requests.
     pub(super) serial: u32,
+    /// Of the last key.
+    pub(super) typed: u32,
+    /// Of the keyboard's last arrival.
+    pub(super) focused: u32,
     /// Of the pointer's last arrival, which setting its shape needs.
     entered: u32,
     over: Option<Proxy>,
@@ -88,6 +92,8 @@ impl Seat {
             touch: None,
             tablets: None,
             serial: 0,
+            typed: 0,
+            focused: 0,
             entered: 0,
             over: None,
             position: Point::default(),
@@ -625,6 +631,7 @@ impl Wayland {
             }
             wl_keyboard::ON_ENTER => {
                 seat.serial = e.uint(0);
+                seat.focused = seat.serial;
                 seat.down.clear();
                 let window = self.windows.iter().find(|w| Some(w.surface) == e.object(1));
                 seat.focus = window.map(|w| w.id);
@@ -639,6 +646,7 @@ impl Wayland {
                 let pressed = state == 1;
                 if pressed {
                     seat.serial = e.uint(0);
+                    seat.typed = seat.serial;
                 }
                 let time = event_time(e.uint(1));
                 if pressed {

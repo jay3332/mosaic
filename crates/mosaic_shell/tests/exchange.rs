@@ -1,4 +1,4 @@
-//! Text and files that go from one program to another in GNOME and KDE: the clipboard, and what is dragged from windows of other toolkits.
+//! What goes from one program to another in GNOME and KDE: the clipboard, what is dragged from windows of other toolkits, and the focus.
 #![cfg(all(target_os = "linux", feature = "wayland"))]
 
 mod support;
@@ -165,5 +165,67 @@ fn text_is_copied_in_kde() {
         && let Some(mut desk) = Desk::kde("kde-clipboard", &[1.0])
     {
         shares_the_clipboard(&mut desk);
+    }
+}
+
+/// A link that was opened with the keyboard brings the window of the program that shows it to the front, even where the desktop is strict.
+#[track_caller]
+fn links_raise_other_programs(desk: &mut Desk) {
+    use std::os::unix::fs::PermissionsExt as _;
+    const U: u32 = 22;
+    // This is what the probe opens links with.
+    let folder = desk.folder.join("programs");
+    std::fs::create_dir(&folder).unwrap();
+    let (opener, said) = (folder.join("xdg-open"), desk.folder.join("token"));
+    let part = said.with_extension("part");
+    let says = format!(
+        "#!/bin/sh\necho $XDG_ACTIVATION_TOKEN > {0}\nmv {0} {1}\n",
+        part.display(),
+        said.display()
+    );
+    std::fs::write(&opener, says).unwrap();
+    std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = script().with_file_name("raise.py");
+    let Some(python) = python(&script) else {
+        return;
+    };
+    let mut command = desk.command(python);
+    command
+        .env("GTK_A11Y", "none")
+        .env("GSK_RENDERER", "cairo")
+        .arg(script);
+    let mut other = Probe::run(command);
+    other.wait_for(&["active True"]);
+    let paths = format!("{}:/usr/bin:/bin", folder.display());
+    let mut probe = desk.probe(&[("PATH", &paths)]);
+    let window = desk.find(480.0, 320.0);
+    desk.point_in(window, 100.0, 100.0);
+    desk.click();
+    other.wait_for(&["active False"]);
+    other.tell("raise nonsense");
+    desk.chord(CTRL, U);
+    until("the link is opened", || said.exists());
+    // By then the keys are up, as when a browser needs a moment.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(other.wait(&["active True"], Duration::ZERO), None);
+    let token = std::fs::read_to_string(&said).unwrap();
+    other.tell(&format!("raise {}", token.trim()));
+    other.wait_for(&["active True"]);
+    probe.wait_for(&["Focus(false)"]);
+}
+
+#[test]
+fn links_raise_other_programs_in_gnome() {
+    let _alone = alone();
+    if let Some(mut desk) = Desk::gnome("gnome-links", &[1.0]) {
+        links_raise_other_programs(&mut desk);
+    }
+}
+
+#[test]
+fn links_raise_other_programs_in_kde() {
+    let _alone = alone();
+    if let Some(mut desk) = Desk::kde("kde-links", &[1.0]) {
+        links_raise_other_programs(&mut desk);
     }
 }

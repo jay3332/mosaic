@@ -49,6 +49,8 @@ struct Globals {
     tablets: Option<Proxy>,
     activation: Option<Proxy>,
     exporter: Option<Proxy>,
+    /// Whether it is GNOME's Mutter.
+    mutter: bool,
 }
 
 struct Output {
@@ -128,6 +130,7 @@ impl Wayland {
             tablets: bind(&ZWP_TABLET_MANAGER_V2),
             activation: bind(&XDG_ACTIVATION_V1),
             exporter: bind(&ZXDG_EXPORTER_V2),
+            mutter: found.iter().any(|f| f.1 == "gtk_shell1"),
         };
         ignore_broken_pipes();
         let mut this = Self {
@@ -390,7 +393,14 @@ impl Wayland {
         let c = &self.c;
         let opcode = xdg_activation_v1::GET_ACTIVATION_TOKEN;
         let token = c.create(manager, opcode, &XDG_ACTIVATION_TOKEN_V1, &[Arg::New]);
-        let args = [Arg::Uint(seat.serial), Arg::Object(seat.proxy)];
+        // Mutter looks at it when the other program is ready, and forgets a key when the next one is released. It remembers which
+        // window has the keyboard. Others want the latest.
+        let serial = if self.globals.mutter && seat.serial == seat.typed {
+            seat.focused
+        } else {
+            seat.serial
+        };
+        let args = [Arg::Uint(serial), Arg::Object(seat.proxy)];
         c.call(token, xdg_activation_token_v1::SET_SERIAL, &args);
         let focus = self.focus.or(self.windows.first().map(|w| w.id));
         if let Some(w) = focus.and_then(|id| self.window(id)) {
