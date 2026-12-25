@@ -17,7 +17,7 @@ macro_rules! math {
     };
 }
 
-/// `math.mos` in Rust, by the names of its functions. The standard library of Rust says that `mul_add` rounds once on every system.
+/// `math.mos` in Rust, by the names of its functions. `mul_add` rounds once, but for Windows with MinGW, which this isn't built for.
 const MATH: &Table = &[
     ("deg.cos", math!(cos_degrees)),
     ("deg.sin", math!(sin_degrees)),

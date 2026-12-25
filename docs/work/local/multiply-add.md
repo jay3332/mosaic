@@ -8,8 +8,8 @@ Paths: `std/core/math.mos`, `crates/mosaic_ir/src/intrinsics.rs` and `opt/intrin
 ## Done
 - `std/core/math.mos` has it with `+ - *` alone, so JavaScript, WebAssembly and what is computed while compiling need nothing else. Most sums take 40 steps. Those
   with parts above 1e290 or products below 1e-270 are brought near 1 first, and results below 2.2e-308 are rounded where these numbers stop.
-- Programs in C call `fma` and `fmaf`: `intrinsics::leave_to_machine` takes the bodies away before the optimizer runs. Not with MinGW, whose `fma` was wrong
-  for years, and not for WebAssembly, which has no instruction for it. Kernels in the interpreter use `mul_add` of Rust, as they do for `sin`.
+- Programs in C call `fma` and `fmaf`: `intrinsics::leave_to_machine` takes the bodies away before the optimizer runs. Not with MinGW, whose `fma` rounds
+  twice (its bug 848, which Rust's tests name), and not for WebAssembly, which has no instruction for it. Kernels in the interpreter use `mul_add` of Rust, as they do for `sin`.
 - Metal and CUDA have an instruction that rounds once. GLSL, WGSL and HLSL leave open how often theirs does, so `library.txt` computes it with whole numbers there.
 - `is_exact_with_cuda` knows `float32.multiply_add`. Chapter 4 and `docs/design/gpu.md` say what it is.
 

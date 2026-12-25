@@ -374,8 +374,8 @@ fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Resul
     Ok(improved(program, options))
 }
 
-/// Runs the optimizer, after the functions that the C library has are left to it. That of MinGW may round `fma` twice, and WebAssembly has no
-/// instruction for it.
+/// Runs the optimizer, after the functions that the C library has are left to it. That of MinGW rounds `fma` twice (its bug 848), and
+/// WebAssembly has no instruction for it.
 fn improved(mut program: Program, options: &Options) -> Program {
     let system = options.target.system;
     if !matches!(system, System::Wasm | System::Windows { gnu: true }) {
