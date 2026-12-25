@@ -3,7 +3,7 @@
 math{font-family:Formulas,"STIX Two Math","Cambria Math",math;font-size:1.06em}math code{font-size:.8em}
 .whole{white-space:nowrap}.text a:has(>code){white-space:nowrap}
 dfn{font-style:normal;font-weight:600;color:var(--ink)}.text a.term{color:inherit;text-decoration-style:dotted}
-.scroll{overflow-x:auto}.note.c,.text>:is(.example,.choice,.open,.algorithm){padding:22px var(--pad) 26px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.scroll{overflow-x:auto}.text>.scroll{padding:20px var(--pad)}.note.c,.text>:is(.example,.choice,.open,.algorithm){padding:22px var(--pad) 26px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .example{box-shadow:inset 6px 0 var(--indigo)}.choice{box-shadow:inset 6px 0 var(--green)}.open{box-shadow:inset 6px 0 var(--orchid)}.algorithm{box-shadow:inset 6px 0 var(--violet)}
 .label{color:var(--mute)}.text strong.label{color:var(--ink)}
 .text>:is(.example,.note,.choice) .code{border-block:var(--g) solid var(--j);margin-inline:calc(var(--pad)*-1);clip-path:inset(0 0 0 6px)}.text>:is(.example,.note,.choice) .code:last-child{border-bottom:0;margin-bottom:-26px}

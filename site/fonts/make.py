@@ -50,4 +50,4 @@ make('familjen', 'familjengrotesk/FamiljenGrotesk[wght].ttf', ASCII + LETTERS + 
 make('redditmono', 'redditmono/RedditMono[wght].ttf', ASCII + LETTERS + '\u00a0…“”·×°•€←↑→↓', ['ccmp'], {'wght': (400, 700)})
 # Formulas have slanted letters, which are characters of their own.
 slanted = ''.join(map(chr, range(0x1D434, 0x1D468))) + 'ℎ𝛤𝛥𝛼𝛽𝜋𝜌𝜎𝜏'
-make('math', 'stixtwomath/STIXTwoMath-Regular.ttf', ASCII + slanted + '\u00a0¬·×ΓΔαβπρστ…′″↦⇐⇒⇓⇝∀∃∈∉−∧∨∩∪∼≃≅≠≤≥⊆⊕⊢⊣⊨⋀⌊⌋⌈⌉⟨⟩⟶⩽∞∅√', [])
+make('math', 'stixtwomath/STIXTwoMath-Regular.ttf', ASCII + slanted + '\u00a0¬·×ΓΔαβπρστ…′″↦⇐⇒⇓⇝∀∃∈∉−∧∨∩∪∼≃≅≠≤≥⊆⊕⊢⊣⊨⋀⌊⌋⌈⌉⟨⟩⟶⩽∞∅√₀₁₂₃₄₅₆₇₈₉₊₋⁰¹²³⁴⁵⁶⁷⁸⁹⁻', [])

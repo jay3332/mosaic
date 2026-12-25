@@ -66,7 +66,7 @@ ${foot(page, href)}
 
   /** The pages beside the one that is open. Only its own group is open, when there are many. */
   const side = (page, href) => {
-    const { section } = page;
+    const section = page.section ?? page.up?.section;
     if (!section) return '';
     const many = section.groups.length > 6;
     const item = p => `<li><a href="${href(p.path) || './'}"${p === page ? ' aria-current=page' : p === page.up ? ' aria-current=true' : ''}>${p.number ? `${p.number} ` : ''}${name(p)}</a></li>`;

@@ -78,7 +78,7 @@ h2:hover .anchor,h3:hover .anchor,.anchor:focus-visible{opacity:1}
 .text ul{list-style:square}.text ul ::marker{color:var(--cyan)}
 .text li{padding-inline-start:.35em}
 .text li>ul,.text li>ol{margin-top:8px}
-.text p a,.text li a,.text td a,.text dd a,.text h2 a:not(.anchor){color:var(--act);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
+.text p a,.text li a,.text td a,.text dd a,.text figcaption a,.text h2 a:not(.anchor){color:var(--act);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
 .text code{color:var(--ck)}.text a code{color:inherit}
 hr{border:0;height:var(--g);background:var(--j);margin:10px 0}
 
