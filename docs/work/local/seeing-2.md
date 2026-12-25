@@ -32,7 +32,16 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 
 **How to test it again**: that script, and the commands in the table. Nobody has tried Wayland, macOS, Windows or a real screen with two windows, nor `run --hidden` or `run --target web` with them.
 
-RESULTS
+| Command | Result | Tried at |
+|---|---|---|
+| `cargo test -p mosaic_interp` | all pass | `aefd931d8`, 16:54 |
+| `cargo test -p mosaic_interp --features check --test pages --test themes --test blocks --test words` | **not run**, though `runtime/page.rs` has changed | |
+| `cargo test -p mosaic_preview` | 33 pass, `how_long_answers_take` is ignored. `a_tool_uses_every_window` ran 30 times more, because it found two mistakes that didn't show each time | `c30dedafe`, 17:47 |
+| `cargo test -p mosaic_cli --test program` | 110 pass, 2 ignored | `7526d980f`, 17:35 |
+| `cargo test -p mosaic_cli --test terminal` | 35 pass, 1 ignored, and `gallery::rows` failed, which the shared branch has corrected since | `aefd931d8`, 16:54 |
+| `cargo test -p mosaic_tools -p mosaic_mcp` | `mosaic_mcp` passes. `mosaic_tools`: 209 pass, `prove::tests::what_is_offered_is_proved` fails, as on the shared branch | `aefd931d8`, 16:54 |
+| `cargo clippy -p mosaic_interp -p mosaic_preview -p mosaic_cli --all-targets --no-deps -- -D warnings` | passes | before `aefd931d8`; **not run** since the tools came in |
+| `cargo check` of `mosaic_play`, `mosaic_lsp` and `mosaic_c` | **not run** to the end | |
 
 ### A test as a sample
 `mosaic tree` and `mosaic render` take `--test "a long name"`, and the tools of `mosaic mcp` take `test`. *Seeing* in `tools.md` says what they do.
