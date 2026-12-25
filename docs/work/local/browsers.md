@@ -1,6 +1,6 @@
 # Every example in Firefox and Safari
-Status: ready
-Updated: 2026-12-25 21:35 UTC
+Status: handed over
+Updated: 2026-12-25 21:36 UTC
 Paths: this report and its folder; `crates/mosaic_js/tests` where they start a browser; small corrections in `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code/view/plan.rs`, `element.rs` and `crates/mosaic_js/runtime`; `docs/design/css-mapping.md`
 
 On [the fourth machine](machine-4.md), which hands over. This is the first half: the tests run in three engines, and what they and the comparison of all examples have found so far is corrected. It can be joined as it is. What still differs stands under *What still differs in Firefox and Safari*, with a small program for each, and the second half under *What is left*.
