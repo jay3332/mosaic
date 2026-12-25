@@ -1,68 +1,84 @@
 # `fonts`: a package brings its own fonts
 
 Status: working
-Updated: 2026-12-25 16:23 UTC
-Paths: `crates/mosaic_font` (new), `mosaic_tools/src/fonts*`, what shows fonts in the interpreter and `mosaic run` (`mosaic_preview`), on pages (`mosaic_js`) and in native programs (`mosaic_c`, `mosaic_rt`), the rule `asset.font` in `mosaic_check`, and this
+Updated: 2026-12-25 17:27 UTC
+Paths: `crates/mosaic_font` (new), `mosaic_tools/src/fonts.rs`, `src/stage/fonts.rs` and `src/build/fonts.rs`, `Project::fonts` in `mosaic_check/src/assets.rs`, `faces` and the order of equal fonts in `mosaic_text/src/font`, and this
 
-The families in the folder `fonts` beside `mosaic.toml` are there in the interpreter, in `mosaic run`, on pages and in native programs.
+The families in the folder `fonts` beside `mosaic.toml` are there everywhere. `fonts-mac` has brought the files to every kind of program, and that is joined. This branch has the shared one of 17:05, and adds what was missing there: the foundation is done, and three parts are left, **a**, **b** and **c** below.
+
+## Done
+- **`crates/mosaic_font`**, only for tools: reads `.ttf`, `.otf`, `.ttc` and `.woff2`, writes WOFF2, and makes a font smaller to given letters.
+- **A `.woff2` alone works in `mosaic run`, `test`, `render` and `tree`**, under its real name. Before, only pages knew it, by the name of the file.
+- **Fonts in folders inside of `fonts` are found**, four deep, because fonts from the web are packed like that. They were left out without a word.
+- **A program's own Inter is used, and not the one of Mosaic.** Of two registered fonts that fit equally well, the first was taken, so `test` and `render` showed another font than the window.
+- **What can't be used has a message** with the file and what to do: `.woff` and other kinds, empty, damaged, larger than 160 MB. Nothing shows these yet, see a and c.
 
 ## The interface
 
-**What carries fonts.** `mosaic_font` is a new crate for tools; no program that Mosaic makes has anything of it.
+**Who finds the files.** `Project::fonts()` in `mosaic_check` is the one list, and gives them as assets: `fonts/a.ttf`, and `cards/fonts/a.ttf` for a dependency. `mosaic_font::files` finds the same, and those of other kinds, such as `.woff`, so that somebody can say it. A test compares both.
+
+**What carries them.** `mosaic_tools::fonts`:
 
 | | |
 | --- | --- |
-| `files(package)`, `is_font(path)` | The files in `fonts`, up to four folders deep, sorted. Nothing is read |
-| `families(file)` | The names in one file, for the checker |
-| `read(package, known) -> (Vec<FontFile>, Vec<Problem>)` | All of them. `Known` remembers what is the same as before, by size and time |
-| `FontFile` | `place`, `name` (the path below `fonts`), `data` (plain, WOFF2 is unpacked already), `faces`, `rights` (what `OS/2` says about embedding and leaving out letters), `license` |
-| `FaceInfo` (of `mosaic_text`, which has read it before too) | `families`, `weight` from and to, `italic`, `can_slant`, `width`, `optical`, `index` in a collection |
-| `smaller(font, Keep { letters, hints }) -> Option<Vec<u8>>` | A font with fewer letters. `None`: take the whole one |
-| `to_woff2(font)` | For pages |
-| `Letters` | A set of characters: `add`, `add_all`, `extend`, `add_set`, `keep_only`, `ranges` for `unicode-range`, and `Letters::of_font` |
-| `Problem` | `message` with the name of the file, and a `hint` that says what to do |
+| `open(place)` | The data of a file, unpacked, and the fonts in it (`FaceInfo`: `families`, `weight` from and to, `italic`, `can_slant`, `optical`, `index`). Files that are as before, by size and time, aren't read twice in a process |
+| `Fonts::of(&workspace)` | All of a program: `Font { name, package, file, face }`, the program's own first. A family that two packages have is there once, all of it from the first |
+| `.family(name)`, `.licenses()`, `.problems`, `.register(&mut db)` | Finding a family as `FontDb` does; each license once with its families; files that can't be used; adding them to a scene |
+| `stage::OwnFonts` with `among`, `add_to`, `read` | The same for a program that runs here, as `fonts-mac` made it. It reads through `open` now |
 
-`mosaic_tools::fonts::Fonts::of(&workspace)` gives the fonts of a *program*: a list of `Font { package, file, face }`, the program's own first, then those of its dependencies in their order. If two packages have a family with the same name, only that of the first is there, all of it. `register(&mut FontDb)` adds them to a scene, `family(name)` finds them as `FontDb` does, `licenses()` gives each text once with its families, and `problems` is what can't be used. It can be called again and again: files that are the same aren't read twice in a process. A single file without `mosaic.toml` has no fonts.
+`mosaic_font` itself:
 
-**Who reads the folder, and when.** `Fonts::of`, when a program is shown or built, and nobody else. Loading and checking a package don't read fonts.
-
-**How a change is seen.** `Workspace::watched` has the folder, and `Watcher::for_sources` counts files with fonts. `workspace.refresh()` says `false` then, as for a picture: `mosaic_preview::source` starts the program again already, and `run/page` has to do so when one of the files that changed `is_font`.
-
-**A problem with a file** is a warning in `mosaic run`, `test` and `render`, which go on without this font, and ends `mosaic build` (`Failure::tool(problem.message).hint(problem.hint)`), because nobody would see it later. If a font says that it must not be given away (`rights.embed`), `mosaic build` says so in a note.
-
-**How fonts get there:**
-
-| Where | Today | With fonts |
-| --- | --- | --- |
-| Interpreter: `test`, `render`, `tree`, `try` | `Options::fonts` of the runtime, which is `FontDb::bundled` | `Fonts::bundled`, in which the program's own come before those of Mosaic |
-| `mosaic run`, window | `Around::fonts` in `mosaic_preview/src/window.rs`, `FontDb::system` for each window | `Loaded` brings `Fonts` through the channel (it is `Send`), the window makes its `FontDb` with them, and `Preview::set_fonts` changes them |
-| `mosaic run`, terminal; terminal programs | `FontDb::cells` | Nothing: a terminal has one font |
-| `mosaic run --target web`, `mosaic build` for pages | `build::page` gives files; pictures are in `assets/` under their names | `Fonts` goes into `mosaic_js::Options` as plain descriptions (family, weight, italic, address, ranges), and files come beside, named by content |
-| Native programs, phones | `new_scene` in `mosaic_rt/src/front/mod.rs` makes the `FontDb`; pictures are files beside the program | The data is a part of the program (see c) |
-| Library for C | `mosaic_rt/src/embed.rs`, the same `new_scene` | The same as native |
-| Playground, preview of the editor | `mosaic_play/src/show.rs`: Inter and JetBrains Mono, sources are texts | The host gives font data beside the sources: a function of the module with bytes, which calls `mosaic_font::read_data`. WOFF2 adds the decoder of Brotli (its dictionary alone has 120 kB) to a module that everybody loads, so the page unpacks: VS Code can read the folder in Node and hand over plain data |
-
-**Which letters can be shown** (`mosaic_tools/src/fonts/letters.rs`, engineer b builds it, c uses it; until it is there, `None`):
-`fn letters(program: &Program, translations: …) -> Option<Letters>` over the IR after `mono` and `opt`, for the whole program and not for each font. `None` is "not known", and the whole font goes along. It goes through everything that is a `string` or a `char` and takes the union:
-
-- A constant, also one in a template, a translation, a token, the title of a window: its characters.
-- What the library makes: `mosaic_locale` has a closed set for each language of the program (digits, signs, names of months and days, units). `upper` and `lower` add both forms of everything. Signs that the runtime adds: the ellipsis, the hyphen, the dot of `.password`. `smaller` itself adds what shaping needs: spaces, accents, parts of letters.
-- Everything else is not known: a field for text, `http`, files, the clipboard, arguments, addresses, `extern`, `from_code`, a `string` from a service. **The list names what is known, and an intrinsic or a node that nobody has put into it counts as not known.** So something new in the library makes a font larger and never wrong. A test goes through all names in `mosaic_ir::intrinsics` and says which is in which list.
-
-The same walk answers which *families* are used: those whose name is in a constant of the program, or all if a family is computed. The others stay out of a build, with a note.
-
-**Rule `asset.font`** (a). `mosaic_check::package::Loader` gets a field `families: Option<fn(&Path) -> Option<Vec<String>>>`, which `mosaic_tools` sets (`mosaic_font::families`), and the loader puts the *paths* of the fonts of each package into the `Project` (`mosaic_font::files`, or the same few lines, since `mosaic_check` doesn't depend on `mosaic_font`). The rule looks at constants in `Font(family: …)` of themes. Only when one is neither of the four names, it asks for the names in the files, once for each file. Without files, the answer is there without reading. A file that can't be read makes the rule silent, because the family could be in it.
-
-**Who has which files:**
-
-| | Files |
+| | |
 | --- | --- |
-| **a** interpreter | `mosaic_check` (rule, loader, project), `mosaic_tools/src/{stage,test,run/system}`, `mosaic_preview`, `mosaic_play`, `editors/vscode`, `mosaic_cli/src/commands/{run,render,test}.rs` |
-| **b** pages | `mosaic_tools/src/build/web.rs`, `mosaic_tools/src/run/page`, `mosaic_tools/src/fonts/letters.rs`, `mosaic_js`, `site/` |
-| **c** native | `mosaic_tools/src/build/{native,library,parts,about,mod}.rs`, `mosaic_c`, `mosaic_rt`, `mosaic_bundle` |
-| all | `mosaic_font` and `mosaic_tools/src/fonts.rs` only get additions, in commits of their own, pushed at once |
+| `smaller(font, Keep { letters, hints }) -> Option<Vec<u8>>` | Fewer letters, and text with them looks the same. **`None`: take the whole font.** That is no mistake |
+| `to_woff2(font)`, `read_data(place, data)` | For pages, and for data that an editor has |
+| `Letters` | A set of characters: `add`, `add_all`, `extend`, `keep_only`, `ranges` for `unicode-range`, `Letters::of_font` |
+| `families(file)` | The names in a file, for the checker |
+| `FontFile::rights` | What `OS/2` says about giving a font away (`embed`) and about leaving out letters (`subset`) |
 
-**For b.** `hints: false` is right for all but Windows, where browsers follow the instructions of a font; measure what they cost in Inter and decide. Take the file of the package as it is if it is WOFF2 already and nothing is left out. If the letters aren't known, cut the font into ranges (Latin with signs, more Latin, Greek, Cyrillic, the rest) only if a file of more than about 40 kB gets smaller for a text in Latin; each range is one call of `smaller`. `assets/fonts/<name>-<hash>.woff2` is what `docs/design/web.md` says. The licenses go into `licenses.txt` beside the page, which native programs have too.
+**Which letters can be shown** is a question of its own, and nobody has built the answer. Engineer b builds it, c uses it:
+`mosaic_tools/src/fonts/letters.rs` with `fn letters(program: &Program, …) -> Option<Letters>`, over the IR after `mono` and `opt`, for the whole program and not for each font. `None` is "not known", and the whole font goes along. It takes everything of the types `string` and `char`:
+- A constant, also in a template, a translation, a token or the title of a window: its characters.
+- What the library makes has a closed set for each language of the program: digits, signs, names of months and days, units (`mosaic_locale`). `upper` and `lower` add both forms of everything. The runtime adds the ellipsis, the hyphen and the dot of `.password`. `smaller` itself adds what shaping needs: spaces, accents, parts and forms of letters.
+- Everything else isn't known: a field for text, `http`, files, the clipboard, arguments, addresses, `extern`, `from_code`, a service.
+- **The list names what is known. An intrinsic or a node that nobody has put into it counts as not known**, so something new in the library makes a font larger and never wrong. A test goes through all intrinsics and wants each in one of two lists.
 
-**For c.** Proposal: `void mos_add_font(const uint8_t *data, size_t size)` in `mosaic_rt`, which keeps the pointer (`FontData::from_static`); `new_scene` registers what is there. Only a program with fonts calls it, before anything else in `main`, so the linker leaves it out of all others and `mos_app` stays as it is. The data is a C file or an object with `.incbin` that `Whole::extra` takes. It adds a name to the header, so `MOS_INTERFACE` goes up by one. `mosaic_abi` and `mosaic_ir` stay as they are.
+The same walk says which families are used: those in a constant, or all if one is computed. The others can stay out, with a note.
 
+**Who has which files**, so that they don't meet:
+
+| | What is left | Files |
+| --- | --- | --- |
+| **a** | The warning `asset.font`; `Fonts::problems` as warnings in `run`, `test` and `render`; fonts in the playground and the preview of the editor | `mosaic_check`, `mosaic_tools/src/{stage,test,run/system}`, `mosaic_preview`, `mosaic_play`, `mosaic_lsp`, `editors/vscode` |
+| **b** | WOFF2 and fewer letters on pages, names with a hash, `preload`, licenses there, the two fonts of the site, `letters.rs` | `mosaic_tools/src/build/{fonts,web}.rs`, `src/run/page`, `src/fonts/letters.rs`, `mosaic_js`, `site/` |
+| **c** | WOFF2 and fewer letters in native programs, licenses there, problems in `mosaic build`, `--explain-size` with families | `mosaic_tools/src/build/{native,library,parts,about}.rs`, `native_files` in a file of its own first, `mosaic_rt/src/notices`, `mosaic_bundle` |
+
+- **a.** The checker doesn't depend on `mosaic_font`, which would bring Brotli into everything. `package::Loader` gets a field `families: Option<fn(&Path) -> Option<Vec<String>>>` that `mosaic_tools` sets. The rule asks only if a constant in `Font(family: …)` of a theme is none of the four names, and once for each file. Is there a file that can't be read, it says nothing, because the family could be in it. A page unpacks WOFF2 with 200 kB of Brotli in the playground, so better the host hands over plain data.
+- **b.** `for_page` and `packed` go, and `FontFace` of `mosaic_text` with them (`FaceInfo` has more). A `.woff2` of the package goes along as it is if nothing is left out. **Packing the whole Inter takes seconds**, and `mosaic run --target web` does it after every change, so the result has to be kept by the hash of the font and the letters. Measure whether parts with `unicode-range` are worth it if the letters aren't known, and whether browsers on Windows need `hints: true`.
+- **c.** `native_files` writes the unpacked and smaller font into the folder for built parts and lists it in `fonts/all.txt`, so `mosaic_rt` and `mosaic.h` don't change. One file for a `.ttf` and a `.woff2` with the same fonts.
+- A font whose `rights.embed` is false: a note while building, because the license beside it may allow it. Rights that forbid leaving out letters: the whole font.
+
+## How it was tested
+- **Same look:** the fonts of the repository, made smaller to random letters and to real texts (Arabic, Hebrew with points, Devanagari, Chinese and Japanese, emoji, ligatures of code, accents on accents), have the same glyphs at the same places as the whole ones, at two weights. Ten of them and Liberation Sans, which has the old table `kern`, give the same pixels in Chromium whole as well as cut and packed, at weights 400 and 700.
+- **WOFF2:** every font of the repository is packed and unpacked without a difference, and within 1 % of the size of what fontTools makes. fontTools reads ours, and has the same outlines for the letters that were left in, in eight fonts.
+- **Damaged files:** 10,000 in the test, and 150,000 more once with other numbers: none panics or runs on, and the slowest took 0.6 s. 60 % of them can still be used. They are made from the fonts under 100 kB, so Inter as `.ttf` isn't among them. Sums that run over in other crates aren't counted, because finished programs don't check them.
+- **The tests notice** when kerning from `kern`, ligatures, Arabic forms, the parts of letters or their compositions are left out: each was taken out once, and a test failed. **Not noticed:** the sign that makes half letters in Indic scripts (`VIRAMAS`), which no font of the repository needs where it isn't in the text.
+- `cargo test`: `mosaic_font` 25 of 25, `mosaic_text` all, both before the last merge. The tests of `mosaic_tools` are running.
+
+| Inter, 592 kB | Font | WOFF2 |
+| --- | --- | --- |
+| Whole | 592 kB | 248 kB, 9 s to pack on a busy machine |
+| 91 letters: English, German, French | 55 kB | 29 kB, 1 s |
+
+## What it costs
+- **Two new crates, only in tools.** `skera` 0.10 (MIT or Apache-2.0, from Google's fontations, as `read-fonts` is) makes fonts smaller. It brings `write-fonts` and `skrifa`. To write that here would be thousands of lines for all kinds of rules for shaping. `brotli` 9.1 (BSD-3-Clause and MIT, from Dropbox) packs and unpacks. A decoder alone would be about 600 lines and a dictionary of 122 kB, and a packer as good as this one much more. WOFF2 itself is written here.
+- In a tool they are about 1 MB each before the linker has made it smaller. `mosaic` as people get it wasn't measured.
+- **A package without the folder:** not measured yet.
+
+## Questions
+1. The license OFL lets an author reserve the name of a font, and then a changed font must not have it. A font with fewer letters is probably a changed one, and I am no lawyer. I propose: leave out letters, unless the license beside the font reserves a name that is in the name of the family. Then the whole font goes along, and a note says why. None of the fonts of Mosaic and of the site is like that: that of STIX Two Math reserves "TM Math". Should it be like that?
+2. `docs/design/architecture.md` needs a row: `mosaic_font`, *Fonts that a package brings: WOFF2, and fewer letters. Only for tools*, on `mosaic_text`, `skera` and `brotli`.
+
+## For others
+- **`panic = "abort"` in the release profile also ends tools.** `skera` panics for about one of eight damaged fonts. `mosaic_font` looks for what makes it do so before, and 160,000 damaged files find nothing any more, but only a profile with `unwind` for `mosaic` could catch what nobody has found.
+- Changed outside of the paths that my task names: `mosaic_text` (`FaceInfo` and `faces` are public; of equal registered fonts the last one counts) and `Project::fonts`.
