@@ -348,8 +348,8 @@ extern c "words.h" link "words" {
 >>   note: it is a handle of a library for JavaScript
 >> extern.type 29:17 `List<string>`: C can't be given a `List<string>`
 >>   note: C gets lists of numbers only, as an address and a count
->> extern.type 30:15 `List<int>`: C can't give a `List<int>` to a program
->>   note: C sees a list as an address and a count, so only a parameter can be one
+>> extern.count 30:15 `List<int>`: C gives an address, and nobody knows how many items are there
+>>   note: write behind the type where the count is, such as `count: size`
 >> extern.type 31:13 `int?`: C can't be given an `int?`
 >>   note: in C, only a handle and a `string` can be missing
 >> extern.type 32:16 `(int, int)`: C can't be given a `(int, int)`
@@ -472,7 +472,7 @@ func use() -> int needs {} {
 }
 >> extern.out 3:14 `out`: `out` is for functions of C, and this one is written in JavaScript
 >>   note: what a function gives is its result; several values are a tuple or a struct
->> extern.count 9:19 `List<int>`: C gives an address, and nobody knows how many items of this `List<int>` are there
+>> extern.count 9:19 `List<int>`: C gives an address, and nobody knows how many items are there
 >>   note: write behind the type where the count is, such as `count: size`
 >> extern.out 10:23 `3`: nobody passes an `out` parameter, so it has no default
 >> extern.out 14:10 `out`: `out` is for functions of C that write to a place, in an `extern c` block
@@ -525,13 +525,13 @@ extern c "a.h" {
 extern js "b" version "1" {
   func k(n: int) -> Bytes count: n
 }
->> extern.count 4:15 `Bytes`: C gives an address, and nobody knows how many items of this `Bytes` are there
+>> extern.count 4:15 `Bytes`: C gives an address, and nobody knows how many items are there
 >>   note: write behind the type where the count is, such as `count: size`
 >> extern.count 5:25 `count: n`: a `Row` isn't copied from the memory of C
 >>   note: only `Bytes`, lists of numbers and `string` are
->> extern.count 6:81 `n`: a count is a whole number, and `n` is a `float`
 >> extern.count 6:61 `xs`: a count is a whole number, and `xs` is a `List<int>`
 >>   fix (likely): take how many items it has: 6:61 `xs` -> `xs.count`
+>> extern.count 6:81 `n`: a count is a whole number, and `n` is a `float`
 >> extern.count 7:38 `cuont`: there is no `cuont` here that a count could use as a parameter or constant
 >>   fix (likely): use `count`: 7:38 `cuont` -> `count`
 >> extern.count 8:34 `n % 2`: a count can't be worked out like this

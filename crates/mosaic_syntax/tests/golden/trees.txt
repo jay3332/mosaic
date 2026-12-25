@@ -935,11 +935,11 @@ extern c "pack.h" {
     c
     "pack.h"
     (func
-      needs
       pack
       (params (param data (: Bytes)) (param out size (: int)))
       (-> Bytes)
       (given (given (count (* size 2)) (free "pack_free")))
+      needs
       (= "pack2"))
     (func
       name

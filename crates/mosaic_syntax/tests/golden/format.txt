@@ -942,8 +942,9 @@ extern c "pack.h" { func pack(data:Bytes,out size:int)->Bytes   count:size   fre
  func name(out text:string free:"pack_free", out all:List<float> free : "f"  count : size/2)->int="pack_name" }
 ---
 extern c "pack.h" {
-  func pack(data: Bytes, out size: int) -> Bytes count: size free: "pack_free" needs { }
-  func name(out text: string free: "pack_free", out all: List<float> free: "f" count: size / 2) -> int = "pack_name"
+  func pack(data: Bytes, out size: int) -> Bytes count: size free: "pack_free" needs {}
+  func name(out text: string free: "pack_free", out all: List<float> free: "f" count: size / 2) -> int =
+    "pack_name"
 }
 
 === explore

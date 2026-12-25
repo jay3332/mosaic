@@ -68,12 +68,11 @@ impl<'a> Checker<'a> {
         let mut memory = Memory::default();
         let kept = self.kept(lang, ty);
         if kept == Some(Kept::Items) && given.is_none_or(|given| given.count.is_none()) {
-            let shown = self.show(ty);
             self.report(
                 Diagnostic::error(
                     "extern.count",
                     at,
-                    format!("C gives an address, and nobody knows how many items of this `{shown}` are there"),
+                    "C gives an address, and nobody knows how many items are there",
                 )
                 .note("write behind the type where the count is, such as `count: size`"),
             );
