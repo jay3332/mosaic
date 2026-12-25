@@ -324,8 +324,8 @@ pub const COMMANDS: &[Command] = &[
                   error if that is somewhere else. When standard output isn't a terminal, only the first picture is written, as text.\n\n\
                   While it runs, `mosaic tree`, `render`, `try` and `state` can look at it and use it, and `mosaic apps` lists all that run. \
                   Only programs of the same user can. With `--hidden`, nobody else sees it.\n\n\
-                  It keeps its files and what it has stored apart from those of the finished program: in `mosaic/run` where the system \
-                  keeps the data of programs, or in the folder that `MOSAIC_DATA` names.",
+                  It keeps its files and what it has stored apart from those of the finished program, and from those of the same program \
+                  in another folder: in `mosaic/run` where the system keeps the data of programs, or in the folder that `MOSAIC_DATA` names.",
         arguments: &[seeing::WHAT],
         options: &run::OPTIONS,
         example: "mosaic run examples/todo.mos",

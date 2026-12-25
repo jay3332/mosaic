@@ -1,10 +1,10 @@
 # Contents out of files, computed paths, and titles of pages
 
 Status: working
-Updated: 2026-12-25 17:20 UTC
+Updated: 2026-12-25 19:20 UTC
 Paths: `crates/mosaic_check` for `asset` and for what is computed while a program is built, `mosaic_data`, `mosaic_tools`, `mosaic_lsp`, `std/core/{assets,test}.mos`, `std/markdown`, and `page` in `mosaic_js`, `mosaic_c`, `mosaic_interp`
 
-On [the sixth machine](machine-6.md). This is what was left of steps 1, 3 and 7 of [the design](../../design/websites.md#21-in-which-order). It stands on [`library-4`](library-4.md) and has the branches `local/pages-contents`, `local/pages-paths` and `local/pages-files` in it. Those were only for building: this one is the one to join.
+On [the sixth machine](machine-6.md). This is what was left of steps 1, 3 and 7 of [the design](../../design/websites.md#21-in-which-order). It stands on [`library-4`](library-4.md), and has `local/pages-contents`, `local/pages-paths` and `local/pages-files` in it with all that they have: nobody needs those any more, this one is the one to join. The sixth machine is switched off, and the seventh goes on here.
 
 ## Done
 
@@ -29,9 +29,23 @@ On [the sixth machine](machine-6.md). This is what was left of steps 1, 3 and 7 
 - `window.set_title` is gone from the library, the generators, the runtimes, the documentation and all examples. Whoever still writes it gets a note that says what to write instead. There is no automatic fix, because the title moves from a handler into the description of the component.
 - `view.title` says in a test which title the window has now.
 
+**What a second look changed**, at the values and at the texts, by somebody who hadn't built them:
+
+- Values: moments, days, times, `Json` and `null` for a `Json?` are read in a constant as in a running program, and the parts of a case have their defaults. Half of a character is a mistake everywhere in a JSON file. A type with a condition reports at most 20 values of a file.
+- Of a file with mistakes, only the first module that reads it told them, and the others ran with nothing. All of them are left out now.
+- A picture of a package no longer takes the place of one in a folder of `[assets]` with the same name.
+- Texts: a head may have a picture and a `+0`. A link to a file that ends with `.MD` works. An address with a name, `[guide]: start.md`, is no longer taken for a missing picture. Texts in most languages are data now, because the case of letters is computed ahead wherever each Unicode since 2017 says the same.
+
+**From the answers of the board:** `mosaic run` gives the same program in two folders two places for what it stores. Before, two checkouts of one app shared them.
+
 ## To go on
 
-`feed` and `facts` wait for steps 2 and 8. The other facts of a page belong to step 8. Step 6, the library without `layout`, waits for `min_width: .hug` and for `pad` below 0.
+The next steps, the first ones first:
+
+1. **10 million steps** (answer 2) is not done, because it meets an older decision: [`constants-2`](constants-2.md) lowered it from 10 to 2 million on the same day, since a call of a `const func` that never ends costs 1 to 5 s at each check, and 0.2 to 0.9 s now. Both are right, for different things. What I would do: 10 million for what is a constant, 2 million for a call of a `const func`. `MOST_WORK` in `crates/mosaic_ir/src/opt/evaluate.rs` is for both, and so is `STEPS` in `crates/mosaic_check/src/consts.rs`. Calls are looked at in `ahead.rs`, constants in `consts.rs:413` and, for a build, in `opt/constants.rs:126`. The number stands in chapter 5 (a rule and the box with the limit), in `codes/expressions.rs`, in `docs/design/websites.md` and in `tests/cases/const_funcs.txt`. It matters for a folder with about a thousand links between its texts, which is right today, too, but computed when it is first needed.
+2. **`asset.value` in a function makes its value once** (answer 7) if nothing in it depends on a parameter. `body/content.rs` in `mosaic_check` puts the value where the call stands. It could be a constant without a name there, as `consts.rs` makes for others.
+3. **An address of a picture in a text** (answer 10) needs nothing: `asset` has no hash in its name, so these have none either. If it gets one, that is in `asset_address` in `crates/mosaic_js/src/output.rs`, and both have it.
+4. `feed` and `facts` wait for steps 2 and 8 of the design. The other facts of a page belong to step 8. Step 6, the library without `layout`, waits for `min_width: .hug` and for `pad` below 0.
 
 ## How it was tested
 
@@ -48,22 +62,13 @@ To be written with the last full test.
 
 ## Questions
 
-Each has an answer in the branch, and only a no needs something done.
-
-1. `view.title` is new for tests. Is that the right name? It gives the title that the window has, and `""` where no component says one.
-2. A constant may take 2 million steps. A folder with a thousand links between its texts needs 2.5 to 3.3 million, and is then computed when the program first needs it. 10 million would cost a second at most.
-3. `title` is always allowed in the head of a text, also when `T` has no such field. `tags:` without a value counts as left out. A comment in a head is a mistake.
-4. `asset.names("")` and `markdown.files("")` are mistakes, so nobody can take in a whole package.
-5. `names.map(asset)` stays a mistake, as does `asset(if dark { … })` with a `state`: the path has to be there while the program is built. For a choice, both pictures are written: `if dark { asset("a.png") } else { asset("b.png") }`.
-6. A function of a library that builds a path opens files of the package that calls it.
-7. `asset.value` in a function makes the value at each call. In a constant it is made once.
-8. A name that is twice in a data file is a warning. So are more items than a tuple has.
-9. `..` out of a folder of `[assets]` is a mistake, also if the package has such a file.
-10. Pictures of a text keep their name as address, without a hash of what is in them.
+All ten are answered on the board. What is left of them stands in *To go on*.
 
 ## For others
 
-To be completed.
+- `Diagnostic::place_in_code()` is the place in a module, also for a mistake that is shown in a data file. Whoever sorts or filters by module asks for that one.
+- `Watcher::follow(&workspace)` takes the place of `set_places`: it knows the files that `asset` reads, folders that are listed, and data outside of the package.
+- A stage leaves out a module whose data file has a mistake, and says which.
 
 ## Findings
 
@@ -71,5 +76,4 @@ To be completed.
 - A message of `panic` with a line break in it is cut there in C.
 - `pixels::glass_looks_the_same` can hang in a browser, and then the whole job ends without a result.
 - The language server offers no paths inside of the text of an `asset`.
-- `every_color_of_the_library_is_known` in `mosaic_lsp` fails with `color.data_1`.
-- The folder of a program in `crates/mosaic_tools` has only the name of the program, so two programs with one name build into the same place.
+- What `mosaic build` keeps in its cache has names that come from the content, so two programs with one name don't meet there. An earlier version of this report said so by mistake: it was the folder for what a program stores.
