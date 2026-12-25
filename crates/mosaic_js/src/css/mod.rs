@@ -200,16 +200,10 @@ impl<'p> Css<'p> {
     /// numbers of the choices are up to the parent.
     pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, choices: &[Choice]) {
         let children = self.children.entry(self.views[parent].node).or_default();
+        let new = Child::new(child, count, choices);
         match children.iter_mut().find(|c| c.view == child) {
-            Some(old) => {
-                old.count = Count::Many;
-                old.choices.retain(|choice| choices.contains(choice));
-            }
-            None => children.push(Child {
-                view: child,
-                count,
-                choices: choices.to_vec(),
-            }),
+            Some(old) => old.or(&new),
+            None => children.push(new),
         }
     }
 

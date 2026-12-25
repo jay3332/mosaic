@@ -11,8 +11,9 @@ const KINDS = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm',
 };
 
-/** A server for one folder. A place without a file gets the first page. */
-export const serve = async folder => {
+/** A server for one folder. A place without a file gets the first page. `early` is a script that runs before anything else in a page. */
+export const serve = async (folder, early = '') => {
+  early = WATCH + (early && `<script>${early}</script>`);
   const root = resolve(folder), server = createServer((request, answer) => {
     const path = decodeURIComponent(request.url.split('?')[0]);
     if (path === '/tests') return answer.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><body style="margin:0">');
@@ -24,7 +25,7 @@ export const serve = async folder => {
     else if (path.endsWith('/') || !existsSync(file) && !extname(path)) file = join(root, 'index.html');
     if (!existsSync(file)) return answer.writeHead(404).end();
     answer.writeHead(200, { 'content-type': KINDS[extname(file)] || 'application/octet-stream' });
-    if (WATCH && file.endsWith('.html')) answer.end(readFileSync(file, 'utf8').replace(/<head[^>]*>|(?=<script)/, found => found + WATCH));
+    if (early && file.endsWith('.html')) answer.end(readFileSync(file, 'utf8').replace(/<head[^>]*>|(?=<script)/, found => found + early));
     else createReadStream(file).pipe(answer);
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));

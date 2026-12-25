@@ -5,9 +5,12 @@
 
 mod common;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
-use common::app::{App, Outcome, browser, build, repository, run_tests, run_tests_in_node};
+use common::app::{
+    App, Outcome, browser, build, compile, repository, run_tests, run_tests_in_node,
+};
 use mosaic_abi::Tristate;
 use mosaic_base::json::Json;
 use mosaic_interp::platform::Memory;
@@ -237,6 +240,21 @@ const NAMED: &[&str] = &[
     "search_field",
 ];
 
+impl std::fmt::Display for Item {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [x, y, width, height] = self.at.map(f64::round);
+        write!(f, "{} {:?}", self.role, self.label)?;
+        if !self.value.is_empty() {
+            write!(f, " = {:?}", self.value)?;
+        }
+        write!(
+            f,
+            " {} at {x} {y}, {width} by {height}",
+            self.states.join(", ")
+        )
+    }
+}
+
 impl Item {
     fn has_inside(&self, other: &Self) -> bool {
         let [x, y, w, h] = self.at;
@@ -390,13 +408,17 @@ fn shows_the_same() {
     }
     let mut wrong = Vec::new();
     for (path, size, actions) in SHOWN {
-        wrong.extend(shown_differently(path, *size, actions));
+        let app = build(path, &Entry::App, true);
+        wrong.extend(shown_differently(path, &app, *size, actions));
     }
     if is_all() {
-        for path in all_examples() {
+        // `MOSAIC_ONLY=player` takes only the programs with that in their paths.
+        let part = std::env::var("MOSAIC_ONLY").unwrap_or_default();
+        for path in all_examples().iter().filter(|path| path.contains(&part)) {
+            let app = AssertUnwindSafe(build(path, &Entry::App, true));
             for size in [[1100, 800], [390, 844]] {
                 // One that can't be shown says nothing about the others.
-                let shown = std::panic::catch_unwind(|| shown_differently(&path, size, ""));
+                let shown = catch_unwind(|| shown_differently(path, &app, size, ""));
                 wrong.extend(shown.unwrap_or_else(|problem| {
                     let text = problem.downcast_ref::<String>().cloned();
                     vec![format!("{path}: {}", text.unwrap_or_default())]
@@ -407,6 +429,23 @@ fn shows_the_same() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The compiler makes a page of each of them. Much of what it takes for granted about its own work is asked only here.
+#[test]
+fn every_example_is_a_page() {
+    let all = all_examples();
+    let threads = std::thread::available_parallelism().map_or(2, usize::from);
+    let fails = |path: &str| catch_unwind(|| compile(path, &Entry::App, true)).is_err();
+    let (all, fails) = (&all, &fails);
+    let wrong: Vec<&String> = std::thread::scope(|scope| {
+        let part = |i: usize| all.iter().skip(i).step_by(threads);
+        let some = |i: usize| move || part(i).filter(|path| fails(path)).collect::<Vec<_>>();
+        let running: Vec<_> = (0..threads).map(|i| scope.spawn(some(i))).collect();
+        let ends = running.into_iter().map(|one| one.join().expect("a list"));
+        ends.flatten().collect()
+    });
+    assert!(wrong.is_empty(), "these can't be made: {wrong:?}");
+}
+
 /// Every program in `examples`, and a page with every component of the library.
 fn all_examples() -> Vec<String> {
     let mut all = Vec::new();
@@ -414,7 +453,11 @@ fn all_examples() -> Vec<String> {
         let entries = std::fs::read_dir(repository().join(folder)).expect("a folder");
         for entry in entries {
             let path = entry.expect("a file").path();
-            if path.join("mosaic.toml").exists() || path.extension().is_some_and(|e| e == "mos") {
+            // Without an `app`, there is nothing to open.
+            let is_app = |file: &std::path::Path| {
+                std::fs::read_to_string(file).is_ok_and(|text| text.contains("\napp "))
+            };
+            if path.join("mosaic.toml").exists() || is_app(&path) {
                 let path = path.strip_prefix(repository()).expect("a path in it");
                 all.push(
                     path.to_str()
@@ -435,12 +478,16 @@ fn all_examples() -> Vec<String> {
 }
 
 /// Where a browser shows something else than the interpreter in a window of this size, at the start and after each action: the first item of each step.
-fn shown_differently(path: &str, [width, height]: [u32; 2], actions: &str) -> Vec<String> {
+fn shown_differently(
+    path: &str,
+    app: &App,
+    [width, height]: [u32; 2],
+    actions: &str,
+) -> Vec<String> {
     // This one is built without `navigator.storage`, which Safari has.
     if common::engine() == "webkit" && path.ends_with("files.mos") {
         return Vec::new();
     }
-    let app = build(path, &Entry::App, true);
     let setup = Setup {
         size: Size::new(width as f32, height as f32),
         ..Setup::default()
@@ -469,6 +516,12 @@ fn shown_differently(path: &str, [width, height]: [u32; 2], actions: &str) -> Ve
         };
         let at = found.iter().zip(&wanted).position(|pair| !is_same(pair));
         if at.is_some() || found.len() != wanted.len() {
+            // Both lists as a whole are next to the page, for a tool that compares files.
+            for (name, list) in [("found", &found), ("wanted", &wanted)] {
+                let lines: String = list.iter().map(|item| format!("{item}\n")).collect();
+                let name = format!("{width}x{height}_{step}.{name}");
+                std::fs::write(app.folder.join(name), lines).expect("a file");
+            }
             let at = at.unwrap_or(found.len().min(wanted.len()));
             wrong.push(format!(
                 "{path} in {width}x{height}, step {step}, item {at}:\nfound  {:?}\nwanted {:?}\n",

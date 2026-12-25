@@ -195,9 +195,14 @@ const session = async (browser, address, [width, height]) => {
   return { page, problems, act, look, close: () => page.close() };
 };
 
+/** The clock begins where the one of the interpreter does. */
+const CLOCK = `{
+  const Real = Date, start = Date.now();
+  Date = class extends Real { constructor(...list) { list.length ? super(...list) : super(Date.now()) } static now() { return Real.now() - start } };
+}`;
 /** `{ steps, problems }`: what is shown at the start and after each action. */
 export const shows = async (browser, folder, size, actions = '') => {
-  const { address, close } = await serve(folder), all = await session(browser, address, size.split('x').map(Number)), steps = [await all.look()];
+  const { address, close } = await serve(folder, CLOCK), all = await session(browser, address, size.split('x').map(Number)), steps = [await all.look()];
   try {
     for (const action of read(actions)) await all.act(action), steps.push(await all.look());
   } catch (error) { all.problems.push(String(error)) }

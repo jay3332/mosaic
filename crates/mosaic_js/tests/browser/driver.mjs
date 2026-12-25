@@ -12,7 +12,7 @@ const MINI = ['/usr/lib/x86_64-linux-gnu', '/usr/lib/aarch64-linux-gnu', '/usr/l
 /** What to start for an engine, and what to ask for. */
 const ENGINES = {
   firefox: port => [['geckodriver', '--port', port], {
-    browserName: 'firefox', 'moz:firefoxOptions': { args: ['-headless'], prefs: { 'dom.disable_open_during_load': false, 'ui.prefersReducedMotion': 0 } },
+    browserName: 'firefox', webSocketUrl: true, 'moz:firefoxOptions': { args: ['-headless'], prefs: { 'dom.disable_open_during_load': false, 'ui.prefersReducedMotion': 0 } },
   }],
   webkit: port => [['WebKitWebDriver', `--port=${port}`], {
     browserName: 'MiniBrowser', 'webkitgtk:browserOptions': { binary: MINI.find(existsSync), args: ['--automation'] },
@@ -39,6 +39,18 @@ export const WATCH = engine === 'chromium' ? '' : `<script>{
   for (const kind of ['error', 'warn']) { const old = console[kind]; console[kind] = (...list) => { say(kind + ': ', list), old.apply(console, list) } }
 }</script>`;
 
+/** Opens the newer way to a browser, WebDriver BiDi. Gives a function that sends a command, and waits for the answer. */
+const speak = async url => {
+  const socket = new WebSocket(url), waits = new Map();
+  let last = 0;
+  await new Promise((done, fail) => { socket.onopen = done, socket.onerror = () => fail(Error(`nothing answers at ${url}`)) });
+  socket.onmessage = ({ data }) => {
+    const { id, result, error, message } = JSON.parse(data), wait = waits.get(id);
+    waits.delete(id), wait?.(error ? Promise.reject(Error(`${error}: ${message}`)) : result);
+  };
+  return (method, params) => new Promise(done => { waits.set(++last, done), socket.send(JSON.stringify({ id: last, method, params })) });
+};
+
 /** Runs a driver. Gives what sends something to it, and what ends it. */
 const drive = async engine => {
   const port = await free(), [[command, ...args], wanted] = ENGINES[engine](port), root = `http://127.0.0.1:${port}`;
@@ -58,14 +70,20 @@ const drive = async engine => {
   }
   const { sessionId, capabilities } = await send('POST', '/session', { capabilities: { alwaysMatch: wanted } }), own = `/session/${sessionId}`;
   await send('POST', own + '/timeouts', { script: 120000, pageLoad: 60000 });
+  const say = capabilities.webSocketUrl && await speak(capabilities.webSocketUrl);
   return {
+    // A window of Firefox is at least 450 pixels wide, and a page of a phone isn't.
+    resize: say && (async viewport => {
+      const { contexts: [{ context }] } = await say('browsingContext.getTree', { maxDepth: 0 });
+      await say('browsingContext.setViewport', { context, viewport });
+    }),
     about: `${capabilities.browserName} ${capabilities.browserVersion}`,
     get: path => send('GET', own + path), post: (path, body = {}) => send('POST', own + path, body),
     end: async () => { await send('DELETE', own).catch(() => {}), driver.kill() },
   };
 };
 
-const pageOf = async ({ get, post }, { viewport: { width, height } }) => {
+const pageOf = async ({ get, post, resize }, { viewport: { width, height } }) => {
   const heard = {}, at = { x: 0, y: 0 };
   const act = (type, actions, more) => post('/actions', { actions: [{ type, id: more?.parameters?.pointerType || type, actions, ...more }] });
   const pointer = actions => act('pointer', actions, { parameters: { pointerType: 'mouse' } });
@@ -86,6 +104,7 @@ const pageOf = async ({ get, post }, { viewport: { width, height } }) => {
     },
     /** Makes the window so large that the page has this size. */
     async setViewportSize({ width, height }) {
+      if (resize) return resize({ width, height });
       for (let i = 0; i < 6; i++) {
         const [w, h] = await page.evaluate(() => [innerWidth, innerHeight]);
         if (w === width && h === height) return;
