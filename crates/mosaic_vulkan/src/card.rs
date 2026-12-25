@@ -153,11 +153,9 @@ impl Card {
             (vk.vkEnumeratePhysicalDevices)(instance.handle, count, out)
         });
         let handles = handles.map_err(|error| error.to_string())?;
-        let cards = handles.into_iter().map(|handle| Self::new(vk, handle));
-        let cards = cards.collect::<Result<Vec<_>, _>>();
-        let mut cards = cards.map_err(|error| error.to_string())?;
-        cards.retain(|card| card.version >= (1, 1));
-        Ok(cards)
+        // A driver that can't say what its card can do is as good as none, and the others still work.
+        let cards = handles.into_iter().flat_map(|handle| Self::new(vk, handle));
+        Ok(cards.filter(|card| card.version >= (1, 1)).collect())
     }
 
     fn new(vk: &vk::OfInstance, handle: vk::PhysicalDevice) -> Result<Self, Error> {
