@@ -6,13 +6,15 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, Metadata};
-use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher, Hash};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use mosaic_base::source::is_code_at;
 use mosaic_check::package::LANGUAGES;
+
+use crate::Workspace;
 
 /// The shortest pause between two looks.
 const PAUSE: Duration = Duration::from_millis(60);
@@ -29,7 +31,9 @@ const RECENT: Duration = Duration::from_millis(2500);
 pub struct Watcher {
     /// Files and folders to look at.
     places: Vec<PathBuf>,
-    /// Which files in folders count.
+    /// Folders in which only the names of the files count.
+    listed: Vec<PathBuf>,
+    /// Which files in the other folders count.
     filter: fn(&Path) -> bool,
     known: BTreeMap<PathBuf, State>,
 }
@@ -45,12 +49,32 @@ struct State {
 impl Watcher {
     /// Remembers how the files are now. `filter` says which files in folders count; hidden ones never do.
     pub fn new(places: Vec<PathBuf>, filter: fn(&Path) -> bool) -> Self {
-        let known = look(&places, filter, &BTreeMap::new());
+        let known = look(&places, &[], filter, &BTreeMap::new());
         Self {
             places,
+            listed: Vec::new(),
             filter,
             known,
         }
+    }
+
+    /// For everything that a program is made of: its sources, and what `asset` names. [`Self::follow`] keeps it right.
+    pub fn for_workspace(workspace: &Workspace) -> Self {
+        let mut watcher = Self::for_sources(Vec::new());
+        watcher.follow(workspace);
+        watcher
+    }
+
+    /// Looks at what the program is made of now. This checks it, if nobody has yet.
+    pub fn follow(&mut self, workspace: &Workspace) {
+        let (folders, files): (Vec<_>, Vec<_>) =
+            workspace.seen().iter().partition(|seen| seen.is_folder());
+        let files = files.into_iter().map(|seen| seen.place().to_owned());
+        let listed = folders.into_iter().map(|seen| seen.place().to_owned());
+        self.look_at(
+            workspace.watched().into_iter().chain(files).collect(),
+            listed.collect(),
+        );
     }
 
     /// For the sources of a program: files with code or translations, `mosaic.toml`, and whatever is named itself.
@@ -64,19 +88,23 @@ impl Watcher {
 
     /// Looks at other files from now on. What has changed in those that were there before is still noticed.
     pub fn set_places(&mut self, places: Vec<PathBuf>) {
-        if places == self.places {
+        self.look_at(places, Vec::new());
+    }
+
+    fn look_at(&mut self, places: Vec<PathBuf>, listed: Vec<PathBuf>) {
+        if (&places, &listed) == (&self.places, &self.listed) {
             return;
         }
-        let now = look(&places, self.filter, &self.known);
+        let now = look(&places, &listed, self.filter, &self.known);
         for (place, state) in now {
             self.known.entry(place).or_insert(state);
         }
-        self.places = places;
+        (self.places, self.listed) = (places, listed);
     }
 
     /// What has changed since the last time, without waiting: files that are new, different or gone, sorted.
     pub fn changes(&mut self) -> Vec<PathBuf> {
-        let now = look(&self.places, self.filter, &self.known);
+        let now = look(&self.places, &self.listed, self.filter, &self.known);
         let is_other = |(place, state): &(&PathBuf, &State)| match self.known.get(*place) {
             Some(before) => before.differs(state),
             None => true,
@@ -138,6 +166,7 @@ impl State {
 /// The state of every file.
 fn look(
     places: &[PathBuf],
+    listed: &[PathBuf],
     filter: fn(&Path) -> bool,
     known: &BTreeMap<PathBuf, State>,
 ) -> BTreeMap<PathBuf, State> {
@@ -152,7 +181,28 @@ fn look(
             Err(_) => {}
         }
     }
+    for folder in listed {
+        if let Some(state) = state_of_names(folder) {
+            found.insert(folder.clone(), state);
+        }
+    }
     found
+}
+
+/// The state of a folder of which only the names of the files count. Nothing if it isn't there.
+fn state_of_names(folder: &Path) -> Option<State> {
+    let entries = fs::read_dir(folder).ok()?;
+    let mut names: Vec<_> = entries.flatten().map(|entry| entry.file_name()).collect();
+    names.sort_unstable();
+    Some(State {
+        changed: None,
+        size: names.len() as u64,
+        content: Some(hash(&names)),
+    })
+}
+
+fn hash(value: impl Hash) -> u64 {
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(value)
 }
 
 fn below(
@@ -188,9 +238,7 @@ fn state(place: &Path, data: &Metadata, before: Option<&State>) -> State {
     // A time in the future is one of another clock, and says nothing.
     let is_recent = changed.is_none_or(|time| time.elapsed().map_or(true, |age| age < RECENT));
     let content = if is_recent {
-        fs::read(place)
-            .ok()
-            .map(|bytes| BuildHasherDefault::<DefaultHasher>::default().hash_one(bytes))
+        fs::read(place).ok().map(hash)
     } else {
         // Nothing has changed since it was read.
         let same = before.filter(|b| (b.changed, b.size) == (changed, size));
