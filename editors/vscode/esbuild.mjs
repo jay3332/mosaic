@@ -15,7 +15,7 @@ copyFileSync(here('../textmate/mosaic.tmLanguage.json'), here('syntaxes/mosaic.t
 
 /** Runs programs in the panel. It is made of Rust, which takes minutes, so this only takes what is there. */
 const module = here('../../playground/show.wasm');
-const missing = 'There is no playground/show.wasm, which runs programs in the preview. `node playground/build.mjs --show` makes it.';
+const missing = 'There is no playground/show.wasm, which runs programs in the preview. `node playground/build.mjs --show --fast` makes it.';
 rmSync(here('dist/show.wasm'), { force: true });
 if (!existsSync(module) && production) {
   console.error(missing);
