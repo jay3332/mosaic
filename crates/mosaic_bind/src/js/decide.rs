@@ -28,11 +28,17 @@ use crate::options::JsOptions;
 use crate::problem::Problem;
 use crate::rules::{self, Named, Place};
 
+const ALIAS: Why = "is another name for something that is here";
+const HIDDEN: Why = "is for the package itself, as its documentation says";
+const ONCE: Why = "hears an event once or first, for which there is a function without that";
 const LISTENER: Why =
     "takes a listener away by its function, which is another one for JavaScript each time";
 
 /// How many rounds there can be. Real packages need up to 7.
 const ROUNDS: usize = 16;
+
+/// An object with so few functions is written again for each constant that is one.
+const SMALL: usize = 6;
 
 /// With so many parameters, a constructor is only for who has them all already.
 const PLENTY: usize = 4;
@@ -147,6 +153,9 @@ struct Lift {
 /// What a function needs, and what it gives.
 type Ways<'a> = (Vec<Holds<'a>>, Vec<Holds<'a>>);
 
+/// The forms of `on` for one event.
+type ByEvent<'a> = (Cow<'a, str>, Vec<Form<'a>>);
+
 /// Something to call.
 #[derive(Clone)]
 struct Target<'a> {
@@ -214,6 +223,8 @@ struct Decide<'a, 'w, 'o> {
     lifted: HashSet<usize>,
     /// Types of values whose fields have been looked at.
     looked_into: HashSet<Symbol<'a>>,
+    /// The types of the objects around the one that is looked into right now.
+    inside: Vec<Symbol<'a>>,
     /// What the package itself is: `HLJSApi` for `const hljs: HLJSApi`.
     main: Option<Symbol<'a>>,
     /// How many values there are of each type that can be called with `new`.
@@ -259,6 +270,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             called: HashMap::new(),
             lifted: HashSet::new(),
             looked_into: HashSet::new(),
+            inside: Vec::new(),
             main: None,
             makers: BTreeMap::new(),
             all: Vec::new(),
@@ -479,6 +491,11 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             ..
         } = it;
         if !self.done.insert(entity) || depth > 4 {
+            // Under which name it is there depends on the order in the declarations.
+            let is_own = matches!(entity, Entity::Symbol(it) if self.types.is_value(it));
+            if is_own && depth == 0 && !is_main && self.wants(name, None) {
+                self.leave_out(name, ALIAS);
+            }
             return;
         }
         let symbol = match entity {
@@ -522,6 +539,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             .unwrap_or("");
         let comment = Comment::new(docs);
         if comment.is_hidden() || name.starts_with('_') {
+            if depth == 0 && !name.starts_with('_') && self.wants(name, None) {
+                self.leave_out(name, HIDDEN);
+            }
             return;
         }
         let has_class = decls
@@ -783,7 +803,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 Head::Named(symbol, _) => {
                     self.facts.given.contains(&symbol)
                         || self.facts.made.contains(&symbol) && self.cross.is_class(symbol)
-                        || self.cross.exported.values().any(|it| *it == symbol)
+                        || own != Some(symbol)
+                            && self.cross.exported.values().any(|it| *it == symbol)
                 }
                 _ => false,
             };
@@ -797,16 +818,22 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     Head::Named(symbol, _) => Some(symbol),
                     _ => seen.name,
                 };
+                // But `Easing.Quadratic` and `Easing.Cubic` are not the same.
                 if let Some(symbol) = symbol
                     && !self.looked_into.insert(symbol)
                     && depth > 0
+                    && (object.props.len() > SMALL || self.inside.contains(&symbol))
                 {
                     return;
                 }
                 if is_main && object.news.is_empty() {
                     self.main = symbol;
                 }
+                self.inside.extend(symbol);
                 self.called_on(if is_main { "" } else { name }, callee, object, depth);
+                if symbol.is_some() {
+                    self.inside.pop();
+                }
                 return;
             }
         }
@@ -886,6 +913,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 || comment.is_hidden()
                 || is_everywhere
                 || is_common
+                // `export default { Easing, Tween }`, which are there under their own names.
+                || name.is_empty() && self.direct.contains(&*prop.name)
                 || self.is_listener(prop)
             {
                 continue;
@@ -1331,47 +1360,16 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             name,
             "once" | "prependListener" | "prependOnceListener" | "emit" | "fire"
         );
-        let mut found: Vec<(Cow<'a, str>, Vec<Form<'a>>)> = Vec::new();
-        let mut others = Vec::new();
-        for form in forms {
-            let Some(first) = form.sig.params.first().and_then(|param| param.ty.as_ref()) else {
-                others.push(form.clone());
-                continue;
-            };
-            let seen = self.types.see(&form.ty(first));
-            let (texts, generic) = match &seen.head {
-                Head::IsText(text) => (vec![text.clone()], None),
-                Head::Union(_) if is_on => (self.types.texts(&seen).unwrap_or_default(), None),
-                Head::Generic(generic, env) if is_on => {
-                    let limit = self
-                        .types
-                        .default_of(generic, env)
-                        .map(|ty| self.types.see(&ty));
-                    let texts = limit
-                        .map(|limit| self.types.parts(&limit))
-                        .unwrap_or_default();
-                    let texts = texts.into_iter().filter_map(|part| match part.head {
-                        Head::IsText(text) => Some(text),
-                        _ => None,
-                    });
-                    (texts.collect(), Some(generic.name))
-                }
-                _ => (Vec::new(), None),
-            };
-            if texts.is_empty() {
-                others.push(form.clone());
+        if matches!(name, "once" | "prependListener" | "prependOnceListener")
+            && let Some(What::Method(all)) = object.prop("on").map(|on| &on.what)
+            && self.by_event(all, true).0.len() > 1
+        {
+            if self.wants(&target.foreign, target.class.as_deref()) {
+                self.leave_out(&target.foreign, ONCE);
             }
-            for text in texts {
-                let form = match generic {
-                    Some(generic) => form.with(generic, Head::IsText(text.clone()).into()),
-                    None => form.clone(),
-                };
-                match found.iter_mut().find(|(known, _)| *known == text) {
-                    Some((_, forms)) => forms.push(form),
-                    None => found.push((text, vec![form])),
-                }
-            }
+            return true;
         }
+        let (found, others) = self.by_event(forms, is_on);
         if is_once && !others.is_empty() {
             self.function(target, &others);
             return true;
@@ -1415,6 +1413,52 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             self.function(target, &others);
         }
         true
+    }
+
+    /// The forms for each event, and those that are for any.
+    fn by_event(&self, forms: &[Form<'a>], is_on: bool) -> (Vec<ByEvent<'a>>, Vec<Form<'a>>) {
+        let mut found: Vec<ByEvent<'a>> = Vec::new();
+        let mut others = Vec::new();
+        for form in forms {
+            let Some(first) = form.sig.params.first().and_then(|param| param.ty.as_ref()) else {
+                others.push(form.clone());
+                continue;
+            };
+            let seen = self.types.see(&form.ty(first));
+            let (texts, generic) = match &seen.head {
+                Head::IsText(text) => (vec![text.clone()], None),
+                Head::Union(_) if is_on => (self.types.texts(&seen).unwrap_or_default(), None),
+                Head::Generic(generic, env) if is_on => {
+                    let limit = self
+                        .types
+                        .default_of(generic, env)
+                        .map(|ty| self.types.see(&ty));
+                    let texts = limit
+                        .map(|limit| self.types.parts(&limit))
+                        .unwrap_or_default();
+                    let texts = texts.into_iter().filter_map(|part| match part.head {
+                        Head::IsText(text) => Some(text),
+                        _ => None,
+                    });
+                    (texts.collect(), Some(generic.name))
+                }
+                _ => (Vec::new(), None),
+            };
+            if texts.is_empty() {
+                others.push(form.clone());
+            }
+            for text in texts {
+                let form = match generic {
+                    Some(generic) => form.with(generic, Head::IsText(text.clone()).into()),
+                    None => form.clone(),
+                };
+                match found.iter_mut().find(|(known, _)| *known == text) {
+                    Some((_, forms)) => forms.push(form),
+                    None => found.push((text, vec![form])),
+                }
+            }
+        }
+        (found, others)
     }
 
     /// The forms of one function, of which mostly one is taken.
@@ -2540,6 +2584,16 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         out.parts.extend(gives.difference(&made_itself));
         needs.extend(takes.iter().copied());
         for holds in needs.difference(&made) {
+            if let Holds::Symbol(symbol) = holds
+                && !self.facts.through.contains_key(symbol)
+            {
+                let bases = self.cross.ancestors(*symbol).into_iter();
+                let mut bases = bases.filter(|it| !self.cross.is_apart(*it));
+                if let Some(base) = bases.find(|it| made.contains(&Holds::Symbol(*it))) {
+                    out.through.insert(*symbol, base);
+                    continue;
+                }
+            }
             match holds {
                 Holds::Symbol(symbol) if let Some(other) = self.stand_in(*symbol, &ways) => {
                     out.stands.insert(*symbol, other);

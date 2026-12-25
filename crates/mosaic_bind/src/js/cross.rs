@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use super::comment::Comment;
+use super::tree::DeclKind;
 use super::tree::Ty;
 use super::types::{Form, Head, Object, Prop, Seen, T, Types, What};
 use super::world::Symbol;
@@ -228,6 +229,9 @@ pub(super) struct Facts<'a> {
     pub useless: BTreeSet<Holds<'a>>,
     /// What is given in place of something that nothing gives: `ZodType` for `{ _zod: Internals }`, which only it has.
     pub stands: BTreeMap<Symbol<'a>, Symbol<'a>>,
+    /// Classes that nothing gives as such, with what they come as: `map.getSource("a")` is a `Source`, and really a
+    /// `GeoJSONSource`.
+    pub through: BTreeMap<Symbol<'a>, Symbol<'a>>,
     /// How many values there are of each type that can be called with `new`.
     pub makers: BTreeMap<Symbol<'a>, usize>,
     /// Those that are only ever parts of something else, such as `map.scrollZoom`.
@@ -389,12 +393,22 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let mut found = symbol;
         for base in self.ancestors(symbol) {
             // Who gets a click wants to know where it was, so it isn't just an `Event`.
-            if self.facts.given.contains(&base) && !is_event(base.name) && !self.is_emitter(base) {
+            if self.facts.given.contains(&base) && !self.is_apart(base) {
                 found = base;
             }
         }
+        if found == symbol
+            && let Some(base) = self.facts.through.get(&symbol)
+        {
+            found = self.root(*base);
+        }
         self.roots.insert(symbol, found);
         found
+    }
+
+    /// Whether what extends a class isn't held as this one.
+    pub fn is_apart(&self, base: Symbol<'a>) -> bool {
+        is_event(base.name) || self.is_emitter(base)
     }
 
     /// A base that only has events, such as `Evented` or `EventEmitter`. A map and a marker aren't the same thing because
@@ -997,7 +1011,14 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         name: Option<Symbol<'a>>,
         is_open: bool,
     ) -> Crossed {
-        if let (Some(symbol), false) = (name, is_open)
+        // `Extract<keyof Events, string>` has as many meanings as there are `Events`.
+        let is_generic = |symbol: Symbol<'a>| {
+            let decls = self.types.world.decls(symbol);
+            decls
+                .iter()
+                .any(|it| matches!(&it.kind, DeclKind::Alias(generics, _) if !generics.is_empty()))
+        };
+        if let (Some(symbol), false) = (name.filter(|it| !is_generic(*it)), is_open)
             && texts.iter().all(|text| names::is_case(text))
         {
             let cases: Vec<String> = texts.iter().map(|text| text.clone().into_owned()).collect();

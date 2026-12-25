@@ -125,8 +125,13 @@ fn without_unknown(says: &str, project: &Path, name: &str) -> String {
                 folders.push(path);
             } else if is_types(&path.to_string_lossy()) {
                 let text = std::fs::read_to_string(path).unwrap_or_default();
-                let parts = text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$');
-                words.extend(parts.map(str::to_owned));
+                for line in text.lines().map(str::trim_start) {
+                    let is_inner = ["private", "protected", "*", "//"];
+                    if !is_inner.iter().any(|it| line.starts_with(it)) {
+                        let is_part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+                        words.extend(line.split(|c| !is_part(c)).map(str::to_owned));
+                    }
+                }
             }
         }
     }
