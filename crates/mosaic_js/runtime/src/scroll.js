@@ -21,7 +21,7 @@ export const stickToEnd = (el, sticks = true) => {
   const follow = el._follow = () => {
     if (!end || !sticks) return;
     const [x, y] = far();
-    el.scrollTo(isMirrored() ? -x : x, y);
+    el.scrollTo(isMirrored(el) ? -x : x, y);
   };
   el.addEventListener('scroll', () => {
     const [x, y] = far();
