@@ -919,7 +919,7 @@ mod tests {
             let ticket = start(&mut card, &shader, program, both, [0, 1000, 0]).unwrap();
             assert_eq!(wait(&mut card, ticket).time, None);
             let read = card.read(both.1).unwrap();
-            assert_eq!(wait(&mut card, read).words, [6; 1000]);
+            assert_eq!(wait(&mut card, read).words[..], [6; 1000]);
             // A list that is gone.
             card.free(both.0);
             let sent = card.write(both.0, &[1]);

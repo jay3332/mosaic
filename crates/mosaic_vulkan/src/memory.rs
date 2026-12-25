@@ -374,6 +374,64 @@ impl Free {
 mod tests {
     use super::*;
 
+    /// Cards of all sorts by what they say about their memory, most of which nobody has here.
+    #[test]
+    fn places_on_different_cards() {
+        const LOCAL: u32 = vk::MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        const REACHED: u32 =
+            vk::MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk::MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        const CACHED: u32 = REACHED | vk::MEMORY_PROPERTY_HOST_CACHED_BIT;
+        // Each kind with its heap, and which one is right for `Card`, `Both`, `ToCard` and `FromCard`.
+        let cards: [(&[(u32, u32)], [u32; 4]); 4] = [
+            // The processor reaches all memory of the card.
+            (
+                &[
+                    (0, 1),
+                    (LOCAL, 0),
+                    (REACHED, 1),
+                    (CACHED, 1),
+                    (LOCAL | REACHED, 0),
+                ],
+                [4, 4, 2, 3],
+            ),
+            // It reaches a small part, which is a heap of its own.
+            (
+                &[
+                    (0, 1),
+                    (LOCAL, 0),
+                    (REACHED, 1),
+                    (CACHED, 1),
+                    (LOCAL | REACHED, 2),
+                ],
+                [1, 4, 2, 3],
+            ),
+            // It reaches nothing, and there is no memory with a cache.
+            (&[(LOCAL, 0), (REACHED, 1)], [0, 1, 1, 1]),
+            // Both have the same memory.
+            (&[(LOCAL | REACHED, 0), (LOCAL | CACHED, 0)], [0, 0, 0, 1]),
+        ];
+        for (kinds, right) in cards {
+            let mut all = vk::PhysicalDeviceMemoryProperties {
+                memory_type_count: kinds.len() as u32,
+                ..Default::default()
+            };
+            for (kind, &(property_flags, heap_index)) in all.memory_types.iter_mut().zip(kinds) {
+                *kind = vk::MemoryType {
+                    property_flags,
+                    heap_index,
+                };
+            }
+            let memory = Memory::new(all, 1 << 30);
+            let places = [Place::Card, Place::Both, Place::ToCard, Place::FromCard];
+            let taken = places.map(|place| memory.kind(place, u32::MAX));
+            assert_eq!(taken, right.map(Some), "{kinds:?}");
+            // Not everything can be everywhere.
+            assert_eq!(memory.kind(Place::Card, 0), None);
+            let others = !(1 << right[0]);
+            assert_ne!(memory.kind(Place::Card, others), Some(right[0]));
+        }
+    }
+
     /// Takes and gives parts at random, and compares with a list that says for every byte who has it.
     #[test]
     fn parts_never_overlap_and_grow_together_again() {
