@@ -763,6 +763,8 @@ fn a_try_never_costs_more_than_it_could_have_won() {
                 (512, 20.0),
                 (512, 50.0),
                 (4096, 50.0),
+                // This one is done before anybody can ask.
+                (4096, 1.0),
                 // No card is that slow, except one that is only software.
                 (64, 500.0),
             ] {
@@ -882,6 +884,29 @@ fn a_pause_never_decides_for_long() {
     }
     assert!(worst.iter().all(|(time, _)| *time < MOST));
     assert!(wrong_at_the_end <= 1, "{wrong_at_the_end} of the last 10");
+    end();
+}
+
+/// A list is longer than the longest piece that a card may get. That such a piece can't get longer doesn't mean that a card without a clock is slow.
+#[test]
+fn the_longest_piece_is_no_sign_of_a_slow_card() {
+    const ITEMS: usize = 5_000_000;
+    SPEED.set((6.0, 6.0));
+    NOW.set(Some(1e9));
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    fate.is_silent.set(true);
+    let mut compute = compute(&fate);
+    compute.threads(12);
+    // The card could already have saved enough to be tried.
+    let mut cost = Cost::remembered(6.0, 1.0, 0.0);
+    cost.saved[0] = 1e9;
+    compute.costs.set(kernel.key, cost);
+    let list = compute.list(1, vec![5; ITEMS]);
+    let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+    let job = compute.over(&kernel, args).unwrap();
+    compute.wait(job).unwrap();
+    let pieces: Vec<usize> = fate.pieces.borrow().iter().map(|piece| piece.0).collect();
+    assert_eq!(pieces.iter().sum::<usize>(), ITEMS, "{pieces:?}");
     end();
 }
 

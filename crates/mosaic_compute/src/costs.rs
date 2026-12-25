@@ -35,14 +35,14 @@ impl Time {
         Self { known, last: known }
     }
 
-    /// Something else may have made a measurement too long, but hardly two in a row. So the least of the last two counts.
-    pub fn learn(&mut self, now: f64) {
-        if now.is_finite() && now > 0.0 {
-            learn(
-                &mut self.known,
-                now.min(std::mem::replace(&mut self.last, now)),
-            );
+    /// Something else may have made a measurement too long, but hardly two in a row. So the least of the last two counts, which this gives.
+    pub fn learn(&mut self, now: f64) -> f64 {
+        if !now.is_finite() || now <= 0.0 {
+            return 0.0;
         }
+        let least = now.min(std::mem::replace(&mut self.last, now));
+        learn(&mut self.known, least);
+        least
     }
 
     /// It is clear that it isn't longer than this.
@@ -201,7 +201,8 @@ impl Cost {
         }
         let (each, least) = (self.card.guess(), start.guess());
         let there = latency.max(least) + ways + load.items as f64 * each;
-        let is_known = each > 0.0 || least > 0.0;
+        // A card that has the kernel has shown how fast it is, even if that was too fast to be measured.
+        let is_known = each > 0.0 || preparing == 0.0;
         let loss = if is_known {
             (there - here).min(TRY)
         } else {

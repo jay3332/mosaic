@@ -66,12 +66,19 @@ impl Pace {
 
     /// The card took a time between these two for so many items. It can't do fewer at once if `is_smallest`.
     pub fn learn(&mut self, items: usize, is_smallest: bool, least: f64, most: f64) {
-        let floor = if is_smallest { least } else { 0.0 };
-        self.floor = self.floor.min(most).max(floor);
-        self.start.learn(floor);
-        self.limit.learn(if is_smallest { most } else { 0.0 });
+        if is_smallest {
+            if least > 0.0 {
+                self.floor = self.start.learn(least);
+            }
+            self.limit.learn(most);
+        }
+        self.floor = self.floor.min(most);
         self.start.at_most(most);
         self.limit.at_most(most);
+        if self.start.known == 0.0 {
+            // The only measurement that says at least how long may be the one that took too long.
+            self.start.at_most(self.limit.guess());
+        }
         let [first, last] = [least, most].map(|time| time / items as f64);
         // What was known before still holds if it fits. But a larger piece may have taken less for each item, and something else may have kept the card
         // busy, so the least time has to be seen again and again.
@@ -161,6 +168,7 @@ mod tests {
     fn long_items_go_together() {
         let mut pace = Pace::default();
         pace.learn(64, true, 10e6, 10e6);
+        pace.learn(64, true, 10e6, 10e6);
         assert_eq!(pace.items(PIECE), 96);
         pace.learn(96, false, 10e6, 10e6);
         assert_eq!(pace.items(PIECE), 144);
@@ -202,7 +210,10 @@ mod tests {
         let mut pace = Pace::default();
         pace.learn(64, true, 4e3, 4e3);
         pace.learn(64, true, 2e6, 2e6);
-        assert_eq!((pace.start.known, pace.floor), (4e3, 2e6));
+        assert_eq!((pace.start.known, pace.floor), (4e3, 4e3));
+        // Twice is no accident.
+        pace.learn(64, true, 2e6, 2e6);
+        assert_eq!((pace.start.known, pace.floor), (4.5e3, 2e6));
         pace.learn(1000, false, 4e3, 4e3);
         assert_eq!((pace.start.known, pace.floor), (4e3, 4e3));
         // Nobody knows more than that it was no longer.
@@ -211,6 +222,11 @@ mod tests {
         assert_eq!((pace.start, pace.limit.guess()), (Time::default(), 16e6));
         pace.learn(1000, false, 0.0, 9e6);
         assert_eq!((pace.start, pace.limit.guess()), (Time::default(), 9e6));
+        // Something else came between the looks at one of two pieces, and the other one shows that it was too long.
+        pace = Pace::default();
+        pace.learn(64, true, 0.0, 7e3);
+        pace.learn(64, true, 5e6, 5e6);
+        assert_eq!((pace.start.guess(), pace.limit.known), (7e3, 7e3));
     }
 
     /// Whoever waits knows when each piece was done, and so how long it took.
