@@ -24,6 +24,7 @@ export component MessageScreen {
           Text(letter.sent.short, font: font.small, color: color.text_muted)
         }
       }
+      Text(letter.text, max_width: 640px, selectable: true)
     }
   } else {
     EmptyState(title: "This message is gone", icon: .mail_x) {
