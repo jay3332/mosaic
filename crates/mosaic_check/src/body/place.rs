@@ -113,6 +113,8 @@ impl<'a> Body<'_, 'a> {
                     && let Some(fix) = self.start_as(&read, found.ty)
                 {
                     self.c.diagnostics[reported].fixes = vec![fix];
+                } else {
+                    self.is_for_value_inside(target, value, ty, reported);
                 }
                 found
             }
@@ -141,6 +143,36 @@ impl<'a> Body<'_, 'a> {
         let kind = assigning(place, value, is_change);
         before.push(Stmt { kind, span });
         before
+    }
+
+    /// `text = "b"` for a `History<string>`, after which `reported` was said about the value.
+    fn is_for_value_inside(
+        &mut self,
+        target: &ast::Expr,
+        value: &'a ast::Expr,
+        ty: TyId,
+        reported: usize,
+    ) {
+        let Some(diagnostic) = self.c.diagnostics.get(reported) else {
+            return;
+        };
+        if (diagnostic.code, diagnostic.span) != ("type.mismatch", value.span) {
+            return;
+        }
+        let Some(inside) = self.value_inside(ty) else {
+            return;
+        };
+        let before = self.c.before();
+        let start = self.c.diagnostics.len();
+        self.check(value, inside);
+        let fits = self.c.diagnostics.len() == start;
+        self.c.take_back(before, value.span);
+        if fits {
+            let title = "change its `value`";
+            let diagnostic = self.c.diagnostics[reported].clone();
+            self.c.diagnostics[reported] =
+                diagnostic.fix(FixStatus::Likely, title, target.span.at_end(), ".value");
+        }
     }
 
     /// For a variable that is an `int` only because it starts with a whole number such as `0`: the start that makes it
