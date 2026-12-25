@@ -67,8 +67,7 @@ app Notes {
 }
 
 component Page {
-  event save()
-  Button(height: 16px, on click => save()) { "Save" }
+  Button(height: 16px, on click => print("saved")) { "Save" }
 }
 "#,
         r#"
@@ -78,8 +77,7 @@ app Notes {
 }
 
 component Page {
-  event save()
-  Button(height: control.target, on click => save()) { "Save" }
+  Button(height: control.target, on click => print("saved")) { "Save" }
 }
 "#,
     ),
