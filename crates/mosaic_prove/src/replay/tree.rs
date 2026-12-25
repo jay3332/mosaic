@@ -175,6 +175,7 @@ fn layout_style(s: &boxes::Style) -> Result<LayoutStyle> {
         fill: number(&s.fill, "a weight")?,
         aspect: number(&s.aspect, "an aspect")?,
         pad: edges(&s.pad)?,
+        loose: 0.0,
         border: edges(&s.border)?,
         gap: number(&s.gap, "a gap")?,
         line_gap: limit(&s.line_gap, "a gap between lines")?,
