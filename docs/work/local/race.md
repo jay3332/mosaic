@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 10:22 UTC
+Updated: 2026-12-25 11:07 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -8,7 +8,7 @@ Paths: `bench/large` (new), `bench/native`
 
 - `generate.mjs` writes one interface in both languages, with as many components as asked for, each in a file of its own and each used by others. `mosaic check` and Slint's compiler have no remark, and both look the same.
 - `measure.mjs` measures the preview, the language servers, the compilers alone, and builds for development and for release, with the same steps for both. `--add` puts more rounds to those that are there.
-- `mosaic run`, which this measures, is the one of `local/seeing` (`95c186f7`). The example `build` of `mosaic_c` makes native programs in the place of `mosaic build`.
+- It needs a `mosaic` with `mosaic run` in windows, which is on `local/seeing`, and with `mosaic build`, which is on the shared branch. `local/seeing` has both since `dcdfbd0b`. This branch has neither yet.
 
 **Small programs**, `bench/native`:
 

@@ -17,8 +17,7 @@ It runs on Linux, with Node 20 or newer, `xauth` and `dbus-daemon`, and with the
 
 | Variable | Program |
 |---|---|
-| `MOSAIC` | `mosaic`: `cargo build --release -p mosaic_cli` |
-| `MOSAIC_BUILD` | what [builds](#builds) Mosaic's program: `cargo build --release -p mosaic_c --example build`. It needs clang |
+| `MOSAIC` | `mosaic`: `cargo build --release -p mosaic_cli`. It needs clang for [builds](#builds) |
 | `SLINT_VIEWER`, `SLINT_LSP`, `SLINT_COMPILER` | `slint-viewer`, `slint-lsp` and `slint-compiler` 1.19.1, from [its releases](https://github.com/slint-ui/slint/releases) |
 | `XVFB` | `Xvfb` |
 
@@ -62,15 +61,15 @@ Neither has to say when it is done. The window is as large as a private display,
 
 ### Compilers
 
-`check` has each compiler alone, without anything that makes a program of what it writes. Two only look for mistakes: `mosaic check` and `slint-viewer --check`. Two also write code: Mosaic's writes C, and `slint-compiler` writes C++.
+`check` has each compiler alone, without anything that makes a program of what it writes. Two only look for mistakes: `mosaic check` and `slint-viewer --check`. Two also write code: `mosaic build --target web` a page that is finished, and `slint-compiler` C++, which still has to be compiled.
 
 ### Builds
 
-There is no `mosaic build` yet. [An example of `mosaic_c`](../../crates/mosaic_c/examples/build.rs) calls the functions that it will call: checking, translating to C, clang, and linking with the library of `mosaic_rt`. Slint's program is an ordinary one for Cargo, with `slint-build` in its build script, and its users wait for rustc too.
+`mosaic build` checks the program, translates it to C, calls clang, and links with the library that all programs share. Slint's program is an ordinary one for Cargo, with `slint-build` in its build script, and its users wait for rustc too.
 
 - `build`: for development, with the information for debuggers that both have by themselves. From nothing but the libraries, then after the two changes of the preview. Slint is there a second time in the way that its guide recommends while somebody works on a program, with the feature `live-preview`: then the interpreter is in the program, and there is less for rustc to do. Nobody has to build it again after such a change, because the program that runs reads the files again. So for this one it is the time from saving to the new picture, taken as in the preview.
 - `release`: the same from nothing for release, and the size of the program. Mosaic is there as `balanced`, which people get if they say nothing. Slint is there with the settings that Cargo has by itself, and with those of [the small programs](../native): link-time optimization, one codegen unit, `panic = "abort"` and no symbols. They make the program smaller and take much longer.
-- `libraries`: from nothing at all, for development. Mosaic's library is built from its source here. People will get it with `mosaic`.
+- `libraries`: from nothing at all, for development. Mosaic's library comes with `mosaic`: name it in `MOSAIC_LIBRARY`. Where it isn't, it is built from its source once, and that is in the time.
 
 In the first turn each program is started in the private display. It has to show something, and something else after each change.
 

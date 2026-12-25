@@ -1,10 +1,9 @@
-// What people wait for between a change and a program: Cargo with Slint's compiler in the build script, and
-// Mosaic's generator for C with a C compiler.
+// What people wait for between a change and a program: Cargo with Slint's compiler in the build script, and `mosaic build`,
+// which writes C and calls a C compiler.
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { change, take_back } from './changes.mjs'
 import { now } from './client.mjs'
 import { idle, shown } from './screen.mjs'
@@ -65,28 +64,27 @@ function cargo(base, { live = false, release = 'release' } = {}) {
   }
 }
 
-/** An example of `mosaic_c`, which does what `mosaic build` will do. */
-const builder = process.env.MOSAIC_BUILD ?? fileURLToPath(new URL('../../../target/release/examples/build', import.meta.url))
-
-/** Mosaic's way with C. */
-function native(base) {
+/** Mosaic's way: `mosaic build`, which keeps what it compiled in a folder for all programs of a person, here one of its own. */
+function native(base, mosaic) {
   const cache = join(base, 'build', 'mosaic-cache')
   const libraries = join(base, 'build', 'mosaic-libraries')
-  const program = (isRelease) => join(base, 'build', isRelease ? 'mosaic-release' : 'mosaic')
-  const level = (isRelease) => ['--optimize', isRelease ? 'balanced' : 'develop']
-  const options = { env: { CARGO_TARGET_DIR: libraries } }
+  const folder = (isRelease) => join(base, 'build', isRelease ? 'mosaic-release' : 'mosaic')
+  const options = { env: { MOSAIC_CACHE: cache, CARGO_TARGET_DIR: libraries } }
   return {
-    prepare: () => mkdirSync(join(base, 'build'), { recursive: true }),
-    make: (isRelease) => run([builder, join(base, 'mosaic'), program(isRelease), '--cache', cache, ...level(isRelease)], options),
-    clean: () => readdirSync(cache).filter((name) => !name.endsWith('.library.a')).forEach((name) => rmSync(join(cache, name), { recursive: true })),
+    prepare() {},
+    make: (isRelease) => run([mosaic, 'build', join(base, 'mosaic'), '--target', 'linux', '--out', folder(isRelease), ...(isRelease ? [] : ['--develop'])], options),
+    clean() {
+      const kept = join(cache, 'build')
+      for (const name of readdirSync(kept)) if (!name.endsWith('.library.a')) rmSync(join(kept, name), { recursive: true })
+    },
     empty: () => [cache, libraries].forEach((folder) => rmSync(folder, { recursive: true, force: true })),
-    program,
+    program: (isRelease) => join(folder(isRelease), 'ledger'),
   }
 }
 
 export function builds(base, plan, programs, pictures) {
   const picture = (name) => pictures && join(pictures, `${name}-${plan.count}.ppm`)
-  const mosaic = { name: 'mosaic', title: 'Mosaic', at: 'mosaic', way: native(base) }
+  const mosaic = { name: 'mosaic', title: 'Mosaic', at: 'mosaic', way: native(base, programs.mosaic) }
   const slint = { name: 'slint', title: 'Slint', at: 'slint', way: cargo(base) }
   const live = { name: 'slint-live', title: 'Slint with its live preview', at: 'slint', way: cargo(base, { live: true }) }
   const small = { name: 'slint-small', title: 'Slint with the settings of the small programs', at: 'slint', way: cargo(base, { release: 'small' }) }
@@ -165,7 +163,7 @@ export function builds(base, plan, programs, pictures) {
     check: {
       tools: [
         { name: 'mosaic', title: '`mosaic check`', command: [programs.mosaic, 'check', join(base, 'mosaic')] },
-        { name: 'mosaic-c', title: 'Mosaic to C', command: [builder, join(base, 'mosaic'), '--optimize', 'develop'], options: { stdio: ['ignore', 'ignore', 'pipe'] } },
+        { name: 'mosaic-web', title: '`mosaic build --target web`', command: [programs.mosaic, 'build', join(base, 'mosaic'), '--target', 'web', '--develop', '--out', join(base, 'build', 'mosaic-web')] },
         { name: 'slint', title: '`slint-viewer --check`', command: [programs.viewer, '--check', '.'], options: { cwd: join(base, 'slint') } },
         { name: 'slint-compiler', title: '`slint-compiler -f cpp`', command: [programs.compiler, '-f', 'cpp', '-o', '/dev/null', '.'], options: { cwd: join(base, 'slint') } },
       ],
