@@ -12,6 +12,7 @@ use super::Runtime;
 use super::turns::ROUNDS;
 use crate::context::Outside;
 use crate::instance::{Flags, Scope};
+use crate::platform::enlarged;
 use crate::task::Pending;
 use crate::value::{ChildHandle, Handle, Image};
 use crate::views::{Item, NodeView, Shown};
@@ -376,9 +377,18 @@ impl Host for Runtime {
 
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
         let source: Option<Rc<Image>> = self.images.get(image).cloned();
-        if let Some(source) = source
-            && let Some(picture) = self.platform.picture(image, &source)
-        {
+        let Some(source) = source else { return };
+        match self.platform.picture(image, &source) {
+            Some(picture) => scene.set_image(image, Some(picture)),
+            // Only those from the network can come later.
+            None if !matches!(*source, Image::Url(_)) => scene.no_image(image),
+            None => {}
+        }
+    }
+
+    fn larger_image_wanted(&mut self, scene: &mut Scene, image: ImageRef, width: u32, height: u32) {
+        let picture = scene.image(image);
+        if let Some(picture) = picture.and_then(|own| enlarged(own, (width, height))) {
             scene.set_image(image, Some(picture));
         }
     }

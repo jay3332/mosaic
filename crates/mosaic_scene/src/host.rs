@@ -53,6 +53,13 @@ pub trait Host {
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
         let _ = (scene, image);
     }
+
+    /// A [drawing](crate::Picture::drawing) is shown larger than it is, and should have so many pixels there. Answer with
+    /// [`Scene::set_image`] and the same picture with these as [`larger`](crate::Picture::larger), now or later. Until then the pixels are
+    /// enlarged that it has.
+    fn larger_image_wanted(&mut self, scene: &mut Scene, image: ImageRef, width: u32, height: u32) {
+        let _ = (scene, image, width, height);
+    }
 }
 
 /// What [`Scene::frame`] did.

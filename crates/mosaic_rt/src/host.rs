@@ -188,7 +188,13 @@ impl Host for Program {
         // It may be there already, because another window shows it.
         if let Some(picture) = with(|rt| rt.images.picture(image)) {
             scene.set_image(image, Some(picture));
+        } else if with(|rt| rt.images.is_broken(image)) {
+            scene.no_image(image);
         }
+    }
+
+    fn larger_image_wanted(&mut self, _: &mut Scene, image: ImageRef, width: u32, height: u32) {
+        with(|rt| rt.images.want_larger(image, (width, height)));
     }
 }
 

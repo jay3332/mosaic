@@ -1,10 +1,23 @@
-//! Pictures that nothing but a view or a drawing has. They stay as long as something shows them, also in a view that is leaving.
+//! Pictures that nothing but a view or a drawing has. They stay as long as something shows them, also in a view that is leaving. Drawings
+//! are sharp in every size.
 
 func away(to: px) -> Transition { return Transition(opacity: 100%, offset_x: to, motion: curve(4000ms, 0.0, 0.0, 1.0, 1.0)) }
 
 func made(n: int) -> image {
   let light = uint8.from(40 + n * 50 % 200) ?? 0
   return image.pixels([light, 0, 0, 255, 0, light, 0, 255, 0, 0, light, 255, light, light, 0, 255], width: 2)
+}
+
+// 10 px large, and sharp wherever it is shown larger.
+func ring(color: string) -> image {
+  return image.bytes("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><circle cx='5' cy='5' r='3.5' fill='none' stroke='{color}' stroke-width='1.5'/><path d='M1 9L9 1' stroke='black' stroke-width='.4'/></svg>".to_bytes())
+}
+
+draw Rings(n: int) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.scale(2.0)
+    canvas.image(ring(if n % 2 == 0 { "teal" } else { "navy" }), Rect(0px, 0px, 20px, 20px))
+  }
 }
 
 draw Drawn(n: int) {
@@ -30,6 +43,14 @@ export component App {
       Box(width: 30px, height: 30px, background: raw .picture(made(count))) {}
       Box(width: 30px, height: 30px, background: raw if count % 2 == 0 { .picture(made(3)) } else { .solid(#808080) }) {}
       Drawn(n: count, width: 50px, height: 30px)
+    }
+    Row(gap: 6px) {
+      Image(ring("red"), label: .decorative)
+      Image(ring("red"), label: .decorative, width: 60px, height: 60px)
+      Image(ring("green"), label: .decorative, width: 30px + 10px * count, height: 40px, fit: .contain)
+      Box(width: 60px, height: 40px, background: raw .picture(ring("purple"))) {}
+      Rings(n: count, width: 40px, height: 40px)
+      Box(scale: 2.0, pad: 20px) { Image(ring("blue"), label: .decorative, width: 20px, height: 20px) }
     }
     Box {
       if open {

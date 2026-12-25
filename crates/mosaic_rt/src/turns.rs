@@ -398,7 +398,7 @@ pub(crate) fn arrivals() {
         match arrival {
             Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
-            Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
+            Arrival::Picture(number, made) => crate::images::came(number, made),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
             Arrival::Drop(window, position, files, text) => {
                 let mut items: Vec<_> = files.iter().map(ops::dropped_file).collect();
