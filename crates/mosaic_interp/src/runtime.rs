@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use mosaic_base::{Idx, IndexVec, Span};
+use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
 use mosaic_scene::{ImageRef, Picture, Scene, Str};
 use mosaic_text::FontDb;
@@ -49,7 +50,6 @@ use crate::plan::{Plans, ProvidePlan};
 use crate::platform::Platform;
 use crate::stack::Stack;
 use crate::task::Task;
-use crate::value::Theme;
 use crate::views::NodeView;
 use crate::{Trap, Value};
 
@@ -123,8 +123,9 @@ pub struct Runtime {
     theme_now: InForce,
     themes: Vec<Rc<theme::Table>>,
     themes_changed: u64,
-    computing: Option<Theme>,
-    dark_token: Option<TokenId>,
+    /// The pile for which the value of a token is made.
+    computing: Option<PileId>,
+    stacks: Rc<Stacks>,
     enter_token: Option<TokenId>,
     exit_token: Option<TokenId>,
     settle_token: Option<TokenId>,
@@ -328,7 +329,7 @@ impl Runtime {
             themes: Vec::new(),
             themes_changed: 0,
             computing: None,
-            dark_token: token("look.dark"),
+            stacks: Rc::new(Stacks::of(&program)),
             enter_token: token("motion.enter"),
             exit_token: token("motion.exit"),
             settle_token: token("motion.settle"),
