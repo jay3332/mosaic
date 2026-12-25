@@ -84,6 +84,23 @@ component Cells {
       Cell(3, align_self: .bottom_end)
       Cell(4, column_span: .all)
     }
+    Row(gap: space.sm, align: .baseline) {
+      Button(on click => wide = !wide) { "Beside" }
+      Grid(
+        columns: .fit(min: 60px),
+        min_width: 140px,
+        pad: space.md,
+        background: .radial(
+          x: 30%,
+          y: 20%,
+          radius: 100%,
+          stops: [Stop(color.accent_soft, at: 0%), Stop(color.surface, at: 100%)],
+        ),
+      ) {
+        Cell(13)
+        Cell(14)
+      }
+    }
   }
 }
 
