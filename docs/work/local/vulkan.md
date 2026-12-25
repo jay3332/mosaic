@@ -54,7 +54,7 @@ From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR
 - Then `dxc -spirv` can make modules of the HLSL that `mosaic_shader` writes, which has never run.
 
 **Step 2, the painter.** Before each text come the numbers as a block (`target`, `u[16]`) at binding 0, and `t0` to `t4` at 1 to 5. Positions are those of Metal, with a viewport of negative height. `out` and `in` get their places by name, and attributes with 16 bits become `ivec4`.
-- `pipeline` can only say that the driver refused a shader, not why. The test of refused shaders expects no more than that.
+- `pipeline` can only say that the driver refused a shader, not why. `what_is_wrong_with_a_shader` in `mosaic_gpu/tests/device.rs` looks for the word that the compiler complains about, and there are no words of SPIR-V for such a text. So Vulkan needs a case of its own there: a shader that comes without words is an error that says so.
 - `spirv-opt -Os` makes the modules larger, because it inlines. These do well: `--strip-debug --eliminate-dead-functions --convert-local-access-chains --eliminate-local-single-block --eliminate-local-single-store --eliminate-dead-code-aggressive --ssa-rewrite --local-redundancy-elimination --eliminate-dead-code-aggressive --merge-blocks --compact-ids`.
 - Packed, a word is the smaller one of itself and its distance to the last new number, with a bit that says which, in 1 to 5 bytes. A small LZ over all modules together follows. `small.py` and `lz.py` of the first design do both.
 
