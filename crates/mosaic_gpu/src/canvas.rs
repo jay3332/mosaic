@@ -1,14 +1,15 @@
 //! Painting: what each call of a [`Painter`] becomes.
 
 use mosaic_paint::{
-    Affine, Blend, BlurredBox, Border, Color, Coverage, FillRule, Fingerprint, GradientShape,
-    IRect, ImagePaint, Layer, LineStyle, Paint, Painter, Path, PlacedGlyph, Point, RRect, Rect,
-    Shadow, Span, Stroke,
+    Affine, Blend, BlurredBox, Border, Color, Computed, Coverage, FillRule, Fingerprint,
+    GradientShape, IRect, ImagePaint, Layer, LineStyle, Paint, Painter, Path, PixelShader,
+    PlacedGlyph, Point, RRect, Rect, Shadow, Span, Stroke,
 };
 
 use crate::blur;
-use crate::device::{Device, Mix};
+use crate::device::{Device, Mix, Texture};
 use crate::map::Map;
+use crate::programs::{Programs, Run, Shaders};
 use crate::record::{Clip, Combine, Extra, MaskClip, Quad, Recorder, Uses, ink, kind};
 use crate::tiles;
 
@@ -291,6 +292,9 @@ impl Canvas<'_> {
             // Nothing painted so far can be seen any more.
             self.r.layers[0].clear();
             self.r.used = 1;
+            if let Some(programs) = &mut self.r.programs {
+                programs.forget();
+            }
             self.r.background = Some(ink.color);
         }
         self.r.top().push(quad, uses, combine);
@@ -502,13 +506,6 @@ impl Canvas<'_> {
         while image.width().max(image.height()) > self.r.limit {
             image = image.for_scale(0.5);
         }
-        let map = Map::inverse(&m)?.then(
-            Point::new(paint.rect.left, paint.rect.top),
-            f64::from(image.width()) / f64::from(width),
-            f64::from(image.height()) / f64::from(height),
-        );
-        let at = (area.left, area.top);
-        let (m, position) = map.near(at)?;
         let (width, height) = (image.width(), image.height());
         let mut out = Ink::color(0x0101_0101 * u32::from(opacity));
         let mut place = (0, 0);
@@ -528,9 +525,27 @@ impl Canvas<'_> {
             let i = self.r.pictures.get(image, self.device);
             (out.kind, out.extra) = (ink::EXTRA, Extra::Picture(i));
         }
+        out.record = self.lay(&paint.rect, (width, height), place, area)?;
+        Some(out)
+    }
+
+    /// Describes how pixels near `area` find those of a picture that is stretched to a rectangle, and that begins at `place` in a texture.
+    fn lay(
+        &mut self,
+        rect: &Rect,
+        (width, height): (u32, u32),
+        place: (i32, i32),
+        area: &IRect,
+    ) -> Option<u32> {
+        let map = Map::inverse(&self.r.state.m)?.then(
+            Point::new(rect.left, rect.top),
+            f64::from(width) / f64::from(rect.width()),
+            f64::from(height) / f64::from(rect.height()),
+        );
+        let at = (area.left, area.top);
+        let (m, [x, y]) = map.near(at)?;
         let (left, top) = (place.0 as f32, place.1 as f32);
-        let [x, y] = position;
-        out.record = self.r.add(&[
+        Some(self.r.add(&[
             m,
             [
                 (x + f64::from(place.0)) as f32,
@@ -544,8 +559,124 @@ impl Canvas<'_> {
                 left + width as f32 - 0.5,
                 top + height as f32 - 0.5,
             ],
-        ]);
-        Some(out)
+        ]))
+    }
+
+    /// Notes that the pixels behind a rectangle are needed, all of them, and gives those that there can be.
+    fn behind(&mut self, rect: &Rect) -> IRect {
+        let area = self.r.state.m.pixels(rect);
+        // What is painted there may be blurred again by layers around it.
+        let layers = self.r.open.iter().map(|&i| &self.r.layers[i as usize]);
+        let reach = layers.map(|l| blur::reach(l.sigma)).sum();
+        let whole = area.intersect(&self.r.state.clip.whole).grow(reach);
+        self.r.backdrops.push(whole);
+        area.intersect(&self.r.state.clip.outer)
+    }
+
+    /// Describes a shape, or clips to it if the shader for quads can't do that. Nothing if it has no area.
+    fn cover_or_clip(&mut self, shape: &RRect, visible: &IRect) -> Option<Cover> {
+        if self.whole_pixels(shape).is_some() {
+            return Some(SOLID);
+        }
+        if is_awkward(&self.r.state.m, shape) {
+            self.clip_rrect(shape);
+            return Some(SOLID);
+        }
+        self.cover(shape, visible)
+    }
+
+    /// Paints a texture of the same device stretched to a rectangle, as [`Painter::image`] does with a picture: for 3D views. Its colors are
+    /// premultiplied, and its first row is the upper one.
+    ///
+    /// It has to stay until the picture is finished. Only its largest version is looked at, so it should be about as large as it is seen.
+    pub fn texture(&mut self, texture: Texture, rect: Rect, opacity: f32) {
+        let opacity = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let visible = self.visible(&rect);
+        if opacity == 0 || visible.is_empty() {
+            return;
+        }
+        let Some(size) = self.device.size(texture) else {
+            return;
+        };
+        let outer = self.r.state;
+        if let Some(record) = self.lay(&rect, size, (0, 0), &visible)
+            && let Some(cover) = self.cover_or_clip(&rect.into(), &visible)
+        {
+            let ink = Ink {
+                kind: ink::EXTRA,
+                record,
+                extra: Extra::Texture(texture),
+                ..Ink::color(0x0101_0101 * u32::from(opacity))
+            };
+            let clip = self.r.state.clip.at(&visible);
+            self.quad_with(visible, &cover, &ink, clip, 0, Combine::Fixed(Mix::Over));
+        }
+        self.r.state = outer;
+    }
+
+    /// What [`Painter::computed`] does with a shader.
+    pub(crate) fn run(
+        &mut self,
+        programs: &mut Programs,
+        computed: &Computed,
+        shader: &PixelShader,
+    ) {
+        let visible = self.visible(&computed.rect);
+        if visible.is_empty() {
+            return;
+        }
+        let m = self.r.state.m;
+        let corner = Affine::translate(computed.rect.left, computed.rect.top);
+        let to_picture = m.then_inner(&corner);
+        let Some(to_view) = to_picture.invert() else {
+            return;
+        };
+        let is_effect = computed.is_effect;
+        let pipeline = if Run::fits(computed.values.len(), is_effect) {
+            programs.get(shader, self.device)
+        } else {
+            None
+        };
+        let Some(pipeline) = pipeline else {
+            return computed.as_image(self);
+        };
+        let shape = computed.rect.into();
+        let outer = self.r.state;
+        let record = self.r.add(&[[0.0; 4]; 4]);
+        let number = programs.runs.len() as u32;
+        let mut combine = Combine::Fixed(Mix::Over);
+        if is_effect {
+            let area = self.behind(&computed.rect);
+            let layer = self.r.top();
+            let capture = layer.capture(area, 0.0, record);
+            layer.captures[capture as usize].run = Some(number);
+            combine = Combine::Behind(capture);
+        }
+        let first = programs.values.len() as u32;
+        programs.values.extend_from_slice(computed.values);
+        programs.runs.push(Run {
+            key: shader.key,
+            pipeline,
+            area: visible,
+            to_view,
+            size: [computed.rect.width(), computed.rect.height()],
+            values: (first, computed.values.len() as u32),
+            to_picture: is_effect.then_some(to_picture),
+            record,
+            place: Default::default(),
+            probe: Default::default(),
+        });
+        if let Some(cover) = self.cover_or_clip(&shape, &visible) {
+            let ink = Ink {
+                kind: ink::EXTRA,
+                record,
+                extra: Extra::Run(number),
+                ..Ink::color(u32::MAX)
+            };
+            let clip = self.r.state.clip.at(&visible);
+            self.quad_with(visible, &cover, &ink, clip, 0, combine);
+        }
+        self.r.state = outer;
     }
 
     /// Computes the coverage of something in `region`, and leaves it in `scratch`.
@@ -1288,22 +1419,9 @@ impl Painter for Canvas<'_> {
         if !blur::visible(sigma) || visible.is_empty() {
             return;
         }
-        let area = m.pixels(&shape.rect);
-        // What is painted there may be blurred again by layers around it.
-        let layers = self.r.open.iter().map(|&i| &self.r.layers[i as usize]);
-        let reach = layers.map(|l| blur::reach(l.sigma)).sum();
-        let whole = area.intersect(&self.r.state.clip.whole).grow(reach);
-        self.r.backdrops.push(whole);
-        let area = area.intersect(&self.r.state.clip.outer);
+        let area = self.behind(&shape.rect);
         let outer = self.r.state;
-        let cover = if self.whole_pixels(shape).is_some() {
-            SOLID
-        } else if is_awkward(&m, shape) {
-            self.clip_rrect(shape);
-            SOLID
-        } else if let Some(cover) = self.cover(shape, &visible) {
-            cover
-        } else {
+        let Some(cover) = self.cover_or_clip(shape, &visible) else {
             return;
         };
         let record = self.r.add(&[[0.0; 4]; 4]);
@@ -1318,6 +1436,21 @@ impl Painter for Canvas<'_> {
         let clip = self.r.state.clip.at(&visible);
         self.quad_with(visible, &cover, &ink, clip, 0, Combine::Behind(capture));
         self.r.state = outer;
+    }
+
+    /// If the device refuses the shader of an effect, nothing changes what is behind it.
+    fn computed(&mut self, computed: &Computed) {
+        let shader = computed.shader.as_ref();
+        let runner = shader.and_then(|s| s.runner.downcast_ref::<Shaders>());
+        match shader.zip(runner) {
+            Some((shader, runner)) => {
+                let programs = self.r.programs.take();
+                let mut programs = programs.unwrap_or_else(runner.start);
+                programs.computed(self, computed, shader);
+                self.r.programs = Some(programs);
+            }
+            None => computed.as_image(self),
+        }
     }
 
     fn push_layer(&mut self, layer: &Layer) {

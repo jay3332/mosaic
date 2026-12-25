@@ -55,6 +55,12 @@ objc2-quartz-core = { version = "0.2", features = [
 
 [dev-dependencies]
 mosaic_paint = { workspace = true, features = ["png"] }
+# For shaders that come from programs.
+mosaic_base.workspace = true
+mosaic_check.workspace = true
+mosaic_interp = { path = "../mosaic_interp" }
+mosaic_ir.workspace = true
+mosaic_shader = { path = "../mosaic_shader" }
 
 # For the test in a browser: see tests/web.cjs.
 [[example]]

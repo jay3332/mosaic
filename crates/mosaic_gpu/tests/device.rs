@@ -3,6 +3,10 @@
 
 #[allow(dead_code)]
 mod common;
+#[path = "common/depths.rs"]
+mod depths;
+#[path = "common/textures.rs"]
+mod textures;
 
 use mosaic_gpu::device::{
     Attribute, BufferKind, Cull, Depth, Draw, Edge, Filter, Format, Layout, Mix, Pass,
@@ -117,12 +121,12 @@ fn cover_with(
             mix,
             depth: Depth::Ignore,
             cull: Cull::None,
-            format: Format::Rgba8,
+            format: Some(Format::Rgba8),
             samples: 1,
         })
         .unwrap();
     d.begin(&Pass {
-        target: to,
+        target: Some(to),
         depth: None,
         resolve: None,
         load: Load::Keep,
@@ -209,12 +213,12 @@ fn shapes_in_space() {
                     mix: Mix::Over,
                     depth: Depth::Nearer,
                     cull: Cull::Back,
-                    format: Format::Rgba8,
+                    format: Some(Format::Rgba8),
                     samples,
                 })
                 .unwrap();
             d.begin(&Pass {
-                target: Target::Texture(color),
+                target: Some(Target::Texture(color)),
                 depth: Some(depth),
                 resolve: Some(result),
                 load: Load::Clear([0.0, 0.0, 0.0, 1.0]),
@@ -293,7 +297,7 @@ fn textures() {
             let large = d.texture(&info(Format::Rgba16f, 1));
             let load = Load::Clear([8.0, 4.0, 2.0, 8.0]);
             d.begin(&Pass {
-                target: Target::Texture(large),
+                target: Some(Target::Texture(large)),
                 depth: None,
                 resolve: None,
                 load,
@@ -411,12 +415,12 @@ fn shaders_know_which_side_is_seen() {
                     mix: Mix::Replace,
                     depth: Depth::Ignore,
                     cull: Cull::None,
-                    format: Format::Rgba8,
+                    format: Some(Format::Rgba8),
                     samples: 1,
                 })
                 .unwrap();
             d.begin(&Pass {
-                target: Target::Texture(shown),
+                target: Some(Target::Texture(shown)),
                 depth: None,
                 resolve: None,
                 load: Load::Discard,
@@ -510,7 +514,7 @@ fn what_is_wrong_with_a_shader() {
             mix: Mix::Replace,
             depth: Depth::Ignore,
             cull: Cull::None,
-            format: Format::Rgba8,
+            format: Some(Format::Rgba8),
             samples: 1,
         });
         assert!(error.is_err_and(|e| e.contains("nonsense")));
@@ -520,7 +524,7 @@ fn what_is_wrong_with_a_shader() {
 
 fn pass(target: mosaic_gpu::device::Texture, load: Load, area: IRect) -> Pass {
     Pass {
-        target: Target::Texture(target),
+        target: Some(Target::Texture(target)),
         depth: None,
         resolve: None,
         load,
@@ -651,7 +655,7 @@ fn distances_can_be_looked_at() {
                 mix: Mix::Replace,
                 depth: Depth::Nearer,
                 cull: Cull::None,
-                format: Format::Rgba8,
+                format: Some(Format::Rgba8),
                 samples: 1,
             })
             .unwrap();
@@ -682,6 +686,26 @@ fn distances_can_be_looked_at() {
         assert_eq!(d.check(), None);
     })
     .unwrap();
+}
+
+#[test]
+fn distances_without_colors() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| depths::compare(r.device())).unwrap();
+}
+
+/// As if they were pictures.
+#[test]
+fn textures_among_views() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    for (name, differences) in (0..).map_while(|i| textures::scene(&gpu, i)) {
+        println!("{name}: {differences:?}");
+        assert!(differences.iter().all(textures::is_good), "{name}");
+    }
 }
 
 #[test]
