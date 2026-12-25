@@ -12,7 +12,9 @@ impl Parser<'_> {
     /// `{ … }`
     pub(super) fn block(&mut self) -> Block {
         if !self.at(T::LBrace) {
-            if self.at(T::Colon) && self.same_line() {
+            // Not the `:=` in `for i := range xs`.
+            let assigns = self.nth(1) == T::Eq && self.nth_token(1).span.start == self.tok.span.end;
+            if self.at(T::Colon) && self.same_line() && !assigns {
                 return self.colon_block();
             }
             let before = self.missing();

@@ -1197,3 +1197,87 @@ func f() { guard else { return } }
 ---
 1:12 error syntax.keyword at `guard`: `guard c else { … }` is written `if !c { … }`
 1:18 error syntax.expected at `else`: expected an expression after `guard`, but found `else`
+
+=== closures from Rust with references and `mut`
+func f() {
+    xs.map(|x: &int| x)
+    xs.map(|&x| x)
+    xs.map(|mut a, x: &mut int, &mut y| a)
+    xs.map(|mut| mut)
+    xs.map(|a.b: int, c| c)
+}
+---
+2:12 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+3:12 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+4:12 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+5:12 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+6:12 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Likely): write `=>`
+---
+func f() {
+    xs.map((x: int) => x)
+    xs.map(x => x)
+    xs.map((a, x: int, y) => a)
+    xs.map(mut => mut)
+    xs.map(|a.b: int, c| c)
+}
+6:12 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Likely): write `=>`
+
+=== loops from Go
+func f() {
+    for _, x := range xs { f(x) }
+    for i := range xs { f(i) }
+    for i := 0; i < 10; i++ { f(i) }
+}
+---
+2:9 error syntax.pattern at `_, x`: several names take parentheses: `for (a, b) in …`
+    fix (Certain): add parentheses
+2:14 error syntax.expected at `:`: expected `in`, but found `:`
+3:11 error syntax.expected at `:`: expected `in`, but found `:`
+4:11 error syntax.expected at `:`: expected `in`, but found `:`
+4:27 error syntax.expected at `+`: expected an expression, but found `+`
+4:29 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+---
+func f() {
+    for (_, x) := range xs { f(x) }
+    for i := range xs { f(i) }
+    for i := 0; i < 10; i++ { f(i) }
+}
+2:16 error syntax.expected at `:`: expected `in`, but found `:`
+3:11 error syntax.expected at `:`: expected `in`, but found `:`
+4:11 error syntax.expected at `:`: expected `in`, but found `:`
+4:27 error syntax.expected at `+`: expected an expression, but found `+`
+4:29 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+
+=== fields and parameters from Go and from C
+struct A { Name string; int size; Color back; at Point }
+func f(Name string, int size, Color back, at Point) { }
+---
+1:12 error syntax.parameter at `Name string`: the type follows the name: `Name: string`
+    fix (Certain): write `Name: string`
+1:25 error syntax.parameter at `int size`: the type follows the name: `size: int`
+    fix (Certain): write `size: int`
+1:35 error syntax.parameter at `Color back`: the type follows the name: `back: Color`
+    fix (Certain): write `back: Color`
+1:47 error syntax.parameter at `at Point`: the type follows the name: `at: Point`
+    fix (Certain): write `at: Point`
+2:8 error syntax.parameter at `Name string`: the type follows the name: `Name: string`
+    fix (Certain): write `Name: string`
+2:21 error syntax.parameter at `int size`: the type follows the name: `size: int`
+    fix (Certain): write `size: int`
+2:31 error syntax.parameter at `Color back`: the type follows the name: `back: Color`
+    fix (Certain): write `back: Color`
+2:43 error syntax.parameter at `at Point`: the type follows the name: `at: Point`
+    fix (Certain): write `at: Point`
+---
+struct A { Name: string; size: int; back: Color; at: Point }
+func f(Name: string, size: int, back: Color, at: Point) { }
+1:12 error naming.case at `Name`: field names are written in snake_case, unlike `Name`
+    fix (Likely): rename it to `name`

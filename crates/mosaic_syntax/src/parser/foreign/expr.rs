@@ -690,17 +690,28 @@ impl Parser<'_> {
         }
         self.recovery.closing_bar = Some(end - 1);
         let mut params = Vec::new();
+        let mut status = FixStatus::Certain;
         while self.pos < end {
+            let is_mut = self.at(T::Ident) && self.word() == "mut" && self.nth(1).is_name();
             let named = self.tok.kind.is_name() || self.at(T::Underscore);
-            if named && matches!(self.prev.kind, T::Pipe | T::Comma | T::Amp) {
-                params.push(plain_param(self.ident()));
-                if self.eat(T::Colon) && self.scan_type(self.pos, 0).is_some() {
-                    let ty = self.ty();
-                    if let Some(param) = params.last_mut() {
-                        param.ty = Some(ty);
-                    }
+            if !named || is_mut {
+                self.bump();
+                continue;
+            }
+            let mut param = plain_param(self.ident());
+            if self.eat(T::Colon) {
+                // `&T` and `&mut T` are read like `T`.
+                while self.at(T::Amp) || self.at(T::Ident) && self.word() == "mut" {
+                    self.bump();
                 }
-            } else {
+                if self.scan_type(self.pos, 0).is_some() {
+                    param.ty = Some(self.ty());
+                }
+            }
+            params.push(param);
+            while self.pos < end && !matches!(self.tok.kind, T::Comma | T::Pipe) {
+                // Something else than a name and a type.
+                status = FixStatus::Likely;
                 self.bump();
             }
         }
@@ -724,7 +735,7 @@ impl Parser<'_> {
                 start,
                 "a function without a name is written `x => …`",
             )
-            .fix_edits(FixStatus::Certain, "write `=>`", edits),
+            .fix_edits(status, "write `=>`", edits),
         );
         let body = self.beside(Self::lambda_body_deeper);
         self.make_lambda(start.start, params, body)

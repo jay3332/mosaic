@@ -422,7 +422,9 @@ impl Parser<'_> {
             let name = self.ident();
             return self.param_rest(is_out, name);
         }
-        let type_first = is_type_name(a) || !is_type_name(b);
+        // Go has fields such as `Name string`.
+        let from_go = TYPE_WORDS.contains(&b) && !TYPE_WORDS.contains(&a);
+        let type_first = !from_go && (is_type_name(a) || !is_type_name(b));
         let (name, ty) = if type_first {
             let ty = self.beside(Self::ty);
             (self.ident(), ty)
