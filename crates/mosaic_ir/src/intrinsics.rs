@@ -27,6 +27,7 @@ pub struct IntrinsicInfo {
 const TOTAL: &[&str] = &[
     "ago_text",
     "asset",
+    "bytes",
     "char.code",
     "char.from_code",
     "char.is_letter",
@@ -174,6 +175,7 @@ const TOTAL: &[&str] = &[
     "uint8.clamped",
     "uint8.from",
     "unit_text",
+    "value",
     "weekday_text",
     "wrapping_add",
     "wrapping_mul",

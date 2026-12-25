@@ -73,7 +73,15 @@ impl Kind<'_> {
 /// Reads a file, or says all that is wrong with how it is written.
 pub(crate) fn read(format: Format, file: FileId, text: &str) -> Result<Data<'_>, Vec<Diagnostic>> {
     match format {
-        Format::Json => json(file, text).map_err(|wrong| vec![wrong]),
+        Format::Json => {
+            // Some editors put a mark at the start.
+            let json = text.strip_prefix(MARK).unwrap_or(text);
+            let before = text.len() - json.len();
+            match Tape::new(json) {
+                Ok(tape) => Ok(Json { file, before, tape }.part(0)),
+                Err(wrong) => Err(vec![not_json(file, text, before + wrong.at, &wrong.message)]),
+            }
+        }
         Format::Toml => {
             let (table, errors) = toml::read_data(file, text, "asset.content");
             if !errors.is_empty() {
@@ -108,16 +116,6 @@ fn value_of(value: toml::Value) -> Data<'static> {
     Data {
         span: value.span,
         kind,
-    }
-}
-
-fn json(file: FileId, text: &str) -> Result<Data<'_>, Diagnostic> {
-    // Some editors put a mark at the start.
-    let json = text.strip_prefix(MARK).unwrap_or(text);
-    let before = text.len() - json.len();
-    match Tape::new(json) {
-        Ok(tape) => Ok(Json { file, before, tape }.part(0)),
-        Err(wrong) => Err(not_json(file, text, before + wrong.at, &wrong.message)),
     }
 }
 
