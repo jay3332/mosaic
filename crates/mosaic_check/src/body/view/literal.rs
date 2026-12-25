@@ -181,10 +181,7 @@ impl<'a> Body<'_, 'a> {
                     }
                 }
             }
-            ExprKind::Bool(_)
-            | ExprKind::None
-            | ExprKind::Char(_)
-            | ExprKind::Implied(_) => {}
+            ExprKind::Bool(_) | ExprKind::None | ExprKind::Char(_) | ExprKind::Implied(_) => {}
             // Whatever else it is, it isn't only written out.
             _ => found.has_names = true,
         }

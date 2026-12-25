@@ -262,8 +262,8 @@ impl Checker<'_> {
                     path.reverse();
                     return Some(path);
                 }
-                if let Entry::Vacant(first) = before.entry(part) {
-                    first.insert((at, span));
+                if let Entry::Vacant(place) = before.entry(part) {
+                    place.insert((at, span));
                     open.push(part);
                 }
             }
