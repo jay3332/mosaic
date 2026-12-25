@@ -50,7 +50,7 @@ impl Shadows<'_> {
         let first = lamp.kind[1] as usize;
         let count = lamp.kind[2] as usize;
         if lamp.kind[0] == SUN {
-            // The first one that has the place in it. Which one that is differs at their borders, so that nobody sees them.
+            // The first one that has the place in it, with all around it that blurring may need.
             for shadow in &self.shadows[first..first + count] {
                 let [k, a, b, _] = shadow.scale;
                 let (x, y) = (dot4(shadow.right, at) * k, dot4(shadow.up, at) * k);

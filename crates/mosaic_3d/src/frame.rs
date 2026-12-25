@@ -16,8 +16,8 @@ use crate::view::{Lens, View};
 
 /// The most lights that one picture has.
 pub(crate) const LAMPS: usize = 32;
-/// The most things that all shadows of a picture are cast by, counted once for each shadow that they are on. With more, the
-/// lights that come last cast none.
+/// The most things that all shadows of a picture are cast by, counted once for each shadow that they are on. A light for which
+/// too few are left casts none, and later ones that need less still do.
 const CASTERS: usize = 1 << 22;
 /// The largest part of a tile that a soft shadow is blurred with.
 const WIDEST: f32 = 0.15;
