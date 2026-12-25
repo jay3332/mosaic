@@ -258,7 +258,7 @@ impl<'p> Compiler<'p> {
                 let above = self.top.values;
                 let list = self.operand(a, &[i]);
                 let (list, i) = (self.value(list), self.number_of(i));
-                self.item(d, list, i, list >= above);
+                self.read_item(d, list, i, list >= above);
             }
             ("list.count", [], Register::N(d)) => {
                 let s = self.value_of(a);

@@ -21,7 +21,7 @@ impl Compiler<'_> {
     }
 
     /// Reads part `i` of the struct or tuple in `s`. With `is_own`, nothing else needs `s`.
-    pub(super) fn field(&mut self, d: Register, s: V, i: u32, is_own: bool) {
+    pub(super) fn read_field(&mut self, d: Register, s: V, i: u32, is_own: bool) {
         if d == Register::None {
             return;
         }
@@ -66,7 +66,7 @@ impl Compiler<'_> {
     }
 
     /// Reads an item of the list in `list`. With `is_own`, nothing else needs `list`.
-    pub(super) fn item(&mut self, d: Register, list: V, i: N, is_own: bool) {
+    pub(super) fn read_item(&mut self, d: Register, list: V, i: N, is_own: bool) {
         if let Some(last) = self.last().filter(|_| is_own)
             && self.follow(last, d, list, Step::Index(i))
         {
@@ -130,6 +130,7 @@ impl Compiler<'_> {
         }) = self.last()
             && product >= self.above_locals.numbers
             && (product == a) != (product == b)
+            && !self.is_lifted(product)
         {
             let is_second = product == b;
             let (a, b, c) = (if is_second { a } else { b }, x, y);

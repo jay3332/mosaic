@@ -115,12 +115,8 @@ pub(super) fn byte(list: &List, index: i64) -> Result<u64, Trap> {
 /// An item for changing it.
 #[inline]
 pub(super) fn item_mut(list: &mut List, index: i64) -> Result<&mut Value, Trap> {
-    if index as usize >= list.len() {
-        return Err(outside(list, index));
-    }
-    Ok(list
-        .item_mut(index as usize)
-        .expect("only numbers are kept as bytes"))
+    list.item_mut(index as usize)
+        .map_err(|count| Trap::index(index, count))
 }
 
 pub(super) fn set_item(list: &mut List, index: i64, value: Value) -> Result<(), Trap> {
@@ -135,11 +131,11 @@ pub(super) fn set_item(list: &mut List, index: i64, value: Value) -> Result<(), 
 #[inline]
 pub(super) fn set_number(list: &mut List, index: i64, class: Class, bits: u64) -> Result<(), Trap> {
     match list.item_mut(index as usize) {
-        Some(item) => {
+        Ok(item) => {
             class.write(bits, item);
             Ok(())
         }
-        None => set_item(list, index, class.value(bits)),
+        Err(_) => set_item(list, index, class.value(bits)),
     }
 }
 

@@ -1,11 +1,11 @@
 //! Places: reading, writing and changing parts of variables and states.
 
-use mosaic_ir::{BinaryOp, Expr, FuncId, IntTy, Place, PlaceRoot, PlaceStep, Ty, TyId};
+use mosaic_ir::{BinaryOp, Expr, FuncId, IntTy, LocalId, Place, PlaceRoot, PlaceStep, Ty, TyId};
 
 use super::Compiler;
 use super::expr::changes;
 use crate::cells::underlying;
-use crate::code::{Class, Op, Path, Register, Repr, Step, V};
+use crate::code::{Class, N, Op, Path, Register, Repr, Step, V};
 
 /// The last field that fits into an instruction together with a position.
 const NEAR: u32 = u16::MAX as u32;
@@ -70,6 +70,10 @@ impl<'p> Compiler<'p> {
 
     /// `place = value`
     pub(super) fn assign(&mut self, place: &'p Place, value: &'p Expr) {
+        if let Some(d) = self.lifted_place(place) {
+            self.put(value, Register::N(d));
+            return;
+        }
         let target = self.target(place, std::slice::from_ref(value));
         if target.steps.is_empty() {
             match target.root {
@@ -102,34 +106,15 @@ impl<'p> Compiler<'p> {
 
     /// `place op= value`
     pub(super) fn assign_op(&mut self, op: BinaryOp, place: &'p Place, value: &'p Expr) {
+        if let Some(d) = self.lifted_place(place) {
+            self.assign_op_to(op, place.ty, None, d, value);
+            return;
+        }
         let target = self.target(place, std::slice::from_ref(value));
         if let (PlaceRoot::Local(local), [], Root::Local(Register::N(d))) =
             (place.root, &target.steps[..], target.root)
         {
-            let is_int = matches!(
-                self.program.types.get(underlying(self.program, place.ty)),
-                Ty::Int(IntTy::I32)
-            );
-            let k = Self::small(value).filter(|_| is_int);
-            let with = match (op, k) {
-                (BinaryOp::Add, Some(k)) => Some(Op::AddK { d, a: d, k }),
-                (BinaryOp::Sub, Some(k)) => k.checked_neg().map(|k| Op::AddK { d, a: d, k }),
-                (BinaryOp::Mul, Some(k)) => Some(Op::MulK { d, a: d, k }),
-                _ => None,
-            };
-            if let Some(op) = with {
-                self.emit(op);
-                return;
-            }
-            let first = if changes(value, local) {
-                let old = self.new_number();
-                self.emit(Op::CopyN { d: old, s: d });
-                Register::N(old)
-            } else {
-                Register::N(d)
-            };
-            let second = self.get(value);
-            self.operate(op, place.ty, value.ty, place.ty, first, second, d);
+            self.assign_op_to(op, place.ty, Some(local), d, value);
             return;
         }
         let first = self.read(&target);
@@ -137,6 +122,41 @@ impl<'p> Compiler<'p> {
         let d = self.new_number();
         self.operate(op, place.ty, value.ty, place.ty, first, second, d);
         self.write(&target, Register::N(d));
+    }
+
+    /// The same for a register, which belongs to a local or has a field for a while.
+    fn assign_op_to(
+        &mut self,
+        op: BinaryOp,
+        ty: TyId,
+        local: Option<LocalId>,
+        d: N,
+        value: &'p Expr,
+    ) {
+        let is_int = matches!(
+            self.program.types.get(underlying(self.program, ty)),
+            Ty::Int(IntTy::I32)
+        );
+        let k = Self::small(value).filter(|_| is_int);
+        let with = match (op, k) {
+            (BinaryOp::Add, Some(k)) => Some(Op::AddK { d, a: d, k }),
+            (BinaryOp::Sub, Some(k)) => k.checked_neg().map(|k| Op::AddK { d, a: d, k }),
+            (BinaryOp::Mul, Some(k)) => Some(Op::MulK { d, a: d, k }),
+            _ => None,
+        };
+        if let Some(op) = with {
+            self.emit(op);
+            return;
+        }
+        let first = if local.is_some_and(|local| changes(value, local)) {
+            let old = self.new_number();
+            self.emit(Op::CopyN { d: old, s: d });
+            Register::N(old)
+        } else {
+            Register::N(d)
+        };
+        let second = self.get(value);
+        self.operate(op, ty, value.ty, ty, first, second, d);
     }
 
     /// Reads a place into a new register.

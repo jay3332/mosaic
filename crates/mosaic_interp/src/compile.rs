@@ -8,6 +8,7 @@ mod call;
 pub(crate) mod constant;
 mod expr;
 mod fuse;
+mod item;
 mod moves;
 mod place;
 mod stmt;
@@ -149,6 +150,8 @@ struct Compiler<'p> {
     loops: Vec<Loop>,
     /// Constants that are in registers while the outermost loop runs.
     pinned: Option<Pinned>,
+    /// Fields that are in registers during some statements.
+    lifted: Option<item::Lifted>,
     /// Calls, with the first value register above their arguments.
     arguments: Vec<(Pc, V)>,
     /// Waiting instructions with the last `defer` that is active there.
@@ -204,6 +207,7 @@ impl<'p> Compiler<'p> {
             every_defer: Vec::new(),
             loops: Vec::new(),
             pinned: None,
+            lifted: None,
             waits: Vec::new(),
             arguments: Vec::new(),
             span: Span::default(),

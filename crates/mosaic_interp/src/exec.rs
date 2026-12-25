@@ -58,15 +58,28 @@ impl Runtime {
             let scope: Option<Rc<Scope>> = frame.scope.clone();
             let (nb, vb) = (frame.n as usize, frame.v as usize);
             let ve = vb + chunk.size.values as usize;
-            let mut pc = frame.pc as usize;
+            let start = frame.pc as usize;
             let ops = &chunk.ops[..];
+            // The instructions that come next. Going through them is quicker than counting them.
+            let mut next = ops[start..].iter();
+            // The number of the instruction after the one that runs.
+            macro_rules! pc {
+                () => {
+                    ops.len() - next.len()
+                };
+            }
+            macro_rules! go {
+                ($to:expr) => {
+                    next = ops[$to as usize..].iter()
+                };
+            }
             'window: loop {
                 let n = window(&mut self.stack.numbers, nb);
                 let v = &mut self.stack.values[vb..ve];
                 // Leaves with a stop that happened in the last instruction.
                 macro_rules! stop {
                     ($trap:expr) => {
-                        return Err($trap.at(chunk.spans[pc - 1]))
+                        return Err($trap.at(chunk.spans[pc!() - 1]))
                     };
                 }
                 macro_rules! check {
@@ -118,7 +131,7 @@ impl Runtime {
                 macro_rules! jump_if {
                     ($cond:expr, $to:expr) => {
                         if $cond {
-                            pc = $to as usize;
+                            go!($to);
                         }
                     };
                 }
@@ -129,10 +142,10 @@ impl Runtime {
                             self.ticks -= 1;
                             if self.ticks == 0 {
                                 check!(self.tick());
-                                pc = $to as usize;
+                                go!($to);
                                 continue 'window;
                             }
-                            pc = $to as usize;
+                            go!($to);
                         }
                     };
                 }
@@ -156,8 +169,7 @@ impl Runtime {
                 }
                 loop {
                     // Read where it is: with a copy of it, the loop takes a third longer.
-                    let op = &ops[pc];
-                    pc += 1;
+                    let op = next.next().expect("code ends by leaving");
                     match *op {
                         // Constants and moving.
                         Op::Int { d, k } => set!(d, i64::from(k)),
@@ -305,7 +317,7 @@ impl Runtime {
                         }
 
                         // Jumps
-                        Op::Jump { to } => pc = to as usize,
+                        Op::Jump { to } => go!(to),
                         Op::Again { to } => again_if!(true, to),
                         Op::If { s, to } => jump_if!(n[s as usize] != 0, to),
                         Op::IfNot { s, to } => jump_if!(n[s as usize] == 0, to),
@@ -334,9 +346,9 @@ impl Runtime {
                             jump_if!(v[s as usize].as_case() != case, to)
                         }
                         Op::LoopLt { i, end, to } => {
-                            let next = int!(i).wrapping_add(1);
-                            set!(i, next);
-                            again_if!(next < int!(end), to);
+                            let after = int!(i).wrapping_add(1);
+                            set!(i, after);
+                            again_if!(after < int!(end), to);
                         }
                         Op::LoopLe { i, end, to } => {
                             let now = int!(i);
@@ -346,9 +358,9 @@ impl Runtime {
                             }
                         }
                         Op::LoopLtU { i, end, to } => {
-                            let next = n[i as usize].wrapping_add(1);
-                            n[i as usize] = next;
-                            again_if!(next < n[end as usize], to);
+                            let after = n[i as usize].wrapping_add(1);
+                            n[i as usize] = after;
+                            again_if!(after < n[end as usize], to);
                         }
                         Op::LoopLeU { i, end, to } => {
                             let now = n[i as usize];
@@ -463,6 +475,18 @@ impl Runtime {
                             let item = check!(parts::item(v[list as usize].as_list(), int!(i)));
                             n[d as usize] = bits(item.part(field as usize));
                         }
+                        Op::ItemFieldsN {
+                            d,
+                            e,
+                            list,
+                            i,
+                            fields: [first, second],
+                        } => {
+                            let item = check!(parts::item(v[list as usize].as_list(), int!(i)));
+                            let parts = item.places();
+                            n[d as usize] = bits(&parts[first as usize]);
+                            n[e as usize] = bits(&parts[second as usize]);
+                        }
                         Op::PushN { list, s, class } => {
                             let item = class.value(n[s as usize]);
                             let list = v[list as usize].list_mut();
@@ -490,7 +514,7 @@ impl Runtime {
                                     v[d as usize].put(item);
                                     n[i as usize] = index as u64 + 1;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
                         Op::NextItemN { d, list, i, to } => {
@@ -505,7 +529,7 @@ impl Runtime {
                                     n[d as usize] = item;
                                     n[i as usize] = index as u64 + 1;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
                         Op::NextEntry { d, map, i, to } => {
@@ -517,7 +541,7 @@ impl Runtime {
                                     v[d as usize + 1] = value;
                                     n[i as usize] = next as u64;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
                         Op::NextInSet { d, set, i, to } => {
@@ -527,7 +551,7 @@ impl Runtime {
                                     v[d as usize].put(item);
                                     n[i as usize] = next as u64;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
                         Op::NextChar { d, text, i, to } => {
@@ -537,7 +561,7 @@ impl Runtime {
                                     n[d as usize] = u64::from(u32::from(c));
                                     n[i as usize] = (at + c.len_utf8()) as u64;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
 
@@ -579,6 +603,19 @@ impl Runtime {
                             let list = v[list as usize].list_mut();
                             let item = check!(parts::item_mut(list, int!(i)));
                             class.write(n[s as usize], item.part_mut(field as usize));
+                        }
+                        Op::SetItemFieldsN {
+                            list,
+                            i,
+                            fields: [first, second],
+                            s,
+                            t,
+                            class,
+                        } => {
+                            let list = v[list as usize].list_mut();
+                            let parts = check!(parts::item_mut(list, int!(i))).places_mut();
+                            class.write(n[s as usize], &mut parts[first as usize]);
+                            class.write(n[t as usize], &mut parts[second as usize]);
                         }
                         Op::GetPath { d, s, path } => {
                             let path = &chunk.paths[path as usize];
@@ -627,7 +664,7 @@ impl Runtime {
                                 .expect("code with cells has an instance")
                                 .out(hops);
                             if self.now.log().is_on() {
-                                self.now.log().writer(&chunk, pc as Pc - 1);
+                                self.now.log().writer(&chunk, pc!() as Pc - 1);
                             }
                             self.now.write(block, i, value);
                         }
@@ -638,7 +675,7 @@ impl Runtime {
                                 .expect("code with cells has an instance")
                                 .out(hops);
                             if self.now.log().is_on() {
-                                self.now.log().writer(&chunk, pc as Pc - 1);
+                                self.now.log().writer(&chunk, pc!() as Pc - 1);
                             }
                             self.now.write(block, i, value);
                         }
@@ -670,7 +707,7 @@ impl Runtime {
                             if frames.len() >= self.most_calls {
                                 stop!(too_deep());
                             }
-                            frames.last_mut().expect("a frame runs").pc = pc as Pc;
+                            frames.last_mut().expect("a frame runs").pc = pc!() as Pc;
                             let (n, v) = ((nb + an as usize) as u32, (vb + av as usize) as u32);
                             self.stack.reserve(n, v, &callee);
                             self.stack.frames.push(Frame {
@@ -717,7 +754,7 @@ impl Runtime {
                             continue 'frame;
                         }
                         Op::Library { k, v: at, n: count } => {
-                            self.stack.frames.last_mut().expect("a frame runs").pc = pc as Pc;
+                            self.stack.frames.last_mut().expect("a frame runs").pc = pc!() as Pc;
                             check!(self.call_library(
                                 &chunk,
                                 scope.as_ref(),
@@ -755,7 +792,7 @@ impl Runtime {
                         | Op::Panic { .. }
                         | Op::Expect { .. }
                         | Op::Broken { .. } => {
-                            self.stack.frames.last_mut().expect("a frame runs").pc = pc as Pc;
+                            self.stack.frames.last_mut().expect("a frame runs").pc = pc!() as Pc;
                             slowly!(self.slow(*op, &chunk, scope.as_ref(), (nb, vb)));
                         }
                     }

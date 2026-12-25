@@ -65,15 +65,32 @@ impl Class {
         }
     }
 
-    /// Writes a number over a value. That is nearly always a number of the same kind, and then nothing has to be let go of.
+    /// Writes a number over a value. A place has one type, so what is there is a number of the same kind, unless it was taken out.
     #[inline]
     pub(crate) fn write(self, bits: u64, place: &mut Value) {
-        match (self, &mut *place) {
-            (Self::Float, Value::Float(old)) => *old = f64::from_bits(bits),
-            (Self::Int, Value::Int(old)) => *old = bits as i64,
-            (Self::Bool, Value::Bool(old)) => *old = bits != 0,
-            _ => *place = self.value(bits),
+        debug_assert!(
+            matches!(place, Value::Void)
+                || std::mem::discriminant(place) == std::mem::discriminant(&self.value(bits)),
+            "{} instead of a number of the same kind",
+            place.kind()
+        );
+        if is_wide(place) {
+            match place {
+                Value::Int(old) => return *old = bits as i64,
+                Value::UInt64(old) => return *old = bits,
+                Value::Float(old) => return *old = f64::from_bits(bits),
+                _ => {}
+            }
         }
+        match place {
+            Value::Bool(old) => *old = bits != 0,
+            other => self.write_other(bits, other),
+        }
+    }
+
+    #[inline(never)]
+    fn write_other(self, bits: u64, place: &mut Value) {
+        place.put(self.value(bits));
     }
 }
 
@@ -81,11 +98,32 @@ impl Class {
 #[inline]
 #[track_caller]
 pub(crate) fn bits(value: &Value) -> u64 {
+    // Asked for on its own, this is one test instead of three.
+    if is_wide(value) {
+        match value {
+            Value::Int(v) => return *v as u64,
+            Value::UInt64(v) => return *v,
+            Value::Float(v) => return v.to_bits(),
+            _ => {}
+        }
+    }
     match value {
         Value::Bool(v) => u64::from(*v),
-        Value::Int(v) => *v as u64,
-        Value::UInt64(v) => *v,
-        Value::Float(v) => v.to_bits(),
+        other => other_bits(other),
+    }
+}
+
+/// Whether a value is a number with 64 bits.
+#[inline]
+fn is_wide(value: &Value) -> bool {
+    matches!(value, Value::Int(_) | Value::UInt64(_) | Value::Float(_))
+}
+
+/// The same for what is rare.
+#[inline(never)]
+#[track_caller]
+fn other_bits(value: &Value) -> u64 {
+    match value {
         Value::Char(v) => u64::from(u32::from(*v)),
         Value::Color(v) => u64::from(*v),
         Value::Enum(case, _) => u64::from(*case),
@@ -649,6 +687,14 @@ pub(crate) enum Op {
         list: V,
         s: V,
     },
+    /// Two of them at once.
+    ItemFieldsN {
+        d: N,
+        e: N,
+        list: V,
+        i: N,
+        fields: [u8; 2],
+    },
     PushN {
         list: V,
         s: N,
@@ -726,6 +772,15 @@ pub(crate) enum Op {
         i: N,
         field: u16,
         s: N,
+        class: Class,
+    },
+    /// Two of them at once.
+    SetItemFieldsN {
+        list: V,
+        i: N,
+        fields: [u8; 2],
+        s: N,
+        t: N,
         class: Class,
     },
     /// Along one of [`Chunk::paths`].

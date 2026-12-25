@@ -120,6 +120,11 @@ impl<'p> Compiler<'p> {
             | ExprKind::CallService(..)
             | ExprKind::Await(_) => return self.call(e, want, false),
             ExprKind::Spawn(task) => return self.get(task),
+            ExprKind::Field(a, i) => {
+                if let Some(n) = self.lifted_field(a, *i) {
+                    return Register::N(n);
+                }
+            }
             ExprKind::Const(c) if want.is_none() => {
                 if let Some(n) = self.pinned(c) {
                     return Register::N(n);
@@ -200,7 +205,7 @@ impl<'p> Compiler<'p> {
             }
             ExprKind::Field(a, i) => {
                 let s = self.value_of(a);
-                self.field(d, s, *i, s >= mark.values);
+                self.read_field(d, s, *i, s >= mark.values);
             }
             ExprKind::None => {
                 let d = self.value(d);

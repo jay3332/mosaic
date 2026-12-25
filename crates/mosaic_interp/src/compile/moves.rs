@@ -254,9 +254,11 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
         | Op::NextItemN { list, .. }
         | Op::NextChar { text: list, .. }
         | Op::ItemFieldN { list, .. }
+        | Op::ItemFieldsN { list, .. }
         | Op::PushN { list, .. }
         | Op::SetFieldN { target: list, .. }
         | Op::SetItemFieldN { list, .. }
+        | Op::SetItemFieldsN { list, .. }
         | Op::SetItemN { list, .. } => f(list, Read),
         Op::Push { list, s }
         | Op::SetItem { list, s, .. }

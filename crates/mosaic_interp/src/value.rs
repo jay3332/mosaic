@@ -143,6 +143,20 @@ pub enum Image {
     Asset(Str),
 }
 
+/// What is shared, for changing it. The same as [`Rc::make_mut`], but nothing here has weak references, and copying is out of the way.
+#[inline]
+fn own<T: Clone>(shared: &mut Rc<T>) -> &mut T {
+    #[cold]
+    #[inline(never)]
+    fn copy<T: Clone>(shared: &mut Rc<T>) {
+        *shared = Rc::new(T::clone(shared));
+    }
+    if Rc::get_mut(shared).is_none() {
+        copy(shared);
+    }
+    Rc::get_mut(shared).expect("a copy belongs to nobody else")
+}
+
 impl Value {
     /// Text.
     pub fn str(text: &str) -> Self {
@@ -392,11 +406,36 @@ impl Value {
         }
     }
 
+    /// The parts of a struct or tuple, with perhaps [`Value::Void`] after the last one.
+    ///
+    /// # Panics
+    /// When it is something else.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn places(&self) -> &[Self] {
+        match self {
+            Self::Struct(parts) => parts.places(),
+            other => wrong(other, "struct"),
+        }
+    }
+
+    /// The same for changing them. They are copied first if they are shared.
+    ///
+    /// # Panics
+    /// When it is something else.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn places_mut(&mut self) -> &mut [Self] {
+        match self {
+            Self::Struct(parts) => parts.places_mut(),
+            other => wrong(other, "struct"),
+        }
+    }
+
     /// Puts another value here. What was here is mostly something that nobody counts, and then there is nothing to let go of.
     #[inline]
     pub(crate) fn put(&mut self, value: Self) {
-        let old = std::mem::replace(self, value);
-        match old {
+        match self {
             Self::Void
             | Self::None
             | Self::Bool(_)
@@ -404,8 +443,8 @@ impl Value {
             | Self::UInt64(_)
             | Self::Float(_)
             | Self::Char(_)
-            | Self::Color(_) => std::mem::forget(old),
-            _ => drop(old),
+            | Self::Color(_) => std::mem::forget(std::mem::replace(self, value)),
+            _ => *self = value,
         }
     }
 

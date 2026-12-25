@@ -24,8 +24,15 @@ impl<'p> Compiler<'p> {
             _ => self.fresh(self.repr(ty)),
         };
         let mark = self.top;
-        for stmt in stmts {
-            self.stmt(stmt);
+        let mut rest = stmts;
+        while let [stmt, after @ ..] = rest {
+            rest = match self.on_one_item(rest) {
+                0 => {
+                    self.stmt(stmt);
+                    after
+                }
+                count => &rest[count..],
+            };
         }
         if let Some(value) = value {
             if d == Register::None {

@@ -70,16 +70,37 @@ impl Fields {
     /// The same for changing it. The parts are copied first if they are shared.
     #[inline]
     pub(crate) fn part_mut(&mut self, at: usize) -> Option<&mut Value> {
-        match Rc::make_mut(self.0.as_mut()?) {
+        match super::own(self.0.as_mut()?) {
             Parts::Few(_, parts) => parts.get_mut(at),
             Parts::Many(parts) => parts.get_mut(at),
         }
     }
 
+    /// The same as [`Self::part`] for all of them at once.
+    #[inline]
+    pub(crate) fn places(&self) -> &[Value] {
+        match self.0.as_deref() {
+            Some(Parts::Few(_, parts)) => parts,
+            Some(Parts::Many(parts)) => parts,
+            None => &[],
+        }
+    }
+
+    /// The same for changing them. The parts are copied first if they are shared.
+    #[inline]
+    pub(crate) fn places_mut(&mut self) -> &mut [Value] {
+        match self.0.as_mut().map(super::own) {
+            Some(Parts::Few(_, parts)) => parts,
+            Some(Parts::Many(parts)) => parts,
+            None => &mut [],
+        }
+    }
+
     /// The parts, for changing them. Copies them first if they are shared.
+    #[inline]
     pub fn make_mut(&mut self) -> &mut [Value] {
         match &mut self.0 {
-            Some(parts) => Rc::make_mut(parts).as_mut_slice(),
+            Some(parts) => super::own(parts).as_mut_slice(),
             None => &mut [],
         }
     }
