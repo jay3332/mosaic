@@ -384,7 +384,7 @@ If the rest of the chain has the type $U$, the whole has the type $U#code("?")$;
   [the same], [$T$], [returns `.error(.c(x))`, if $F$ isn't $E$ but an enum with exactly one case `c` whose payload is a single part of type $E$],
 )
 
-It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s run.
+It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s run. If $R$ is a refinement type, this is about its base, and what is returned must be proved to fit, as at a `return` (#code-ref("refine.unproved")).
 
 #error-rule("try.type")[Postfix `?` is used on something that is neither an optional nor a `Result`, or where the innermost function or lambda can't return what is missing.]
 #error-rule("type.not_optional")[`??` or `?.` is used on something that can't be `none`.]

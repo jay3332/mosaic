@@ -266,6 +266,26 @@ func nothing() -> Pos {
 >>   note: `Pos.from(k)` gives a `Pos?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): use at least 1: 18:52 `k` -> `max(k, 1)`
 
+## what `?` returns for a type with a condition
+type Present = int? where self != none
+type Fine = Result<int, string> where self is .ok
+type NotThree = int? where self == none || self != 3
+enum Wrong { case read(string) }
+type Read = Result<int, Wrong> where self is .ok
+func g(n: int) -> Result<int, string> = if n > 0 { .ok(n) } else { .error("no") }
+func present(a: int?) -> Present { return Present.from(a?) ?? panic("never") }
+func fine(n: int) -> Fine { return Fine.from(.ok(g(n)?)) ?? panic("never") }
+func read(n: int) -> Read { return Read.from(.ok(g(n)?)) ?? panic("never") }
+func not_three(a: int?) -> NotThree { return NotThree.from(a? + 1) ?? panic("never") }
+func in_lambda(all: List<int?>) -> int {
+  let f: (int?) -> Present = a => Present.from(a? + 1) ?? panic("never")
+  return all.filter(a => f(a) == 2).count
+}
+>> refine.unproved 7:57 `?`: `?` returns `none`, and this function gives a `Present`, which is only for `self != none`
+>> refine.unproved 8:54 `?`: `?` returns the error, and this function gives a `Fine`, which is only for `self is .ok`
+>> refine.unproved 9:54 `?`: `?` returns the error, and this function gives a `Read`, which is only for `self is .ok`
+>> refine.unproved 12:49 `?`: `?` returns `none`, and this lambda gives a `Present`, which is only for `self != none`
+
 ## asking for it
 type Even = int where self % 2 == 0
 func a(n: int) -> Even = Even.from(n) ?? 0
