@@ -811,6 +811,14 @@ fn json_is_read() {
     ] {
         gives_again(text, any, text);
     }
+    // `null` for a `Json?` is a value, which is written again.
+    let with_any: fn(&mut Builder) -> TyId = |b| {
+        let any = any(b);
+        let fields = [("a", b.optional(any)), ("b", b.optional(any))];
+        let id = b.strukt("Thing", &[], &fields);
+        b.struct_ty(id)
+    };
+    gives_again(r#"{"a": null}"#, with_any, r#"{"a":null}"#);
     is_left(r#""2024-02-30""#, date);
     is_left(r#"{"year": 2024, "month": 2, "day": 29}"#, date);
     is_left(r#"["\ud83d"]"#, any);

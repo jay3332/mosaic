@@ -215,7 +215,10 @@ impl Reader<'_, '_> {
                 let value = self.value(program.refined[*id].base, json)?;
                 self.refined(*id, value)
             }
-            (Ty::Optional(_), Json::Null) => Ok(Value::None),
+            // A `Json` can be `null` itself.
+            (Ty::Optional(inner), Json::Null) if self.form(*inner) != JsonForm::Any => {
+                Ok(Value::None)
+            }
             (Ty::Optional(inner), _) => Ok(Value::option(Some(self.value(*inner, json)?))),
             (Ty::Bool, Json::Bool(value)) => Ok(Value::Bool(*value)),
             (Ty::Int(ty), Json::Number(written)) => whole(*ty, written),
@@ -256,19 +259,19 @@ impl Reader<'_, '_> {
                 }
                 Ok(Value::Map(map.into()))
             }
-            (Ty::Enum(id, _), _) if self.forms.form(program.types.get(ty)) == JsonForm::Any => {
-                self.any(*id, json)
+            (Ty::Enum(id, _), _) if self.form(ty) == JsonForm::Any => self.any(*id, json),
+            (Ty::Struct(..), Json::Text(Some(text))) => {
+                moment(self.form(ty), text).ok_or(Stop::Unknown)
             }
-            (of @ Ty::Struct(..), Json::Text(Some(text))) => {
-                moment(self.forms.form(of), text).ok_or(Stop::Unknown)
-            }
-            (of @ Ty::Struct(..), _) if self.forms.form(of) != JsonForm::Parts => {
-                Err(Stop::Unknown)
-            }
+            (Ty::Struct(..), _) if self.form(ty) != JsonForm::Parts => Err(Stop::Unknown),
             (Ty::Struct(id, _), Json::Object(entries)) => self.structure(*id, entries),
             (Ty::Enum(id, _), _) => self.variant(*id, json),
             _ => Err(Stop::Unknown),
         }
+    }
+
+    fn form(&self, ty: TyId) -> JsonForm {
+        self.forms.form(self.eval.program.types.get(ty))
     }
 
     fn all(&mut self, item: TyId, items: &[Json]) -> Result<Vec<Value>> {
