@@ -63,24 +63,12 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
             if tests[0].error.is_some() {
                 found += &format!("\nstops: {}", tests[0].code());
             }
-            if found.trim() != wanted.trim() && !is_known(name, &found, wanted) {
+            if found.trim() != wanted.trim() {
                 wrong.push(format!("{name}:\nfound\n{found}\nwanted\n{wanted}\n"));
             }
         }
         assert!(wrong.is_empty(), "is_dev: {is_dev}\n{}", wrong.join("\n"));
     }
-}
-
-/// A view that only waits for a size can be made to find it out. The model leaves that open, and the interpreter does the same.
-fn is_known(name: &str, found: &str, wanted: &str) -> bool {
-    let without = |text: &str| {
-        let lines = text
-            .trim()
-            .lines()
-            .filter(|line| !line.contains("make cell 30"));
-        lines.map(str::to_owned).collect::<Vec<_>>()
-    };
-    name == "things_that_wait_for_a_size.mos" && without(found) == without(wanted)
 }
 
 /// Examples and modules of the standard library whose `test` blocks are run.

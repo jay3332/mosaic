@@ -227,6 +227,54 @@ fn a_key_that_stops() {
     }
 }
 
+/// Values whose code would stop the program, while nobody reads them.
+#[test]
+fn values_that_stop() {
+    check(
+        "stops.mos",
+        include_str!("library/stops.mos"),
+        "first 1\nnone",
+    );
+}
+
+/// Each rung needs both values of the one below. Were the ones that stop worked out again for everybody who asks, the work would double with
+/// each rung, and the limit for the steps would end the program.
+#[test]
+fn values_that_stop_are_worked_out_a_few_times() {
+    const RUNGS: usize = 60;
+    let mut source = "component App {
+  state n = 2
+  computed left_0 = 100 / n
+  computed right_0 = 100 / (n + n)
+"
+    .to_owned();
+    for i in 1..=RUNGS {
+        let below = i - 1;
+        source += &format!(
+            "  computed left_{i} = max(left_{below}, right_{below})
+  computed right_{i} = min(right_{below}, left_{below})
+"
+        );
+    }
+    source += &format!(
+        "  Column {{
+    if n > 0 {{ Text(\"$left_{RUNGS} $right_{RUNGS}\") }}
+    Button(on click => n -= 1) {{ \"less\" }}
+    Button(on click => n = 5) {{ \"five\" }}
+  }}
+}}
+test \"a ladder\" {{
+  let view = render App()
+  for name in [\"less\", \"less\", \"less\", \"five\"] {{
+    view.find(.button, name).click()
+    print(view.text.lines().first ?? \"\")
+  }}
+}}
+"
+    );
+    check("ladder.mos", &source, "100 50\nless\nless\n20 10");
+}
+
 #[test]
 fn editing() {
     check_functions("editing.mos", include_str!("library/editing.mos"), "");

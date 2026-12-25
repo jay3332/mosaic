@@ -690,12 +690,12 @@ and forgetting both is an error (`async.forgotten`); a handler, `watch` or `moun
 
 ## 13 Turns: execution model
 
-The program runs in **turns** on one logical thread. A turn is caused by one event, timer, finished operation, or resumed task.
+The program runs in **turns** on one logical thread. A turn is caused by one event, timer or finished operation. A task that waited for another task goes on in the same turn, before any `watch`.
 
 1. The handler or task runs until it finishes or awaits. State writes are visible immediately to code that runs next.
 2. `computed` values that depend on changed state are recomputed when read, at most once per change.
 3. When no code is left to run, `watch`es whose value changed start, in tree order. If they change state, repeat from 2 (at most 100 rounds, then the program stops with `turn.endless`).
-4. Views that read changed cells update, depth first, each at most once.
+4. Views whose code names changed cells update, depth first, each at most once. A `computed` that has to stop now, as `people[1]` with one item left, stops the program only where it is read, so nothing happens if its view goes away in this step.
 5. Layout runs for what changed, then `self.width`/`self.height` updates, then `mount` and `appear` for new instances, until nothing changes any more.
 6. The frame is drawn.
 
@@ -813,8 +813,8 @@ app Notes {
 }
 ```
 
-A file with no `app` runs its only exported component, or the one called `App`.
-`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the first is for both.
+A file with no `app` runs the component called `App`, or else its only exported one.
+`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the dark form of the first is used.
 
 **The last moment.** `on stop(problem) { … }` in an `app` runs once after the program has stopped, before the window closes, with all states as the stopped code left them:
 
@@ -829,7 +829,7 @@ app Journal {
 
 It reads the services of the app by their names, can write with `storage` and `files`, and nothing else of the program runs any more. It isn't `async`: a write that it has started is finished. If it stops too, that is the end. It doesn't run in tests.
 
-Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history.
+Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history. A text that doesn't begin with `/` is relative to the current place, as the address of a link is in a browser: `router.replace("?sort=name")` keeps the path.
 `router.push`, `replace` and `back` are wishes: they come true after the code that called them, in the order of the calls and in the same turn. So `router.path` and what `Router` shows always change together, and a handler that reads `router.path` right after `push` gets the old place.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.

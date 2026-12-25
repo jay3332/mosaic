@@ -52,7 +52,7 @@ pub(crate) fn text(scene: &Scene, inside: Option<NodeId>) -> String {
     all
 }
 
-/// Whether two boxes are next to each other: they have more than half of the height of the lower one in common.
+/// Whether two boxes are next to each other: they have more than half of the height of the less high one in common.
 fn are_beside(a: (Point, Size), b: (Point, Size)) -> bool {
     let common = (a.0.y + a.1.height).min(b.0.y + b.1.height) - a.0.y.max(b.0.y);
     common > a.1.height.min(b.1.height) / 2.0

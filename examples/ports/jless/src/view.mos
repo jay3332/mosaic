@@ -185,11 +185,7 @@ component LineView {
     label: line.printed.content.text,
     level: line.level,
     selected: line.is_focused,
-    expanded: match line.is_open {
-      case true => .on
-      case false => .off
-      case none => .unset
-    },
+    expanded: line.is_open,
     hidden: line.row == none,
     background: if line.is_focused { color.accent_soft } else { .clear },
     when hovered && !line.is_focused && line.row != none { set background = color.hover },

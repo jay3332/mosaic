@@ -166,6 +166,8 @@ pub(crate) struct LoadPlan {
     pub cell: u16,
     pub last: Option<u16>,
     pub call: Quick,
+    /// The arguments of the call without the call, if they could stop the program.
+    pub args: Option<Quick>,
     /// The call gives a `Result`.
     pub fallible: bool,
     pub inputs: Vec<CellId>,
@@ -258,6 +260,13 @@ impl CompPlan {
                             &call.locals,
                             &call.expr,
                         ))),
+                        args: compile::arguments(
+                            source,
+                            planner.home(root),
+                            &call.locals,
+                            &call.expr,
+                        )
+                        .map(|chunk| Quick::Chunk(Rc::new(chunk))),
                         fallible: *fallible,
                         inputs: text.inputs,
                         only_computes: text.only_computes,

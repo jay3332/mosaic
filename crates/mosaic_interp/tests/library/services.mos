@@ -50,6 +50,16 @@ test "the same random numbers each time" {
   expect x >= 0.0 && x < 1.0
 }
 
+test "random numbers from one to another" {
+  let random = TestRandom()
+  // All of them, which are more than the largest `int` can count.
+  let all = (1..2000).map(_ => random.int(-2147483648, 2147483647))
+  expect all.any(n => n < -1000000000) && all.any(n => n > 1000000000)
+  let few = (1..200).map(_ => random.int(-1, 1))
+  expect few.all(n => n in -1..1) && [-1, 0, 1].all(n => few.contains(n))
+  expect (1..50).all(_ => random.int(5, 1) == 5 && random.int(0, -1) == 0)
+}
+
 component Beat {
   consume clock
   state passed: List<string> = []
@@ -114,6 +124,73 @@ test "the way through a program" {
   expect after(["to /a", "back to /b"]) == "/b false"
   expect after(["back"]) == "/b false"
   expect after(["back to /"]) == "/ false"
+}
+
+/// Goes to one place, and from there to another.
+component Way {
+  consume router
+  property from: string
+  property to: string
+
+  Column {
+    Button(
+      on click {
+        router.push(from)
+        router.push(to)
+      },
+    ) { "go" }
+    Text(router.path)
+  }
+}
+
+test "a place that doesn't begin with / is relative to the current one, as a link in a browser" {
+  let note = "/notes/17?sort=date#end"
+  for (from, to, place) in [
+    (note, "?sort=name", "/notes/17?sort=name"),
+    (note, "#top", "/notes/17?sort=date#top"),
+    (note, "", "/notes/17?sort=date"),
+    (note, "18", "/notes/18"),
+    (note, "./18?a/../b#c", "/notes/18?a/../b#c"),
+    (note, "../", "/"),
+    ("/notes/17/", "18", "/notes/17/18"),
+    ("/a?b/c", "d", "/d"),
+    ("/a/b/c/d", "../../x", "/a/x"),
+    ("/a/b/c/d", "..", "/a/b/"),
+    ("/a/b/c/d", ".", "/a/b/c/"),
+    ("/", "../../x/y/../z", "/x/z"),
+    ("/a", "b//c", "/b//c"),
+    ("/a", "/b/../c", "/b/../c"),
+  ] {
+    let view = render Way(from: from, to: to)
+    view.find(.button, "go").click()
+    expect view.text.lines().last == place
+  }
+}
+
+/// Uses such places for everything that the router can do.
+component Near {
+  consume router
+
+  Column {
+    Button(
+      on click {
+        router.push("/a/b")
+        router.push("c")
+        router.push("./c")
+        router.replace("?d")
+      },
+    ) { "go" }
+    Button(on click => router.back(to: "b")) { "back" }
+    Text(router.history.join(" "))
+  }
+}
+
+test "each wish of the router is relative to the place that the one before led to" {
+  let view = render Near()
+  view.find(.button, "go").click()
+  expect view.text.lines().last == "/ /a/b /a/c?d"
+  view.find(.button, "back").click()
+  expect view.text.lines().last == "/ /a/b"
 }
 
 /// Goes to places in one handler, and says where it is meanwhile.
