@@ -318,7 +318,9 @@ cover: "/rice.jpg"
 `![A pot](none.jpg)` ![A pot][pot]
 
 [pot]: pot.jpg
-[text]: a.md
+[text]: b.md
+[up]: ../
+[site]: www.example.com
 // file: posts/b.md
 ---
 cover: ric.jpg

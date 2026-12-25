@@ -114,7 +114,7 @@ impl Fence {
     }
 }
 
-/// `[pot]: rice.jpg`, for a picture that is `![A pot][pot]`.
+/// `[pot]: rice.jpg`, for a picture that is `![A pot][pot]`. Most of such addresses are those of links, so the ending says whether it is one.
 fn named(text: &str, start: usize, end: usize, found: &mut Vec<Address>) {
     let line = &text[start..end];
     if !line.starts_with('[') || line.starts_with("[^") {
@@ -123,7 +123,9 @@ fn named(text: &str, start: usize, end: usize, found: &mut Vec<Address>) {
     let Some(name) = line.find("]:") else {
         return;
     };
-    found.extend(address(&text[..end], start + name + 2).map(|(address, _)| address));
+    let address = address(&text[..end], start + name + 2).map(|(address, _)| address);
+    let is_picture = |path: String| super::kind(&path).is_some();
+    found.extend(address.filter(|address| path_of(&address.text).is_some_and(is_picture)));
 }
 
 /// Finds `![A pot](rice.jpg)` in lines that belong together.
@@ -503,14 +505,14 @@ mod tests {
             ("~~~\n![a](b.png)\n~~~\n![a](a.png)", "a.png"),
             ("> ```\n> ![a](b.png)\n\n![a](a.png)", "a.png"),
             ("> ```\n> ![b](b.png)\n![a](a.png)", "a.png"),
-        ] {
-            assert_eq!(found(text), [address], "{text}");
-        }
             (
                 "```\n> ```\n> ![b](b.png)\n> ```\n```\n![a](a.png)",
                 "a.png",
             ),
             ("```\n- ```\n  ![b](b.png)\n```\n![a](a.png)", "a.png"),
+        ] {
+            assert_eq!(found(text), [address], "{text}");
+        }
     }
 
     #[test]
@@ -532,6 +534,7 @@ mod tests {
             "  ~~~ a `b`\n![a](b.png)",
             "[^a]: b.png",
             "[a]:",
+            "[a]: b.md\n[c]: ../\n[d]: e.png/f\n[g]: https://h.i/j.png",
         ] {
             assert_eq!(found(text), Vec::<String>::new(), "{text}");
         }
