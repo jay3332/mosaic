@@ -4,6 +4,8 @@
 //! stand, so it has to be known before any code is checked. This goes through the root statements by their form alone, and asks only what
 //! the names in them were declared as. A view that comes out of anything else, such as an item of a list, says nothing here.
 
+use std::collections::VecDeque;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
@@ -51,38 +53,39 @@ impl<'a> Checker<'a> {
                 roots.push(self.root_of(id, comp, ast));
             }
         }
-        // What shows another component is known when that one is. Those that only show each other are flat.
-        let mut kinds: Map<CompId, ViewKind> = Map::default();
-        loop {
-            let known = kinds.len();
-            for root in &roots {
-                if !kinds.contains_key(&root.comp)
-                    && let Some(kind) = root.shown.iter().find_map(|one| kind_of(&kinds, one.0))
-                {
-                    kinds.insert(root.comp, kind);
+        // What a component is, those that show it are too. So this goes from each one to them, and looks at each only once.
+        let mut shown_by: Map<CompId, Vec<CompId>> = Map::default();
+        for root in &roots {
+            for (one, _) in &root.shown {
+                if let Shown::Like(comp) = one {
+                    shown_by.entry(*comp).or_default().push(root.comp);
                 }
             }
-            if kinds.len() == known {
-                break;
+        }
+        let those_with = |comp: CompId| shown_by.get(&comp).into_iter().flatten().copied();
+        // Those that only show each other stay unknown, and are flat.
+        let mut kinds: Map<CompId, ViewKind> = Map::default();
+        let mut open: VecDeque<(CompId, ViewKind)> = roots
+            .iter()
+            .filter_map(|root| {
+                let kind = root.shown.iter().find_map(|one| kind_of(&kinds, one.0));
+                Some((root.comp, kind?))
+            })
+            .collect();
+        while let Some((comp, kind)) = open.pop_front() {
+            if let Entry::Vacant(place) = kinds.entry(comp) {
+                place.insert(kind);
+                open.extend(those_with(comp).map(|comp| (comp, kind)));
             }
         }
         // What only shows something unknown is unknown itself.
-        loop {
-            let mut is_done = true;
-            for root in &roots {
-                let mut shown = root.shown.iter();
-                let is_unclear = root.is_unclear
-                    || shown.any(
-                        |(one, _)| matches!(one, Shown::Like(comp) if self.comps[*comp].is_unclear),
-                    );
-                let info = &mut self.comps[root.comp];
-                if is_unclear && !info.is_unclear && !kinds.contains_key(&root.comp) {
-                    info.is_unclear = true;
-                    is_done = false;
-                }
-            }
-            if is_done {
-                break;
+        let unclear = roots.iter().filter(|root| root.is_unclear);
+        let mut open: Vec<CompId> = unclear.map(|root| root.comp).collect();
+        while let Some(comp) = open.pop() {
+            let info = &mut self.comps[comp];
+            if !info.is_unclear && !kinds.contains_key(&comp) {
+                info.is_unclear = true;
+                open.extend(those_with(comp));
             }
         }
         // One that shows such a component is wrong only there.
