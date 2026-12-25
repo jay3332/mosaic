@@ -102,7 +102,7 @@ impl Passed {
         let mut walk = Walk {
             program,
             facts,
-            shown: IndexVec::from_raw(vec![Watched::Nowhere; program.comps.len()]),
+            shown: program.comps.iter().map(|_| Watched::Nowhere).collect(),
             funcs,
             holds: HashMap::new(),
             comp: CompId::new(0),
