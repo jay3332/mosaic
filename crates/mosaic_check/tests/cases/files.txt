@@ -286,3 +286,23 @@ export component Part {
 }
 
 export func unasked() -> int = 3
+
+## a file alone may have any name
+// file: 1.mos
+export const a = 1
+
+## a file with others needs a name for imports
+// file: 1.mos
+export const a = 1
+// file: other.mos
+export const b = 1
+
+## `assert` in a function, and the unused value that it isn't
+func half(n: int) -> int {
+  assert n > 1
+  return n / 2
+}
+test "half" {
+  assert half(4) == 2
+  assert(half(4) == 2)
+}

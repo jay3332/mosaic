@@ -3740,3 +3740,27 @@ struct A {
 }
 const a = 3
 component B { state on: bool = true  computed off = !on }
+
+=== assert in a test and in a function
+test "a" { assert 1 == 1 }
+test "b" {
+  let n = 2
+  assert n > 1
+  assert(n > 1)
+}
+func half(n: int) -> int {
+  assert n > 1
+  return n / 2
+}
+component A { "a"; spec { assert no_overflow } }
+---
+1:12 error syntax.keyword at `assert`: `assert` is written `expect`
+    fix (Certain): write `expect`
+4:3 error syntax.keyword at `assert`: `assert` is written `expect`
+    fix (Certain): write `expect`
+5:3 error syntax.keyword at `assert`: `assert` is written `expect`
+    fix (Certain): write `expect`
+5:9 warning syntax.parens at `(`: the value of `expect` needs no parentheses
+    fix (Certain): remove them
+8:3 error syntax.keyword at `assert`: `assert` belongs in a `spec`, where it is proved for every size and value
+    note: `panic("…")` stops the program with a message, and in a `test`, `expect` checks a condition.

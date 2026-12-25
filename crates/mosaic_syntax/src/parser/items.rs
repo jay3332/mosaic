@@ -654,11 +654,10 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
-        Test {
-            name,
-            with,
-            body: self.beside(Self::block),
-        }
+        self.in_test = true;
+        let body = self.beside(Self::block);
+        self.in_test = false;
+        Test { name, with, body }
     }
 
     /// Reports that what declares `name` needs its type, and suggests that of `value` when it is a literal.
