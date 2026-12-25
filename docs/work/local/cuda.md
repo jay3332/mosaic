@@ -18,6 +18,8 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
   with 64 bits, word for word like `std/core/math.mos`. An exponent that is made of constants keeps its 64 bits.
 - **`is_exact_with_cuda`, and `Kernel::exact_with_cuda`,** say whether a function gives the same bits with CUDA as on the processor. It does if all of its
   floating-point numbers are `float32`. `Kernel::exact` is only for kernels without any, so with CUDA more of them can go to the card by themselves.
+  Release builds make shaders of what the optimizer leaves, and there `x.sqrt()` has become `float(x).sqrt().to_float32()`. That counts as exact, too: one
+  step with 64 bits that is rounded again gives the same `float32` as a step with 32 bits (compared for `+ - * /` and `sqrt` with 399 million pairs).
 - **`CUDA_OPTIONS`** are the three options that a compiler needs. `every_option_is_needed` shows for each what goes wrong otherwise. A root is written as
   `__fsqrt_rn`, which is right with any options. `sqrtf` needs `-prec-sqrt=true`, and with clang it was off by one unit for 47 of 400 numbers.
 - **`float` takes more functions from the card with CUDA**: `asin`, `acos`, `atan` and `atan2` were translated from `math.mos` and computed with 32 bits, and
@@ -134,5 +136,8 @@ None. What I would like somebody to decide is under *For others*.
   the exponent of `float32.pow`. Every sum, product and quotient of constants could ask it too, and that costs nothing when a program runs. Of ten such
   functions that I tried, six gave other bits. `is_exact_with_cuda` doesn't take them for exact.
 - The quick ways with pairs of 32 bits in `cuda.txt` would work with Metal too, but where they aren't sure they need 64 bits, which Metal doesn't have.
+- **`intrinsics::ON_CARDS` in `mosaic_ir`**, which is on the shared branch, has the functions that the optimizer leaves to shaders. With CUDA, `float.asin`,
+  `acos`, `atan` and `atan2` are such functions as well: `NATIVE_CUDA` in `lower/call.rs`. If the optimizer puts one of them into a kernel, the kernel computes
+  it like `math.mos`, with 32 bits. That isn't wrong, but `asin` takes 9 times as long.
 - `small_near_vectors` and `small_near_mixed` in `tests/cases.mos` failed for every language with `MOSAIC_CASES=20000`, because the test measured in units of the
   result. Where `a + b * t` nearly cancels, `float` with 32 bits is off by a unit of `a`. Corrected on this branch in `tests/common/mod.rs` (`size_of_parts`).
