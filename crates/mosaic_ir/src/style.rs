@@ -188,7 +188,9 @@ impl Styles {
     /// The program has to stay as it is. A node that wasn't in it is taken for one that the scene can't know the width of.
     pub fn new(program: &Program) -> Self {
         let mut styles = Self::for_queries(program);
-        styles.passed = Some(Passed::new(program, &styles.widths));
+        if std::env::var_os("OLD_WIDTHS").is_none() {
+            styles.passed = Some(Passed::new(program, &styles.widths));
+        }
         styles
     }
 
