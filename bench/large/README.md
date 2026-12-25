@@ -30,7 +30,7 @@ The same number gives the same files, and both versions show the same: the same 
 
 What is different:
 
-- The search field and the bars at the side of what scrolls are those of each library.
+- The search field and the bars at the side of what scrolls are those of each library. Slint shows the hint in its field larger in the preview than in a built program, although both are told the same size.
 - Buttons and rows are the project's own. In Mosaic they can be used with the keyboard. In Slint each would need a `FocusScope` for that, and it was left out.
 - Mosaic can translate every text. In Slint each would need `@tr("…")`, which was left out too.
 
@@ -67,7 +67,7 @@ Neither has to say when it is done. The window is as large as a private display,
 
 There is no `mosaic build` yet. `make/` calls the functions that it will call: checking, translating to C with `mosaic_c`, clang, and linking with the library of `mosaic_rt`. Slint's program is an ordinary one for Cargo, with `slint-build` in its build script, and its users wait for rustc too.
 
-- `build`: for development. From nothing but the libraries, then after the two changes of the preview. Slint is there a second time in the way that its guide recommends while somebody works on a program, with the feature `live-preview`: then the interpreter is in the program, and there is less for rustc to do.
+- `build`: for development, with the information for debuggers that both have by themselves. From nothing but the libraries, then after the two changes of the preview. Slint is there a second time in the way that its guide recommends while somebody works on a program, with the feature `live-preview`: then the interpreter is in the program, and there is less for rustc to do.
 - `release`: the same from nothing for release, and the size of the program. The settings are those of [the small programs](../native): one codegen unit and link-time optimization for Slint, `balanced` for Mosaic.
 - `libraries`: from nothing at all, for development. Mosaic's library is built from its source here. People will get it with `mosaic`.
 
