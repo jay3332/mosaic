@@ -1,7 +1,7 @@
 //! From the program to a page.
 
 use mosaic_base::json::Json;
-use mosaic_base::{Diagnostic, Span, obj};
+use mosaic_base::{Diagnostic, Span, Symbol, obj};
 use mosaic_tools::{Report, View};
 
 use crate::play::{Play, place, problems};
@@ -138,7 +138,10 @@ impl Play {
         let mut program = self.workspace.checked().program.clone();
         let is_asked = run.is_some();
         let run = run.or(program.app.is_none().then_some("main"));
-        let mut keep = MonoOptions::app();
+        let mut keep = MonoOptions {
+            target: Some(Symbol::new("web")),
+            ..MonoOptions::app()
+        };
         program.tests.clear();
         if let Some(name) = run {
             match self.function(&program, name)? {

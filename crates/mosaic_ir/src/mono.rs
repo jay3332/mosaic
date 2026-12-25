@@ -18,6 +18,7 @@
 //! unless it has its own.
 
 mod rewrite;
+mod target;
 mod traits;
 mod types;
 
@@ -48,6 +49,9 @@ pub struct MonoOptions {
     pub specs: bool,
     /// Paths of more components to keep.
     pub roots: Vec<Symbol>,
+    /// The only target that the result is for, such as `web`. Then `system.platform()` is a constant, and what only runs on
+    /// others is left out. `None` when the platform is found out by whoever runs the program.
+    pub target: Option<Symbol>,
 }
 
 impl Default for MonoOptions {
@@ -60,6 +64,7 @@ impl Default for MonoOptions {
             explores: true,
             specs: true,
             roots: Vec::new(),
+            target: None,
         }
     }
 }
@@ -91,7 +96,13 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
 ///
 /// `generic.infinite` when something generic needs itself with ever larger type arguments, and `generic.missing` when a type doesn't
 /// implement a trait or a type argument can't be known, which the checker doesn't let through.
-pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box<Diagnostic>> {
+pub fn mono_with(
+    mut program: Program,
+    options: &MonoOptions,
+) -> Result<Program, Box<Diagnostic>> {
+    if let Some(target) = options.target {
+        target::settle(&mut program, target);
+    }
     let mut m = Mono::new(program, options);
     m.roots();
     m.work();
