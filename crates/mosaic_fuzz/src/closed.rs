@@ -42,6 +42,7 @@ impl Visit for Look {
             | Kind::Await(_)
             | Kind::Spawn(_)
             | Kind::Sleep(_)
+            | Kind::Background(_)
             | Kind::Raw(_) => self.is_tied = true,
             Kind::Try(_) => self.leaves = true,
             Kind::Call { func, types, .. } => {

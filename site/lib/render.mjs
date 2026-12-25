@@ -64,12 +64,15 @@ export function html(blocks, context) {
   const code = b => {
     const name = b.info ? `<figcaption>${escape(b.info)}</figcaption>` : '';
     const text = context.code(b.text, b.language);
-    // What a terminal shows has columns, and the lines of a long listing are looked at one below the other.
-    const goes_on = !b.numbered && b.language && !['text', 'console'].includes(b.language);
-    return `<figure class=code>${name}<pre${goes_on ? ' class=on' : ''}><code>${goes_on ? lines(text) : text}</code></pre></figure>`;
+    const is_on = goes_on(b);
+    return `<figure class=code>${name}<pre${is_on ? ' class=on' : ''}><code>${is_on ? lines(text) : text}</code></pre></figure>`;
   };
   return tiles(blocks.map(b => ({ html: block(b), whole: ['html', 'shots', 'icons'].includes(b.type), alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
 }
+
+/** Whether lines without enough room go on in the next one. What a terminal shows has columns, and the lines of a long listing are looked at
+    one below the other. */
+export const goes_on = b => !b.numbered && !!b.language && !['text', 'console'].includes(b.language);
 
 /** What a color of the theme is, light and dark, as the engine paints it. */
 const swatches = ([light, dark]) =>

@@ -200,8 +200,9 @@ pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
         // Whether children fit is a question for the prover, and the generator doesn't know the
         // answer. Nor does it know whether something reads a variable after its last change, whether
         // the condition of a `watch` can become true, or whether a `watch` still waits after it has
-        // changed what it watches, and it drops results.
-        "layout.overflow"
+        // changed what it watches, it drops results, and it sends events where the component is gone.
+        "event.unheard"
+        | "layout.overflow"
         | "statement.lost_change"
         | "event.unheard"
         | "statement.lost_error"

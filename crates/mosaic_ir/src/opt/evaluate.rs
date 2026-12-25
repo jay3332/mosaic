@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// How many calls and rounds of loops the specification asks an implementation to do for one constant (appendix D).
-pub const MOST_WORK: u64 = 10_000_000;
+pub const MOST_WORK: u64 = 2_000_000;
 
 /// Why a program would stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,8 +37,10 @@ pub enum Outcome {
     Done,
     /// The program would stop. The first place is where, and each other one is around it or calls the one before.
     Stops(Vec<Span>, Why),
-    /// It is too much work, or something in it can't be evaluated here.
+    /// Something in it can't be evaluated here.
     Unknown,
+    /// It needs more calls and rounds of loops than the limit.
+    TooMuch,
     /// The same, because a call depends on type arguments. After [`crate::mono`] it may be known.
     Generic,
 }
@@ -346,6 +348,7 @@ fn outcome(eval: Eval<'_>, result: super::eval::Result) -> (Outcome, Option<Valu
             let why = eval.why.unwrap_or(Why::Outside);
             (Outcome::Stops(eval.trap, why), None)
         }
+        Err(_) if eval.too_much => (Outcome::TooMuch, None),
         Err(_) if eval.generic => (Outcome::Generic, None),
         Err(_) => (Outcome::Unknown, None),
     }

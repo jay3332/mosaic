@@ -4,7 +4,7 @@ use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::{
     Attr, BlockId, CellKind, Code, CompId, CompKind, CompUse, Component, FuncId, Handler,
-    HandlerEvent, Local, LocalId, Node, Rule, StyleCond, View,
+    HandlerEvent, Local, LocalId, Node, PageFact, Rule, StyleCond, View,
 };
 
 use super::flow::{Flow, Role, SHOWN, To, Value};
@@ -144,6 +144,13 @@ impl<'c, 'a> Flow<'c, 'a> {
         }
         for func in &comp.mounts {
             self.made(*func, &[], To::default());
+        }
+        for (fact, code) in &comp.page {
+            let to = match fact {
+                PageFact::Title | PageFact::Description => To::words(Role::Title(fact.name())),
+                _ => To::default(),
+            };
+            self.code(code, &to);
         }
         if let CompKind::Gesture { phases, .. } = &comp.kind {
             for handler in phases.iter().flatten() {

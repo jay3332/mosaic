@@ -5,7 +5,9 @@ component Twice {
   state is_narrow = true
   state count = 0
 
-  func inner() -> View { Row(gap: 4px) { Text("inner ${count}") } }
+  func inner() -> View {
+    Row(gap: 4px) { Text("inner ${count}") }
+  }
   func outer() -> View {
     Column {
       Text("outer ${count}")
@@ -137,8 +139,12 @@ test "a view that is a value has its properties from the start" {
   expect view.text.contains("card 3")
 }
 
-theme Day: Base { color { text = #101010 } }
-theme Night: Base { color { text = #202020 } }
+theme Day: Base {
+  color { text = #101010 }
+}
+theme Night: Base {
+  color { text = #202020 }
+}
 
 component Ink {
   property given: Color
@@ -208,7 +214,9 @@ component Line {
 
 component Lines {
   state off = false
-  Column(role: .list) { Line(role: .list_item, off: off) { Button("Off", on click => off = true) } }
+  Column(role: .list) {
+    Line(role: .list_item, off: off) { Button("Off", on click => off = true) }
+  }
 }
 
 test "a list item takes what is in it along when it is disabled" {
@@ -217,6 +225,87 @@ test "a list item takes what is in it along when it is disabled" {
   view.find(.button, "Off").click()
   expect view.find(.list_item).disabled
   expect view.find(.button, "Off").disabled
+}
+
+struct Ruler { text: int = 1 }
+context ruler: Ruler = Ruler(7)
+
+component Doubled {
+  property from: int
+  property twice: int = from * 2
+  Text("twice $twice")
+}
+component Set {
+  property size: int = ruler.text
+  property next: int = size + 1
+  consume ruler
+  Text("size $size next $next")
+}
+/// A default acts like a computed value as long as nobody gives another one: it follows the property or the context that it uses.
+component Followed {
+  state n = 1
+  Column {
+    Button("more", on click => n += 1)
+    Doubled(from: n)
+    Doubled(from: 3, twice: n)
+    Set()
+    provide ruler = Ruler(n * 10) {
+      Column {
+        Set()
+        Set(size: 3)
+        Set(next: n)
+      }
+    }
+  }
+}
+
+test "defaults follow what they use" {
+  let view = render Followed()
+  for line in ["twice 2", "twice 1", "size 7 next 8", "size 10 next 11", "size 3 next 4", "size 10 next 1"] {
+    expect view.text.contains(line)
+  }
+  view.find(.button, "more").click()
+  for line in ["twice 4", "twice 2", "size 7 next 8", "size 20 next 21", "size 3 next 4", "size 20 next 2"] {
+    expect view.text.contains(line)
+  }
+}
+
+theme Dim: Base {
+  look { dark = true }
+}
+component Shade {
+  computed is_dark = look.dark
+  Text("$is_dark")
+}
+component Shades {
+  computed own = look.dark
+  Column {
+    Text("own $own")
+    Shade()
+  }
+}
+component Given {
+  property is_dark: bool
+  Text("given $is_dark")
+}
+/// The theme of a call counts for all that the component computes, and for its arguments, but not for itself.
+component Themed {
+  state turned = false
+  Column {
+    Button("turn", on click => turned = !turned)
+    Shades(theme: Dim)
+    Given(is_dark: look.dark, theme: Dim)
+    Row {
+      Shades(theme: if look.dark || turned { Base } else { Dim })
+    }
+  }
+}
+
+test "a component computes with the theme that it is given" {
+  let view = render Themed()
+  expect view.text.contains("own true\ntrue\ngiven true\nown true\ntrue")
+  view.find(.button, "turn").click()
+  expect view.text.contains("own true\ntrue\ngiven true\nown false\nfalse")
 }
 
 component Panel {

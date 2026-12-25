@@ -216,6 +216,11 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         let is_page = |part: &String| [false, true].map(Page::name).contains(&part.as_str());
         o.set.measures = !o.parts.iter().any(is_page);
     }
+    let targets = ["js", "js-dev", "page", "page-dev", "c", "c-gcc", "c-dev"];
+    let is_target = |part: &String| targets.contains(&part.as_str());
+    if !o.backends.is_empty() || o.parts.iter().any(is_target) {
+        o.set.allowed.works = false;
+    }
     Ok(o)
 }
 
