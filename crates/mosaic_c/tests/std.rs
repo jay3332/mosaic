@@ -132,6 +132,8 @@ enum Which {
     All,
     Of(FileId),
     AboutLanguages,
+    /// What depends on the language in a program with translations, which says its languages itself.
+    Translated,
 }
 
 /// Compares pure functions of a project. `None` when the project has mistakes.
@@ -145,7 +147,9 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
             .collect());
     }
     let mut program = checked.program;
-    program.languages = LANGUAGES.iter().map(|tag| (*tag).into()).collect();
+    if which != Which::Translated {
+        program.languages = LANGUAGES.iter().map(|tag| (*tag).into()).collect();
+    }
     let program = mono_with(
         program,
         &MonoOptions {
@@ -183,7 +187,7 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
                 && match which {
                     Which::All => true,
                     Which::Of(file) => f.span.file == file,
-                    Which::AboutLanguages => is_about_languages(&program, f),
+                    Which::AboutLanguages | Which::Translated => is_about_languages(&program, f),
                 }
                 && !is_left_out(f.name.as_str())
                 && f.name.as_str().contains(&only)
@@ -312,6 +316,34 @@ fn texts_in_many_languages() {
         compare(&project, Which::AboutLanguages, 100).unwrap_or_else(|errors| panic!("{errors}"));
     assert!(
         count > 30 || std::env::var_os("MOSAIC_ONLY").is_some(),
+        "only {count} functions"
+    );
+}
+
+/// The checker puts the translations into the program, as code that chooses between them.
+#[test]
+fn translations() {
+    macro_rules! file {
+        ($name:literal) => {
+            include_str!(concat!("../../mosaic_interp/tests/library/words/", $name))
+        };
+    }
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    project.add_file(app, "main.mos", file!("main.mos"));
+    for (tag, text) in [
+        ("en", file!("languages/en.toml")),
+        ("en-GB", file!("languages/en-GB.toml")),
+        ("de", file!("languages/de.toml")),
+        ("de-AT", file!("languages/de-AT.toml")),
+        ("ru", file!("languages/ru.toml")),
+    ] {
+        project.add_translations(app, tag, &format!("languages/{tag}.toml"), text);
+    }
+    let count =
+        compare(&project, Which::Translated, 100).unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(
+        count > 40 || std::env::var_os("MOSAIC_ONLY").is_some(),
         "only {count} functions"
     );
 }
