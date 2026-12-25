@@ -398,6 +398,9 @@ props! {
     MaxHeightSize = "max_height_size": Extent, Layout;
     /// The first rows of a `Grid`, as `Tracks.list`. The others hug.
     Rows = "rows": Tracks, Layout;
+    /// Which way everything in this view runs, whatever the language is: a [`TextDirection`]. Its own `pad_start`, `offset_x` and so on go by
+    /// it too, but not where the view itself stands.
+    Direction = "direction": Enum, Layout, inherited;
 }
 
 named_enum! {

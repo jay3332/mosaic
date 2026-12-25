@@ -246,22 +246,8 @@ impl Scene {
         }
         self.adjust_layout(self.root);
         self.window_changed = true;
-        access::moved(self);
-        self.damage.all();
-        self.texts_changed();
-        // Some icons are shown the other way round.
-        for ix in self.nodes.alive().collect::<Vec<_>>() {
-            if self.nodes[ix].kind == NodeKind::Icon {
-                self.dirty(ix, dirty::CONTENT);
-            }
-        }
-        for at in 0..self.scrolls.len() {
-            let ix = self.scrolls[at];
-            if let Some(scroll) = self.nodes[ix].scroll_mut() {
-                scroll.offset.x = -scroll.offset.x;
-            }
-        }
-        self.recount();
+        // Views take it over from the root, up to those with a direction of their own.
+        self.dirty(self.root, dirty::INHERITED);
     }
 
     /// The kind of system the program runs on. Shortcuts and handles of selected text go by it.
@@ -829,7 +815,6 @@ impl Scene {
             old: &self.old,
             scale: self.window.scale,
             grid: self.grid,
-            rtl: self.rtl,
         }
     }
 

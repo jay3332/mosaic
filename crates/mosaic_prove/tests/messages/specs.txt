@@ -11,7 +11,7 @@ error[spec.refuted]: `Button` sticks out of its `Row` by 57.25px when `self.widt
   note: in this example, `title` is "Geschwindigkeitsbegrenzung"
   note: the views in the `Row` are 40px, 209px and 72.25px wide with 12px between them, and there is room for 288px
   fix (proved): cut `title` with `overflow: .ellipsis`
-  fix (proved): let long words of `title` break with `min_width: 0px`
+  fix (proved): continue on the next line: `Flow` instead of `Row`
 
 error[spec.refuted]: `self.height == 72px` is false when `self.width` is 320px and `title` is 298px wide
   --> app.mos:13:12

@@ -223,6 +223,11 @@ fn locale_in_views() {
 }
 
 #[test]
+fn direction_of_a_view() {
+    check("direction.mos", include_str!("library/direction.mos"), "");
+}
+
+#[test]
 fn collections() {
     check_functions(
         "collections.mos",

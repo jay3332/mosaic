@@ -118,6 +118,8 @@ impl<'p> Gen<'p> {
         let body = js::Expr::global("document").member("body");
         let run = if self.options.prerender {
             "runAdopted"
+        } else if self.options.keeps_state {
+            "runAgain"
         } else {
             "run"
         };

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use mosaic_base::diagnostic::closest;
-use mosaic_base::{Diagnostic, FileId, SourceMap, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
 use mosaic_check::{Asset, Checked, Seen};
 use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
@@ -110,16 +110,6 @@ pub struct Play {
 }
 
 impl Play {
-    /// Whether a place is in the program, or in the file that somebody looks at, and not in the library.
-    pub(super) fn is_own(&self, span: Span) -> bool {
-        let path = &self.sources.file(span.file).path;
-        let looked_at = match &self.subject {
-            Subject::Component { file, .. } => Some(file),
-            Subject::App(_) => None,
-        };
-        !path.starts_with("std/") || Some(path) == looked_at
-    }
-
     /// Checks a program, unless that was done since its last change, and takes what is needed of it.
     pub fn new(
         workspace: &Workspace,

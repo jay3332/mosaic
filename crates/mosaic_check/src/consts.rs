@@ -333,7 +333,7 @@ impl<'a> Checker<'a> {
             return;
         }
         let mut proofs = Vec::new();
-        let mut found = Vec::new();
+        let (mut found, mut slow) = (Vec::new(), Vec::new());
         let mut is_generic = false;
         let (mut evaluator, unknown) = loop {
             // Files that were read have more of them.
@@ -355,9 +355,16 @@ impl<'a> Checker<'a> {
         let roots = if everything { all } else { own };
         for (id, outcome) in evaluator.globals(roots) {
             is_generic |= outcome == Outcome::Generic;
-            if let Outcome::Stops(places, why) = outcome {
-                let value = &self.program.globals[id];
-                found.push(self.stops(value.name, value.value.expr.span, &places, &why));
+            let value = &self.program.globals[id];
+            let span = value.value.expr.span;
+            match outcome {
+                Outcome::Stops(places, why) => {
+                    found.push(self.stops(value.name, span, &places, &why));
+                }
+                Outcome::TooMuch if !self.project.is_std(span.file) => {
+                    slow.push(too_much(value.name, span));
+                }
+                _ => {}
             }
         }
         for proof in proofs {
@@ -382,7 +389,10 @@ impl<'a> Checker<'a> {
         self.put_files_in(&unknown);
         let is_right = found.is_empty() && !self.diagnostics.iter().any(Diagnostic::is_error);
         if is_generic && is_right {
+            // All of them again, with those that were too much work.
             found = self.evaluate_generic();
+        } else {
+            found.append(&mut slow);
         }
         self.diagnostics.extend(found);
     }
@@ -402,10 +412,15 @@ impl<'a> Checker<'a> {
         for (id, outcome) in evaluator.globals(program.globals.indices()) {
             let value = &program.globals[id];
             let span = value.value.expr.span;
-            if let Outcome::Stops(places, why) = outcome
-                && !self.project.is_std(span.file)
-            {
-                found.push(self.stops(value.name, span, &places, &why));
+            if self.project.is_std(span.file) {
+                continue;
+            }
+            match outcome {
+                Outcome::Stops(places, why) => {
+                    found.push(self.stops(value.name, span, &places, &why));
+                }
+                Outcome::TooMuch => found.push(too_much(value.name, span)),
+                _ => {}
             }
         }
         found
@@ -445,4 +460,18 @@ impl<'a> Checker<'a> {
         }
         diagnostic
     }
+}
+
+/// The warning for a constant that takes too long.
+fn too_much(name: Symbol, value: Span) -> Diagnostic {
+    let diagnostic = Diagnostic::warning(
+        "const.too_much",
+        value,
+        format!(
+            "the constant `{name}` is too much work to compute before the program runs, so it is computed when it is first used"
+        ),
+    );
+    diagnostic.note(format!(
+        "up to {STEPS_SHOWN} calls and rounds of loops are tried at every check"
+    ))
 }

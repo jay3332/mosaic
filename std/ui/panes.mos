@@ -478,8 +478,8 @@ export component Steps {
   /// The step being done, from 0. The ones before it are finished.
   property current: int
   property numbered: bool = false
-  /// Lets people go back: finished steps with numbers can be pressed, and send `select`.
-  property selectable: bool = false
+  /// Finished steps with numbers can be pressed as soon as `select` is handled, so that people can go back. `false` turns that off for a while.
+  property selectable: bool? = none
   event select?(step: int)
 
   if numbered { numbers() } else { bars() }
@@ -522,7 +522,7 @@ export component Steps {
     title: title,
     is_done: i < current,
     is_now: i == current,
-    pressable: selectable && i < current,
+    pressable: (selectable ?? (select != none)) && i < current,
     breaks: breaks,
     on press => select(i),
   )
@@ -1424,25 +1424,25 @@ test "steps with numbers say how far along somebody is" {
 }
 
 test "a finished step leads back" {
-  let view = render Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, selectable: true)
+  let view = render Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, on select(_) {})
   expect !view.has(.button, "Back to Bike")
   view.find(.button, "Back to Dates").click()
   expect view.events == [.select(0)]
 }
 
 component Booking {
-  property leads_back: bool
+  event back?(step: int)
   Column {
-    Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, selectable: leads_back)
+    Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, on select(i) => back(i))
     Button(on click {}) { "Continue" }
   }
 }
 
 test "the keyboard goes only to steps that can be pressed" {
-  let view = render Booking(leads_back: false) at (600px, 400px)
+  let view = render Booking() at (600px, 400px)
   view.press(.tab)
   expect view.find(.button, "Continue").focused
-  let other = render Booking(leads_back: true) at (600px, 400px)
+  let other = render Booking(on back(_) {}) at (600px, 400px)
   other.press(.tab)
   expect other.find(.button, "Back to Dates").focused
   other.press(.tab)

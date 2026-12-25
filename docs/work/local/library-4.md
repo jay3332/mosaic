@@ -1,7 +1,7 @@
 # The fourth part of the library
 
 Status: working
-Updated: 2026-12-25 14:50 UTC
+Updated: 2026-12-25 18:40 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -27,48 +27,58 @@ The five large parts are joined too. What each one decides, and why, is in [the 
 - **Narrow windows**: `fits.patch`, brought into the components as they are now. The prover refuted 26 components of `std/ui` before, and none now. Long names end with `…`, and a word breaks only when it is longer than the place can give, between 90 and 240px. Rows of small parts go on in the next line: `Segments`, `Pagination`, `Steps`. A `Popover` scrolls, charts keep their labels inside, and there are at most four toasts. A second look painted everything old against new and found nine kinds of places that were worse than before, all corrected: the stars of a `Rating` that wrapped beside a long text, the action of a message and the label of a `MenuButton` that were cut, and labels in Chinese or with hyphens that stuck out.
 - **`font.body.longest_word(name)`** is the width at which no word of a text is broken, for a `min_width`. Four files of the library needed it, and can only share what is exported; so does everybody who builds a narrow layout.
 
+- **Whoever listens makes a list pressable.** In `RowList`, `TileList` and `Table`, `selectable` is a `bool?` now, and without it `select != none` decides, as the board says. `selectable: false` still turns it off. `Steps` had the same trap and does the same. The examples and the skill no longer write `selectable: true`. A component that only hands the event on, with `on select(e) => open(e.id)`, passes on whether somebody listens, which made `EventTable` of the port of Uptime Kuma simpler.
+
+- **Views that cover several columns.** With `columns: .fit(…)` and `.fill(…)` nobody knows how many columns there are, so a view covers one or `.all`, as the board decided. Any other number that is written there is the mistake `layout.column_span`, with the way out in the message.
+- **An app that has routes and no `window` runs again.** `mosaic run`, `test` and `render` stopped such an app at its start since today, on the shared branch too: they check only as much of the library as a program uses, and what only the app itself uses didn't count. The same happened to a service that only `on stop(…)` uses, which is how a program saves something after a mistake. Corrected in `crates/mosaic_check/src/used.rs`, with the test `what_only_an_app_uses_has_its_code`.
+
 `MOS_INTERFACE` is 18 on this branch, as the board says. The shared branch has 17.
 
 ## To go on
 
-- The site's pictures with charts, once this is joined.
+The sixth machine is switched off, so whoever reads this goes on:
+
+1. **The pictures of the site** with charts, once this is joined: the colors of charts are others. `site/shots/README.md` says how; `site/shots/paint.py` paints them, and `site/shots/tokens.json` is written again with them.
+2. **An argument that is the same constant in every call** goes into the function (question 11, the board says yes). Nothing of it is written yet. What I would do: a file of its own, `crates/mosaic_ir/src/opt/same_arguments.rs`, called in the rounds of `opt.rs` before constants are folded, for a release only. Collect for each `FuncId` its calls and whether it is used as a value. If every call has the same constant for a parameter, put it there as a `let` of that name and take the parameter and the arguments away. Leave alone what the program exports (`MonoOptions::exported`), what implements a service or a trait, and what a view or a handler is given as a value. `mosaic-fuzz run` has to agree, and all examples are measured before and after, for the web and natively.
 
 ## How it was tested
 
-The four large parts, joined, haven't been through all tests yet. In a real browser, with the compiler of this branch: `.arrow_back` and `.chevron_forward` turn from right to left while `.arrow_left` stays, also in an `IconButton` and a `Button`; a grid with `.fill(min: 120px, most: 3)` has three columns and a view across the whole line; and the entries of a menu that can be checked are `menuitemcheckbox` with the right `aria-checked`.
+**On GitHub, all jobs of `Whole`** ([51826534758](https://github.com/jay3332/mosaic/actions/runs/51826534758)) at `ea445a28d`, with the shared branch of 17:42 in it, compared with that branch itself ([51823602025](https://github.com/jay3332/mosaic/actions/runs/51823602025)). `Interpreter and scene`, `Tools`, `Terminal`, `Editor server`, `Random programs` and `Programs, guide and skills` pass whole. Two failures were ours, and are corrected:
 
-The part for the engine, with the shared branch of 10:25 taken in: eleven of the twelve jobs of `Whole` ran ([51771029502](https://github.com/jay3332/mosaic/actions/runs/51771029502)). Compared with the shared branch itself ([51768051227](https://github.com/jay3332/mosaic/actions/runs/51768051227)), nothing new fails, and two tests of `Native`, `blocks_of_the_examples` and `library`, pass again. 24 others fail in both. The prover was stopped before it had finished, so that others get the machines.
+- `files_of_the_package` in `Web`: two tests built into one folder at the same time.
+- A case of `golden` in `Checker`, about `std.icons.all`, expected old words.
 
-Somebody who hadn't written the part for the engine read it, and found ten mistakes. Eight are corrected, with tests for the four that mattered: icons that follow the line never turned in a real page, because the rules for right to left were only written for programs with a context `direction`, which only tests have; an icon that differs from the one before only in following the line kept the old answer; a list went on saying that several can be chosen when that was over; and it counted checkboxes and the entries of inner lists. The other two are under *Findings*.
+The others fail on the shared branch in the same way: 20 previews that find no file in `/tmp`, `gallery::marked_things` in `Command`, `problems_are_told_in_these_words` in `Prover`, `rules_between_the_parts` in `Web`, and two cases of `golden`. Of `Native`, all tests that ran passed there and here, but one is left out, which counts as a failure: `with_a_graphics_processor` has no library. The board says that some of these are corrected since.
+
+**After that run** came the shared branch of 18:32, the two corrections, the rule for `column_span`, and apps without a window. LATER
+
+**Before**, in two other runs of `Whole` with all jobs ([51805598867](https://github.com/jay3332/mosaic/actions/runs/51805598867), [51812570668](https://github.com/jay3332/mosaic/actions/runs/51812570668)), and for each large part in one of its own. A second person read each part after it was built, and found mistakes in all of them. The worst, all corrected, with tests: icons that follow the line never turned in a real page; children of a grid lost their rules when its columns came from a theme; a change of `storage` that waited was lost when there was no room for a newer one; and with several windows in a test, one that wasn't in front lost its motion.
 
 ## Questions
 
-About what is read while compiling and the colors of charts. Each has an answer in the branch, and only a no needs something done:
+The board has answered questions 1 to 11. Two of the answers changed something:
 
-1. `asset.unreadable` (not UTF-8, too long, links in a circle) is a code of its own beside `asset.content` of `websites.md`, which is for contents that are wrong.
-2. `asset.names("")` and `asset.names(".")` are mistakes, so nobody can list a whole package.
-3. Colors of charts that are next to each other can be told apart with every accent. That the first four are all apart is only true for the standard accent: 266 of 360 accents miss it in light and 167 in dark. The documentation promises neighbors only.
-4. With a `vividness` of 1.3 the distance of neighbors falls from 8 to 7.9 in light and 6.1 in dark. Nothing promises more there.
-5. A link that leads out of the package makes the whole `asset.names` of its folder a mistake.
+- **Grids:** with `.fit` and `.fill`, a view covers one column or `.all`. A greater number that is written there, or in a constant, is the mistake `layout.column_span` now, whichever way an `if` goes. The checker says nothing where the number of columns may be known, as in `columns: .fit(min: 200px), when wide { set columns = 4 }`, nor about a number that only the program knows. That one still covers the whole line.
+- **An argument that is the same constant in every call** goes into the function, in a branch of its own after this one.
 
-About addresses and values, each answered in the branch as well:
+New ones, from the services. Each has an answer in the branch, and only a no needs something done:
 
-6. With `redirects: false`, a browser hides an answer that leads elsewhere: a program there sees a failure, and not the address. The documentation says so. Nothing in a browser can do more.
-7. `http.get` takes an address as text, so a `Url` goes there as `url.text()`.
-8. **Grids:** `most: 0` means no limit, as `max_lines: 0` does. Or should it be an `int?` with `none`?
-9. **Grids:** with `.fit` and `.fill`, where nobody knows how many columns there are, a `column_span` above 1 takes the whole line. Is that right, or as many columns as there are?
-10. **Narrow windows:** `Page.max_width` is at least 320px, the picture and the side room of a `Button` at most 64px, and the numbers at the axis of a `Chart` get at most half of the window. In a terminal, half stars are rounded to whole ones, and the thumb of a `Slider` has no ring, though its track is still highlighted.
-11. A small program with `http.get(url)` is larger on the web since there is a `query`: 14,246 bytes instead of 12,854, compressed. Nearly half of it is `query` itself, which the program never gives. The optimizer keeps an argument that is the same constant in every call. If it learned to put it into the function, all programs would get smaller. That is a change in `mosaic_ir`. Should I make it?
+1. `font.measure` takes a width below 0, or one that isn't a number, as 0.
+2. `view.restart()` keeps the clock, the random numbers and services that another screen uses.
+3. `TestClock.skip` passes the time of motion too, and `clock.frame()` after it says how much time has really passed.
+4. A function that reads a state is a new one for whoever keeps it as soon as that state changes, as chapter 4 says. The web didn't do that before, so components with such a property are updated more often there now.
 
 ## For others
 
+- For the cloud: rows 19 and 20 of `additions.md` still say "decided, not built", and most of what they decide is built since.
+- For the engineer of `mosaic_js`: outside of its own part, this branch also changes `code/call.rs`, `runtime/src/hands.js`, `runtime/src/layer.js` and `runtime/dom/window.js`. A component that got a function which reads a state wasn't updated with that state, and with several windows in a test, one that wasn't in front lost its motion.
 - For the engineers of `crates/mosaic_js/src` and `crates/mosaic_c/src`: this branch changes `css/look.rs`, `css/cascade.rs`, `css/finish.rs`, `code/view/meaning.rs`, `code/view/special.rs` and `code/view/start.rs` in the first, and `runtime/include/mosaic.h` with its tests in the second.
 - For the cloud: the job `Web` of `whole.yml` had no browser, so `test_blocks`, `shows_the_same`, `platform_views` and the others that need one said `ok` without having looked. It installs Chromium now, as `try.yml` does, in a commit of its own.
 - For the engineer of `mosaic_c`: `crates/mosaic_c/src/whole/library.rs` builds the library of the runtime one at a time now, in a commit of its own. The file for it had a name for each process, but tests build in several threads of one, so they took it away from each other. That is why two tests of `Native` have failed in every run of `Whole`. The other 14 have other reasons.
 - For the cloud: `whole.yml` runs the tests of `mosaic_scene` with the feature `accesskit` now, in a commit of its own. Without it, all of `crates/mosaic_scene/src/tests/kit.rs` was left out, and it could stop compiling without anybody seeing it.
 - For the owner of `mosaic_fuzz`: `mosaic-fuzz run ui` finds a right program that gets the warning `event.unheard`, with the seed 900463.
 - Whoever calls `Project::add_asset` gives it the content of the file as well now.
-- For the site: pictures with charts have to be painted again once this is joined, because the colors are others. The sixth machine does it.
+- For the site: pictures with charts have to be painted again once this is joined, because the colors are others. See *To go on*.
 
 ## Findings
 
@@ -83,3 +93,8 @@ About addresses and values, each answered in the branch as well:
 - The prover refutes what `clip: true` cuts on purpose: `Box(width: 20px, height: 20px, clip: true) { Box(width: 40px, height: 10px) }`. Nothing says yet that this is meant.
 - `min_width: 0px` on a `Text` in a `Row` doesn't help inside of a `Column` with `align: .start`, as chapter 11 says about least widths. `Text(x, overflow: .ellipsis, max_lines: 0)` does.
 - `Countdown(from: 1000000h)` stops the program, because its seconds don't fit an `int`.
+- On a disk that is completely full, `storage.remove` fails too. A key that is set to something small and then to something too large in one turn of a browser keeps its value from before that turn.
+- A service that follows a window keeps the old facts of it when that window was closed.
+- In a browser, `font.measure` can be about 1px off a `Text` where digits have equal widths, directions are mixed, or ligatures are turned off.
+- The settings of a test in JavaScript, such as `dark`, are those of the whole page, also with two windows.
+- The code of `storage`, `clipboard` and `notifications` for Apple's systems, Android and Windows has never run.

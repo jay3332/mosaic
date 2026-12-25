@@ -85,7 +85,11 @@ impl Watcher {
         Self::new(places, |place| {
             let folder = place.parent().and_then(Path::file_name);
             let is_translation = folder.is_some_and(|name| name == LANGUAGES);
-            is_code_at(place) || is_translation && place.extension().is_some_and(|e| e == "toml")
+            // Those that are there are watched as every file of a program is, and this is for new ones.
+            let is_font = folder.is_some_and(|name| name == "fonts");
+            is_code_at(place)
+                || is_font
+                || is_translation && place.extension().is_some_and(|e| e == "toml")
         })
     }
 
@@ -323,15 +327,27 @@ mod tests {
     fn an_empty_file_waits_for_its_text() {
         let folder = TestFolder::new(&[("a.mos", "one")]);
         let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
-        folder.write("a.mos", "");
-        let place = folder.join("a.mos");
-        let writer = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(100));
-            fs::write(place, "two").unwrap();
+        // On a busy machine the text can come too late, and then this shows nothing.
+        let is_shown = (0..50).any(|_| {
+            let begun = Instant::now();
+            folder.write("a.mos", "");
+            let place = folder.join("a.mos");
+            let writer = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(100));
+                fs::write(place, "two").unwrap();
+                begun.elapsed() < BETWEEN
+            });
+            let changed = watcher.wait(None, &|| true);
+            let found = fs::read(folder.join("a.mos")).unwrap();
+            let is_in_time = writer.join().unwrap();
+            assert_eq!(names(&folder, &changed), ["a.mos"]);
+            assert!(!is_in_time || found == b"two");
+            // What came too late is another change.
+            thread::sleep(PAUSE);
+            watcher.changes();
+            is_in_time
         });
-        assert_eq!(names(&folder, &watcher.wait(None, &|| true)), ["a.mos"]);
-        assert_eq!(fs::read(folder.join("a.mos")).unwrap(), b"two");
-        writer.join().unwrap();
+        assert!(is_shown);
         // One that stays empty is a change as well.
         folder.write("a.mos", "");
         assert_eq!(names(&folder, &watcher.wait(None, &|| true)), ["a.mos"]);

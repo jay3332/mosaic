@@ -20,7 +20,7 @@ const ROUNDS: usize = 3;
 impl<'c, 'a> Flow<'c, 'a> {
     /// Looks at everything in a program that somebody can see. Tests, specs and explorations have nothing for people.
     pub fn of(c: &'c Checker<'a>, no_locals: &'c IndexVec<LocalId, Local>) -> Self {
-        let reached = Reached::new(&c.program, &c.notes, c.project);
+        let reached = Reached::new(c);
         let mut flow = Flow::over(c, no_locals, &reached, Map::default());
         // `let title = card.title` says nothing about its type. What it is was perhaps found only after it was used.
         for _ in 0..ROUNDS {

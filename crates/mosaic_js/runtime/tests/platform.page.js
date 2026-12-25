@@ -132,7 +132,7 @@ test('draw: text, and pictures that load later', async () => {
 });
 test('draw: text without ligatures', () => {
   const drawn = (text, align, ligatures) => {
-    const out = [], c = { measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };
+    const out = [], c = { canvas: document.body, measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };
     m.drawText(c, text, p(100, 20), font, color('#000000'), align);
     return [out, m.measureText(c, text, font)];
   };
@@ -146,7 +146,7 @@ test('draw: text without ligatures', () => {
 test('draw: a text has its own direction, and the sides of the page', () => {
   const font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: true };
   const drawn = (text, align, ligatures = true) => {
-    const c = { measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => { c.x ??= x } };
+    const c = { canvas: document.body, measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => { c.x ??= x } };
     m.drawText(c, text, p(100, 20), { ...font, $ligatures: ligatures }, color('#000000'), align);
     return [c.direction, c.textAlign, c.x];
   };

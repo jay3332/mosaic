@@ -304,7 +304,7 @@ fn folders_of_texts_are_mended_and_followed() {
 #[test]
 fn files_that_are_read_while_compiling() {
     let folder = TestFolder::package(
-        "export const own_notes = asset.text(\"notes.md\")\nexport const all = asset.names(\"chapters\")\nexport func logo() -> image = asset(\"logo.png\")\n",
+        "export const my_notes = asset.text(\"notes.md\")\nexport const all = asset.names(\"chapters\")\nexport func logo() -> image = asset(\"logo.png\")\n",
     );
     folder.write("notes.md", "one");
     folder.write("other.md", "one");
@@ -329,7 +329,8 @@ fn files_that_are_read_while_compiling() {
 
     let has_the_text = |workspace: &Workspace| {
         let mut globals = workspace.checked().program.globals.iter();
-        globals.any(|global| format!("{:?}", global.value.expr.kind).contains("Str(`three`)"))
+        let notes = globals.find(|global| global.name.as_str().ends_with("my_notes"));
+        format!("{:?}", notes.unwrap().value.expr.kind).contains("Str(`three`)")
     };
     assert!(!has_the_text(&workspace));
     for (path, noticed) in [

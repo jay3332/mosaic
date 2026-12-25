@@ -243,6 +243,7 @@ fn themes_of_an_app(program: &Program) -> Option<App> {
         provides: Vec::new(),
         windows: Vec::new(),
         routes: Vec::new(),
+        on_stop: None,
         span: Default::default(),
     })
 }

@@ -552,16 +552,26 @@ impl<'a> Body<'_, 'a> {
         } else {
             inner
         };
+        // `some(1)` is an `int?` by itself, and a `float?` where that is expected.
+        let as_inner = |this: &mut Self| {
+            let value = this.value(b, Some(inner));
+            match this.fits(value.ty, inner) || this.fits(value.ty, left.ty) {
+                true => value,
+                false => this.convert(value, inner, b.span),
+            }
+        };
         let mut right = match first == inner {
             // One of the branches can have an optional, or a lambda can give one, which is only seen there.
             true => self.first_right(
                 b.span,
-                &[
-                    &|this| this.value(b, Some(inner)),
-                    &|this| this.value(b, Some(left.ty)),
-                    &|this| this.value(b, Some(inner)),
-                ],
+                &[&as_inner, &|this| this.value(b, Some(left.ty)), &|this| {
+                    this.value(b, Some(inner))
+                }],
             ),
+            // `none` is a value of both here, so the branches don't say which one is meant.
+            false if is_double => {
+                self.first_right(b.span, &[&as_inner, &|this| this.value(b, Some(first))])
+            }
             false => self.value(b, Some(first)),
         };
         // What is wrong there may have been an optional or not, so nothing is known about all of it.
@@ -579,11 +589,12 @@ impl<'a> Body<'_, 'a> {
             // Whether the whole is an optional depends on it.
             return self.error(span);
         }
-        let has_value = is_choice && has_value(&right, is_double);
-        if has_value {
+        let mut is_inner = right.ty == inner || first == inner;
+        if is_choice && !is_inner && has_value(&right, is_double) {
             take_value(&mut right, inner);
+            is_inner = true;
         }
-        let (right, ty) = if (has_value || first == inner) && self.fits(right.ty, inner) {
+        let (right, ty) = if is_inner && self.fits(right.ty, inner) {
             (self.convert(right, inner, b.span), inner)
         } else if self.fits(right.ty, left.ty) {
             (self.convert(right, left.ty, b.span), left.ty)

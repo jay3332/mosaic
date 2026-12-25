@@ -1,7 +1,7 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{CompId, FuncId, GlobalId};
+use mosaic_ir::{CompId, FuncId, GlobalId, ServiceId};
 use mosaic_syntax::ast::ItemKind;
 
 use crate::checker::{Checked, Checker, Mention};
@@ -33,7 +33,8 @@ pub(crate) struct Used {
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
 /// the code that the program uses is checked.
 ///
-/// The library has no mistakes, so the diagnostics are the same. In the program, functions, constants and components of the
+/// The library has no mistakes, so the diagnostics are the same, except that a translation of a text that only the rest of the
+/// library has is of no use here (`language.unused`). In the program, functions, constants and components of the
 /// library that nothing uses have no code, and the index has no references from there. So this is for telling what is wrong.
 /// To run the program, take [`check_for`].
 ///
@@ -104,6 +105,14 @@ impl Checker<'_> {
     pub fn uses_comp(&mut self, id: CompId) {
         if self.used.is_on && self.used.comps.insert(id) {
             self.used.open_comps.push(id);
+        }
+    }
+
+    /// Notes that code outside of components uses a service, such as `on stop` of an app or a function. For what components consume
+    /// see [`Self::uses_defaults`].
+    pub fn uses_service(&mut self, id: ServiceId) {
+        if let Some(comp) = self.program.services[id].default {
+            self.uses_comp(comp);
         }
     }
 
@@ -213,6 +222,7 @@ impl Checker<'_> {
                 }
             }
             Owner::Service(of) => {
+                self.uses_service(of);
                 if let Some(at) = place(&self.program.services[of].methods) {
                     let all = self
                         .program

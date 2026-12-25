@@ -4,11 +4,12 @@ import config.{config}
 import events.{Event, EventTable}
 import monitoring.{monitoring}
 import pieces.{Confirm, status_color}
+import places.{go}
 import status.{Status}
 import texts
 
 export component Home {
-  consume config, monitoring, toasts
+  consume config, monitoring, router, toasts
   state is_clearing = false
 
   computed events: List<Event> = config.monitors
@@ -30,7 +31,7 @@ export component Home {
           Button(use Quiet, use Small, icon: .eraser, on click => is_clearing = true) { texts.clear_events }
         }
       }
-      EventTable(events)
+      EventTable(events, on open(id) => go(.monitor(id)))
     }
     if is_clearing {
       Confirm(

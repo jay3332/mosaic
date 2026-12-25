@@ -25,6 +25,9 @@ mod edit;
 mod files;
 mod git;
 mod graph;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 mod lock;
 mod manifest;
 mod names;
@@ -46,7 +49,7 @@ pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{
     AssetFolder, CATEGORIES, Dependency, Link, LinkSettings, Manifest, PERMISSIONS, Publish,
-    Source, read_manifest,
+    RENDERERS, Source, read_manifest,
 };
 pub use names::{is_module_name, is_package_name, snake_case};
 pub use problem::Problem;

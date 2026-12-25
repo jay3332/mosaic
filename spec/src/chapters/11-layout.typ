@@ -3,7 +3,7 @@
 = Layout <layout>
 
 Layout gives every view a box. This chapter defines the boxes by calculation, so that two implementations get the same ones.
-It depends on nothing but the tree of views with their properties, the size of the window, the writing direction, and what #sec("text") says about the size of text.
+It depends on nothing but the tree of views with their properties, the size of the window, the writing directions, and what #sec("text") says about the size of text.
 
 #note[The calculation goes over the tree four times: content widths from the inside out, widths from the outside in, content heights from the inside out, then heights and positions from the outside in. A width never depends on a height, except on one given in `px` together with a ratio. So the time is linear in the number of views, and every box is a result of adding, comparing and dividing.]
 
@@ -78,7 +78,8 @@ Row {
 }
 ```]
 
-*Direction.* The writing direction of a window is that of the language in which the program is shown there (#sec("declarations-languages")), whatever the one of the system is: a program that only knows English runs from left to right everywhere. `start` is left when it is left to right, and right otherwise. Everything here is calculated from the start. In a window from right to left, a child at $x$ with the width $w$ in a parent of the width $W$ is $W - x - w$ from the left. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
+*Direction.* The writing direction of a window is that of the language in which the program is shown there (#sec("declarations-languages")), whatever the one of the system is: a program that only knows English runs from left to right everywhere. A view with the argument `direction` has another one, and so has everything inside of it (#sec("style-direction")). `start` is left when it is left to right, and right otherwise. Everything here is calculated from the start. In a parent that runs from right to left and has the width $W$, a child at $x$ with the width $w$ is $W - x - w$ from the left.
+Where a view is, beside others or in a cell, goes by the direction of its parent. By its own go its padding, its border, its corners, its `offset_x` and what is in it. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
 `offset_x`, `offset_y`, `scale` and `rotate` change where a view and its contents are painted and hit, and no box.
 
 *Percentages.* A width in `%` counts as the content's while the parent that hugs finds its own size, and is then a part of the result. For heights, #sec("layout-row-heights") says when a percentage is used.
@@ -320,7 +321,7 @@ Box(background: color.surface_raised) {
 
 *Rows.* `rows` is such a list for the rows from the top. A row that isn't in it hugs. There are as many rows as the children cover, and at least as many as the list has.
 
-*Cells.* A child covers `column_span` columns, but at least 1 and at most all, and `.all` covers all. In a grid with `.fit` or `.fill`, a span of more than 1 covers all columns too. It covers `row_span` rows, at least 1.
+*Cells.* A child covers `column_span` columns, but at least 1 and at most all, and `.all` covers all. In a grid with `.fit` or `.fill`, nobody knows how many columns there are, so a view covers one of them or `.all`. A greater number that is only known when the program runs covers all columns too. It covers `row_span` rows, at least 1.
 
 #algorithm("Fill cells", takes: [the children and the number of columns $k$], gives: [a first column and row for each])[
   + Start at row 0 and column 0.
@@ -331,6 +332,8 @@ Box(background: color.surface_raised) {
 ]
 
 Cells that are left out are never filled later. `z` and `align_self` don't change the order.
+
+#error-rule("layout.column_span")[A number above 1 is written as the `column_span` of a view in a `Grid` whose `columns` are `.fit` or `.fill`, whichever condition holds.]
 
 #note[So with `.fill`, all columns stay as soon as one child covers more than one, and otherwise there are at most as many as there are children.]
 
@@ -438,7 +441,7 @@ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also w
 + A weight is all of the room. `.auto` and `.hug` give the width $min(N, max(L, "room"))$ and the height $H$.
 + The size is then limited to at most `max_width` and the room, and after that to at least `min_width` and $"frame"_x$; likewise for the height.
 
-*Place.* Everything here is mirrored in a window from right to left.
+*Place.* Everything here is mirrored if the view that the layer is in runs from right to left, whatever the direction of the layer itself is.
 
 #table(
   columns: (auto, 1fr),

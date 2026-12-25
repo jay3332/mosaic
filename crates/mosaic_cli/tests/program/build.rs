@@ -160,7 +160,10 @@ fn makes_programs() {
     let publish =
         "[publish]\nmaintainer = \"Ada Example <ada@example.com>\"\nsummary = \"Says hello\"\n";
     let folder = Folder::new(&[
-        ("mosaic.toml", &[MANIFEST, publish].concat()),
+        (
+            "mosaic.toml",
+            &[MANIFEST, "renderer = \"gpu\"\n", publish].concat(),
+        ),
         (
             "src/main.mos",
             &APP.replace("targets { web, terminal }", "title = \"Small Ö\"")
@@ -201,10 +204,16 @@ fn makes_programs() {
         ] {
             assert!(ran.out.contains(part), "{part}: {}", ran.out);
         }
+        assert!(!ran.out.contains("graphics cards"), "{}", ran.out);
     }
     let system = std::env::consts::OS;
-    let ran = folder.run(&["build", "-t", system]);
+    let ran = folder.run(&["build", "-t", system, "--explain-size"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    if !cfg!(target_env = "msvc") {
+        assert!(ran.out.contains("mosaic_gpu"), "{}", ran.out);
+    }
+    let why = "because `mosaic.toml` has `renderer = \"gpu\"`";
+    assert!(ran.out.replace("\n  ", " ").contains(why), "{}", ran.out);
     let made = folder.path().join("dist").join(system);
     let files: &[&str] = match system {
         "macos" => &[

@@ -152,7 +152,7 @@ impl<'a> Body<'_, 'a> {
                 );
                 let how = self
                     .c
-                    .with_trait(diagnostic, *arg, (*of, &args), given.name, &self.env);
+                    .how_to_have(diagnostic, *arg, (*of, &args), given.name, &self.env);
                 self.report(how);
                 return;
             }

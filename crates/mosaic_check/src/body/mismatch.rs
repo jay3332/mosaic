@@ -306,6 +306,19 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The source of an expression, in a form that a `.` can follow.
+    pub(super) fn object_of(&self, e: &ast::Expr) -> String {
+        match e.kind {
+            ast::ExprKind::Name(_)
+            | ast::ExprKind::Member { .. }
+            | ast::ExprKind::Call(_)
+            | ast::ExprKind::Index(..)
+            | ast::ExprKind::List(_)
+            | ast::ExprKind::Paren(_) => self.c.text(e.span).to_owned(),
+            _ => self.as_object(e.span),
+        }
+    }
+
+    /// The same for code of which only the place is known.
     pub(super) fn as_object(&self, span: Span) -> String {
         let text = self.c.text(span);
         let simple = text
@@ -388,6 +401,11 @@ impl<'a> Body<'_, 'a> {
                 title,
                 format!("{object}.value"),
             );
+        }
+        if base == TypeTable::STR
+            && let Some(css) = self.css_at(target, span)
+        {
+            return css.say(diagnostic, &text, span);
         }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
@@ -696,21 +714,15 @@ impl<'a> Body<'_, 'a> {
     /// The literal in a text such as `"10px"` or `"#ff0000"`, if one of its type fits.
     fn without_quotes(&mut self, text: &str, to: TyId) -> Option<String> {
         let bare = text.strip_prefix('"')?.strip_suffix('"')?;
-        let ty = if let Some(digits) = bare.strip_prefix('#') {
-            let is_color = matches!(digits.len(), 3 | 4 | 6 | 8)
-                && digits.chars().all(|c| c.is_ascii_hexdigit());
-            is_color.then_some(TypeTable::COLOR)?
-        } else {
-            let at = bare.find(|c: char| !c.is_ascii_digit() && c != '.')?;
-            bare[..at].parse::<f64>().ok()?;
-            match &bare[at..] {
-                "px" => TypeTable::PX,
-                "fr" => TypeTable::FR,
-                "deg" => TypeTable::DEG,
-                "ms" | "s" | "min" | "h" => TypeTable::DURATION,
-                "%" | "x" => TypeTable::RATIO,
-                _ => return None,
-            }
+        let at = bare.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+        bare[..at].parse::<f64>().ok()?;
+        let ty = match &bare[at..] {
+            "px" => TypeTable::PX,
+            "fr" => TypeTable::FR,
+            "deg" => TypeTable::DEG,
+            "ms" | "s" | "min" | "h" => TypeTable::DURATION,
+            "%" | "x" => TypeTable::RATIO,
+            _ => return None,
         };
         self.fits(ty, to).then(|| bare.to_string())
     }

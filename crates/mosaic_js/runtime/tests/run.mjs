@@ -45,7 +45,7 @@ if (inBrowser.length) {
   for (const f of inBrowser) for (const small of [false, true]) {
     const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || ['DEV'];
     const sheet = first.includes('with the real sheet') ? `@layer { ${css} ${layout} }`
-      : css + ' #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset-block-start: 0; inset-inline-start: 0; max-width: 100%; max-height: 100% }';
+      : css + ' #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset: 0 auto auto 0; max-width: 100%; max-height: 100% }';
     const code = await bundle('start', Object.keys(parts).filter(p => !without.includes(p)), {
       small, contents: `import ${JSON.stringify(join(here, f))}; import { runTests } from ${JSON.stringify(join(here, 'check.js'))}; globalThis.runTests = runTests;`,
     });

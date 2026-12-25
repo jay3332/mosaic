@@ -23,7 +23,7 @@ use mosaic_base::{BitSet, IndexVec};
 
 use crate::{
     CellId, CellKind, Code, CompId, Component, Expr, ExprKind, Func, FuncBody, FuncId, Place,
-    PlaceRoot, Program, ServiceId, StmtKind, Ty, TyId, intrinsics,
+    PlaceRoot, Program, ServiceId, StmtKind, Ty, TyId, TypeTable, intrinsics,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -263,11 +263,14 @@ pub fn analyze(program: &Program) -> Effects {
         }
     }
 
-    // An interface function does what its implementations do. A service nobody implements could do anything.
+    // An interface function does what its implementations do. If nobody implements it, its head says whether they may have
+    // effects: one that only gives a value has none.
     for service in &program.services {
         for method in &service.methods {
-            nodes[method.0 as usize].impure = true;
-            nodes[method.0 as usize].acts = true;
+            let func = &program.funcs[*method];
+            let may_act = func.ret == TypeTable::VOID || func.is_async || !func.needs.is_empty();
+            nodes[method.0 as usize].impure = may_act;
+            nodes[method.0 as usize].acts = may_act;
         }
     }
     for (comp, decl) in program.comps.iter_enumerated() {

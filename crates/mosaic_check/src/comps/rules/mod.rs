@@ -9,6 +9,7 @@ mod missing;
 mod order;
 mod purity;
 mod sizes;
+mod spans;
 pub(crate) mod walk;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -27,6 +28,7 @@ impl Checker<'_> {
         self.labels();
         self.sizes();
         self.floors();
+        self.spans();
         self.endless_views();
         self.service_circles();
         self.missing_implementations();

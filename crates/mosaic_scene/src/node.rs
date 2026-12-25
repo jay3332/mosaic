@@ -482,8 +482,8 @@ impl Node {
     }
 
     /// Which point of its picture lies on the same point of an `Image`, as parts of the width and height from the left and top.
-    pub fn picture_at(&self, rtl: bool) -> (f32, f32) {
-        origin_of(self.layout.align.unwrap_or(Align::Center), rtl)
+    pub fn picture_at(&self) -> (f32, f32) {
+        origin_of(self.layout.align.unwrap_or(Align::Center), self.is_rtl())
     }
 
     pub fn is_layer(&self) -> bool {
@@ -533,13 +533,19 @@ impl Node {
         };
     }
 
+    /// Whether start is at its right side, in it and for everything that it says about itself. Where it stands goes by
+    /// what is around it.
+    pub fn is_rtl(&self) -> bool {
+        self.inherited.rtl
+    }
+
     /// The box that its content is made for: that of layout, but with all the [`room`](Self::room) it needs.
-    pub fn full_rect(&self, rtl: bool) -> Rect {
+    pub fn full_rect(&self) -> Rect {
         let mut rect = self.rect();
         if self.room() != 1.0 {
             let size = self.cache.full_size();
             // Lines start at the right then, and that is the side that stays.
-            if rtl {
+            if self.is_rtl() {
                 rect.x += rect.width - size.width;
             }
             (rect.width, rect.height) = (size.width, size.height);

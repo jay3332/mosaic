@@ -31,6 +31,17 @@ pub struct Asset {
     pub path: String,
 }
 
+/// Endings of fonts. The last one is only for pages.
+const FONTS: [&str; 4] = ["ttf", "otf", "ttc", "woff2"];
+
+impl Asset {
+    /// Whether it is one of the fonts in the folder `fonts` of a package. They come with a program without being named.
+    pub fn is_font(&self) -> bool {
+        self.path.starts_with("fonts/")
+            && ending(&self.path).is_some_and(|e| FONTS.contains(&e.as_str()))
+    }
+}
+
 /// What a file is, by its ending. Capital letters don't matter.
 const KINDS: [(&str, &[&str]); 1] = [("image", &["png", "jpg", "jpeg", "webp", "gif", "svg"])];
 
@@ -235,6 +246,34 @@ impl Project {
     /// Where an asset is on this machine. `None` for one of [`Self::add_asset`].
     pub fn place_of_asset(&self, asset: &Asset) -> Option<PathBuf> {
         Some(self.around(asset.package, &asset.path)?.place())
+    }
+
+    /// The fonts in the folders `fonts` of all packages.
+    pub fn fonts(&self) -> Vec<Asset> {
+        let mut all = Vec::new();
+        for (id, package) in self.packages.iter_enumerated() {
+            let given = package.assets.iter().map(|(path, _)| path.clone());
+            let mut paths: Vec<String> = given.collect();
+            let folder = package.place.as_ref().map(|place| place.join("fonts"));
+            let entries = folder.and_then(|folder| std::fs::read_dir(folder).ok());
+            let names = entries.into_iter().flatten().filter_map(Result::ok);
+            paths.extend(names.filter_map(|entry| {
+                let name = entry.file_name();
+                Some(format!(
+                    "fonts/{}",
+                    name.to_str().filter(|n| !n.starts_with('.'))?
+                ))
+            }));
+            paths.sort_unstable();
+            paths.dedup();
+            let fonts = paths.into_iter().map(|path| Asset {
+                name: self.asset_name(id, &path),
+                package: id,
+                path,
+            });
+            all.extend(fonts.filter(Asset::is_font));
+        }
+        all
     }
 
     /// The name that a file of a package has in the program.

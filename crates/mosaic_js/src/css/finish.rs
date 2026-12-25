@@ -14,7 +14,7 @@ use super::names::Names;
 use super::print::{self, Writer, sides_at_once};
 use super::rules::{self, Classes, Decl, Used};
 use super::selector::{GroupMeaning, Selectors};
-use super::setting::{queries, settings, usual_motion};
+use super::setting::{queries, settings, turns, usual_motion};
 use super::sheet::{Entries, SetBy, marked, symbol_of, with_unit};
 use super::slot::{Format, Part, Reading};
 use super::state::{Reader, Val};
@@ -670,12 +670,14 @@ impl Page<'_, '_, '_> {
         }
         out.rule("body", &named(&defaults.body));
         if self.css.options.can_mirror {
-            // What a theme gives can ask for a side too.
-            let themed: Vec<_> = (0..themes.modes.len()).flat_map(tokens).collect();
+            // A token can be a side too, for what is another one in the dark.
+            let is_token = |side: &str| {
+                let mut all = (0..themes.modes.len()).flat_map(&tokens);
+                all.any(|(_, text)| text.contains(side))
+            };
             let used = SIDED.iter().filter(|(name, ..)| {
-                let var = format!("var({name},");
-                let is_themed = themed.iter().any(|(_, text)| text.contains(&var));
-                let is_known = has(&var) || is_themed || *name == "--dir" && has("--flip");
+                let side = format!("var({name},");
+                let is_known = has(&side) || is_token(&side) || *name == "--dir" && has("--flip");
                 // The body has the side that lines begin on.
                 is_known || *name == "--start"
             });
@@ -687,6 +689,23 @@ impl Page<'_, '_, '_> {
             if !used.is_empty() {
                 out.rule("[dir=rtl]", &decls(&|side| side.2.into()));
                 out.rule("[dir=rtl] [dir=ltr]", &decls(&|side| side.1.into()));
+            }
+            if turns(self.css) {
+                // What is inherited is a side already, so it has to be found out again.
+                let is_given = has("--al:");
+                for (way, side, align, last) in [
+                    ("ltr", "left", "--al", "--ll"),
+                    ("rtl", "right", "--ar", "--lr"),
+                ] {
+                    let mut decls = vec![match is_given {
+                        true => ("text-align".into(), format!("var({align},{side})")),
+                        false => ("text-align".into(), side.into()),
+                    }];
+                    if has("--ll:") {
+                        decls.push(("text-align-last".into(), format!("var({last},auto)")));
+                    }
+                    out.rule(&format!("[dir={way}]"), &decls);
+                }
             }
         }
         let animates = self.css.views.iter().any(|view| {

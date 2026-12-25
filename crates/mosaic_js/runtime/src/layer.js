@@ -14,7 +14,7 @@ export const layers = [];
  * `_sizes` and `_runs`: what makes layers follow their own size, and views that they are beside, however those move. `_made`: how many there were. `_moves`: they are
  * put into another order, in which the focus moves without a reason.
  */
-export const placing = { _sizes: undefined, _runs: false, _made: 0, _moves: false };
+export const placing = { _sizes: undefined, _runs: false, _made: 0, _moves: false, _window: undefined };
 /** Whether a layer is beside its parent, and not in the window or where the pointer was. */
 export const isBeside = ({ _anchor: anchor }) => anchor > 6 && anchor < 14;
 export const placeAll = () => {
@@ -133,10 +133,16 @@ export const watchBack = el => {
     if (layers.includes(el)) watchBack(el);
   };
 };
+/** The layers of the window that is in front. Only a test has several. */
+export const layersHere = () => {
+  let all = layers;
+  if (placing._window) all = all.filter(el => placing._window.contains(el));    //?WINDOWS
+  return all;
+};
 /** The modal layer in front and those that lie in front of it, or nothing without one. */
 export const frontLayers = () => {
-  const i = layers.findLastIndex(el => el._layer._modal);
-  return i < 0 ? [] : layers.slice(i);
+  const all = layersHere(), i = all.findLastIndex(el => el._layer._modal);
+  return i < 0 ? [] : all.slice(i);
 };
 /** Whether an element is behind a modal layer, where nothing can be used. */
 export const isBehind = el => {
@@ -157,7 +163,7 @@ export const tabAround = back => {
   return true;
 };
 /** The layer in front that takes keys. A tooltip doesn't. */
-export const frontLayer = () => layers.findLast(el => el._layer._dismiss || el._layer._modal);
+export const frontLayer = () => layersHere().findLast(el => el._layer._dismiss || el._layer._modal);
 /** Asks it to close. True when there is one. */
 export const dismissTop = () => {
   const el = frontLayer();
@@ -175,7 +181,7 @@ export const onClickOutside = e => {
   if (!e.detail) return;
   if (press._over) return;                                      //?PRESS
   let closed = false;
-  for (const el of layers.slice().reverse()) {
+  for (const el of layersHere().slice().reverse()) {
     const { _dismiss: dismiss, _modal: modal } = el._layer, home = !modal && isBeside(el._layer) ? el.parentNode : el;
     if (home.contains(e.target) || home.contains(pointed._target) || modal && closed) break;
     if (dismiss) turn(dismiss), closed = true;
@@ -194,9 +200,9 @@ export const placeLayer = el => {
   const beside = isBeside(el._layer);
   set('--aw', beside ? width + 'px' : '');
   set('--ah', beside ? height + 'px' : '');
-  const [wide, tall] = sizeOf(el);
+  const [wide, tall] = sizeOf(el), mirrored = isMirrored(el.parentNode);
   if (anchor === 14) left = right = point.x, top = bottom = point.y;
-  if (isMirrored()) [left, right] = [w - right, w - left];
+  if (mirrored) [left, right] = [w - right, w - left];
   // Along an axis, `from` and `to` are the edges of the parent. In the window: middle, start, end. With the parent: start, end, center. Beside it: after, before.
   const place = (how, from, to, length, limit) => {
     let at = { m: (limit - length) / 2, s: gap, e: limit - length - gap, S: from, E: to - length, C: (from + to - length) / 2 }[how];
@@ -205,10 +211,11 @@ export const placeLayer = el => {
       flipped = length > rooms[after] && rooms[1 - after] > rooms[after];
       at = after ^ flipped ? to + gap : from - gap - length;
     }
-    return Math.max(Math.min(at, limit - length), 0) + 'px';
+    return Math.max(Math.min(at, limit - length), 0);
   }, [x, y] = 'mmmsmesmemeeesSaEaCaSbCbaSbSaS'.slice(anchor * 2);
-  set('inset-inline-start', place(x, left, right, wide, w));
-  set('top', place(y, top, bottom, tall, h));
+  const start = place(x, left, right, wide, w);
+  set('left', (mirrored ? w - wide - start : start) + 'px');
+  set('top', place(y, top, bottom, tall, h) + 'px');
   el.toggleAttribute('data-flipped', flipped);
 };
 

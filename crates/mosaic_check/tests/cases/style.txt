@@ -563,6 +563,57 @@ component A {
   }
 }
 
+## how many columns a view covers where nobody knows how many there are
+const two = 2
+component Card {
+  property wide: bool = false
+  Text("$wide")
+}
+component A {
+  property count: int
+  property narrow: bool
+  property span: ColumnSpan
+  Column {
+    Grid(columns: .fit(min: 200px)) {
+      Text("a", column_span: 2)
+      Text("b", column_span: .count(3))
+      Text("c", column_span: 1)
+      Text("d", column_span: .all)
+      Text("e", column_span: count)
+      Text("f", column_span: span)
+      if narrow { Card(column_span: 2) } else { Card() }
+      for i in 0..<count { Card(column_span: if i == 0 { .count(2) } else { 1 }) }
+      Card(when narrow { set column_span = 2 })
+      Card(column_span: two)
+      Column { Text("inside", column_span: 2) }
+    }
+    Grid(columns: if narrow { .fill(min: 100px) } else { .fit(min: 200px) }) { Card(column_span: 2) }
+    Grid(columns: if narrow { .fill(min: 100px) } else { 4 }) { Card(column_span: 2) }
+    Grid(columns: .fit(min: 100px), when narrow { set columns = 4 }) { Card(column_span: 2) }
+    Grid(columns: 4) { Card(column_span: 2) }
+  }
+}
+>> layout.column_span 12:30 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 12:30 `2` -> `.all`
+>> layout.column_span 13:30 `.count(3)`: nobody knows whether the `Grid` around this has 3 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 13:30 `.count(3)` -> `.all`
+>> layout.column_span 18:37 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 18:37 `2` -> `.all`
+>> layout.column_span 19:58 `.count(2)`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 19:58 `.count(2)` -> `.all`
+>> layout.column_span 20:44 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 20:44 `2` -> `.all`
+>> layout.column_span 21:25 `two`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>> layout.column_span 24:98 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fill`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 24:98 `2` -> `.all`
+
 ## columns, rows and spans that aren't
 component A {
   Grid(columns: .fit, rows: 3) {
@@ -649,7 +700,7 @@ component A {
 >> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): use `radius.full`: 8:52 `"full"` -> `radius.full`
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
->>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `color.line`: 9:20 `"1px solid red"` -> `color.line`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
 >>   fix (certain): use `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
@@ -959,3 +1010,144 @@ theme B { color { accent: Color = if look.dark { accent } else { #112233 } } }
 >>   fix (likely): use `link`: 1:49 `lin` -> `link`
 >> theme.cycle 1:69 `danger`: the token `color.danger` can't be made from itself
 >> name.unknown 2:50 `accent`: there is no name `accent` here
+
+## values of css in quotes
+component Page {
+  Column {
+    Text("a", width: "100%", height: "50%", pad: "8px 16px", radius: "50%")
+    Text("a", width: "auto", height: "10px", pad: "8", radius: "8px")
+    Text("a", pad: "1px 2px 3px 4px", border: "1px solid red", shadow: "none")
+    Text("a", background: "var(--accent)", color: "rgb(1, 2, 3)", opacity: "0.5")
+    Text("a", background: "url(a.png)", color: "#fff", width: "calc(100% - 10px)")
+    Text("a", background: "linear-gradient(90deg, red, blue)", color: "#ff0000", width: "10rem")
+    Text("a", font: "14px Inter", align: "center", cursor: "pointer")
+    Text("a", color: "transparent", background: "none", border: "none", radius: "0")
+    Row(gap: "8px", justify: "space-between", align: "center") { Text("a") }
+    Row(gap: 8, pad: 8, width: 100) { Text("a") }
+    Text("a", pad: (8px, 16px), background: Color.hsl(10, 50%, 50%), color: hsl(10, 0.5, 0.5))
+    Text("a", pad: [8px, 16px], margin_top: 8px, rotate: "45deg", scale: "1.5")
+  }
+}
+>> type.mismatch 3:22 `"100%"`: this is a `string`, and an `Extent` is expected
+>>   fix (certain): write it without quotes: 3:22 `"100%"` -> `100%`
+>> type.mismatch 3:38 `"50%"`: this is a `string`, and an `Extent` is expected
+>>   fix (certain): write it without quotes: 3:38 `"50%"` -> `50%`
+>> type.mismatch 3:50 `"8px 16px"`: this is a `string`, and an `Insets` is expected
+>>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 3:50 `"8px 16px"` -> `Insets.xy(x: 16px, y: 8px)`
+>> type.mismatch 3:70 `"50%"`: this is a `string`, and a `Corners` is expected
+>>   fix (likely): write `radius.full`: 3:70 `"50%"` -> `radius.full`
+>> type.mismatch 4:22 `"auto"`: this is a `string`, and an `Extent` is expected
+>>   fix (certain): use `.auto`: 4:22 `"auto"` -> `.auto`
+>> type.mismatch 4:38 `"10px"`: this is a `string`, and an `Extent` is expected
+>>   fix (certain): write it without quotes: 4:38 `"10px"` -> `10px`
+>> type.mismatch 4:51 `"8"`: this is a `string`, and an `Insets` is expected
+>>   fix (likely): write `8px`: 4:51 `"8"` -> `8px`
+>> type.mismatch 4:64 `"8px"`: this is a `string`, and a `Corners` is expected
+>>   fix (certain): write it without quotes: 4:64 `"8px"` -> `8px`
+>> type.mismatch 5:20 `"1px 2px 3px 4px"`: this is a `string`, and an `Insets` is expected
+>>   fix (likely): write `Insets(top: 1px, end: 2px, bottom: 3px, start: 4px)`: 5:20 `"1px 2px 3px 4px"` -> `Insets(top: 1px, end: 2px, bottom: 3px, start: 4px)`
+>> type.mismatch 5:47 `"1px solid red"`: this is a `string`, and a `Border` is expected
+>>   fix (likely): write `color.line`: 5:47 `"1px solid red"` -> `color.line`
+>> type.mismatch 5:72 `"none"`: this is a `string`, and a `Shadow` is expected
+>>   fix (certain): use `.off`: 5:72 `"none"` -> `.off`
+>> type.mismatch 6:27 `"var(--accent)"`: this is a `string`, and a `Paint` is expected
+>>   fix (likely): write `color.accent`: 6:27 `"var(--accent)"` -> `color.accent`
+>> type.mismatch 6:51 `"rgb(1, 2, 3)"`: this is a `string`, and a `Color` is expected
+>>   fix (likely): write it without quotes: 6:51 `"rgb(1, 2, 3)"` -> `rgb(1, 2, 3)`
+>> type.mismatch 6:76 `"0.5"`: this is a `string`, and a `Ratio` is expected
+>>   fix (likely): write `50%`: 6:76 `"0.5"` -> `50%`
+>> type.mismatch 7:27 `"url(a.png)"`: this is a `string`, and a `Paint` is expected
+>>   note: a picture is a view of its own, and the first view in a `Box` is behind the others: `Box { Image(…)  Text(…) }`
+>> type.mismatch 7:48 `"#fff"`: this is a `string`, and a `Color` is expected
+>>   fix (certain): write `#ffffff`: 7:48 `"#fff"` -> `#ffffff`
+>> type.mismatch 7:63 `"calc(100% - 10px)"`: this is a `string`, and an `Extent` is expected
+>>   note: lengths are calculated like numbers, as in `self.width - 10px`, and `.fill` takes the space that is left
+>> type.mismatch 8:27 `"linear-gradient(90deg, red, blue)"`: this is a `string`, and a `Paint` is expected
+>>   note: `gradient([color.accent, color.danger], angle: 90deg)` spreads colors along a line
+>> type.mismatch 8:71 `"#ff0000"`: this is a `string`, and a `Color` is expected
+>>   fix (certain): write it without quotes: 8:71 `"#ff0000"` -> `#ff0000`
+>> type.mismatch 8:89 `"10rem"`: this is a `string`, and an `Extent` is expected
+>>   note: lengths are in `px`, and `1rem` of a web page is `16px`; text sizes come from the tokens in `font`
+>>   fix (likely): write `160px`: 8:89 `"10rem"` -> `160px`
+>> type.mismatch 9:21 `"14px Inter"`: this is a `string`, and a `Font` is expected
+>>   fix (likely): write `font.body.with(size: 14px, family: "Inter")`: 9:21 `"14px Inter"` -> `font.body.with(size: 14px, family: "Inter")`
+>> component.unknown_argument 9:35 `align`: `Text` has no property `align`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+>> type.mismatch 9:60 `"pointer"`: this is a `string`, and a `Cursor` is expected
+>>   fix (certain): use `.pointer`: 9:60 `"pointer"` -> `.pointer`
+>> type.mismatch 10:22 `"transparent"`: this is a `string`, and a `Color` is expected
+>>   fix (certain): use `.clear`: 10:22 `"transparent"` -> `.clear`
+>> type.mismatch 10:49 `"none"`: this is a `string`, and a `Paint` is expected
+>>   fix (certain): use `.clear`: 10:49 `"none"` -> `.clear`
+>> type.mismatch 10:65 `"none"`: this is a `string`, and a `Border` is expected
+>>   fix (certain): use `.off`: 10:65 `"none"` -> `.off`
+>> type.mismatch 10:81 `"0"`: this is a `string`, and a `Corners` is expected
+>>   fix (likely): write `0px`: 10:81 `"0"` -> `0px`
+>> type.mismatch 11:14 `"8px"`: this is a `string`, and a `px` is expected
+>>   fix (certain): write it without quotes: 11:14 `"8px"` -> `8px`
+>> type.mismatch 11:30 `"space-between"`: this is a `string`, and a `Justify` is expected
+>>   fix (certain): use `.between`: 11:30 `"space-between"` -> `.between`
+>> type.mismatch 11:54 `"center"`: this is a `string`, and an `Align` is expected
+>>   fix (certain): use `.center`: 11:54 `"center"` -> `.center`
+>> type.mismatch 12:14 `8`: this is an `int`, and a `px` is expected
+>>   fix (likely): give it the unit `px`: 12:15 `` -> `px`
+>> type.mismatch 12:22 `8`: this is an `int`, and an `Insets` is expected
+>>   fix (likely): give it the unit `px`: 12:23 `` -> `px`
+>> type.mismatch 12:32 `100`: this is an `int`, and an `Extent` is expected
+>>   fix (likely): give it the unit `px`: 12:35 `` -> `px`
+>> type.mismatch 13:20 `(8px, 16px)`: this is a `(px, px)`, and an `Insets` is expected
+>>   note: `Insets.xy(x: …, y: …)` has one distance for the start and end, and one for the top and bottom
+>>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 13:20 `(8px, 16px)` -> `Insets.xy(x: 16px, y: 8px)`
+>> type.unknown_member 13:51 `hsl`: `Color` has no member `hsl`
+>>   note: `oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.
+>> name.unknown 13:77 `hsl`: there is no name `hsl` here
+>>   note: `oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.
+>> type.mismatch 14:20 `[8px, 16px]`: this is a `List<px>`, and an `Insets` is expected
+>>   note: `Insets.xy(x: …, y: …)` has one distance for the start and end, and one for the top and bottom
+>>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 14:20 `[8px, 16px]` -> `Insets.xy(x: 16px, y: 8px)`
+>> component.unknown_argument 14:33 `margin_top`: `Text` has no property `margin_top`
+>>   note: There are no margins. Space between children is the `gap` of their container, and space around the content `pad`.
+>> type.mismatch 14:58 `"45deg"`: this is a `string`, and a `deg` is expected
+>>   fix (certain): write it without quotes: 14:58 `"45deg"` -> `45deg`
+>> type.mismatch 14:74 `"1.5"`: this is a `string`, and a `float` is expected
+>>   fix (likely): write it without quotes: 14:74 `"1.5"` -> `1.5`
+
+## more values of css
+component Page {
+  state share: float = "0.5"
+  state count: int = "3"
+  Column {
+    Text("a", pad: "1rem", height: "100vh", background: "rgba(0, 0, 0, 0.5)", border: "2px solid #ff0000")
+    Text("a", font: "italic 600 14px/20px 'Open Sans', serif", background: "hsl(1, 2%, 3%)", color: "var(--brand)")
+    Text("a", pad: "var(--space-md)", radius: "1px 2px 3px 4px", border: "1px dashed red")
+    Text("a", pad: "3px\n", radius: "$count", width: "wide")
+  }
+}
+>> type.mismatch 2:24 `"0.5"`: this is a `string`, and a `float` is expected
+>>   fix (likely): write it without quotes: 2:24 `"0.5"` -> `0.5`
+>> type.mismatch 3:22 `"3"`: this is a `string`, and an `int` is expected
+>>   fix (likely): write it without quotes: 3:22 `"3"` -> `3`
+>> type.mismatch 5:20 `"1rem"`: this is a `string`, and an `Insets` is expected
+>>   fix (likely): write `16px`: 5:20 `"1rem"` -> `16px`
+>> type.mismatch 5:36 `"100vh"`: this is a `string`, and an `Extent` is expected
+>>   note: `window.width` and `window.height` are the size of the window, and `.fill` takes the space that is left
+>> type.mismatch 5:57 `"rgba(0, 0, 0, 0.5)"`: this is a `string`, and a `Paint` is expected
+>>   fix (likely): write `rgb(0, 0, 0, 50%)`: 5:57 `"rgba(0, 0, 0, 0.5)"` -> `rgb(0, 0, 0, 50%)`
+>> type.mismatch 5:87 `"2px solid #ff0000"`: this is a `string`, and a `Border` is expected
+>>   fix (likely): write `Border(#ff0000, 2px)`: 5:87 `"2px solid #ff0000"` -> `Border(#ff0000, 2px)`
+>> type.mismatch 6:21 `"italic 600 14px/20px 'Open Sans', serif"`: this is a `string`, and a `Font` is expected
+>>   fix (likely): write `font.body.with(italic: true, weight: 600, size: 14px, line: 20px, family: "Open Sans")`: 6:21 `"italic 600 14px/20px 'Open Sans', serif"` -> `font.body.with(italic: true, weight: 600, size: 14px, line: 20px, family: "Open Sans")`
+>> type.mismatch 6:76 `"hsl(1, 2%, 3%)"`: this is a `string`, and a `Paint` is expected
+>>   note: `oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue
+>> type.mismatch 6:101 `"var(--brand)"`: this is a `string`, and a `Color` is expected
+>>   fix (likely): write `color.accent`: 6:101 `"var(--brand)"` -> `color.accent`
+>> type.mismatch 7:20 `"var(--space-md)"`: this is a `string`, and an `Insets` is expected
+>>   fix (likely): write `space.md`: 7:20 `"var(--space-md)"` -> `space.md`
+>> type.mismatch 7:47 `"1px 2px 3px 4px"`: this is a `string`, and a `Corners` is expected
+>>   fix (likely): write `Corners(1px, 2px, 3px, 4px)`: 7:47 `"1px 2px 3px 4px"` -> `Corners(1px, 2px, 3px, 4px)`
+>> type.mismatch 7:74 `"1px dashed red"`: this is a `string`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>> type.mismatch 8:20 `"3px\n"`: this is a `string`, and an `Insets` is expected
+>> type.mismatch 8:37 `"$count"`: this is a `string`, and a `Corners` is expected
+>>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
+>> type.mismatch 8:54 `"wide"`: this is a `string`, and an `Extent` is expected

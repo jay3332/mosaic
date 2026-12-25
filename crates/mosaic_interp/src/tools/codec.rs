@@ -6,8 +6,8 @@ use mosaic_abi::Role;
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
-    AssistAction, Button, DropItem, Input, Key, Modifiers, Point, PointerAction, PointerKind, Size,
-    Str,
+    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction,
+    PointerKind, Size, Str,
 };
 
 use super::action::{Action, Keys, Target};
@@ -261,6 +261,8 @@ fn target(target: &Target) -> Json {
         Target::Id(id) => list(["id".into(), id.as_str().into()]),
         Target::Text(text) => list(["text".into(), text.as_str().into()]),
         Target::Nth(target, nth) => list(["nth".into(), self::target(target), (*nth).into()]),
+        // As text, because it can have more digits than JSON keeps.
+        Target::View(node) => list(["view".into(), node.to_u64().to_string().into()]),
     }
 }
 
@@ -273,6 +275,7 @@ fn read_target(json: &Json) -> Option<Target> {
         ("nth", [target, nth]) => {
             Target::Nth(Box::new(read_target(target)?), read_count(nth)? as usize)
         }
+        ("view", [node]) => Target::View(NodeId::from_u64(node.as_str()?.parse().ok()?)?),
         _ => return None,
     })
 }

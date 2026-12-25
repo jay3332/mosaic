@@ -6,10 +6,11 @@ import { inside, untilIdle } from './outside.js';
 import { advance } from './test.js';
 import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
+import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, nearest } from './event.js';
+import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
-import { frontLayers, placeLayers } from './layer.js';
+import { frontLayers, placeLayers, placing } from './layer.js';
 import { surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
@@ -61,7 +62,7 @@ export const rest = () => {
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old
       && !now._first.length                                                                                         //?AFTER
-    ) return;
+    ) return document.activeElement === document.body || tabGoesOnAt(document.activeElement);
     old = sizes;
     if (round === 100) stop('turn.endless', 'the program needs one frame after the other, without an end');
   }
@@ -174,6 +175,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   const up = child(o), usual = inside._moves,
     view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined };
   view._el.className = 'C';
+  view._el._shows = view;
   document.body.append(view._el);
   bringUp(view);
   turn(() => {
@@ -223,11 +225,16 @@ export const restart = (view, names) => {
   turn(fillWindow, view);
   rest();
 };
-/** Several can be rendered, each in a window of its own, of which the page shows one. */
+/** Several can be rendered, each in a window of its own, of which the page shows one. The others keep their size and what moves in them: `display:none` would end that. */
 export const bringUp = view => {
   if (hands._view === view) return;
-  if (hands._view) hands._view._focus = document.activeElement, hands._view._el.style.cssText = 'display:none';
+  if (hands._view) {
+    const { _el: el, _size: [width, height] } = hands._view;
+    hands._view._focus = document.activeElement;
+    el.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;z-index:-1;pointer-events:none;content-visibility:hidden`;
+  }
   hands._view = view;
+  placing._window = view._el;
   view._el.style.cssText = 'position:fixed;inset:0';
   setSize(...view._size);
   top._root = view._root;
@@ -239,10 +246,18 @@ export const using = view => {
   bringUp(view);
   return view._el;
 };
+/** The element with the window that a view is in. */
+export const windowOf = el => {
+  while (el && el.parentNode !== document.body) el = el.parentNode;
+  return el;
+};
+/** Before something is asked about a view, or done with it: brings up its window. */
 export const viewOf = el => {
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
   untilIdle();
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
+  const view = windowOf(el)?._shows;
+  view && bringUp(view);
   return el;
 };
 
@@ -323,7 +338,7 @@ export const itemsIn = root => {
 };
 /** Those inside of a view as they are in its window, without itself. The outermost have the depth 0. */
 export const itemsWithin = el => {
-  const items = itemsIn(nearest(viewOf(el), n => n.parentNode === document.body)).filter(i => i._el !== el && el.contains(i._el)), least = Math.min(...items.map(i => i._depth));
+  const items = itemsIn(windowOf(viewOf(el))).filter(i => i._el !== el && el.contains(i._el)), least = Math.min(...items.map(i => i._depth));
   items.forEach(i => { i._depth -= least });
   return items;
 };
@@ -385,7 +400,7 @@ export const valueOf = el => describe(viewOf(el))._value;
 export const isChecked = el => describe(viewOf(el))._checked === 'true';
 export const isSelected = el => describe(viewOf(el))._selected;
 export const isOff = el => !!isDisabled(viewOf(el));
-export const isFocused = el => document.activeElement === viewOf(el);
+export const isFocused = el => viewOf(el) === document.activeElement;
 export const boundsOf = el => {
   if (!isShown(viewOf(el))) stop('test.gone', "this view isn't shown, so it has no bounds");
   return atRest(() => rectOf(el));
@@ -417,12 +432,11 @@ export const nameOf = el => {
 export const unreachable = (el, why) => stop('test.gone', `${nameOf(el)} ${why}`);
 /** Scrolls to a view, and gives the middle of what can be seen of it with what is there. */
 export const reach = el => {
-  bringUp([hands._view].find(view => view?._el.contains(viewOf(el))) || hands._view);
-  if (!isShown(el)) unreachable(el, "isn't shown");
+  if (!isShown(viewOf(el))) unreachable(el, "isn't shown");
   el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   rest();
   let { left, right, top, bottom } = el.getBoundingClientRect();
-  if (!document.elementFromPoint) return [left, top, el];
+  if (!document.elementFromPoint) return [(left + right) / 2, (top + bottom) / 2, el];
   if (left >= right || top >= bottom) unreachable(el, 'has no size, so nothing of it can be reached');
   for (let n = el; n && n !== document.documentElement; n = n._layer ? null : n.parentElement) if (n !== el && getComputedStyle(n).overflow !== 'visible') {
     const r = n.getBoundingClientRect();
@@ -451,41 +465,52 @@ export const dispatch = (target, Kind, type, more) => {
 export const mouse = (type, [x, y, target], more) => dispatch(target, globalThis.PointerEvent, type, {
   clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...more,
 });
-export const moveTo = at => {
+export const moveTo = (at, more) => {
   const old = hands._over, target = at[2];
   hands._over = target;
   if (old !== target) {
     if (old?.isConnected) mouse('pointerout', [at[0], at[1], old], { relatedTarget: target });
     mouse('pointerover', at, { relatedTarget: old?.isConnected ? old : null });
   }
-  mouse('pointermove', at, { button: -1 });
+  mouse('pointermove', at, { button: -1, ...more });
   rest();
 };
+/** What is at a point after a press on `from`. A page in Node only knows boxes, so there it is that or the first around it with the point in its box. */
+export const elementAt = (x, y, from) => (document.elementFromPoint ? document.elementFromPoint(x, y) : nearest(from, n => {
+  const r = n.getBoundingClientRect?.();
+  return r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+})) || document.documentElement;
 export const hoverOver = el => {
   const at = reach(el);
   moveTo(at);
   return at;
 };
-export const pressAt = (at, detail) => {
-  mouse('pointerdown', at, { buttons: 1, pressure: .5, detail: 0 });
+export const pressAt = at => {
+  const [x, y] = at, old = hands._view._press, isNext = old && hands._time - old._time <= 500 && Math.hypot(x - old._x, y - old._y) <= 10;
+  // As a system counts: a press that is near the one before and follows it soon is the next one.
+  const detail = isNext ? old._clicks + 1 : 1;
+  hands._view._press = { _x: x, _y: y, _time: hands._time, _clicks: detail };
+  mouse('pointerdown', at, { buttons: 1, pressure: .5, detail });
   // Not prevented, it gives the focus to what can have it.
   if (mouse('mousedown', at, { buttons: 1, detail }) && at[2].isConnected) {
     const el = nearest(at[2], n => n.matches && focusables([n])[0] === n);
     if (el) el.focus();
-    else document.activeElement?.blur();
+    else document.activeElement?.blur(), tabGoesOnAt(at[2]);
   }
   rest();
 };
-export const releaseAt = (at, from, detail) => {
-  const before = nearest(at[2], n => n.contains(from));
-  mouse('pointerup', at);
+export const releaseAt = (at, from) => {
+  const before = nearest(at[2], n => n.contains(from)), detail = hands._view._press?._clicks || 1;
+  mouse('pointerup', at, { detail });
   if (at[2].isConnected) mouse('mouseup', at, { detail });
   // As in a browser, there is no click where one of them is gone.
   const both = from.isConnected && at[2].isConnected && before;
   if (both) {
     mouse('click', [at[0], at[1], both], { detail });
-    if (detail === 2 && both.isConnected) mouse('dblclick', [at[0], at[1], both], { detail });
+    if (detail % 2 === 0 && both.isConnected) mouse('dblclick', [at[0], at[1], both], { detail });
   }
+  // What a press belonged to has kept it until now, wherever it went.
+  if (at[2].isConnected) mouse('pointerover', at, { button: -1 });
   rest();
 };
 export const clickTimes = (el, times) => {
@@ -493,29 +518,28 @@ export const clickTimes = (el, times) => {
   for (let i = 1; i <= times; i++) {
     // What is there now, which can be something else after the first click.
     if (i > 1 || !at[2].isConnected) at = [at[0], at[1], document.elementFromPoint?.(at[0], at[1]) || at[2]];
-    pressAt(at, i);
-    releaseAt(document.elementFromPoint ? [at[0], at[1], document.elementFromPoint(at[0], at[1]) || at[2]] : at, at[2], i);
+    pressAt(at);
+    releaseAt(document.elementFromPoint ? [at[0], at[1], document.elementFromPoint(at[0], at[1]) || at[2]] : at, at[2]);
   }
 };
 export const clickOn = el => clickTimes(el, 1);
 export const doubleClickOn = el => clickTimes(el, 2);
 /** With `ms`, this takes as long, with a step for each frame. */
 export const dragBy = (el, by, ms) => {
-  const from = hoverOver(el), sign = document.dir === 'rtl' ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
+  const from = hoverOver(el), sign = isMirrored(el) ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
   let at = from;
-  pressAt(from, 1);
+  pressAt(from);
   for (let i = 1; i <= steps; i++) {
     if (ms > 0) passTime(ms / steps);
     const x = from[0] + by.$x * sign * i / steps, y = from[1] + by.$y * i / steps;
-    at = [x, y, document.elementFromPoint?.(x, y) || document.documentElement];
-    mouse('pointermove', at, { button: -1, buttons: 1 });
-    rest();
+    at = [x, y, elementAt(x, y, from[2])];
+    moveTo(at, { buttons: 1 });
   }
-  releaseAt(at, from[2], 1);
+  releaseAt(at, from[2]);
 };
 /** Turns the wheel. */
 export const scrollBy = (el, by) => {
-  const at = hoverOver(el), x = by.$x * (document.dir === 'rtl' ? -1 : 1), y = by.$y;
+  const at = hoverOver(el), x = by.$x * (isMirrored(el) ? -1 : 1), y = by.$y;
   if (dispatch(at[2], globalThis.WheelEvent, 'wheel', { clientX: at[0], clientY: at[1], deltaX: x, deltaY: y, deltaMode: 0 })) {
     const scroll = nearest(at[2], n => n === document || canScroll(n, x, y));
     if (scroll && scroll !== document) {
@@ -588,16 +612,32 @@ export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command)
 /** Goes to the next view that can have the focus, or with `back` to the one before. */
 export const tab = back => {
   const front = frontLayers(), list = stopsIn(front[0] ? front : [hands._view._el]).filter(isShown), i = list.indexOf(document.activeElement);
-  const next = i < 0 ? back ? list.at(-1) : list[0] : list.at((i + (back ? -1 : 1)) % list.length);
-  next?.focus();
+  const next = i < 0 ? nextFromPlace(list) : i + 1;
+  list.at((next - (back ? i < 0 ? 1 : 2 : 0)) % list.length)?.focus();
+};
+/** Nothing has the focus, and Tab goes on from an element, or from where it was if it is gone by then. Browsers do this by themselves, but not for a test. */
+export const tabGoesOnAt = el => {
+  const place = hands._view._place = [];
+  for (let up; (up = el?.parentNode) && el !== document.body; el = up) place.push([el, [...up.children].slice([...up.children].indexOf(el) + 1)]);
+};
+/** Which of the stops is the next one from there. Those with a `tab_index` above 0 aren't in the order of the tree. */
+export const nextFromPlace = list => {
+  const place = hands._view._place || [], at = place.findIndex(([n]) => n.isConnected);
+  if (at < 0) return 0;
+  const [around] = place[at], next = place[at - 1]?.[1].find(n => n.parentNode === around), first = list.filter(n => n.tabIndex > 0).length;
+  const isAfter = n => next ? n === next || isBefore(next, n) : isBefore(around, n) && !(at && around.contains(n));
+  const found = list.slice(first).findIndex(isAfter);
+  return found < 0 ? list.length : first + found;
 };
 export const pressKey = (view, key, held) => {
   using(view);
   strike(key, key === 3 ? ' ' : '', held);
 };
+/** Held for a shortcut, by the system of the browser. */
+export const shortcutKey = () => isApple() ? { $meta: true } : { $control: true };
 export const pressShortcut = (view, text) => {
   using(view);
-  strike(text === ' ' ? 3 : 0, text, { $control: true });
+  strike(text === ' ' ? 3 : 0, text, shortcutKey());
 };
 export const typeText = (view, text) => {
   using(view);
@@ -608,7 +648,7 @@ export const typeInto = (el, text) => {
   const fields = isField(viewOf(el)) ? [el] : [...el.querySelectorAll('input,textarea')];
   if (fields.length !== 1) stop('test.not_found', `typing needs a text field, but ${nameOf(el)} has ${fields.length}`);
   focusHere(fields[0]);
-  strike(0, 'a', { $control: true });
+  strike(0, 'a', shortcutKey());
   if (text) typeText(hands._view, text);
   else strike(5, '');
 };

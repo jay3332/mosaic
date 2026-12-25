@@ -301,6 +301,8 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
+`renderer` at the top says what programs with a window are painted with: `"gpu"` or `"software"`. Without it, the [build](native.md) decides.
+
 `[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
 
 ```toml
@@ -444,6 +446,7 @@ Every view accepts these, including your own components, where they apply to the
 | Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology), `inert: bool` (nobody can use it or what is inside, and it looks the same) |
 | Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus. `.clear` draws none, and counts for the view itself only) |
+| Direction | `direction: TextDirection?`: the view and everything inside run this way, and code there reads it as `direction`. `none` changes nothing |
 | Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
 | Tooling | `id: string` for tests and tools |
 
@@ -549,7 +552,7 @@ In a `Row` and a `Column` only the part of these names that is across the axis c
 
 **Grid** `columns:` is a count, `.fit(min: 240px)`, `.fill(min: 240px)`, or a list of `px`, `fr`, `.hug`. `rows:` is such a list too, or nothing.
 - Columns of a count or with `fr` share what the others leave by weight, whatever their content is. `.hug` columns are as wide as the widest child in them. `.fit` makes as many equal columns as there is room for, at least one, also when there are fewer children. `.fill` does the same and leaves out the columns in which nothing stands, so a few cards share the whole line. In both, `most: 3` is the greatest number.
-- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and `column_span: .all` covers the whole line. In a grid with `.fit` or `.fill` any span above 1 does that.
+- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and `column_span: .all` covers the whole line. In a grid with `.fit` or `.fill` only `1` and `.all` can be written, because nobody knows how many columns there are.
 - Rows are as high as their content, or as `rows: [.hug, 1fr, .hug]` says from the top on. The grid has all rows in this list, also empty ones, and more that hug if its children need them. Rows with `fr` share the height that the others leave by weight, whatever is in them, so a `Scroll` in one scrolls. They don't make the grid fill anything: where its height follows from its content, they are as high as that asks for.
 - If the grid is still higher than its rows and `align` is `.stretch` (default), each row that isn't in `rows` gets an equal part of the rest.
 - `align` and `align_self` say where a child stands in its cell. `.start .center .end .baseline` are the top, the middle, the bottom and the line of text, as in a `Row`, and the child is as wide as the cell. `.stretch` is both ways. `.top_start .top .top_end .bottom_start .bottom .bottom_end` are places in the cell, as in a `Box`.
@@ -571,7 +574,7 @@ With `stick_to_end: true` it follows new content while it is scrolled to the end
 Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
 The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
 
-**Direction.** `start`/`end` follow the writing direction, which is that of the language that the program is shown in; rows mirror in right-to-left ones. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can. In a `draw`, which measures from the left, it says where the start is; for a key, `k.leads_on(direction)` is true for the arrow toward the end.
+**Direction.** `start`/`end` follow the writing direction, which is that of the language that the program is shown in; rows mirror in right-to-left ones. `direction: .right_to_left` on a view gives it another one, with all that is in it: a quotation, or a page in another language. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can: inside of such a view, it is the one there. In a `draw`, which measures from the left, it says where the start is; for a key, `k.leads_on(direction)` is true for the arrow toward the end.
 
 **Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout. Shares of free space may still be parts of a cell; those are rounded when painted.
 

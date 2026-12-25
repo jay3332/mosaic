@@ -86,6 +86,9 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
+    "crates/mosaic_js/tests/programs/windows.mos",
+    "crates/mosaic_interp/tests/library/direction.mos",
+    "crates/mosaic_js/tests/programs/defaults.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -119,9 +122,15 @@ const TESTED_TOO: &[&str] = &[
     "examples/ports/ray_weekend",
     "examples/ports/sonner",
     "examples/ports/syncups",
-    "std/core/dates.mos",
-    "std/ui/dates.mos",
+    "examples/ports/drawing_board",
+    "examples/ports/fluid",
+    "examples/ports/piano_roll",
+    "examples/ports/uptime",
+    "std",
 ];
+
+/// Tests about motion on its way, which only a browser has.
+const MOVING: &[&str] = &["motion for all of a test, unless a view has none"];
 
 /// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not, in both kinds of builds.
 #[test]
@@ -133,24 +142,42 @@ fn test_blocks() {
     let mut wrong = Vec::new();
     for path in TESTED.iter().chain(more) {
         for is_dev in [true, false] {
-            wrong.extend(differences(path, is_dev, run_tests));
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The same without a browser, where nothing has an exact place.
+/// Tests that ask for exact places, or for places in something that is rotated. Only a browser knows those.
+const EXACT: &[&str] = &[
+    "the pointer in a view is where it is without what turns it, and arrows are steps",
+    "a view with a direction lays out what is in it",
+    "the pointer, keys, scrolling and places go by the direction of the view",
+    "layers go beside a view by its direction, and have it inside",
+];
+
+/// The same without a browser, where nothing has an exact place and nothing moves.
 #[test]
 fn test_blocks_in_node() {
     let mut wrong = Vec::new();
     for path in TESTED {
-        wrong.extend(differences(path, true, run_tests_in_node));
+        wrong.extend(differences(path, true, run_tests_in_node, MOVING));
     }
+    wrong.retain(|wrong| {
+        !EXACT
+            .iter()
+            .any(|name| wrong.contains(&format!("{name:?}")))
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The tests of a program that end in another way than in the interpreter, or print something else.
-fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -> Vec<String> {
+/// The tests of a program that end in another way than in the interpreter, or print something else. Without those that are `left_out`.
+fn differences(
+    path: &str,
+    is_dev: bool,
+    run: fn(&[App]) -> Vec<Vec<Outcome>>,
+    left_out: &[&str],
+) -> Vec<String> {
     let app = build(path, &Entry::Tests, is_dev);
     let program = Rc::clone(&app.program);
     let found = run(&[app]).remove(0);
@@ -158,6 +185,9 @@ fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -
     assert_eq!(found.len(), program.tests.len(), "{path}: {error:?}");
     let mut wrong = Vec::new();
     for (i, found) in found.iter().enumerate() {
+        if left_out.contains(&found.name.as_str()) {
+            continue;
+        }
         let platform = Box::new(Memory::default());
         let mut runtime = Runtime::new(Rc::clone(&program), platform, Default::default());
         let end = runtime.run_test(i);
@@ -367,6 +397,8 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         [900, 700],
         r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; click radio "Done"; click radio "All""#,
     ),
+    // Its messages stick to the end.
+    ("examples/chat.mos", [900, 700], ""),
     ("examples/files.mos", [900, 700], ""),
     (
         "crates/mosaic_js/tests/programs/entries.mos",
@@ -380,9 +412,19 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ),
     ("examples/dashboard.mos", [900, 700], ""),
     (
+        "crates/mosaic_js/tests/programs/values.mos",
+        [900, 700],
+        r#"click button "Next""#,
+    ),
+    (
         "crates/mosaic_js/tests/from_the_right",
         [900, 700],
         r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
+    (
+        "crates/mosaic_js/tests/programs/both_ways.mos",
+        [900, 900],
+        r#"focus slider "Guests"; press left; press right; press right; focus slider "Volume"; press right; focus tab "Tuesday"; press left; click button "Next page"; click button "Back"; click combo_box "Size"; press escape; click button "From the left"; focus slider "Guests"; press left; click button "As around it"; click button "From the right""#,
     ),
     (
         "examples/settings.mos",
@@ -547,8 +589,15 @@ fn examples_start() {
             .into_iter()
             .flat_map(files_in),
     );
-    // The first needs a library in C, the second a picture from the web.
-    paths.retain(|path| !path.ends_with("sqlime") && !path.ends_with("album.mos"));
+    // The first needs a library in C, the second a picture from the web. The others show nothing alone.
+    let left_out = [
+        "sqlime",
+        "album.mos",
+        "checkout.mos",
+        "invite_row.mos",
+        "kernels.mos",
+    ];
+    paths.retain(|path| !left_out.iter().any(|name| path.ends_with(name)));
     paths.sort();
     if !is_all() {
         paths.truncate(6);

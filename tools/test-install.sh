@@ -30,6 +30,14 @@ wants "Begin with: mosaic new hello" env PATH="$HOME/.local/bin:$PATH" sh -c "ca
 PATH="$HOME/.local/bin:$PATH"
 wants "" mosaic new hello
 wants "no problems" mosaic check hello
+# Linked with what came along: there is no source here, and Rust isn't asked.
+mkdir no-rust
+for name in cargo rustc python3; do printf '#!/bin/sh\necho "$0 was asked"\nexit 1\n' > no-rust/$name && chmod +x no-rust/$name; done
+wants "" env PATH="$work/no-rust:$PATH" mosaic build hello --target terminal --out in-terminal
+[ "$ended" = 0 ]
+[ -x in-terminal/hello ]
+wants "" env PATH="$work/no-rust:$PATH" mosaic build hello --out in-window
+[ "$ended" = 0 ]
 
 mkdir other damaged unlisted
 printf '#!/bin/sh\necho other 1\n' > other/mosaic

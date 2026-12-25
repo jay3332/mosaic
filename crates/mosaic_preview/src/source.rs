@@ -6,11 +6,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_base::source::is_code_at;
-use mosaic_base::{Diagnostic, SourceMap, Span};
+use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
 use mosaic_interp::{Code, Trap};
 use mosaic_ir::Program;
+use mosaic_live::Hello;
+use mosaic_package::canonical;
 use mosaic_syntax::ast::ItemKind;
 use mosaic_tools::fix::fix;
 use mosaic_tools::run::system::folder_for;
@@ -330,6 +333,55 @@ pub fn title(workspace: &Workspace, subject: &Subject) -> String {
     }
 }
 
+/// Whether a program stopped because nothing provides a service.
+pub fn is_about(message: &str, service: &str) -> bool {
+    message.contains(&format!("`{service}`"))
+}
+
+/// Who the program is, for tools that look for it.
+pub fn hello(workspace: &Workspace, subject: &Subject) -> Hello {
+    let folder = workspace.package().folder.as_path();
+    let folder = canonical(folder).unwrap_or_else(|_| folder.to_owned());
+    // Messages write files as they are seen from where somebody is.
+    let inside = |file: FileId| {
+        let place = canonical(workspace.place(file)?).ok()?;
+        let inside = place.strip_prefix(&folder).ok()?;
+        Some(inside.to_string_lossy().replace('\\', "/"))
+    };
+    let app = workspace.files().find_map(|file| {
+        let items = &workspace.project().parsed(file).module.items;
+        items.iter().find_map(|item| match &item.kind {
+            ItemKind::App(app) => Some((app.name.name.to_string(), file)),
+            _ => None,
+        })
+    });
+    let (name, what) = match (subject, app) {
+        (Subject::Component { name, file: path }, _) => {
+            let sources = workspace.sources();
+            let mut files = workspace.files();
+            let file = files.find(|file| sources.file(*file).path == *path);
+            // One of the library has no place.
+            let what = file.and_then(inside).unwrap_or_else(|| path.clone());
+            (name.clone(), what)
+        }
+        (Subject::App(_), Some((name, file))) => {
+            // The folder says it all if there is a package.
+            let is_package = workspace.package().manifest.is_some();
+            let what = inside(file).filter(|_| !is_package);
+            (name, what.unwrap_or_default())
+        }
+        (Subject::App(_), None) => (workspace.name(), String::new()),
+    };
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    Hello {
+        name,
+        folder: folder.to_string_lossy().into_owned(),
+        what,
+        since: since.unwrap_or_default().as_secs(),
+        ..Hello::default()
+    }
+}
+
 /// Tells why a program stopped, and gives what the window shows of it. `missing` are the services that nothing provides. If it
 /// `was_ended`, somebody has pressed Ctrl+C while it was busy.
 pub fn stop(
@@ -354,8 +406,8 @@ pub fn stop(
     if let Some(turn) = trap.turn() {
         found = found.note(format!("it happened during {turn}"));
     }
-    let is_named = |service: &str| trap.message().contains(&format!("`{service}`"));
-    let hint = missing.iter().find(|(service, _)| is_named(service));
+    let mut missing = missing.iter();
+    let hint = missing.find(|(service, _)| is_about(trap.message(), service));
     if let Some((_, hint)) = hint {
         found = found.note(hint);
     }

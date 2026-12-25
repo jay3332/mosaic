@@ -22,6 +22,7 @@ mod limits;
 mod literal;
 mod native;
 mod page;
+mod provide;
 mod render;
 mod root;
 mod sheet;
@@ -42,6 +43,7 @@ pub(super) use dead::Written;
 pub(crate) use sheet::Styling;
 pub(super) use sheet::moved;
 pub(crate) use sized::AllSized;
+pub(crate) use style::ALL_COLUMNS;
 
 use super::{Body, Ret, VarId};
 use crate::checker::Checker;

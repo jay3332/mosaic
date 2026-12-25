@@ -38,6 +38,8 @@ pub enum Fidelity {
 pub struct Options {
     /// Readable code, and help for whoever writes the program.
     pub is_dev: bool,
+    /// The page can give its state to a changed one, for `mosaic run`.
+    pub keeps_state: bool,
     /// What matters more: the size of the output or its speed.
     pub optimize: Optimize,
     /// How exact the picture is. Only [`Fidelity::Normal`] can be generated so far: exact pictures need the canvas of native programs.
@@ -55,6 +57,7 @@ impl Options {
     pub fn dev(entry: Entry) -> Self {
         Self {
             is_dev: true,
+            keeps_state: false,
             optimize: Optimize::Balanced,
             fidelity: Fidelity::Normal,
             prerender: false,

@@ -118,6 +118,10 @@ pub(crate) fn new_scene() -> Scene {
     fonts.set_loader(crate::fonts::load);
     let (is_small, language) = with(|rt| (rt.app.optimize == MEMORY, rt.language.clone()));
     fonts.set_locale(&language);
+    for font in own_fonts() {
+        // What isn't a font was said when the program was built.
+        _ = fonts.register(font.clone());
+    }
     if is_small {
         // Enough for a few styles and a Latin script. More text is shaped again more often.
         fonts.set_word_cache(32 << 10);
@@ -140,6 +144,23 @@ pub(crate) fn ruler() -> mosaic_scene::Ruler {
     #[cfg(not(feature = "terminal"))]
     let fonts = mosaic_text::FontDb::new();
     mosaic_scene::Scene::new(fonts).ruler()
+}
+
+/// The fonts of the package, which are beside the program. `mosaic build` writes the list.
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
+fn own_fonts() -> &'static [mosaic_text::FontData] {
+    static FONTS: std::sync::OnceLock<Vec<mosaic_text::FontData>> = std::sync::OnceLock::new();
+    FONTS.get_or_init(|| {
+        let list = crate::services::files::read_asset("fonts/all.txt").unwrap_or_default();
+        let list = String::from_utf8_lossy(&list);
+        let read = |name| crate::services::files::read_asset(name).ok();
+        list.lines().filter_map(read).map(Into::into).collect()
+    })
 }
 
 /// The fonts that come with Mosaic, in the program or from the folder `MOSAIC_FONTS`.

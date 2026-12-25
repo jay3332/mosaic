@@ -1,13 +1,16 @@
-//! What an app uses. What only tests, explorations and nobody use isn't for people.
+//! What an app uses, or everything that a package without one has for others. What only tests and explorations use isn't for people.
 
-use mosaic_base::{BitSet, Idx, Span};
+use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::Visitor;
-use mosaic_ir::{CompId, ContextId, FuncId, GlobalId, Program, ServiceId, Spec, TraitId, TyId};
+use mosaic_ir::{
+    App, CompId, ContextId, FuncId, GlobalId, Program, ServiceId, Spec, TraitId, TyId,
+};
 
 use super::Notes;
-use crate::project::Project;
+use crate::checker::Checker;
+use crate::decl::ModuleId;
 
-/// The parts of a program that its app uses.
+/// The parts of a program that people see.
 #[derive(Default)]
 pub(super) struct Reached {
     funcs: BitSet,
@@ -30,72 +33,89 @@ enum Todo {
 }
 
 impl Reached {
-    pub fn new(program: &Program, notes: &Notes, project: &Project) -> Reached {
+    pub fn new(c: &Checker) -> Reached {
         let mut reached = Reached::default();
-        if let Some(app) = &program.app {
-            for window in &app.windows {
-                reached.comp_id(&window.comp, None);
+        match &c.program.app {
+            Some(app) => reached.app(app, &c.notes),
+            None => reached.package(c),
+        }
+        reached.follow(&c.program);
+        reached
+    }
+
+    /// Everything of a package without an app, which others can use. What it doesn't use of the library isn't its concern.
+    fn package(&mut self, c: &Checker) {
+        let root = c.project.root();
+        let is_own = |module: ModuleId| Some(c.modules[module].package) == root;
+        for (id, info) in c.funcs.iter_enumerated() {
+            if is_own(info.module) {
+                self.func_id(&id, None);
             }
-            for (_, comp) in &app.routes {
-                reached.comp_id(comp, None);
+        }
+        for (id, info) in c.comps.iter_enumerated() {
+            if is_own(info.module) {
+                self.comp_id(&id, None);
             }
-            for (service, provided) in &app.provides {
-                reached.service_id(service);
-                reached.provided(provided);
+        }
+        for (id, info) in c.globals.iter_enumerated() {
+            if is_own(info.module) {
+                self.global_id(&id);
             }
-            if let Some(func) = &app.on_stop {
-                reached.func_id(func, None);
+        }
+        for (id, place) in c.contexts.iter_enumerated() {
+            if is_own(place.module) {
+                self.context_id(&id);
             }
-        } else {
-            reached.all_of(program, project);
+        }
+        for (id, place) in c.services.iter_enumerated() {
+            if is_own(place.place.module) {
+                self.service_id(&id);
+            }
+        }
+        for title in &c.notes.titles {
+            self.code(&title.code);
+        }
+    }
+
+    fn app(&mut self, app: &App, notes: &Notes) {
+        for window in &app.windows {
+            self.comp_id(&window.comp, None);
+        }
+        for (_, comp) in &app.routes {
+            self.comp_id(comp, None);
+        }
+        for (service, provided) in &app.provides {
+            self.service_id(service);
+            self.provided(provided);
+        }
+        if let Some(func) = &app.on_stop {
+            self.func_id(func, None);
         }
         for title in &notes.titles {
-            reached.code(&title.code);
+            self.code(&title.code);
         }
-        while let Some(todo) = reached.todo.pop() {
+    }
+
+    /// Finds what is used by what was found.
+    fn follow(&mut self, program: &Program) {
+        while let Some(todo) = self.todo.pop() {
             match todo {
-                Todo::Func(id) => reached.func(&program.funcs[id]),
-                Todo::Comp(id) => reached.component(&program.comps[id]),
-                Todo::Global(id) => reached.code(&program.globals[id].value),
-                Todo::Context(id) => reached.code(&program.contexts[id].default),
+                Todo::Func(id) => self.func(&program.funcs[id]),
+                Todo::Comp(id) => self.component(&program.comps[id]),
+                Todo::Global(id) => self.code(&program.globals[id].value),
+                Todo::Context(id) => self.code(&program.contexts[id].default),
                 Todo::Service(id) => {
                     if let Some(comp) = &program.services[id].default {
-                        reached.comp_id(comp, None);
+                        self.comp_id(comp, None);
                     }
                 }
                 Todo::Trait(id) => {
                     for made in program.impls.iter().filter(|made| made.of == id) {
                         for method in &made.methods {
-                            reached.func_id(method, None);
+                            self.func_id(method, None);
                         }
                     }
                 }
-            }
-        }
-        reached
-    }
-
-    /// Without an app, other packages can use everything. Of the library, only what the program uses is in it.
-    fn all_of(&mut self, program: &Program, project: &Project) {
-        let is_own = |span: Span| !project.is_std(span.file);
-        for (id, func) in program.funcs.iter_enumerated() {
-            if is_own(func.span) {
-                self.func_id(&id, None);
-            }
-        }
-        for (id, comp) in program.comps.iter_enumerated() {
-            if is_own(comp.span) {
-                self.comp_id(&id, None);
-            }
-        }
-        for (id, global) in program.globals.iter_enumerated() {
-            if is_own(global.span) {
-                self.global_id(&id);
-            }
-        }
-        for (id, context) in program.contexts.iter_enumerated() {
-            if is_own(context.span) {
-                self.context_id(&id);
             }
         }
     }

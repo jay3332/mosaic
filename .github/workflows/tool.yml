@@ -54,7 +54,10 @@ jobs:
             target/release/commit.txt
           if-no-files-found: error
           retention-days: 3
-      - run: tar -czf mosaic-linux-x64.tar.gz -C target/release mosaic -C "$PWD" LICENSE
+      # What it links native programs with. The runner that installs has no source.
+      - if: inputs.systems == 'all' || github.ref == 'refs/heads/main'
+        run: rustup component add rust-src && apt-get update -q && apt-get install -qy python3 && python3 tools/libraries.py target/release/lib/mosaic
+      - run: mkdir -p target/release/lib && tar -czf mosaic-linux-x64.tar.gz -C target/release mosaic lib -C "$PWD" LICENSE
       - uses: actions/upload-artifact@v4
         with: { name: archive-linux-x64, path: mosaic-linux-x64.tar.gz, if-no-files-found: error, retention-days: 1 }
 
@@ -80,10 +83,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { key: "${{ matrix.target }}" }
       - run: cargo build --release -p mosaic_cli --target ${{ matrix.target }}
+      - name: What it links native programs with
+        run: |
+          rustup component add rust-src
+          if ! command -v python3 > /dev/null; then apt-get update -q && apt-get install -qy python3; fi
+          python3 tools/libraries.py target/${{ matrix.target }}/release/lib/mosaic --target ${{ matrix.target }}
       - name: Pack it
         run: |
           cp LICENSE target/${{ matrix.target }}/release/ && cd target/${{ matrix.target }}/release
-          if [ "$RUNNER_OS" = Windows ]; then 7z a mosaic-${{ matrix.for }}.zip mosaic.exe LICENSE; else tar -czf mosaic-${{ matrix.for }}.tar.gz mosaic LICENSE; fi
+          if [ "$RUNNER_OS" = Windows ]; then 7z a mosaic-${{ matrix.for }}.zip mosaic.exe lib LICENSE; else tar -czf mosaic-${{ matrix.for }}.tar.gz mosaic lib LICENSE; fi
       - uses: actions/upload-artifact@v4
         with:
           name: archive-${{ matrix.for }}

@@ -581,6 +581,29 @@ component Save {
 "#,
     ),
     error(
+        "layout.column_span",
+        "Nobody knows whether there are so many columns",
+        "With `.fit` and `.fill`, a `Grid` has as many columns as fit, and that can be one. So a view in it covers one column, or the whole line with `.all`. For any other number, say how many columns there are: `columns: 3`, and another number in a `when` for narrow windows.",
+        r#"
+component Shelf {
+  Grid(columns: .fit(min: 200px), gap: space.md) {
+    Text("New books", column_span: 2)
+    "Dune"
+    "Emma"
+  }
+}
+"#,
+        r#"
+component Shelf {
+  Grid(columns: .fit(min: 200px), gap: space.md) {
+    Text("New books", column_span: .all)
+    "Dune"
+    "Emma"
+  }
+}
+"#,
+    ),
+    error(
         "layout.cyclic",
         "The size depends on the content, and the content on the size",
         "`self.width` and `self.height` can be read only if the root view says that its size comes from outside: with `.fill`, a length or a percentage. Otherwise the content could decide the size that decides the content. Being stretched by the parent isn't enough, because another parent might not do that. A view that fills a `Row` is still at least as wide as its content, so if `self.width` decides how wide that is, the root view needs `min_width: 0px` too.",
@@ -651,7 +674,7 @@ component Tools {
     warning(
         "layout.overflow",
         "The children can stick out",
-        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`.",
+        "For some texts and sizes of the window, the children need more space than there is. The message shows an example. Let one of them shrink with `overflow: .ellipsis` and `fill: true`, wrap them with `Flow`, or put them into a `Scroll`. A list that gets longer in a window needs a `Scroll` around it too, because what doesn't fit is cut off.",
         r#"
 component Person {
   property name: string
