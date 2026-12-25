@@ -286,6 +286,12 @@ export class Compiler {
     return this.#ask({ do: 'stop' });
   }
 
+  /** Answers the questions of a kind that nobody has begun with `undefined`, as a newer one would. @param {string} kind */
+  forget(kind) {
+    for (const old of this.#waiting) if (old.kind === kind) old.done();
+    this.#waiting = this.#waiting.filter(old => old.kind !== kind);
+  }
+
   /** Ends whatever the thread does, and starts another one. Whoever waits for an answer gets an error. */
   interrupt() {
     this.#worker?.terminate();
@@ -308,8 +314,7 @@ export class Compiler {
     return new Promise((done, failed) => {
       if (kind) {
         // Nobody needs the answers to older questions any more.
-        for (const old of this.#waiting) if (old.kind === kind) old.done();
-        this.#waiting = this.#waiting.filter(old => old.kind !== kind);
+        this.forget(kind);
         if (this.#asked?.kind === kind) this.#asked.done();
       }
       this.#waiting.push({ question, kind, done, failed });

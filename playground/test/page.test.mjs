@@ -292,8 +292,92 @@ test('the link has the whole program in it, and opening it loses nothing', optio
   await other.done();
 });
 
+test('after a link was copied, what is written next is there after loading again', options, async () => {
+  const page = await visit();
+  await paste(page, 'component Mine { Text("a") }\n');
+  await page.click('#share');
+  await page.waitForFunction(() => location.hash.length > 5);
+  await page.focus('#text');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('// more');
+  await page.waitForTimeout(500);
+  assert.equal(new URL(page.url()).hash, '');
+  await page.reload();
+  await settled(page);
+  assert.match(await textOf(page), /\/\/ more$/);
+  await page.done();
+});
+
+test('two tabs with the same program', options, async () => {
+  const page = await visit(), write = async (page, text) => {
+    await page.focus('#text');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(text);
+    await page.waitForTimeout(500);
+  };
+  await write(page, '// one');
+  const other = await page.context().newPage();
+  await other.goto(site.address);
+  await settled(other);
+  await write(other, ' two');
+  // The older one is only closed, or looked at: it takes over what is new.
+  await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  assert.match(await textOf(page), /\/\/ one two$/);
+  // Both go on, and nothing is lost.
+  await page.bringToFront();
+  await page.focus('#text');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' here');
+  await other.evaluate(() => {
+    const field = /** @type {any} */ (document.getElementById('text'));
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+    document.execCommand('insertText', false, ' there');
+  });
+  await page.waitForTimeout(700);
+  const kept = await page.evaluate(() => Object.entries(localStorage).filter(([name]) => name.includes('program:')).map(([, text]) => JSON.parse(text).text.split('// ').pop()).sort());
+  assert.deepEqual(kept, ['one two here', 'one two there']);
+  await page.done();
+});
+
+test('a line that is far too long breaks nothing', options, async () => {
+  const page = await visit({ hash: `#${await pack('1 '.repeat(75_000))}`, isReady: false });
+  await page.waitForFunction(() => /** @type {any} */ (document.getElementById('text')).value.length === 150_000);
+  await paste(page, wrong);
+  await wait(page, '2 errors, 1 warning');
+  await page.waitForTimeout(500);
+  await page.reload();
+  await settled(page);
+  assert.equal(await textOf(page), wrong);
+  await page.done();
+});
+
+test('shortcuts with other keyboards', options, async () => {
+  const page = await visit();
+  for (const key of ['s', 'S', 'ы', 'σ']) {
+    await paste(page, 'component   A { }\n');
+    const isTaken = await page.evaluate(key => !document.getElementById('text')?.dispatchEvent(new KeyboardEvent('keydown', { key, code: 'KeyS', ctrlKey: true, bubbles: true, cancelable: true })), key);
+    assert.ok(isTaken, key);
+    await page.waitForFunction(() => !/ {3}/.test(/** @type {any} */ (document.getElementById('text')).value), null, { timeout: 5000 });
+  }
+  // Ctrl and the minus of a German keyboard, which is where others have the slash, makes the page smaller.
+  assert.ok(await page.evaluate(() => document.getElementById('text')?.dispatchEvent(new KeyboardEvent('keydown', { key: '-', code: 'Slash', ctrlKey: true, bubbles: true, cancelable: true }))));
+  await page.done();
+});
+
+test('a browser that is too old is told so', options, async () => {
+  const page = await visit({ isReady: false, before: page => page.addInitScript(() => {
+    const { supports } = CSS;
+    CSS.supports = (/** @type {any[]} */ ...of) => !String(of[1]).startsWith('light-dark') && supports.apply(CSS, /** @type {any} */ (of));
+  }) });
+  await page.waitForSelector('.too-old');
+  assert.ok(await page.isVisible('.too-old') && await page.isHidden('main') && await page.isHidden('header'));
+  await page.done();
+});
+
 test('broken links are said to be broken', options, async () => {
-  for (const [hash, words] of /** @type {const} */ ([['#1.AAAA', /can't be read/], ['#9.abc', /newer|version/i], [`#1.${'a'.repeat(70_000)}`, /long|large/i], ['#nothing-of-ours', /./]])) {
+  for (const [hash, words] of /** @type {const} */ ([['#1.AAAA', /can't be read/], ['#9.abc', /newer|version/i], [`#1.${'a'.repeat(70_000)}`, /long|large/i], ['#nothing-of-ours', /./], ['#%', /can be read/], ['#1.%E0%A4%A', /can't be read/]])) {
     const page = await visit({ hash });
     await page.waitForSelector('#notice:not([hidden])');
     assert.match(await page.textContent('#notice'), words);
@@ -472,6 +556,22 @@ test('one component in place of the app', running, async () => {
   assert.deepEqual(await page.locator('#preview select option').allTextContents(), ['App', 'First', 'Second']);
   await page.selectOption('#preview select', { label: 'Second' });
   await printed(page, 'second');
+  // The program begins anew, and not the choice.
+  await page.click('#run');
+  await page.waitForSelector('#preview select:visible');
+  await printed(page, 'second');
+  assert.equal(await page.locator('#preview select').inputValue(), 'main.Second');
+  // With errors in the text, it is the program from before them.
+  await page.focus('#text');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('component');
+  await page.waitForFunction(() => /before the errors/.test(document.querySelector('#preview .state')?.textContent ?? ''));
+  await page.selectOption('#preview select', { label: 'First' });
+  await printed(page, 'first');
+  assert.equal(await page.locator('#preview select').inputValue(), 'main.First');
+  assert.match(await page.textContent('#preview .state'), /before the errors/);
+  await page.selectOption('#preview select', { label: 'Second' });
+  await printed(page, 'second');
   // Without it, the app is there again.
   await paste(page, 'app Two { window Main(width: 400px, height: 300px) { First() } }\ncomponent First { mount { print("again") } Text("a") }\n');
   await printed(page, 'again');
@@ -534,7 +634,7 @@ export component App {
   // So it runs, and this is what it got.
   await printed(page, 'network: failed');
   await page.click('.window', { position: { x: 30, y: 10 } });
-  await printed(page, `It wants to open ${address}/moved?with=words`);
+  await printed(page, `It wants to go to ${new URL(address).host}: ${address}/moved?with=words`);
   await page.waitForTimeout(300);
   assert.deepEqual(asked.filter(path => /stolen|moved/.test(path)), []);
   assert.ok(page.url().startsWith(site.address));
@@ -544,6 +644,44 @@ export component App {
   await page.click('#console button');
   await page.waitForTimeout(500);
   assert.deepEqual(asked.filter(path => /stolen|moved/.test(path)), ['/moved']);
+  await page.done();
+});
+
+test('an address cannot look like another one', running, async () => {
+  const page = await visit(), long = `https://github.com:${'mosaic-'.repeat(20)}@example.com:1/evil`;
+  await paste(page, `export component App {\n  consume window\n  Column {\n    Button(on click => window.open_url("${long}"), width: 300px, height: 100px) { "Go" }\n  }\n}\n`);
+  await page.waitForTimeout(900);
+  await program(page);
+  await press(page);
+  await printed(page, 'It wants to go to example.com:1: https://example.com:1/evil');
+  await page.done();
+});
+
+test('long texts, a full memory and copying', running, async () => {
+  const page = await visit(), run = async text => {
+    await paste(page, `func long(times: int) -> string {\n  var text = "a"\n  for _ in 0..<times { text = "$text$text" }\n  return text\n}\nexport component App {\n${text}\n}\n`);
+    await page.waitForTimeout(900);
+    await program(page);
+    await press(page);
+  };
+  await run('  Button(on click => print(long(22)), width: 300px, height: 100px) { "Print" }');
+  await page.waitForFunction(() => document.querySelector('#console li')?.textContent?.length === 2001);
+  await run('  Button(on click => panic(long(22)), width: 300px, height: 100px) { "Panic" }');
+  await page.waitForFunction(() => /^a{2000}…/.test(document.querySelector('#console .error')?.textContent ?? ''));
+  await run('  consume clipboard\n  Button(on click => clipboard.write_text("not mine"), width: 300px, height: 100px) { "Copy" }');
+  await printed(page, 'It has copied: not mine');
+  await run('  state all: List<string> = []\n  Button(on click { for i in 0..<80 { all.push("$i${long(23)}") } }, width: 300px, height: 100px) { "Fill" }');
+  await printed(page, 'it needs too much memory');
+  await page.done();
+});
+
+test('a program can be stopped', running, async () => {
+  const page = await visit();
+  await program(page);
+  await page.click('#preview [aria-label=Stop]');
+  assert.match(await page.textContent('.over'), /was stopped/);
+  await page.keyboard.press('Enter');
+  await program(page);
   await page.done();
 });
 
@@ -582,7 +720,7 @@ test("somebody else's program waits for a press", running, async () => {
   const page = await visit({ hash: `#${await pack(counter())}` });
   await page.waitForSelector('.over button');
   assert.equal(await page.locator('.window canvas').count(), 0);
-  assert.match(await page.textContent('.over'), /came with the link/);
+  assert.match(await page.textContent('.over'), /came with a link/);
   await page.click('.over button');
   await program(page);
   await press(page);
@@ -593,6 +731,85 @@ test("somebody else's program waits for a press", running, async () => {
   await page.keyboard.type('// more');
   await page.waitForTimeout(900);
   assert.equal(await page.locator('.over').count(), 0);
+  // It doesn't ask again on the next visit.
+  await page.waitForTimeout(500);
+  await page.reload();
+  await program(page);
+  await page.done();
+});
+
+test("somebody else's program waits, also after a change and another visit, and beside its code", running, async () => {
+  const page = await visit({ hash: `#${await pack(counter())}` });
+  await page.waitForSelector('.over button');
+  await page.click('#tab-output');
+  await page.waitForFunction(() => /kB with gzip/.test(document.querySelector('#output .head')?.textContent ?? ''), null, { timeout: 25_000 });
+  await page.click('#tab-preview');
+  await page.waitForTimeout(500);
+  assert.match(await page.textContent('.over'), /came with a link.*Run$/);
+  await page.focus('#text');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' ');
+  await page.waitForTimeout(500);
+  await page.reload();
+  await settled(page);
+  await page.waitForSelector('.over button');
+  assert.match(await page.textContent('.over'), /came with a link/);
+  assert.equal(await page.textContent('#name'), 'App yours'.replace('App', 'Program'));
+  await page.done();
+});
+
+test('another program is opened while the first one still loads', running, async () => {
+  /** @type {(() => void) | undefined} */
+  let go;
+  const page = await visit({ hash: `#${await pack(counter('one'))}`, before: page => page.route('**/show.wasm', async route => {
+    await new Promise(done => go = () => done(undefined));
+    await route.continue();
+  }) });
+  await page.click('.over button');
+  await page.waitForFunction(() => /^Loading/.test(document.querySelector('.over')?.textContent ?? ''));
+  await page.evaluate(packed => location.hash = packed, await pack(counter('two')));
+  await page.waitForFunction(() => /came with a link/.test(document.querySelector('.over')?.textContent ?? ''));
+  go?.();
+  await page.waitForTimeout(3000);
+  assert.match(await page.textContent('.over'), /came with a link/);
+  await page.click('.over button');
+  await program(page);
+  await press(page);
+  await printed(page, 'two 1');
+  await page.done();
+});
+
+test('what runs programs stops coming', running, async () => {
+  let isStuck = true;
+  const page = await visit({ isReady: false, before: async page => {
+    await page.clock.install();
+    await page.route('**/show.wasm', route => isStuck ? undefined : route.continue());
+  } });
+  await page.waitForFunction(() => /^Loading what runs/.test(document.querySelector('.over')?.textContent ?? ''));
+  await page.clock.runFor(16_000);
+  assert.match(await page.textContent('.over'), /still loading.*Try again/);
+  await page.click('#tab-output');
+  await page.waitForSelector('#output button');
+  assert.match(await page.textContent('#output'), /still loading/);
+  isStuck = false;
+  await page.click('#output button');
+  await page.clock.resume();
+  await page.waitForFunction(() => /kB with gzip/.test(document.querySelector('#output .head')?.textContent ?? ''), null, { timeout: 25_000 });
+  await page.click('#tab-preview');
+  await program(page);
+  await page.done();
+});
+
+test('a browser that cannot paint on another thread', running, async () => {
+  const page = await visit({ before: page => page.addInitScript(() => Reflect.deleteProperty(HTMLCanvasElement.prototype, 'transferControlToOffscreen')) });
+  await page.waitForFunction(() => /can't show programs/.test(document.querySelector('.over')?.textContent ?? ''));
+  await page.focus('#text');
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.type(' ');
+    await page.waitForTimeout(600);
+  }
+  assert.equal(await page.locator('.window canvas, .window textarea').count(), 0);
+  assert.equal(page.workers().length, 1);
   await page.done();
 });
 

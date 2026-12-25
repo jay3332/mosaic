@@ -181,6 +181,22 @@ test('a loop that never ends is ended, and the page goes on', options, async () 
   assert.equal(await page.evaluate(() => document.querySelectorAll('canvas').length), 1);
 });
 
+test('a page that was busy or asleep ends nothing', options, async () => {
+  await show(COUNTER);
+  await page.evaluate(() => {
+    const end = performance.now() + 6000;
+    while (performance.now() < end);
+  });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Page.setWebLifecycleState', { state: 'frozen' });
+  await new Promise(done => setTimeout(done, 6000));
+  await session.send('Page.setWebLifecycleState', { state: 'active' });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.evaluate(() => said.some(({ stuck }) => stuck)), false);
+  await page.mouse.click(200, 50);
+  await printed('now 1');
+});
+
 test('Tab moves in the program, and after Escape it leaves', options, async () => {
   await show(COUNTER);
   await page.waitForTimeout(200);

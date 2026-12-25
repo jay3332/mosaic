@@ -21,7 +21,7 @@ const read = path => readFileSync(join(root, path), 'utf8');
 
 /** The larger programs, from the easiest to the hardest. `hello` isn't one of them, because the first small one shows the same. */
 const larger = ['counter', 'invite_row', 'todo', 'pomodoro', 'checkout', 'files', 'album', 'chat', 'settings', 'dashboard', 'sketch', 'kernels'];
-const icons = ['arrow_down', 'arrow_up', 'check', 'chevron_down', 'chevron_up', 'circle_question_mark', 'link', 'monitor', 'moon', 'play', 'rotate_cw', 'sun', 'trash', 'x'];
+const icons = ['arrow_down', 'arrow_up', 'check', 'chevron_down', 'chevron_up', 'circle_question_mark', 'link', 'monitor', 'moon', 'play', 'rotate_cw', 'square', 'sun', 'trash', 'x'];
 
 /** `invite_row` is called "Invite row". @param {string} name */
 const titleOf = name => (name[0].toUpperCase() + name.slice(1)).replaceAll('_', ' ');

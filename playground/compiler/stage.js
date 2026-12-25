@@ -15,11 +15,12 @@ import { Compiler } from './index.js';
  * @property {Partial<Place> & { message: string }} [stopped] Why it doesn't go on, and where that is in its text.
  * @property {boolean} [stuck] It didn't answer for some seconds, and was ended.
  * @property {string} [open] An address that it wants to open. The page decides.
+ * @property {string} [copied] A text that it has just put into the clipboard, which it can only do when somebody presses something in it.
  * @property {string} [title] What it calls its window.
  */
 
-/** Without an answer for so long, a program that is asked every second is ended. */
-const STUCK = 4000;
+/** Every second a program is asked whether it is still there. After so many questions without an answer it is ended. */
+const STUCK = 4;
 const CURSORS = /** @type {Record<string, string>} */ ({ auto: 'default', arrow: 'default', resize_horizontal: 'ew-resize', resize_vertical: 'ns-resize', not_allowed: 'not-allowed', hidden: 'none' });
 const MODES = /** @type {Record<string, string>} */ ({ email: 'email', url: 'url', phone: 'tel', number: 'numeric', decimal: 'decimal', search: 'search', one_time_code: 'numeric' });
 /** Keys that only change others. */
@@ -40,7 +41,8 @@ export class Stage {
   /** Escape was pressed, so the next Tab leaves. */ #isLeaving = false;
   #isShown = false;
   #lastTouched = -Infinity;
-  #answered = 0;
+  /** Questions since the last answer. The time says nothing: browsers stop the clocks of a page for minutes, and the thread of the page can be busy. */
+  #unanswered = 0;
   #clock;
   #sizes;
 
@@ -50,8 +52,10 @@ export class Stage {
    * @param {(said: Said) => void} [options.heard]
    * @param {string | URL} [options.address] Where the module is: `show.wasm` next to the page, if nothing is said.
    * @param {(bytes: number) => void} [options.progress] As for `start`.
+   * @throws {Error} if this browser can't paint on another thread, before anything is in the page.
    */
   constructor(place, { heard = () => {}, address = new URL('../show.wasm', import.meta.url), progress } = {}) {
+    if (!HTMLCanvasElement.prototype.transferControlToOffscreen) throw Error("this browser can't paint on another thread");
     this.#place = place;
     this.#heard = heard;
     this.#options = { address, progress };
@@ -84,7 +88,7 @@ export class Stage {
     });
     if (answer?.ok) {
       this.#isShown = true;
-      this.#answered = performance.now();
+      this.#unanswered = 0;
       // Meanwhile it can have changed.
       this.#resized();
     }
@@ -114,8 +118,14 @@ export class Stage {
   /** Ends the program. What is loaded stays, and the next `show` begins anew. */
   stop() {
     this.#isShown = false;
-    // Until then nothing runs, and what is loading would begin again.
     if (this.#player.module) this.#player.interrupt();
+    // Nothing runs yet, and what is loading would begin again. But what waits for it doesn't begin any more.
+    else this.#player.forget('show');
+  }
+
+  /** Whether everything is there that programs need. */
+  get isLoaded() {
+    return !!this.#player.module;
   }
 
   /** Takes the program away. */
@@ -141,17 +151,16 @@ export class Stage {
     thread.postMessage({ canvas: offscreen }, [offscreen]);
     thread.addEventListener('message', ({ data }) => {
       if (thread !== this.#thread) return;
-      if (data.here) this.#answered = performance.now();
+      if (data.here) this.#unanswered = 0;
       if (data.said) this.#hear(data.said);
     });
     return thread;
   }
 
   #ask() {
-    const now = performance.now();
     // Browsers slow down what can't be seen.
-    if (!this.#isShown || document.hidden) this.#answered = now;
-    else if (now - this.#answered > STUCK) {
+    if (!this.#isShown || document.hidden) this.#unanswered = 0;
+    else if (++this.#unanswered > STUCK) {
       this.#isShown = false;
       this.#player.interrupt();
       this.#heard({ stuck: true });
@@ -165,7 +174,7 @@ export class Stage {
     if (cursor && this.#canvas) this.#canvas.style.cursor = CURSORS[cursor] ?? cursor;
     // Only what somebody has just asked for in the program.
     const isAsked = performance.now() - this.#lastTouched < 1000;
-    if (copy !== undefined && isAsked) navigator.clipboard?.writeText(copy).catch(() => {});
+    if (copy !== undefined && isAsked) navigator.clipboard?.writeText(copy).then(() => this.#heard({ copied: copy }), () => {});
     if (paste && isAsked) navigator.clipboard?.readText().then(text => this.#send({ event: 'paste', text }), () => {});
     if (field !== undefined) this.#show(field);
     if (rest.stopped) this.#isShown = false;

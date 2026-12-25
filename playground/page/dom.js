@@ -70,6 +70,9 @@ export const segments = (name, options, now, choose) => make('div.segments', { r
 /** Messages of the compiler have code between backticks. @param {string} text @returns {Child[]} */
 export const withCode = text => text.split(/`([^`]+)`/).map((part, i) => i % 2 ? make('code', {}, part) : part);
 
+/** The key without its look: small, and with another alphabet the letter that is on a Latin keyboard there. So shortcuts are the same everywhere. @param {KeyboardEvent} event */
+export const keyOf = ({ key, code }) => /^[^\0-\u024f]$/.test(key) ? /^Key(.)$/.exec(code)?.[1].toLowerCase() ?? key : key.length === 1 ? key.toLowerCase() : key;
+
 /** Says something to those who listen to the page. @param {string} text */
 export const say = text => {
   const place = get('said');
