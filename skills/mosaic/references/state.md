@@ -120,6 +120,9 @@ component Editor {
 - A `watch` that changes what it watches starts again too, and so stops itself at the next `await`. Let it watch something else, such as a counter.
 - A `watch` doesn't run at the beginning. For a loop that runs while something holds: `state on_screen = false`, `mount { on_screen = true }` and `watch on_screen && playing { while playing { … } }`.
 - `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list. `spawn f()` doesn't wait.
+- What takes longer than a few milliseconds goes to the background: `rows = await in_background(() => parse(text))`. The lambda, or the name of a function, only computes with the values of the moment of the call: no services, no writing of states, no events, no `await`. Functions, views and services can't go there. `async computed preview = in_background(() => render(photo, exposure))` follows a slider that doesn't rest: `preview.value` keeps getting results.
+- `state = await in_background(() => state.changed())` loses what a handler did to `state` meanwhile. Let the work give only what is new, and add it after: `let more = await …`, then `rows.append(more)`.
+- In a test, a work is done when the action returns. `TestClock(work: 100ms)` lets it take time.
 - Everything a component started stops when it goes away.
 - That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
 - `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
