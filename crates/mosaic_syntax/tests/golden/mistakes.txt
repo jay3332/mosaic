@@ -2178,6 +2178,23 @@ static func f() {}
 ---
 func f() {}
 
+=== const in front of a function
+const const func f() {}
+const fn g() {}
+const func() {}
+const struct S { a: int }
+---
+1:7 error syntax.modifier at `const`: `const` is written twice
+    fix (Certain): remove `const`
+2:7 error syntax.keyword at `fn`: `fn` is written `func`
+    fix (Certain): write `func`
+3:7 error syntax.reserved at `func`: `func` is a keyword and can't be a name
+    fix (Likely): write `func_`
+3:11 error syntax.missing_value at `(`: `const` needs a value: `func = …`
+4:7 error syntax.reserved at `struct`: `struct` is a keyword and can't be a name
+    fix (Likely): write `struct_`
+4:14 error syntax.missing_value at `S`: `const` needs a value: `struct = …`
+
 === twice
 static static func f() {}
 ---

@@ -184,13 +184,23 @@ struct S {
   async static func a() { }
   mutating pure func b() { }
   pure static async func c() { }
+  const   static func d() { }
+  const e = 1
+  const pure = 2
+  const pure func f() { }
 }
+const func g() { }
 ---
 struct S {
   async static func a() {}
   mutating pure func b() {}
   async static pure func c() {}
+  static const func d() {}
+  const e = 1
+  const pure = 2
+  const pure func f() {}
 }
+const func g() {}
 
 === structs
 struct Empty { }

@@ -69,7 +69,7 @@ The rule was: what the original does on purpose is done here too, also where it 
 - Messages about keys that the terminal sends and nobody knows ("Unknown byte sequence").
 - The sound for a key that means nothing.
 - "Unable to access clipboard" and "Unable to copy": the clipboard here doesn't say whether it worked.
-- In patterns: looking around, `\p{…}`, and `&&`, `--` and `~~` between classes. The program says so when one is typed. `\d` is only 0 to 9.
+- In patterns: looking around, `\p{…}`, and `&&` between classes. The program says so when one is typed. `\d` is only 0 to 9.
 
 **Different on purpose**
 

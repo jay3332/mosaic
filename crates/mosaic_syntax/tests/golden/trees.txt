@@ -625,6 +625,7 @@ export struct Track<T: Codable> {
   computed minutes: float = length / 1min
   mutating func rename(to: string) { title = to }
   mutating static async func odd() { }
+  static const func fixed() { }
   /// Docs.
   func describe() -> string = title
 }
@@ -645,6 +646,7 @@ export struct Track<T: Codable> {
     (computed minutes float (= (/ length 1min)))
     (func mutating rename (params (param to (: string))) (block (= title to)))
     (func async static mutating odd block)
+    (func static const fixed block)
     (func describe (docs "Docs.") (-> string) (= title))))
 
 === enums
