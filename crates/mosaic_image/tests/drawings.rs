@@ -412,3 +412,13 @@ fn files_can_start_in_many_ways() {
         assert_eq!(Format::detect(text.as_bytes()), None, "{text}");
     }
 }
+
+#[test]
+fn declared_entities_are_replaced() {
+    // Like design programs write it.
+    let file = "<?xml version='1.0'?><!DOCTYPE svg PUBLIC '-//W3C//DTD SVG 1.1//EN' 'svg11.dtd' [\n\
+                <!ENTITY ns_svg 'http://www.w3.org/2000/svg'>\n<!ENTITY st0 'fill:#f00;'>\n]>\
+                <svg xmlns='&ns_svg;' width='100' height='100'><style>.a{&st0;}</style>\
+                <path style='&st0;' d='M0 0h30v99H0z'/><path class='a' d='M50 0h30v99H50z'/></svg>";
+    check(file, &[((20, 50), RED), ((40, 50), NONE), ((60, 50), RED)]);
+}
