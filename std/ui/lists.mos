@@ -579,6 +579,7 @@ export component SelectionBar {
   ) {
     SelectionParts(
       fill: true,
+      min_width: 0px,
       // The cross stands above the boxes of a list below, and the words above its words.
       start: 1px + space.lg + choice_box / 2,
       words: 1px + space.lg * 2 + choice_box,
@@ -1550,6 +1551,7 @@ test "keys of rows that are gone count nowhere, and stay" {
 }
 
 component Letters {
+  property many: bool = false
   event archive(letters: List<string>)
   state picked: Set<string> = ["b", "gone"]
   SelectionBar(chosen: bind picked, all: ["a", "b", "c"]) {
@@ -1560,6 +1562,10 @@ component Letters {
       },
     ) { "Archive" }
     Button(on click {}) { "Move to a folder" }
+    if many {
+      Button(on click {}) { "Remind me tomorrow morning" }
+      Button(on click {}) { "Delete" }
+    }
   }
 }
 
@@ -1580,6 +1586,13 @@ test "the buttons of a bar stand behind another one where it is narrow" {
   view.find(.button, "Archive").click()
   expect view.events == [.archive(["b", "gone"])]
   expect !view.has(.button, "Archive")
+}
+
+test "a bar stays inside where there is hardly any room" {
+  let view = render Letters(many: true) at (220px, 400px)
+  let actions = view.find(.button, "Actions").bounds
+  expect actions.x + actions.width <= 220px
+  expect !view.has(.button, "All 3") && view.has(.text, "1 selected")
 }
 
 test "Escape in a bar lets go of what is chosen" {
