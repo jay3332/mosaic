@@ -33,6 +33,23 @@ The answer of the board to `local/desktops`, in its order: `accent` and `text_sc
 
    Not there: KDE in Wayland has no word of its own for the end. It closes the windows, so `CloseRequested` comes first. A sandbox hears nothing of sleep.
 
+4. **The clipboard with types**: the same thing in several forms at once, on all systems.
+   - `Form` is `Text`, `Html`, `Png`, `Files` or `Other(name)`, and `Content` is the same with what is in it.
+   - `Shell::offer_clipboard(Vec<Offer>)`: an `Offer` is a `Content` that is there, or `Offer::later(form, make)`, which is made when somebody pastes it.
+   - `Shell::clipboard_forms()` is answered with `Notice::ClipboardForms`, and `Shell::read_clipboard_as(form)` with `Notice::ClipboardContent`.
+   - `write_clipboard` and `read_clipboard` are as before, for text alone.
+   - `Event::Drop` still has `files` and `text`. Inside, drops and the clipboard share how types are named and how files, text and HTML are read.
+
+   | | |
+   | --- | --- |
+   | Wayland, X11 | In X11 what is long goes in pieces (INCR), both ways, also with `MULTIPLE` |
+   | Windows | `CF_UNICODETEXT`, `HTML Format`, `PNG` with `CF_DIBV5`, `CF_HDROP` and registered names. The other way, a PNG is made from the bitmap of a program that knows nothing else. A hidden window on a thread of its own, from the first use on |
+   | macOS | `NSPasteboard` with the system's types; TIFF is read as PNG. A thread from the first use on |
+   | iOS | `NSItemProvider` |
+   | Android | `ClipData`. Text and HTML are in it, everything else has an address of our `ContentProvider`, which programs name in their manifest |
+
+   Against programs that are slow or mean harm: nothing blocks the thread of the windows, lengths are checked and not believed, at most 256 MB (64 MB on phones), and a limit for the time. Reading what others have copied happens only in `read_clipboard` and `read_clipboard_as`. `clipboard_forms` shows nothing to the user on phones.
+
 5. **Notifications with a number for each**: `Shell::show_notification`, `replace_notification`, `withdraw_notification`, and `Notice::Notification` with `Shown`, `Refused`, `Clicked`, `Action(place)` or `Closed`. All but the first are the last word for a number, and a number that is gone can come back with `replace_notification`.
 
    | | |

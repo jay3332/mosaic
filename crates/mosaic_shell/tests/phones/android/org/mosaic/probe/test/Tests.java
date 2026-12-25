@@ -1049,7 +1049,13 @@ public final class Tests extends Instrumentation {
     private <T> T elsewhere(final Use<T> use) throws Exception {
         Intent start = new Intent(getContext(), Other.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         final Other other = (Other) startActivitySync(start);
-        until("the other program is in front", () -> other.isFocused);
+        until("the other program is in front", () -> {
+            // New versions of Android say first that the tests are for an old one.
+            if (!other.isFocused && anywhere("OK") != null) {
+                tapOnFirst("OK");
+            }
+            return other.isFocused;
+        });
         try {
             // Android 7 can only make it on the main thread.
             runOnMainSync(() -> other.getSystemService(Context.CLIPBOARD_SERVICE));
