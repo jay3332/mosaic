@@ -145,6 +145,7 @@ component Bar {
 }
 >> template.unknown 4:18 `Calm`: there is no template `Calm` for `Text`
 >>   1:10 `Calm`: this one is for `Button`
+>>   note: there is `Outline`
 
 ## no template at all
 component Calm { Text("Hi") }
@@ -154,6 +155,7 @@ component Bar {
 }
 >> template.unknown 4:18 `Calm`: there is no template `Calm` for `Text`
 >>   note: `Calm` is a component
+>>   note: there is `Outline`
 
 ## a template twice
 template Calm for Button { set opacity = 90% }
