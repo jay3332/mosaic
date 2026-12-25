@@ -46,14 +46,14 @@ impl Drawer<'_> {
                     self.put(x, e.top, letter as u32, color, area.opacity);
                 }
             } else {
-                self.tint_focus(area, color);
+                self.tint_box(area, color);
             }
             return;
         }
         let (first, last) = (e.left, e.right - 1);
         let near = self.is_free(first, e.top, e.bottom) && !self.is_other(first, first - 1, &e);
         if !near {
-            return self.tint_focus(area, color);
+            return self.tint_box(area, color);
         }
         let far = width <= NARROW
             && self.is_free(last, e.top, e.bottom)
@@ -69,7 +69,7 @@ impl Drawer<'_> {
 
     /// Whether nothing is in some cells of a column, or only a part of a border. What is cut off counts as free, so that
     /// it looks the same whatever part of it is seen.
-    fn is_free(&self, x: i32, top: i32, bottom: i32) -> bool {
+    pub(super) fn is_free(&self, x: i32, top: i32, bottom: i32) -> bool {
         (top..bottom).all(|y| {
             self.grid.get(x, y).is_none_or(|cell| {
                 cell.text == text::BLANK
@@ -92,7 +92,8 @@ impl Drawer<'_> {
         edges.bottom - edges.top == 1 && is_filled(end) && !is_filled(middle)
     }
 
-    fn tint_focus(&mut self, area: &CellsBox, color: u32) {
+    /// Puts some of a color over cells, where there is no room for a mark.
+    pub(super) fn tint_box(&mut self, area: &CellsBox, color: u32) {
         let part: IRect = common(&area.edges, &area.clip, self.grid.bounds());
         let a = alpha(color, area.opacity * TINT);
         let own = self.look.bg;

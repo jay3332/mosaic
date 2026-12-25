@@ -541,6 +541,101 @@ fn deep_calls() {
     stops(Why::TooDeep, down(i32::MAX));
 }
 
+/// `json.encode(value, pretty)`.
+fn encoded(b: &mut Builder, value: Expr, pretty: bool) -> Expr {
+    intrinsic(b, "json.encode", vec![value, boolean(pretty)], T::STR)
+}
+
+#[test]
+fn json() {
+    let some = |value: Expr, ty| make(ExprKind::Some(Box::new(value)), ty);
+    let thing = |b: &mut Builder, pretty| {
+        let maybe = b.optional(T::INT);
+        let twice = b.optional(maybe);
+        let kind = b.enumeration(
+            "Kind",
+            &[],
+            &[
+                ("plain", &[]),
+                ("one", &[T::FLOAT]),
+                ("named", &[T::INT, T::CHAR]),
+            ],
+        );
+        b.program.enums[kind].cases[2].payload[0].0 = Some("a".into());
+        let kind = b.enum_ty(kind);
+        let kinds = b.list(kind);
+        let map = b.ty(Ty::Map(T::INT, twice));
+        let fields = [
+            ("left_out", maybe),
+            ("text", T::STR),
+            ("kinds", kinds),
+            ("map", map),
+            ("color", T::COLOR),
+            ("wide", T::PX),
+        ];
+        let id = b.strukt("Thing", &[], &fields);
+        let variant = |case, parts| make(ExprKind::Variant(case, parts), kind);
+        let letter = make(ExprKind::Const(Const::Char('é')), T::CHAR);
+        let all = vec![
+            variant(0, vec![]),
+            variant(1, vec![float(0.1)]),
+            variant(2, vec![int(7), letter]),
+        ];
+        let nothing = || make(ExprKind::None, maybe);
+        let entries = vec![
+            (int(3), some(nothing(), twice)),
+            (int(-1), some(some(int(4), maybe), twice)),
+        ];
+        let fields = vec![
+            nothing(),
+            string("\"\\\n\u{1}/"),
+            make(ExprKind::List(all), kinds),
+            make(ExprKind::Map(entries), map),
+            color(0xff80_00ff),
+            px(f64::INFINITY),
+        ];
+        let ty = b.struct_ty(id);
+        let value = make(ExprKind::Struct(fields), ty);
+        encoded(b, value, pretty)
+    };
+    let text = r##"{"text":"\"\\\n\u0001/","kinds":["plain",{"one":0.1},{"named":{"a":7,"1":"é"}}],"map":{"3":null,"-1":4},"color":"#ff8000","wide":null}"##;
+    gives(&format!("{text:?}"), |b| thing(b, false));
+    gives(r#""[\n  1,\n  []\n]""#, |b| {
+        let empty = b.list(T::INT);
+        let ty = b.tuple(&[T::INT, empty]);
+        let value = ExprKind::Tuple(vec![int(1), make(ExprKind::List(vec![]), empty)]);
+        encoded(b, make(value, ty), true)
+    });
+}
+
+/// `json.encode` of an enum that is so deep in itself.
+fn nested(calls: i32) -> impl FnOnce(&mut Builder) -> Expr {
+    move |b: &mut Builder| {
+        let id = b.enumeration("Deep", &[], &[("end", &[]), ("more", &[T::VOID])]);
+        let ty = b.enum_ty(id);
+        b.program.enums[id].cases[1].payload[0].1 = ty;
+        let f = b.func("f", &[], ty, |f| {
+            let (deep, declare) = f.var("deep", make(ExprKind::Variant(0, vec![]), ty));
+            let (i, count) = f.var("i", int(0));
+            let more = make(ExprKind::Variant(1, vec![f.get(deep)]), ty);
+            let steps = vec![assign(deep, more), assign(i, add(f.get(i), int(1)))];
+            let until = lt(f.get(i), int(calls));
+            block(vec![declare, count, while_loop(until, steps)], f.get(deep))
+        });
+        let value = make(ExprKind::Call(f, vec![], vec![]), ty);
+        let text = encoded(b, value, false);
+        intrinsic(b, "string.count", vec![text], T::INT)
+    }
+}
+
+#[test]
+fn deep_json() {
+    let ends = |calls| assert_eq!(outcome(nested(calls)), Outcome::Done, "{calls}");
+    ends(10);
+    ends(1000);
+    stops(Why::TooDeep, nested(1001));
+}
+
 /// Nothing gets stuck at a loop without an end, and all that the specification asks for is done.
 #[test]
 fn much_work() {

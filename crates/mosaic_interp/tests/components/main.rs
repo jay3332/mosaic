@@ -2,6 +2,7 @@
 //! [`mosaic_scene::Scene::problems`] finds. `SHOW=Name` prints the trees of the components with that name, and `PICTURES=folder` writes
 //! their pictures.
 
+mod looks;
 mod theme;
 
 use std::path::Path;

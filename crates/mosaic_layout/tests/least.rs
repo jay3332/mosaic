@@ -242,7 +242,9 @@ fn padding_is_added_to_an_icon() {
     arena.style_mut(icon).pad = Edges::xy(16.0, 4.0);
     assert_eq!(sizes(&arena, [icon]), [(64.0, 40.0)]);
     arena.style_mut(icon).height = Extent::Px(28.0);
-    assert_eq!(sizes(&arena, [icon]), [(52.0, 28.0)]);
+    assert_eq!(sizes(&arena, [icon]), [(60.0, 36.0)]);
+    arena.style_mut(icon).width = Extent::Px(20.0);
+    assert_eq!(sizes(&arena, [icon]), [(52.0, 36.0)]);
 }
 
 #[test]

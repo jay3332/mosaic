@@ -1,11 +1,11 @@
 //! Nodes: making them, the values of their slots, and their handlers.
 
-use mosaic_abi::{EventId, NodeKind, PropId, ValueKind};
+use mosaic_abi::{EventId, NodeKind, ValueKind};
 use mosaic_ir::style::{Slot, Source as From, Widths};
 use mosaic_ir::{Code, CompKind, Expr, ExprKind, FuncId, Handler, HandlerEvent, Ty, TyId};
 
 use super::frame::Writer;
-use super::plan::{LayerPiece, NodePiece, Yield};
+use super::plan::{LayerPiece, NodePiece, Piece, Yield};
 use super::reads;
 use super::site::Site;
 use super::text::Text;
@@ -46,13 +46,25 @@ pub(super) enum Given<'a> {
     Pointer(&'a str),
 }
 
-/// `MOS_NODE_TEXT`
+/// `MOS_NODE_TEXT_INPUT`
 pub(super) fn kind_name(kind: NodeKind) -> String {
-    format!("MOS_NODE_{}", kind.name().to_uppercase())
+    format!("MOS_NODE_{}", constant(kind))
+}
+
+/// The name of a case as `abi.h` writes it: `TextInput` is `TEXT_INPUT`.
+pub(super) fn constant(case: impl std::fmt::Debug) -> String {
+    let mut out = String::new();
+    for c in format!("{case:?}").chars() {
+        if c.is_ascii_uppercase() && !out.is_empty() {
+            out.push('_');
+        }
+        out.push(c.to_ascii_uppercase());
+    }
+    out
 }
 
 pub(super) fn event_name(event: EventId) -> String {
-    format!("MOS_ON_{}", event.name().to_uppercase())
+    format!("MOS_ON_{}", constant(event))
 }
 
 /// The setter for a kind of value that is given by a pointer, and its type.
@@ -69,20 +81,6 @@ fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// A choice between tokens, as C text: `self->on ? T_a : T_b`. Only for code without anything else in it.
-fn tokens(
-    f: &mut Fun<'_, '_>,
-    names: &dyn Fn(mosaic_ir::TokenId) -> String,
-    e: &Expr,
-) -> Option<String> {
-    match &e.kind {
-        ExprKind::Token(token) => Some(names(*token)),
-        ExprKind::Some(of) => tokens(f, names, of),
-        ExprKind::Block(stmts, Some(value)) if stmts.is_empty() => tokens(f, names, value),
-        _ => None,
-    }
-}
-
 impl<'c, 'p> super::Views<'c, 'p> {
     /// Sets a slot of a node to a value.
     fn set_slot(&self, f: &mut Fun<'_, 'p>, node: &str, layer: &str, slot: &Slot<'p>, e: &'p Expr) {
@@ -93,9 +91,7 @@ impl<'c, 'p> super::Views<'c, 'p> {
                 return self.set_slot(f, node, layer, slot, value);
             }
             ExprKind::If(cond, then, Some(or_else))
-                if slot.some.is_none()
-                    && (self.is_token(then) || self.is_token(or_else))
-                    && !matches!(cond.kind, ExprKind::Is(..) | ExprKind::And(..)) =>
+                if reads::chooses_token(cond, then, or_else, slot.some.is_some()) =>
             {
                 let cond = f.complete(cond.ty, |f| f.wanted(cond, Want::Lent));
                 let ((), then) = f.inside(|f| self.set_slot(f, node, layer, slot, then));
@@ -115,8 +111,9 @@ impl<'c, 'p> super::Views<'c, 'p> {
             }
             _ => {}
         }
-        let names = |token| self.sheet.token_names[token].clone();
-        if let Some(token) = tokens(f, &names, e).filter(|_| self.is_token(e)) {
+        if let Some(token) = reads::token_of(e) {
+            let token = &self.sheet.token_names[token];
+            f.need(Item::Tokens);
             if let Some(some) = slot.some {
                 f.stmt(
                     &format!("mos_set_bool({node}, {}, true)", at(some)),
@@ -155,17 +152,6 @@ impl<'c, 'p> super::Views<'c, 'p> {
             let ((), unset) =
                 f.inside(|f| f.stmt(&format!("mos_set_unset({node}, {place})"), Fx::NONE));
             f.braces("else", &unset);
-        }
-    }
-
-    /// Whether a value is that of a token which a style can take.
-    fn is_token(&self, e: &Expr) -> bool {
-        match &e.kind {
-            ExprKind::Token(token) => self.sheet.has(*token),
-            ExprKind::Some(of) => self.is_token(of),
-            ExprKind::Block(stmts, Some(value)) => stmts.is_empty() && self.is_token(value),
-            ExprKind::If(_, a, Some(b)) => self.is_token(a) && self.is_token(b),
-            _ => false,
         }
     }
 
@@ -260,6 +246,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             kind_name(node.kind)
         ));
         self.listen(t, &piece.layer, &place);
+        if let [Piece::For(each)] = piece.children.as_slice()
+            && each.lazy
+        {
+            self.ask(t, each, &place);
+        }
         self.appear(t, &piece.layer, "f", piece.pos);
         self.make_list(t, &piece.children, &place, "0", false);
     }
@@ -448,7 +439,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         for slot in &slots {
             match slot.source {
                 From::Code { code, expr } => {
-                    let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, expr));
+                    let (program, may_miss) = (self.views.cx.program, slot.some.is_some());
+                    let bits = self.bits(&reads::of_slot(program, self.plan.id, expr, may_miss));
                     let site = self.site();
                     let views = self.views;
                     let body = t.aside(deeper, |t| {
@@ -471,9 +463,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
             }
         }
-        if let Some(theme) = layer.theme {
-            self.theme(t, theme, place, when);
-        }
     }
 
     fn slot_when(&self, t: &mut Text<'v, 'c, 'p>, bits: u32, when: When, body: &str) {
@@ -482,8 +471,92 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// `theme:` of a node.
-    fn theme(&mut self, t: &mut Text<'v, 'c, 'p>, theme: &'p Code, place: &str, when: When) {
+    /// `theme:` of a node, which comes before everything else.
+    pub(super) fn theme(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        layer: &LayerPiece<'p>,
+        place: &str,
+        when: When,
+    ) {
+        let Some(theme) = layer.theme else { return };
+        if let Some(spot) = layer.spot {
+            let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &theme.expr));
+            let around = self.plan.around(Some(spot));
+            let body = t.aside(usize::from(when != When::New), |t| {
+                t.line(&format!("mos_node_theme({place}, {around}->theme);"));
+            });
+            self.slot_when(t, bits, when, &body);
+            return;
+        }
+        self.with_theme(t, theme, when, &|theme| {
+            format!("mos_node_theme({place}, {theme})")
+        });
+    }
+
+    /// Goes into a view with a theme that code looks at, whose number is given back for [`Writer::leave_spot`].
+    pub(super) fn enter_spot(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        layer: Option<&LayerPiece<'p>>,
+        when: When,
+    ) -> Option<usize> {
+        let before = self.spot;
+        let Some((spot, theme)) = layer.and_then(|l| Some((l.spot?, l.theme?))) else {
+            return before;
+        };
+        let of = &self.plan.spots[spot];
+        let field = &of.field;
+        let var = self.frame().var();
+        let around = self.plan.around(Some(spot));
+        self.with_theme(t, theme, when, &|theme| {
+            format!("mos_around_enter(&{around}, f, {}, {theme})", of.pos)
+        });
+        // The code in it hears of another theme, which can also come from around it.
+        let mut map = vec![(0, 0); 6];
+        for (cell, of) in self.plan.cells.iter_enumerated() {
+            if let super::plan::How::Around(_, n) = of.how {
+                map[n as usize] = (self.plan.dirty_of(super::plan::Source::Cell(cell)), 0);
+            }
+        }
+        map[5] = (self.plan.dirty_of(super::plan::Source::Theme), 0);
+        if map.iter().any(|(dirty, _)| *dirty != 0) {
+            let table = self.named(&format!("{field}_cells"));
+            if !self.before.contains(&format!("mos_follow {table}[]")) {
+                let entries: Vec<String> = (map.iter())
+                    .map(|(dirty, _)| format!("{{{}, 0}}", self.plan.bit_names(*dirty)))
+                    .collect();
+                self.before.push_str(&format!(
+                    "static const mos_follow {table}[] = {{{}}};\n",
+                    entries.join(", ")
+                ));
+            }
+            t.line(&format!(
+                "if (!{var}->link_{field}.to) mos_follow_start(&{var}->link_{field}, &{around}->source, &self->inst, {table});"
+            ));
+        }
+        self.spot = Some(spot);
+        before
+    }
+
+    /// Ends what the code in a view with a theme looks at, when a branch with it is taken away.
+    pub(super) fn end_spot(&self, t: &mut Text<'v, 'c, 'p>, layer: &LayerPiece<'p>) {
+        if let Some(spot) = layer.spot {
+            let (var, field) = (self.frame().var(), &self.plan.spots[spot].field);
+            t.line(&format!(
+                "mos_around_leave(&{var}->{field}, &{var}->link_{field});"
+            ));
+        }
+    }
+
+    /// Does something with the value of `theme:`.
+    fn with_theme(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        theme: &'p Code,
+        when: When,
+        with: &dyn Fn(&str) -> String,
+    ) {
         let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &theme.expr));
         let site = self.site();
         let ty = theme.expr.ty;
@@ -500,7 +573,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 } else {
                     val.text.clone()
                 };
-                f.stmt(&format!("mos_node_theme({place}, {text})"), val.fx);
+                f.stmt(&with(&text), val.fx);
             });
         });
         self.slot_when(t, bits, when, &body);
@@ -526,15 +599,18 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             && matches!(self.plan.comp.kind, CompKind::View)
             && self.frame().yields == Yield::One
         {
+            let (width, height) = self.plan.sides;
             t.line(&format!(
-                "mos_node_watch_size(f->root, self, {});",
-                self.plan.sides
+                "mos_node_watch_size(f->root, self, {width}, {height});"
             ));
         }
     }
 
     pub(super) fn site(&self) -> Site<'v, 'c, 'p> {
-        Site::show(self.views, self.plan, self.at)
+        Site {
+            spot: self.spot,
+            ..Site::show(self.views, self.plan, self.at)
+        }
     }
 }
 
