@@ -132,6 +132,9 @@ fn questions_find_what_they_mean() {
         ("window size", "self.width"),
         ("css variables", "theme"),
         ("rtl", "TextDirection"),
+        ("3d", "Scene3D"),
+        ("rotating cube", "Mesh"),
+        ("shiny material", "Material"),
         // What people see and do
         ("toast", "toasts"),
         ("tooltip", "Tooltip"),
@@ -402,6 +405,14 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("visibility", &["if"]),
     ("outline", &["Tree", "View.focus_ring"]),
     ("rem", &["px"]),
+    // Things in space
+    ("three.js", &["Scene3D"]),
+    ("WebGL", &["Scene3D"]),
+    ("RealityKit", &["Scene3D"]),
+    ("Object3D", &["Group"]),
+    ("BoxGeometry", &["Mesh"]),
+    ("MeshStandardMaterial", &["Material"]),
+    ("OrbitControls", &["Camera"]),
 ];
 
 #[test]
