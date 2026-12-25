@@ -65,9 +65,13 @@ struct Cells {
     count: usize,
 }
 
+type MadeBy = HashMap<ServiceId, Vec<CompId>>;
+
 /// See [`super::Calls`], which is made of this.
 pub(super) struct Table<'p> {
     pub program: &'p Program,
+    /// The components that implement each service.
+    pub made_by: MadeBy,
     effects: Vec<Effect>,
     cells: Vec<Cells>,
     /// What functions do with what they get. Filled in after the effects.
@@ -82,8 +86,15 @@ impl<'p> Table<'p> {
     pub fn of(program: &'p Program) -> Self {
         let known = effects::analyze(program);
         let comps = program.comps.indices();
+        let mut made_by = MadeBy::new();
+        for (id, comp) in program.comps.iter_enumerated() {
+            if let Some(of) = &comp.implements {
+                made_by.entry(of.service).or_default().push(id);
+            }
+        }
         let mut table = Self {
             program,
+            made_by,
             effects: vec![Effect::default(); program.funcs.len()],
             cells: comps.map(|id| cells(program, &known, id)).collect(),
             keeps: Vec::new(),
@@ -95,7 +106,7 @@ impl<'p> Table<'p> {
         let edges: Vec<Vec<usize>> = program
             .funcs
             .indices()
-            .map(|f| called(program, f))
+            .map(|f| called(program, &table.made_by, f))
             .collect();
         for group in components(&edges, |to| *to) {
             let is_circle = group.len() > 1 || edges[group[0]].contains(&group[0]);
@@ -336,16 +347,16 @@ fn intrinsic(name: &str) -> Effect {
 }
 
 /// The functions whose effects are among those of a function.
-fn called(program: &Program, func: FuncId) -> Vec<usize> {
-    struct Called<'p>(&'p Program, Vec<usize>);
+fn called(program: &Program, made_by: &MadeBy, func: FuncId) -> Vec<usize> {
+    struct Called<'p>(&'p Program, &'p MadeBy, Vec<usize>);
     impl Visitor for Called<'_> {
         fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
-            self.1.push(id.index());
+            self.2.push(id.index());
         }
         fn expr(&mut self, e: &Expr) {
             if let ExprKind::CallService(service, method, _) = &e.kind {
-                let found = implementations(self.0, *service, *method);
-                self.1.extend(found.map(Idx::index));
+                let found = implementations(self.0, self.1, *service, *method);
+                self.2.extend(found.map(Idx::index));
             }
             read::walk_expr(self, e);
         }
@@ -353,25 +364,27 @@ fn called(program: &Program, func: FuncId) -> Vec<usize> {
     let FuncBody::Expr(body) = &program.funcs[func].body else {
         return Vec::new();
     };
-    let mut called = Called(program, Vec::new());
+    let mut called = Called(program, made_by, Vec::new());
     called.expr(body);
-    called.1.sort_unstable();
-    called.1.dedup();
-    called.1
+    called.2.sort_unstable();
+    called.2.dedup();
+    called.2
 }
 
 /// What can run when a function of a service is called.
-pub(super) fn implementations(
-    program: &Program,
+pub(super) fn implementations<'p>(
+    program: &'p Program,
+    made_by: &'p MadeBy,
     service: ServiceId,
     method: u32,
-) -> impl Iterator<Item = FuncId> + '_ {
+) -> impl Iterator<Item = FuncId> + 'p {
     let method = method as usize;
     let interface = program.services[service].methods.get(method).copied();
     let itself = interface.filter(|f| !matches!(program.funcs[*f].body, FuncBody::None));
-    let others = program.comps.iter().filter_map(move |comp| {
-        let implements = comp.implements.as_ref()?;
-        (implements.service == service).then(|| implements.methods.get(method).copied())?
+    let comps = made_by.get(&service).into_iter().flatten();
+    let others = comps.filter_map(move |comp| {
+        let implements = program.comps[*comp].implements.as_ref()?;
+        implements.methods.get(method).copied()
     });
     itself.into_iter().chain(others)
 }
@@ -439,7 +452,8 @@ impl<'a, 'p> Look<'a, 'p> {
             }
             ExprKind::CallService(service, method, args) => {
                 let mut is_known = false;
-                for func in implementations(self.table.program, *service, *method) {
+                let table = self.table;
+                for func in implementations(table.program, &table.made_by, *service, *method) {
                     is_known = true;
                     self.table.add(&mut self.effect, func, self.comp, true);
                 }

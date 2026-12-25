@@ -65,7 +65,9 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
     let mut out = HashMap::new();
     for comp in asking.difference(&not) {
         let roots = || {
-            let nodes = web.roots.range((*comp, ViewId(0))..=(*comp, ViewId(u32::MAX)));
+            let nodes = web
+                .roots
+                .range((*comp, ViewId(0))..=(*comp, ViewId(u32::MAX)));
             nodes.flat_map(|(_, node)| web.group[node].iter().copied())
         };
         let is_container = |view: ViewId| {
@@ -181,7 +183,11 @@ pub(super) fn settings(
     };
     let has_justified = given(css, PropId::TextAlign).iter().any(is_justified);
     let mut asked: HashMap<ViewId, Vec<CompId>> = HashMap::new();
-    for (comp, node) in web.roots.iter().filter(|(comp, _)| queries.contains_key(comp)) {
+    for (comp, node) in web
+        .roots
+        .iter()
+        .filter(|(comp, _)| queries.contains_key(comp))
+    {
         asked.entry(*node).or_default().push(*comp);
     }
     let mut out = HashMap::new();

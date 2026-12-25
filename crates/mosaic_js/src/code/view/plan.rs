@@ -7,7 +7,9 @@ mod elements;
 mod search;
 mod sizes;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Idx, IndexVec, define_index};
@@ -78,6 +80,16 @@ struct Item {
     count: Count,
 }
 
+/// The nodes that can be the root of a component.
+pub(in crate::code) struct Roots {
+    /// Each with the calls between it and the component, from the inside out.
+    pub all: Vec<(NodeIx, Vec<UseIx>)>,
+    /// The first that is this view of the component, or that of this call in it.
+    first_of: HashMap<What, usize>,
+    /// The first way to each node.
+    way_to: HashMap<NodeIx, usize>,
+}
+
 /// What a component uses of its own size. A change of the other side is nothing to it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::code) struct Sides {
@@ -98,6 +110,10 @@ pub(in crate::code) struct Plan<'p> {
     pub comps: Vec<CompId>,
     /// The elements that each can be.
     roots: HashMap<CompId, Vec<Item>>,
+    /// The same as a set.
+    is_root: HashSet<(CompId, What)>,
+    /// What [`Self::roots`] has found.
+    known_roots: RefCell<HashMap<CompId, Rc<Roots>>>,
     /// Values for properties that are views.
     given: HashMap<(CompId, CellId), Vec<(CompId, &'p Expr)>>,
     /// Views that go through something else than properties, so that they can be anywhere.
@@ -148,6 +164,8 @@ impl<'p> Plan<'p> {
             uses_of: HashMap::new(),
             comps,
             roots: HashMap::new(),
+            is_root: HashSet::new(),
+            known_roots: RefCell::default(),
             given: HashMap::new(),
             loose: Vec::new(),
             bound: HashMap::new(),
@@ -189,18 +207,40 @@ impl<'p> Plan<'p> {
         })
     }
 
-    /// The nodes that can be the root of a component, with the calls between it and them, from the inside out.
-    pub fn roots(&self, comp: CompId) -> Vec<(NodeIx, Vec<UseIx>)> {
-        let mut out = Vec::new();
-        self.add_roots(comp, &mut Vec::new(), &mut out);
-        out
+    /// The nodes that can be the root of a component.
+    pub fn roots(&self, comp: CompId) -> Rc<Roots> {
+        if let Some(known) = self.known_roots.borrow().get(&comp) {
+            return known.clone();
+        }
+        let mut all = Vec::new();
+        self.add_roots(comp, &mut Vec::new(), &mut all);
+        let (mut first_of, mut way_to) = (HashMap::new(), HashMap::new());
+        for (i, (node, calls)) in all.iter().enumerate() {
+            let what = calls.last().map_or(What::Node(*node), |id| What::Use(*id));
+            first_of.entry(what).or_insert(i);
+            way_to.entry(*node).or_insert(i);
+        }
+        let roots = Rc::new(Roots {
+            all,
+            first_of,
+            way_to,
+        });
+        self.known_roots.borrow_mut().insert(comp, roots.clone());
+        roots
     }
 
     /// Whether something is one of the outermost views of a component.
     pub fn is_root(&self, comp: CompId, what: What) -> bool {
-        self.roots
-            .get(&comp)
-            .is_some_and(|items| items.iter().any(|item| item.what == what))
+        self.is_root.contains(&(comp, what))
+    }
+
+    /// The components that calls in this one make its root.
+    pub fn comps_at_root(&self, comp: CompId) -> impl Iterator<Item = CompId> + '_ {
+        let items = self.roots.get(&comp).into_iter().flatten();
+        items.filter_map(move |item| match item.what {
+            What::Use(id) if self.uses[id].comp == comp => Some(self.uses[id].usage.comp),
+            _ => None,
+        })
     }
 
     /// Whether any of these views of a component can be one of its outermost ones.
@@ -211,18 +251,14 @@ impl<'p> Plan<'p> {
 
     /// The number of the first of [`Self::roots`] that is a view of a component, or that of a call in it.
     pub fn root_index(&self, comp: CompId, what: What) -> Option<usize> {
-        let roots = self.roots(comp);
-        roots.iter().position(|(node, calls)| match what {
-            What::Node(id) => *node == id && calls.is_empty(),
-            What::Use(id) => calls.last() == Some(&id),
-            What::Text => false,
-        })
+        self.roots(comp).first_of.get(&what).copied()
     }
 
     /// The calls between the root of a component and one of the nodes that it can be.
     pub fn calls_inside(&self, comp: CompId, node: NodeIx) -> Vec<UseIx> {
-        let found = self.roots(comp).into_iter().find(|(id, _)| *id == node);
-        found.map_or_else(Vec::new, |(_, calls)| calls)
+        let roots = self.roots(comp);
+        let way = roots.way_to.get(&node);
+        way.map_or_else(Vec::new, |i| roots.all[*i].1.clone())
     }
 
     fn add_roots(
@@ -376,6 +412,8 @@ impl<'p> Plan<'p> {
         for comp in self.comps.clone() {
             if let Some(block) = self.program.comps[comp].blocks.raw.first() {
                 let items = self.items(comp, &block.views, Count::One);
+                self.is_root
+                    .extend(items.iter().map(|item| (comp, item.what)));
                 self.roots.insert(comp, items);
             }
         }
@@ -387,8 +425,8 @@ impl<'p> Plan<'p> {
             if usage.outer.is_none() {
                 continue;
             }
-            for (node, _) in self.roots(usage.usage.comp) {
-                self.nodes[node].calls.push(id);
+            for (node, _) in &self.roots(usage.usage.comp).all {
+                self.nodes[*node].calls.push(id);
             }
         }
     }
@@ -616,7 +654,8 @@ impl<'p> Plan<'p> {
             match item.what {
                 What::Node(id) => out.push(id),
                 What::Use(id) => {
-                    out.extend(self.roots(self.uses[id].usage.comp).iter().map(|r| r.0));
+                    let roots = self.roots(self.uses[id].usage.comp);
+                    out.extend(roots.all.iter().map(|(node, _)| *node));
                 }
                 What::Text => {}
             }

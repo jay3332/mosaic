@@ -123,9 +123,8 @@ impl<'p> Plan<'p> {
             }
         }
         for id in self.nodes.indices() {
-            let is_item = is_role(&id, Role::ListItem)
-                && !elsewhere.contains(&id)
-                && is_inside.contains(&id);
+            let is_item =
+                is_role(&id, Role::ListItem) && !elsewhere.contains(&id) && is_inside.contains(&id);
             if is_item && self.nodes[id].element.can_be_item {
                 self.nodes[id].element.make_item();
             }

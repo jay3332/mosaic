@@ -25,8 +25,9 @@ impl Plan<'_> {
             });
             known.cloned().collect()
         };
-        let mut found = self.roots(comp).into_iter().map(|(node, calls)| {
-            let mut out = sizes(&self.nodes[node].style);
+        let roots = self.roots(comp);
+        let mut found = roots.all.iter().map(|(node, calls)| {
+            let mut out = sizes(&self.nodes[*node].style);
             for (_, style) in calls.iter().filter_map(|id| self.uses[*id].outer.as_ref()) {
                 for (prop, value) in sizes(style) {
                     out.retain(|(other, _)| *other != prop);
@@ -81,10 +82,10 @@ impl Plan<'_> {
             // The third case of `Size` is `.fill`.
             matches!(value.kind, ExprKind::Variant(2, _))
         };
-        let roots = self.roots(comp);
+        let roots = &self.roots(comp).all;
         !roots.is_empty()
-            && roots.into_iter().all(|(node, calls)| {
-                let base = self.nodes[node].style.base.iter();
+            && roots.iter().all(|(node, calls)| {
+                let base = self.nodes[*node].style.base.iter();
                 let sizes: Vec<_> = base.filter(|(prop, _)| SIZES.contains(prop)).collect();
                 let has =
                     |wanted| (sizes.iter()).any(|(prop, value)| *prop == wanted && is_fill(value));

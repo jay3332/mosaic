@@ -1,7 +1,6 @@
 //! Services: their instances, and who gives which.
 
 use mosaic_base::Span;
-use mosaic_ir::outside::FromOutside;
 use mosaic_ir::{CellId, CellKind, CompId, CompKind, Expr, FuncId, ServiceId};
 
 use super::{is_cheap, reads_cells};
@@ -48,10 +47,10 @@ impl<'p> Gen<'p> {
                     .map(|(_, id)| *id),
             );
         }
-        for (id, func) in program.funcs.iter_enumerated() {
-            let is_own = func.owner.is_some_and(|(owner, _)| owner == comp);
-            if is_own && self.members.held_funcs.contains(&id) && !funcs.contains(&id) {
-                funcs.push(id);
+        let held = (comp, FuncId(0))..=(comp, FuncId(u32::MAX));
+        for (_, id) in self.members.held_funcs.range(held) {
+            if !funcs.contains(id) {
+                funcs.push(*id);
             }
         }
         for id in of.cells.indices() {
@@ -156,7 +155,7 @@ impl<'p> Gen<'p> {
     /// Lets the service that knows the time zone hear when it is another one. What else is called from outside, `router.push`, links call themselves.
     fn hear_of_journeys(&mut self, comp: CompId) {
         let program = self.program;
-        let Some((service, method)) = FromOutside::Travelled.find(program) else {
+        let Some((service, method)) = self.members.travelled else {
             return;
         };
         let of = program.comps[comp].implements.as_ref();
@@ -174,7 +173,7 @@ impl<'p> Gen<'p> {
     /// A router that the program has written itself only hears of links.
     pub(super) fn history_of(&self, comp: CompId) -> Option<CellId> {
         let program = self.program;
-        let (service, _) = FromOutside::Push.find(program)?;
+        let (service, _) = self.members.push?;
         if self.options.entry != crate::Entry::App || self.defaults[service] != Some(comp) {
             return None;
         }

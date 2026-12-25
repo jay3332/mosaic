@@ -231,31 +231,27 @@ pub(in crate::code) fn find(
             (0..times).fold(from, |from, _| from.member(name))
         };
         let from_end = nodes.len() - 1 - i;
-        let mut best = None;
-        let mut cost = usize::MAX;
-        if between[i] == 0 {
-            best = Some(step(of.clone().member("firstChild"), "nextSibling", i));
-            cost = i + 1;
-        }
-        if between[i] == open && from_end + 1 < cost {
-            best = Some(step(
-                of.clone().member("lastChild"),
-                "previousSibling",
-                from_end,
-            ));
-            cost = from_end + 1;
-        }
-        if let Some((j, near)) = &last
-            && between[i] == between[*j]
-            && i - j < cost
-        {
-            best = Some(step(near.clone(), "nextSibling", i - j));
-        }
-        let best = best.unwrap_or_else(|| {
-            let node_at = node_at.expect("otherwise there is always a way");
-            let args = vec![of.clone(), js::Expr::int(i as i64)];
-            js::Expr::call(node_at.into(), args, mosaic_base::Span::default())
-        });
+        // Only the shortest way is written down, as each can have thousands of steps.
+        let from_start = (between[i] == 0).then_some(i + 1);
+        let from_end = (between[i] == open).then_some(from_end + 1);
+        let from_near = last.as_ref().filter(|(j, _)| between[i] == between[*j]);
+        let from_near = from_near.map(|(j, near)| (i - j, near));
+        let is_shorter = |cost: usize, than: Option<usize>| than.is_none_or(|than| cost < than);
+        let shortest = [from_start, from_end].into_iter().flatten().min();
+        let best = match (from_near, from_start, from_end) {
+            (Some((steps, near)), ..) if is_shorter(steps, shortest) => {
+                step(near.clone(), "nextSibling", steps)
+            }
+            (_, start, Some(end)) if is_shorter(end, start) => {
+                step(of.clone().member("lastChild"), "previousSibling", end - 1)
+            }
+            (_, Some(start), _) => step(of.clone().member("firstChild"), "nextSibling", start - 1),
+            _ => {
+                let node_at = node_at.expect("otherwise there is always a way");
+                let args = vec![of.clone(), js::Expr::int(i as i64)];
+                js::Expr::call(node_at.into(), args, mosaic_base::Span::default())
+            }
+        };
         // What is needed several times is found once.
         if inside > 1 {
             node.var(vars);

@@ -2,7 +2,6 @@
 
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::Span;
-use mosaic_ir::outside::FromOutside;
 use mosaic_ir::style::{Layer, Source, Style};
 use mosaic_ir::{Attr, Expr, ExprKind, Node};
 
@@ -366,7 +365,7 @@ impl<'p> Gen<'p> {
     /// Whether the root of a component is always such a layer.
     pub(super) fn is_hint_comp(&mut self, comp: mosaic_ir::CompId) -> bool {
         let plan = self.plan();
-        let roots = plan.roots(comp);
+        let roots = &plan.roots(comp).all;
         !roots.is_empty() && (roots.iter()).all(|(id, _)| Self::is_hint(&plan.nodes[*id].style))
     }
 
@@ -612,7 +611,7 @@ impl<'p> Gen<'p> {
     /// Whether the program has places of its own: routes, or anything that asks the router.
     pub(super) fn has_places(&self) -> bool {
         (self.program.app.as_ref()).is_some_and(|app| !app.routes.is_empty())
-            || FromOutside::Push.find(self.program).is_some()
+            || self.members.push.is_some()
     }
 
     /// A link that stays in the program goes through its router, if it has one.
@@ -656,9 +655,9 @@ impl<'p> Gen<'p> {
             let outer = plan.uses[*use_id].outer.as_ref();
             outer.is_some_and(|(_, style)| has(style, PropId::Id))
         };
-        let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
-        roots.any(|(node, calls)| {
-            has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id)
+        let roots = plan.roots(plan.uses[id].usage.comp);
+        roots.all.iter().any(|(node, calls)| {
+            has(&plan.nodes[*node].style, PropId::Id) || calls.iter().any(has_id)
         })
     }
 

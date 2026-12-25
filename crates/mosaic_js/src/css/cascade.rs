@@ -32,7 +32,7 @@ pub(crate) struct Context {
     /// The views around it that are like this. None is the window.
     pub parents: Vec<ViewId>,
     /// What it means under conditions.
-    pub changes: Vec<(When, Place)>,
+    pub changes: Rc<[(When, Place)]>,
     /// There is an element between the view and what it is in.
     pub is_boxed: bool,
 }
@@ -88,6 +88,8 @@ pub(crate) struct Cascade<'w, 'a, 'p> {
     /// By node.
     pub contexts: HashMap<ViewId, Vec<Context>>,
     layered: RefCell<HashMap<(Classes, Place), Layered>>,
+    /// What [`Self::context_in`] said.
+    around: RefCell<HashMap<(ViewId, bool), Context>>,
 }
 
 impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
@@ -104,6 +106,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             classes: HashMap::new(),
             contexts: HashMap::new(),
             layered: RefCell::default(),
+            around: RefCell::default(),
         }
     }
 
@@ -180,7 +183,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let mut blocks = self.web.content_blocks(view);
         let (mut of_context, mut places) = (HashMap::new(), Vec::new());
         for (i, context) in self.contexts[&self.web.node(view)].iter().enumerate() {
-            for (when, place) in &context.changes {
+            for (when, place) in context.changes.iter() {
                 of_context.insert(blocks.len(), i);
                 blocks.push(Block::change(when.clone(), Change::Place(places.len())));
                 places.push(*place);
@@ -277,7 +280,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                         place,
                         classes: place,
                         parents: used.copied().collect(),
-                        changes: Vec::new(),
+                        changes: Rc::default(),
                         is_boxed: true,
                     });
                     continue;
@@ -285,7 +288,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 for parent in all.iter().filter(|view| !some_used || is_used(view)) {
                     // Several calls can be in the same place.
                     if places.insert(*parent) {
-                        add(self.context_in(*parent, web.has_theme(node)));
+                        add(self.context_around(*parent, web.has_theme(node)));
                     }
                 }
             }
@@ -294,7 +297,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     place: window,
                     classes: window,
                     parents: Vec::new(),
-                    changes: Vec::new(),
+                    changes: Rc::default(),
                     is_boxed: false,
                 });
             }
@@ -305,11 +308,24 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 place,
                 classes: place,
                 parents: Vec::new(),
-                changes: Vec::new(),
+                changes: Rc::default(),
                 is_boxed: false,
             });
         }
         contexts
+    }
+
+    /// The same as [`Self::context_in`], which is asked for each child.
+    fn context_around(&self, parent: ViewId, has_theme: bool) -> Context {
+        let mut known = self.around.borrow_mut();
+        let context = known
+            .entry((parent, has_theme))
+            .or_insert_with(|| self.context_in(parent, has_theme));
+        Context {
+            // These can have changed since.
+            classes: self.place_by_classes(parent).seen(),
+            ..context.clone()
+        }
     }
 
     /// The context that children of a view have. `has_theme` says that such a child can have another theme.
@@ -381,7 +397,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             place: usual,
             classes: self.place_by_classes(parent).seen(),
             parents: vec![parent],
-            changes,
+            changes: changes.into(),
             is_boxed: false,
         }
     }
