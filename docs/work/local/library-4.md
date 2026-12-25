@@ -1,8 +1,10 @@
 # The fourth part of the library
 
 Status: ready
-Updated: 2026-12-25 19:50 UTC
+Updated: 2026-12-25 20:36 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
+
+**This is `local/library-4-joined`**: `local/library-4` at `626663d96` with the shared branch of 20:20 (`004da028f`) taken in, [as described below](#with-the-shared-branch-of-2020). Whoever joins this one has no collisions.
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
 
@@ -65,6 +67,24 @@ The others fail on the shared branch in the same way: 20 previews that find no f
 - **On this machine** `golden`, `library`, `documents`, `spec`, `certain`, `mosaic_rt --test programs`, the tests of the runtime in C with all compilers here, and `watch`. Two tests fail, and both do on the shared branch of 18:49 ([51832010467](https://github.com/jay3332/mosaic/actions/runs/51832010467)): the case `habits, percentages as text` of `golden`, where a fix is certain now and the expected text says likely, and `what_nobody_uses_may_be_impossible` in `library`, which finds `export.private_type` in the package that the test itself makes.
 
 **Before**, in two other runs of `Whole` with all jobs ([51805598867](https://github.com/jay3332/mosaic/actions/runs/51805598867), [51812570668](https://github.com/jay3332/mosaic/actions/runs/51812570668)), and for each large part in one of its own. A second person read each part after it was built, and found mistakes in all of them. The worst, all corrected, with tests: icons that follow the line never turned in a real page; children of a grid lost their rules when its columns came from a theme; a change of `storage` that waited was lost when there was no room for a newer one; and with several windows in a test, one that wasn't in front lost its motion.
+
+### With the shared branch of 20:20
+
+34 files collided, and nearly everywhere both sides are needed and both are in. What else had to be decided:
+
+| Where | What |
+| --- | --- |
+| `mosaic_check/src/icons.rs`, `project.rs` | The shared branch parses only the icons that a program uses, in each file of `std/icons`. `std/icons/all.mos`, the list of all of them, isn't such a file, and who imports it keeps all icons. New test: `a_program_with_the_list_has_all` |
+| `mosaic_tools/src/workspace.rs`, `stage/script.rs` | `of_everything` gives all that the check found, so `problems` can use the check of a stage and still knows which files were read |
+| `mosaic_lsp/src/server.rs` | Folders that come and go are watched beside the files that `asset` reads. Both go through `watch_files` |
+| `mosaic_rt`, `notify` | Windows show messages through `Shell::show_notification`, and `services/tell.rs` is for the terminal alone |
+| `mosaic_tools/src/why/value.rs` | `why` writes `.fit(min: 200px, most: 3)` and `.fill(…)` |
+| `mosaic_c/src/driver/core.rs` | Not a collision: why `Native` fails with `'mosaic/program.h' file not found`. The cache of the job loses files, but not the folder, and the driver only looked for the folder. It asks for each file now, with the test `files_that_are_gone_from_the_cache_come_back` |
+
+Tested here in that state: `mosaic_layout`, `mosaic_scene`, `mosaic_interp`, `mosaic_lsp`, `mosaic_c --lib` and `driver`, and of `mosaic_check` the library, `golden`, `documents`, `spec`, `certain` and `words` pass, apart from `what_nobody_uses_may_be_impossible`, which is the shared branch's. On GitHub all jobs ran [with `pages-2` on top](pages-2.md#how-it-was-tested). Two things are red in them that neither side has alone:
+
+- **`states_look_as_if_written_down`** in `Web`, page 23 of 60. The pages are others because they use the new parts of `Grid`, and one of them has a text with a background of its own in a column without any width. The rule `.es:not(:has(>:not(:empty)))::before` in `css/finish.rs`, new on the shared branch, puts a character without width before such a text, whether it is empty or not, because CSS can't see the letters. In a column that is narrower than one letter this character has a line of its own, and the text is 18px too high. Nobody will see it, but the rule is wrong there. The runtime knows whether the text is empty, so it could give the class only then.
+- **`everything_in_the_library_fits`** refutes 7 components, and more than 26 on the shared branch. There were none before, but the prover has become stricter since: `Cells` and `Done` in `markdown_look.mos` (16px and 0.38px), `Tabs` (8px at the start), `Dialog` and `Sheet` with a long text in a window of 320 × 256px, `PhotoViewer` and its test `Walk` (16px).
 
 ## Questions
 
