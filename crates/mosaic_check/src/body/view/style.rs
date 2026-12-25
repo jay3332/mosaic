@@ -4,7 +4,7 @@ use mosaic_abi::{Interaction, PropId};
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
     Arm, Attr, BinaryOp, CellId, CellKind, Code, Const, Expr, ExprKind, Local, LocalId, Pattern,
-    PatternVar, StyleCond, TyId, TypeTable, UnaryOp,
+    PatternVar, StyleCond, TyId, TypeTable, UnaryOp, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident, StyleKind};
 
@@ -221,6 +221,9 @@ impl<'a> Body<'_, 'a> {
         let is_live = is_live || self.has_interaction(cond);
         let at = cond.span;
         let cond = self.style_cond(cond);
+        if of.sig.shows() == ViewKind::Thing {
+            self.no_state_of_thing(&of.sig, &cond, at);
+        }
         let outer = self.open_rule(&cond, at);
         let body = self.styles(of, styles, is_live);
         self.close_rule(outer);
@@ -291,7 +294,7 @@ impl<'a> Body<'_, 'a> {
             self.c.index.refer(name.span, of.sig.prop_defs[prop]);
             let ty = of.types[prop];
             let value = self.styled(name.name, raw, value, ty);
-            if is_node && ty == TypeTable::VIEW {
+            if is_node && ViewKind::of(ty).is_some() {
                 self.not_in_rule(name, "is a view, which can't depend on a condition here");
             } else if is_node {
                 self.attrs(name.name, value, ranked);

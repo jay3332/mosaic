@@ -63,6 +63,7 @@ impl<'a> Checker<'a> {
         }
         self.declare_tokens();
         self.component_signatures();
+        self.kinds_of_components();
         self.platform_views();
         for id in ids!(self.globals, GlobalId) {
             let info = &self.globals[id];

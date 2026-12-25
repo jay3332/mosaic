@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
-    Handler, HandlerEvent, Node, Program, Rule, TypeTable, View,
+    Handler, HandlerEvent, Node, Program, Rule, TypeTable, View, ViewKind,
 };
 
 use super::walk::{Look, attr, blocks_of, parts};
@@ -253,16 +253,16 @@ impl Names<'_> {
     /// The text in the value of a property: a view, a string or a label.
     fn value(&mut self, comp: &Component, code: &Code) -> Name {
         let ty = &self.program.types;
-        let is_view = |ty| {
-            matches!(ty, mosaic_ir::Ty::View)
-                || matches!(ty, mosaic_ir::Ty::Func { ret, .. } if ret == TypeTable::VIEW)
+        let is_view = |ty: &mosaic_ir::Ty| {
+            ty.is_view()
+                || matches!(ty, mosaic_ir::Ty::Func { ret, .. } if ViewKind::of(*ret).is_some())
         };
         let of = ty.get(code.expr.ty);
         let below = match of {
             mosaic_ir::Ty::Optional(inner) => ty.get(*inner),
             other => other,
         };
-        if is_view(below.clone()) {
+        if is_view(below) {
             return self.shown(comp, &code.expr);
         }
         words(comp, &code.expr)

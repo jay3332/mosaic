@@ -273,9 +273,8 @@ fn is_view(program: &Program, code: &Code) -> bool {
         other => other,
     };
     match ty {
-        mosaic_ir::Ty::View => true,
-        mosaic_ir::Ty::Func { ret, .. } => *ret == mosaic_ir::TypeTable::VIEW,
-        _ => false,
+        mosaic_ir::Ty::Func { ret, .. } => mosaic_ir::ViewKind::of(*ret).is_some(),
+        _ => ty.is_view(),
     }
 }
 

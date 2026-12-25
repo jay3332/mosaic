@@ -4,7 +4,9 @@ use std::sync::LazyLock;
 
 use mosaic_base::source::without_ending;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable, ViewKind,
+};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -15,6 +17,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::library::{Reach, imported, reach};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -344,14 +347,19 @@ impl<'a> Checker<'a> {
             | ItemKind::Platform(ast::Platform { name, .. }) => {
                 let def = self.define(item, *name, DefinitionKind::Component);
                 let other = self.other(module, item, def);
-                if self.modules[module].is_std && name.name.as_str() == "View" {
-                    // The name means the type of views.
-                    if let Def::Other(id) = other {
-                        self.lang.every_view = Some(id);
+                let mut kinds = ViewKind::ALL.into_iter();
+                let kind = kinds.find(|kind| kind.name() == name.name.as_str());
+                match (kind.filter(|_| self.modules[module].is_std), other) {
+                    // The name means the type of such views, which everybody knows for flat ones.
+                    (Some(kind), Def::Other(id)) => {
+                        self.lang.every[kind as usize] = Some(id);
+                        if kind == ViewKind::Flat {
+                            return;
+                        }
+                        (*name, Def::Type(TypeDef::Plain(kind.ty())))
                     }
-                    return;
+                    _ => (*name, other),
                 }
-                (*name, other)
             }
             ItemKind::Service(ast::Service { name, .. })
             | ItemKind::Template(ast::Template { name, .. })
@@ -459,7 +467,7 @@ impl<'a> Checker<'a> {
         let json = sym().json;
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let module = &self.modules[id];
-            if !module.is_std {
+            if !module.is_std || reach(&module.path) != Reach::Everywhere {
                 continue;
             }
             let is_json = module.path == "core.json";
@@ -571,8 +579,14 @@ impl<'a> Checker<'a> {
             let id = *tree.paths.get(&(package, Symbol::new(&parts.join("."))))?;
             (self.modules[id].path == parts.join(".")).then_some(id)
         };
+        // What a module has itself, it can only want from somewhere else: `scene3d.mos` can import the `scene3d` of the library.
+        let mut itself = None;
         if tree.tops.contains(&(package, first)) {
-            return find(package, path);
+            let found = find(package, path);
+            if found != Some(from) {
+                return found;
+            }
+            itself = found;
         }
         let dependencies = &self.project.packages[package].dependencies;
         if let Some((_, on)) = dependencies
@@ -584,10 +598,15 @@ impl<'a> Checker<'a> {
         if path.len() == 1 && first == sym().json {
             return match self.prelude.get(&first)?.def {
                 Def::Module(id) => Some(id),
-                _ => None,
+                _ => itself,
             };
         }
-        None
+        // A part of the library with common names, such as `scene3d`.
+        let text: Vec<&str> = path.iter().map(|part| part.name.as_str()).collect();
+        let wanted = Reach::Import(&text.join("."));
+        let mut modules = self.modules.iter_enumerated();
+        let found = modules.find(|(_, m)| m.is_std && reach(&m.path) == wanted);
+        found.map(|(id, _)| id).or(itself)
     }
 
     fn unknown_module(
@@ -657,7 +676,8 @@ impl<'a> Checker<'a> {
         let dependencies = self.project.packages[package].dependencies.iter();
         let known = paths
             .map(|m| m.path.as_str())
-            .chain(dependencies.map(|(name, _)| name.as_str()));
+            .chain(dependencies.map(|(name, _)| name.as_str()))
+            .chain(imported());
         // A module that has moved keeps its last name.
         let last_name = last.name.as_str();
         let moved: Vec<&str> = known
@@ -678,7 +698,7 @@ impl<'a> Checker<'a> {
         } else if self.modules[module].is_std || import.path.len() > 1 {
             diagnostic = diagnostic.note("a path leads from the source root of the package to a file: `cards.track_row` is `cards/track_row.mos`");
         } else {
-            diagnostic = diagnostic.note("other packages are listed under `[dependencies]` in mosaic.toml; the standard library needs no import");
+            diagnostic = diagnostic.note("other packages are listed under `[dependencies]` in mosaic.toml; most of the standard library needs no import");
         }
         let _ = item;
         self.report(diagnostic);
@@ -693,7 +713,7 @@ impl<'a> Checker<'a> {
         item: &Item,
         count: usize,
     ) -> Def {
-        let path = self.modules[target].path.clone();
+        let path = self.modules[target].written_path();
         if let Some(entry) = self.modules[target].names.get(&name.name).copied()
             && entry.import.is_none()
         {
@@ -747,7 +767,7 @@ impl<'a> Checker<'a> {
 
     /// Reports the use of an item that its module keeps to itself.
     pub fn not_exported(&mut self, name: Ident, target: ModuleId, entry: Entry) {
-        let path = self.modules[target].path.clone();
+        let path = self.modules[target].written_path();
         let mut diagnostic = Diagnostic::error(
             "import.not_exported",
             name.span,
@@ -909,6 +929,11 @@ impl<'a> Checker<'a> {
             Def::Type(TypeDef::Enum(id)) => self.enums[id].def,
             Def::Type(TypeDef::Alias(id)) => self.aliases[id].def,
             Def::Type(TypeDef::Opaque(id)) => self.opaque_decls[id].def,
+            Def::Type(TypeDef::Plain(ty)) => {
+                // Those that no file declares have none.
+                let kind = ViewKind::of(ty).filter(|kind| *kind != ViewKind::Flat)?;
+                self.others[self.lang.every[kind as usize]?].def
+            }
             Def::Type(_) => return None,
             Def::Trait(id) => self.traits[id].as_ref()?.def,
             Def::Func(id) => self.funcs[id].def?,

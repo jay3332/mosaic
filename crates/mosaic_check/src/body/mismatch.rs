@@ -35,6 +35,9 @@ impl<'a> Body<'_, 'a> {
         if self.c.has_error(value.ty) || self.c.has_error(to) {
             return;
         }
+        if self.is_wrong_kind(value, to) {
+            return;
+        }
         let (from, wanted) = (self.show(value.ty), self.show(to));
         if self.is_there_twice(&from, &wanted) {
             return;

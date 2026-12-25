@@ -4,7 +4,7 @@ use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Arm, Attr, BlockId, CellKind, Code, Const, Expr, ExprKind, Iter, Node, Provided, Ty, TyId,
-    TypeTable, View, ViewArm,
+    TypeTable, View, ViewArm, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident, PatternKind, StmtKind};
 
@@ -171,14 +171,20 @@ impl<'a> Body<'_, 'a> {
                 {
                     // Nothing was evaluated to find it.
                     self.leave();
-                    self.c.index.types.push((e.span, TypeTable::VIEW));
+                    let kind = self.c.view_sig(id).map(|sig| sig.shows());
+                    let kind = kind.unwrap_or_default();
+                    self.c.index.types.push((e.span, kind.ty()));
+                    if !self.c.is_unclear(id) {
+                        self.stands_here(kind, Some(given.name), e.span);
+                    }
                     let marks = self.c.diagnostics.len();
                     self.use_component(id, given, out);
                     self.is_for_package(id, given, marks);
                     return;
                 }
                 let marks = self.c.diagnostics.len();
-                let mut value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
+                let wanted = self.holds.kind.ty();
+                let mut value = self.apart(|b| b.call_target(target, given, Some(wanted)));
                 self.c.index.types.push((e.span, value.ty));
                 if self.hides_component(call, value.ty, marks) {
                     value = self.error(e.span);
@@ -189,7 +195,7 @@ impl<'a> Body<'_, 'a> {
                 self.enter(Ret::Nothing, false);
                 let value = self.apart(|b| {
                     b.task_ok = true;
-                    b.expr(e, Some(TypeTable::VIEW))
+                    b.expr(e, Some(b.holds.kind.ty()))
                 });
                 self.shown_value(value, e, out);
             }
@@ -200,12 +206,15 @@ impl<'a> Body<'_, 'a> {
     fn shown_value(&mut self, value: Expr, e: &'a ast::Expr, out: &mut Vec<View>) {
         let value = self.without_refinement(value);
         let span = e.span;
+        if let Some(kind) = ViewKind::of(value.ty) {
+            self.slot_stands_here(&value, kind, span);
+            let value = self.end_code(value);
+            out.push(self.slot(value, span));
+            return;
+        }
         match *self.c.kind(value.ty) {
-            Ty::View => {
-                let value = self.end_code(value);
-                out.push(self.slot(value, span));
-            }
             Ty::Str => {
+                self.stands_here(ViewKind::Flat, None, span);
                 let value = self.end_code(value);
                 out.push(self.text(value, span));
             }
@@ -254,79 +263,88 @@ impl<'a> Body<'_, 'a> {
         }
         let shown = self.show(value.ty);
         let text = self.c.text(e.span);
-        let diagnostic =
-            match self.c.kind(value.ty).clone() {
-                Ty::Void | Ty::Task(_) => {
-                    let diagnostic = Diagnostic::error(
-                        "view.type",
-                        e.span,
-                        "this shows nothing, and views do nothing else",
-                    );
-                    diagnostic.note(
+        let diagnostic = match self.c.kind(value.ty).clone() {
+            Ty::Void | Ty::Task(_) => {
+                let diagnostic = Diagnostic::error(
+                    "view.type",
+                    e.span,
+                    "this shows nothing, and views do nothing else",
+                );
+                diagnostic.note(
                     "what a component does belongs into a handler, a function, `watch` or `mount`",
                 )
-                }
-                Ty::Optional(inner) if matches!(self.c.kind(inner), Ty::View | Ty::Str) => {
-                    let name = match text.rsplit('.').next() {
-                        Some(last) if is_name(last) => last,
-                        _ => "shown",
+            }
+            Ty::Optional(inner) if ViewKind::of(inner).is_some() || inner == TypeTable::STR => {
+                let name = match text.rsplit('.').next() {
+                    Some(last) if is_name(last) => last,
+                    _ => "shown",
+                };
+                Diagnostic::error(
+                    "view.type",
+                    e.span,
+                    format!("`{}` can be `none`", self.shorten(e.span)),
+                )
+                .fix(
+                    FixStatus::Certain,
+                    "show it if it is there",
+                    e.span,
+                    format!("if let {name} = {text} {{ {name} }}"),
+                )
+            }
+            Ty::List(inner) if ViewKind::of(inner).is_some() => {
+                Diagnostic::error("view.type", e.span, "this is a list of views, not a view").fix(
+                    FixStatus::Likely,
+                    "show each of them",
+                    e.span,
+                    format!("for (i, view) in {text}.enumerated() key i {{ view }}"),
+                )
+            }
+            Ty::List(inner) if inner == TypeTable::STR => {
+                Diagnostic::error("view.type", e.span, "this is a list of texts, not one text").fix(
+                    FixStatus::Likely,
+                    "show each of them",
+                    e.span,
+                    format!("for text in {text} {{ text }}"),
+                )
+            }
+            Ty::Func { params, ret, .. } if ViewKind::of(ret).is_some() && params.is_empty() => {
+                Diagnostic::error("view.type", e.span, "this is a function that makes a view").fix(
+                    FixStatus::Certain,
+                    "call it",
+                    e.span.at_end(),
+                    "()",
+                )
+            }
+            _ => {
+                let is_flat = self.holds.kind == ViewKind::Flat;
+                let diagnostic = Diagnostic::error(
+                    "view.type",
+                    e.span,
+                    match is_flat {
+                        true => {
+                            format!("this is a `{shown}`, and only views and texts can be shown")
+                        }
+                        false => {
+                            format!("this is a `{shown}`, and only things in space can stand here")
+                        }
+                    },
+                );
+                if is_flat && self.c.is_describable(value.ty, &self.env) && !text.contains('"') {
+                    let new = match is_name(text) {
+                        true => format!("\"${text}\""),
+                        false => format!("\"${{{text}}}\""),
                     };
-                    Diagnostic::error(
-                        "view.type",
-                        e.span,
-                        format!("`{}` can be `none`", self.shorten(e.span)),
-                    )
-                    .fix(
-                        FixStatus::Certain,
-                        "show it if it is there",
-                        e.span,
-                        format!("if let {name} = {text} {{ {name} }}"),
-                    )
+                    diagnostic.fix(FixStatus::Certain, "put it into a text", e.span, new)
+                } else if let Ty::Enum(id, _) = *self.c.kind(value.ty)
+                    && self.c.is_load(id)
+                {
+                    let note = self.how_to_read(e.span);
+                    diagnostic.note(note)
+                } else {
+                    diagnostic
                 }
-                Ty::List(inner) if inner == TypeTable::VIEW => {
-                    Diagnostic::error("view.type", e.span, "this is a list of views, not a view")
-                        .fix(
-                            FixStatus::Likely,
-                            "show each of them",
-                            e.span,
-                            format!("for (i, view) in {text}.enumerated() key i {{ view }}"),
-                        )
-                }
-                Ty::List(inner) if inner == TypeTable::STR => {
-                    Diagnostic::error("view.type", e.span, "this is a list of texts, not one text")
-                        .fix(
-                            FixStatus::Likely,
-                            "show each of them",
-                            e.span,
-                            format!("for text in {text} {{ text }}"),
-                        )
-                }
-                Ty::Func { params, ret, .. } if ret == TypeTable::VIEW && params.is_empty() => {
-                    Diagnostic::error("view.type", e.span, "this is a function that makes a view")
-                        .fix(FixStatus::Certain, "call it", e.span.at_end(), "()")
-                }
-                _ => {
-                    let diagnostic = Diagnostic::error(
-                        "view.type",
-                        e.span,
-                        format!("this is a `{shown}`, and only views and texts can be shown"),
-                    );
-                    if self.c.is_describable(value.ty, &self.env) && !text.contains('"') {
-                        let new = match is_name(text) {
-                            true => format!("\"${text}\""),
-                            false => format!("\"${{{text}}}\""),
-                        };
-                        diagnostic.fix(FixStatus::Certain, "put it into a text", e.span, new)
-                    } else if let Ty::Enum(id, _) = *self.c.kind(value.ty)
-                        && self.c.is_load(id)
-                    {
-                        let note = self.how_to_read(e.span);
-                        diagnostic.note(note)
-                    } else {
-                        diagnostic
-                    }
-                }
-            };
+            }
+        };
         self.report(diagnostic);
     }
 

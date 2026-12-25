@@ -196,7 +196,10 @@ fn shot(scene: &Scene, ix: u32) -> Shot {
         ((all * geometry.scale).round() - before - after).max(0.0)
     };
     let [top, right, bottom, left] = borders;
-    let (width, height) = (size(rect.width, left, right), size(rect.height, top, bottom));
+    let (width, height) = (
+        size(rect.width, left, right),
+        size(rect.height, top, bottom),
+    );
     let share = (MOST_PIXELS / (width * height).max(1.0)).sqrt().min(1.0);
     let pixels = |v: f32| (v * share).round().max(0.0) as u32;
     let (width, height) = (pixels(width), pixels(height));

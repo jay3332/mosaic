@@ -68,7 +68,9 @@ impl Space for Toy {
             height,
             room: [x, y, w, h],
         } = *shot;
-        self.note(format!("{scene} as {width} by {height}, {w} by {h} at {x}, {y}"));
+        self.note(format!(
+            "{scene} as {width} by {height}, {w} by {h} at {x}, {y}"
+        ));
         for (n, pixel) in to.iter_mut().enumerate() {
             let (px, py) = (n as u32 % width, n as u32 / width);
             let in_room = (x..x + w).contains(&px) && (y..y + h).contains(&py);
@@ -106,7 +108,13 @@ fn things_are_told_once_and_in_order() {
     let mut world = world();
     let inside = view(NodeKind::Group).with([mesh(1.0), mesh(2.0)]);
     let scene = world.add(scene().with([inside, mesh(3.0)]));
-    let made = ["SceneView is 1", "Group is 2", "Mesh is 3", "Mesh is 4", "Mesh is 5"];
+    let made = [
+        "SceneView is 1",
+        "Group is 2",
+        "Mesh is 3",
+        "Mesh is 4",
+        "Mesh is 5",
+    ];
     assert_eq!(asked(), made);
     world.check();
     let told = [
@@ -288,7 +296,11 @@ fn things_are_nowhere_in_the_window() {
     assert!(calls.contains(&Call::Event(scene, EventId::Hover, EventData::Hover(true))));
     // For somebody who can't see it, it is a picture with a name.
     let tree = world.scene.access_tree();
-    let roles: Vec<_> = tree.items.iter().map(|item| (item.role, &*item.label)).collect();
+    let roles: Vec<_> = tree
+        .items
+        .iter()
+        .map(|item| (item.role, &*item.label))
+        .collect();
     assert!(roles.contains(&(Role::Image, "Rain")), "{roles:?}");
 }
 

@@ -207,7 +207,7 @@ impl<'a> Checker<'a> {
             return ty;
         };
         let why = match self.kind(bad) {
-            Ty::View | Ty::ViewRef => "a view",
+            Ty::View | Ty::ScenePart | Ty::ViewRef => "a view",
             Ty::Opaque(_) => "a handle",
             _ => "a function",
         };
@@ -230,10 +230,13 @@ impl<'a> Checker<'a> {
             return None;
         }
         seen.push(ty);
-        if matches!(
-            self.kind(ty),
-            Ty::Func { .. } | Ty::View | Ty::ViewRef | Ty::Task(_) | Ty::Opaque(_)
-        ) {
+        let kind = self.kind(ty);
+        if kind.is_view()
+            || matches!(
+                kind,
+                Ty::Func { .. } | Ty::ViewRef | Ty::Task(_) | Ty::Opaque(_)
+            )
+        {
             return Some(ty);
         }
         let parts = self.parts_of(ty);

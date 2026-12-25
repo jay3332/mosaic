@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::{Code, Expr, ExprKind, FuncId, StyleCond, ThemeId, TyId, TypeTable};
+use mosaic_ir::{Code, Expr, ExprKind, FuncId, StyleCond, ThemeId, TyId, TypeTable, ViewKind};
 use mosaic_syntax::ast::{self, ArgKind, StyleKind};
 
 use super::super::infer::{Callee, Defaults, Given};
@@ -38,7 +38,8 @@ impl<'a> Checker<'a> {
         }
         let target = self.templates.infos[id].target;
         let sig = target.and_then(|target| self.view_sig(target));
-        let every = self.every_view();
+        let kind = sig.as_ref().map(|sig| sig.shows()).unwrap_or_default();
+        let every = self.every(kind);
         let is_known = sig.is_some();
         // What every view takes isn't what a view has itself.
         let sig = sig.filter(|sig| sig.target != ViewTarget::Every);
@@ -49,7 +50,7 @@ impl<'a> Checker<'a> {
                     generics: Vec::new(),
                     params: Vec::new(),
                     this: None,
-                    ret: TypeTable::VIEW,
+                    ret: kind.ty(),
                     is_async: false,
                 }),
                 prop_defs: Vec::new(),
@@ -299,17 +300,37 @@ impl<'a> Body<'_, 'a> {
         (!found.failed).then_some(found.values)
     }
 
-    /// What the template with this code is for, if that has no size that its rules can ask for.
-    pub(in crate::body) fn template_without_size(&self) -> Option<Symbol> {
-        let Sort::Template(id) = self.c.comps[self.comp()?].sort else {
-            return None;
+    /// What the code is for, if that has no size to ask for: a component that is a thing, or the target of a template.
+    pub(in crate::body) fn without_size(&self) -> Option<(Symbol, ViewKind)> {
+        let comp = self.comp()?;
+        let Sort::Template(id) = self.c.comps[comp].sort else {
+            let of = &self.c.program.comps[comp];
+            return (of.shows == ViewKind::Thing).then_some((of.name, of.shows));
         };
         let target = self.c.templates.infos[id].target;
         let sig = target.and_then(|target| self.c.view_sig(target))?;
-        (!matches!(sig.target, ViewTarget::Comp(_))).then_some(sig.sig.name)
+        let has_size = sig.shows() == ViewKind::Flat && matches!(sig.target, ViewTarget::Comp(_));
+        (!has_size).then(|| (sig.sig.name, sig.shows()))
     }
 
-    pub(in crate::body) fn no_own_size(&mut self, of: Symbol, size: &str, at: Span) {
+    pub(in crate::body) fn no_own_size(
+        &mut self,
+        of: Symbol,
+        kind: ViewKind,
+        size: &str,
+        at: Span,
+    ) {
+        if kind == ViewKind::Thing {
+            self.report(
+                Diagnostic::error(
+                    "space.argument",
+                    at,
+                    format!("`{of}` is a thing in space, which has no `{size}`"),
+                )
+                .note("a property can say how large its shapes are"),
+            );
+            return;
+        }
         self.report(
             Diagnostic::error(
                 "template.property",

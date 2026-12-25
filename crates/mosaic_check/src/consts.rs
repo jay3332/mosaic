@@ -2,7 +2,7 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, Outcome, Why};
-use mosaic_ir::{Expr, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable};
+use mosaic_ir::{Expr, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable, ViewKind};
 
 use crate::checker::{Checker, GlobalState, Mention};
 use crate::decl::Owner;
@@ -184,8 +184,9 @@ impl<'a> Checker<'a> {
                 let mut bad = None;
                 self.has_view_or_action(ty, &mut Vec::new(), &mut bad);
                 match bad {
-                    Some(TypeTable::VIEW) => {
-                        "holds a `View`, which only exists in a component".into()
+                    Some(view) if ViewKind::of(view).is_some() => {
+                        let shown = self.show(view);
+                        format!("holds a `{shown}`, which only exists in a component")
                     }
                     Some(action) => {
                         let shown = self.show(action);
@@ -213,7 +214,7 @@ impl<'a> Checker<'a> {
         }
         seen.push(ty);
         match *self.kind(ty) {
-            Ty::View => {
+            Ty::View | Ty::ScenePart => {
                 *bad = Some(ty);
                 return;
             }

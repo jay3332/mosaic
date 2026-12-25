@@ -4,7 +4,7 @@ use mosaic_abi::EventId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Block, Cell, CellId, CellKind, Code, CompId, CompKind, Const, Expr, ExprKind, Handler,
-    HandlerEvent, TypeTable,
+    HandlerEvent, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -87,7 +87,7 @@ impl<'a> Checker<'a> {
         self.declare_params(comp, &ast.params, def, &mut members, &mut declared);
         let declared = self.declare_others(comp, def, members, declared);
         ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), declared.params),
+            sig: view_sig(ViewKind::Flat, ast.name.name, Vec::new(), declared.params),
             prop_defs: declared.prop_defs,
             cells: declared.cells,
             events: declared.events,
@@ -175,7 +175,7 @@ impl<'a> Checker<'a> {
     }
 
     fn phase(&mut self, comp: CompId, ast: &'a ast::Phase) -> Vec<Handler> {
-        let every = self.every_view();
+        let every = self.every(ViewKind::Flat);
         let mut found: Vec<Handler> = Vec::new();
         let mut names: Vec<Ident> = Vec::new();
         self.phase_here(&every, ast);

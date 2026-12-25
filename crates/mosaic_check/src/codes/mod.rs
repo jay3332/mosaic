@@ -14,6 +14,7 @@ mod gpu;
 mod items;
 mod languages;
 mod packages;
+mod space;
 mod statements;
 mod style;
 mod syntax;
@@ -53,6 +54,7 @@ const AREAS: &[&[Entry]] = &[
     items::ENTRIES,
     languages::ENTRIES,
     packages::ENTRIES,
+    space::ENTRIES,
     statements::ENTRIES,
     style::ENTRIES,
     syntax::ENTRIES,

@@ -307,7 +307,10 @@ impl PartialEq for Value {
             (Self::Image(a), Self::Image(b)) => a == b,
             (Self::Icon(a), Self::Icon(b)) => Rc::ptr_eq(a, b) || a == b,
             (Self::Numbers(a), Self::Numbers(b)) => {
-                Rc::ptr_eq(a, b) || a.iter().map(|v| v.to_bits()).eq(b.iter().map(|v| v.to_bits()))
+                Rc::ptr_eq(a, b)
+                    || a.iter()
+                        .map(|v| v.to_bits())
+                        .eq(b.iter().map(|v| v.to_bits()))
             }
             _ => false,
         }

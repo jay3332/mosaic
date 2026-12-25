@@ -70,7 +70,7 @@ mod view;
 use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
     BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
-    PatternVar, StmtKind, ThemeId, Ty, TyId, TypeTable,
+    PatternVar, StmtKind, ThemeId, Ty, TyId, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast;
 
@@ -287,6 +287,8 @@ pub(crate) struct Body<'c, 'a> {
     shown: Vec<view::Shown>,
     /// The views stand in a `Text`, which shows only strings and `Span`s.
     in_text: bool,
+    /// What can stand in the block of views around the code.
+    holds: view::Holds<'a>,
     /// The code is the condition of a rule.
     in_rule: bool,
     /// The rules around the code, and those beside them.
@@ -369,6 +371,7 @@ impl<'c, 'a> Body<'c, 'a> {
             quiet: false,
             shown: Vec::new(),
             in_text: false,
+            holds: view::Holds::default(),
             in_rule: false,
             written: view::Written::default(),
             not_bound: Vec::new(),
@@ -832,13 +835,19 @@ impl<'a> Body<'_, 'a> {
 
     /// The body of a function that is written with `=` or as a block.
     fn function_code(&mut self, code: &'a ast::FuncBody, ret: TyId, ast: &'a ast::Func) -> Expr {
+        if let Some(kind) = ViewKind::of(ret) {
+            let holds = view::Holds {
+                written: ast.ret.as_ref().map(|ty| ty.span),
+                ..view::Holds::of(kind)
+            };
+            return match code {
+                ast::FuncBody::Expr(e) => self.view_value(e.span, holds, |b, out| b.view(e, out)),
+                ast::FuncBody::Block(block) => {
+                    self.view_value(block.span, holds, |b, out| b.views(block, out))
+                }
+            };
+        }
         match code {
-            ast::FuncBody::Expr(e) if ret == TypeTable::VIEW => {
-                self.view_value(e.span, |b, out| b.view(e, out))
-            }
-            ast::FuncBody::Block(block) if ret == TypeTable::VIEW => {
-                self.view_value(block.span, |b, out| b.views(block, out))
-            }
             ast::FuncBody::Expr(e) if ret == TypeTable::VOID => {
                 let value = self.run(e);
                 let ty = match self.c.kind(value.ty) {

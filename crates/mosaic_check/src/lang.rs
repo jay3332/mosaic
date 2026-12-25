@@ -2,7 +2,7 @@
 
 use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::{
-    EnumId, FuncBody, FuncId, GenericParam, Local, StructId, TraitId, Ty, TyId, TypeTable,
+    EnumId, FuncBody, FuncId, GenericParam, Local, StructId, TraitId, Ty, TyId, TypeTable, ViewKind,
 };
 
 use crate::checker::Checker;
@@ -37,8 +37,9 @@ pub(crate) struct Lang {
     pub min: Option<FuncId>,
     pub max: Option<FuncId>,
     pub clamp: Option<FuncId>,
-    /// The declaration of the arguments that every view takes, `View` in the library. It isn't a component by itself.
-    pub every_view: Option<OtherId>,
+    /// The declarations of the arguments that every view of a kind takes, by the number of the kind. In the library they have the names of
+    /// the types, `View` and `ScenePart`. They aren't components by themselves.
+    pub every: [Option<OtherId>; ViewKind::ALL.len()],
     /// `list.at`, made here.
     pub list_at: Option<FuncId>,
     /// `map.get`, made here.

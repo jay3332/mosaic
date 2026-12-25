@@ -2,6 +2,7 @@
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_ir::ViewKind;
 use mosaic_syntax::ast::ArgKind;
 
 use super::super::Body;
@@ -67,7 +68,7 @@ impl<'a> Body<'_, 'a> {
                 ArgKind::On(handler) => handler.event,
                 _ => continue,
             };
-            let every = self.c.every_view();
+            let every = self.c.every(ViewKind::Flat);
             let is_known = every.prop(name.name).is_some() || every.event(name.name).is_some();
             if !is_known || sig.prop(name.name).is_some() || SPAN.iter().any(|n| name.name == **n) {
                 continue;

@@ -470,7 +470,10 @@ impl Walk<'_> {
         let mut area = inner.rect;
         // Where a view begins at a part of a pixel, its box can have one more or one less than the picture. That stays
         // sharp then.
-        let (width, height) = (area.left + picture.size.width, area.top + picture.size.height);
+        let (width, height) = (
+            area.left + picture.size.width,
+            area.top + picture.size.height,
+        );
         if (area.right - width).abs() <= 1.0 && (area.bottom - height).abs() <= 1.0 {
             (area.right, area.bottom) = (width, height);
         }

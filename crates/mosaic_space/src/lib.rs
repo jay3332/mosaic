@@ -464,14 +464,17 @@ mod tests {
         let around = space.around(scene);
         assert_eq!((around.middle, around.height), ([1.0, 2.0, 0.0], 4.0));
         // Twice as large, and lying on its side: up is to the right then, also for what is in it.
-        let values: [(PropId, &[f32]); 4] = [
+        let values: [(PropId, &[f32]); 5] = [
+            (PropId::At, &[1.0, 0.0, 0.0]),
             (PropId::Scale, &[2.0]),
             (PropId::Roll, &[90.0]),
             (PropId::Origin, &BOTTOM),
             (PropId::Shape, &[0.0, 2.0, 3.0, 2.0, 0.0]),
         ];
         space.describe(low, &values);
+        // The room that it had before is only forgotten when it goes.
         space.arrange(scene, &[]);
+        space.around(scene);
         space.arrange(scene, &[low]);
         let around = space.around(scene);
         let far = |a: f32, b: f32| (a - b).abs() < 1e-5;

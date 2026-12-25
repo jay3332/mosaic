@@ -21,6 +21,7 @@ mosaic_locale = { workspace = true, features = ["data"] }
 mosaic_paint.workspace = true
 mosaic_scene.workspace = true
 mosaic_shader.workspace = true
+mosaic_space.workspace = true
 mosaic_text.workspace = true
 
 [dev-dependencies]

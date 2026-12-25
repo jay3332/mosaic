@@ -167,8 +167,8 @@ impl<'a> Body<'_, 'a> {
                         };
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
-                            if let Some(of) = self.template_without_size() {
-                                self.no_own_size(of, fact, whole);
+                            if let Some((of, kind)) = self.without_size() {
+                                self.no_own_size(of, kind, fact, whole);
                                 return Target::Error;
                             }
                             return Target::Value(self.fact(fact, whole));

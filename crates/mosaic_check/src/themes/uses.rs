@@ -44,7 +44,7 @@ impl<'a> Checker<'a> {
                 let Some(on) = self.template_target(target, module) else {
                     continue;
                 };
-                if Some(on) == self.lang.every_view {
+                if self.lang.every.contains(&Some(on)) {
                     self.report(
                         Diagnostic::error(
                             "template.unknown",

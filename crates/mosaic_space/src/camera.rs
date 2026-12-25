@@ -118,11 +118,7 @@ mod tests {
     /// Where a place is seen, counted from the top left of the picture, by the formula of the specification.
     fn seen(sight: &Sight, room: [u32; 4], p: Vec3) -> (f32, f32) {
         let (turn, tilt) = (sight.turn.to_radians(), sight.tilt.to_radians());
-        let toward = vec3(
-            turn.sin() * tilt.cos(),
-            tilt.sin(),
-            turn.cos() * tilt.cos(),
-        );
+        let toward = vec3(turn.sin() * tilt.cos(), tilt.sin(), turn.cos() * tilt.cos());
         let right = vec3(turn.cos(), 0.0, -turn.sin());
         let up = toward.cross(right);
         let [x, y, width, height] = room.map(|v| v as f32);

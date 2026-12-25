@@ -2,7 +2,7 @@
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{CompId, CompKind, TyId};
+use mosaic_ir::{CompId, CompKind, TyId, ViewKind};
 use mosaic_syntax::ast::{self, ItemKind, MemberKind};
 
 use super::signature::view_sig;
@@ -41,7 +41,7 @@ impl<'a> Checker<'a> {
         self.comps[comp].written = written.collect();
         let declared = self.declare_members(comp, def);
         ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), declared.params),
+            sig: view_sig(ViewKind::Flat, ast.name.name, Vec::new(), declared.params),
             prop_defs: declared.prop_defs,
             cells: declared.cells,
             events: declared.events,
@@ -134,9 +134,7 @@ impl<'a> Checker<'a> {
 
     /// Reports properties that would hide what every view has.
     fn names_of_platform(&mut self, ast: &ast::Platform) {
-        let Some(every) = self.lang.every_view.and_then(|id| self.view_sig(id)) else {
-            return;
-        };
+        let every = self.every(ViewKind::Flat);
         for member in &ast.members {
             let MemberKind::Property(param) = &member.kind else {
                 continue;

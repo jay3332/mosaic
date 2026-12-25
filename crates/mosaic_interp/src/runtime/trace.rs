@@ -707,6 +707,7 @@ fn describe(data: &EventData) -> String {
         EventData::Scroll { offset, .. } => format!("to {}, {}", offset.x, offset.y),
         EventData::Drop(items) => format!("{} items", items.len()),
         EventData::Text(text) => format!("{text:?}"),
+        EventData::Seen(seen) => format!("{} x {}", seen.size.width, seen.size.height),
     }
 }
 

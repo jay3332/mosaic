@@ -4,13 +4,14 @@ use mosaic_abi::EventId;
 use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CompId, CompUse, Conversion, Event, Expr, ExprKind, FuncBody, FuncId, Handler,
-    HandlerEvent, Local, LocalId, Render, Stmt, StmtKind, Ty, TyId, TypeTable, View,
+    HandlerEvent, Local, LocalId, Render, Stmt, StmtKind, Ty, TyId, TypeTable, View, ViewKind,
 };
 use mosaic_syntax::ast::{self, ArgKind, ArgMode};
 
 use super::super::infer::{Callee, Defaults, Given, closure_in};
 use super::super::members::Target;
 use super::super::{Body, Direct};
+use super::space::Holds;
 use crate::comps::{ViewSig, ViewTarget};
 use crate::decl::{Def, FuncInfo, OtherId, Owner, TypeDef};
 
@@ -198,8 +199,10 @@ impl<'a> Body<'_, 'a> {
                 self.quietly(given);
                 return None;
             }
-            Target::Func { func, .. } if self.c.sig(func).ret == TypeTable::VIEW => {
-                let shows = self.view_value(inner.span, |b, out| b.view(inner, out));
+            Target::Func { func, .. } if ViewKind::of(self.c.sig(func).ret).is_some() => {
+                let shows = self.view_value(inner.span, Holds::default(), |b, out| {
+                    b.view(inner, out);
+                });
                 return self.shown_by_test(shows, TypeTable::NEVER);
             }
             _ => {
@@ -216,7 +219,8 @@ impl<'a> Body<'_, 'a> {
             }
         };
         let sig = self.c.view_sig(id)?;
-        self.c.index.types.push((inner.span, TypeTable::VIEW));
+        self.c.index.types.push((inner.span, sig.shows().ty()));
+        self.stands_here(sig.shows(), Some(given.name), inner.span);
         if let ViewTarget::Comp(comp) = sig.target
             && is_plain(&sig, given)
         {
@@ -282,7 +286,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> Option<Shows> {
         let reported = self.c.diagnostics.len();
-        let made = self.view_value(span, |b, out| b.use_component(id, given, out));
+        let holds = Holds::of(sig.shows());
+        let made = self.view_value(span, holds, |b, out| b.use_component(id, given, out));
         // The test sees what the component sends.
         let mut new = self.c.diagnostics.split_off(reported);
         new.retain(|d| !(d.code == "event.unhandled" && d.span == given.name));

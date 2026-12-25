@@ -86,6 +86,13 @@ pub enum Ty {
     Infer(u32),
 }
 
+impl Ty {
+    /// Whether its values are views, of whichever [`ViewKind`](crate::ViewKind).
+    pub const fn is_view(&self) -> bool {
+        matches!(self, Self::View | Self::ScenePart)
+    }
+}
+
 /// Integer types.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 #[allow(missing_docs)]

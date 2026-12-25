@@ -4,10 +4,12 @@ use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::visit::VisitorMut;
 use mosaic_ir::{
     BlockId, Cell, CellKind, Expr, ExprKind, FuncBody, FuncId, LocalId, Ty, TyId, TypeTable,
+    ViewKind,
 };
 use mosaic_syntax::ast;
 
 use super::attempt::DEEP;
+use super::view::Holds;
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
 use crate::checker::Mention;
 use crate::comps::CellInfo;
@@ -442,9 +444,12 @@ impl<'a> Body<'_, 'a> {
     fn lambda_body(&mut self, l: &'a ast::Lambda, shape: &Shape, known: Want) -> Expr {
         let body = &l.body;
         if let ast::ExprKind::Block(block) = &body.kind {
-            return match known {
-                Some(TypeTable::VIEW) => self.view_value(block.span, |b, out| b.views(block, out)),
-                Some(ret) => self.function_block(block, ret, None),
+            return match known.map(|ret| (ret, ViewKind::of(ret))) {
+                Some((_, Some(kind))) => {
+                    let holds = Holds::of(kind);
+                    self.view_value(block.span, holds, |b, out| b.views(block, out))
+                }
+                Some((ret, None)) => self.function_block(block, ret, None),
                 None => self.steps(block),
             };
         }
@@ -579,7 +584,7 @@ impl<'a> Body<'_, 'a> {
         // Without parameters a block is a view, and no function that gives one.
         if captures == 0
             && params > 0
-            && ret == TypeTable::VIEW
+            && ViewKind::of(ret).is_some()
             && !shape.is_async
             && let Some(block) = self.only_views(&frame, &code)
         {
