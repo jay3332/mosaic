@@ -8,15 +8,17 @@ use mosaic_base::FileId;
 use mosaic_interp::platform::{OperationId, Platform, Request};
 use mosaic_interp::{Code, Options, Runtime, Str, Trap};
 use mosaic_ir::{FuncId, Program};
+use mosaic_paint::Pixmap;
 
 use super::check::Checker;
 use super::parts::panicked;
 use super::{Backend, Ending, Job, Outcome, window};
 
-/// A world with nothing but `print` and `storage`.
+/// A world with nothing but `print` and `storage`. All pictures are as somebody has approved them.
 #[derive(Default)]
 struct World {
     printed: Rc<RefCell<Vec<String>>>,
+    pictures: Rc<RefCell<Vec<String>>>,
     storage: Vec<(String, Str)>,
 }
 
@@ -53,6 +55,11 @@ impl Platform for World {
     fn print(&mut self, line: &str) {
         self.printed.borrow_mut().push(line.to_string());
     }
+    fn matches_picture(&mut self, _: FileId, name: &str, picture: &Pixmap) -> Result<bool, Trap> {
+        let mut pictures = self.pictures.borrow_mut();
+        pictures.push(super::all_pixels(name, picture));
+        Ok(true)
+    }
 }
 
 /// Runs programs with [`mosaic_interp`].
@@ -78,8 +85,10 @@ impl Interpreter {
 
     fn go(program: &Rc<Program>, file: FileId, job: &Job, in_window: bool) -> Outcome {
         let printed: Rc<RefCell<Vec<String>>> = Rc::default();
+        let pictures: Rc<RefCell<Vec<String>>> = Rc::default();
         let world = World {
             printed: Rc::clone(&printed),
+            pictures: Rc::clone(&pictures),
             storage: Vec::new(),
         };
         let options = Options {
@@ -114,6 +123,7 @@ impl Interpreter {
         let end = catch_unwind(AssertUnwindSafe(run))
             .unwrap_or_else(|panic| Ending::Broken(panicked(&*panic).kind));
         let lines = std::mem::take(&mut *printed.borrow_mut());
+        trees.append(&mut pictures.borrow_mut());
         Outcome { lines, trees, end }
     }
 }

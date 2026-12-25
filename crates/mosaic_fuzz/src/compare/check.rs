@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, FileId, Severity};
+use mosaic_base::{Diagnostic, FileId, Severity, SourceMap};
 use mosaic_check::{Checked, Project, check};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -36,6 +36,8 @@ pub struct Accepted {
     pub levels: Rc<Levels>,
     /// The file that this one was in.
     pub file: FileId,
+    /// All files, for places in them.
+    pub sources: Rc<SourceMap>,
 }
 
 /// Checks right programs, many at once: they are modules of one package that don't import each
@@ -127,6 +129,7 @@ impl Checker {
                     .map(|result| result.map_or_else(&mut next, Err))
                     .collect();
             }
+            let sources = Rc::new(self.project.sources().clone());
             return (self.files.iter().zip(results))
                 .map(|(file, result)| match (result, &ready) {
                     (Some(finding), _) => Err(finding),
@@ -135,6 +138,7 @@ impl Checker {
                         fast: Rc::clone(fast),
                         levels: Rc::clone(levels),
                         file: *file,
+                        sources: Rc::clone(&sources),
                     }),
                     (None, Err(finding)) => Err(finding.clone()),
                 })

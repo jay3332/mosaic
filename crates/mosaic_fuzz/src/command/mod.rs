@@ -14,6 +14,8 @@ use std::process::ExitCode;
 
 #[cfg(feature = "c")]
 use crate::compare::c::{C, Way};
+#[cfg(all(feature = "c", feature = "interp"))]
+use crate::compare::native::{self, Native};
 #[cfg(feature = "js")]
 use crate::compare::js::JavaScript;
 use crate::compare::outside::Outside;
@@ -50,7 +52,9 @@ Kinds: pure      a function that uses all of the language without interfaces
   --parts a,b            what they are compared with, instead of the first five: syntax check interp opt window;
                          opt-dev, opt-speed, opt-size, window-opt-size and so on for one level of the optimizer;
                          js js-dev and c c-gcc c-dev, if they are built in, for programs without an interface;
-                         page page-dev, built in with js, for programs with one
+                         page page-dev, built in with js, for programs with one;
+                         native native-dev native-gcc native-speed native-size native-memory native-arm, built in with c, for all, with the
+                         real windows, texts and pictures. Give interp too: what is on the screen is compared with it
   --backend name=command  also runs programs with a command: it gets the path of a file, runs the test in it, and writes
                          what it does as the README says. Can be given more than once
   --shrink               makes the first program of each kind of finding small
@@ -108,6 +112,12 @@ impl Options {
         for way in Way::ALL {
             if self.parts.iter().any(|p| p == way.name()) {
                 parts = parts.with(C::new(way)?);
+            }
+        }
+        #[cfg(all(feature = "c", feature = "interp"))]
+        for way in native::Way::ALL {
+            if self.parts.iter().any(|p| p == way.name) {
+                parts = parts.with(Native::new(way)?);
             }
         }
         Ok(
@@ -225,7 +235,9 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         o.set.measures = !o.parts.iter().any(is_page);
     }
     let targets = ["js", "js-dev", "page", "page-dev", "c", "c-gcc", "c-dev"];
-    let is_target = |part: &String| targets.contains(&part.as_str());
+    let is_native = |part: &String| part.starts_with("native");
+    let is_target = |part: &String| targets.contains(&part.as_str()) || is_native(part);
+    o.set.watched = o.parts.iter().any(is_native);
     if !o.backends.is_empty() || o.parts.iter().any(is_target) {
         o.set.allowed.works = false;
     }

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use mosaic_abi::{EventId, NodeKind, PropId, Role};
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Role};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::style::{Cond, Layer, Slot, Source, Style, StyleValue};
 use mosaic_ir::{Expr, ExprKind, Node, Ty};
@@ -28,6 +28,31 @@ pub(super) enum Found {
         value: js::Expr,
         bits: u32,
     },
+}
+
+/// When the conditions around a value are asked.
+#[derive(Clone, Copy)]
+pub(super) enum Asked<'a> {
+    /// With the value.
+    Now,
+    /// As this view leaves: what the program computes is as it was at the last update, and `hovered` and its like as they are then.
+    Leaving(&'a js::Expr),
+}
+
+/// All that a style says about a property, each with the condition around it. What comes later wins.
+pub(super) type Given<'a> = Vec<(Option<&'a Cond>, Option<&'a StyleValue>)>;
+
+pub(super) fn given(style: &Style, prop: PropId) -> Given<'_> {
+    let base = style.base.iter().map(|entry| (None, entry));
+    let rules = (style.rules.iter()).flat_map(|rule| {
+        rule.values
+            .iter()
+            .map(move |entry| (Some(&rule.cond), entry))
+    });
+    base.chain(rules)
+        .filter(|(_, (p, _))| *p == prop)
+        .map(|(cond, (_, value))| (cond, Some(value)))
+        .collect()
 }
 
 /// The elements of a view that attributes go to.
@@ -467,13 +492,14 @@ impl<'p> Gen<'p> {
     // Conditions
 
     /// A condition of a style as an expression, with the cells that it depends on.
-    fn condition(&mut self, layer: &Layer<'p>, cond: &Cond) -> (js::Expr, u32) {
+    fn condition(&mut self, layer: &Layer<'p>, cond: &Cond, asked: Asked<'_>) -> (js::Expr, u32) {
         match cond {
             Cond::Slot(index) => {
                 let (slot, is_some) = self.slot(layer, *index);
                 let slot = *slot;
                 let (stmts, value, bits) = self.slot_value(&slot, |_| HashMap::new());
-                let value = if stmts.is_empty() {
+                let is_now = matches!(asked, Asked::Now) || bits == 0;
+                let value = if stmts.is_empty() && is_now {
                     value
                 } else {
                     self.computed_early(stmts, value, bits)
@@ -492,10 +518,11 @@ impl<'p> Gen<'p> {
                 let least = js::Expr::binary(Binary::Ge, width.clone(), from);
                 let less = js::Expr::binary(Binary::Lt, width, below);
                 let both = js::Expr::binary(Binary::And, least, less);
-                (
-                    js::Expr::cond(known.into(), both, js::Expr::Bool(false)),
-                    bits,
-                )
+                let value = js::Expr::cond(known.into(), both, js::Expr::Bool(false));
+                match asked {
+                    Asked::Now => (value, bits),
+                    Asked::Leaving(_) => (self.computed_early(Vec::new(), value, bits), bits),
+                }
             }
             Cond::Dark | Cond::ReducedMotion | Cond::CanHover | Cond::WindowWidth(_) => {
                 let media = match cond {
@@ -517,9 +544,15 @@ impl<'p> Gen<'p> {
                 );
                 (query.member("matches"), 0)
             }
-            Cond::Interaction(_) => (js::Expr::Bool(false), 0),
+            Cond::Interaction(what) => match asked {
+                Asked::Now => (js::Expr::Bool(false), 0),
+                Asked::Leaving(node) => {
+                    let args = vec![js::Expr::str(selector_of(*what))];
+                    (js::Expr::method(node.clone(), "matches", args), 0)
+                }
+            },
             Cond::Not(inner) => {
-                let (value, bits) = self.condition(layer, inner);
+                let (value, bits) = self.condition(layer, inner, asked);
                 (value.negated(), bits)
             }
             Cond::All(parts) | Cond::Any(parts) => {
@@ -528,7 +561,7 @@ impl<'p> Gen<'p> {
                 let mut all = None;
                 let mut bits = 0;
                 for part in parts {
-                    let (value, more) = self.condition(layer, part);
+                    let (value, more) = self.condition(layer, part, asked);
                     bits |= more;
                     all = Some(match all {
                         Some(all) => js::Expr::binary(op, all, value),
@@ -562,31 +595,31 @@ impl<'p> Gen<'p> {
         if !element::has(style, prop) {
             return None;
         }
-        let mut given: Vec<(Option<&Cond>, &StyleValue)> = Vec::new();
-        for (p, value) in &style.base {
-            if *p == prop {
-                given.push((None, value));
-            }
-        }
-        for rule in &style.rules {
-            for (p, value) in &rule.values {
-                if *p == prop {
-                    given.push((Some(&rule.cond), value));
-                }
-            }
-        }
-        let mut all = js::Expr::Undefined;
+        let given = given(style, prop);
+        Some(self.found_when(given, layer, js::Expr::Undefined, Asked::Now))
+    }
+
+    /// The same for something that has conditions around it, or `otherwise` if none of them holds. A value that isn't there is `undefined`.
+    pub(super) fn found_when(
+        &mut self,
+        given: Given<'_>,
+        layer: &Layer<'p>,
+        otherwise: js::Expr,
+        asked: Asked<'_>,
+    ) -> Found {
+        let mut all = otherwise;
         let mut bits = 0;
         let mut stmts = Vec::new();
         for (cond, value) in given {
             let value = match value {
-                StyleValue::Const(value) => self.fixed(value.expr()),
-                StyleValue::Token(token) => {
+                None => js::Expr::Undefined,
+                Some(StyleValue::Const(value)) => self.fixed(value.expr()),
+                Some(StyleValue::Token(token)) => {
                     let (value, more) = self.token_here(*token);
                     bits |= more;
                     value
                 }
-                StyleValue::Slot(index) => {
+                Some(StyleValue::Slot(index)) => {
                     let slot = *self.slot(layer, *index).0;
                     let (mut before, value, more) = self.slot_value(&slot, |_| HashMap::new());
                     bits |= more;
@@ -597,17 +630,17 @@ impl<'p> Gen<'p> {
             all = match cond {
                 None => value,
                 Some(cond) => {
-                    let (test, more) = self.condition(layer, cond);
+                    let (test, more) = self.condition(layer, cond, asked);
                     bits |= more;
                     js::Expr::cond(test, value, all)
                 }
             };
         }
-        Some(Found::Computed {
+        Found::Computed {
             stmts,
             value: all,
             bits,
-        })
+        }
     }
 
     /// A constant.
@@ -659,5 +692,20 @@ impl Found {
             Self::Constant(value) => (Vec::new(), value, 0),
             Self::Computed { stmts, value, bits } => (stmts, value, bits),
         }
+    }
+}
+
+/// Finds a view that is in this state, whatever kind of view it is.
+fn selector_of(what: Interaction) -> &'static str {
+    match what {
+        Interaction::Hovered => ":hover",
+        Interaction::Pressed => ":active",
+        Interaction::Focused => ":focus-within",
+        Interaction::FocusVisible => ":focus-visible,:has(:focus-visible)",
+        Interaction::Disabled => {
+            ":disabled,:has(>:disabled),[aria-disabled=true],:disabled *,[aria-disabled=true] *"
+        }
+        Interaction::Selected => "[aria-selected=true],[aria-current=page],[aria-current=true]",
+        Interaction::Checked => "[aria-checked=true],[aria-pressed=true]",
     }
 }

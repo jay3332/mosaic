@@ -74,6 +74,12 @@ test('dismiss: a press is outside only if it begins and ends outside', async () 
   };
   same([await press('in', 'out'), await press('out', 'in'), await press('out', 'also')], [[], [], ['dismiss']]);
 });
+test('dismiss: a press does not close a layer that it opens', async () => {
+  listen();
+  const { stage, open } = withLayer('<p style="height:40px">inside</p>', { _anchor: 0 }), host = stage.querySelector('#host');
+  host._down = () => open(true), await input('click', ...middle(host)), await frames(), same([taken(), m.layers.length], [['host clicked'], 1]);
+  await input('click', 700, 100), await frames(), same([taken(), m.layers.length], [['dismiss'], 0]);
+});
 test('events inside a layer do not reach what it is attached to', async () => {
   listen();
   const { open, el } = withLayer('<p id=p style="height:40px">inside</p>');

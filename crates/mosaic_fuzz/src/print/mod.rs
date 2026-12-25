@@ -12,7 +12,7 @@ use std::fmt::Write;
 use crate::ast::*;
 use crate::ui::View;
 
-pub use case::{case, script};
+pub use case::{SEEN, case, script};
 pub use expr::{char_literal, literal, string_literal};
 
 /// The text of a program, with a line break at the end.

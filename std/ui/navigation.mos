@@ -110,7 +110,6 @@ export component NavItem {
     when pressed && !here && !disabled { set background = color.press  set color = color.text },
     when disabled { set opacity = 50%  set cursor = .not_allowed },
     when focus_visible { set shadow = shadow.focus },
-    on click => router.push(href),
   ) {
     if let mark = icon { Icon(mark, size: control.icon) }
     if let start = lead {

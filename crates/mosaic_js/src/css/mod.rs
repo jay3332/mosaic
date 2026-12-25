@@ -28,7 +28,7 @@
 //!
 //! # Limits
 //!
-//! - What the runtime plays (`enter`, `exit`, and `animate` for a new place among siblings) is that without conditions around it.
+//! - `animate` for a new place among siblings, and an `enter` that runs once, don't follow `hovered` and its like in the conditions around them.
 //! - The distance of `enter` and `exit` is exact if the view's own `scale` and `rotate` are the same in all states, and it isn't an icon that is
 //!   turned and mirrored.
 //! - If themes have different `motion.enter` or `motion.exit`, transitions without a motion of their own have that of the first theme.
@@ -85,7 +85,7 @@ pub use view::{Meaning, ViewId};
 pub use web::{Choice, Count};
 pub use when::What;
 
-pub(crate) use motion::motion_script;
+pub(crate) use motion::{is_animation, motion_script};
 pub(crate) use text::number;
 pub(crate) use theme::named_token;
 
@@ -287,7 +287,8 @@ pub struct ViewCss {
     pub values: Vec<Value>,
     /// There is a gradient that needs an element of its own.
     pub has_gradient: bool,
-    /// `enter`, as far as the runtime plays it.
+    /// `enter`, as far as the runtime plays it. This one and the next two aren't there if there are conditions around them: then the program finds out
+    /// which one holds.
     pub enter: Option<Played>,
     /// `exit`
     pub exit: Option<Played>,
