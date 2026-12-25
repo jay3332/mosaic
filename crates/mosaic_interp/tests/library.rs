@@ -273,6 +273,33 @@ export component App {
     assert!((60..80).all(|x| (0..20).all(|y| picture.get(x, y) == white)));
 }
 
+/// An SVG has as many pixels as it needs where it is shown, already in the first picture.
+#[test]
+fn drawings_are_sharp_in_every_size() {
+    let mut session = session(
+        r#"
+export component App {
+  // 8 px large, and its left half is red.
+  computed half = image.bytes("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><path fill='red' d='M0 0h4v8H0z'/></svg>".to_bytes())
+  Row(size: .hug, background: #ffffff) {
+    Image(half, label: .decorative, size: 80px)
+    Box(size: 80px, background: .picture(half)) {}
+    Image(half, label: .decorative, size: 8px)
+  }
+}
+"#,
+        200.0,
+        80.0,
+    );
+    let picture = session.picture();
+    for (left, half) in [(0, 40), (80, 40), (160, 4)] {
+        let row = (0..2 * half).map(|x| picture.get(left + x, 40));
+        let red = row.take_while(|color| *color == 0xff00_00ff).count();
+        let next = picture.get(left + half, 40);
+        assert_eq!((red as i32, next), (half, 0xffff_ffff), "at {left}");
+    }
+}
+
 /// A video: each frame is a new picture, and what nobody shows any more is forgotten.
 #[test]
 fn a_new_picture_in_every_frame() {
