@@ -188,6 +188,73 @@ fn a_lock_that_somebody_changed() {
     assert_eq!(errors[0], merge);
 }
 
+/// Who has a newer `mosaic` shares the file with who has an older one, and that must not lose what the newer one wrote.
+#[test]
+fn a_lock_from_a_newer_mosaic() {
+    let folder = Folder::new("newer");
+    folder.release("charts", "1.0.0", "");
+    folder.release("icons", "1.0.0", "");
+    let (charts, icons) = (folder.url("charts"), folder.url("icons"));
+    folder.app(&format!(
+        "charts = {{ git = \"{charts}\", version = \"1.0\" }}\n"
+    ));
+    assert_eq!(folder.check().diagnostics, []);
+    let lock = folder.lock();
+    assert!(lock.contains("\nformat = 1\n\n[[package]]\n"), "{lock}");
+
+    let newer = lock.replace("format = 1", "format = 2") + "[[tag]]\nof = 0\n";
+    folder.write("app/mosaic.lock", &newer);
+    let expected = "`mosaic.lock` was written by a newer `mosaic`, so this one has to be updated";
+    let found = folder.check();
+    assert_eq!(messages(&found), [expected]);
+    assert!(found.diagnostics[0].is_error());
+    // No other command writes there either.
+    folder.release("charts", "1.1.0", "");
+    for change in [
+        folder.add(&format!("{icons}@1.0"), None),
+        folder.update(&[], false),
+        folder.remove(&["icons"]),
+    ] {
+        assert_eq!(messages(&change.unwrap().packages), [expected]);
+        assert_eq!(folder.lock(), newer);
+    }
+
+    // The newer one writes while this one is at work.
+    folder.write("app/mosaic.lock", "");
+    let (resolver, mut texts) = (folder.resolver(), texts());
+    let mut found = resolver.find(&folder.at("app"), None, &mut texts);
+    folder.write("app/mosaic.lock", &newer);
+    found.save_lock();
+    assert_eq!(folder.lock(), newer);
+}
+
+/// The number comes with the next change. Until then the file is as good as it was, and a check that changes files for
+/// nothing is in the way of who looks at what they have changed.
+#[test]
+fn a_lock_from_before_there_were_numbers() {
+    let folder = Folder::new("older");
+    folder.release("charts", "1.0.0", "");
+    let charts = folder.url("charts");
+    folder.app(&format!(
+        "charts = {{ git = \"{charts}\", version = \"1.0\" }}\n"
+    ));
+    assert_eq!(folder.check().diagnostics, []);
+    let lock = folder.lock();
+    let older = lock.replace("format = 1\n", "");
+    folder.write("app/mosaic.lock", &older);
+    assert_eq!(folder.check().diagnostics, []);
+    assert_eq!(folder.lock(), older);
+
+    folder.release("charts", "1.1.0", "");
+    folder.update(&[], false).unwrap();
+    let written = folder.lock();
+    assert!(
+        written.starts_with(&lock[..lock.find("[[package]]").unwrap()]),
+        "{written}"
+    );
+    assert!(written.contains("version = \"1.1.0\""), "{written}");
+}
+
 /// Fetching takes a while, and other commands write their results in the meantime.
 #[test]
 fn what_others_write_meanwhile() {

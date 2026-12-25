@@ -61,6 +61,7 @@ The project that is built can be a stranger's, too: its `.git/config` could name
 Beyond a limit, `git` is stopped together with all that it has started. If `mosaic` itself is killed, `git` goes on until the server has sent everything.
 
 A version is refused if one of its paths can't exist on every system: names such as `con` or `a:b`, a dot or a space at the end, two that are the same on some of them, such as `a.mos` and `A.mos`, or `é` written in two ways. Links, submodules and everything whose name starts with a dot are left out, and don't count for the hash.
+
 An address begins with `https://` or `ssh://`, looks like `git@github.com:ana/charts`, or begins with `file:///` for a folder on the same computer. This holds for the project that is built as well as for packages of others, and `add` says what to write in the place of another one. With `http://` and `git://`, anybody on the way could give other files the first time, when no lock has a hash yet. `file://server/x` is a folder of another computer on Windows, and looking there can sign in to it.
 
 `git` follows a server to another `https://` address, but not to `http://`. For a server in the own network that speaks nothing else, everybody who needs it can write this into the settings of `git`. It is their decision then, and not the one of the package:
@@ -82,6 +83,8 @@ A `mosaic.toml` has at most 256 kB, a `mosaic.lock` 16 MB.
 `add` and `update` write the file only if the packages could be found with it. If somebody else changes it in the meantime, they start again with the new text. Several commands at once wait for each other. Editors don't, so what they save in the moment between the last look and the new file, some microseconds, would be lost.
 
 `mosaic.lock` is written only when every package could be read and has no mistake (except for packages that depend on each other in a circle, which hides nothing): a mistake can hide a dependency, and without its entry the next build would take whatever commit the tag names by then. What others write there during a download stays.
+
+`format = 1` at the top says how the file is written. A lock with a larger number comes from a newer `mosaic`: this is an error with one sentence, and no command writes there. A lock without the number is as good as one with it, and gets it when it is written for another reason. Whoever changes the file so that an older `mosaic` would misread it, or lose something from it, makes the number larger. A new table that others may leave alone needs no new number, because everything but the packages stays letter by letter.
 
 ## Tests
 

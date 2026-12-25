@@ -755,6 +755,93 @@ by = "ana"
     assert_eq!((lock.versions.len(), errors.len()), (0, 1));
 }
 
+/// The number is added where it belongs to no table, and nothing else changes.
+#[test]
+fn the_form_of_a_lock() {
+    let title =
+        "# Written by `mosaic`. Keep it with the sources, so that everybody builds the same.";
+    let entry = "[[package]]\ngit = \"https://a.b/c\"\nversion = \"1.2.0\"\ncommit = \"0123456789012345678901234567890123456789\"\nhash = \"sha256:00\"\n";
+    for (text, expected) in [
+        ("", format!("{title}\nformat = 1\n")),
+        (entry, format!("{title}\nformat = 1\n\n{entry}")),
+        // As it was until there was a number.
+        (
+            &format!("{title}\n\n{entry}"),
+            format!("{title}\nformat = 1\n\n{entry}"),
+        ),
+        (
+            &format!("{title}\r\n\r\n# More.\r\n\n{entry}"),
+            format!("{title}\r\nformat = 1\r\n\r\n# More.\n\n{entry}"),
+        ),
+        (
+            &format!("# Ours.\n{title}\n# More.\nby = \"x\"\n\n{entry}\n[format.x]\na = 1"),
+            String::new(),
+        ),
+        (
+            &format!("# Ours.\n{title}\n# More.\nby = \"x\"\n\n{entry}\n[kernel.x]\na = 1"),
+            format!(
+                "# Ours.\n{title}\nformat = 1\n# More.\nby = \"x\"\n\n{entry}\n[kernel.x]\na = 1\n"
+            ),
+        ),
+        (
+            &format!("by = \"\"\"\n{title}\n\"\"\"\n"),
+            format!("{title}\nformat = 1\n\nby = \"\"\"\n{title}\n\"\"\"\n"),
+        ),
+        // Somebody has written it in another way or place.
+        (
+            &format!("format = 0x1 # first\n\n{entry}"),
+            format!("{title}\n\nformat = 0x1 # first\n\n{entry}"),
+        ),
+        (
+            &format!("\u{feff}{entry}"),
+            format!("{title}\nformat = 1\n\n{entry}"),
+        ),
+    ] {
+        let (lock, errors) = lock::Lock::read(FILE, text);
+        if expected.is_empty() {
+            assert_eq!(errors.len(), 1, "{text}");
+            continue;
+        }
+        assert_eq!(errors, [], "{text}");
+        assert_eq!(lock.write(), expected);
+        let (again, errors) = lock::Lock::read(FILE, &expected);
+        assert_eq!((again.write(), errors), (expected, vec![]));
+    }
+    // A key of a table is something else.
+    let text = format!("{entry}format = 2\n[kernel]\nformat = 3\n");
+    assert_eq!(lock::Lock::read(FILE, &text).1, []);
+}
+
+/// Whatever else is in such a file can look wrong, and nothing of that is worth a word.
+#[test]
+fn a_lock_with_another_form() {
+    let newer = "`mosaic.lock` was written by a newer `mosaic`, so this one has to be updated";
+    let wrong = "`format` in `mosaic.lock` has to be 1, which stands for how the file is written";
+    for (value, expected, is_fixed) in [
+        ("2", newer, false),
+        ("9223372036854775807", newer, false),
+        ("0", wrong, true),
+        ("-1", wrong, true),
+        ("\"1\"", wrong, true),
+        ("1.0", wrong, true),
+        ("true", wrong, true),
+        ("[1]", wrong, false),
+        ("{ a = 1 }", wrong, false),
+    ] {
+        for rest in ["", "\n[[package]]\ngit = 5\n", "\npackage = 7\nx = = 1\n"] {
+            let text = format!("format = {value}\n{rest}");
+            let (lock, errors) = lock::Lock::read(FILE, &text);
+            assert_eq!(lock.versions, []);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            let fixed = is_fixed.then(|| format!("format = 1\n{rest}"));
+            assert_eq!(
+                show(&text, &errors[0]),
+                (value.to_owned(), expected.to_owned(), fixed)
+            );
+        }
+    }
+}
+
 /// Another version of these tools, or a person, may write the same in another way or more of it.
 #[test]
 fn a_lock_that_others_wrote_in_their_way() {
