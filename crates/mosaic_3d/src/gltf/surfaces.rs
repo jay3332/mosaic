@@ -73,9 +73,10 @@ type Pack = (
     ) -> std::result::Result<Option<Arc<Texture>>, Error>,
     u8,
 );
-const COLOR: Pack = (texture::color, 0);
+const COLOR: Pack = (|a, b, look| texture::color(a, b, false, look), 0);
 const RELIEF: Pack = (texture::relief, 1);
 const GLOW: Pack = (texture::glow, 2);
+const SOLID: Pack = (|a, b, look| texture::color(a, b, true, look), 3);
 
 pub(super) struct Surfaces {
     /// The files of all pictures, as they are, until one is needed.
@@ -336,7 +337,8 @@ impl Surfaces {
         m.textures = Textures {
             color: match glass {
                 Some(glass) => self.glass(&glass, color, &mut m.color, data)?,
-                None => self.laid(COLOR, color, with_color, data)?,
+                None if m.cover == Cover::Whole => self.laid(SOLID, color, with_color, data)?,
+                None => self.laid(COLOR, color, None, data)?,
             },
             relief: self.laid(RELIEF, normal, rough_metal, data)?,
             glow: self.laid(GLOW, glow, with_glow, data)?,
@@ -504,6 +506,31 @@ mod tests {
         assert_eq!(read(2), Err(Error::TooLarge("a model")));
         // Those that are there already cost nothing.
         assert_eq!(read(1), Ok((4096, 1)));
+    }
+
+    /// What is transparent in a picture counts for something opaque like the rest of it.
+    #[test]
+    fn opacity_that_does_not_count() {
+        let json = r#"{"images":[{"uri":"a"}],"textures":[{"source":0}],"materials":[
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"alphaMode":"MASK"}]}"#;
+        let json = Json::parse(json).unwrap();
+        let hidden = mosaic_image::encode_png(&mosaic_image::Pixels {
+            width: 2,
+            height: 1,
+            data: vec![255, 0, 0, 0, 0, 0, 255, 255],
+        });
+        let hidden = hidden.unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut surfaces = Surfaces::new(&json);
+        let mut file = |_: &str| Some(hidden.clone());
+        surfaces.fetch(&mut data, &mut file).unwrap();
+        for (i, right) in [[188, 0, 188], [0, 0, 255]].into_iter().enumerate() {
+            let made = surfaces.material(Some(i), &mut data).unwrap();
+            let color = made.material.textures.color.as_ref().unwrap();
+            let [r, g, b, _] = color.texture.levels[1].pixels[0];
+            assert_eq!([r, g, b], right);
+        }
     }
 
     /// There has to be room for all textures and one more picture, but not for all pictures.
