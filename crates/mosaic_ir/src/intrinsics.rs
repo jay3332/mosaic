@@ -300,6 +300,7 @@ mod tests {
                     "router.",
                     // Runs a function that waits.
                     "List.map_async",
+                    "in_background",
                     "claim",
                 ]
                 .iter()

@@ -402,7 +402,9 @@ impl Visitor for Own<'_> {
         }
         match &e.kind {
             ExprKind::Cell(cell) => self.uses_cell(*cell, e.span),
-            ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => self.uses_func(*func, e.span),
+            ExprKind::Call(func, ..)
+            | ExprKind::Closure(func, _)
+            | ExprKind::Background(func, _) => self.uses_func(*func, e.span),
             _ => {}
         }
         read::walk_expr(self, e);

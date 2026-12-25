@@ -290,7 +290,7 @@ impl Visitor for Calls<'_> {
             ExprKind::Call(func, args, _) | ExprKind::CallMut(func, args, ..) => {
                 self.call(*func, args, e.span);
             }
-            ExprKind::Closure(func, _) => self.func(*func),
+            ExprKind::Closure(func, _) | ExprKind::Background(func, _) => self.func(*func),
             _ => {}
         }
         read::walk_expr(self, e);

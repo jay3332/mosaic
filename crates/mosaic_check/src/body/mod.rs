@@ -12,6 +12,7 @@ mod arguments;
 mod asset;
 mod assigned;
 mod async_;
+mod background;
 mod behind;
 mod call;
 mod collections;
@@ -172,6 +173,8 @@ struct Frame {
     handler: Option<Brings>,
     /// The type that is expected for the lambda isn't `async`.
     sync_wanted: bool,
+    /// The lambda runs in the background.
+    is_work: bool,
     /// The lambda does something that no lambda can.
     is_wrong: bool,
     /// `e?` returned `none` from a lambda whose result nobody has said.
@@ -208,6 +211,8 @@ struct Brings {
 struct Passing {
     /// The parameter is declared with a type of functions that have no effects.
     must_be_pure: bool,
+    /// It is what `in_background` gets.
+    is_work: bool,
 }
 
 /// What a call does with functions that it is given.
@@ -313,6 +318,8 @@ pub(crate) struct Body<'c, 'a> {
     not_first: Option<(Span, Span)>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
+    /// The next argument is what `in_background` gets.
+    starts_work: bool,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
     implied: Want,
     /// Nobody needs to hear that a type isn't known, because something around it was reported.
@@ -374,6 +381,7 @@ impl<'c, 'a> Body<'c, 'a> {
             statement: None,
             not_first: None,
             passing: None,
+            starts_work: false,
             implied: None,
             quiet_implied: false,
             skipping: (Span::default(), Vec::new()),
@@ -400,6 +408,7 @@ impl<'c, 'a> Body<'c, 'a> {
             lambda: None,
             handler: None,
             sync_wanted: false,
+            is_work: false,
             is_wrong: false,
             returns_none: false,
             last: None,

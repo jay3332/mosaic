@@ -315,7 +315,8 @@ impl<'p> Walk<'p> {
             | ExprKind::Emit(_, parts)
             | ExprKind::CallService(_, _, parts)
             | ExprKind::CallTrait { values: parts, .. }
-            | ExprKind::Closure(_, parts) => self.all(parts),
+            | ExprKind::Closure(_, parts)
+            | ExprKind::Background(_, parts) => self.all(parts),
             ExprKind::Map(entries) => {
                 for (key, value) in entries.iter().rev() {
                     self.all([key, value]);
@@ -377,6 +378,7 @@ impl<'p> Walk<'p> {
             ExprKind::Const(_)
             | ExprKind::None
             | ExprKind::Cell(_)
+            | ExprKind::Known(_)
             | ExprKind::Global(_)
             | ExprKind::Token(_)
             | ExprKind::ServiceCell(..)

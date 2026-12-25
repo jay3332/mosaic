@@ -4,6 +4,7 @@
 mod again;
 mod apps;
 mod assets;
+mod background;
 mod body;
 mod bounds;
 mod checker;
