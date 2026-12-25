@@ -1,4 +1,5 @@
-// Chapter 13: a scroll bar goes away a while after the last movement. At exactly this time the window asked for frames again and again.
+// Chapter 19, "Rendering": motion takes no time in a test. The scroll bar that shows while the button comes into view went on fading, so the
+// test stopped with `turn.endless` 800 ms later.
 
 component App {
   Scroll {

@@ -4,7 +4,7 @@ use mosaic_abi::{Axis, Cursor, EventId, Interaction, NodeKind, PropId};
 
 use super::super::{Spec, block, column, view};
 use super::Stage;
-use crate::{Ask, Point, PointerAction, Value};
+use crate::{Ask, Point, PointerAction, Scene, Value};
 
 const WHITE: u32 = 0xffff_ffff;
 const NOTHING: [&str; 0] = [];
@@ -67,16 +67,19 @@ fn they_come_and_go() {
 
 #[test]
 fn without_motion_they_go_with_the_frame_that_they_ask_for() {
-    let mut stage = stage(Axis::Vertical, 200.0, 400.0);
-    stage.scene.set_reduced_motion(true);
-    stage.wheel(10.0, 10.0, 0.0, 30.0);
-    let frame = stage.check();
-    let moved = stage.now;
-    assert!(shown(&stage).is_some());
-    assert_eq!(frame.next, Some(moved + 800.0));
-    stage.now = moved + 784.0;
-    let frame = stage.check();
-    assert_eq!((shown(&stage), frame.next), (None, None));
+    // The second is for tests, in which motion takes no time.
+    for still in [Scene::set_reduced_motion, Scene::set_still] {
+        let mut stage = stage(Axis::Vertical, 200.0, 400.0);
+        still(&mut stage.scene, true);
+        stage.wheel(10.0, 10.0, 0.0, 30.0);
+        let frame = stage.check();
+        let moved = stage.now;
+        assert!(shown(&stage).is_some());
+        assert_eq!(frame.next, Some(moved + 800.0));
+        stage.now = moved + 784.0;
+        let frame = stage.check();
+        assert_eq!((shown(&stage), frame.next), (None, None));
+    }
 }
 
 #[test]
