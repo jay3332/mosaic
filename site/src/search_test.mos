@@ -1,0 +1,268 @@
+//! What `site/script.js` finds in a few pages of the site, for many words. The results were written down from there.
+
+import search.{Index, excerpt, search, words_of}
+
+const pages: Index = Index(
+  sections: ["Guide", "Reference", "Messages", "Examples", "Agents", "", "Specification"],
+  pages: [
+    (
+      "guide/state",
+      "State",
+      0,
+      [
+        (
+          "",
+          "",
+          "The card of the last chapter never changes. A program becomes one when it remembers something, and shows it.",
+        ),
+        (
+          "remember-a-number",
+          "Remember a number",
+          "state page = 1 is something that the component remembers. It begins with 1. When it changes, everything on the screen that depends on it changes too. You don't tell the",
+        ),
+        (
+          "what-follows-from-it",
+          "What follows from it",
+          "A book has a number of pages, and you want to know how much is left. You could remember that too, and change it with every click. Don't: two things that must agree will",
+        ),
+        (
+          "more-than-one-step",
+          "More than one step",
+          "Handlers can do several things, in braces. If two of them do the same, give it a name with func: count: int is what the function wants to be told: a whole number that it",
+        ),
+      ],
+    ),
+    (
+      "guide/layout",
+      "Layout",
+      0,
+      [
+        (
+          "",
+          "",
+          "Layout decides how large everything is and where it goes. In Mosaic it follows a few rules that are the same on every system. This chapter has all that you need for most",
+        ),
+        (
+          "who-decides",
+          "Who decides",
+          "A view tells how large it would like to be: a text as wide as its words, a container as large as its children. The container shares out the space that it has. Each child",
+        ),
+        (
+          "sizes",
+          "Sizes",
+          "width or height Means Nothing As large as what is inside; stretched if the container stretches 320px Exactly that 50% Half of the container .fill All the space that is",
+        ),
+        (
+          "when-space-is-short",
+          "When space is short",
+          "In a Row that is too narrow, texts become narrower first and wrap. Sizes in px never shrink. So give the text that may be cut fill: true and overflow: .ellipsis, and",
+        ),
+      ],
+    ),
+    (
+      "reference/Button",
+      "Button",
+      1,
+      [
+        (
+          "",
+          "",
+          "Does something when pressed. use Primary for the main action of a screen, at most one; use Danger for what can't be undone; use Quiet in toolbars and lists; use Small and",
+        ),
+        ("in-a-program", "In a program", "From apps/chat/src/room.mos."),
+        (
+          "properties",
+          "Properties",
+          "children: View icon: IconData? = none busy: bool = false Shows a spinner and ignores presses.",
+        ),
+        ("events", "Events", "on click() It also takes everything that all views take."),
+      ],
+    ),
+    (
+      "reference/Text",
+      "Text",
+      1,
+      [
+        ("", "", "Text. Strings in a children block become this."),
+        ("in-a-program", "In a program", "From apps/board/src/columns.mos."),
+        (
+          "properties",
+          "Properties",
+          "text: string = \"\" children: View Spans, instead of text. overflow: Overflow = .wrap max_lines: int = 0 0 is unlimited, except that .ellipsis alone means 1. underline:",
+        ),
+      ],
+    ),
+    (
+      "reference/TextField",
+      "TextField",
+      1,
+      [
+        ("", "", "One line of text."),
+        ("in-a-program", "In a program", "From mail/src/screens/compose.mos."),
+        (
+          "properties",
+          "Properties",
+          "label: string value: string placeholder: string = \"\" hint: string = \"\" error: string = \"\" What is wrong with the value; empty when it is fine. icon: IconData? = none",
+        ),
+        (
+          "events",
+          "Events",
+          "on change(value: string) on submit?() It also takes everything that all views take.",
+        ),
+      ],
+    ),
+    (
+      "reference/IconButton",
+      "IconButton",
+      1,
+      [
+        (
+          "",
+          "",
+          "A button that is only an icon. label says what it does, to assistive technology and in a tooltip.",
+        ),
+        ("in-a-program", "In a program", "From sketch.mos."),
+        (
+          "properties",
+          "Properties",
+          "icon: IconData label: string active: bool = false Stays highlighted, for things that are switched on.",
+        ),
+        ("events", "Events", "on click() It also takes everything that all views take."),
+      ],
+    ),
+    (
+      "reference/language/style",
+      "Style",
+      1,
+      [
+        (
+          "",
+          "",
+          "Tokens. A theme holds groups of typed tokens, used as color.accent. Themes extend another theme, or the standard Base theme, so every standard token always has a value. A",
+        ),
+      ],
+    ),
+    (
+      "reference/messages/style.literal",
+      "style.literal",
+      2,
+      [
+        (
+          "",
+          "",
+          "A fixed value where the theme has one. Colors, space, fonts, radii, shadows and motion come from the theme, so that everything fits together and can be changed in one",
+        ),
+        ("wrong", "Wrong", ""),
+        ("right", "Right", ""),
+      ],
+    ),
+    ("examples/counter", "Counter", 3, [("", "", "State, events and a test.")]),
+    (
+      "spec/style",
+      "Style, themes and templates",
+      6,
+      [
+        ("style-tokens", "Tokens", ""),
+        ("style-themes", "Themes", ""),
+        ("style-dark", "Light and dark", ""),
+        ("style-parts", "The theme of a part", ""),
+      ],
+    ),
+  ],
+)
+
+/// Where the results lead, the best one first.
+func found(query: string) -> List<string> = search(pages, words_of(query)).map(f => f.to)
+
+/// A line of the text, with brackets around what is marked.
+func marked(text: string, query: string) -> string {
+  let words = excerpt(text, words_of(query))
+  return words.map(w => if w.style == .strong { "[${w.text}]" } else { w.text }).join("")
+}
+
+test "finds what the script finds, in the same order" {
+  expect found("state") == ["/guide/state", "/examples/counter"]
+  expect found("button") == ["/reference/Button", "/reference/IconButton"]
+  expect found("text") == ["/reference/Text", "/reference/TextField", "/guide/layout#who-decides"]
+  expect found("Text field") == ["/reference/TextField"]
+  expect found("on click") == ["/reference/Button#events", "/reference/IconButton#events"]
+  expect found("color") == ["/reference/language/style", "/reference/messages/style.literal"]
+  expect found("dark") == ["/spec/style#style-dark"]
+  expect found("theme") == ["/spec/style", "/reference/language/style", "/reference/messages/style.literal"]
+  expect found("st")
+    == [
+      "/guide/state",
+      "/reference/language/style",
+      "/reference/messages/style.literal",
+      "/spec/style",
+      "/reference/Text",
+      "/examples/counter",
+      "/guide/layout#sizes",
+      "/reference/TextField#properties",
+      "/reference/IconButton#properties",
+    ]
+  expect found("a")
+    == [
+      "/spec/style",
+      "/reference/Text#in-a-program",
+      "/guide/state#remember-a-number",
+      "/reference/Button#in-a-program",
+      "/reference/TextField#in-a-program",
+      "/reference/IconButton#in-a-program",
+      "/reference/language/style",
+      "/guide/layout#who-decides",
+      "/reference/messages/style.literal",
+    ]
+  expect found("raw") == []
+  expect found("layout") == ["/guide/layout"]
+  expect found("width of") == ["/guide/layout#sizes"]
+  expect found("remember") == ["/guide/state#remember-a-number"]
+  expect found("number") == ["/guide/state#remember-a-number"]
+  expect found("icon")
+    == ["/reference/IconButton", "/reference/Button#properties", "/reference/TextField#properties"]
+  expect found("tokens") == ["/spec/style#style-tokens", "/reference/language/style"]
+  expect found("space") == ["/guide/layout#when-space-is-short", "/reference/messages/style.literal"]
+  expect found("style.literal") == ["/reference/messages/style.literal"]
+  expect found("program")
+    == [
+      "/reference/Text#in-a-program",
+      "/reference/Button#in-a-program",
+      "/reference/TextField#in-a-program",
+      "/reference/IconButton#in-a-program",
+      "/guide/state",
+    ]
+  expect found("font size") == []
+  expect found("change")
+    == [
+      "/guide/state#what-follows-from-it",
+      "/reference/TextField#events",
+      "/reference/messages/style.literal",
+    ]
+  expect found("xylophone") == []
+  expect found("  ") == []
+  expect found("view text")
+    == ["/reference/Text#properties", "/reference/TextField#events", "/guide/layout#who-decides"]
+  expect found("the theme color") == ["/reference/language/style", "/reference/messages/style.literal"]
+  expect found("BUTTON") == ["/reference/Button", "/reference/IconButton"]
+  expect found("ton") == ["/reference/Button", "/reference/IconButton"]
+}
+
+test "names the part of a page only if the words are in it" {
+  expect search(pages, ["state"])[0].heading == ""
+  expect search(pages, ["remember"])[0].heading == "Remember a number"
+  expect search(pages, ["button"])[0].heading == ""
+  expect search(pages, ["tokens"])[0].heading == "Tokens"
+}
+
+test "marks the words in a line of the text" {
+  let text =
+    "A theme holds tokens for colors, space and type. Every view reads them by their names, so a change in one place is seen everywhere. Themes extend each other. A theme for the evening changes only what is different."
+  expect marked(text, "theme")
+    == "A [theme] holds tokens for colors, space and type. Every view reads them by their names, so a change in one place is seen everywhere. [Theme]s extend each"
+  expect marked(text, "evening")
+    == "… extend each other. A theme for the [evening] changes only what is different."
+  expect marked(text, "extend theme")
+    == "A [theme] holds tokens for colors, space and type. Every view reads them by their names, so a change in one place is seen everywhere. [Theme]s [extend] each"
+  expect marked(text, "nothing")
+    == "A theme holds tokens for colors, space and type. Every view reads them by their names, so a change in one place is seen everywhere. Themes extend each"
+}

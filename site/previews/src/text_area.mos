@@ -1,0 +1,12 @@
+//! paint 354 fit
+
+export component Preview {
+  state note =
+    "The key is under the blue pot. She eats at seven and at six, and only drinks from the running tap.\n\nThank you!"
+  TextArea(
+    label: "For whoever looks after the cat",
+    hint: "${300 - note.count} characters left",
+    value: bind note,
+    rows: 4,
+  )
+}

@@ -31,7 +31,11 @@ pub fn hex(data: &[u8]) -> String {
     for block in end[..len].as_chunks::<64>().0 {
         add_block(&mut state, block);
     }
-    state.iter().map(|word| format!("{word:08x}")).collect()
+    let digits = state.iter().flat_map(|word| word.to_be_bytes());
+    digits
+        .flat_map(|byte| [byte >> 4, byte & 15])
+        .map(|digit| char::from(b"0123456789abcdef"[usize::from(digit)]))
+        .collect()
 }
 
 fn add_block(state: &mut [u32; 8], block: &[u8; 64]) {

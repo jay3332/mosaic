@@ -170,6 +170,7 @@ fn every_step_of_a_canvas() {
         1.0.into(),
         true.into(),
         false.into(),
+        false.into(),
     ]);
     let scene_font = || Font {
         family: Str::new("sans"),
@@ -179,6 +180,7 @@ fn every_step_of_a_canvas() {
         tracking: 1.0,
         italic: true,
         tabular: false,
+        ligatures: false,
     };
     let commands = vec![
         case(0, vec![floats(&[10.0, 10.0])]),

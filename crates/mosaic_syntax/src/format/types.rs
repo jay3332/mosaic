@@ -321,7 +321,7 @@ impl<'a> Walker<'a> {
         match body {
             FuncBody::Expr(value) => {
                 self.tok(T::Eq);
-                self.value(value);
+                self.func_value(value);
             }
             FuncBody::Block(block) => {
                 self.block(block);

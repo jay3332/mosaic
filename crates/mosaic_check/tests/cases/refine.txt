@@ -179,6 +179,38 @@ func c(n: int) -> Percent = if n in 0..=100 { n } else { 50 }
 >> syntax.operator 10:38 `..=`: ranges that include their end are written `..`, not `..=`
 >>   fix (certain): write `..`: 10:38 `..=` -> `..`
 
+## the value of a block
+type Percent = int where self >= 0 && self <= 100
+func fine(n: int, pair: (int, bool)) -> Percent {
+  let p: Percent = if n > 5 {
+    let (own, _) = pair
+    print("${own}")
+    own % 101 * 0 + 5
+  } else {
+    if n < 0 { return 0 }
+    n
+  }
+  return p
+}
+func wrong(n: int, pair: (int, bool)) -> Percent {
+  let p: Percent = if n > 5 {
+    let (own, _) = pair
+    own % 101
+  } else { 1 }
+  return p
+}
+func constant() -> Percent {
+  let p: Percent = if 1 > 2 { 1 } else {
+    let half = 25
+    half * 2
+  }
+  return p
+}
+>> refine.unproved 16:5 `own % 101`: this can be down to -100, and `Percent` is only for `self >= 0 && self <= 100`
+>>   note: for example, it is -1 when `pair.0` is -1
+>>   note: `Percent.from(own % 101)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 100: 16:5 `own % 101` -> `clamp(own % 101, 0, 100)`
+
 ## a variable that changes after the check
 type Small = int where self < 10
 func a(n: int) -> Small {

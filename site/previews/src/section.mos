@@ -1,0 +1,12 @@
+//! paint 354 fit
+
+export component Preview {
+  state family = true
+  state alarms = true
+  state doorbell = false
+  Section(title: "Quiet hours", text: "No sound from 22:00 to 07:00, except for these.") {
+    Switch(label: "Calls from family", value: bind family)
+    Switch(label: "Alarms", value: bind alarms)
+    Switch(label: "Doorbell", value: bind doorbell)
+  }
+}

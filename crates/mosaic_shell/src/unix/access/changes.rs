@@ -90,6 +90,8 @@ pub(super) fn children_changed(bus: &mut Bus, parent: &str, added: Option<i32>, 
 pub(super) struct Changes<'a> {
     bus: &'a mut Bus,
     window: WindowId,
+    /// As in [`Window::units`](super::Window).
+    units: (f32, f32),
     /// Lists whose selection changed, for one event each at the end.
     selections: Vec<String>,
     /// Text fields that were compared already.
@@ -97,10 +99,11 @@ pub(super) struct Changes<'a> {
 }
 
 impl<'a> Changes<'a> {
-    pub(super) fn new(bus: &'a mut Bus, window: WindowId) -> Self {
+    pub(super) fn new(bus: &'a mut Bus, window: WindowId, units: (f32, f32)) -> Self {
         Self {
             bus,
             window,
+            units,
             selections: Vec::new(),
             compared: Vec::new(),
         }
@@ -259,7 +262,9 @@ impl<'a> Changes<'a> {
         if (old.raw_bounds(), old.direct_transform()) != (new.raw_bounds(), new.direct_transform())
             && let Some(r) = new.bounding_box()
         {
-            let area = [r.x0, r.y0, r.width(), r.height()].map(|v| v as i32);
+            let (scale, above) = (f64::from(self.units.0), f64::from(self.units.1));
+            let area = [r.x0, r.y0 + above * scale, r.width(), r.height()];
+            let area = area.map(|v| (v / scale).round() as i32);
             self.object(new, "BoundsChanged", "", (0, 0), Any::Area(area));
         }
         self.compare_children(old, new);

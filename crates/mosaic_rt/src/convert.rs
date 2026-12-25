@@ -47,6 +47,7 @@ pub(crate) unsafe fn font(f: &abi::Font) -> scene::Font {
         tracking: f.tracking as f32,
         italic: f.italic,
         tabular: f.tabular,
+        ligatures: f.ligatures,
     }
 }
 

@@ -1,0 +1,38 @@
+//! paint 354 524 --click "button:Add plant"
+//! wide 612 420 --click "button:Add plant"
+//! window
+
+struct Plant { name: string, days: int, notes: string = "" }
+
+export component Preview {
+  state plants = [Plant("Basil", days: 7), Plant("Tomatoes", days: 8), Plant("Runner beans", days: 10)]
+  state draft = Plant("Sweet peas", days: 14, notes: "Soak the seeds for a night")
+  state is_adding = false
+  Column(width: .fill, pad: space.lg, gap: space.lg) {
+    Heading("Balcony", level: 1)
+    RowList(
+      items: plants,
+      key: p => p.name,
+      row: p => ListRow(title: p.name, text: "Sprouts in ${p.days} days"),
+    )
+    Button(icon: .plus, align_self: .start, on click => is_adding = true) { "Add plant" }
+    if is_adding {
+      Sheet(
+        title: "New plant",
+        edge: if self.width < 480px { .window_bottom } else { .window_end },
+        actions: Button(
+          use Primary,
+          on click {
+            plants.push(draft)
+            is_adding = false
+          },
+        ) { "Add" },
+        on close => is_adding = false,
+      ) {
+        TextField(label: "Name", value: bind draft.name)
+        NumberField(label: "Days until it sprouts", value: bind draft.days, low: 1)
+        TextArea(label: "Notes", value: bind draft.notes, rows: 2)
+      }
+    }
+  }
+}

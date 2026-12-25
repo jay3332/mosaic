@@ -1,0 +1,10 @@
+//! paint 330 370 --click Opens
+
+export component Preview {
+  state opens: Time? = Time(9, 30)
+  state closes: Time? = Time(18, 0)
+  Row(gap: space.md, pad_x: space.lg) {
+    TimeField(label: "Opens", value: bind opens, latest: closes, step: 10min, fill: true)
+    TimeField(label: "Closes", value: bind closes, earliest: opens, step: 10min, fill: true)
+  }
+}

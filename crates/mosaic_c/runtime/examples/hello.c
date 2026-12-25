@@ -4,7 +4,7 @@
 static MOS_LITERAL(s_system, 6, 6, "system");
 static MOS_LITERAL(s_hello, 12, 12, "Hello, world");
 
-static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false};
+static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false, true};
 
 enum { // what MOS_LARGE refers to
   C_s_hello, C_font_title,
