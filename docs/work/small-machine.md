@@ -32,13 +32,14 @@ Beside it is `commit.txt`, which says what it was made from. It is made for each
 
 ```sh
 git commit -m "Close a database when its handle goes [test mosaic_c mosaic_check]" && git push
-gh run watch <number> --exit-status --interval 60; gh run view <number> --log-failed | tail -60
+until [ "$(gh run view <number> --json status -q .status)" = completed ]; do sleep 60; done    # in the background
+gh run view <number> --log-failed | tail -60
 ```
 
 As soon as it is on `main`, this is better, because nothing else runs beside it: write `[skip ci]` into the message, then `gh workflow run try.yml --ref local/<task> -f crates='mosaic_c mosaic_check'`, with `-f system=windows-latest` or `macos-latest` if it depends on the system. `mosaic_shell` has [a workflow of its own](../../.github/workflows/shell.yml) with windows, phones and tablets, which starts by hand too.
 
 - Only 20 jobs run at a time for all machines, so ask for the crates that you changed, not for all.
-- A round takes 5 to 15 minutes. So work on two or three branches in turns, and never wait for one.
+- A round takes from one minute for a small crate to 15 for the checker and the generators. So work on two or three branches in turns, and never wait for one.
 - **Whoever writes code gets it to work, too.** `ready` means that a run for the newest commit has passed, with its number in the report. Code that others have to correct costs them more than it saves.
 - You see an error only a round later. So read the signatures that you use instead of guessing them, write in steps of a few hundred lines, and let another agent read each step as a compiler would before you push it.
 
@@ -52,7 +53,9 @@ Three kinds at the same time: one agent writes code, one reads, one tries. Withi
 
 ### Writing
 
-**`system-look`** is the best to begin with: small, and only GitHub's machines can test it anyway. `accent` and `text_scale` of `mosaic_shell`'s `Appearance` on Windows, Android, macOS and iOS. Each place has a `TODO` that says where the value comes from; `local/desktops-2` does the same for Linux and shows the form. Jay has decided: programs hear of both, nothing changes by itself, and a program that doesn't use them pays nothing. Paths: `crates/mosaic_shell/src/{apple,windows,android}`.
+**`test-command`**: `mosaic test`, which the list for 26 December needs and which isn't on any branch. `mosaic_interp::tools::test_run` runs tests already. What is missing is the command, as [`tools.md`](../design/tools.md) and [chapter 19](../../spec/src/chapters/19-tests.typ) describe it: a path and a filter, what a failed test shows and where, `--json`, `--watch`, the exit codes, tests of the terminal such as in `crates/mosaic_cli/tests/program`. `run` and `check` in `mosaic_cli` show the form. Try it with every program in `examples`. Then `mosaic prove`, in the same way, on `mosaic_prove`. Look at the board before you begin: the cloud works on this command too, and may have it.
+
+**`system-look`** is small, and only GitHub's machines can test it anyway. `accent` and `text_scale` of `mosaic_shell`'s `Appearance` on Windows, Android, macOS and iOS. Each place has a `TODO` that says where the value comes from; `local/desktops-2` does the same for Linux and shows the form. Jay has decided: programs hear of both, nothing changes by itself, and a program that doesn't use them pays nothing. Paths: `crates/mosaic_shell/src/{apple,windows,android}`.
 
 **[`foreign`](board.md#foreign)**: C, second round. Begin with entry 118, a mistake that can be corrected right away. Sections 13 and 14 of [`cores.md`](../design/cores.md) answer what a design was to find out, and step 4 there is what to build: chapter 18, the declarations, `crates/mosaic_c/src/code/externs`. `mosaic bind` on `local/bind` writes such declarations out of headers; what it can't say yet is in its report. The eighth machine has this for later, so ask on the branch `local/foreign` by taking it.
 
@@ -74,7 +77,7 @@ Three kinds at the same time: one agent writes code, one reads, one tries. Withi
 **`newcomer`**: point 5 of [the list for 26 December](board.md#by-the-end-of-26-december). Somebody hears of Mosaic today. Do they get to a program that works?
 
 - Agents who may only use what a newcomer has: the command `mosaic`, `mosaic help`, `mosaic docs`, the guide, the site and the skills. They work in a folder without the repository and are told nothing else. If one looks into the source of Mosaic, its result doesn't count.
-- Each writes one program, twelve in all: a list with saving, a timer, a form with checks, a table of 1,000 rows with a filter, a chat, the weather from a server, a small game, a tool for a terminal, a drawing, an app with five screens, an app in two languages, a component with tests and specs.
+- Each writes one program, twelve in all: a list with saving, a timer, a form with checks, a table of 1,000 rows with a filter, a chat, the weather from a server, a small game, a tool for a terminal, a drawing, an app with five screens, an app in two languages, a component with tests and specs (as soon as `mosaic test` is there).
 - Count for each: how often `mosaic check` until there were no errors, which messages led into a wrong direction, what was looked for in `mosaic docs` and not found, what was written as in another language and doesn't exist here.
 - What happened to two of them is a mistake of ours. Correct the guide, the skill, what `mosaic docs` finds, or the message, whichever helps most. Look first whether `local/agents-2` or `local/messages-4` have it already.
 - Then again, with new agents and the same tasks. The table of before and after is the result.
