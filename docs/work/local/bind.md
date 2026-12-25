@@ -24,8 +24,12 @@ Paths: as on the board: new crate `crates/mosaic_bind`
 
 **JavaScript**
 
-- Finds the package and the files with its types, and reads them with a parser of our own. Functions with several forms, structs, enums, optional fields, handles, classes with constructors and methods, callbacks, promises, and files that export others.
-- This half is still being worked on. Its part of this report and of the README is older than the code.
+- Finding: `exports` with conditions, `typesVersions`, `types`, a `.d.ts` next to `main`, `@types`, entries such as `date-fns/format`, files of the project. What to do is said for a package without declarations. Nothing outside of a package is read, whatever its links say.
+- Reading: all of TypeScript's declarations, over all files that a name leads to: `export *`, `export =`, namespaces, `declare module`, `declare global`, parts of an interface in several places. Types are computed: generics with defaults, conditions with `infer`, mapped types, `keyof`, `typeof`, templates.
+- Classes as handles with functions, properties, static members, events with their names, and one handle for a family of classes that extend each other. Options as structs, with their functions as parameters. Forms of a function joined. Values that need it are changed on the way: `Record` and `Map`, `RegExp`, `URL`, `null`, lists, errors.
+- Values without a type in Mosaic are a `JsValue`, which JSON makes. What can't be said is left out, with a reason.
+- What the declarations have and the code doesn't is left out, as far as the text of the code says it.
+- The rules are in `tests/js/rules.txt` as small cases, and four packages of our own are in `tests/js` with their whole output.
 
 ## How it was tested
 
@@ -53,22 +57,23 @@ In the container of the fifth machine: gcc 13.3, clang 18.1, Node 22, Ubuntu 24.
 - Headers with random mistakes in them: 2000 for each header of `tests/c`, no panic (`MOSAIC_BIND_ROUNDS=2000`).
 - How long it takes, `--release`, the time of the processor for the tool alone, best of 7: zlib.h and curl.h 0.01 s, sqlite3.h 0.06 s, SDL.h 0.10 s, openssl/ssl.h 0.33 s, gtk.h 0.63 s. The preprocessor needs 0.03 to 0.23 s more.
 
-**JavaScript**, at 21:06: Node looks at each expression of the package in `tests/js`. The packages that npm installs with marked, date-fns, chart.js, maplibre-gl, zod, zustand and nanoid went through without a mistake of the tool (`MOSAIC_BIND_PROJECT=folder`).
+**JavaScript**
 
-Never run: Visual Studio's compiler, macOS, Windows. No program in Mosaic has called a library through one of these files yet: `mosaic_check` makes nothing of an `extern` block for `mosaic_c`.
+@NUMBERS@
+
+Never run: Visual Studio's compiler, macOS, Windows. No program in Mosaic has called a library in C through one of these files yet.
 
 ## Questions
 
 1. Do functions from npm keep their names (`addDays`), or do they become `add_days`? The specification says nothing. Meanwhile they keep them, because people look them up.
 2. Is it right that nothing from JavaScript gets a `close:`? Then a program that wants it writes it by hand. Meanwhile: yes.
+3. **Can a function be the result of a foreign function in JavaScript?** The table of chapter 18 has a row for functions, and `mosaic_js` takes them. The sentence above it only names parameters, and the checker refuses results (`extern.type`, with a case in `extern.txt`). Meanwhile each kind of function that is given is a handle: `type FloatToString = "Function"`, with `float_to_string_call(it, value)`. With yes, `src/js/held.rs` goes away, and `interpolateRgb("red", "blue")(0.5)` works. d3 alone has more than a hundred such functions.
 
 ## For others
 
 **For `architecture.md`**: `mosaic_bind` | Declarations for C headers and npm packages | base, syntax
 
-**The checker** looks at almost nothing in an `extern` block, and gives nothing of it to the generators: no code in `mosaic_check` fills `Program::externs`. It accepts types that don't exist, `Map<View, int>` for C, `out b: string`, `close:` with a function that isn't there, and two parameters with one name. All codes `extern.*` are in `NOT_YET` of `crates/mosaic_check/src/codes/tests/checked.rs`. `src/rules.rs` of this crate has the table as code, if that helps.
-
-**`mosaic_js`** didn't compile on the commit that this branch began with (`look::EDGES` in `src/css/finish.rs`). It is right on the shared branch now.
+**The checker**, changed here in a small commit: `((string) -> void)? = none` was refused for JavaScript as "a function can only be given as an argument", although it is one. `mosaic_js` has a program with it, `tests/programs/foreign.mos`. The change is in `src/externs/border.rs`, with a case in `extern.txt`.
 
 What the specification, chapter 18, makes impossible or awkward. Nothing of this was changed:
 
@@ -81,7 +86,7 @@ What the specification, chapter 18, makes impossible or awkward. Nothing of this
 7. **`out x: int64` for `long long *`** is refused by the C compilers on Linux, where `int64_t` is `long`. `mosaic_c` could put a variable of the right type in between, as it does it for handles. The same goes for `out` with an enum. Meanwhile both are left out.
 8. **Structs and constants have no `= "…"`**: `struct tm`, which has no other name, can't be declared, and a constant whose name is a word of Mosaic neither.
 9. **A text that has to be freed** needs "a second function that reads it", which libraries don't have. The crate declares `strstr` of `string.h` for it, which gives its first argument again. A function of Mosaic for this would be clearer.
-10. **`none` in a struct for JavaScript** arrives as a field with `undefined`, and this replaces the default in `{ ...defaults, ...options }`. marked and many others do that. A field that is `none` shouldn't be there.
+10. (Solved in `mosaic_js`: a field that is `none` isn't there, and last arguments that are `none` aren't either.)
 11. **Values of enums in JavaScript** are the names of cases, so `"source-over"`, `"async"` and `"GET"` can't be cases. They become `string`.
 12. `mosaic_ir::Extern` has functions only. Constants of a block don't arrive in the generators.
 13. **`link.x` has no key for macros.** Some headers want one before them (`PCRE2_CODE_UNIT_WIDTH`). A header of one's own does it, and the crate says so. `defines = ["NAME=1"]` would be shorter.
@@ -89,10 +94,11 @@ What the specification, chapter 18, makes impossible or awkward. Nothing of this
 15. **Macros that are used like functions** can't be declared, because the header has no signature for them: `lua_pop`, `lua_pcall`, `deflateInit`, `SDL_LoadBMP`. `mosaic_c` could call them as they are. If the C compiler accepts the call, more can't be known.
 16. **A `Bytes` for `const char *text, size_t length`** fits what `mosaic_c` does, but texts then need `to_bytes()` in the program. A `string` could give both, with its real length.
 17. **A struct that is first named between the parentheses of a function**, as in `selinux/restorecon.h`, is another struct for each function in C. The compiler refuses a pointer to it from outside. Nothing but a header of one's own that names the struct first helps.
+18. **A function of Mosaic is a new one for JavaScript each time**, so nothing can take a listener away: `map.off("click", listener)`. Those functions are left out. A handle for a function that was given would solve it.
+19. **A callback with a result can't be kept** (`extern.callback`), so `new Fuse(list, { getFn })` and `memoize(load)` can't be said. A file in JavaScript of one's own has to do it.
 
 ## To go on
 
-- **Finished**: the half for C, with its tests and its part of this report.
-- **Half done**: the half for JavaScript, in `crates/mosaic_bind/src/js/`. Each declaration is compared with the package itself in Node (`crates/mosaic_bind/tests/js`), and what that finds is mended one after the other, at the moment in `types.rs`, `decide.rs` and `cross.rs`: arrays and maps that a package declares itself, and names that a package gives twice. The parts of this report and of the README about JavaScript are older than the code, also the numbers.
-- **Next**: run the packages of `tests/js` again and write the numbers down; take in the shared branch, which only collides in `Cargo.lock` if at all; then the command `mosaic bind` in `mosaic_cli`, whose options are those of `examples/bind.rs`; then `foreign`, for which the list under *For others* says what chapter 18 lacks.
-- **Waits for an answer**: the two questions above. What is built does what stands behind "Meanwhile".
+- **Finished**: both halves, with their tests, and the command `mosaic bind` in `mosaic_cli`.
+- **Next**: what the README has under "Not built yet". Then `foreign`, for which the list above says what chapter 18 lacks.
+- **Waits for an answer**: the three questions above. What is built does what stands behind "Meanwhile".

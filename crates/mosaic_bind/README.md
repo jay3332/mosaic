@@ -270,7 +270,7 @@ right and that somebody can decide in a minute.
 - `tests/c/*.h` and `tests/js/*/` are the cases. The options stand on the first line: `// bind: --link shapes`. What comes out is next to
   them, as `.mos`. `UPDATE=1 cargo test -p mosaic_bind` writes these files.
 - `common::sound` is for each output: chapter 18 allows it, the formatter leaves it as it is, and `mosaic_check` says nothing, no warnings
-  either. The checker doesn't look into `extern` blocks much yet, so most of the work is done by `rules.rs`.
+  either.
 - `common::cc` writes a call of each function as `mosaic_c` does it, and gives it to gcc and clang, whichever are there.
 - `tests/c/run/*.c` are programs that use these calls as a program in Mosaic would. They run with the real SQLite, zlib, curl, Lua and SDL, with
   the sanitizers for addresses and undefined behavior. `people.mos` uses the declarations of SQLite in Mosaic, and goes

@@ -15,7 +15,11 @@ use super::node;
 pub fn compile(bound: &Bound, name: &str, text: &str) -> Result<String, String> {
     let mut project = mosaic_check::Project::new();
     let package = project.add_package(name, "");
-    project.add_file(package, &format!("{}.mos", bound.module), &bound.text);
+    project.add_file(
+        package,
+        &format!("{}.mos", bound.module),
+        bound.text.clone(),
+    );
     let module = format!("use_{}", bound.module);
     project.add_file(package, &format!("{module}.mos"), text);
     let checked = mosaic_check::check(&project);

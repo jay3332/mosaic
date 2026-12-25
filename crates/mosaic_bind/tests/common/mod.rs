@@ -90,7 +90,11 @@ pub fn accepted(name: &str, text: &str) {
 pub fn used_by(bound: &Bound, name: &str, program: &str) {
     let mut project = mosaic_check::Project::new();
     let package = project.add_package(name, "");
-    project.add_file(package, &format!("{}.mos", bound.module), &bound.text);
+    project.add_file(
+        package,
+        &format!("{}.mos", bound.module),
+        bound.text.clone(),
+    );
     project.add_file(package, &format!("{name}.mos"), program);
     let checked = mosaic_check::check(&project);
     if let Some(d) = checked.diagnostics.first() {
