@@ -15,6 +15,7 @@ permissions:
   contents: read
 
 env:
+  VULKAN_SDK_VERSION: 1.4.370.0
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   RUST_MIN_STACK: 16777216
@@ -38,6 +39,8 @@ jobs:
           - { name: Command, packages: zsh fish, crates: -p mosaic_cli }
           - { name: Random programs, crates: -p mosaic_fuzz }
           - { name: Terminal, crates: -p mosaic_tui --features mosaic_tui/pictures }
+          # Mesa emulates a card. `Test on ubuntu-latest` in CI has the same with OpenGL.
+          - { name: Vulkan, packages: mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri, crates: -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute -p mosaic_gpu -p mosaic_3d }
           # The packages are the libraries whose headers `mosaic bind` reads, and the compilers of other systems.
           - { name: Previews, packages: libsqlite3-dev libcurl4-openssl-dev libsdl2-dev liblua5.4-dev libpng-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross gcc-mingw-w64-x86-64, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind, texts: -p mosaic_bind }
     runs-on: ubuntu-latest
@@ -67,6 +70,29 @@ jobs:
           npm install --no-audit --no-fund
           echo "MOSAIC_BIND_PROJECT=$PWD" >> "$GITHUB_ENV"
         working-directory: crates/mosaic_bind/tests/packages
+      # The layer that looks whether everything is allowed, `spirv-val`, `dxc`, and what the fixed shaders are made with. The archive has 414 MB,
+      # and what is taken out of it is kept.
+      - if: matrix.name == 'Vulkan'
+        id: sdk
+        uses: actions/cache@v4
+        with:
+          path: ~/vulkan
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}
+      - if: matrix.name == 'Vulkan' && steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/vulkan
+          curl -fsSL --retry 3 "https://sdk.lunarg.com/sdk/download/$VULKAN_SDK_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_SDK_VERSION.tar.xz" |
+            tar -xJ -C ~/vulkan --strip-components=2 --wildcards '*/x86_64/bin/dxc*' '*/x86_64/bin/glslang*' '*/x86_64/bin/spirv-*' \
+              '*/x86_64/lib/libdx*' '*/x86_64/lib/libVkLayer_khronos_validation*' '*/explicit_layer.d/VkLayer_khronos_validation.json'
+      - if: matrix.name == 'Vulkan'
+        run: |
+          {
+            echo "VK_LAYER_PATH=$HOME/vulkan/share/vulkan/explicit_layer.d"
+            echo "LD_LIBRARY_PATH=$HOME/vulkan/lib"
+            echo "SPIRV_VAL=$HOME/vulkan/bin/spirv-val"
+            echo "DXC=$HOME/vulkan/bin/dxc"
+          } >> "$GITHUB_ENV"
+          python3 ci/spirv.py --check ~/vulkan/bin
       # Effects with a graphics processor, which Mesa emulates here.
       - if: matrix.name == 'Native'
         run: |
