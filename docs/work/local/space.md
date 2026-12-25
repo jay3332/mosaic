@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 09:46 UTC
+Updated: 2026-12-25 09:50 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Done
@@ -73,15 +73,15 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 - **`architecture.md`**: a row for `mosaic_space`: "The things in a scene: moves them, and gives pictures, hits, pins and boxes".
 
 ## To go on
-Steps 1 to 3 first, joined one by one; 2 can go on beside 1. Lines are those of `1ca22678`; paths are in `crates/mosaic_…` if they don't begin with `std`. The numbers of lines are the reviewer's estimate: about 9,400 without tests.
+Steps 1 to 3 first, joined one by one; 2 can go on beside 1. Lines are those of `220253b0`; paths are in `crates/mosaic_…` if they don't begin with `std`. The numbers of lines are the reviewer's estimate: about 9,400 without tests.
 
 ### Step 1: a thin way through everything (1,500 to 2,000 lines with tests)
 - **Kinds of views**, first of all. `check/src/comps/signature.rs:31` makes the signatures. Before it, a pass over the syntax trees alone goes through `if`, `match`, `provide` and calls of components to the root view, with the same rules as `body/view/root.rs:45`. A branch without a view says nothing, a circle is flat, two kinds are `space.mixed`. The kind is a field in `ViewSig` and in `ir/src/view.rs:13` (`Component`), because `Ty::View` stays the only type in the IR.
-- **The second list.** `intrinsic_component` (`signature.rs:178`) takes the first component without a kind of node for the list `View`. `ScenePart` gets a place beside `every_view` in `lang.rs:41`, and `every_of` (`body/view/native.rs:29`) gives the list that fits. It is used in `args.rs:110, 392`, `root.rs:495`, `text.rs:70`, `template.rs:41`, `gesture.rs:176, 204`, `templates.rs:211, 306, 393`, `comps/gesture.rs:178`, `comps/platform.rs:137`, `themes/uses.rs:47`.
+- **The second list.** `intrinsic_component` (`signature.rs:178`) takes the first component without a kind of node for the list `View`. `ScenePart` gets a place beside `every_view` in `lang.rs:41`, and `every_of` (`body/view/native.rs:29`) gives the list that fits. It is used in `args.rs:110, 456`, `root.rs:495`, `text.rs:70`, `template.rs:41`, `gesture.rs:177, 205`, `templates.rs:211, 306, 393`, `comps/gesture.rs:178`, `comps/platform.rs:137`, `themes/uses.rs:47`, `body/better.rs:413`.
 - **The module.** `std/ui/scene3d.mos` with `Scene3D`, `SceneView`, `Camera`, `Environment`, `Group`, `Mesh`, `Shape` and `Material`. What needs `language-3` waits for step 3: the camera stands still.
 - **`abi`** (`src/lib.rs:40, 76`): kinds of nodes for the scene, a group and a mesh; one new `ValueKind`, a list of `f32` with the number of a case in front, for places, cameras, shapes, materials, environments and lights. It saves an encoder for each (`interp/src/runtime/convert.rs:115, 169`, `ir/src/validate/views.rs:781`, `rt/src/scene_api.rs:381`). Give ids so that `color` of a `Light` and `clip` of a `Model` have their own: today the checker finds a property by its name alone (`check/src/body/view/style.rs:55`).
 - **`mosaic_space`**, new: its own small tree, on `mosaic_3d` and `mosaic_abi` only. `mosaic_scene` knows it by a trait. `Node` has at most 176 bytes and one free flag (`scene/src/node.rs:54, 785`), so what a thing has goes behind one pointer.
-- **The picture** is made in `Scene::frame`, where drawings are (`scene/src/frame.rs:476`), never in `paint`. A new one gets its own number of an image. A switch in the scene waits for it: `Memory`, `Offstage`, `tree` and `render` set it, and get `MEDIUM` at once.
+- **The picture** is made in `Scene::frame`, where drawings are (`scene/src/frame.rs:476`), never in `paint`. Each scene has one number of an image, whose pixels are replaced, so that nothing grows while it turns. A switch in the scene waits for a new picture: `Memory`, `Offstage`, `tree` and `render` set it, and get `MEDIUM` at once.
 - **What can't paint it yet** says so: one function in `ir` finds the first scene, and `run`, `test` and `build` give an error for terminals, C and JavaScript. Nothing refuses such a kind today: JavaScript would make an empty `<div>` of it (`js/src/css/form.rs:49`).
 - **Done when** a chart of boxes passes `matches_picture`, the same twice, and a hello world has the size that it had.
 
@@ -89,9 +89,9 @@ Steps 1 to 3 first, joined one by one; 2 can go on beside 1. Lines are those of 
 1 to 9 [below](#what-the-renderer-lacks), only in `mosaic_3d`.
 
 ### Step 3: the rest of the library (3,000 to 3,500 lines)
-- `std/ui/scene3d.mos` whole, `std/core/vectors.mos` with question 4. Messages: `space.outside` and `space.flat` with their fixes where a value is shown (`check/src/body/view/block.rs:194, 245`), two roots (`root.rs:45`), `must_have` for labels (`call.rs:539`), `space.argument` with the words of other libraries, `space.px`. `self.width` in a thing is found where `self.width` is. `lsp/src/actions.rs:180` and `completion/values.rs`.
-- **Motion** in `mosaic_space`, with `scene/src/motion/curve.rs` and `flight.rs` moved to where both can use them. First each part gets its value, then the camera is put together, then the points of pins. The distance moves by its logarithm. `PropId` says which part of `Motions` a property belongs to.
-- **Beside the program**: a thread with a copy of the scene. The old picture stays, with its boxes, until the new one is there. 300,000 pixels and `LOW` while something moves, at most half of the threads, endless motion at most 10 times a second.
+- `std/ui/scene3d.mos` whole, `std/core/vectors.mos` with question 4. Messages: `space.outside` and `space.flat` with their fixes where a value is shown (`check/src/body/view/block.rs:200, 251`), two roots (`root.rs:45`), `must_have` for labels (`call.rs:539`), `space.argument` with the words of other libraries, `space.px`, and `Material(#ff0000)` and `float3(1, 0, 0)` as the fixes for a color and a tuple. A template with an argument that things don't have is an error where a thing uses it. `self.width` in a thing is found where `self.width` is. `lsp/src/actions.rs:180` and `completion/values.rs`.
+- **Motion** in `mosaic_space`, with `scene/src/motion/curve.rs` and `flight.rs` moved to where both can use them. First each part gets its value, then the camera is put together, then the points of pins. The distance moves by its logarithm. Test the camera at 89, 90 and 91deg. The light of a new environment is computed beside the program, and its lamp is there at once. `PropId` says which part of `Motions` a property belongs to.
+- **Beside the program**: a thread with a copy of the scene. After a change of the code, clips and `time` go on (`tools/src/run/source.rs`). The old picture stays, with its boxes, until the new one is there. 300,000 pixels and `LOW` while something moves, at most half of the threads, endless motion at most 10 times a second.
 - **Layout**: 320 by 240 (`layout/src/wants.rs:42`), and things aren't its children (`tree.rs:134`). Box, contrast and hits in `tree` and `preview`; `prove` knows label, role and that a thing exists, and says that it doesn't know places.
 - **Done when** the page passes its test, and a scene in a list of 10,000 rows takes no memory out of sight.
 
@@ -100,7 +100,9 @@ Steps 1 to 3 first, joined one by one; 2 can go on beside 1. Lines are those of 
 - Hits after `scene/src/input/hit.rs:95`, presses in `press.rs:176, 465, 604`, focus groups by place without mirroring (`order.rs:222`), the ring around the picture's box (`scene/src/paint.rs`), the wheel (`wheel.rs:48`).
 - One function finds the point where a thing is pressed, for keys, screen readers and tests (`interp/src/testing/hands.rs:100`).
 - Roles in `scene/src/access/meaning.rs:132`; `testing/tree.rs:152` asks the scene instead of finding them again. `mosaic tree` has a line for each thing (`scene/src/dump/`).
-- Pins are roots of the layout, as layers are.
+- Pins are roots of the layout, as layers are. A pin also ends the search for what is behind a text (`check/src/problems/contrast.rs:125`).
+- The label of a thing that is an image belongs to the name of the button around it, as that of a picture does (`scene/src/access/walk.rs:67`, `check/src/problems/silent.rs:41`).
+- `p.position` on a `Hit` gets the fix `hit.pointer.position`.
 
 ### Step 5: models (900 to 1,200 lines)
 - The checker reads the JSON at the beginning of a `.glb`, kept by date and length, with the same formula for `size` as when the program runs. `ModelData` is opaque like `image` in the interpreter (`interp/src/data.rs:77, 187`).
@@ -112,7 +114,7 @@ Steps 1 to 3 first, joined one by one; 2 can go on beside 1. Lines are those of 
 - One canvas for all scenes in steps of 256 px, instead of one for each size for 120 frames (`3d/src/gpu/mod.rs:399, 803`). Measure hello world with `optimize = .size` before and after.
 
 ### Step 7: lines, land, `surface` (1,900 lines)
-- `Source` gets a case for captured values (`shader/src/lib.rs:178`). Their numbers go into the texture `sheet`, because only 12 are left of the 16 groups of a call. On the processor, the painting thread has a `Runtime` of its own, and until then it is painted with `LOW` on the program's thread.
+- `Source` gets a case for captured values (`shader/src/lib.rs:178`). Their numbers go into the texture `sheet`, because only 12 are left of the 16 groups of a call. On the processor, the painting thread has a `Runtime` of its own, and until then it is painted with `LOW` on the program's thread. Scenes with a `surface` belong into the test that compares both painters.
 
 ### Step 8: native programs and terminals (1,700 lines)
 - `rt`, `tui`, and what the generators need. The code for scenes stands behind one static table, which the first call for a scene sets, so that a program without one doesn't have it (`rt/Cargo.toml`).

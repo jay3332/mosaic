@@ -26,7 +26,7 @@ index 4dc6939..cb4ef49 100644
  == Exports <declarations-exports>
  
 diff --git a/spec/src/chapters/08-components.typ b/spec/src/chapters/08-components.typ
-index 6b9640b..039d4a3 100644
+index 67056b4..b668b95 100644
 --- a/spec/src/chapters/08-components.typ
 +++ b/spec/src/chapters/08-components.typ
 @@ -30,7 +30,7 @@ Members can be written in any order and mixed with views. A member can be used b
@@ -94,7 +94,7 @@ index f8925cf..e3bca2c 100644
  === Progress <views-motion-progress>
  
 diff --git a/spec/src/chapters/10-style.typ b/spec/src/chapters/10-style.typ
-index 77b2b7d..6136e5d 100644
+index b707da1..9378359 100644
 --- a/spec/src/chapters/10-style.typ
 +++ b/spec/src/chapters/10-style.typ
 @@ -254,7 +254,7 @@ Colors, distances, corners, fonts, shadows and motions belong into tokens, so th
@@ -230,10 +230,10 @@ index c742c6e..4641099 100644
  Between two texts there is a space if they are next to each other, that is, if the heights at which their boxes are have more than half of the lower box in common. Otherwise there is a line break. Texts are given in full, also where they are cut.
 diff --git a/spec/src/chapters/21-space.typ b/spec/src/chapters/21-space.typ
 new file mode 100644
-index 0000000..d02cfa7
+index 0000000..b58d354
 --- /dev/null
 +++ b/spec/src/chapters/21-space.typ
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,210 @@
 +#import "../lib/spec.typ": *
 +
 += Things in space <space>
@@ -409,6 +409,8 @@ index 0000000..d02cfa7
 +  [a thing with a handler for `click`], [`.button`],
 +  [other things with a label that isn't empty], [`.group` if an item is in it, otherwise `.image`],
 +)
++
++In the name of what is around it, the label of a thing with the role `.image` counts like that of a picture.
 +
 +== Surfaces <space-surface>
 +
