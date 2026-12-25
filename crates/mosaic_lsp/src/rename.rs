@@ -724,7 +724,9 @@ mod tests {
             for (i, text) in all_kinds(name, number).into_iter().enumerate() {
                 // Names of types and others are apart.
                 let i = 2 * i + usize::from(name.starts_with(char::is_uppercase));
-                modules.resize_with(modules.len().max(i + 1), Default::default);
+                if modules.len() <= i {
+                    modules.resize_with(i + 1, Default::default);
+                }
                 modules[i].1.push((modules[i].0.len() as u32, name));
                 modules[i].0.push_str(&text);
             }
