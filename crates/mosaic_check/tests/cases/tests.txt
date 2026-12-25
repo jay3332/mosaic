@@ -208,7 +208,6 @@ test "greets" {
   let b = render Hello(name: 3)
   let c = render Hello(nam: "Ana")
   let d = render Hello("Ana") at (3, 4px)
-  let e = render Hello("Ana") at (300px, 200px, 1px)
 }
 >> warning name.unused 3:7 `a`: nothing uses the name `a`
 >>   fix (likely): use `_` where a value isn't needed: 3:7 `a` -> `_`
@@ -226,9 +225,13 @@ test "greets" {
 >>   fix (likely): use `_` where a value isn't needed: 6:7 `d` -> `_`
 >> type.mismatch 6:35 `3`: this is an `int`, and a `px` is expected
 >>   fix (likely): give it the unit `px`: 6:36 `` -> `px`
->> warning name.unused 7:7 `e`: nothing uses the name `e`
->>   fix (likely): use `_` where a value isn't needed: 7:7 `e` -> `_`
->> type.mismatch 7:34 `(300px, 200px, 1px)`: this is a `(px, px, px)`, and a `(px, px)` is expected
+
+## a size with three parts
+component Hello { property name: string; "Hello $name" }
+test "greets" {
+  let _ = render Hello("Ana") at (300px, 200px, 1px)
+}
+>> syntax.expected 3:31 `at (300px, 200px, 1px)`: the size of a view has a width and a height: `at (640px, 480px)`
 
 ## members of an implementation
 test "logs" {
