@@ -1,0 +1,118 @@
+Programs that are right by chapter 4 of the specification, and that the checker refuses all the same. Behind the number of the finding in
+docs/work/findings/chapter-4.md, if there is one, stands what the checker doesn't see. The random programs of src/facts don't count on it
+(`Writer::may_call`, `Writer::strange_calls`, `Ask::is_early`). Whoever corrects one, or changes the specification so that it is right to
+refuse it, takes it out here.
+
+=== 4.8 a value that is known where it stands, though a later argument changes it
+type Small = int where self < 10
+enum Way { case small(Small)  case other }
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 1 }
+}
+func go(way: Way, count: int) -> int = count
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return go(.small(t.left), count: t.refill())
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.40 an entry of a map is the same value twice
+type Small = int where self < 10
+func f(m: Map<string, int>) -> Small {
+  if (m["a"] ?? 0) < 10 { return m["a"] ?? 0 }
+  return 1
+}
+test "0" { let _ = f(["a": 5]) }
+
+=== 4.41 a function of a component without effects changes no state
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func half() -> int = left / 2
+  func work() -> Small {
+    if half() < 10 { return half() }
+    return 1
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.41 a call that gets a lambda without effects changes no state
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    let twice = [1, 2].map(x => x * 2)
+    return if twice.count == 2 { left } else { 1 }
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== - a function of a local variable changes no state, also in a loop
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work(names: List<string>) -> Small {
+    if left >= 10 { return 1 }
+    for name in ["a", "b"] {
+      if names.contains(name) { return left }
+    }
+    return 1
+  }
+  mount { let _ = work(["b"]) }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== - a function value that isn't an action changes no state, also in a loop
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work(is_right: (int) -> bool) -> Small {
+    if left >= 10 { return 1 }
+    for i in 0..3 {
+      if is_right(i) { return left }
+    }
+    return 1
+  }
+  mount { let _ = work(i => i == 2) }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== - an assignment to a state doesn't change a property
+type Small = int where self < 10
+component App {
+  property most: int
+  state left: int = 5
+  func work() -> Small {
+    if most >= 10 { return 1 }
+    left = 100
+    return most
+  }
+  mount { let _ = work() }
+  Text("$left")
+}
+test "0" { let _ = render App(most: 5) }
+
+=== - an assignment to a state doesn't change what is computed from another one
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  state page: int = 0
+  computed half = left / 2
+  func work() -> Small {
+    if half >= 10 { return 1 }
+    page = 100
+    return half
+  }
+  mount { let _ = work() }
+  Text("$page")
+}
+test "0" { let _ = render App() }
