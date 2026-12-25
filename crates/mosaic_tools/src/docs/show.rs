@@ -6,7 +6,7 @@ use mosaic_base::json::Json;
 use mosaic_base::obj;
 
 use crate::answer::Answer;
-use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
+use crate::declarations::{Declaration, Kind, Part, PartKind, first_sentence};
 use crate::outline::head;
 use crate::style::{Style, prose, table};
 
@@ -58,8 +58,25 @@ impl<'a> Docs<'a> {
         found: Vec<Topic>,
     ) -> Self {
         let is_whole = |topic: &Topic| !matches!(topic, Topic::Part { .. });
+        let mut arguments = named.iter().filter(|topic| library.is_built_in(**topic));
+        let argument = |topic: &Topic| library.part(*topic).map(|(_, part)| part.name.as_str());
+        // Many containers have a `gap`. The first one shows what it is, and the others get a line.
+        let is_shared = arguments.next().is_some_and(|first| {
+            let mut others = arguments.map(argument).peekable();
+            others.peek().is_some() && others.all(|other| other == argument(first))
+        });
         let is_clear = !named.is_empty() && (named.iter().any(is_whole) || named.len() <= 3);
-        let (shown, mut others) = if is_clear {
+        let (shown, mut others) = if is_shared {
+            let first = named[0];
+            let is_shown = |topic: &Topic| *topic == first || is_whole(topic);
+            let (shown, mut others): (Vec<_>, Vec<_>) = named.into_iter().partition(is_shown);
+            for topic in found {
+                if !shown.contains(&topic) && !others.contains(&topic) {
+                    others.push(topic);
+                }
+            }
+            (shown, others)
+        } else if is_clear {
             let is_new = |topic: &Topic| {
                 let whole = topic.whole();
                 !named.iter().any(|known| known.whole() == whole)
@@ -76,7 +93,11 @@ impl<'a> Docs<'a> {
             (Vec::new(), others)
         };
         let found = others.len();
-        others.truncate(if is_clear { RESULTS / 2 } else { RESULTS });
+        others.truncate(if shown.is_empty() {
+            RESULTS
+        } else {
+            RESULTS / 2
+        });
         Self {
             library,
             view: View::Found {
@@ -292,13 +313,21 @@ impl<'a> Docs<'a> {
             ));
             return;
         }
+        let docs = |part: &Part| match page.is_view() {
+            // There are over a hundred.
+            true => first_sentence(&part.docs),
+            false => one_line(&part.docs),
+        };
         let rows: Vec<_> = d
             .parts
             .iter()
-            .map(|part| (part.text.clone(), prose(&one_line(&part.docs), style)))
+            .map(|part| (part.text.clone(), prose(&docs(part), style)))
             .collect();
         out.push_str(&table(&rows, style, 2));
-        if d.kind == Kind::Component && page.name != "View" {
+        if page.is_view() {
+            let more = style.name("mosaic docs width");
+            out.push_str(&format!("  and all about one of them: {more}\n"));
+        } else if d.kind == Kind::Component {
             let more = style.name("mosaic docs View");
             out.push_str(&format!("  and everything that all views take: {more}\n"));
         }
