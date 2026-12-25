@@ -90,7 +90,7 @@ impl Excerpt {
 }
 
 impl Trouble {
-    fn of(sources: &SourceMap, found: &Diagnostic) -> Self {
+    pub(super) fn of(sources: &SourceMap, found: &Diagnostic) -> Self {
         let mut places = vec![Excerpt::new(sources, found.span, "")];
         for label in &found.labels {
             places.push(Excerpt::new(sources, label.span, &label.message));

@@ -72,12 +72,20 @@ pub const COMMANDS: &[Command] = &[
             needed: false,
             many: false,
         }],
-        options: &[Opt {
-            name: "target",
-            letter: Some('t'),
-            about: "Where it runs",
-            value: Some(Value::Choice(run::TARGETS)),
-        }],
+        options: &[
+            Opt {
+                name: "target",
+                letter: Some('t'),
+                about: "Where it runs. `web` gives a page to browsers on this computer",
+                value: Some(Value::Choice(run::TARGETS)),
+            },
+            Opt {
+                name: "port",
+                letter: None,
+                about: "The port for `web`. Without it, a free one from 4400 on",
+                value: Some(Value::Word("number", Vec::new)),
+            },
+        ],
         example: "mosaic run examples/files.mos --target terminal",
         run: run::run,
     },

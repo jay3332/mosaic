@@ -8,12 +8,17 @@
 //! - [`sheet`] shows what is wrong.
 //! - [`watchdog`] stops a program that doesn't come to an end.
 //! - [`terminal`] puts it all into this terminal.
+//! - [`page`] shows it in a browser instead, with the generator for the web.
 
+#[cfg(not(target_family = "wasm"))]
+mod page;
 mod sheet;
 mod source;
 pub mod system;
 mod terminal;
 mod watchdog;
 
+#[cfg(not(target_family = "wasm"))]
+pub use page::{Turn, in_browser};
 pub use source::{Made, Trouble};
 pub use terminal::{Ended, in_terminal};

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, SourceMap, obj};
+use mosaic_check::Checked;
 use mosaic_ir::Optimize;
 pub use parts::Part;
 
@@ -58,6 +59,9 @@ pub struct Options {
 
 /// What is in the folder of a target, or what is wrong with the program.
 type Said = Result<Content, Vec<Diagnostic>>;
+
+/// The files of a page by their paths, or what is wrong with the program.
+type PageFiles = Result<Vec<(String, Vec<u8>)>, Vec<Diagnostic>>;
 
 /// What is in the folder of a target, and what there is to say about it.
 #[derive(Default)]
@@ -129,37 +133,11 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         }
     }
     let workspace = &Workspace::open(path)?;
-    let project = workspace.project();
-    let mut checked = mosaic_check::check(project);
-    let wrong = |found| {
-        Ok(Ended::Wrong(Wrong {
-            subject: workspace.subject(),
-            sources: workspace.sources().clone(),
-            found,
-        }))
+    let checked = match checked(workspace) {
+        Ok(checked) => checked,
+        Err(found) => return Ok(wrong(workspace, found)),
     };
-    let of_package = workspace.loaded().diagnostics.iter();
-    let errors = of_package
-        .chain(&checked.diagnostics)
-        .filter(|d| d.is_error());
-    let errors: Vec<Diagnostic> = errors.cloned().collect();
-    if !errors.is_empty() {
-        return wrong(errors);
-    }
-    let has_app = checked.program.app.is_some();
-    if let Err(found) = mosaic_check::start(project, &mut checked) {
-        return wrong(vec![*found]);
-    }
-    if let Some(app) = checked.program.app.as_mut().filter(|_| !has_app) {
-        // Otherwise it would have the name of the component, which is `App` for most.
-        app.title = workspace.name();
-    }
-    let named = checked
-        .program
-        .app
-        .as_ref()
-        .map_or(&[][..], |app| &app.targets);
-    let named: Vec<&str> = named.iter().map(|name| name.as_str()).collect();
+    let named = names(&checked);
     let (targets, left_out) = targets(&named, options.target.as_deref())?;
     let mut made = Vec::new();
     for target in &targets {
@@ -180,7 +158,7 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
                 notes: content.notes,
                 parts: content.parts,
             }),
-            Err(found) => return wrong(found),
+            Err(found) => return Ok(wrong(workspace, found)),
         }
     }
     Ok(Ended::Built(Built {
@@ -189,6 +167,60 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         left_out,
         time: begun.elapsed(),
     }))
+}
+
+/// Checks a program, and gives one without an `app` what it needs. Otherwise says what is wrong with it.
+fn checked(workspace: &Workspace) -> Result<Checked, Vec<Diagnostic>> {
+    let project = workspace.project();
+    let mut checked = mosaic_check::check(project);
+    let of_package = workspace.loaded().diagnostics.iter();
+    let errors = of_package
+        .chain(&checked.diagnostics)
+        .filter(|d| d.is_error());
+    let errors: Vec<Diagnostic> = errors.cloned().collect();
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let has_app = checked.program.app.is_some();
+    mosaic_check::start(project, &mut checked).map_err(|found| vec![*found])?;
+    if let Some(app) = checked.program.app.as_mut().filter(|_| !has_app) {
+        // Otherwise it would have the name of the component, which is `App` for most.
+        app.title = workspace.name();
+    }
+    Ok(checked)
+}
+
+fn wrong(workspace: &Workspace, found: Vec<Diagnostic>) -> Ended {
+    Ended::Wrong(Wrong {
+        subject: workspace.subject(),
+        sources: workspace.sources().clone(),
+        found,
+    })
+}
+
+/// The files of a page for `mosaic run`, or what is wrong with the program. `assets` becomes the places of its files.
+pub(crate) fn page(
+    workspace: &Workspace,
+    options: &Options,
+    assets: &mut Vec<PathBuf>,
+) -> Result<PageFiles, Failure> {
+    let checked = match checked(workspace) {
+        Ok(checked) => checked,
+        Err(found) => return Ok(Err(found)),
+    };
+    let places = checked.assets.iter();
+    *assets = places
+        .filter_map(|asset| workspace.project().place_of_asset(asset))
+        .collect();
+    targets(&names(&checked), Some("web"))?;
+    Ok(web::page(workspace, &checked, options)?.map(|page| page.files))
+}
+
+/// The targets that the app names.
+fn names(checked: &Checked) -> Vec<&str> {
+    let app = checked.program.app.as_ref();
+    let named = app.map_or(&[][..], |app| &app.targets);
+    named.iter().map(|name| name.as_str()).collect()
 }
 
 /// What is built, and what the app names and can't be built. An app that names nothing is for everything.
