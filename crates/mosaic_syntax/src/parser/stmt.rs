@@ -414,6 +414,9 @@ impl Parser<'_> {
                 StmtKind::Go(p.ident())
             }),
             T::Const if self.at_const_func() => self.add_some(Self::local_function),
+            T::Raw if self.at_prefix() && !self.at_raw_text() => {
+                self.add_kind(|p| StmtKind::Expr(p.raw_branch()))
+            }
             T::Const => self.add(Self::const_in_block),
             T::Func if next.is_word() => self.add_some(Self::local_function),
             T::Async if next == T::Func => self.add_some(Self::local_function),
@@ -451,7 +454,7 @@ impl Parser<'_> {
                 | T::Defer
                 | T::Go
                 | T::Expect
-        );
+        ) || self.at(T::Raw) && self.at_prefix();
         if statement
             && self.stmt()
             && let Some(stmt) = self.pool().pop()
@@ -466,6 +469,17 @@ impl Parser<'_> {
         Stmt {
             span: expr.span,
             kind: StmtKind::Expr(expr),
+        }
+    }
+
+    /// `raw e`, the value of a branch. Whether the branch belongs to an argument is for the checker to say.
+    fn raw_branch(&mut self) -> Expr {
+        let start = self.tok.span.start;
+        self.bump();
+        let value = self.expr_here();
+        Expr {
+            span: self.span_from(start),
+            kind: ExprKind::Raw(Box::new(value)),
         }
     }
 

@@ -293,7 +293,7 @@ impl<'a> Checker<'a> {
         body.default_of = Some(of);
         body.func = match of {
             DefaultOf::Param(func, _) => Some(func),
-            DefaultOf::Field(..) => None,
+            DefaultOf::Field(..) | DefaultOf::Part(..) => None,
         };
         body.enter(Ret::Nothing, false);
         let expr = body.check(value, ty);

@@ -328,9 +328,14 @@ impl From<&Case> for Tree {
         Tree::new("case")
             .with(&case.name)
             .docs(case.docs.as_ref())
-            .all(case.payload.iter().map(|(name, ty)| match name {
-                Some(name) => Tree::new("param").with(name).with(ty),
-                None => ty.into(),
+            .all(case.payload.iter().map(|part| {
+                if part.name.is_none() && part.default.is_none() {
+                    return (&part.ty).into();
+                }
+                Tree::new("param")
+                    .all(&part.name)
+                    .with(&part.ty)
+                    .group("=", &part.default)
             }))
     }
 }
@@ -785,7 +790,7 @@ impl From<&Expr> for Tree {
             ),
             ExprKind::Tuple(parts) => Tree::new("tuple").all(parts),
             ExprKind::Paren(inner) => Tree::new("paren").with(&**inner),
-            ExprKind::Raw(text) => Tree::new("raw").with(&**text),
+            ExprKind::Raw(inner) => Tree::new("raw").with(&**inner),
             ExprKind::Unary(op, inner) => Tree::new(match op {
                 UnaryOp::Not => "!",
                 UnaryOp::Neg => "neg",

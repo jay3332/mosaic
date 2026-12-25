@@ -23,6 +23,7 @@ mod finish;
 mod finite;
 mod functions;
 mod hash;
+mod heard;
 mod idle;
 mod index;
 mod kept;

@@ -318,11 +318,15 @@ impl<'a> Printer<'a> {
                 put!(p, "{}", case.name);
                 if !case.payload.is_empty() {
                     p.out.push('(');
-                    p.commas(&case.payload, |p, (name, ty)| {
+                    p.commas(case.payload.iter().enumerate(), |p, (i, (name, ty))| {
                         if let Some(name) = name {
                             put!(p, "{name}: ");
                         }
                         p.ty(*ty);
+                        if let Some(default) = case.default_of(i) {
+                            p.out.push_str(" = ");
+                            p.code(default);
+                        }
                     });
                     p.out.push(')');
                 }

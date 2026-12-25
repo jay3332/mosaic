@@ -95,6 +95,8 @@ func f() { g() go b }
 ---
 component A { B(c: raw if d { 1px } else { 2px }, raw d ?? e) }
 ---
+component A { B(c: if d { raw 1px } else { match e { case f => raw -2px  case _ { raw .g } } }) }
+---
 template A for B { set c = raw 1px }
 ---
 func f() { go = 1

@@ -42,8 +42,8 @@ impl<'a> Checker<'a> {
             }
             ItemKind::Enum(e) => {
                 self.no_private_bounds(&e.generics, &scope);
-                for (_, ty) in e.cases.iter().flat_map(|c| &c.payload) {
-                    self.no_private(ty, &scope, &e.generics);
+                for part in e.cases.iter().flat_map(|c| &c.payload) {
+                    self.no_private(&part.ty, &scope, &e.generics);
                 }
                 self.no_private_in_members(&e.members, &scope, &e.generics);
             }

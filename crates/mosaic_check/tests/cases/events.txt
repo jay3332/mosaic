@@ -741,6 +741,52 @@ component Page {
 >> async.no_wait 4:20 `await `: a `key` handler answers at once whether it has used the key, so it can't wait
 >>   note: write what has to wait in an `async` function, call it here, and `return true`
 
+## whether somebody handles an event
+component Title {
+  property text: string
+  event back?()
+  event open?(at: int)
+  computed has_back = self.back != none
+  func can_open() -> bool = (open) != none && none == back
+  Row(cursor: if back == none { .auto } else { .pointer }) {
+    if back != none { Button(on click => back()) { "Back" } }
+    text
+    if has_back || can_open() { "…" }
+  }
+}
+component Page {
+  event back?()
+  Title("a", on back => back(), on open(at) => print("$at"))
+}
+
+## asking about events in the wrong way
+component Title {
+  event back()
+  event open?()
+  property is_wide: bool = open != none
+  Row {
+    if back != none { "a" }
+    if open { "b" }
+    if open != back { "c" }
+    if is_wide { Button(on click { back(); open() }) { "d" } }
+  }
+}
+component Page {
+  state open: int? = none
+  Row {
+    Title(on back { })
+    if open != none { "a" }
+  }
+}
+>> component.default 4:28 `open`: the default of a property can't use the event `open`
+>>   note: defaults are made from constants, tokens, contexts, pure functions and other properties, before the instance has anything else
+>> type.not_optional 6:8 `back`: whoever uses `Title` has to handle `back`, so it is never `none`
+>>   2:9 `back`: declared here
+>>   fix (likely): make it optional: `back?`: 2:13 `` -> `?`
+>> type.mismatch 7:8 `open`: a condition is a `bool`, and this is a `() -> void`
+>>   fix (likely): ask whether somebody handles it: 7:12 `` -> ` != none`
+>> type.not_equatable 8:8 `open != back`: two values of type `() -> void` can't be compared with `!=`
+
 ## events that are given like properties
 component Page {
   state n = 0
