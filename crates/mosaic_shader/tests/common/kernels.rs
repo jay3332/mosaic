@@ -1,0 +1,274 @@
+//! Whole kernels with arguments, and what the interpreter gives for them, for everything that can run the text for CUDA.
+
+use std::rc::Rc;
+
+use mosaic_interp::Value;
+use mosaic_shader::Kernel;
+
+use super::{Case, End, Judge, Rng, find, interpreter, run, words};
+
+/// What a kernel is given.
+pub enum Given<'a> {
+    /// The address of these words.
+    Words(&'a [u32]),
+    /// The address of room for so many words, all of which have the same value at first. They are the result.
+    Room(usize, u32),
+    /// These words themselves.
+    Value(&'a [u32]),
+}
+
+/// Runs the kernel with this number for so many items, and gives the words that are in each [`Given::Room`] afterwards.
+pub type Run<'a> = &'a dyn Fn(usize, usize, &[Given]) -> Vec<Vec<u32>>;
+
+pub struct Kernels {
+    /// All of them. Each is in a namespace of its own, and has a number after its name.
+    pub text: String,
+    pub kernels: Vec<Kernel>,
+    jobs: Vec<Job>,
+}
+
+/// A kernel with arguments. There is an item for each run of the case.
+struct Job {
+    kernel: usize,
+    case: Case,
+    /// The words of the values that are the same for all.
+    same: Vec<u32>,
+    lists: Vec<Vec<u32>>,
+}
+
+/// What no kernel gives in these tests.
+const NOTHING: u32 = 0xdead_beef;
+
+fn is_stop(end: &End) -> bool {
+    matches!(end, End::Stop(..))
+}
+
+impl Kernels {
+    fn new(kernels: Vec<Kernel>, jobs: Vec<Job>) -> Self {
+        let text = kernels.iter().enumerate().map(|(i, kernel)| {
+            let text = kernel.cuda.replace("mo_main", &format!("mo_main{i}"));
+            format!("namespace k{i} {{\n{text}}}\n")
+        });
+        Self {
+            text: text.collect(),
+            kernels,
+            jobs,
+        }
+    }
+
+    /// Runs all of them, and compares.
+    pub fn check(&self, language: &'static str, run: Run) {
+        let mut judge = Judge::new(language, true);
+        for job in &self.jobs {
+            let (kernel, case) = (&self.kernels[job.kernel], &job.case);
+            let (found, least) = over(run, job, kernel.words());
+            assert_eq!(
+                least,
+                case.expected.iter().position(is_stop),
+                "{}",
+                case.name
+            );
+            let before = judge.problems.len();
+            for (item, found) in found.chunks(kernel.words()).enumerate() {
+                if let End::Stop(code, span) = &case.expected[item] {
+                    let stop = kernel.stop(found[0]);
+                    let found = stop.as_ref().map(|stop| (stop.reason.name(), stop.span));
+                    assert_eq!(found, Some((*code, *span)), "{}, item {item}", case.name);
+                    judge.stops += 1;
+                } else {
+                    judge.compare_words(case, &[item], &kernel.result, found);
+                }
+                if judge.problems.len() > before {
+                    break;
+                }
+            }
+        }
+        judge.finish();
+    }
+}
+
+/// Runs a kernel for all items as `mosaic_compute` does, in two pieces. Gives the words of the results, and the first item that stopped.
+fn over(run: Run, job: &Job, words: usize) -> (Vec<u32>, Option<usize>) {
+    let count = job.case.expected.len();
+    let (mut all, mut least) = (Vec::new(), u32::MAX);
+    for (first, end) in [(0, count / 3), (count / 3, count)] {
+        if first == end {
+            continue;
+        }
+        let mut numbers = vec![first as u32, (end - first) as u32, 0, 0];
+        numbers.extend(&job.same);
+        numbers.resize(numbers.len().next_multiple_of(4), 0);
+        let mut given = vec![
+            Given::Value(&numbers),
+            Given::Room(1, u32::MAX),
+            Given::Room(end * words, NOTHING),
+        ];
+        given.extend(job.lists.iter().map(|list| Given::Words(list)));
+        let results = run(job.kernel, end - first, &given);
+        let (before, own) = results[1].split_at(first * words);
+        assert!(
+            before.iter().all(|word| *word == NOTHING),
+            "{}",
+            job.case.name
+        );
+        all.extend(own);
+        least = least.min(results[0][0]);
+    }
+    (all, (least != u32::MAX).then_some(least as usize))
+}
+
+/// Every function of `cases.mos`: with a value of the first parameter for each item, and with as many lists as there is room for.
+pub fn every() -> Kernels {
+    let (program, cases) = super::cases();
+    let (mut kernels, mut jobs) = (Vec::new(), Vec::new());
+    for case in cases.iter().filter(|case| !case.kinds.is_empty()) {
+        let count = program.funcs[case.func].params as usize;
+        let made = |lists: usize| {
+            let each: Vec<_> = (0..count).map(|i| i < lists).collect();
+            let kernel = Kernel::new(&program, case.func, &each).ok()?;
+            Some((kernel, lists))
+        };
+        let most = (1..=count).rev().find_map(made);
+        let least = made(1).filter(|_| most.as_ref().is_some_and(|(_, lists)| *lists > 1));
+        for (kernel, lists) in most.into_iter().chain(least) {
+            let widths: Vec<_> = kernel.params[..lists].iter().map(|p| p.words()).collect();
+            let split = widths.iter().sum();
+            let same = &case.inputs[0][split..];
+            // The runs with these values for all, first those that go to their end, and then with the others in the middle.
+            let runs = (0..case.inputs.len()).filter(|run| &case.inputs[*run][split..] == same);
+            let (stops, ends): (Vec<_>, Vec<_>) =
+                runs.partition(|run| is_stop(&case.expected[*run]));
+            let (before, after) = ends.split_at(ends.len() / 2);
+            let mixed = [before, &stops, after].concat();
+            for rows in [ends.clone(), mixed]
+                .into_iter()
+                .take(1 + usize::from(!stops.is_empty()))
+            {
+                let inputs: Vec<_> = rows.iter().map(|run| case.inputs[*run].clone()).collect();
+                let mut from = 0;
+                let columns = widths.iter().map(|width| {
+                    let part = from..from + width;
+                    from += width;
+                    inputs
+                        .iter()
+                        .flat_map(|input| &input[part.clone()])
+                        .copied()
+                        .collect()
+                });
+                jobs.push(Job {
+                    kernel: kernels.len(),
+                    lists: columns.collect(),
+                    same: same.to_vec(),
+                    case: Case {
+                        name: case.name.clone(),
+                        kinds: case.kinds.clone(),
+                        expected: rows.iter().map(|run| case.expected[*run].clone()).collect(),
+                        inputs,
+                        ..*case
+                    },
+                });
+            }
+            kernels.push(kernel);
+        }
+    }
+    assert!(kernels.len() > cases.len(), "{}", kernels.len());
+    Kernels::new(kernels, jobs)
+}
+
+/// An argument of a kernel: a value for each item, one for all of them, or a list for all.
+enum Arg {
+    Each(Vec<Value>),
+    Same(Value),
+    Whole(Vec<Value>),
+}
+
+/// The kernels of `whole.mos`, with lists that every item can read anywhere.
+pub fn whole() -> Kernels {
+    let program = Rc::new(super::compile(include_str!("../whole.mos")));
+    let mut runtime = interpreter(&program);
+    let mut rng = Rng::new(7);
+    let ints = |values: Vec<i64>| values.into_iter().map(Value::Int).collect::<Vec<_>>();
+    let mut tests = Vec::new();
+    for count in [1, 2, 63, 1000] {
+        let mut some = |many: usize, most: usize, less: i64| {
+            ints((0..many).map(|_| rng.below(most) as i64 - less).collect())
+        };
+        let field = some(count, 1000, 500);
+        let order = some(300, count, 0);
+        let at = some(700, 300, 0);
+        let numbers = some(200, 1000, 500);
+        let kinds = some(count, 256, 0).into_iter().enumerate();
+        let cells = kinds.map(|(i, kind)| {
+            let height = Value::Float(f64::from(i as f32 / 7.0));
+            Value::structure([height, kind, Value::Bool(i % 3 == 0)])
+        });
+        let (cells, last) = (cells.collect(), count as i64 - 1);
+        let mut with_field = |name, at: Vec<Value>| {
+            tests.push((name, vec![Arg::Each(at), Arg::Whole(field.clone())]));
+        };
+        with_field("blurred", ints((0..=last).rev().collect()));
+        with_field("strict", ints((1..last.max(1)).collect()));
+        // With one of the edges, where it stops.
+        with_field("strict", ints((1..=last).chain([0, 5000]).collect()));
+        with_field("nearest", numbers);
+        let three = Arg::Same(Value::Int(3));
+        tests.push((
+            "chosen",
+            vec![Arg::Whole(cells), Arg::Each(at), three, Arg::Whole(order)],
+        ));
+    }
+    tests.push((
+        "nearest",
+        vec![Arg::Each(ints(vec![4, 5])), Arg::Whole(Vec::new())],
+    ));
+
+    let all_words = |values: &[Value]| {
+        let mut all = Vec::new();
+        values.iter().for_each(|value| words(value, &mut all));
+        all
+    };
+    let (mut kernels, mut jobs) = (Vec::new(), Vec::new());
+    for (name, args) in tests {
+        let func = find(&program, name);
+        let each: Vec<_> = args.iter().map(|arg| matches!(arg, Arg::Each(_))).collect();
+        let kernel = Kernel::new(&program, func, &each);
+        let (mut same, mut lists, mut count) = (Vec::new(), Vec::new(), 0);
+        for arg in &args {
+            match arg {
+                Arg::Each(values) => {
+                    count = values.len();
+                    lists.push(all_words(values));
+                }
+                Arg::Same(value) => words(value, &mut same),
+                Arg::Whole(values) => {
+                    same.push(values.len() as u32);
+                    lists.push(all_words(values));
+                }
+            }
+        }
+        let expected = (0..count).map(|item| {
+            let args = args.iter().map(|arg| match arg {
+                Arg::Each(values) => values[item].clone(),
+                Arg::Same(value) => value.clone(),
+                Arg::Whole(values) => Value::list(values.clone()),
+            });
+            run(&mut runtime, func, &mut args.collect::<Vec<_>>())
+        });
+        jobs.push(Job {
+            kernel: kernels.len(),
+            case: Case {
+                name: name.into(),
+                func,
+                alike: super::Alike::Exactly,
+                kinds: Vec::new(),
+                expected: expected.collect(),
+                inputs: (0..count).map(|item| vec![item as u32]).collect(),
+            },
+            same,
+            lists,
+        });
+        kernels.push(kernel.unwrap_or_else(|problems| panic!("{name}: {problems:#?}")));
+    }
+    assert!(jobs.iter().any(|job| job.case.expected.iter().any(is_stop)));
+    Kernels::new(kernels, jobs)
+}

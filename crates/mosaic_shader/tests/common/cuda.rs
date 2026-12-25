@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr::{null, null_mut};
 
+use super::kernels::Given;
+
 unsafe extern "C" {
     fn dlopen(name: *const c_char, how: c_int) -> *mut c_void;
     fn dlsym(library: *mut c_void, name: *const c_char) -> *const c_void;
@@ -382,16 +384,6 @@ impl Drop for Card {
 pub struct Program<'a> {
     card: &'a Card,
     module: Pointer,
-}
-
-/// What a function on the card is given.
-pub enum Given<'a> {
-    /// The address of these words.
-    Words(&'a [u32]),
-    /// The address of room for so many words, all of which have the same value at first. They are the result.
-    Room(usize, u32),
-    /// These words themselves.
-    Value(&'a [u32]),
 }
 
 impl Program<'_> {

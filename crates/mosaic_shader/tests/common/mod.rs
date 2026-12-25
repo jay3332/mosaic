@@ -7,6 +7,7 @@ pub mod chrome;
 pub mod cuda;
 pub mod effect;
 pub mod entries;
+pub mod kernels;
 pub mod pictures;
 pub mod random;
 

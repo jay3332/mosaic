@@ -7,14 +7,13 @@
 mod common;
 
 use std::fmt::Write as _;
-use std::rc::Rc;
 
-use common::cuda::{Card, Compiler, Given, Program as Loaded};
+use common::cuda::{Card, Compiler, Program as Loaded};
+use common::kernels::{self, Given, Kernels};
 use common::random::{random_cases, seeds};
-use common::{Case, End, Judge, Rng};
-use mosaic_interp::Value;
+use common::{Case, Judge};
 use mosaic_ir::Program;
-use mosaic_shader::{CUDA_OPTIONS, Kernel, Language, translate};
+use mosaic_shader::{CUDA_OPTIONS, Language, translate};
 
 /// A program may have things that it doesn't use, and compare a number without a sign with 0. Compilers say so, and nothing else.
 const QUIET: &[&str] = &["-diag-suppress=177,186,550"];
@@ -113,263 +112,27 @@ fn random_functions_do_the_same() {
     }
 }
 
-/// Many kernels in one text, each with a number after its name.
-fn together(kernels: &[Kernel]) -> String {
-    let each = kernels.iter().enumerate();
-    each.map(|(i, kernel)| {
-        let text = kernel.cuda.replace("mo_main", &format!("mo_main{i}"));
-        format!("namespace k{i} {{\n{text}}}\n")
-    })
-    .collect()
-}
-
-/// Runs a kernel for `count` items as `mosaic_compute` does, in two pieces. Gives the words of the results, and the first item that stopped.
-fn over(
-    loaded: &Loaded,
-    (kernel, i): (&Kernel, usize),
-    count: usize,
-    same: &[u32],
-    lists: &[Vec<u32>],
-) -> (Vec<u32>, Option<usize>) {
-    let (mut all, mut least) = (Vec::new(), u32::MAX);
-    let cut = count / 3;
-    for (first, count) in [(0, cut), (cut, count - cut)] {
-        if count == 0 {
-            continue;
-        }
-        let mut numbers = vec![first as u32, count as u32, 0, 0];
-        numbers.extend(same);
-        numbers.resize(numbers.len().next_multiple_of(4), 0);
-        let mut given = vec![
-            Given::Value(&numbers),
-            Given::Room(1, u32::MAX),
-            Given::Room((first + count) * kernel.words(), 0xdead_beef),
-        ];
-        given.extend(lists.iter().map(|list| Given::Words(list)));
-        let mut results = loaded
-            .run(&format!("mo_main{i}"), count, 64, &given)
-            .unwrap_or_else(|problem| panic!("{problem}"));
-        let mut words = results.pop().expect("the results");
-        let least_here = results.pop().expect("the first that stopped")[0];
-        let own = words.split_off(first * kernel.words());
-        assert!(
-            words.iter().all(|word| *word == 0xdead_beef),
-            "items before the first"
-        );
-        all.extend(own);
-        least = least.min(least_here);
+/// Runs whole kernels as `mosaic_compute` does.
+fn on_card(kernels: fn() -> Kernels) {
+    let (Some(card), compilers) = (Card::new(), Compiler::all()) else {
+        return;
+    };
+    let kernels = kernels();
+    for compiler in compilers {
+        let loaded = load(&card, &compiler, &kernels.text);
+        kernels.check("CUDA", &|i, count, given| {
+            let results = loaded.run(&format!("mo_main{i}"), count, 64, given);
+            results.unwrap_or_else(|problem| panic!("{problem}"))
+        });
     }
-    (all, (least != u32::MAX).then_some(least as usize))
 }
 
-/// Every function as a kernel, with a value of the first parameter for every item, and with as many lists as there is room for.
 #[test]
 fn kernels_do_the_same() {
-    let (Some(card), compilers) = (Card::new(), Compiler::all()) else {
-        return;
-    };
-    let (program, cases) = common::cases();
-    let mut kernels = Vec::new();
-    let mut of = Vec::new();
-    for case in cases.iter().filter(|case| !case.kinds.is_empty()) {
-        let count = program.funcs[case.func].params as usize;
-        let made = |lists: usize| {
-            let each: Vec<_> = (0..count).map(|i| i < lists).collect();
-            Kernel::new(&program, case.func, &each)
-                .ok()
-                .map(|kernel| (kernel, lists))
-        };
-        let most = (1..=count).rev().find_map(made);
-        let least = made(1).filter(|_| most.as_ref().is_some_and(|(_, lists)| *lists > 1));
-        for (kernel, lists) in most.into_iter().chain(least) {
-            kernels.push(kernel);
-            of.push((case, lists));
-        }
-    }
-    assert!(kernels.len() > cases.len(), "{}", kernels.len());
-    for compiler in compilers {
-        let loaded = load(&card, &compiler, &together(&kernels));
-        let mut judge = Judge::new("CUDA", true);
-        for (i, (kernel, (case, lists))) in kernels.iter().zip(&of).enumerate() {
-            let widths: Vec<_> = kernel.params.iter().map(|p| p.words()).collect();
-            let split: usize = widths[..*lists].iter().sum();
-            let same = &case.inputs[0][split..];
-            // The runs with these values for all, first those that go to their end, and then with the others.
-            let runs = (0..case.inputs.len()).filter(|run| &case.inputs[*run][split..] == same);
-            let is_stop = |run: &usize| matches!(case.expected[*run], End::Stop(..));
-            let (stops, mut rows): (Vec<_>, Vec<_>) = runs.partition(is_stop);
-            for with_stops in [false, true] {
-                if with_stops {
-                    if stops.is_empty() {
-                        continue;
-                    }
-                    let at = rows.len() / 2;
-                    rows.splice(at..at, stops.iter().copied());
-                }
-                let mut from = 0;
-                let columns: Vec<Vec<u32>> = widths[..*lists]
-                    .iter()
-                    .map(|width| {
-                        let part = from..from + width;
-                        from += width;
-                        let words = rows.iter().flat_map(|run| &case.inputs[*run][part.clone()]);
-                        words.copied().collect()
-                    })
-                    .collect();
-                let (words, least) = over(&loaded, (kernel, i), rows.len(), same, &columns);
-                let first = rows.iter().position(is_stop);
-                assert_eq!(least, first, "{}", case.name);
-                match first.map(|first| (first, &case.expected[rows[first]])) {
-                    None => judge.compare_words(case, &rows, &kernel.result, &words),
-                    Some((first, End::Stop(code, span))) => {
-                        let stop = kernel.stop(words[first * kernel.words()]);
-                        let stop = stop.expect("it says why");
-                        assert_eq!(
-                            (stop.reason.name(), stop.span),
-                            (*code, *span),
-                            "{}",
-                            case.name
-                        );
-                        judge.stops += 1;
-                    }
-                    Some(_) => unreachable!("only stops are looked for"),
-                }
-            }
-        }
-        judge.finish();
-    }
+    on_card(kernels::every);
 }
 
-/// An argument of a kernel: a value for each item, one for all of them, or a list for all.
-enum Arg {
-    Each(Vec<Value>),
-    Same(Value),
-    Whole(Vec<Value>),
-}
-
-/// Lists that every item can read anywhere.
 #[test]
 fn kernels_with_whole_lists_do_the_same() {
-    let (Some(card), compilers) = (Card::new(), Compiler::all()) else {
-        return;
-    };
-    let program = Rc::new(common::compile(include_str!("whole.mos")));
-    let mut runtime = common::interpreter(&program);
-    let mut rng = Rng::new(7);
-    let ints = |values: Vec<i64>| values.into_iter().map(Value::Int).collect::<Vec<_>>();
-    let mut tests = Vec::new();
-    for count in [1, 2, 63, 1000] {
-        let mut some = |many: usize, most: usize, less: i64| {
-            ints((0..many).map(|_| rng.below(most) as i64 - less).collect())
-        };
-        let field = some(count, 1000, 500);
-        let order = some(300, count, 0);
-        let at = some(700, 300, 0);
-        let numbers = some(200, 1000, 500);
-        let heights = some(count, 2000, 0).into_iter().zip(some(count, 256, 0));
-        let cells = heights.enumerate().map(|(i, (height, kind))| {
-            let Value::Int(height) = height else {
-                unreachable!("it was made as one");
-            };
-            let height = Value::Float(f64::from(height as f32 / 7.0));
-            Value::structure([height, kind, Value::Bool(i % 3 == 0)])
-        });
-        let last = count as i64 - 1;
-        let whole = || Arg::Whole(field.clone());
-        tests.push((
-            "blurred",
-            vec![Arg::Each(ints((0..=last).rev().collect())), whole()],
-        ));
-        tests.push((
-            "strict",
-            vec![Arg::Each(ints((1..last.max(1)).collect())), whole()],
-        ));
-        // With one of the edges, where it stops.
-        tests.push((
-            "strict",
-            vec![
-                Arg::Each(ints((1..=last).chain([0, 5000]).collect())),
-                whole(),
-            ],
-        ));
-        tests.push(("nearest", vec![Arg::Each(numbers), whole()]));
-        tests.push((
-            "chosen",
-            vec![
-                Arg::Whole(cells.collect()),
-                Arg::Each(at),
-                Arg::Same(Value::Int(3)),
-                Arg::Whole(order),
-            ],
-        ));
-    }
-    tests.push((
-        "nearest",
-        vec![Arg::Each(ints(vec![4, 5])), Arg::Whole(Vec::new())],
-    ));
-    let words = |values: &[Value]| {
-        let mut all = Vec::new();
-        values
-            .iter()
-            .for_each(|value| common::words(value, &mut all));
-        all
-    };
-    let kernels: Vec<_> = tests
-        .iter()
-        .map(|(name, args)| {
-            let each: Vec<_> = args.iter().map(|arg| matches!(arg, Arg::Each(_))).collect();
-            Kernel::new(&program, common::find(&program, name), &each)
-                .unwrap_or_else(|problems| panic!("{name}: {problems:#?}"))
-        })
-        .collect();
-    let mut stops = 0;
-    for compiler in compilers {
-        let loaded = load(&card, &compiler, &together(&kernels));
-        for (i, ((name, args), kernel)) in tests.iter().zip(&kernels).enumerate() {
-            let (mut same, mut lists, mut count) = (Vec::new(), Vec::new(), 0);
-            for arg in args {
-                match arg {
-                    Arg::Each(values) => {
-                        count = values.len();
-                        lists.push(words(values));
-                    }
-                    Arg::Same(value) => common::words(value, &mut same),
-                    Arg::Whole(values) => {
-                        same.push(values.len() as u32);
-                        lists.push(words(values));
-                    }
-                }
-            }
-            let (found, least) = over(&loaded, (kernel, i), count, &same, &lists);
-            for item in 0..count {
-                let mut args: Vec<_> = args
-                    .iter()
-                    .map(|arg| match arg {
-                        Arg::Each(values) => values[item].clone(),
-                        Arg::Same(value) => value.clone(),
-                        Arg::Whole(values) => Value::list(values.clone()),
-                    })
-                    .collect();
-                let expected = common::run(&mut runtime, common::find(&program, name), &mut args);
-                let found = &found[item * kernel.words()..][..kernel.words()];
-                match expected {
-                    End::Words(expected) => assert_eq!(found, expected, "{name}, item {item}"),
-                    End::Stop(code, span) => {
-                        let stop = kernel.stop(found[0]).expect("it says why");
-                        assert_eq!(
-                            (stop.reason.name(), stop.span),
-                            (code, span),
-                            "{name}, item {item}"
-                        );
-                        assert!(
-                            least.is_some_and(|least| least <= item),
-                            "{name}, item {item}"
-                        );
-                        stops += 1;
-                    }
-                }
-            }
-        }
-        assert!(stops > 0);
-    }
+    on_card(kernels::whole);
 }
