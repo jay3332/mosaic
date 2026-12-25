@@ -373,6 +373,42 @@ fn numbers(source: &str, keyword: &str) -> Vec<(String, Vec<f64>)> {
     out
 }
 
+/// The sine of a `float32` from 1e8 on. Whole numbers say what is left of the angle without whole turns: `math::sin` has too few digits for that.
+fn sine_of_large(x: f64) -> f64 {
+    // The first bits of 2/π behind the point.
+    const TWO_OVER_PI: [u32; 8] = [
+        0xA2F9_836E,
+        0x4E44_1529,
+        0xFC27_57D1,
+        0xF534_DDC0,
+        0xDB62_9599,
+        0x3C43_9041,
+        0xFE51_63AB,
+        0xDEBB_C561,
+    ];
+    let bits = (x as f32).to_bits();
+    let digits = u128::from(bits & 0x7F_FFFF | 0x80_0000);
+    let exponent = (bits >> 23 & 0xFF) as usize - 150;
+    // 96 bits, of which the first one counts two quarter turns.
+    let part = (exponent - 2..exponent + 94).fold(0, |part, i| {
+        part << 1 | u128::from(TWO_OVER_PI[i / 32] >> (31 - i % 32) & 1)
+    });
+    let turns = digits * part & ((1 << 96) - 1);
+    let quarter = (turns + (1 << 93)) >> 94;
+    let rest = turns as i128 - ((quarter as i128) << 94);
+    let angle = rest as f64 * 2.0_f64.powi(-94) * std::f64::consts::FRAC_PI_2;
+    let sine = if quarter & 1 == 0 {
+        math::sin(angle)
+    } else {
+        math::cos(angle)
+    };
+    if (quarter & 2 != 0) == (x < 0.0) {
+        sine
+    } else {
+        -sine
+    }
+}
+
 /// The functions of `float32` give what the more precise ones for `float` give, rounded, except for a few arguments in a billion, where they give
 /// the number beside it. More arguments with `MATH_ROUNDS`, and the counts with `--nocapture`.
 #[test]
@@ -395,12 +431,15 @@ fn float32_is_rounded_right() {
     for _ in 0..rounds {
         for x in [
             r.range(-10.0, 10.0),
-            r.wide(-20.0, 100.0),
+            r.wide(-20.0, 27.0),
+            r.wide(27.0, 128.0),
             r.wide(-13.0, -9.0),
         ]
         .map(narrow)
         {
-            check(0, math::sin_float32(x), math::sin(x), x, 0.0);
+            let is_large = x.abs() >= 1e8 && x.is_finite();
+            let want = if is_large { sine_of_large } else { math::sin };
+            check(0, math::sin_float32(x), want(x), x, 0.0);
         }
         for x in [r.range(-5.0, 5.0), r.range(-110.0, 95.0)].map(narrow) {
             check(1, math::exp_float32(x), math::exp(x), x, 0.0);

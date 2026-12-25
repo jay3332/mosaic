@@ -221,7 +221,7 @@ export declare const version: string;
 export declare const limits: { most: number; least: number };
 export declare const easings: { linear(t: number): number; quad: (t: number) => number };
 export declare enum Level { Low, High = 5 }
-export declare enum Color { Red = "red", Blue = "blue" }
+export declare enum Color { Red = "red", Blue = "blue", Navy = "blue" }
 export declare function use(level: Level, color: Color): void;
 =>
   struct XLimits {

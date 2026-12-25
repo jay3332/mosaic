@@ -1,9 +1,12 @@
 //! Both ways to paint a scene give the same picture.
 #![cfg(feature = "gpu")]
 
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 mod random;
 mod scenes;
 
+use left_out::left_out;
 use std::sync::Arc;
 
 use mosaic_3d::{
@@ -75,10 +78,17 @@ fn check(gpu: &Gpu, name: &str, scene: &mut Scene, view: &View, most: f64) -> Op
     (mean > 0.6 || far > most).then(|| name.to_owned())
 }
 
+/// The driver to test. `tests/vulkan.rs` has all of this in it, with another one.
 fn gpu() -> Option<Gpu> {
-    Gpu::offscreen()
-        .map_err(|reason| eprintln!("skipped: {reason}"))
-        .ok()
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    let made = if env!("CARGO_CRATE_NAME") == "vulkan" {
+        Gpu::vulkan_through(|device| device)
+    } else {
+        Gpu::offscreen()
+    };
+    #[cfg(any(target_arch = "wasm32", target_vendor = "apple"))]
+    let made = Gpu::offscreen();
+    made.map_err(|reason| left_out(reason)).ok()
 }
 
 #[test]

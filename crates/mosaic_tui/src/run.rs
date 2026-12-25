@@ -33,9 +33,10 @@ const ANSWER: f64 = 10_000.0;
 const ANSWERS: f64 = 150.0;
 const FAR_ANSWERS: f64 = 500.0;
 
-/// How long the end waits for answers that are on their way.
+/// How long the end waits for answers that are on their way. A terminal that has answered before will do it again, but maybe not
+/// soon on a busy machine, and what comes too late would be typed into the shell.
 const LAST: f64 = 250.0;
-const FAR_LAST: f64 = 1000.0;
+const SURE_LAST: f64 = 1000.0;
 
 /// Through a connection, the terminal is asked whether it has seen everything each time this many bytes were sent. Until it
 /// has answered [`PENDING`] times, nothing more is painted: it would wait somewhere between, and be old when it is seen.
@@ -116,7 +117,7 @@ fn print(options: &Options, app: &mut impl App) -> io::Result<()> {
         number("COLUMNS").unwrap_or(80).max(options.least.0),
         number("LINES").unwrap_or(24).max(options.least.1),
     );
-    let mut shell = Shell::new(capabilities.clone(), Waker(None));
+    let mut shell = Shell::new(capabilities.clone(), Waker::new(None));
     shell.size = size;
     let mut screen = Screen::new(capabilities, false);
     screen.resize(size.0, size.1);
@@ -189,7 +190,7 @@ type Pasted = (RequestId, Option<String>);
 
 impl<A: App> Runner<A> {
     fn new(options: Options, app: A, capabilities: Capabilities, terminal: Terminal) -> Self {
-        let waker = Waker(Some(terminal.waker()));
+        let waker = Waker::new(Some(terminal.waker()));
         let mut parser = Parser::new();
         parser.swaps_erase = terminal.swaps_erase();
         Self {
@@ -274,7 +275,8 @@ impl<A: App> Runner<A> {
         } else {
             usize::from(!self.has_attributes)
         };
-        let end = now() + if self.is_far { FAR_LAST } else { LAST };
+        let is_sure = self.is_far || self.has_answered;
+        let end = now() + if is_sure { SURE_LAST } else { LAST };
         while left > 0 && now() < end {
             let Ok(woken) = self.terminal.wait(Some(end - now())) else {
                 break;
@@ -344,6 +346,7 @@ impl<A: App> Runner<A> {
         for item in std::mem::take(&mut self.early) {
             self.take(item)?;
         }
+        self.shell.waker.has_heard_all();
         loop {
             self.do_wishes()?;
             if self.ended.is_some() {
@@ -475,6 +478,7 @@ impl<A: App> Runner<A> {
     fn read(&mut self) -> io::Result<bool> {
         self.input.clear();
         let is_there = self.terminal.read(&mut self.input)?;
+        self.shell.waker.has_read(&self.input);
         self.parser.feed(&self.input);
         self.read_at = now();
         Ok(is_there)
@@ -640,6 +644,7 @@ impl<A: App> Runner<A> {
                 self.take(item)?;
             }
         }
+        self.shell.waker.has_heard_all();
         self.tell_wheel();
         while let Ok((id, text)) = self.pasted.1.try_recv() {
             self.pasted(id, text);

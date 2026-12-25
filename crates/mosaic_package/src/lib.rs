@@ -25,6 +25,9 @@ mod edit;
 mod files;
 mod git;
 mod graph;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 mod lock;
 mod manifest;
 mod names;

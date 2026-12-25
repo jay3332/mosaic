@@ -9,16 +9,17 @@ const EMULATED: [(&str, &str); 2] = [("PROBE_GPU", "1"), ("MOSAIC_RENDERER", "gp
 /// Windows begin with pixels.
 const LATER: [(&str, &str); 2] = [("PROBE_GPU", "1"), ("MOSAIC_RENDERER", "later")];
 
-/// Whether there is a driver. Without one, windows have pixels, and the other tests check that.
-fn works(probe: &mut Probe) -> bool {
+/// Why the program doesn't paint with the driver, if it doesn't.
+fn refused(probe: &mut Probe) -> Option<String> {
     // Starting it may have waited for something later.
     probe.read = 0;
     let line = probe.wait_for(&["gpu "]);
-    if line.contains("refused") {
-        skipped(format_args!("{line}"));
-        return false;
-    }
-    true
+    line.contains("refused").then_some(line)
+}
+
+/// Whether there is a driver. Without one, windows have pixels, and the other tests check that.
+fn works(probe: &mut Probe) -> bool {
+    refused(probe).map(left_out).is_none()
 }
 
 #[cfg(feature = "x11")]
@@ -77,7 +78,7 @@ mod x11 {
             return;
         };
         let mut probe = x.probe(&[("PROBE_GPU", "2"), ("MOSAIC_RENDERER", "")]);
-        assert!(!works(&mut probe));
+        assert!(refused(&mut probe).is_some());
         x.shows_probe(Place(LEFT, TOP, 480, 320), None);
         x.hands(&["key", "ctrl+q"]);
         probe.finish();
@@ -236,7 +237,7 @@ mod wayland {
             return;
         };
         let mut probe = sway.probe(&[("PROBE_GPU", "2"), ("MOSAIC_RENDERER", "")]);
-        assert!(!works(&mut probe));
+        assert!(refused(&mut probe).is_some());
         sway.shows_probe(Place(LEFT, TOP, 480, 320), None);
         sway.tell(&["kill"]);
         probe.finish();

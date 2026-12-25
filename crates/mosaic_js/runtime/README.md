@@ -12,7 +12,7 @@ tests/        node tests/run.mjs [part of a file name] [part of a test name]
 dom/          a small DOM for test blocks in Node: see the README of the crate
 ```
 
-Five modules have no section below, only comments: `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
+Six modules have no section below, only comments: `again.js` hands the state of a page to the one that takes its place after a change, only in `mosaic run`, `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
 
 `node build.mjs` writes the examples into `bench/web/apps/mosaic`. `cd bench/web; node run.mjs --no-build --out <folder> --variants mosaic,vanilla` checks and measures them.
 

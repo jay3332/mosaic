@@ -9,7 +9,7 @@ use super::members::Target;
 use super::shortcuts::named_key;
 use super::{Body, Want};
 use crate::members::{TypeOrName, Written};
-use crate::suggest::{DIRECTION, Use, font_weight, foreign, look_value};
+use crate::suggest::{DIRECTION, Use, font_weight, foreign, look_value, nearest_first};
 use crate::text::{list_of_names, similar};
 
 impl<'a> Body<'_, 'a> {
@@ -176,9 +176,13 @@ impl<'a> Body<'_, 'a> {
             // `system.platform == .web`
             diagnostic = diagnostic.note("a function without `()` after it isn't called");
         } else if names.is_empty() {
-            diagnostic = diagnostic.note(format!("a `{shown}` has no cases or constants"));
+            diagnostic = diagnostic.note(match self.part_with_case(ty, name.name) {
+                Some(part) => part,
+                None => format!("a `{shown}` has no cases or constants"),
+            });
         } else {
             let more = names.len() > 12;
+            nearest_first(text, &mut names);
             names.truncate(12);
             let list = crate::text::list_of_names(names.iter().map(|n| format!(".{n}")));
             diagnostic = diagnostic.note(if more {

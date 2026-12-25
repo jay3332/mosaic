@@ -1,6 +1,8 @@
 # `fonts-2`: what is left of the fonts of a package
 
-Status: handed over
+Taken over by the Mac, 2026-12-25 18:53 UTC.
+
+Status: working
 Updated: 2026-12-25 18:53 UTC
 Paths: as in [`fonts.md`](fonts.md)
 

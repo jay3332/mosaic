@@ -64,6 +64,7 @@ pub fn page(
     // What only runs on other systems stays out.
     let only = MonoOptions {
         target: Some(Symbol::new("web")),
+        defaults: options.keeps_state,
         ..MonoOptions::app()
     };
     let program = match mono_with(checked.program.clone(), &only) {
@@ -85,7 +86,10 @@ pub fn page(
             mosaic_js::Fidelity::Normal
         },
         ..if options.develop {
-            mosaic_js::Options::dev(Entry::App)
+            mosaic_js::Options {
+                keeps_state: options.keeps_state,
+                ..mosaic_js::Options::dev(Entry::App)
+            }
         } else {
             mosaic_js::Options::release(Entry::App)
         }
