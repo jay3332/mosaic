@@ -552,9 +552,9 @@ impl<'p> Gen<'p> {
         match &self.program.comps[comp].cells[id].kind {
             CellKind::Computed(code) | CellKind::Let(code) => {
                 let read = cells_of(self.program, code);
-                (read.iter().map(CellId::new)).fold(self.bits_of_calls(code), |bits, id| {
-                    bits | self.sources(comp, id, seen)
-                })
+                let own = self.bits_of_calls(code) | self.bits_of_tokens(code, &|_| false);
+                let read = read.iter().map(CellId::new);
+                read.fold(own, |bits, id| bits | self.sources(comp, id, seen))
             }
             CellKind::LastValue(of) => self.sources(comp, *of, seen),
             _ => self.body.cells.bits(id).map_or(0, |(_, bits)| bits),

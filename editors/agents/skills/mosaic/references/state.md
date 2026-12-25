@@ -1,0 +1,260 @@
+# State, events and async
+
+## One owner
+
+The component that owns a value has a `state`. Others get it as a `property` and ask for changes with an `event`.
+
+```mosaic
+component Stepper {
+  property value: int
+  event change(value: int)
+  Row(gap: space.sm) {
+    IconButton(icon: .minus, label: "Less", on click => change(value - 1))
+    Text("$value", font: font.label.numeric)
+    IconButton(icon: .plus, label: "More", on click => change(value + 1))
+  }
+}
+
+component Order {
+  state count = 1
+  computed price = 4.5 * float(count) // derived, so not a state
+  Column(gap: space.md) {
+    Stepper(value: bind count) // same as: value: count, on change(v) => count = v
+    Text(price.money("EUR"))
+  }
+}
+```
+
+- **Anything that can be calculated is `computed`**, so that nothing can disagree.
+- `bind` works for `property x` with `event change(x: T)` or `event x_change(…)`, and into paths: `bind form.email`, `bind items[i].done`.
+- Change lists and structs in place: `items.push(x)`, `items[i].done = true`, with `for (i, item) in items.enumerated() key item.id`. An `item` from `for` or `find` is a copy.
+- The `key` of a `for` stays the same while the item changes: an `id`, not a position.
+- State is lost when its component goes away. To keep it, own it further out or in a service.
+- A component keeps its state when it gets another item. To begin anew, give it a key: `for one in [shown] key one.id { Details(monitor: one) }`.
+- `bind` doesn't go into a part of a property. A form owns its draft: `state draft = given`, `value: bind draft.title`, and `event save(draft: Person)` at the end.
+
+## Shared state: services
+
+```mosaic
+export struct Product { id: int, name: string, price: float }
+
+export service cart {
+  state items: List<Product> = []
+  computed total: float = items.map(i => i.price).sum()
+  func add(item: Product) { items.push(item) }
+}
+
+export component CartButton {
+  consume cart
+  property product: Product
+  Button(on click => cart.add(product)) { "Add (${cart.items.count})" }
+}
+```
+
+Only its own functions change the state of a service. Use one for what belongs to the whole app (session, cart, settings), not to avoid passing two properties.
+
+What reaches a server is a service whose functions have no body, with an implementation that the `app` provides and another one for tests:
+
+```mosaic
+export struct NewAccount { email: string }
+
+export service accounts {
+  async func add(account: NewAccount) -> Result<void, HttpError>
+}
+
+service Remote for accounts {
+  consume http
+  async func add(account: NewAccount) -> Result<void, HttpError> {
+    await http.post(
+      "https://api.example.com/accounts",
+      body: json.encode(account),
+      headers: ["Content-Type": "application/json"],
+    )?
+    return .ok
+  }
+}
+
+app Shop {
+  provide accounts = Remote()
+  window Main { Text("Welcome") }
+}
+```
+
+A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
+
+## Loading
+
+```mosaic
+struct User { id: int, name: string }
+
+async func load_user(id: int) -> Result<User, HttpError> needs { http } {
+  let answer = await http.get("https://api.example.com/users/$id")?
+  return json.decode<User>(answer.body).map_error(e => .failed(e.message))
+}
+
+component Profile {
+  property id: int
+  consume http
+  async computed user = load_user(id) // runs again when `id` changes, and drops the old call
+
+  match user {
+    case loading => Skeleton(rows: 3)
+    case failed(e) => ErrorNote(message: e.message, on retry => user.reload())
+    case ready(person) => Text(person.name, font: font.title)
+  }
+}
+```
+
+- A service that writes `firstName` or `first-name`: `json.decode<User>(text, names: .camel)`, or `.kebab`, `.pascal`. The same argument for `json.encode`.
+- `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing.
+- Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
+- `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
+- `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.
+- `Url.parse(text)` is a `Url?` with `scheme`, `host`, `port`, `path`, `query.get("page")`, `fragment`, and `text()` as the way back.
+- `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered.
+- Functions outside of components say which services they use: `needs { http, clock }`.
+- `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
+
+## Doing things
+
+```mosaic
+component Editor {
+  property name: string
+  consume clock, files, toasts
+  state text = ""
+  state saving = false
+
+  async func save() {
+    saving = true
+    defer saving = false // at the end, whatever happens
+    if let .error(_) = await files.write(name, text) { toasts.show("$name isn't saved", tone: .danger) }
+  }
+  mount { // once on the screen; a `defer` in it runs when the component goes away
+    if let .ok(old) = await files.read(name) { text = old }
+  }
+  watch text { // after a change. The next one stops a run that still waits,
+    await clock.sleep(300ms) // which is all that debouncing needs
+    await save()
+  }
+  Column(
+    gap: space.md,
+    on key(k) {
+      if !k.shortcut("s") { return false }
+      save() // goes on by itself: a `key` handler answers at once, so it can't `await`
+      return true
+    },
+  ) {
+    TextArea(label: name, value: bind text)
+    Button(busy: saving, on click => save()) { "Save" }
+  }
+}
+```
+
+- A handler starts an `async` function by calling it. In `async` code each call has `await`, or `spawn` to go on without waiting.
+- A `watch` doesn't run at the beginning. For a loop that runs while something holds: `state on_screen = false`, `mount { on_screen = true }` and `watch on_screen && playing { while playing { … } }`.
+- `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list.
+- What a component does itself stops when it goes away. What has to outlive the screen, as in "save, then close", begins in a function of a service that isn't `async`.
+- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
+- An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
+- A component that only does something shows `if false { Spacer() }`.
+
+## Undo
+
+```mosaic
+component Shopping {
+  state items: History<List<string>> = History(["Bread"])
+  Column(gap: space.sm) {
+    for (i, item) in items.value.enumerated() key item {
+      Text(item)
+      IconButton(
+        icon: .x,
+        label: "Remove $item",
+        on click {
+          items.step() // before the change: what is there now can come back
+          items.value.remove(i)
+        },
+      )
+    }
+    Row(gap: space.sm) {
+      Button(disabled: !items.can_undo, on click => items.undo()) { "Undo" }
+      Button(disabled: !items.can_redo, on click => items.redo()) { "Redo" }
+    }
+  }
+}
+```
+
+- One `step()` for all that a person sees as one change: before the first change of a drag, not for each movement. No `step()` for what isn't undone, such as a selection.
+- `History<EditedText>` is for a text that the program edits itself: `text.step(more, over)`, then `text.value.write(more, over)`. Then a word is one step, and so are letters that are deleted one behind the other.
+- What is in one history goes back together. What has to be saved compares: `items.value != saved`.
+- It keeps 200 steps. A `TextInput` has its own undo and needs nothing.
+
+## Screens
+
+```mosaic
+app Shop {
+  title = "Shop"
+  route "/" => Home()
+  route "/product/:id" => ProductScreen(id: route.id)
+  route "/*rest" => EmptyState(title: "Nothing here") // every other address
+  window Main(width: 1000px) { Router() }
+}
+
+component Home {
+  Button(href: "/product/42") { "Open" }
+}
+
+component ProductScreen {
+  property id: string
+  Text("Product $id")
+}
+```
+
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once.
+
+A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
+
+## What stays after closing
+
+`storage` keeps texts between runs, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
+
+```mosaic
+struct Item { name: string, bought: bool = false }
+
+component Shopping {
+  consume storage
+  state items = json.decode<List<Item>>(storage.get("items") ?? "[]").or([])
+  state draft = ""
+  watch items { storage.set("items", json.encode(items)) }
+
+  func add() {
+    let name = draft.trim()
+    if name != "" && !items.any(item => item.name == name) { items.push(Item(name: name)) }
+    draft = ""
+  }
+
+  Column(gap: space.md) {
+    TextField(label: "Thing to buy", value: bind draft, on submit => add())
+    for (i, item) in items.enumerated() key item.name {
+      Checkbox(label: item.name, value: bind items[i].bought)
+    }
+  }
+}
+
+test "keeps the list after closing" {
+  let today = render Shopping()
+  today.find(.text_field, "Thing to buy").type("Milk")
+  today.press(.enter)
+  today.find(.checkbox, "Milk").click()
+  let tomorrow = render Shopping()
+  expect tomorrow.find(.checkbox, "Milk").checked == true
+}
+```
+
+## The system
+
+These are services too: `storage` keeps small texts between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+- `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
+- `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
+- `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.
+- `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

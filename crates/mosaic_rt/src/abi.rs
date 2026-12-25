@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 13;
+pub const INTERFACE: u32 = 16;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -372,8 +372,8 @@ pub struct Icon {
     pub stroke: f64,
     /// `FillRule`: 1 is `even_odd`.
     pub fill_rule: u8,
-    /// Painted as in a mirror where lines begin on the right.
-    pub mirrors: bool,
+    /// Shown the other way round where the layout runs from right to left.
+    pub mirrored: bool,
 }
 
 /// `mos_image`: a picture, which the program only counts.
@@ -829,6 +829,7 @@ pub struct App {
     pub focus_token: u16,
     pub push: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
     pub travelled: Option<unsafe extern "C" fn()>,
+    pub right_to_left: Option<unsafe extern "C" fn() -> bool>,
 }
 
 /// `mos_surroundings`

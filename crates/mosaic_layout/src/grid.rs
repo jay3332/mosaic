@@ -379,7 +379,7 @@ impl<I: Copy + Eq> Layout<I> {
         // Views that line up need the longest distance above the baseline before anything else.
         for child in inside(tree, id) {
             if child.place_y(align) == Place::Baseline {
-                let baseline = self.baseline_of(tree, child.id);
+                let baseline = self.baseline_in_line(tree, &child);
                 let ascent = &mut self.ascents[child.cache.row.get() as usize];
                 *ascent = ascent.max(baseline);
             }
@@ -443,7 +443,8 @@ impl<I: Copy + Eq> Layout<I> {
         align: Align,
     ) -> f32 {
         if child.place_y(align) == Place::Baseline {
-            self.ascents[child.cache.row.get() as usize] - self.baseline_of(tree, child.id)
+            let baseline = self.baseline_in_line(tree, child);
+            self.ascents[child.cache.row.get() as usize] - baseline
         } else {
             0.0
         }

@@ -492,13 +492,13 @@ impl<'a> CellWalk<'a> {
                 let start = at.x as f32 + at.rest_x;
                 self.out.icon(&CellsIcon {
                     name: &icon.icon.name,
+                    mirrored: icon.mirrored,
                     area,
                     exact: [start, start + width].map(|x| x / f32::from(self.geometry.grid.x)),
                     clip: self.cells(self.clip),
                     opacity: self.opacity,
                     color: node.inherited.color,
                     turn: node.look.rotate + node.extra().map_or(0.0, |extra| extra.rotate),
-                    mirrored: icon.mirrored,
                 });
             }
             Content::Canvas(drawing) => {

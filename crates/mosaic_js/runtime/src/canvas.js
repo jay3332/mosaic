@@ -1,8 +1,9 @@
 // `draw`: a <canvas> that is painted again when something that `paint` reads has changed, or its size has. `c` is the 2D context.
-/** The std's `LineCap`, `LineJoin`, `TextAlign` */
+import { isMirrored } from './event.js';
+
+/** The std's `LineCap` and `LineJoin` */
 export const caps = ['butt', 'round', 'square'];
 export const joins = ['miter', 'round', 'bevel'];
-export const aligns = ['start', 'center', 'end', 'start'];
 
 /** `_painted`: what runs when one was painted, if there are effects. */
 export const canvases = { _listens: false, _painted: undefined };
@@ -20,7 +21,6 @@ export const drawing = (el, paint, later) => {
     if (!w || !h) return;
     [el._pictures, el._older] = [new Map, el._pictures];
     c.scale(w / width, h / height);
-    if (getComputedStyle(el).direction === 'rtl') c.direction = 'rtl';
     paint(c, { $width: width, $height: height });
     if (!later) canvases._painted?.();
   }, again = () => { later ? later(el, run) : asked ||= requestAnimationFrame(run) };
@@ -238,21 +238,26 @@ export const useFont = (c, f) => {
   // Also between a letter and a space, as in the rest of the page.
   c.fontKerning = 'normal';
 };
-// A canvas has no setting for ligatures that every browser knows, so what a font could join is drawn piece by piece. Text that
-// is read from right to left stays whole, as its pieces would change places.
+/** Whether a text is read from right to left, which its first letter says. A canvas can't tell by itself. */
+export const readsFromRight = text => /^[^\p{L}\u200e\u200f]*(\u200f|(?=\p{L})[\u0590-\u08ff\ufb1d-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}])/u.test(text);
+// A canvas has no setting for ligatures that every browser knows, so what a font could join is drawn piece by piece. Text with
+// letters that are read from right to left stays whole, as its pieces would change places.
 export const joinable = /(?<=[!-/:-@[-`{-~])(?=[!-/:-@[-`{-~])|(?<=f)(?=[bfhijklt])|(?<=w)(?=w)/i;
-export const piecesOf = (c, text, font) => font.$ligatures || c.direction === 'rtl' || /[\u0590-\u08ff\ufb1d-\ufefc]/.test(text) ? [text] : text.split(joinable);
+export const piecesOf = (text, font) => font.$ligatures || /[\u0590-\u08ff\ufb1d-\ufefc]/.test(text) ? [text] : text.split(joinable);
 export const widthOf = (c, pieces) => pieces.reduce((sum, piece) => sum + c.measureText(piece).width, 0);
+/** `align` is the std's `TextAlign`. Its sides are those of the page, whatever the text is. */
 export const drawText = (c, text, at, font, color, align) => {
   useFont(c, font);
   c.fillStyle = colorOf(color);
-  const pieces = piecesOf(c, text, font);
+  c.direction = readsFromRight(text) ? 'rtl' : 'ltr';
+  // How much of the text is on the left of the point.
+  const pieces = piecesOf(text, font), before = align === 1 ? .5 : +((align === 2) !== isMirrored());
   if (pieces.length < 2) {
-    c.textAlign = aligns[align];
+    c.textAlign = ['left', 'center', 'right'][before * 2];
     c.fillText(text, at.$x, at.$y);
     return;
   }
-  let x = at.$x - widthOf(c, pieces) * (align === 1 ? .5 : align === 2 ? 1 : 0);
+  let x = at.$x - widthOf(c, pieces) * before;
   c.textAlign = 'left';
   for (const piece of pieces) {
     c.fillText(piece, x, at.$y);
@@ -261,7 +266,7 @@ export const drawText = (c, text, at, font, color, align) => {
 };
 export const measureText = (c, text, font) => {
   useFont(c, font);
-  return widthOf(c, piecesOf(c, text, font));
+  return widthOf(c, piecesOf(text, font));
 };
 export const drawImage = (c, address, r) => {
   const image = picture(c, address);

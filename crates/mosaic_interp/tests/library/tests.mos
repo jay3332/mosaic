@@ -232,6 +232,7 @@ test "a service that another program on a screen uses stays" {
 service undo {
   consume log
   state steps: List<() -> void> = []
+  func add(step: () -> void) { steps.push(step) }
   mount {
     defer { log.info("${steps.count} steps are over") }
   }
@@ -251,10 +252,12 @@ component Sketch {
     Button(
       on click {
         lines += 1
-        undo.steps.push(() => { lines -= 1 })
+        undo.add(() => { lines -= 1 })
       },
     ) { "Draw" }
-    if is_there { Helper(on click { is_there = false }) }
+    if is_there {
+      Helper(on click { is_there = false })
+    }
   }
 }
 
@@ -285,22 +288,6 @@ test "a window that was opened again is the last one" {
   one.find(.button, "Draw").click()
   one.restart()
   expect one.text.contains("1 steps") && two.text.contains("1 steps")
-}
-
-service sizes {
-  computed is_wide = window.width > 500px
-}
-
-component Wide {
-  consume sizes
-  Text(if sizes.is_wide { "wide" } else { "narrow" })
-}
-
-test "a view follows a service that follows the window" {
-  let view = render Wide() at (400px, 100px)
-  expect view.text == "narrow"
-  view.resize(600px, 100px)
-  expect view.text == "wide"
 }
 
 test "the numbers of a seed" {

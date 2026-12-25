@@ -261,7 +261,7 @@ Independent of specs, and cheap because it asks the same model:
 |---|---|
 | Labels, required events, exhaustive matches | By the checker, no solver |
 | Contrast of theme pairs | By the checker, exact |
-| Target size of library controls | `access.small_target`: a call that sets a constant size below 24 px. No solver, since the size is in the IR |
+| Target size of controls | By the checker, no solver, since the size is in the IR: `access.small_target` for a call of the library with a constant size below 24 px, `access.small_view` for other views that can be pressed, and `access.line_height` for what is only high enough in a terminal |
 | Lines that overflow | `layout.overflow`, a warning: a child of a `Row`, `Column` or `Flow` sticks out, for widths 320 px to 7680 px and with words of usual length. Only what has an example is reported, never *unknown*. After the first finding the same is asked without the line that it is about, up to four times |
 | `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for 320 px to 7680 px of room and any text. A component whose root has a width of its own takes that instead. *refuted* and *unknown* are errors |
 
@@ -294,4 +294,4 @@ The hash is that of the meaning of the new specs, so an approval ends with the n
 - **Agreement**: a *proved* assertion must hold in random runs of the component (150 per assertion by default, any number on request), and a *refuted* one comes with a replay that fails. Answers about random functions are compared with the reference evaluator.
 - **Precision**: about 370 assertions on 105 hand-made components, each with the answer that a person would give. *unknown* there is a failure, unless a person would say so too.
 - **Kernels**: the simplifying graph, its columns, the normal form, the bits that a part depends on, circuits and the search are each compared with trying all inputs of random calculations. The checker of proofs gets wrong ones. Runs of random functions are compared with the reference evaluator, and the graph for all inputs with single runs. Each function of `Lanes` is compared with the table in the specification. Every kernel of the examples gets mistakes, and each has to be found.
-- **Speed**: `InviteRow` with its five assertions in under 10 ms, any component in the library whose `fits` can be decided in under 100 ms. The few that can't, such as a table whose cells come from outside, or a chart of any numbers, take up to half a second to say so.
+- **Speed**: `InviteRow` with its five assertions in under 10 ms, any component in the library whose `fits` can be decided in under 100 ms. The few that can't, such as a table whose cells come from outside, or a chart of any numbers, take about half a second to say so.

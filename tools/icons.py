@@ -3,6 +3,7 @@
 
     npm pack lucide-static && tar xzf lucide-static-*.tgz
     python3 -I tools/icons.py package std/icons/lucide.mos
+    mosaic fmt std/icons/lucide.mos
 
     python3 -I tools/icons.py std/icons/lucide.mos            only the list
 
@@ -19,20 +20,37 @@ KEYWORDS = set(
     "let var func return if else match case for in while break continue import export struct enum trait extend const "
     "true false none async await defer is spawn".split()
 )
-MEMBERS = {"name", "size", "path", "stroke", "mirrors"}
+MEMBERS = {"name", "size", "path", "stroke", "fill_rule", "mirrored"}
 
-# Icons that mean a way through the app, not a side: their own names, the icons they are drawn like, and what they say.
-FOLLOWING = {
-    "arrow-back": ("arrow-left", "back, previous, return, leave"),
-    "arrow-forward": ("arrow-right", "forward, next, continue, go on"),
-    "chevron-back": ("chevron-left", "back, previous"),
-    "chevron-forward": ("chevron-right", "forward, next, more, details"),
+# Icons that are shown the other way round where the layout runs from right to left. Each one was looked at both ways.
+#
+# In: what points along a line; undo, reply and send; the sound of a loudspeaker; lists and lines of text that begin at one side.
+# Out: what has `left` or `right` in its name, because it shows that side everywhere; what looks wrong the other way round, even beside
+# something that points, such as letters, digits, check marks, notes and clocks; the signs of players, which are the same everywhere; pictures
+# of things, such as a page or a truck; `decimals_…`, because numbers run from left to right in every language.
+MIRRORED = set(
+    """
+    align_end_vertical align_horizontal_distribute_end align_horizontal_distribute_start align_horizontal_justify_end
+    align_horizontal_justify_start align_start_vertical arrow_down_narrow_wide arrow_down_wide_narrow arrow_up_narrow_wide
+    arrow_up_wide_narrow between_horizontal_end between_horizontal_start chevron_first chevron_last circle_list clipboard_list
+    delete diagram_flow_horizontal external_link file_input file_output file_symlink folder_input folder_output folder_symlink
+    forward gallery_horizontal_end layout_list list list_chevrons_down_up list_chevrons_up_down list_collapse list_end
+    list_indent_decrease list_indent_increase list_minus list_plus list_sort_ascending list_sort_descending list_start
+    list_tree list_x list_x_corner log_in log_out logs mail_send message_circle_reply message_square_reply
+    message_square_share milestone phone_forwarded phone_incoming phone_missed phone_outgoing redo redo_2 redo_dot reply
+    reply_all send send_horizontal square_list table_of_contents text_align_end text_align_justify_end
+    text_align_justify_start text_align_start text_cursor_input text_initial text_quote text_wrap trending_down trending_up
+    trending_up_down undo undo_2 undo_dot volume volume_1 volume_2 volume_off volume_x
+    """.split()
+)
+
+# Drawings of Lucide with a second name, which says where they point along a line and not to which side. These are mirrored, too.
+ALONG_A_LINE = {
+    "arrow_back": ("arrow-left", "Back along the line, such as to the page before this one"),
+    "arrow_forward": ("arrow-right", "On along the line, such as to the next page"),
+    "chevron_back": ("chevron-left", "Back along the line, such as to the month before this one"),
+    "chevron_forward": ("chevron-right", "On along the line, such as into what a row of a list leads to"),
 }
-SIDES = {drawing: name for name, (drawing, _) in FOLLOWING.items()}
-
-
-def ident(name) -> str:
-    return name.replace("-", "_")
 
 
 def num(value) -> str:
@@ -99,9 +117,12 @@ def relative_start(d) -> str:
     return f"M{match[1]} {match[2]}{'l' if re.match(r'[-.\d]', rest) else ''}{rest}"
 
 
-def path_of(shapes) -> str:
-    path = "".join(shape(tag, attributes) for tag, attributes, *_ in shapes)
-    return re.sub(r"\s+", " ", path).strip()
+def identifier(name) -> str:
+    """The name of an icon in Mosaic."""
+    ident = name.replace("-", "_")
+    if ident in KEYWORDS or ident in MEMBERS or ident[0].isdigit():
+        return f"{ident}_icon"
+    return ident
 
 
 def aliases(package, nodes) -> dict:
@@ -164,21 +185,31 @@ def main():
         "",
         "export extend IconData {",
     ]
-    paths = {name: path_of(shapes) for name, shapes in nodes.items()}
-    for name in sorted([*nodes, *FOLLOWING]):
-        if name in FOLLOWING:
-            drawing, about = FOLLOWING[name]
-            lines.append(f"  /// {about}; points as `.{ident(drawing)}` and to the other side where lines begin on the right")
-            lines.append(f'  const {ident(name)}: IconData = IconData("{name}", path: "{paths[drawing]}", mirrors: true)')
-            continue
-        own = ident(name)
-        if own in KEYWORDS or own in MEMBERS or own[0].isdigit():
-            own = f"{own}_icon"
-        about = ", ".join(tags.get(name, [])[:8])
-        also = ", ".join(ident(n) for n in other_names.get(name, []))
-        side = f"always points to the {name.split('-')[-1]}, while `.{ident(SIDES[name])}` follows the line" if name in SIDES else ""
-        lines.append(f"  /// {'; '.join(part for part in (about, f'formerly {also}' if also else '', side) if part)}")
-        lines.append(f'  const {own}: IconData = IconData("{name}", path: "{paths[name]}")')
+    unknown = MIRRORED - {identifier(name) for name in nodes}
+    if unknown:
+        raise SystemExit(f"these icons are gone, so look for their new names: {', '.join(sorted(unknown))}")
+    for name, second in ALONG_A_LINE.items():
+        if name in {identifier(name) for name in nodes}:
+            raise SystemExit(f"Lucide has an icon called {name} now")
+        nodes[name.replace("_", "-")] = nodes[second[0]]
+    follows = {side: name for name, (side, _) in ALONG_A_LINE.items()}
+    for name, shapes in sorted(nodes.items()):
+        path = "".join(shape(tag, attributes) for tag, attributes, *_ in shapes)
+        path = re.sub(r"\s+", " ", path).strip()
+        ident = identifier(name)
+        if ident in ALONG_A_LINE:
+            side, about = ALONG_A_LINE[ident]
+            other = side.replace("left", "?").replace("right", "left").replace("?", "right")
+            lines.append(f"  /// {about}: `.{identifier(side)}`, and `.{identifier(other)}` where lines begin on the right.")
+        else:
+            about = ", ".join(tags.get(name, [])[:8])
+            also = ", ".join(n.replace("-", "_") for n in other_names.get(name, []))
+            text = f"{about}{'; ' if about and also else ''}{f'formerly {also}' if also else ''}"
+            if name in follows:
+                text += f"; points to this side in every language, while `.{follows[name]}` follows the direction of the writing"
+            lines.append(f"  /// {text}")
+        is_mirrored = ident in MIRRORED or ident in ALONG_A_LINE
+        lines.append(f'  const {ident}: IconData = IconData("{name}", path: "{path}"{', mirrored: true' if is_mirrored else ''})')
     lines.append("}")
     out.write_text("\n".join(lines) + "\n")
     print(f"{len(nodes)} icons and {len(FOLLOWING)} that follow the line, {out.stat().st_size} bytes")

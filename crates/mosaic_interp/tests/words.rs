@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use mosaic_check::{Checked, Project};
 use mosaic_interp::platform::Memory;
+use mosaic_interp::tools::{Session, Setup};
 use mosaic_interp::{Options, Runtime, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
@@ -320,5 +321,63 @@ fn everything_that_a_translation_can_do() {
         }
         assert_eq!(count, 11);
         assert!(wrong.is_empty(), "{level:?}:\n{}", wrong.join("\n"));
+    }
+}
+
+/// A window runs in the direction of the language that is shown in it, whatever that of the system is. A program without a language that
+/// is written from the right doesn't keep what is only for those.
+#[test]
+fn windows_run_in_the_direction_of_their_language() {
+    let source = r#"
+export component Main {
+  if direction is .right_to_left { "from the right" } else { "from the left" }
+}
+"#;
+    let arabic = r#""from the right" = "من اليمين"
+"from the left" = "من اليسار"
+"#;
+    // What it shows for somebody with a language, and whether its layout is mirrored.
+    let shown = |languages: &[(&str, &str)], wanted: &str, level: OptLevel| {
+        let options = MonoOptions {
+            keep_all: true,
+            ..MonoOptions::default()
+        };
+        let program = check(&project(source, languages)).program;
+        let program = mono_with(program, &options).expect("a program that ends");
+        let options = OptOptions {
+            level,
+            keep_unused: true,
+            ..OptOptions::default()
+        };
+        let program = Rc::new(opt(program, &options));
+        if level == OptLevel::Release {
+            let is_kept = mosaic_ir::print::program(&program).contains("from the right");
+            assert_eq!(is_kept, !languages.is_empty());
+        }
+        let mut platform = Memory::default();
+        platform.language = wanted.to_owned();
+        let setup = Setup {
+            component: Some("Main".into()),
+            ..Setup::default()
+        };
+        let session = Session::start(program, Box::new(platform), setup, Options::default());
+        let mut session = session.expect("a program that starts");
+        let is_mirrored = session.scene().is_rtl();
+        let tree = session.tree();
+        let words = ["from the right", "from the left", "من اليمين", "من اليسار"];
+        let found = words.into_iter().find(|words| tree.contains(words));
+        (found.unwrap_or_else(|| panic!("{tree}")), is_mirrored)
+    };
+    for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
+        let shown = |languages: &[(&str, &str)], wanted| shown(languages, wanted, level);
+        let left = ("from the left", false);
+        for wanted in ["en", "de", "ar-EG", "he"] {
+            assert_eq!(shown(&[], wanted), left, "{wanted}");
+        }
+        let both = [("ar", arabic)];
+        assert_eq!(shown(&both, "ar-EG"), ("من اليمين", true));
+        for wanted in ["en", "de", "he"] {
+            assert_eq!(shown(&both, wanted), left, "{wanted}");
+        }
     }
 }

@@ -1,0 +1,35 @@
+//! A list with a state, a condition, and a component that is used for each item.
+
+struct Item { name: string  done: bool = false }
+
+component Line {
+  property item: Item
+  event toggled()
+
+  Row(gap: 8px, opacity: if item.done { 50% } else { 100% }) {
+    Text(item.name)
+    Row(role: .button, on click => toggled()) { if item.done { Text("Open") } else { Text("Done") } }
+  }
+}
+
+component Main {
+  state items = [Item("Milk"), Item("Bread")]
+  state only_open = false
+  computed shown = items.filter(item => !only_open || !item.done)
+
+  func toggle(name: string) {
+    for (i, item) in items.enumerated() { if item.name == name { items[i].done = !item.done } }
+  }
+
+  Column(pad: 16px) {
+    Text("${items.count_where(item => !item.done)} left")
+    for item in shown key item.name { Line(item: item, on toggled => toggle(item.name)) }
+    if shown.is_empty { Text("Nothing to do") }
+    Text("Only open ones", role: .button, on click => only_open = !only_open)
+  }
+}
+
+app List {
+  title = "List"
+  window Main(width: 400px, height: 300px) { Main() }
+}
