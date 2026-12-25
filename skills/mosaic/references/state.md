@@ -163,7 +163,7 @@ component Editor {
 - A handler starts an `async` function by calling it. In `async` code each call has `await`, or `spawn` to go on without waiting.
 - A `watch` doesn't run at the beginning. For a loop that runs while something holds: `state on_screen = false`, `mount { on_screen = true }` and `watch on_screen && playing { while playing { … } }`.
 - `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list.
-- Everything a component started stops when it goes away, also inside an `async` function of a service. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
+- What a component does itself stops when it goes away. What has to outlive the screen, as in "save, then close", begins in a function of a service that isn't `async`.
 - Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
 - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
 - A component that only does something shows `if false { Spacer() }`.
