@@ -91,7 +91,8 @@ impl Checker<'_> {
                 self.global(id);
             } else if let Some(id) = self.used.open_comps.pop() {
                 let info = &self.comps[id];
-                if info.sort != Sort::Made && self.is_known_right(info.module) {
+                let is_other = matches!(info.sort, Sort::Made | Sort::Template(_));
+                if !is_other && self.is_known_right(info.module) {
                     for (_, func) in self.program.comps[id].funcs.clone() {
                         self.uses(Mention::Func(func));
                         self.function_body(func);

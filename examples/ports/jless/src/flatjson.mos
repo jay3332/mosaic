@@ -1,0 +1,251 @@
+//! JSON as a flat list of rows, in the order of the file. Each row knows the places of its parent and its neighbors, so moving and
+//! collapsing never have to walk through what they skip.
+
+import parser.{parse}
+
+export enum Container {
+  case object
+  case array
+
+  computed open: string = if self is .object { "{" } else { "[" }
+  computed close: string = if self is .object { "}" } else { "]" }
+  /// What stands for a container that isn't shown.
+  computed collapsed: string = if self is .object { "{…}" } else { "[…]" }
+}
+
+export enum Value {
+  case null
+  case boolean
+  case number
+  case text
+  case empty_object
+  case empty_array
+  /// `{` or `[`. The first child is the next row.
+  case open(kind: Container, close: int)
+  /// `}` or `]`.
+  case close(kind: Container, open: int, last_child: int)
+}
+
+/// Bytes from `start` up to but not including `end`.
+export struct Range {
+  start: int
+  end: int
+
+  /// Without the quotes at its ends.
+  computed inside: Range = Range(start + 1, end - 1)
+
+  func overlaps(other: Range) -> bool = start < other.end && other.start < end
+}
+
+/// What one line shows: a value, or one end of a container.
+export struct Row {
+  parent: int?
+  /// These two are only set where a value begins, not at a closing bracket.
+  prev_sibling: int? = none
+  next_sibling: int? = none
+  depth: int
+  index_in_parent: int = 0
+  /// Where its value is in `FlatJson.pretty`. For an opening bracket, this is the whole container.
+  range: Range
+  /// Where its key is, with the quotes.
+  key_range: Range? = none
+  value: Value
+  /// Set at both ends of a container that hides what is in it.
+  is_collapsed: bool = false
+
+  computed is_expanded: bool = !is_collapsed
+  computed is_opening: bool = value is .open
+  computed is_closing: bool = value is .close
+  computed is_container: bool = is_opening || is_closing
+  computed is_primitive: bool = !is_container
+
+  computed container: Container? = match value {
+    case open(kind, _) | close(kind, _, _) => kind
+    case _ => none
+  }
+  /// Where its value is, without the quotes around a text.
+  computed inner_range: Range = if value is .text { range.inside } else { range }
+
+  /// The other end of a container.
+  computed pair: int? = match value {
+    case open(_, other) | close(_, other, _) => other
+    case _ => none
+  }
+
+  computed last_child: int? = if let .close(_, _, child) = value { child } else { none }
+
+  /// What the row shows of the text: the key with the value, and of an expanded container only its bracket.
+  computed shown: Range = Range(
+    start: (key_range ?? range).start,
+    end: if is_container && is_expanded { range.start + 1 } else { range.end },
+  )
+}
+
+export struct FlatJson {
+  rows: List<Row>
+  /// The whole file in one line for each value at the top: `{ "a": 1, "b": [2, 3] }`. The rows have their texts here.
+  pretty: Bytes
+  max_depth: int
+
+  func text(range: Range) -> string = string.from_bytes(pretty.slice(range.start, range.end)) ?? ""
+
+  /// The row where the value of a row begins: for a closing bracket, the opening one.
+  func opening(row: int) -> int = if rows[row].is_closing { rows[row].pair ?? row } else { row }
+
+  func first_child(row: int) -> int? = if rows[row].is_opening { row + 1 } else { none }
+
+  // Moving
+
+  /// The last row that isn't hidden, which may be a closing bracket.
+  computed last_visible_row: int = shown_end(rows.count - 1)
+  /// The last row that isn't hidden and begins a value.
+  computed last_visible_item: int =
+    if rows[rows.count - 1].is_primitive || rows[rows.count - 1].is_collapsed {
+      last_visible_row
+    } else {
+      prev_item(rows.count - 1) ?? 0
+    }
+
+  /// The row itself, or the opening of a container that is collapsed and ends there.
+  func shown_end(row: int) -> int {
+    let place = rows[row]
+    return if place.is_closing && place.is_collapsed { place.pair ?? row } else { row }
+  }
+
+  func prev_visible_row(row: int) -> int? = if row == 0 { none } else { shown_end(row - 1) }
+
+  func next_visible_row(row: int) -> int? {
+    let place = rows[row]
+    let end = if place.is_opening && place.is_collapsed { place.pair ?? row } else { row }
+    return if end == rows.count - 1 { none } else { end + 1 }
+  }
+
+  /// Like `prev_visible_row`, without closing brackets.
+  func prev_item(row: int) -> int? {
+    var at = prev_visible_row(row)?
+    while rows[at].is_closing { at = prev_visible_row(at)? }
+    return at
+  }
+
+  func next_item(row: int) -> int? {
+    var at = next_visible_row(row)?
+    while rows[at].is_closing { at = next_visible_row(at)? }
+    return at
+  }
+
+  /// The row that can be seen: this one, or the outermost collapsed container around it.
+  func first_visible_ancestor(row: int) -> int {
+    var visible = row
+    var at = row
+    while let parent = rows[at].parent {
+      if rows[parent].is_collapsed { visible = parent }
+      at = parent
+    }
+    return visible
+  }
+
+  // Collapsing
+
+  /// Collapses or expands a container, given one of its ends. Nothing happens to other rows.
+  mutating func collapse(row: int, to: bool = true) {
+    let pair = rows[row].pair else { return }
+    rows[row].is_collapsed = to
+    rows[pair].is_collapsed = to
+  }
+
+  mutating func expand(row: int) { collapse(row, to: false) }
+  mutating func toggle_collapsed(row: int) { collapse(row, to: !rows[row].is_collapsed) }
+}
+
+const object: string = """{ "1": 1, "2": [ 3, "4" ], "6": { "7": null, "8": true, "9": 9 }, "11": 11 }"""
+const nested: string = """[ { "2": [ 3 ], "5": { "6": 6 } } ]"""
+
+func file(json: string) -> FlatJson = parse(json).value ?? panic("not JSON: $json")
+
+test "flatten json" {
+  let rows = file(object).rows
+  expect rows.map(r => r.parent) == [none, 0, 0, 2, 2, 0, 0, 6, 6, 6, 0, 0, none]
+  expect rows.map(r => r.prev_sibling) == [none, none, 1, none, 3, none, 2, none, 7, 8, none, 6, none]
+  expect rows.map(r => r.next_sibling) == [none, 2, 6, 4, none, none, 11, 8, 9, none, none, none, none]
+  expect rows.indices.map(i => file(object).first_child(i))
+    == [1, none, 3, none, none, none, 7, none, none, none, none, none, none]
+  expect rows.map(r => r.last_child) == [none, none, none, none, none, 4, none, none, none, none, 9, none, 11]
+  expect rows.map(r => r.pair) == [12, none, 5, none, none, 2, 10, none, none, none, 6, none, 0]
+  expect rows.map(r => r.depth) == [0, 1, 1, 2, 2, 1, 1, 2, 2, 2, 1, 1, 0]
+}
+
+test "first visible ancestor" {
+  var json = file(nested)
+  expect json.first_visible_ancestor(3) == 3 && json.first_visible_ancestor(6) == 6
+  json.collapse(5)
+  expect json.first_visible_ancestor(6) == 5 && json.first_visible_ancestor(5) == 5
+  json.collapse(1)
+  expect json.first_visible_ancestor(6) == 1
+  json.expand(5)
+  expect json.first_visible_ancestor(6) == 1
+  json.collapse(0)
+  expect json.first_visible_ancestor(6) == 0
+}
+
+/// The rows that `step` visits, from `start` to the end.
+func visited(start: int, step: (int) -> int?) -> List<int> {
+  var out = [start]
+  while let next = step(out[out.count - 1]) { out.push(next) }
+  return out
+}
+
+/// True when one gets to these rows on the way down, and to the same ones on the way back.
+func visits_rows(json: FlatJson, rows: List<int>) -> bool =
+  visited(0, i => json.next_visible_row(i)) == rows
+  && visited(rows[rows.count - 1], i => json.prev_visible_row(i)) == rows.reversed()
+  && json.last_visible_row == rows[rows.count - 1]
+
+func visits_items(json: FlatJson, rows: List<int>) -> bool =
+  visited(0, i => json.next_item(i)) == rows
+  && visited(rows[rows.count - 1], i => json.prev_item(i)) == rows.reversed()
+  && json.last_visible_item == rows[rows.count - 1]
+
+test "move by visible rows simple" {
+  expect visits_rows(file(object), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+}
+
+test "move by visible rows collapsed" {
+  var json = file(nested)
+  json.collapse(2)
+  expect visits_rows(json, [0, 1, 2, 5, 6, 7, 8, 9])
+  json.collapse(5)
+  expect visits_rows(json, [0, 1, 2, 5, 8, 9])
+  json.collapse(1)
+  expect visits_rows(json, [0, 1, 9])
+  json.collapse(0)
+  expect visits_rows(json, [0])
+}
+
+test "move by items simple" {
+  expect visits_items(file(object), [0, 1, 2, 3, 4, 6, 7, 8, 9, 11])
+  expect visits_items(file(nested), [0, 1, 2, 3, 5, 6])
+}
+
+test "move by items collapsed" {
+  var json = file(nested)
+  json.collapse(2)
+  expect visits_items(json, [0, 1, 2, 5, 6])
+  json.collapse(5)
+  expect visits_items(json, [0, 1, 2, 5])
+  json.expand(2)
+  expect visits_items(json, [0, 1, 2, 3, 5])
+  json.collapse(1)
+  expect visits_items(json, [0, 1])
+  json.collapse(0)
+  expect visits_items(json, [0])
+}
+
+test "both ends of a container are collapsed" {
+  var json = file(nested)
+  json.toggle_collapsed(json.rows[2].pair ?? 0)
+  expect json.rows[2].is_collapsed && json.rows[4].is_collapsed
+  json.toggle_collapsed(2)
+  expect !json.rows[2].is_collapsed && !json.rows[4].is_collapsed
+  json.collapse(3)
+  expect json == file(nested)
+}

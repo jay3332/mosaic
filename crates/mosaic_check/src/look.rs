@@ -175,8 +175,7 @@ pub struct Parameter {
 /// assert_eq!(looked.here.choices[0].name, "size");
 /// ```
 pub fn look(project: &Project, look: &Look) -> Option<Looked> {
-    project.parse_all();
-    on_large_stack(|| Checker::new(project, *look).run())
+    on_large_stack(|| look_on_this_thread(project, look))
 }
 
 /// Trees can be as deep as the parser allows, whatever thread this is called on.
@@ -184,7 +183,7 @@ pub fn look(project: &Project, look: &Look) -> Option<Looked> {
 pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
-            .stack_size(STACK)
+            .stack_size(LOOK_STACK)
             .spawn_scoped(scope, work)
             .expect("starting a thread")
             .join()
@@ -198,8 +197,15 @@ pub(crate) fn on_large_stack<T>(work: impl FnOnce() -> T) -> T {
     work()
 }
 
-#[cfg(not(target_family = "wasm"))]
-const STACK: usize = 256 << 20;
+/// The stack that [`look_on_this_thread`] needs, in bytes.
+pub const LOOK_STACK: usize = 256 << 20;
+
+/// The same as [`look`] for callers whose thread has a stack of [`LOOK_STACK`] bytes. One that looks again and again is faster with
+/// this, because the allocator keeps its memory ready.
+pub fn look_on_this_thread(project: &Project, look: &Look) -> Option<Looked> {
+    project.parse_all();
+    Checker::new(project, *look).run()
+}
 
 impl Checker<'_> {
     /// Whether nobody waits for the result any more.

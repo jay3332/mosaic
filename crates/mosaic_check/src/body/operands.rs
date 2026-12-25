@@ -18,6 +18,13 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) {
         let (x, y) = (left.ty, right.ty);
+        if let Some(diagnostic) = self
+            .lost_fraction(left, y)
+            .or_else(|| self.lost_fraction(right, x))
+        {
+            self.report(diagnostic);
+            return;
+        }
         let (from, to) = (self.show(x), self.show(y));
         let sign = op.text();
         let message = if x == y {
@@ -83,18 +90,7 @@ impl<'a> Body<'_, 'a> {
                     if matches!(ky, Ty::Dim(_)) {
                         diagnostic = self.dimension_note(diagnostic, y, a, x);
                     } else {
-                        let name = if matches!(ky, Ty::Float32) {
-                            "float32"
-                        } else {
-                            "float"
-                        };
-                        let new = wrap(self, a, name);
-                        diagnostic = diagnostic.fix(
-                            FixStatus::Certain,
-                            format!("make the `{from}` a `{name}`"),
-                            a.span,
-                            new,
-                        );
+                        diagnostic = self.with_float(diagnostic, x, y, a.span);
                     }
                 }
                 (Ty::Float | Ty::Float32 | Ty::Dim(_), Ty::Int(int))
@@ -103,18 +99,7 @@ impl<'a> Body<'_, 'a> {
                     if matches!(kx, Ty::Dim(_)) {
                         diagnostic = self.dimension_note(diagnostic, x, b, y);
                     } else {
-                        let name = if matches!(kx, Ty::Float32) {
-                            "float32"
-                        } else {
-                            "float"
-                        };
-                        let new = wrap(self, b, name);
-                        diagnostic = diagnostic.fix(
-                            FixStatus::Certain,
-                            format!("make the `{to}` a `{name}`"),
-                            b.span,
-                            new,
-                        );
+                        diagnostic = self.with_float(diagnostic, y, x, b.span);
                     }
                 }
                 (Ty::Int(p), Ty::Int(q)) => {
@@ -165,6 +150,20 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.report(diagnostic);
+    }
+
+    /// The conversion of a whole number at `span` that stands beside a `float` or `float32`.
+    fn with_float(&self, diagnostic: Diagnostic, whole: TyId, to: TyId, span: Span) -> Diagnostic {
+        let Some(new) = self.as_float(whole, to, span) else {
+            return diagnostic;
+        };
+        let (whole, name) = (self.show(whole), self.show(to));
+        // `float(n).to_float32()` can lose digits.
+        let status = match new.starts_with(&format!("{name}(")) {
+            true => FixStatus::Certain,
+            false => FixStatus::Likely,
+        };
+        diagnostic.fix(status, format!("make the `{whole}` a `{name}`"), span, new)
     }
 
     /// Whether a value is the variable that is being assigned to.

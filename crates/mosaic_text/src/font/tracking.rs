@@ -8,6 +8,7 @@ pub(super) struct Tracking {
     steps: Box<[(f32, i32)]>,
     per_em: f32,
     /// The shaper knows it too.
+    #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
     pub shared: bool,
 }
 
@@ -58,6 +59,7 @@ impl Tracking {
     }
 
     /// The size with the least tracking, and how much that is as a fraction of the em. Most fonts have one without any.
+    #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
     pub fn least(&self) -> (f32, f32) {
         let crossing = self.steps.windows(2).find_map(|pair| {
             let ((from, a), (to, b)) = (pair[0], pair[1]);

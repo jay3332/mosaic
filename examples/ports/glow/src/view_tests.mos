@@ -1,0 +1,205 @@
+//! The program as a person uses it. These render, with a disk and a web in memory.
+
+import documents.{Document}
+import fakes.{FakeFiles, FakeWeb}
+import library.{Found, library}
+import main.{Main}
+
+service FakeClipboard for clipboard {
+  state text = ""
+  func write_text(text: string) { self.text = text }
+}
+
+service FakeWindow for window {
+  state is_open = true
+  func close() { is_open = false }
+}
+
+test "finds documents" {
+  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  // Without what is hidden, ignored, or no Markdown.
+  expect view.find_all(.list_item).map(item => item.label)
+    == ["README.md", "docs/deep/Old Notes.markdown", "docs/plan.md"]
+  expect view.text.contains("3 documents")
+    && view.text.contains("The start")
+    && view.text.contains("Only text")
+  expect view.find(.list_item, "README.md").selected
+}
+
+test "finds all documents" {
+  let view = render Main() at (640px, 640px) with { files: FakeFiles() }
+  view.type("o")
+  view.type("--all")
+  view.press(.enter)
+  expect view.find_all(.list_item).count == 7 && view.has(.list_item, ".secret/a.md")
+  view.type("o")
+  view.type("--all=false")
+  view.press(.enter)
+  expect view.find_all(.list_item).count == 3
+}
+
+test "opens a document and goes back" {
+  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  view.type("jj")
+  view.press(.enter)
+  expect view.find(.article, "docs/plan.md").text.contains("two") && view.has(.heading, "Plan")
+  view.press(.escape)
+  expect view.find(.list_item, "docs/plan.md").selected
+  view.find(.list_item, "README.md").click()
+  expect view.has(.article, "README.md")
+  view.find(.button, "Back to files").click()
+  expect view.has(.list_item, "README.md")
+}
+
+test "follows a link to another document" {
+  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  view.press(.enter)
+  view.find(.link, "the plan").click()
+  expect view.has(.article, "docs/plan.md")
+}
+
+test "filters" {
+  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  view.type("/")
+  view.type("docs")
+  expect view.find_all(.list_item).count == 2 && view.text.contains("3 local")
+  view.press(.enter)
+  expect view.find(.tab, "2 “docs”").selected
+  // The keys go to the list again.
+  view.type("j")
+  view.press(.tab)
+  expect view.find(.tab, "3 documents").selected
+  view.press(.escape)
+  expect !view.has(.tab, "3 documents") && view.text.contains("3 documents")
+}
+
+test "help in the pager" {
+  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  view.press(.enter)
+  view.find(.button, "Help").click()
+  expect view.has(.region, "Keys") && view.text.contains("go to bottom")
+  view.type("?")
+  expect !view.has(.region, "Keys")
+}
+
+test "copies, and says so for three seconds" {
+  let clipboard = FakeClipboard()
+  let clock = TestClock()
+  let view = render Main() with { files: FakeFiles(), clipboard, clock }
+  view.press(.enter)
+  view.type("c")
+  expect clipboard.text.starts_with("# The start") && view.find(.status).text.contains("Copied contents")
+  clock.advance(2s)
+  view.type("c")
+  // The first message ends, and doesn't take the second one away.
+  clock.advance(2s)
+  expect view.find(.status).text.contains("Copied contents")
+  clock.advance(1s)
+  expect view.find(.status).text.contains("README.md")
+}
+
+test "sees that the file has changed" {
+  let files = FakeFiles()
+  let clock = TestClock()
+  let view = render Main() with { files, clock }
+  view.press(.enter)
+  files.change("README.md", "# New")
+  clock.advance(1s)
+  expect view.has(.heading, "New")
+  // While it is gone, the old text stays.
+  files.change("README.md", none)
+  clock.advance(1s)
+  expect view.has(.heading, "New")
+}
+
+test "a file that can't be read" {
+  let files = FakeFiles()
+  let view = render Main() with { files }
+  files.change("README.md", none)
+  view.press(.enter)
+  expect view.text.contains("open README.md: no such file or directory")
+  view.type("j")
+  expect view.find(.list_item, "README.md").selected && view.text.contains("errors")
+  // With a document on the screen, its status line says it.
+  view.type("j")
+  view.press(.enter)
+  files.change("docs/deep/Old Notes.markdown", none)
+  view.type("e")
+  expect view.find(.status).text.contains("no such file or directory") && view.has(.article)
+}
+
+test "edits a document" {
+  let files = FakeFiles()
+  let clock = TestClock()
+  let view = render Main() with { files, clock }
+  view.type("e")
+  let field = view.find(.text_field, "README.md")
+  field.type("!")
+  view.press(.escape)
+  expect view.text.contains("Not saved")
+  view.shortcut("s")
+  expect files.texts["README.md"]?.ends_with("!") == true
+  expect view.find(.list_item, "README.md").text.contains("just now")
+}
+
+test "an edit that can't be saved" {
+  let view = render Main() with { files: FakeFiles(is_locked: true) }
+  view.type("e")
+  view.find(.text_field, "README.md").type("!")
+  view.shortcut("s")
+  expect view.text.contains("unable to write file: permission denied")
+}
+
+test "opens what is typed" {
+  let view = render Main() at (640px, 384px) with { files: FakeFiles(), http: FakeWeb() }
+  let ask = (line: string) => {
+    view.type("o")
+    view.type(line)
+    view.press(.enter)
+  }
+  ask("docs/main.go")
+  expect view.has(.article, "docs/main.go")
+  ask("https://a.b/notes/one.md")
+  expect view.has(.heading, "One") && view.has(.link, "Two")
+  ask("github://owner/name")
+  expect view.has(.heading, "From GitHub")
+  ask("gitlab.com/owner/name")
+  expect view.has(.heading, "From GitLab")
+  ask("docs")
+  expect view.find_all(.list_item).map(item => item.label) == ["deep/Old Notes.markdown", "plan.md"]
+  ask("none.md")
+  expect view.text.contains("unable to open file: open none.md: no such file or directory")
+}
+
+test "an empty folder" {
+  let files = FakeFiles(start: ["a.txt": ""])
+  let view = render Main() with { files }
+  expect view.text.contains("0 documents") && view.text.contains("No files found.")
+  view.find(.button, "Choose a file…").click()
+  expect view.has(.heading, "Chosen")
+  view.press(.escape)
+  view.find(.button, "Read the guide").click()
+  expect view.has(.article, "guide.md")
+}
+
+test "quits" {
+  let window = FakeWindow()
+  let view = render Main() with { files: FakeFiles(), window }
+  view.type("/")
+  view.type("q")
+  expect window.is_open
+  view.press(.escape)
+  view.type("q")
+  expect !window.is_open
+}
+
+test "wiki pages of a repository" with { files: FakeFiles(), http: FakeWeb() } {
+  let page = "https://github.com/owner/name/wiki/Home.md"
+  expect await library.open(.github("owner/name/wiki/Home.md", address: page))
+    == .ok(.document(Document(page, name: page), "# A wiki"))
+  expect await library.open(.github("no/thing", address: none))
+    == .error("can't find README in GitHub repository")
+  expect await library.open(.gitlab("no/thing", address: none))
+    == .error("can't find README in GitLab repository")
+  expect await library.open(.web("https://a.b/no")) == .error("HTTP status 404")
+}

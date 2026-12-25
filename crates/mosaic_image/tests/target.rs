@@ -125,20 +125,22 @@ fn animations_can_be_small() {
         if info.frames < 2 {
             continue;
         }
-        let target = (info.width.div_ceil(2), info.height.div_ceil(2));
         let full: Vec<_> = Animation::new(&bytes, Options::default())
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        let small: Vec<_> = Animation::new(&bytes, options(target))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert_eq!(full.len(), small.len(), "{name}");
-        for (full, small) in full.iter().zip(&small) {
-            assert_eq!(full.duration_ms, small.duration_ms, "{name}");
-            let wanted = resample(&full.pixels, target.0, target.1).unwrap();
-            assert!(difference(&small.pixels, &wanted).0 <= 2, "{name}");
+        for by in [2, 3, 7] {
+            let target = (info.width.div_ceil(by), info.height.div_ceil(by));
+            let small: Vec<_> = Animation::new(&bytes, options(target))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            assert_eq!(full.len(), small.len(), "{name}");
+            for (full, small) in full.iter().zip(&small) {
+                assert_eq!(full.duration_ms, small.duration_ms, "{name}");
+                let wanted = resample(&full.pixels, target.0, target.1).unwrap();
+                assert_eq!(difference(&small.pixels, &wanted).0, 0, "{name}");
+            }
         }
     }
 }

@@ -73,7 +73,9 @@ impl<'p> Prover<'p> {
     /// The states in which a component starts.
     fn starts(&self, explored: &Explored<'p>, statement: &Code) -> Vec<Spot> {
         let starts = explored.starts.iter();
-        starts.map(|class| Spot::of(*class, &statement.expr)).collect()
+        starts
+            .map(|class| Spot::of(*class, &statement.expr))
+            .collect()
     }
 
     /// Describes a run in which a statement about states or turns is wrong, with the boxes of its last state if there are any.

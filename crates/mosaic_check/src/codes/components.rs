@@ -433,7 +433,7 @@ component Name {
     error(
         "layout.function",
         "The layout or drawing has no function that does it",
-        "A `draw` paints with `func paint(canvas: Canvas, size: Size)`, and a `layout` places its children with `func arrange(children: Children, limits: Limits) -> Size`. Without this function, or with another name or other parameters, nothing would be there.",
+        "A `draw` paints with `func paint(canvas: Canvas, size: Size)`, or gives each point its color with `func pixel(at: Point, size: Size) -> Color`. A `layout` places its children with `func arrange(children: Children, limits: Limits) -> Size`. Without this function, or with another name or other parameters, nothing would be there.",
         r#"
 draw Bar(part: Ratio, tint: Color) {
   func painting(canvas: Canvas, size: Size) {
@@ -624,6 +624,39 @@ component Count {
 component Count {
   property count: int
   Row { "$count" }
+}
+"#,
+    ),
+    warning(
+        "watch.never_starts",
+        "A `watch` doesn't run at the beginning",
+        "A `watch` runs when its value changes, and not for the first value. Here the condition is `true` from the start, so nothing changes, and the loop waits for a change that may never come. Give the `watch` something that becomes `true` when the component appears: a state that starts with `false`, and a `mount` that sets it.",
+        r#"
+component Stopwatch {
+  consume clock
+  state elapsed = 0s
+  Text("${(elapsed / 1s).fixed(1)}")
+  watch elapsed < 10s {
+    while elapsed < 10s {
+      let passed = await clock.frame()
+      elapsed += passed
+    }
+  }
+}
+"#,
+        r#"
+component Stopwatch {
+  consume clock
+  state elapsed = 0s
+  state on_screen = false
+  Text("${(elapsed / 1s).fixed(1)}")
+  mount { on_screen = true }
+  watch on_screen && elapsed < 10s {
+    while elapsed < 10s {
+      let passed = await clock.frame()
+      elapsed += passed
+    }
+  }
 }
 "#,
     ),

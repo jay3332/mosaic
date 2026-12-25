@@ -1,9 +1,9 @@
 const main_added = (items, name) => {
   let out = share(items);
   for (let i = 0, end = out.length; i < end; i++) {
-    if (out[i].$name === name) {
+    if (item(out, i).$name === name) {
       out = ownList(out, 1);
-      const r = out[i];
+      const r = item(out, i);
       out[i] = { $name: r.$name, $count: add(r.$count, 1) };
       return out;
     }
@@ -29,9 +29,10 @@ const main_grid = (width, height) => {
   let grid = filled(height, filled(width, 0));
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
+      const v = mul(x, y);
       grid = ownList(grid, 1);
-      const u = grid[y] = ownList(grid[y], grid);
-      u[x] = mul(x, y);
+      const u = grid[y] = ownList(item(grid, y), grid);
+      u[at(u, x)] = v;
     }
   }
   return grid;

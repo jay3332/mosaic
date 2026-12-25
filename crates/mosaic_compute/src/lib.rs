@@ -23,6 +23,8 @@
 //! - **Where.** The first items of a new kernel show what it costs on the processor. If it could be worth it, the rest goes to the card, which
 //!   shows the cost there, and from then on the faster one is taken. That depends on the number of items, and on where the lists are.
 //!   [`Compute::memory`] is for remembering it until the program runs again.
+//! - **Long items.** While a card computes one item, it does nothing else, and the screen stands still. So its loops have a limit for each item. If one needs
+//!   more, the processor computes all of them, and this kernel from then on.
 //! - **Data** goes to the card once, and results stay there until somebody reads them.
 //! - **Time.** Work is cut into pieces of a few milliseconds, because a card that computes doesn't paint. [`Compute::poll`] does one and returns.
 //! - **A card that is lost** is no error. What was only there is made again, on the card if it comes back, and otherwise on the processor.
@@ -45,6 +47,7 @@ mod tests;
 mod web;
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::fmt;
 use std::ops::Range;
 use std::rc::Rc;
@@ -127,6 +130,8 @@ pub struct Kernel {
     nearly: bool,
     /// Stands for it in what is remembered.
     key: u64,
+    /// An item was too long for the card, so it isn't asked again.
+    is_long: Cell<bool>,
 }
 
 impl Kernel {
@@ -159,11 +164,12 @@ impl Kernel {
             reference,
             nearly,
             key,
+            is_long: Cell::new(false),
         }
     }
 
     fn may_use_card(&self, system: System) -> bool {
-        self.shader.is_for(system) && (self.shader.exact || self.nearly)
+        self.shader.is_for(system) && (self.shader.exact || self.nearly) && !self.is_long.get()
     }
 }
 
@@ -205,7 +211,7 @@ pub enum Error {
         at: usize,
         /// Why: what the function for the processor gave, or what `mosaic_shader::Kernel::stop` explains if only the card stopped.
         code: u32,
-        /// Who says so. It is only the card if the processor would go on: its loops have no limit, and it may round in another way.
+        /// Who says so. It is only the card if the processor would go on, because it may round in another way.
         place: Place,
     },
 }

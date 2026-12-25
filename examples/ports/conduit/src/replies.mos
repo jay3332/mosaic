@@ -1,0 +1,211 @@
+//! What the server answers, in the form that it has, and what the program makes of it.
+//! Everything here gives `none` for an answer that can't be understood.
+
+import json
+import models.{Article, ArticlePage, Author, Comment, Cred, Profile, Slug, Story, Token, Username, Viewer}
+import wire.{from_server, read_time}
+
+struct AuthorReply {
+  username: string
+  bio: string?
+  image: string?
+  following: bool = false
+
+  func author(cred: Cred?) -> Author {
+    let name = Username(username)
+    return Author(
+      username: name,
+      profile: Profile(bio: bio ?? "", avatar: self.image),
+      bond: if cred == none {
+        // Nobody follows anybody while signed out, whatever the server says.
+        .stranger
+      } else if cred?.username == name {
+        .me
+      } else if following {
+        .following
+      } else {
+        .stranger
+      },
+    )
+  }
+}
+
+struct ArticleReply {
+  slug: string
+  title: string
+  description: string?
+  tag_list: List<string>
+  created_at: string
+  favorited: bool
+  favorites_count: int
+  author: AuthorReply
+  /// Only when one article is asked for.
+  body: string?
+
+  func article(cred: Cred?) -> Article? = Article(
+    slug: Slug(slug),
+    title: title,
+    description: description ?? "",
+    tags: tag_list,
+    created: read_time(created_at)?,
+    favorited: favorited,
+    favorites: favorites_count,
+    author: author.author(cred),
+  )
+}
+
+struct CommentReply {
+  id: int
+  body: string
+  created_at: string
+  author: AuthorReply
+
+  func comment(cred: Cred?) -> Comment? =
+    Comment(id: id, body: body, created: read_time(created_at)?, author: author.author(cred))
+}
+
+struct UserReply {
+  username: string
+  token: string
+  image: string?
+  email: string = ""
+  bio: string?
+}
+
+// The server puts every answer into an object with one name.
+struct UserAnswer { user: UserReply }
+struct ProfileAnswer { profile: AuthorReply }
+struct ArticleAnswer { article: ArticleReply }
+struct ArticlesAnswer { articles: List<ArticleReply>, articles_count: int }
+struct CommentAnswer { comment: CommentReply }
+struct CommentsAnswer { comments: List<CommentReply> }
+struct TagsAnswer { tags: List<string> }
+struct ErrorsAnswer { errors: Map<string, List<string>> }
+
+/// The account of whoever is signed in, as the form for it needs it.
+export struct Account {
+  username: string
+  email: string
+  bio: string
+  avatar: string
+}
+
+func answer<T: Codable>(text: string) -> T? = json.decode<T>(from_server(text)).value
+
+/// The items, or `none` if one of them can't be understood.
+func all<T>(items: List<T?>) -> List<T>? {
+  let known = items.compact_map(x => x)
+  return if known.count == items.count { known } else { none }
+}
+
+export func read_viewer(text: string) -> Viewer? {
+  let user = (answer<UserAnswer>(text)?).user
+  return Viewer(cred: Cred(username: Username(user.username), token: Token(user.token)), avatar: user.image)
+}
+
+export func read_account(text: string) -> Account? {
+  let user = (answer<UserAnswer>(text)?).user
+  return Account(username: user.username, email: user.email, bio: user.bio ?? "", avatar: user.image ?? "")
+}
+
+export func read_author(text: string, cred: Cred?) -> Author? =
+  answer<ProfileAnswer>(text)?.profile.author(cred)
+
+/// An article without its text. Lists and hearts are answered with these.
+export func read_article(text: string, cred: Cred?) -> Article? =
+  answer<ArticleAnswer>(text)?.article.article(cred)
+
+export func read_story(text: string, cred: Cred?) -> Story? {
+  let reply = (answer<ArticleAnswer>(text)?).article
+  return Story(article: reply.article(cred)?, body: reply.body?)
+}
+
+export func read_articles(text: string, cred: Cred?, page: int, per_page: int) -> ArticlePage? {
+  let reply = answer<ArticlesAnswer>(text)?
+  return ArticlePage(
+    articles: all(reply.articles.map(a => a.article(cred)))?,
+    page: page,
+    pages: (float(reply.articles_count) / float(per_page)).ceil(),
+  )
+}
+
+export func read_comment(text: string, cred: Cred?) -> Comment? =
+  answer<CommentAnswer>(text)?.comment.comment(cred)
+
+export func read_comments(text: string, cred: Cred?) -> List<Comment>? =
+  all((answer<CommentsAnswer>(text)?).comments.map(c => c.comment(cred)))
+
+export func read_tags(text: string) -> List<string>? = answer<TagsAnswer>(text)?.tags
+
+/// What is wrong with what was sent, by the name of the field: `("email", "has already been taken")`.
+export func read_errors(text: string) -> List<(string, string)>? =
+  answer<ErrorsAnswer>(text)?.errors.entries.flat_map(e => e.1.map(words => (e.0, words)))
+
+const tide = """
+  {"slug": "tides", "title": "Tides", "description": null, "tagList": ["sea", "moon"],
+   "createdAt": "2018-02-14T09:30:00.000Z", "updatedAt": "2018-02-14T09:30:00.000Z",
+   "favorited": true, "favoritesCount": 7, "body": "*Low* first",
+   "author": {"username": "ines", "bio": null, "image": null, "following": true}}
+  """
+
+const ana: Cred = Cred(Username("ana"), token: Token("t"))
+
+test "reads an article" {
+  let story = read_story("{\"article\": $tide}", cred: ana) ?? panic("nothing")
+  expect story.body == "*Low* first"
+  let article = story.article
+  expect article.slug == Slug("tides")
+  expect article.description == ""
+  expect article.tags == ["sea", "moon"]
+  expect article.created == Date(2018, 2, 14).start().plus(9h + 30min)
+  expect article.favorited && article.favorites == 7
+  expect article.author == Author(Username("ines"), profile: Profile(), bond: .following)
+}
+
+test "an article for reading needs its text" {
+  let without = tide.replace("\"body\"", with: "\"other\"")
+  expect read_story("{\"article\": $without}", cred: ana) == none
+  expect read_article("{\"article\": $without}", cred: ana)?.title == "Tides"
+}
+
+test "who the author is depends on who asks" {
+  let answer = "{\"profile\": {\"username\": \"ana\", \"following\": true}}"
+  expect read_author(answer, cred: ana)?.bond is .me
+  expect read_author(answer, cred: ana.with(username: Username("Ana")))?.bond is .following
+  expect read_author(answer, cred: none)?.bond is .stranger
+  expect read_author("{\"profile\": {\"username\": \"ben\"}}", cred: ana)?.bond is .stranger
+}
+
+test "counts pages" {
+  let pages = (count: int, per_page: int) => read_articles(
+    "{\"articles\": [], \"articlesCount\": $count}",
+    cred: none,
+    page: 1,
+    per_page: per_page,
+  )?.pages
+  expect [0, 1, 9, 10, 11, 20, 21].map(n => pages(n, 10)) == [0, 1, 1, 1, 2, 2, 3]
+  expect pages(500, 5) == 100
+}
+
+test "one article that can't be read spoils the list" {
+  let broken = tide.replace("2018-02-14T09:30:00.000Z", with: "soon")
+  let page = (items: string) =>
+    read_articles("{\"articles\": [$items], \"articlesCount\": 2}", cred: none, page: 1, per_page: 10)
+  expect page("$tide, $tide")?.articles.count == 2
+  expect page("$tide, $broken") == none
+}
+
+test "reads who signed in" {
+  let text = "{\"user\": {\"username\": \"ana\", \"token\": \"abc\", \"email\": \"a@b.c\", \"image\": \"\"}}"
+  expect read_viewer(text) == Viewer(Cred(Username("ana"), token: Token("abc")), avatar: "")
+  expect read_account(text) == Account(username: "ana", email: "a@b.c", bio: "", avatar: "")
+  expect read_viewer("{\"user\": {\"username\": \"ana\"}}") == none
+}
+
+test "reads errors" {
+  let text = "{\"errors\": {\"email\": [\"is invalid\", \"is long\"], \"username\": [\"is taken\"]}}"
+  expect read_errors(text) == [("email", "is invalid"), ("email", "is long"), ("username", "is taken")]
+  expect read_errors("{\"errors\": {}}") == []
+  expect read_errors("{\"status\": 500}") == none
+  expect read_errors("<h1>Bad gateway</h1>") == none
+}

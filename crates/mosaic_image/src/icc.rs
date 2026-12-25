@@ -19,10 +19,12 @@ const XYZ_TO_SRGB: [[f64; 3]; 3] = [
 ];
 
 impl Convert {
-    /// Reads a profile. `None` when it is sRGB already, damaged, or of a kind that is not supported, all of which
-    /// mean that pixels stay as they are.
-    pub fn from_profile(data: &[u8]) -> Option<Convert> {
-        if data.get(16..24)? != b"RGB XYZ " || data.get(36..40)? != b"acsp" {
+    /// Reads a profile, for gray pixels or for colors. `None` when it is sRGB already, damaged, or of a kind that is not
+    /// supported, all of which mean that pixels stay as they are.
+    pub fn from_profile(data: &[u8], is_gray: bool) -> Option<Convert> {
+        // Gray pictures can have a profile for colors, too.
+        let only_curve = is_gray && data.get(16..24)? == b"GRAYXYZ ";
+        if !only_curve && data.get(16..24)? != b"RGB XYZ " || data.get(36..40)? != b"acsp" {
             return None;
         }
         let count = u32_at(data, 128)?.min(200) as usize;
@@ -38,6 +40,13 @@ impl Convert {
             curves: [[0.0; 256]; 3],
             matrix: [[0.0; 3]; 3],
         };
+        if only_curve {
+            let mut curve = [0.0; 256];
+            read_curve(tag(b"kTRC")?, &mut curve)?;
+            convert.curves = [curve; 3];
+            convert.matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+            return convert.changes_colors().then_some(convert);
+        }
         for (channel, (color, curve)) in
             [(b"rXYZ", b"rTRC"), (b"gXYZ", b"gTRC"), (b"bXYZ", b"bTRC")]
                 .into_iter()
@@ -221,18 +230,18 @@ mod tests {
 
     #[test]
     fn srgb_needs_no_conversion() {
-        assert!(Convert::from_profile(&profile(SRGB, &srgb_curve())).is_none());
+        assert!(Convert::from_profile(&profile(SRGB, &srgb_curve()), false).is_none());
     }
 
     #[test]
     fn gamma_and_tables_are_read() {
         let gamma = b"curv\0\0\0\0\0\0\0\x01\x02\x33".to_vec();
-        let c = Convert::from_profile(&profile(SRGB, &gamma)).unwrap();
+        let c = Convert::from_profile(&profile(SRGB, &gamma), false).unwrap();
         assert!(
             (f64::from(c.curves[1][128]) - (128.0f64 / 255.0).powf(563.0 / 256.0)).abs() < 1e-6
         );
         let table = b"curv\0\0\0\0\0\0\0\x03\0\0\x40\0\xff\xff".to_vec();
-        let c = Convert::from_profile(&profile(SRGB, &table)).unwrap();
+        let c = Convert::from_profile(&profile(SRGB, &table), false).unwrap();
         assert!((c.curves[0][255] - 1.0).abs() < 1e-6);
         assert!((c.curves[0][51] - 0.1).abs() < 1e-4);
     }
@@ -240,7 +249,7 @@ mod tests {
     #[cfg(feature = "png")]
     #[test]
     fn display_p3_matches_its_profile() {
-        let from_file = Convert::from_profile(&profile(P3, &srgb_curve())).unwrap();
+        let from_file = Convert::from_profile(&profile(P3, &srgb_curve()), false).unwrap();
         for color in [
             [255, 0, 0, 9],
             [0, 255, 0, 9],
@@ -271,13 +280,13 @@ mod tests {
     fn damaged_profiles_are_ignored() {
         let good = profile(P3, &srgb_curve());
         for cut in 0..good.len() {
-            assert!(Convert::from_profile(&good[..cut]).is_none());
+            assert!(Convert::from_profile(&good[..cut], false).is_none());
         }
         for i in 0..good.len() {
             for v in [0, 1, 0x7f, 0xff] {
                 let mut bad = good.clone();
                 bad[i] = v;
-                if let Some(c) = Convert::from_profile(&bad) {
+                if let Some(c) = Convert::from_profile(&bad, false) {
                     c.apply(&mut [1, 2, 3, 4, 200, 100, 50, 25]);
                 }
             }

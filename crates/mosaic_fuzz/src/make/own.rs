@@ -311,8 +311,8 @@ fn asks_for_type(ty: &Type) -> bool {
     }
 }
 
-/// Whether the result of a lambda, or of the name of one, says what the type parameters in this type
-/// are.
+/// Whether the result of a lambda, or of the name of one, says what the type parameters in this
+/// type are.
 fn has_result(e: &Expr, to: &Type) -> bool {
     match own_result(e) {
         Own::Fixed => true,

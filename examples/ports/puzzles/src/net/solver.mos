@@ -1,0 +1,187 @@
+//! Finds out which way every tile of Net has to lie, without guessing. The generator uses it to make
+//! sure that there is one solution.
+
+import frame.groups.{Groups}
+import frame.puzzle.{Verdict}
+import net.tiles.{Field, left, locked, to_back, to_left, up, ways}
+
+enum Side {
+  case unknown
+  case joined
+  case shut
+}
+
+/// The tiles that wait to be looked at, each at most once.
+struct Todo {
+  is_waiting: List<bool>
+  queue: List<int> = []
+  at: int = 0
+
+  mutating func add(tile: int) {
+    if is_waiting[tile] { return }
+    is_waiting[tile] = true
+    queue.push(tile)
+  }
+
+  mutating func take() -> int? {
+    let tile = queue.get(at) else {
+      queue = []
+      at = 0
+      return none
+    }
+    at += 1
+    is_waiting[tile] = false
+    return tile
+  }
+}
+
+/// What is known about a field so far.
+struct Solver {
+  field: Field
+  /// The ways in which each tile can still lie.
+  choices: List<List<int>>
+  /// For each tile and way, counted by `side_of`.
+  sides: List<Side>
+  /// How many tiles can be reached at most by leaving a tile in this way. `area + 1` when nobody
+  /// knows.
+  dead_ends: List<int>
+  /// Tiles that are joined for sure. Joining two of them again would make a loop.
+  groups: Groups
+  /// The tiles that aren't empty.
+  area: int
+  todo: Todo
+  is_moving: bool = true
+
+  func side_of(tile: int, way: int) -> int = tile * 9 + way
+
+  mutating func set_side(tile: int, way: int, side: Side) {
+    let other = field.beside(tile, way)
+    sides[side_of(tile, way)] = side
+    sides[side_of(other, to_back(way))] = side
+  }
+
+  /// Looks at one tile again. `false` when no way is left for it.
+  mutating func look_at(tile: int) -> bool {
+    let own = groups.root(tile)
+    // The largest dead end that the tile can be when it is left in each way.
+    var largest = List.filled(9, 0)
+    var possible: List<int> = []
+    for choice in choices[tile] {
+      var is_valid = true
+      var free: List<int> = []
+      var behind = 0
+      var met = [own]
+      for way in ways {
+        let side = sides[side_of(tile, way)]
+        let is_open = choice & way != 0
+        if (side == .joined && !is_open) || (side == .shut && is_open) { is_valid = false }
+        if !is_open { continue }
+        let end = dead_ends[side_of(tile, way)]
+        if end <= area { behind += end } else { free.push(way) }
+        if side == .unknown {
+          let group = groups.root(field.beside(tile, way))
+          if met.contains(group) { is_valid = false } else { met.push(group) }
+        }
+      }
+      if free.is_empty {
+        // Dead ends only, and together with this tile they are not everything.
+        if behind > 0 && behind + 1 < area { is_valid = false }
+      } else if free.count == 1 {
+        // This tile may itself be a dead end, if it is one whichever way it lies.
+        largest[free[0]] = max(largest[free[0]], behind + 1)
+      } else {
+        for way in free { largest[way] = area + 1 }
+      }
+      if is_valid { possible.push(choice) }
+    }
+    if possible.is_empty { return false }
+    if possible.count < choices[tile].count {
+      is_moving = true
+      choices[tile] = possible
+    }
+
+    let always = possible.fold(15, (all, choice) => all & choice)
+    let ever = possible.fold(0, (all, choice) => all | choice)
+    for way in ways {
+      if sides[side_of(tile, way)] != .unknown { continue }
+      let other = field.beside(tile, way)
+      if always & way != 0 {
+        set_side(tile, way, .joined)
+        groups.join(tile, other)
+      } else if ever & way == 0 {
+        set_side(tile, way, .shut)
+      } else {
+        continue
+      }
+      is_moving = true
+      todo.add(other)
+    }
+
+    for way in ways {
+      let other = field.beside(tile, way)
+      let back = side_of(other, to_back(way))
+      if largest[way] > 0 && dead_ends[back] > largest[way] {
+        dead_ends[back] = largest[way]
+        is_moving = true
+        todo.add(other)
+      }
+    }
+    return true
+  }
+}
+
+/// The ways in which a tile can lie: a straight one has two, a corner has four.
+func choices_of(tile: int) -> List<int> {
+  var out = [tile]
+  while out.count < 4 {
+    let next = to_left(out[out.count - 1])
+    if next == tile { break }
+    out.push(next)
+  }
+  return out
+}
+
+/// Solves as far as it goes. The tiles that are sure come back in their place and with `locked`.
+/// `barriers` is empty, or has the closed ways of each tile.
+export func solved(field: Field, tiles: List<int>, barriers: List<int>, wrapping: bool) -> (
+  Verdict,
+  List<int>,
+) {
+  let area = tiles.count_where(t => t != 0)
+  var solver = Solver(
+    field: field,
+    choices: tiles.map(t => choices_of(t & 15)),
+    sides: List.filled(field.count * 9, .unknown),
+    dead_ends: List.filled(field.count * 9, area + 1),
+    groups: Groups.of(field.count),
+    area: area,
+    todo: Todo(is_waiting: List.filled(field.count, false)),
+  )
+  if !wrapping {
+    for x in 0..<field.w { solver.set_side(x, up, .shut) }
+    for y in 0..<field.h { solver.set_side(y * field.w, left, .shut) }
+  }
+  for (tile, shut) in barriers.enumerated() {
+    for way in ways {
+      if shut & way != 0 { solver.set_side(tile, way, .shut) }
+    }
+  }
+
+  while true {
+    if let tile = solver.todo.take() {
+      if !solver.look_at(tile) { return (.impossible, tiles) }
+    } else {
+      // What is near has been looked at. A loop can be closed far away, so everything is looked at
+      // again, until that finds nothing.
+      if !solver.is_moving { break }
+      solver.is_moving = false
+      for tile in 0..<field.count { solver.todo.add(tile) }
+    }
+  }
+
+  var out = tiles
+  for (tile, choices) in solver.choices.enumerated() {
+    out[tile] = if choices.count == 1 { choices[0] | locked } else { tiles[tile] & (locked ^ -1) }
+  }
+  return (if solver.choices.all(c => c.count == 1) { .solved } else { .open }, out)
+}

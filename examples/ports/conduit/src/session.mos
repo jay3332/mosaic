@@ -1,0 +1,48 @@
+//! Who is signed in. This outlives the program, and all windows share it.
+
+import json
+import models.{Cred, Token, Username, Viewer}
+import replies.{read_viewer}
+
+/// Where it is kept. The text has the same form as the answer of the server.
+const key = "store"
+
+struct KeptUser { username: string, token: string, image: string? }
+
+func kept(viewer: Viewer) -> string = json.encode([
+  "user": KeptUser(viewer.cred.username.text, token: viewer.cred.token.secret, image: viewer.avatar),
+])
+
+export service session {
+  consume clock
+  consume storage
+  state text: string? = storage.get(key)
+  /// `none` when nobody is signed in, and also when the text can't be understood.
+  computed viewer: Viewer? = if let known = text { read_viewer(known) } else { none }
+  computed cred: Cred? = viewer?.cred
+
+  func sign_in(viewer: Viewer) {
+    text = kept(viewer)
+    storage.set(key, kept(viewer))
+  }
+
+  func sign_out() {
+    text = none
+    storage.remove(key)
+  }
+
+  // Another window can sign in or out, and `storage` doesn't tell. So this looks.
+  mount {
+    while true {
+      await clock.sleep(1s)
+      text = storage.get(key)
+    }
+  }
+}
+
+test "what is kept can be read again" {
+  let ana = Viewer(Cred(Username("Ana \"A\""), token: Token("a.b.c")), avatar: "https://example.com/a.png")
+  expect read_viewer(kept(ana)) == ana
+  expect read_viewer(kept(ana.with(avatar: none))) == ana.with(avatar: none)
+  expect read_viewer("something old") == none
+}

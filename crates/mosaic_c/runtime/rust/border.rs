@@ -4,6 +4,8 @@ use std::borrow::Cow;
 use std::fmt::Display;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, ThreadId};
 
 /// `mos_answer`
 #[repr(C)]
@@ -223,6 +225,9 @@ impl<T, R: Give<T>> Give<Option<T>> for Option<R> {
 impl Give<()> for () {
     fn give(self, _: &mut Vec<u8>) {}
 }
+impl Take<'_> for () {
+    fn take(_: &mut Reader<'_>) -> Self {}
+}
 
 macro_rules! tuples {
     ($(($($part:ident $result:ident $at:tt)*))*) => {
@@ -279,6 +284,9 @@ impl<T> Take<'_> for Box<T> {
     }
 }
 
+/// Async functions run on other threads, one after the other, so the values of handles that they get or give have to be able to go there.
+pub fn on_other_threads<T: Send>() {}
+
 /// Ends a handle: gives the value to the function that closes it.
 ///
 /// # Safety
@@ -287,4 +295,68 @@ pub unsafe fn close<T, R>(handle: *mut std::ffi::c_void, run: impl FnOnce(T) -> 
     let value = unsafe { Box::from_raw(handle.cast::<T>()) };
     // There is nobody left who could be told about a panic.
     _ = catch_unwind(AssertUnwindSafe(|| _ = run(*value)));
+}
+
+unsafe extern "C" {
+    fn mos_callback_call(callback: *mut std::ffi::c_void, is_here: bool, args: *const u8, count: usize, answer: &mut Answer);
+    fn mos_callback_end(callback: *mut std::ffi::c_void, is_here: bool);
+}
+
+/// A function value of the program: `mos_callback`. It can be kept, and called from every thread.
+pub struct Function {
+    at: *mut std::ffi::c_void,
+    /// The thread of the program, if it is known.
+    home: Option<ThreadId>,
+    /// Another thread has called it.
+    is_far: AtomicBool,
+}
+
+// SAFETY: the program lets every thread call and end it, and is told which one it is.
+unsafe impl Send for Function {}
+unsafe impl Sync for Function {}
+
+impl Function {
+    /// For a function that runs on the thread of the program.
+    pub fn take_here(from: &mut Reader<'_>) -> Self {
+        Self { at: address(from), home: Some(thread::current().id()), is_far: AtomicBool::new(false) }
+    }
+
+    /// For one that runs on another thread.
+    pub fn take_far(from: &mut Reader<'_>) -> Self {
+        Self { at: address(from), home: None, is_far: AtomicBool::new(true) }
+    }
+
+    fn is_here(&self) -> bool {
+        self.home.is_some_and(|home| home == thread::current().id())
+    }
+
+    /// Calls it. When it can only run later, there is no result, and the program stops if it has one.
+    pub fn call<R: for<'a> Take<'a>>(&self, args: &[u8]) -> R {
+        let is_here = self.is_here();
+        if !is_here {
+            self.is_far.store(true, Ordering::Release);
+        }
+        let mut answer = Answer { at: std::ptr::null(), count: 0, room: 0, free: None, state: GIVEN };
+        // SAFETY: the program gave this address, and `drop` hasn't given it back.
+        unsafe { mos_callback_call(self.at, is_here, args.as_ptr(), args.len(), &mut answer) };
+        // SAFETY: the answer has so many bytes until it is freed.
+        let mut bytes = unsafe { Reader::new(answer.at, answer.count) };
+        if answer.state != GIVEN {
+            let message = String::from_utf8_lossy(bytes.bytes(answer.count)).into_owned();
+            panic!("{message}");
+        }
+        let result = bytes.take();
+        if let Some(free) = answer.free {
+            free(&mut answer);
+        }
+        result
+    }
+}
+
+impl Drop for Function {
+    fn drop(&mut self) {
+        let is_here = self.is_here() && !self.is_far.load(Ordering::Acquire);
+        // SAFETY: nobody uses it after this.
+        unsafe { mos_callback_end(self.at, is_here) };
+    }
 }

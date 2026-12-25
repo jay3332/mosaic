@@ -159,7 +159,7 @@ fn the_library_is_in_files_for_other_editors() {
     client.open(&uri, &source);
     let hover = client.at("hover", &uri, range.get("start").expect("a start"));
     assert!(text(&hover.expect("a hover"), "contents.value").contains("Text"));
-    assert!(client.diagnostics.get(&uri).is_none());
+    assert!(!client.diagnostics.contains_key(&uri));
     assert!(abilities().get("textDocument").is_some());
 }
 

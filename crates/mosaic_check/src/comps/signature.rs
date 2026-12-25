@@ -30,6 +30,13 @@ impl<'a> Checker<'a> {
         for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
             let (module, def) = (self.others[id].module, self.others[id].def);
             let sig = match &self.others[id].item.kind {
+                ItemKind::Component(ast)
+                    if ast.is_intrinsic
+                        && ast.name.name == crate::apps::ROUTER
+                        && self.modules[module].is_std =>
+                {
+                    self.router_component(ast, module, def)
+                }
                 ItemKind::Component(ast) if ast.is_intrinsic => {
                     self.intrinsic_component(id, ast, module, def)
                 }
@@ -118,11 +125,13 @@ impl<'a> Checker<'a> {
                     ),
                 );
             }
+            let Ident { name, span } = param.name;
+            self.index.define_param(name, span, ty, None);
             sigs.push(ParamSig {
-                name: param.name.name,
+                name,
                 ty,
                 has_default: false,
-                span: param.name.span,
+                span,
             });
         }
         Rc::new(Sig {
@@ -284,10 +293,10 @@ impl<'a> Checker<'a> {
         let mut declared = Declared::default();
         let written = self.comps[comp].written.clone();
         for of in &written {
-            let reported = self.diagnostics.len();
+            let before = self.before();
             self.declare_member(comp, *of, parent, &mut members, &mut declared);
             if of.quiet {
-                self.diagnostics.truncate(reported);
+                self.take_back_names(before, of.member.span);
             }
         }
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
@@ -585,13 +594,13 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) -> ViewSig {
         let is_layout = matches!(self.others[id].item.kind, ItemKind::Layout(_));
-        let (node, wanted) = match is_layout {
-            true => (NodeKind::Custom, "arrange"),
-            false => (NodeKind::Canvas, "paint"),
+        let node = match is_layout {
+            true => NodeKind::Custom,
+            false => NodeKind::Canvas,
         };
         let scope = TypeScope::module(module);
         let names = TypeParams::from([]);
-        // Its function is known after the others, which it can call.
+        // `primitives` finds its function when all types are known.
         let nowhere = mosaic_ir::FuncId(u32::MAX);
         let kind = match is_layout {
             true => CompKind::Layout(nowhere),
@@ -640,7 +649,6 @@ impl<'a> Checker<'a> {
             };
             self.add_member(comp, param.name, what, &mut members);
         }
-        let mut main = None;
         for ast in &ast.funcs {
             let of = self.index.define(
                 ast.name.name,
@@ -656,18 +664,8 @@ impl<'a> Checker<'a> {
             self.function(func, &scope, &[], None);
             self.program.funcs[func].owner = Some((comp, BlockId(0)));
             self.program.comps[comp].funcs.push((ast.name.name, func));
-            if ast.name.name == wanted {
-                main = Some(func);
-            }
             let kind = InstanceKind::Func(func);
             self.add_member(comp, ast.name, InstanceName { def: of, kind }, &mut members);
-        }
-        if let Some(main) = main {
-            self.program.comps[comp].kind = match is_layout {
-                true => CompKind::Layout(main),
-                false => CompKind::Draw(main),
-            };
-            self.comps[comp].used.insert(Symbol::new(wanted));
         }
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
         self.comps[comp].members = Rc::new(names.collect());

@@ -1,0 +1,57 @@
+//! What `-h` shows: what the program can do, in a document that has something of everything.
+
+export const guide: string = """
+  # Glow
+
+  Reads Markdown in a terminal, or in a window. Start it in a folder, and it lists the documents
+  in it. **Enter** opens one, and *esc* goes back.
+
+  ## Keys in the list
+
+  | Key | What it does |
+  | --- | --- |
+  | `j` `k` | choose a document |
+  | `h` `l` | go to another page |
+  | `/` | find: some letters of the name are enough |
+  | `tab` | all documents, or those that were found |
+  | `o` | open a file, a folder or an address |
+  | `e` | edit |
+  | `r` | look for documents again |
+  | `?` | show all keys |
+
+  ## Keys in a document
+
+  They are those of `less` and `vim`: `j` and `k`, `d` and `u` for half a page, `f` and `b` for a page, `g` and `G`
+  for the start and the end. `c` copies the whole text.
+
+  ## What it draws
+
+  1. Headings, lists and quotes
+  2. Tasks
+     - [x] done
+     - [ ] still to do
+  3. Links, such as [the original](https://github.com/charmbracelet/glow), and ~~what is no longer true~~
+
+  > A quote can have more than one paragraph.
+  >
+  > This is the second one.
+
+  Code gets its colors from the name of the language:
+
+  ```go
+  package main
+
+  import "fmt"
+
+  // Says hello to everybody.
+  func main() {
+      for i, name := range []string{"Ana", "Ben"} {
+          fmt.Printf("%d. Hello, %s!\\n", i+1, name)
+      }
+  }
+  ```
+
+  ---
+
+  Pictures aren't drawn. Their names and addresses stand in their places: ![a cat](https://example.com/cat.png)
+  """

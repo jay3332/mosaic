@@ -3,10 +3,13 @@
 #include <stdlib.h>
 
 static mos_foreign mos_newest;
+// `mos_work_wait`, from the first async call on: programs without any don't need this part of the library.
+static void (*mos_foreign_wait)(uint64_t line);
 
 mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)) {
   mos_foreign f = (mos_foreign)mos_alloc(sizeof *f);
   f->owners = 1;
+  f->line = 0;
   f->handle = handle;
   f->close = close;
   f->newer = NULL;
@@ -35,6 +38,7 @@ void mos_foreign_free(mos_foreign f) {
 
 void *mos_foreign_get(mos_foreign f, mos_at at) {
   if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
+  if (f->line) mos_foreign_wait(f->line);
   return f->handle;
 }
 
@@ -46,6 +50,7 @@ void *mos_foreign_take(mos_foreign f, mos_at at) {
 void mos_foreign_end(void) {
   while (mos_newest) {
     mos_foreign f = mos_newest;
+    if (f->line) mos_foreign_wait(f->line);
     void *handle = mos_foreign_unlink(f);
     if (f->close) f->close(handle);
   }
@@ -106,6 +111,9 @@ void mos_pack_bytes(mos_pack *p, const void *from, size_t bytes) {
 void mos_pack_count(mos_pack *p, uint32_t count) { MOS_PACK(p, count); }
 void mos_pack_bool(mos_pack *p, bool x) { MOS_PACK(p, x); }
 void mos_pack_handle(mos_pack *p, void *handle) { MOS_PACK(p, handle); }
+void mos_pack_foreign(mos_pack *p, mos_foreign f, mos_at at) {
+  mos_pack_handle(p, p->call ? mos_foreign_lend(f, p->call, at) : mos_foreign_get(f, at));
+}
 void mos_pack_str(mos_pack *p, mos_str s) {
   mos_pack_count(p, s->bytes);
   mos_pack_bytes(p, s->text, s->bytes);
@@ -152,4 +160,135 @@ mos_unpack mos_answer_given(const mos_answer *answer, const char *function, cons
     mos_stop_result(function, value, type, at);
   }
   return (mos_unpack){answer->at, answer->at + answer->count};
+}
+
+// Async functions -----------------------------------------------------------------------------------------------------
+
+mos_foreign_call *mos_foreign_call_new(uint32_t size, void (*run)(mos_work *work), void (*done)(mos_work *work, mos_op *op), mos_at at) {
+  mos_foreign_call *c = (mos_foreign_call *)mos_alloc(size);
+  c->work.run = run;
+  c->work.done = done;
+  c->size = size;
+  c->at = at;
+  mos_pack_start(&c->lines);
+  return c;
+}
+
+void *mos_foreign_lend(mos_foreign f, mos_foreign_call *call, mos_at at) {
+  static uint64_t last;
+  if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
+  if (!f->line) f->line = ++last;
+  mos_foreign_wait = mos_work_wait;
+  MOS_PACK(&call->lines, f->line);
+  return f->handle;
+}
+
+mos_task *mos_foreign_call_start(mos_foreign_call *call, const mos_task_kind *kind) {
+  mos_task *op = mos_op_new(kind);
+  call->work.lines = (const uint64_t *)(const void *)call->lines.at;
+  call->work.line_count = (uint32_t)(call->lines.count / sizeof(uint64_t));
+  mos_work_start(op, &call->work);
+  return op;
+}
+
+void mos_foreign_call_free(mos_foreign_call *call) {
+  mos_pack_end(&call->lines);
+  mos_free(call, call->size);
+}
+
+const char *mos_foreign_copy(const char *text) {
+  if (!text) return NULL;
+  size_t bytes = strlen(text) + 1;
+  char *copy = malloc(bytes);
+  if (!copy) abort(); // a program can only stop on its own thread
+  return memcpy(copy, text, bytes);
+}
+void mos_foreign_uncopy(const char *copy) { free((void *)(uintptr_t)copy); }
+
+// Function values -----------------------------------------------------------------------------------------------------
+
+mos_callback *mos_callback_new(mos_fn *fn, void (*run)(mos_callback *callback, const uint8_t *args, size_t count, mos_pack *result), bool has_result, const char *name, mos_at at) {
+  mos_callback *c = (mos_callback *)mos_alloc(sizeof *c);
+  mos_keep(fn);
+  *c = (mos_callback){fn, run, name, at, has_result, true, false, 0};
+  return c;
+}
+
+static void mos_callback_free(mos_callback *c) {
+  mos_fn *fn = c->fn;
+  mos_free(c, sizeof *c);
+  if (mos_left(fn)) mos_fn_free(fn);
+}
+void mos_callback_left(mos_callback *callback) {
+  callback->during = false;
+  if (callback->ended) mos_callback_free(callback);
+}
+
+static void free_packed(mos_answer *answer) { free((void *)(uintptr_t)answer->at); }
+
+// Something that foreign code did with a function value, on its way to the thread of the program.
+typedef struct {
+  mos_work work;
+  mos_callback *callback;
+  enum { CALLED, CALLED_HERE, ENDED, WANTS_RESULT } what;
+  size_t count; // of the bytes of the arguments, which follow
+} news;
+static MOS_NORETURN void no_result(const mos_callback *callback) {
+  mos_stop_text("extern.callback", "foreign code called a function that gives a result after the call that it was given to, or on another thread", callback->at);
+}
+static void news_arrived(mos_work *work, mos_op *op) {
+  news *n = (news *)work;
+  mos_callback *c = n->callback;
+  MOS_UNUSED(op);
+  if (n->what == WANTS_RESULT) no_result(c);
+  if (n->what == ENDED) {
+    mos_callback_free(c);
+  } else {
+    if (n->what == CALLED_HERE) c->coming--;
+    c->run(c, (const uint8_t *)(n + 1), n->count, NULL);
+  }
+  free(n);
+  mos_settle();
+}
+static void send_news(mos_callback *callback, int what, const uint8_t *args, size_t count) {
+  news *n = malloc(sizeof *n + count);
+  if (!n) abort(); // a program can only stop on its own thread
+  memset(n, 0, sizeof *n);
+  n->work.done = news_arrived;
+  n->callback = callback;
+  n->what = what;
+  n->count = count;
+  if (count) memcpy(n + 1, args, count);
+  mos_work_post(&n->work);
+}
+
+void mos_callback_call(mos_callback *callback, bool is_here, const uint8_t *args, size_t count, mos_answer *answer) {
+  // Only the thread of the program may look at `during`.
+  if (is_here && callback->during) {
+    mos_pack result;
+    mos_pack_start(&result);
+    callback->run(callback, args, count, &result);
+    *answer = (mos_answer){NULL, result.count, 0, NULL, MOS_GIVEN};
+    if (result.count) {
+      uint8_t *at = malloc(result.count);
+      if (!at) mos_stop_memory();
+      answer->at = memcpy(at, result.at, result.count);
+      answer->free = free_packed;
+    }
+    mos_pack_end(&result);
+    return;
+  }
+  static const char message[] = "a function of a program was called too late, or on another thread, to give a result";
+  bool wants = callback->has_result;
+  if (wants && is_here) no_result(callback);
+  *answer = (mos_answer){NULL, 0, 0, NULL, MOS_GIVEN};
+  if (wants) *answer = (mos_answer){(const uint8_t *)message, sizeof message - 1, 0, NULL, MOS_FAILED};
+  if (is_here) callback->coming++;
+  send_news(callback, wants ? WANTS_RESULT : is_here ? CALLED_HERE : CALLED, args, count);
+}
+
+void mos_callback_end(mos_callback *callback, bool is_here) {
+  if (!is_here || callback->coming) send_news(callback, ENDED, NULL, 0); // after its calls
+  else if (callback->during) callback->ended = true;
+  else mos_callback_free(callback);
 }

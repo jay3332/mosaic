@@ -12,6 +12,7 @@ description = "Turns Mosaic IR into JavaScript, HTML and CSS"
 mosaic_abi.workspace = true
 mosaic_base.workspace = true
 mosaic_ir.workspace = true
+mosaic_locale = { workspace = true, features = ["data"] }
 
 [dev-dependencies]
 mosaic_check.workspace = true

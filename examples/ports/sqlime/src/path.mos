@@ -1,0 +1,97 @@
+//! Where a database comes from.
+
+import bytes.{lenient}
+
+const gist_page = "https://gist.github.com/"
+
+/// What stands behind the `#` of an address, or was chosen as a file.
+export enum DatabasePath {
+  case empty
+  /// A database that comes with the playground, such as `demo.db`.
+  case local(name: string)
+  /// `https://example.com/data.sql`
+  case remote(url: string)
+  /// `gist:e012594111ce51f91590c4737e41a046`
+  case id(value: string)
+  case binary(name: string, data: Bytes)
+  case script(name: string, sql: string)
+
+  /// Guesses from the text what it is. The page of a gist and links from other playgrounds with a gist count as the gist.
+  static func of(value: string) -> DatabasePath {
+    if value == "" { return .empty }
+    if value.starts_with(gist_page) {
+      // `somebody/42`, or only `42`. Behind it there may be a version or a file.
+      let parts = value.trim_prefix(gist_page).split("#")[0].split("?")[0].split("/").filter(p => p != "")
+      return .id("gist:${parts.get(1) ?? parts.first ?? ""}")
+    }
+    if let i = value.index_of("#gist:") { return .id(value.slice(i + 1)) }
+    if value.starts_with("http://") || value.starts_with("https://") { return .remote(value) }
+    return if value.contains(":") { .id(value) } else { .local(value) }
+  }
+
+  /// The part of a place in the app that is behind the `#`.
+  static func of_place(place: string) -> DatabasePath =
+    if let i = place.index_of("#") { DatabasePath.of(place.slice(i + 1)) } else { .empty }
+
+  static func of_file(name: string, data: Bytes) -> DatabasePath =
+    if name.ends_with(".sql") { .script(name, lenient(data)) } else { .binary(name, data) }
+
+  /// What the database is called, or nothing if the path doesn't say it.
+  func name() -> string = match self {
+    case local(value) | remote(value) => value.split("/").last ?? ""
+    case binary(name, _) | script(name, _) => name
+    case empty | id(_) => ""
+  }
+
+  /// Where the database is shown. A file has no address, so it is shown at the beginning.
+  func place() -> string = match self {
+    case local(value) | remote(value) | id(value) => "/#$value"
+    case empty | binary(_, _) | script(_, _) => "/"
+  }
+
+  /// For messages.
+  func shown() -> string = match self {
+    case local(value) | remote(value) => "URL $value"
+    case id(value) => "ID $value"
+    case binary(_, _) => "binary value"
+    case script(_, _) => "sql script"
+    case empty => "empty value"
+  }
+}
+
+test "an address says what it is" {
+  expect DatabasePath.of("") == .empty
+  expect DatabasePath.of("demo.db") == .local("demo.db")
+  expect DatabasePath.of("https://example.com/a/data.db") == .remote("https://example.com/a/data.db")
+  expect DatabasePath.of("gist:42") == .id("gist:42")
+  expect DatabasePath.of("https://gist.github.com/somebody/42") == .id("gist:42")
+  for end in ["#file-query-sql", "/", "/revisions", "?permalink_comment_id=1"] {
+    expect DatabasePath.of("https://gist.github.com/somebody/42$end") == .id("gist:42")
+  }
+  expect DatabasePath.of("https://gist.github.com/42") == .id("gist:42")
+  expect DatabasePath.of("https://example.com/#gist:42") == .id("gist:42")
+  expect DatabasePath.of("https://example.com/index.html#gist:42") == .id("gist:42")
+  expect DatabasePath.of_file("a.sql", "select 1".to_bytes()) == .script("a.sql", "select 1")
+  expect DatabasePath.of_file("a.db", [1]) == .binary("a.db", [1])
+}
+
+test "a place in the app holds an address, and gives it back" {
+  for place in ["/", "/#demo.db", "/#gist:42", "/#https://example.com/a.db?b=1#c"] {
+    expect DatabasePath.of_place(place).place() == place
+  }
+  expect DatabasePath.of_place("/#") == .empty
+}
+
+test "a path has the name of its last part" {
+  expect DatabasePath.of("https://example.com/a/data.db").name() == "data.db"
+  expect DatabasePath.of("../data.db").name() == "data.db"
+  expect DatabasePath.of("gist:42").name() == ""
+  expect DatabasePath.binary("mine.db", []).name() == "mine.db"
+}
+
+test "messages say where it should have come from" {
+  let paths: List<DatabasePath> =
+    [.local("a.db"), .remote("https://b"), .id("gist:42"), .binary("a", []), .script("a", ""), .empty]
+  expect paths.map(p => p.shown())
+    == ["URL a.db", "URL https://b", "ID gist:42", "binary value", "sql script", "empty value"]
+}

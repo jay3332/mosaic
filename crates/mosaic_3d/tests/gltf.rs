@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use mosaic_3d::{
-    Background, Camera, Change, Cover, Edge, Error, Lens, Model, Painter, Place, Playing, Quality,
-    Ray, Scene, Shape, Thing, Vec3, View, vec3,
+    Background, Camera, Change, Cover, Edge, Environment, Error, Lens, Model, Painter, Place,
+    Playing, Quality, Ray, Scene, Shape, Thing, Vec3, View, vec3,
 };
 
 /// The binary part of a file, and where its lists are.
@@ -157,6 +157,9 @@ fn flag() -> Vec<u8> {
     ))
 }
 
+/// The same one, packed by `npx gltfpack -cz -kn` 1.3.
+const PACKED: &[u8] = include_bytes!("flag.glb");
+
 fn read(file: &[u8]) -> Result<Model, Error> {
     Model::from_gltf(file, |_| None)
 }
@@ -194,15 +197,39 @@ fn a_complete_file() {
 
 #[test]
 fn movements_can_be_hit() {
+    hit_the_flag(&flag());
+}
+
+#[test]
+fn a_packed_file() {
+    hit_the_flag(PACKED);
+    // A `.glb` whose text says something else of the same length.
+    let with = |old: &str, new: &str| {
+        assert_eq!(old.len(), new.len());
+        let mut file = PACKED.to_vec();
+        let at = file.windows(old.len()).position(|w| w == old.as_bytes());
+        file[at.expect(old)..][..new.len()].copy_from_slice(new.as_bytes());
+        read(&file).map_err(|error| error.to_string())
+    };
+    let unknown = Err("damaged: numbers that are packed in an unknown way".to_owned());
+    let damaged = Err("damaged: packed numbers are damaged".to_owned());
+    assert_eq!(with("TRIANGLES", "TRIANGLEZ").map(drop), unknown);
+    assert_eq!(with("QUATERNION", "QUATERNIOM").map(drop), unknown);
+    assert_eq!(with("\"TRIANGLES\"", "\"INDICES\"  ").map(drop), damaged);
+    assert_eq!(with("\"count\":12", "\"count\":99").map(drop), damaged);
+}
+
+/// Bends the flag and lets it blow, and looks where its corner is.
+fn hit_the_flag(file: &[u8]) {
     let mut scene = Scene::new();
-    let model = Arc::new(read(&flag()).unwrap());
+    let model = Arc::new(read(file).unwrap());
     let id = scene.add(Thing::Model(model.clone(), Vec::new()), Place::ORIGIN);
     let ahead = |x: f32, y: f32| Ray {
         from: vec3(x, y, 10.0),
         to: -Vec3::Z,
     };
     let hit = scene.hit(&ahead(0.9, 1.9)).unwrap();
-    assert!((hit.at.z).abs() < 1e-5, "{hit:?}");
+    assert!(hit.at.z.abs() < 1e-3, "{hit:?}");
     assert!(scene.hit(&ahead(-0.9, 1.9)).is_none());
     // At the end the upper bone has turned by a quarter to the left, and the corner has come nearer.
     let mut playing = Playing::new(0, 1.0);
@@ -305,9 +332,13 @@ fn use_all(file: &[u8], painter: &mut Painter) -> bool {
 
 #[test]
 fn damaged_files() {
-    let file = flag();
+    damage(&flag());
+    damage(PACKED);
+}
+
+fn damage(file: &[u8]) {
     let mut painter = Painter::new();
-    assert!(use_all(&file, &mut painter));
+    assert!(use_all(file, &mut painter));
     for end in (0..file.len()).step_by(37) {
         assert!(!use_all(&file[..end], &mut painter));
     }
@@ -316,7 +347,7 @@ fn damaged_files() {
     let mut read = 0;
     let text = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
     for _ in 0..count {
-        let mut file = file.clone();
+        let mut file = file.to_vec();
         for _ in 0..=random.next(4) {
             match random.next(5) {
                 // Any byte.
@@ -350,4 +381,48 @@ fn damaged_files() {
     // Otherwise this test would only show that nothing is read.
     println!("{read} of {count} could be read");
     assert!(read > count / 10, "{read}");
+}
+
+/// Every packed model in the folder that `PACKED_MODELS` names, next to what `tools/unpacked.mjs` makes of it.
+#[test]
+fn packed_models() {
+    let Ok(folder) = std::env::var("PACKED_MODELS") else {
+        return;
+    };
+    let mut painter = Painter::new();
+    let mut paint = |path: &std::path::Path| {
+        let bytes = std::fs::read(path).unwrap();
+        let model = read(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let clip = model.clips().first();
+        let playing = clip.map(|c| Playing::new(0, c.length() * 0.4));
+        let mut scene = Scene::new();
+        let thing = Thing::Model(Arc::new(model), playing.into_iter().collect());
+        scene.add(thing, Place::ORIGIN);
+        scene.set_environment(Some(Environment::studio()), 1.0, 0.0);
+        let camera = Camera::showing(&scene.bounds(), vec3(-0.4, -0.35, -1.0), 35.0);
+        let mut view = View::new(320, 240, camera);
+        view.quality = Quality::LOW;
+        painter.paint(&mut scene, &view).bytes().to_vec()
+    };
+    let (mut count, mut others) = (0, 0);
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let unpacked = path.with_extension("unpacked.glb");
+        if !unpacked.exists() {
+            continue;
+        }
+        let (own, other) = (paint(&path), paint(&unpacked));
+        let pixels = own.chunks(4).zip(other.chunks(4));
+        let far = pixels.filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 8));
+        let far = far.count();
+        // The two may round halves to different sides.
+        assert!(
+            far <= own.len() / 4 / 1000,
+            "{}: {far} pixels",
+            path.display()
+        );
+        count += 1;
+        others += usize::from(own != other);
+    }
+    println!("{count} models, {others} of them not the same to the byte");
 }

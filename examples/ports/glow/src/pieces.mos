@@ -1,0 +1,244 @@
+//! Pieces of text with a look, and the lines that are made of them.
+
+import cells.{cells, cells_of}
+
+/// What a piece of a document is. The theme has a color for each.
+export enum Ink {
+  case body
+  case title
+  case heading
+  case small_heading
+  case rule
+  case link
+  case link_text
+  case image
+  case image_text
+  case code
+  /// The rest are for blocks of code.
+  case plain
+  case comment
+  case directive
+  case keyword
+  case keyword_import
+  case keyword_type
+  case operator
+  case punctuation
+  case name
+  case name_builtin
+  case name_tag
+  case name_attribute
+  case name_class
+  case name_constant
+  case name_decorator
+  case name_function
+  case number
+  case quoted
+  case escape
+  case deleted
+  case inserted
+  case subheading
+}
+
+export struct Style {
+  ink: Ink = .body
+  is_bold: bool = false
+  is_italic: bool = false
+  is_underlined: bool = false
+  is_struck: bool = false
+  /// Where it leads, or nothing.
+  link: string = ""
+}
+
+export struct Piece {
+  text: string
+  style: Style = Style()
+}
+
+/// One line on the screen.
+export struct Line {
+  pieces: List<Piece> = []
+  /// 1 to 6 for a heading, and 0 for everything else.
+  level: int = 0
+
+  computed text: string = pieces.map(p => p.text).join("")
+  computed width: int = pieces_width(pieces)
+
+  /// The line with something before it.
+  func led_by(start: List<Piece>) -> Line = Line(pieces: start.concat(pieces), level: level)
+}
+
+/// Pieces with this at the end. It joins the last piece when both look the same.
+func added(pieces: List<Piece>, text: string, style: Style) -> List<Piece> {
+  if text == "" { return pieces }
+  var pieces = pieces
+  if let last = pieces.last {
+    if last.style == style {
+      pieces[pieces.count - 1].text += text
+      return pieces
+    }
+  }
+  pieces.push(Piece(text, style))
+  return pieces
+}
+
+/// The start of the pieces that fits into `room` cells, with `sign` at its end when something is missing.
+export func cut(pieces: List<Piece>, room: int, sign: string = "") -> List<Piece> {
+  if pieces_width(pieces) <= room { return pieces }
+  var kept: List<Piece> = []
+  var left = room - cells(sign)
+  for piece in pieces {
+    for part in piece.text.graphemes() {
+      left -= cells_of(part)
+      if left < 0 { return added(kept, sign, piece.style) }
+      kept = added(kept, part, piece.style)
+    }
+  }
+  return kept
+}
+
+/// The pieces without the first `count` cells. Half of a wide letter becomes a space.
+export func without_start(pieces: List<Piece>, count: int) -> List<Piece> {
+  var rest: List<Piece> = []
+  var left = count
+  for piece in pieces {
+    var text = ""
+    for part in piece.text.graphemes() {
+      let width = cells_of(part)
+      text += if left <= 0 { part } else { " ".repeated(max(width - left, 0)) }
+      left -= width
+    }
+    if text != "" { rest.push(Piece(text, piece.style)) }
+  }
+  return rest
+}
+
+export func pieces_width(pieces: List<Piece>) -> int = pieces.fold(0, (sum, p) => sum + cells(p.text))
+
+/// Lines of at most `room` cells. They end between words and after hyphens, and inside of words that are longer than a line.
+/// A line break in the text always ends one.
+export func wrapped(pieces: List<Piece>, room: int) -> List<List<Piece>> {
+  var wrapper = Wrapper(room: max(room, 1))
+  for piece in pieces {
+    for chunk in chunks(piece.text) {
+      if chunk == "\n" {
+        wrapper.end_word()
+        wrapper.end_line()
+      } else if chunk.starts_with(" ") {
+        wrapper.end_word()
+        wrapper.gap = added(wrapper.gap, chunk, piece.style)
+        wrapper.gap_cells += chunk.count
+      } else {
+        wrapper.word = added(wrapper.word, chunk, piece.style)
+        wrapper.word_cells += cells(chunk)
+        if chunk.ends_with("-") { wrapper.end_word() }
+      }
+    }
+  }
+  wrapper.end_word()
+  wrapper.end_line()
+  return wrapper.lines
+}
+
+/// Runs of spaces, line breaks one by one, and words with their hyphens: `"a well-known  man"` is `a`, ` `, `well-`, `known`, `  `, `man`.
+func chunks(text: string) -> List<string> {
+  var found: List<string> = []
+  var start = 0
+  let chars = text.chars()
+  for (i, c) in chars.enumerated() {
+    let ends = match chars.get(i + 1) {
+      case none => true
+      case after => c == '-' || c == '\n' || after == '\n' || (c == ' ') != (after == ' ')
+    }
+    if !ends { continue }
+    found.push(string.from_chars(chars.slice(start, i + 1)))
+    start = i + 1
+  }
+  return found
+}
+
+/// Puts words into lines.
+struct Wrapper {
+  room: int
+  lines: List<List<Piece>> = []
+  line: List<Piece> = []
+  line_cells: int = 0
+  /// Spaces since the last word. They are dropped where a line ends.
+  gap: List<Piece> = []
+  gap_cells: int = 0
+  word: List<Piece> = []
+  word_cells: int = 0
+
+  mutating func end_line() {
+    lines.push(line)
+    line = []
+    line_cells = 0
+    gap = []
+    gap_cells = 0
+  }
+
+  mutating func end_word() {
+    if word.is_empty { return }
+    if line_cells + gap_cells + word_cells > room {
+      if line_cells > 0 { end_line() }
+      gap = []
+      gap_cells = 0
+    }
+    if word_cells <= room {
+      for piece in gap.concat(word) { line = added(line, piece.text, piece.style) }
+      line_cells += gap_cells + word_cells
+    } else {
+      for piece in word {
+        for part in piece.text.graphemes() {
+          let more = cells_of(part)
+          if line_cells + more > room && line_cells > 0 { end_line() }
+          line = added(line, part, piece.style)
+          line_cells += more
+        }
+      }
+    }
+    gap = []
+    gap_cells = 0
+    word = []
+    word_cells = 0
+  }
+}
+
+test "words go to the next line" {
+  let wrap =
+    (text: string, room: int) => wrapped([Piece(text)], room).map(line => line.map(p => p.text).join(""))
+  expect wrap("the quick brown fox", 10) == ["the quick", "brown fox"]
+  expect wrap("the quick brown fox", 9) == ["the quick", "brown fox"]
+  expect wrap("a well-known man", 7) == ["a well-", "known", "man"]
+  expect wrap("one\ntwo  three", 20) == ["one", "two  three"]
+  expect wrap("", 5) == [""]
+  // A word that is too long starts on its own line.
+  expect wrap("go abcdefgh i", 4) == ["go", "abcd", "efgh", "i"]
+  expect wrap("漢字漢字", 5) == ["漢字", "漢字"]
+  // Spaces that don't break stay.
+  expect wrap("a b\u{A0}c", 3) == ["a", "b\u{A0}c"]
+}
+
+test "pieces keep their looks when they are wrapped" {
+  let bold = Style(is_bold: true)
+  let lines = wrapped([Piece("see "), Piece("the quick", bold), Piece(", now")], 10)
+  expect lines == [[Piece("see "), Piece("the", bold)], [Piece("quick", bold), Piece(", now")]]
+}
+
+test "pieces are cut" {
+  let bold = Style(is_bold: true)
+  let pieces = [Piece("ab"), Piece("cd漢", bold)]
+  expect cut(pieces, 6) == pieces
+  expect cut(pieces, 5) == [Piece("ab"), Piece("cd", bold)]
+  expect cut(pieces, 5, sign: "…") == [Piece("ab"), Piece("cd…", bold)]
+  expect cut(pieces, 1) == [Piece("a")]
+  expect cut(pieces, 0) == []
+}
+
+test "pieces without their start" {
+  let bold = Style(is_bold: true)
+  let pieces = [Piece("ab"), Piece("漢d", bold)]
+  expect without_start(pieces, 0) == pieces
+  expect without_start(pieces, 1) == [Piece("b"), Piece("漢d", bold)]
+  expect without_start(pieces, 3) == [Piece(" d", bold)]
+  expect without_start(pieces, 9) == []
+}

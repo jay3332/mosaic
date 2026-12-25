@@ -7,7 +7,7 @@
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{FuncId, IntTy, Program};
 
-use crate::{Function, Language, MOST_KERNEL_ROUNDS, Module, Stopped, Type, lower, translate_for};
+use crate::{Function, Language, MOST_CARD_ROUNDS, Module, Stopped, Type, lower, translate_for};
 
 /// Words that a kernel can be given for the parameters that are the same for all items.
 const MOST_WORDS: usize = 60;
@@ -93,7 +93,7 @@ impl Kernel {
     /// If `each` has another length than the parameters.
     pub fn new(program: &Program, func: FuncId, each: &[bool]) -> Result<Self, Vec<Diagnostic>> {
         let translated =
-            |language| translate_for(program, &[func], language, MOST_KERNEL_ROUNDS, None);
+            |language| translate_for(program, &[func], language, MOST_CARD_ROUNDS, None);
         let module = translated(Language::Metal)?;
         let function = &module.functions[0];
         let decl = &program.funcs[func];

@@ -24,6 +24,9 @@ pub(super) const NOWHERE: usize = usize::MAX;
 /// The most outcomes of one turn in one class.
 const MOST_OUTCOMES: usize = 256;
 
+/// How many steps the solver may take for each question after it gave up once.
+const MOST_STEPS: u64 = 5_000;
+
 /// The most reasons for not knowing everything.
 const MOST_REASONS: usize = 4;
 
@@ -92,7 +95,11 @@ struct TooMany;
 impl<'p> Explored<'p> {
     /// Looks at everything that a component can do. `case` makes the component with inputs that meet the givens, and if it is told so with a
     /// view whose code may stop the program.
-    pub(super) fn new(case: &dyn Fn(bool) -> Case<'p>, givens: &[Code], statements: &[&Code]) -> Self {
+    pub(super) fn new(
+        case: &dyn Fn(bool) -> Case<'p>,
+        givens: &[Code],
+        statements: &[&Code],
+    ) -> Self {
         let mut last = None;
         for detail in Detail::FROM_MOST {
             let mut explored = Self::unexplored(case(false), givens, statements, detail);
@@ -123,12 +130,7 @@ impl<'p> Explored<'p> {
         explored
     }
 
-    fn unexplored(
-        case: Case<'p>,
-        givens: &[Code],
-        statements: &[&Code],
-        detail: Detail,
-    ) -> Self {
+    fn unexplored(case: Case<'p>, givens: &[Code], statements: &[&Code], detail: Detail) -> Self {
         let mut turns = Turns::new(case, givens);
         let scope = turns.case.scope.clone();
         let m = &mut turns.case.machine;
@@ -158,7 +160,9 @@ impl<'p> Explored<'p> {
                 done.when = m.short_name(&done.when);
             }
         }
-        let changes = (0..turns.all.len()).map(|turn| changes_of(&mut turns, turn)).collect();
+        let changes = (0..turns.all.len())
+            .map(|turn| changes_of(&mut turns, turn))
+            .collect();
         Self {
             turns,
             aspects,
@@ -194,7 +198,11 @@ impl<'p> Explored<'p> {
         let options = options.map(|(after, option)| after[usize::from(*option)].clone());
         let changes = self.changes[turn].iter().zip(&outcome.changes);
         let changes = changes.map(|(change, done)| {
-            if *done { change.when.clone() } else { !&change.when }
+            if *done {
+                change.when.clone()
+            } else {
+                !&change.when
+            }
         });
         Formula::and(options.chain(changes))
     }
@@ -246,6 +254,7 @@ impl<'p> Explored<'p> {
         if self.is_too_hard {
             self.leave_open(Span::default(), Why::TooHard);
         }
+        self.m().g.cx.at_most(u64::MAX);
         Ok(())
     }
 
@@ -328,16 +337,16 @@ impl<'p> Explored<'p> {
                 Outcome::Sat(model) => model,
                 Outcome::Unsat(_) => break,
                 Outcome::Unknown(_) => {
-                    self.is_too_hard = true;
+                    self.give_up();
                     break;
                 }
             };
             if found.len() == MOST_OUTCOMES {
-                self.is_too_hard = true;
+                self.give_up();
                 break;
             }
             let Some(outcome) = self.outcome_in(&model, turn, options) else {
-                self.is_too_hard = true;
+                self.give_up();
                 break;
             };
             let other = !self.has_outcome(turn, &outcome);
@@ -384,6 +393,12 @@ impl<'p> Explored<'p> {
             options,
             changes: changes.map(|change| model.holds(&change.when)).collect(),
         })
+    }
+
+    /// Not everything will be known. What is left is only good for finding examples, so it may take less time.
+    fn give_up(&mut self) {
+        self.is_too_hard = true;
+        self.m().g.cx.at_most(MOST_STEPS);
     }
 
     pub(super) fn leave_open(&mut self, span: Span, why: Why) {

@@ -167,3 +167,34 @@ fn expressions_in_views_have_types() {
     assert_eq!(asked.ty("when hovered", "hovered"), "bool");
     assert_eq!(asked.ty("opacity = 90%", "90%"), "Ratio");
 }
+
+/// Code that implementations take over from their service is checked for each of them, and the index has it once.
+#[test]
+fn what_is_taken_over_is_there_once() {
+    let asked = Asked::of(
+        "// file: main.mos\n\
+         export service store {\n  \
+           computed n = 1\n  \
+           func next<T>(from: T, by: int) -> int {\n    let sum = by + n\n    return sum\n  }\n  \
+           func last() -> int\n\
+         }\n\
+         export service One for store { func last() -> int = 1 }\n\
+         export service Two for store { func last() -> int = n }\n",
+    );
+    assert!(asked.checked.diagnostics.is_empty());
+    let index = &asked.checked.index;
+    let file = asked.file("main.mos");
+    let own = index
+        .references
+        .iter()
+        .filter(|(span, _)| span.file == file);
+    let mut names: Vec<_> = own.map(|(span, _)| *span).collect();
+    let every = names.len();
+    names.dedup();
+    assert_eq!(names.len(), every, "a name means two things");
+    let sum = asked.definition("main.mos", "return sum", "sum");
+    assert_eq!(index.references_to(sum).count(), 2);
+    let all = index.definitions.iter();
+    let sums = all.filter(|d| d.name == "sum" && d.span.file == file);
+    assert_eq!(sums.count(), 1);
+}

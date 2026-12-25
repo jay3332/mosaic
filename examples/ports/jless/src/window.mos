@@ -1,0 +1,89 @@
+//! Which part of the file the window shows, and how it follows the focus.
+
+import viewer.{Viewer}
+
+export extend Viewer {
+  /// Lines that stay visible above and below the focus. There can't be more than fit.
+  computed scrolloff: int = min(scrolloff_setting, (height - 1) / 2)
+
+  /// The line of the window that has the focus.
+  computed focused_line: int = lines_between(top_row, focused_row, most: height)
+
+  /// How many lines there are from `start` up to but not including `end`, or `most` if there are more. 0 when `end` comes first.
+  func lines_between(start: int, end: int, most: int) -> int {
+    var at = start
+    var count = 0
+    while at < end && count < most, let below = next(at) {
+      at = below
+      count += 1
+    }
+    return count
+  }
+
+  /// Lines on `times` pages, but not many more than the file has.
+  func pages(times: int) -> int = min(times, json.rows.count / height + 1) * height
+
+  mutating func scroll_up(lines: int) {
+    top_row = lines_before(top_row, lines)
+    focused_row = min(focused_row, lines_behind(top_row, height - scrolloff - 1))
+  }
+
+  /// The last row can go up to the first line.
+  mutating func scroll_down(lines: int) {
+    top_row = lines_behind(top_row, lines)
+    focused_row = max(focused_row, lines_behind(top_row, scrolloff))
+  }
+
+  mutating func jump_up(lines: int?) {
+    let distance = remembered(lines)
+    let line = focused_line
+    let above = lines_before(top_row, distance)
+    if above != top_row {
+      top_row = above
+      focused_row = lines_behind(top_row, line)
+    } else {
+      focused_row = lines_before(focused_row, distance)
+    }
+  }
+
+  /// Shows nothing behind the end of the file, unless the window does already.
+  mutating func jump_down(lines: int?) {
+    let distance = remembered(lines)
+    let line = focused_line
+    let last_top = max(lines_before(last_row, height - 1), top_row)
+    let below = min(lines_behind(top_row, distance), last_top)
+    if below != top_row {
+      top_row = below
+      focused_row = lines_behind(top_row, line)
+    } else {
+      focused_row = lines_behind(focused_row, distance)
+    }
+  }
+
+  mutating func remembered(lines: int?) -> int {
+    jump_distance = lines ?? jump_distance
+    return jump_distance ?? max(height / 2, 1)
+  }
+
+  /// Moves the window as little as possible to show the focus with some lines around it. After a long way down, the focus stands a third
+  /// from the top, because what comes behind it is worth more than what came before.
+  mutating func show_focus() {
+    // Its container may have been collapsed.
+    if json.rows[top_row].is_closing && json.rows[top_row].is_collapsed {
+      top_row = json.rows[top_row].pair ?? top_row
+    }
+    top_row = json.first_visible_ancestor(top_row)
+
+    let most_padding = height - scrolloff - 1
+    let far = height + height / 3
+    let line = lines_between(top_row, focused_row, most: far + 1)
+    if focused_row < top_row || line < scrolloff {
+      top_row = lines_before(focused_row, scrolloff)
+    } else if line > most_padding {
+      let wanted = if line > far { min(height * 2 / 3, most_padding) } else { scrolloff }
+      // Nothing is shown behind the end of the file.
+      let padding = lines_between(focused_row, last_row, most: wanted)
+      top_row = lines_before(focused_row, height - padding - 1)
+    }
+  }
+}

@@ -126,12 +126,9 @@ impl Eval<'_> {
             "flat_map" => {
                 let mut out = Vec::new();
                 for x in items.iter() {
-                    out.extend(
-                        self.apply(first(args), vec![x.clone()])?
-                            .items()
-                            .iter()
-                            .cloned(),
-                    );
+                    let more = self.apply(first(args), vec![x.clone()])?;
+                    self.pay(more.items().len())?;
+                    out.extend(more.items().iter().cloned());
                 }
                 Value::list(out)
             }

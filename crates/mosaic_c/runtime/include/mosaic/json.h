@@ -39,6 +39,7 @@ void mos_json_name_value(mos_writer *w, const char *name); // a case of an enum
 void mos_json_char(mos_writer *w, mos_char c);
 void mos_json_color(mos_writer *w, uint32_t color);
 void mos_json_f64(mos_writer *w, double x); // `null` when it isn't finite
+void mos_json_f32(mos_writer *w, float x);
 void mos_json_i64(mos_writer *w, int64_t x);
 void mos_json_u64(mos_writer *w, uint64_t x);
 MOS_INLINE void mos_json_bool(mos_writer *w, bool x) { mos_json_raw(w, x ? "true" : "false", x ? 4 : 5); }
@@ -265,6 +266,7 @@ void mos_json_entries_drop(mos_json_entries *entries);
 #define MOS_WRITE_INT(w, p) mos_json_i64(w, *(p))
 #define MOS_WRITE_U64(w, p) mos_json_u64(w, *(p))
 #define MOS_WRITE_F64(w, p) mos_json_f64(w, *(p))
+#define MOS_WRITE_F32(w, p) mos_json_f32(w, *(p))
 #define MOS_WRITE_BOOL(w, p) mos_json_bool(w, *(p))
 #define MOS_WRITE_CHAR(w, p) mos_json_char(w, *(p))
 #define MOS_WRITE_COLOR(w, p) mos_json_color(w, *(p))

@@ -1,0 +1,144 @@
+//! What there is to see. The final scene is that of `main.cc`, and the others are from the text of the book.
+
+import camera.{Camera}
+import hittable_list.{HittableList}
+import material.{Fuzz, Material, Rgb}
+import rtweekend.{Random}
+import sphere.{Sphere}
+import vec3.{Point3}
+
+func final_world() -> HittableList {
+  var random = Random()
+  var world = HittableList()
+  world.add(Sphere(Point3(0.0, -1000.0, 0.0), 1000.0, .lambertian(Rgb(0.5, 0.5, 0.5))))
+
+  for a in -11..<11 {
+    for b in -11..<11 {
+      let choose_mat = random.float()
+      // The last one first, as in [`vec3_between`](vec3).
+      let z = float(b) + 0.9 * random.float()
+      let x = float(a) + 0.9 * random.float()
+      let center = Point3(x, 0.2, z)
+      // Not where the large metal ball is.
+      if center.minus(Point3(4.0, 0.2, 0.0)).length > 0.9 {
+        let material: Material = if choose_mat < 0.8 {
+          .lambertian(random.vec3().times(random.vec3()))
+        } else if choose_mat < 0.95 {
+          let albedo = random.vec3_between(0.5, 1.0)
+          // `min` changes nothing here. It shows the compiler that this can be a fuzz.
+          Material.metal(albedo, min(random.between(0.0, 0.5), 1.0))
+        } else {
+          .dielectric(1.5)
+        }
+        world.add(Sphere(center, 0.2, material))
+      }
+    }
+  }
+
+  world.add(Sphere(Point3(0.0, 1.0, 0.0), 1.0, .dielectric(1.5)))
+  world.add(Sphere(Point3(-4.0, 1.0, 0.0), 1.0, .lambertian(Rgb(0.4, 0.2, 0.1))))
+  world.add(Sphere(Point3(4.0, 1.0, 0.0), 1.0, .metal(Rgb(0.7, 0.6, 0.5), 0.0)))
+  return world
+}
+
+/// Pictures of the book to choose from.
+export enum Scene {
+  case final
+  case metal
+  case glass
+  case lens
+  case two_balls
+
+  computed title: string = match self {
+    case final => "Final scene"
+    case metal => "Two metals"
+    case glass => "Hollow glass"
+    case lens => "A wide lens"
+    case two_balls => "Two balls"
+  }
+
+  func world() -> HittableList = match self {
+    case final => final_world()
+    case metal => three_balls([Sphere(at_left, 0.5, .metal(Rgb(0.8, 0.8, 0.8), 0.3))], fuzz: 1.0)
+    case glass => three_balls(hollow_glass, fuzz: 0.0)
+    case lens => three_balls(hollow_glass, fuzz: 1.0)
+    case two_balls => two_balls()
+  }
+
+  /// Where one stands at first.
+  func camera() -> Camera {
+    let straight = Camera(aspect_ratio: 16.0 / 9.0, image_width: 400, max_depth: 50)
+    return match self {
+      case final => Camera(
+        aspect_ratio: 16.0 / 9.0,
+        image_width: 1200,
+        max_depth: 20,
+        vfov: 20deg,
+        lookfrom: Point3(13.0, 2.0, 3.0),
+        lookat: Point3(0.0, 0.0, 0.0),
+        defocus_angle: 0.6deg,
+        focus_dist: 10.0,
+      )
+      case lens => straight.with(
+        vfov: 20deg,
+        lookfrom: Point3(-2.0, 2.0, 1.0),
+        lookat: Point3(0.0, 0.0, -1.0),
+        defocus_angle: 10deg,
+        focus_dist: 3.4,
+      )
+      case metal | glass | two_balls => straight
+    }
+  }
+}
+
+const at_left: Point3 = Point3(-1.0, 0.0, -1.0)
+
+/// The inner ball is air in glass, so its index is that of air over that of glass.
+const hollow_glass: List<Sphere> =
+  [Sphere(at_left, 0.5, .dielectric(1.5)), Sphere(at_left, 0.4, .dielectric(1.0 / 1.5))]
+
+/// A blue ball on yellow ground, with `left` on one side, and brass on the other.
+func three_balls(left: List<Sphere>, fuzz: Fuzz) -> HittableList {
+  var world = HittableList()
+  world.add(Sphere(Point3(0.0, -100.5, -1.0), 100.0, .lambertian(Rgb(0.8, 0.8, 0.0))))
+  world.add(Sphere(Point3(0.0, 0.0, -1.2), 0.5, .lambertian(Rgb(0.1, 0.2, 0.5))))
+  for ball in left { world.add(ball) }
+  world.add(Sphere(Point3(1.0, 0.0, -1.0), 0.5, .metal(Rgb(0.8, 0.6, 0.2), fuzz)))
+  return world
+}
+
+/// They touch each other. With a field of view of 90deg they are as high as the picture.
+func two_balls() -> HittableList {
+  // `clamp` changes nothing here. It shows the compiler that this can be a radius.
+  let r = 45deg.cos().clamp(0.0, 1.0)
+  return HittableList([
+    Sphere(Point3(-r, 0.0, -1.0), r, .lambertian(Rgb(0.0, 0.0, 1.0))),
+    Sphere(Point3(r, 0.0, -1.0), r, .lambertian(Rgb(1.0, 0.0, 0.0))),
+  ])
+}
+
+test "the final scene has all the balls of the book" {
+  let balls = final_world().objects
+  expect balls.count == 484
+  let first = balls[1]
+  expect first.center == Point3(-10.826031494140626, 0.2, -10.492788696289063)
+  expect first.material == .lambertian(Rgb(0.39483465999364853, 0.524114353582263, 0.28327759355306625))
+  expect balls[391].center == Point3(6.215496826171875, 0.2, 9.881488037109374)
+
+  let small = balls.slice(1, 481)
+  // 484 places, and four of them are too near to the large metal ball.
+  expect small.count == 480
+  expect small.all(ball => ball.radius == 0.2 && ball.center.minus(Point3(4.0, 0.2, 0.0)).length > 0.9)
+  let dull = small.filter(ball => ball.material is .lambertian(_)).count
+  let metal = small.filter(ball => ball.material is .metal(_, _)).count
+  expect (dull, metal, small.count - dull - metal) == (376, 79, 25)
+}
+
+test "the other scenes are those of the book" {
+  expect Scene.cases.map(scene => scene.world().objects.count) == [484, 4, 5, 5, 2]
+  // Air in glass has the same index as air beside glass, but the other way round.
+  expect Scene.glass.world().objects[3].material == .dielectric(0.6666666666666666)
+  expect Scene.metal.world().objects[3].material == .metal(Rgb(0.8, 0.6, 0.2), 1.0)
+  expect Scene.glass.world().objects[4].material == .metal(Rgb(0.8, 0.6, 0.2), 0.0)
+  expect Scene.lens.world().objects[4].material == .metal(Rgb(0.8, 0.6, 0.2), 1.0)
+}

@@ -131,6 +131,20 @@ fn an_import_stays_while_there_are_errors() {
 }
 
 #[test]
+fn what_isnt_needed_goes_before_what_is_missing() {
+    let text = "service log {\n  func write(text: string) { print(text) }\n}\n\nfunc load(name: string) needs { log } { print(name) }\n\ncomponent Main {\n  Button(on click => load(\"a\")) { \"Load\" }\n}\n";
+    let (fixes, after) = fix_text(text, false);
+    let done: Vec<&str> = fixes.applied.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(done, ["remove `log`"]);
+    assert_eq!(after, text.replace(" needs { log }", ""));
+
+    // What is needed stays, also if its name is wrong somewhere.
+    let text = "service log {\n  func write(text: string) { print(text) }\n}\n\nfunc load(name: string) needs { log } { lgo.write(name) }\n\ncomponent Main {\n  Button(on click => load(\"a\")) { \"Load\" }\n}\n";
+    let (_, after) = fix_text(text, false);
+    assert!(after.contains("needs { log } {"), "{after}");
+}
+
+#[test]
 fn line_breaks_of_windows_stay() {
     let text = "import json\r\n\r\nfunction one() -> int = 1\r\n";
     let (_, after) = fix_text(text, false);

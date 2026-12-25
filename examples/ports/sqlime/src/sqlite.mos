@@ -1,0 +1,36 @@
+//! What the playground asks of SQLite. `library.mos` answers with the library in C, and `small/engine.mos` from memory.
+
+/// One value of a row.
+export enum Cell {
+  /// `NULL`.
+  case empty
+  case integer(int64)
+  case real(float)
+  case text(string)
+  case blob(Bytes)
+}
+
+/// What a statement gave.
+export struct Rows {
+  columns: List<string> = []
+  values: List<List<Cell>> = []
+}
+
+/// What a database is made from.
+export enum Content {
+  case empty
+  /// A file in the format of SQLite.
+  case file(Bytes)
+  /// Statements that make its tables and fill them.
+  case script(string)
+}
+
+/// One database, which lives in memory.
+export service sqlite {
+  /// What answers, and which version of it.
+  func version() -> string
+  /// Opens another database. If that fails, the one before stays open.
+  async func open(content: Content) -> Result<void, string>
+  /// Runs all statements. Gives the rows of the first one that has columns, even if others follow it.
+  async func run(sql: string) -> Result<Rows, string>
+}

@@ -1,0 +1,307 @@
+## a kernel with versions
+
+type Weight = int where self >= 0 && self <= 256
+
+/// Mixes two values.
+export kernel fade(a: uint8, b: uint8, t: Weight = 128) -> uint8 {
+  reference {
+    let mixed = a.to_int() * (256 - t) + b.to_int() * t + 128
+    (mixed / 256).to_uint8_clamped()
+  }
+
+  impl portable = ((a.to_int() * (256 - t) + b.to_int() * t + 128) >> 8).to_uint8_clamped()
+
+  impl simd {
+    let other = a.all(256).to_int().sub(t)
+    let mixed = a.to_int().mul(other).add(b.to_int().mul(t)).add(t.all(128))
+    mixed.shift_right(8).to_uint8_clamped()
+  }
+
+  verify exhaustive
+  keep if self.speedup >= 1.05x
+}
+
+func use() -> uint8 = fade(1, 2, 3)
+func by_name() -> uint8 = fade(b: 1, a: 2)
+
+func many(row: List<uint8>, below: List<uint8>) -> List<uint8> = fade.over(row, below, 128)
+func with_default(row: List<uint8>) -> List<uint8> = fade.over(row, b: 0)
+func literals() -> List<uint8> = fade.over([0, 100, 255], [255, 200, 0], [0, 128, 256])
+func other_order(row: List<uint8>, t: List<Weight>) -> List<uint8> = fade.over(t: t, b: row, a: 4)
+
+func apply(change: (uint8, uint8, Weight) -> uint8) -> uint8 = change(1, 2, 3)
+func as_value() -> uint8 = apply(fade)
+
+## a kernel with only a reference
+
+kernel double(n: int) -> int {
+  reference = n * 2
+}
+
+func all(xs: List<int>) -> List<int> = double.over(xs)
+
+## a kernel of other types
+
+struct Pixel {
+  r: uint8
+  g: uint8
+}
+
+kernel swap(p: Pixel, on: bool) -> Pixel {
+  reference = if on { Pixel(r: p.g, g: p.r) } else { p }
+  impl portable {
+    if !on {
+      return p
+    }
+    Pixel(r: p.g, g: p.r)
+  }
+  verify sampled(1 << 12)
+}
+
+const tries = 500 * 2
+
+kernel sum(xs: List<float>) -> float {
+  reference = xs.sum()
+  impl portable {
+    var all = 0.0
+    for x in xs {
+      all += x
+    }
+    all
+  }
+  verify sampled(tries)
+}
+
+func lists(xs: List<List<float>>) -> List<float> = sum.over(xs)
+func one_list(xs: List<float>) -> float = sum(xs)
+func literal_lists() -> List<float> = sum.over([[1.0], [2.0, 3.0]])
+
+## types that a kernel can't have
+
+struct Button2 {
+  name: string
+  run: () -> void
+}
+
+kernel twice(n: int, change: (int) -> int) -> int {
+  reference = change(change(n))
+}
+
+kernel press(b: List<Button2>) -> int {
+  reference = b.length
+}
+
+kernel nothing(n: int) -> void {
+  reference {
+  }
+}
+
+## names after impl
+
+kernel double(n: int) -> int {
+  reference = n * 2
+  impl gpu = n + n
+  impl sse = n.add(n)
+  impl portabel = n + n
+  verify exhaustive
+}
+
+## types that lanes don't hold
+
+kernel mean(a: float, b: float, n: int) -> float {
+  reference = (a + b) / n.to_float()
+  impl simd = a.add(b)
+  impl neon = a.add(b)
+  verify sampled(1000)
+}
+
+## a version that nobody compares
+
+kernel double(n: int) -> int {
+  reference = n * 2
+  impl portable = n + n
+}
+
+kernel add(a: int, b: int) -> int {
+  reference = a + b
+  impl simd = a.add(b)
+
+  impl portable {
+    b + a
+  }
+}
+
+## nothing to compare
+
+kernel double(n: int) -> int {
+  reference = n * 2
+  verify exhaustive
+  keep if self.speedup >= 2.0x
+}
+
+kernel triple(n: int) -> int {
+  reference = n * 3
+  verify solver
+}
+
+## ways to verify
+
+kernel a(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify exhaustiv
+}
+
+kernel b(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify sampled
+}
+
+kernel c(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify sampled(0)
+}
+
+kernel d(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify sampled(4 - 5)
+}
+
+kernel e(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify sampled(1 / (2 - 2))
+}
+
+kernel f(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify sampled("many")
+}
+
+kernel g(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify proof(n)
+}
+
+## conditions to keep a version
+
+func fast_enough(by: Ratio) -> bool = by > 1.5x
+
+kernel a(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify solver
+  keep if self.speedup
+}
+
+kernel b(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify solver
+  keep if self.memory < 2.0x
+}
+
+kernel c(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify solver
+  keep if self
+}
+
+kernel d(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify solver
+  keep if 3
+}
+
+kernel e(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify solver
+  keep if fast_enough(self.speedup) && self.speedup < 100.0x
+}
+
+kernel f(n: int) -> int {
+  reference = n
+  impl portable = n
+  verify solver
+  keep if {
+    print("fast")
+    true
+  }
+}
+
+## code of versions
+
+kernel wrong(a: uint8, b: uint8) -> int {
+  reference = a.to_int() + b.to_int()
+  impl portable = a + b
+  impl simd {
+    let sum = a.to_int().add(b.to_int())
+  }
+  verify exhaustive
+}
+
+kernel loud(n: int) -> int {
+  reference {
+    print("{n}")
+    n
+  }
+}
+
+kernel unknown(n: int) -> int {
+  reference = m + 1
+}
+
+## a kernel that calls itself
+
+kernel fact(n: int) -> int {
+  reference = if n < 2 { 1 } else { n * fact(n - 1) }
+}
+
+kernel double(n: int) -> int {
+  reference = n * 2
+  impl portable = double(n)
+  verify solver
+}
+
+## over without a list
+
+kernel double(n: int) -> int {
+  reference = n * 2
+}
+
+kernel add(a: int, b: int) -> int {
+  reference = a + b
+}
+
+func one() -> List<int> = double.over(2)
+func two() -> List<int> = add.over(1, 2)
+func by_text() -> List<int> = add.over("a", [1])
+func missing(xs: List<int>) -> List<int> = add.over(xs)
+func too_many(xs: List<int>) -> List<int> = double.over(xs, xs)
+func value() {
+  let all = double.over
+}
+func unknown() -> int = double.under([1])
+
+## parameters of a kernel
+
+kernel same(n: int, n: int, self: int) -> int {
+  reference = n
+}
+
+kernel no_reference(n: int) -> int {
+}
+
+kernel by_default(n: int = "a", m: int = 2) -> int {
+  reference = n + m
+}
+
+func use() -> int = by_default()

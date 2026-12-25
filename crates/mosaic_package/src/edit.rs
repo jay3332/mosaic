@@ -10,6 +10,9 @@ use mosaic_base::{FileId, Span};
 
 use super::manifest::{Dependency, Manifest, Source, read_manifest};
 use super::toml::{self, Entry, Table, quote};
+use super::toml_places::{
+    Form, close_gap, form, line_end, line_start, lines, range, replaced, statements,
+};
 use super::version::Version;
 
 /// The text with a dependency added or changed. `version` is how the version is written, and has no meaning for a path.
@@ -45,7 +48,7 @@ pub(crate) fn set(text: &str, name: &str, source: &Source, version: &str) -> Opt
             let written = entry.value.as_table()?.get("version")?.span;
             replaced(text, range(written), &quote(version))
         }
-        (Some(entry), ..) if file.form(entry) == Form::Inline => {
+        (Some(entry), ..) if form(text, entry) == Form::Inline => {
             replaced(text, range(entry.value.span), &value)
         }
         (Some(_), ..) => {
@@ -63,19 +66,6 @@ pub(crate) fn remove(text: &str, name: &str) -> Option<String> {
     wanted.dependencies.retain(|old| old.name != name);
     let changed = File::read(text).without(name)?;
     is_as_wanted(&changed, wanted).then_some(changed)
-}
-
-/// How a table is written.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Form {
-    /// `[a]`
-    Header,
-    /// `{ b = 1 }`
-    Inline,
-    /// By what is in it: `a.b = 1` or `[a.b]`.
-    Implied,
-    /// It isn't a table.
-    Value,
 }
 
 struct File<'a> {
@@ -99,52 +89,14 @@ impl<'a> File<'a> {
         table.entries.iter().find(|entry| entry.key == name)
     }
 
-    fn form(&self, entry: &Entry) -> Form {
-        if entry.value.as_table().is_none() {
-            return Form::Value;
-        }
-        match self.text.as_bytes().get(entry.value.span.start as usize) {
-            Some(b'[') => Form::Header,
-            Some(b'{') => Form::Inline,
-            _ => Form::Implied,
-        }
-    }
-
-    /// The places from the first character of a key to the last one of its value that an entry consists of, and the
-    /// headers. For a key with dots, only its last part counts.
-    fn statements(&self, entry: &Entry, into: &mut Vec<Range<usize>>) {
-        let form = self.form(entry);
-        match form {
-            Form::Value | Form::Inline => {
-                into.push(range(entry.span).start..range(entry.value.span).end);
-            }
-            Form::Header => into.push(range(entry.value.span)),
-            Form::Implied => {}
-        }
-        if let (Form::Header | Form::Implied, Some(table)) = (form, entry.value.as_table()) {
-            for entry in &table.entries {
-                self.statements(entry, into);
-            }
-        }
-    }
-
-    /// The whole lines from the first to the last statement of an entry.
-    fn lines(&self, entry: &Entry) -> Option<Range<usize>> {
-        let mut statements = Vec::new();
-        self.statements(entry, &mut statements);
-        let start = statements.iter().map(|part| part.start).min()?;
-        let end = statements.iter().map(|part| part.end).max()?;
-        Some(line_start(self.text, start)..line_end(self.text, end))
-    }
-
     fn without(&self, name: &str) -> Option<String> {
         let entry = self.dependency(name)?;
-        let mut statements = Vec::new();
-        self.statements(entry, &mut statements);
-        statements.sort_by_key(|part| part.start);
-        let is_inline = self.form(self.dependencies()?) == Form::Inline;
+        let mut places = Vec::new();
+        statements(self.text, entry, &mut places);
+        places.sort_by_key(|part| part.start);
+        let is_inline = form(self.text, self.dependencies()?) == Form::Inline;
         let mut text = self.text.to_owned();
-        for part in statements.into_iter().rev() {
+        for part in places.into_iter().rev() {
             let part = if is_inline {
                 item(&text, part)
             } else {
@@ -177,7 +129,7 @@ impl<'a> File<'a> {
         };
         let empty = Table::default();
         let table = dependencies.value.as_table().unwrap_or(&empty);
-        match self.form(dependencies) {
+        match form(self.text, dependencies) {
             Form::Inline => {
                 let inside = range(dependencies.value.span);
                 let end = inside.start + self.text[inside].trim_end_matches('}').trim_end().len();
@@ -189,8 +141,8 @@ impl<'a> File<'a> {
                 // The ones that stand right there, and not under a header of their own.
                 let mut others: Vec<(&str, usize)> = Vec::new();
                 for entry in &table.entries {
-                    if self.form(entry) != Form::Header
-                        && let Some(lines) = self.lines(entry)
+                    if form(self.text, entry) != Form::Header
+                        && let Some(lines) = lines(self.text, entry)
                         && lines.start >= start
                     {
                         others.push((&entry.key, lines.end));
@@ -211,13 +163,16 @@ impl<'a> File<'a> {
                 self.with_lines(at, &line, line_break)
             }
             Form::Implied | Form::Value => {
-                let ends = table.entries.iter().filter_map(|entry| self.lines(entry));
+                let ends = table
+                    .entries
+                    .iter()
+                    .filter_map(|entry| lines(self.text, entry));
                 let at = ends.map(|lines| lines.end).max();
                 let at = at.unwrap_or(self.text.len());
                 let has_headers = table
                     .entries
                     .iter()
-                    .any(|entry| self.form(entry) == Form::Header);
+                    .any(|entry| form(self.text, entry) == Form::Header);
                 let lines = match source {
                     _ if !has_headers => format!("dependencies.{name} = {value}{line_break}"),
                     Source::Path { path, .. } => format!(
@@ -260,51 +215,12 @@ fn item(text: &str, part: Range<usize>) -> Range<usize> {
     }
 }
 
-/// Where a section was taken out, one empty line stays between its neighbours, and none at the end.
-fn close_gap(text: &mut String, at: usize) {
-    let is_after_gap = {
-        let before = &text[..at];
-        let line = before.strip_suffix('\n').unwrap_or(before);
-        before.is_empty() || line.is_empty() || line.ends_with('\n') || line.ends_with("\n\r")
-    };
-    if is_after_gap {
-        let rest = text[at..].trim_start_matches(['\r', '\n']).len();
-        let end = text.len() - rest;
-        text.replace_range(at..end, "");
-    }
-    if text[at..].is_empty() {
-        let line_break = if text.ends_with("\r\n") { "\r\n" } else { "\n" };
-        let len = text.trim_end_matches(['\r', '\n']).len();
-        text.truncate(len);
-        if !text.is_empty() {
-            text.push_str(line_break);
-        }
-    }
-}
-
 /// After the comments that begin in this line.
 fn after_comments(text: &str, mut at: usize) -> usize {
     while text[at..].trim_start_matches([' ', '\t']).starts_with('#') {
         at = line_end(text, at);
     }
     at
-}
-
-fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map_or(0, |end| end + 1)
-}
-
-/// After the line break.
-fn line_end(text: &str, at: usize) -> usize {
-    text[at..].find('\n').map_or(text.len(), |len| at + len + 1)
-}
-
-fn replaced(text: &str, range: Range<usize>, by: &str) -> String {
-    [&text[..range.start], by, &text[range.end..]].concat()
-}
-
-fn range(span: Span) -> Range<usize> {
-    span.start as usize..span.end as usize
 }
 
 // Comparing.
@@ -326,6 +242,9 @@ fn plain(text: &str) -> Option<Manifest> {
         return None;
     }
     manifest.source_span = nowhere();
+    if let Some((_, span)) = &mut manifest.language {
+        *span = nowhere();
+    }
     for dependency in &mut manifest.dependencies {
         dependency.span = nowhere();
         dependency.source = without_spans(dependency.source.clone());

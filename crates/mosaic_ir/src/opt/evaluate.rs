@@ -1,11 +1,16 @@
-//! Evaluating constants of a checked program, to find what would stop it.
+//! Evaluating constants and themes of a checked program, to find what would stop it, and what tokens look like.
 
-use mosaic_base::{Idx, Span};
+use std::cell::RefCell;
 
-use super::constants::global_order;
+use mosaic_base::{Idx, IndexVec, Span};
+
+use super::constants::{global_order, globals_of};
 use super::eval::{Eval, Stop};
-use super::value::Value;
-use crate::{Expr, FuncId, GlobalId, Program};
+use super::value::{Value, to_expr};
+use crate::{
+    CellKind, Code, CompId, Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, TokenId,
+    visit::each_expr,
+};
 
 /// Why a program would stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,14 +73,186 @@ impl<'a> Evaluator<'a> {
         outcomes.collect()
     }
 
+    /// Evaluates code without parameters that isn't a constant itself, such as a setting of the app, and gives an
+    /// expression that says its value outright.
+    pub fn code(&mut self, code: &Code) -> (Outcome, Option<Expr>) {
+        let missing = globals_of(self.program, [&code.expr]);
+        let missing: Vec<GlobalId> = missing
+            .into_iter()
+            .filter(|id| self.globals[id.index()].is_none())
+            .collect();
+        self.globals(missing);
+        let mut eval = Eval::new(self.program, &self.globals, self.steps);
+        let result = eval.run(&code.expr, &mut vec![None; code.locals.len()]);
+        let (outcome, value) = outcome(eval, result);
+        let (ty, span) = (code.expr.ty, code.expr.span);
+        let value = value.and_then(|value| to_expr(self.program, &value, ty, span));
+        (outcome, value)
+    }
+
+    /// Evaluates every token of a theme. `value` gives what each is made from; `None` leaves a token without a value. A
+    /// token that needs itself is [`Outcome::Unknown`].
+    pub fn tokens<'e>(&mut self, value: impl Fn(TokenId) -> Option<&'e Expr>) -> TokenValues {
+        let written: Vec<Option<&Expr>> = self.program.tokens.indices().map(value).collect();
+        let missing = globals_of(self.program, written.iter().copied().flatten());
+        let missing: Vec<GlobalId> = missing
+            .into_iter()
+            .filter(|id| self.globals[id.index()].is_none())
+            .collect();
+        self.globals(missing);
+        let theme = InTheme {
+            evaluator: self,
+            written: &written,
+            seen: RefCell::new(vec![None; written.len()]),
+        };
+        for id in self.program.tokens.indices() {
+            theme.value(id);
+        }
+        let found = theme.seen.into_inner().into_iter();
+        TokenValues(found.map(|seen| seen.unwrap_or(NOT_KNOWN)).collect())
+    }
+
+    /// Evaluates an expression without locals and cells where a theme is in force. Constants that it uses count as
+    /// unknown, unless [`Self::globals`] or [`Self::tokens`] has evaluated them.
+    pub fn in_theme(&self, theme: &TokenValues, e: &Expr) -> (Outcome, Option<Expr>) {
+        let tokens = |id| theme.0.get(id).and_then(|(_, value)| value.clone());
+        let mut eval = Eval::new(self.program, &self.globals, self.steps);
+        eval.tokens = Some(&tokens);
+        let result = eval.run(e, &mut Vec::new());
+        let (outcome, value) = outcome(eval, result);
+        let value = value.and_then(|value| to_expr(self.program, &value, e.ty, e.span));
+        (outcome, value)
+    }
+
+    /// The value of a token as an expression that says it outright, if it has one.
+    pub fn written(&self, theme: &TokenValues, id: TokenId, span: Span) -> Option<Expr> {
+        let value = theme.0.get(id)?.1.as_ref()?;
+        to_expr(self.program, value, self.program.tokens[id].ty, span)
+    }
+
+    /// Evaluates code that is made of constants, and gives its value if that is a whole number.
+    pub fn whole(&mut self, code: &Code) -> (Outcome, Option<i128>) {
+        let mut eval = Eval::new(self.program, &self.globals, self.steps);
+        let result = eval.run(&code.expr, &mut vec![None; code.locals.len()]);
+        match outcome(eval, result) {
+            (Outcome::Done, Some(Value::Int(value))) => (Outcome::Done, Some(value)),
+            (Outcome::Done, _) => (Outcome::Unknown, None),
+            (outcome, _) => (outcome, None),
+        }
+    }
+
     /// Whether the condition of a refinement type is true for a constant value, if that can be found out.
     pub fn holds(&mut self, condition: FuncId, value: &Expr) -> (Outcome, bool) {
+        let mut most = 0;
+        each_expr(value, &mut |e| {
+            if let ExprKind::Block(stmts, _) = &e.kind {
+                for stmt in stmts {
+                    if let StmtKind::Let(id, _) = &stmt.kind {
+                        most = most.max(id.index() + 1);
+                    }
+                }
+            }
+        });
+        let mut locals = vec![None; most];
         let mut eval = Eval::new(self.program, &self.globals, self.steps);
         let result = eval
-            .run(value, &mut Vec::new())
+            .run(value, &mut locals)
             .and_then(|value| eval.call(condition, vec![value]));
         let (outcome, value) = outcome(eval, result);
         (outcome, matches!(value, Some(Value::Bool(true))))
+    }
+
+    /// Whether a condition in a component surely holds in a new instance that is given no properties. `locals` is how many
+    /// there are around the condition.
+    pub fn holds_at_first(&mut self, comp: CompId, condition: &Expr, locals: usize) -> bool {
+        let comp = &self.program.comps[comp];
+        let mut cells: Vec<Option<Value>> = vec![None; comp.cells.len()];
+        let run = |e: &Expr, locals: usize, cells: &[Option<Value>]| {
+            let mut eval = Eval::new(self.program, &self.globals, self.steps);
+            eval.cells = cells;
+            eval.run(e, &mut vec![None; locals]).ok()
+        };
+        // The value of a cell can need one that comes later.
+        loop {
+            let mut is_done = true;
+            for (id, cell) in comp.cells.iter_enumerated() {
+                let first: Option<&Code> = match &cell.kind {
+                    CellKind::State(code) | CellKind::Computed(code) => Some(code),
+                    CellKind::Prop => comp
+                        .props
+                        .iter()
+                        .find(|p| p.cell == id)
+                        .and_then(|p| p.default.as_ref()),
+                    _ => None,
+                };
+                if let Some(first) = first.filter(|_| cells[id.index()].is_none()) {
+                    cells[id.index()] = run(&first.expr, first.locals.len(), &cells);
+                    is_done &= cells[id.index()].is_none();
+                }
+            }
+            if is_done {
+                break;
+            }
+        }
+        matches!(run(condition, locals, &cells), Some(Value::Bool(true)))
+    }
+}
+
+/// What each token is in a theme.
+#[derive(Clone)]
+pub struct TokenValues(IndexVec<TokenId, Seen>);
+
+type Seen = (Outcome, Option<Value>);
+
+const NOT_KNOWN: Seen = (Outcome::Unknown, None);
+
+impl TokenValues {
+    /// What came out of evaluating a token.
+    pub fn outcome(&self, id: TokenId) -> &Outcome {
+        self.0.get(id).map_or(&NOT_KNOWN.0, |seen| &seen.0)
+    }
+
+    /// The value of a token that is a color, as `0xRRGGBBAA`.
+    pub fn color(&self, id: TokenId) -> Option<u32> {
+        match self.0.get(id)?.1 {
+            Some(Value::Color(color)) => Some(color),
+            _ => None,
+        }
+    }
+
+    /// The value of a token that is a `bool`.
+    pub fn bool(&self, id: TokenId) -> Option<bool> {
+        match self.0.get(id)?.1 {
+            Some(Value::Bool(is)) => Some(is),
+            _ => None,
+        }
+    }
+}
+
+/// Finds the values of tokens in one theme, each when it is first needed.
+struct InTheme<'t, 'a> {
+    evaluator: &'t Evaluator<'a>,
+    written: &'t [Option<&'t Expr>],
+    seen: RefCell<Vec<Option<Seen>>>,
+}
+
+impl InTheme<'_, '_> {
+    fn value(&self, id: TokenId) -> Option<Value> {
+        if let Some(seen) = &self.seen.borrow()[id.index()] {
+            return seen.1.clone();
+        }
+        // Until it has a value, it has none for those that it is made from.
+        self.seen.borrow_mut()[id.index()] = Some(NOT_KNOWN);
+        let e = self.written[id.index()]?;
+        let of = self.evaluator;
+        let tokens = |id| self.value(id);
+        let mut eval = Eval::new(of.program, &of.globals, of.steps);
+        eval.tokens = Some(&tokens);
+        let result = eval.run(e, &mut Vec::new());
+        let seen = outcome(eval, result);
+        let value = seen.1.clone();
+        self.seen.borrow_mut()[id.index()] = Some(seen);
+        value
     }
 }
 

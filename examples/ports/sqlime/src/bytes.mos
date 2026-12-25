@@ -1,0 +1,115 @@
+//! Bytes as text, and text from bytes that may be wrong.
+
+const digits = "0123456789ABCDEF".chars()
+
+/// Two digits for each byte, as `hex()` in SQL.
+export func to_hex(bytes: Bytes) -> string =
+  string.from_chars(bytes.flat_map(b => [digits[int(b) / 16], digits[int(b) % 16]]))
+
+/// The bytes that `to_hex` wrote, or `none` if something else is in the text.
+export func from_hex(text: string) -> Bytes? {
+  let codes = text.to_bytes()
+  if codes.count % 2 != 0 { return none }
+  var out: Bytes = []
+  for i in 0..<codes.count / 2 {
+    let high = digit(int(codes[i * 2]))?
+    let low = digit(int(codes[i * 2 + 1]))?
+    out.push(uint8.clamped(high * 16 + low))
+  }
+  return out
+}
+
+func digit(code: int) -> int? {
+  if code in 48..57 { return code - 48 }
+  if code in 65..70 { return code - 55 }
+  if code in 97..102 { return code - 87 }
+  return none
+}
+
+/// The text in UTF-8, with U+FFFD in the place of what isn't valid, as a browser reads it.
+export func lenient(bytes: Bytes) -> string {
+  if let text = string.from_bytes(bytes) { return text }
+  var out: List<string> = []
+  var start = 0
+  var at = 0
+  while at < bytes.count {
+    let length = valid_at(bytes, at)
+    if length > 0 {
+      at += length
+      continue
+    }
+    out.push(string.from_bytes(bytes.slice(start, at)) ?? "")
+    out.push("\u{FFFD}")
+    // What was right at the start of a broken character is part of the same mistake.
+    at += max(began(bytes, at), 1)
+    start = at
+  }
+  out.push(string.from_bytes(bytes.slice(start)) ?? "")
+  return out.join("")
+}
+
+/// How many bytes the character at `at` has, or 0 if there is no valid one.
+func valid_at(bytes: Bytes, at: int) -> int {
+  let length = length_from(int(bytes[at]))
+  return if length > 0 && began(bytes, at) == length { length } else { 0 }
+}
+
+func length_from(first: int) -> int {
+  if first < 0x80 { return 1 }
+  if first in 0xc2..0xdf { return 2 }
+  if first in 0xe0..0xef { return 3 }
+  if first in 0xf0..0xf4 { return 4 }
+  return 0
+}
+
+/// How many bytes from `at` on could be a valid character, or its start.
+func began(bytes: Bytes, at: int) -> int {
+  let first = int(bytes[at])
+  let length = length_from(first)
+  for i in 1..<length {
+    let next = int(bytes.get(at + i) ?? 0)
+    // The second byte of some characters has less room, so that none can be written in two ways.
+    let low = if i > 1 {
+      0x80
+    } else {
+      if first == 0xe0 {
+        0xa0
+      } else {
+        if first == 0xf0 { 0x90 } else { 0x80 }
+      }
+    }
+    let high = if i > 1 {
+      0xbf
+    } else {
+      if first == 0xed {
+        0x9f
+      } else {
+        if first == 0xf4 { 0x8f } else { 0xbf }
+      }
+    }
+    if next < low || next > high { return i }
+  }
+  return length
+}
+
+test "bytes as digits, and back" {
+  expect to_hex([0, 15, 255]) == "000FFF"
+  expect from_hex("000FfF") == [0, 15, 255]
+  expect from_hex("") == []
+  expect from_hex("0") == none
+  expect from_hex("0x") == none
+}
+
+test "valid text stays as it is" {
+  for text in ["", "a", "é", "∞", "🙂 é"] { expect lenient(text.to_bytes()) == text }
+}
+
+test "what isn't valid is replaced, piece by piece" {
+  expect lenient([255]) == "\u{FFFD}"
+  expect lenient([97, 0xc3, 98]) == "a\u{FFFD}b"
+  // The first three bytes of a character with four are one mistake.
+  expect lenient([0xf0, 0x9f, 0x99, 97]) == "\u{FFFD}a"
+  // Half of a pair of UTF-16, and a "/" that is written with two bytes.
+  expect lenient([0xed, 0xa0, 0x80]) == "\u{FFFD}\u{FFFD}\u{FFFD}"
+  expect lenient([0xc0, 0xaf]) == "\u{FFFD}\u{FFFD}"
+}

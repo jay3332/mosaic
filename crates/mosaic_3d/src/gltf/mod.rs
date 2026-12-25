@@ -4,6 +4,7 @@
 //! an error, and it takes a limited amount of memory.
 
 mod data;
+mod packed;
 mod surfaces;
 
 use std::sync::Arc;
@@ -23,8 +24,9 @@ use data::{
 use surfaces::{Made, Surfaces};
 
 /// Extensions that files may need, because this knows them or does nearly the same without them.
-const KNOWN: [&str; 14] = [
+const KNOWN: [&str; 16] = [
     "EXT_mesh_gpu_instancing",
+    "EXT_meshopt_compression",
     "EXT_texture_webp",
     "KHR_lights_punctual",
     "KHR_materials_clearcoat",
@@ -36,6 +38,7 @@ const KNOWN: [&str; 14] = [
     "KHR_materials_variants",
     "KHR_materials_volume",
     "KHR_mesh_quantization",
+    "KHR_meshopt_compression",
     "KHR_node_visibility",
     "KHR_texture_transform",
 ];

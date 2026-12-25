@@ -93,11 +93,12 @@ static uint64_t scale_to_odd(wide power, uint64_t x) {
 }
 
 // Raffaello Giulietti's Schubfach: the shortest digits between the neighbors of a positive number, and of those the nearest.
-static decimal shortest(uint64_t bits) {
-  uint64_t fraction = bits & ((UINT64_C(1) << 52) - 1);
-  int exponent = (int)(bits >> 52);
-  uint64_t c = exponent ? fraction | UINT64_C(1) << 52 : fraction;
-  int q = (exponent ? exponent : 1) - 1075;
+// It has `places` bits after the point, and the exponent of the last one of them is `least` for the smallest numbers.
+static decimal shortest(uint64_t bits, int places, int least) {
+  uint64_t fraction = bits & ((UINT64_C(1) << places) - 1);
+  int exponent = (int)(bits >> places);
+  uint64_t c = exponent ? fraction | UINT64_C(1) << places : fraction;
+  int q = (exponent ? exponent : 1) - 1 + least;
   bool even = c % 2 == 0, closer_below = fraction == 0 && exponent > 1;
   // floor(log10(2^q)), or of ¾ of that when the lower neighbor is closer.
   int k = (q * 1262611 - (closer_below ? 524031 : 0)) >> 22;
@@ -198,7 +199,7 @@ static uint32_t write_scaled(char *out, double x, int by) {
   uint64_t bits = bits_of(x);
   bool negative = bits >> 63;
   if (negative) *out++ = '-';
-  decimal d = shortest(bits << 1 >> 1);
+  decimal d = shortest(bits << 1 >> 1, 52, -1074);
   d.exponent += by;
   return negative + place(out, d);
 }
@@ -207,6 +208,16 @@ uint32_t mos_write_f64(char *out, double x) {
   if (x > -1e15 && x < 1e15 && (double)(int64_t)x == x) return mos_write_i64(out, (int64_t)x);
   if (!(x - x == 0)) return odd_number(out, x);
   return write_scaled(out, x, 0);
+}
+
+uint32_t mos_write_f32(char *out, float x) {
+  if (x > -16777216 && x < 16777216 && (float)(int32_t)x == x) return mos_write_i64(out, (int32_t)x);
+  if (!(x - x == 0)) return odd_number(out, x);
+  uint32_t bits;
+  memcpy(&bits, &x, sizeof bits);
+  bool negative = bits >> 31;
+  if (negative) *out++ = '-';
+  return negative + place(out, shortest(bits << 1 >> 1, 23, -149));
 }
 
 uint32_t mos_write_percent(char *out, double x) {
@@ -420,7 +431,7 @@ bool mos_read_f64(const char *text, uint32_t bytes, double *out) {
   uint64_t m = 0;
   int used = 0;
   int64_t exponent = 0;
-  bool more = false;
+  bool more = false, any = false;
   for (int part = 0; part < 2; part++) {
     const char *start = text;
     for (; text < end && *text >= '0' && *text <= '9'; text++) {
@@ -433,10 +444,11 @@ bool mos_read_f64(const char *text, uint32_t bytes, double *out) {
         exponent += 1 - part;
       }
     }
-    if (text == start) return false;
+    any |= text != start;
     if (part == 1 || text == end || *text != '.') break;
     text++;
   }
+  if (!any) return false;
   const char *last = text;
   int64_t power = 0;
   if (text < end && (*text == 'e' || *text == 'E')) {

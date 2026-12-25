@@ -1,0 +1,254 @@
+//! `app A { … }`
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{Fidelity, Optimize, ThemeId, TyId, TypeTable, Window};
+use mosaic_syntax::ast::{self, ItemKind};
+
+use super::constants::{Constant, Goal};
+use super::{Once, or_similar};
+use crate::checker::Checker;
+use crate::decl::{Def, ModuleId, OtherId};
+use crate::members::Env;
+use crate::types::Wanted;
+
+/// The settings of an app.
+const SETTINGS: [&str; 9] = [
+    "id",
+    "title",
+    "version",
+    "icon",
+    "theme",
+    "dark_theme",
+    "terminal_theme",
+    "fidelity",
+    "optimize",
+];
+
+/// Names that are given to settings elsewhere.
+const OTHER_SETTINGS: [(&str, &str); 7] = [
+    ("name", "title"),
+    ("identifier", "id"),
+    ("bundle_id", "id"),
+    ("package", "id"),
+    ("logo", "icon"),
+    ("dark", "dark_theme"),
+    ("light_theme", "theme"),
+];
+
+impl<'a> Checker<'a> {
+    /// Finds the app of the package that is built, and checks it.
+    pub(super) fn app(&mut self) {
+        let root = self.project.root();
+        let mut first: Option<Span> = None;
+        for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+            let ItemKind::App(ast) = &self.others[id].item.kind else {
+                continue;
+            };
+            let module = self.others[id].module;
+            let is_built = root.is_none_or(|root| self.modules[module].package == root);
+            if !is_built || !self.is_looked_at(module) {
+                self.partial.insert(module);
+                continue;
+            }
+            self.broken.unit(self.others[id].item.span);
+            if let Some(first) = first {
+                self.report(
+                    Diagnostic::error(
+                        "app.duplicate",
+                        ast.name.span,
+                        "a package has one `app`, and this is another one",
+                    )
+                    .label(first, "the first one is here"),
+                );
+                self.partial.insert(module);
+                continue;
+            }
+            first = Some(ast.name.span);
+            self.apps.ast = Some(ast);
+            self.this_app(module, ast);
+        }
+    }
+
+    fn this_app(&mut self, module: ModuleId, ast: &'a ast::App) {
+        let package = &self.project.packages[self.modules[module].package];
+        let name = ast.name.name;
+        let base = self.std_theme("Base").unwrap_or(ThemeId(0));
+        let app = mosaic_ir::App {
+            name,
+            id: usual_id(&package.name),
+            title: name.to_string(),
+            version: package.version.clone(),
+            icon: None,
+            targets: Vec::new(),
+            theme: base,
+            dark_theme: base,
+            terminal_theme: self.std_theme("TerminalTheme").unwrap_or(base),
+            fidelity: Fidelity::default(),
+            optimize: Optimize::default(),
+            windows: Vec::new(),
+            routes: Vec::new(),
+            provides: Vec::new(),
+            span: ast.name.span,
+        };
+        self.program.app = Some(app);
+        self.settings_of_app(module, ast);
+        let targets = self.targets(ast);
+        let provides = self.services_of_app(module, ast);
+        let routes = self.routes(module, ast);
+        let windows = self.windows(module, ast);
+        if let Some(app) = &mut self.program.app {
+            app.targets = targets;
+            app.provides = provides;
+            app.routes = routes;
+            app.windows = windows;
+        }
+        if ast.windows.is_empty() && ast.routes.is_empty() {
+            self.report(
+                Diagnostic::error(
+                    "app.window",
+                    ast.name.span,
+                    format!("the app `{name}` has no window, so it shows nothing"),
+                )
+                .note("add a window with a component, as in `window Main { Home() }`"),
+            );
+        }
+        if ast.windows.is_empty()
+            && let Some((comp, _)) = self.apps.router
+            && let Some(app) = &mut self.program.app
+        {
+            app.windows.push(Window {
+                name,
+                comp,
+                args: Vec::new(),
+            });
+        }
+    }
+
+    /// The type of a setting.
+    fn setting_type(&mut self, name: &str) -> Option<TyId> {
+        match name {
+            "id" | "title" | "version" | "icon" => Some(TypeTable::STR),
+            "theme" | "dark_theme" | "terminal_theme" => self.theme_ty(),
+            "fidelity" => self.enum_called("Fidelity"),
+            "optimize" => self.enum_called("Optimize"),
+            _ => None,
+        }
+    }
+
+    /// The type of an enum of the library.
+    pub(super) fn enum_called(&mut self, name: &str) -> Option<TyId> {
+        let id = *self.lang.enums.get(&Symbol::new(name))?;
+        Some(self.enum_type(id))
+    }
+
+    fn settings_of_app(&mut self, module: ModuleId, ast: &'a ast::App) {
+        let mut once = Once::default();
+        for (name, value) in &ast.settings {
+            if name.name == Symbol::EMPTY {
+                continue;
+            }
+            let text = name.name.as_str();
+            let is_known = SETTINGS.contains(&text);
+            if !is_known {
+                let known = OTHER_SETTINGS.iter().find(|(other, _)| *other == text);
+                let diagnostic = Diagnostic::error(
+                    "app.setting",
+                    name.span,
+                    format!("an app has no setting `{text}`"),
+                );
+                let diagnostic = match known {
+                    Some((_, better)) => diagnostic.fix(
+                        FixStatus::Likely,
+                        format!("use `{better}`"),
+                        name.span,
+                        *better,
+                    ),
+                    None => or_similar(diagnostic, *name, SETTINGS),
+                };
+                self.report(diagnostic.note(format!(
+                    "the settings are {}",
+                    crate::text::list_of_names(SETTINGS.iter())
+                )));
+            } else if let Err(twice) = once.add(name.name, name.span, "app.setting") {
+                self.report(twice);
+                continue;
+            }
+            let ty = match is_known {
+                true => self.setting_type(text),
+                false => Some(TypeTable::ERROR),
+            };
+            let (code, effects, _) = self.constant_code(value, ty, Env::module(module), None);
+            // The themes are found with all themes that the program uses.
+            let is_theme = text.ends_with("theme");
+            if is_theme {
+                self.apps.constants.push(Constant {
+                    effects,
+                    what: "a setting",
+                    code: "app.setting",
+                    goal: Goal::Nowhere,
+                });
+            } else if is_known && !crate::body::has_errors(&code.expr) {
+                self.apps.constants.push(Constant {
+                    effects,
+                    what: "a setting",
+                    code: "app.setting",
+                    goal: Goal::Setting(name.name, code),
+                });
+            }
+        }
+    }
+
+    fn services_of_app(
+        &mut self,
+        module: ModuleId,
+        ast: &'a ast::App,
+    ) -> Vec<(mosaic_ir::ServiceId, mosaic_ir::Provided)> {
+        let mut found = Vec::new();
+        let mut once = Once::default();
+        for (path, value) in &ast.provides {
+            let entry = self.path_entry(path, module, Wanted::Need);
+            let Some(name) = path.parts.last().copied() else {
+                continue;
+            };
+            let service = match entry.map(|e| e.def) {
+                Some(Def::Service(service)) => service,
+                other => {
+                    if let Some(other) = other.filter(|def| *def != Def::Error) {
+                        let what = self.what(other);
+                        let mut diagnostic = Diagnostic::error(
+                            "app.provide",
+                            name.span,
+                            format!("`{}` is {what}, and an app provides services", name.name),
+                        );
+                        if let Def::Context(_) = other {
+                            diagnostic = diagnostic.note(format!(
+                                "the value of a context is given where views are: `provide {} = … {{ … }}` in the window",
+                                name.name
+                            ));
+                        }
+                        self.report(diagnostic);
+                    }
+                    self.provided_for_nothing(value, module);
+                    continue;
+                }
+            };
+            let provided = self.provided_by_app(service, value, name.span, module);
+            if let Err(twice) = once.add(name.name, name.span, "app.provide") {
+                self.report(twice);
+            } else if let Some(provided) = provided {
+                found.push((service, provided));
+            }
+        }
+        found
+    }
+}
+
+/// The `id` of an app that has none: the name of the package, with the signs that an `id` can have.
+pub(super) fn usual_id(package: &str) -> String {
+    let sign = |c: char| match c {
+        c if c.is_ascii_alphanumeric() || c == '-' => c,
+        _ => '-',
+    };
+    let name: String = package.chars().map(sign).collect();
+    format!("app.{}", if name.is_empty() { "main" } else { &name })
+}

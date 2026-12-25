@@ -16,6 +16,8 @@ export component Counter<T> {
   consume theme, router
   watch n { log(n) }
   watch (n, seen) needs { net } { sync() }
+  watch n => half = n / 2
+  watch (n, seen) needs { net } => sync()
   mount { start() }
   mount needs { net } { load() }
   semantics(role: .button, label: "Count $n")
@@ -100,6 +102,22 @@ export component Counter<T> {
           (call_expression
             (identifier)
             (arguments))))
+      (watch_declaration
+        (identifier)
+        (assignment
+          (identifier)
+          (binary_expression
+            (identifier)
+            (integer))))
+      (watch_declaration
+        (tuple
+          (identifier)
+          (identifier))
+        (needs_clause
+          (identifier))
+        (call_expression
+          (identifier)
+          (arguments)))
       (mount_declaration
         (block
           (call_expression

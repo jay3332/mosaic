@@ -1,0 +1,69 @@
+//! The parameters of Tents.
+
+import frame.puzzle.{Params}
+import frame.reading.{number_in, size_at_front}
+import frame.settings.{Option, Setting}
+import tents.solver.{Level}
+
+export struct TentsParams { w: int, h: int, level: Level = .easy }
+
+extend TentsParams: Params {
+  static func standard() -> TentsParams = TentsParams(w: 8, h: 8)
+  static func presets() -> List<TentsParams> = [8, 10, 15].flat_map(
+    size => [Level.easy, .tricky].map(level => TentsParams(w: size, h: size, level: level)),
+  )
+  func title() -> string = "${w}x$h ${if level == .tricky { "Tricky" } else { "Easy" }}"
+
+  func decoded(text: string) -> TentsParams {
+    let (width, height, rest) = size_at_front(text)
+    var out = self.with(w: width, h: height)
+    var reader = rest
+    if reader.take('d') {
+      if reader.take('e') {
+        out.level = .easy
+      } else if reader.take('t') {
+        out.level = .tricky
+      }
+    }
+    return out
+  }
+
+  func encoded(full: bool) -> string {
+    let size = "${w}x$h"
+    return if !full { size } else if level == .tricky { "${size}dt" } else { "${size}de" }
+  }
+
+  func settings() -> List<Setting> = [
+    Setting(name: "Width", value: .text("$w")),
+    Setting(name: "Height", value: .text("$h")),
+    Setting(
+      name: "Difficulty",
+      value: .choice(
+        [Option(name: "Easy", word: "e"), Option(name: "Tricky", word: "t")],
+        picked: if level == .tricky { 1 } else { 0 },
+      ),
+    ),
+  ]
+
+  func with_settings(settings: List<Setting>) -> TentsParams = TentsParams(
+    w: number_in(settings[0].as_text),
+    h: number_in(settings[1].as_text),
+    level: if settings[2].picked == 1 { .tricky } else { .easy },
+  )
+
+  func fault(full: bool) -> string? =
+    // On smaller grids there is hardly a puzzle, and the generator would run for ever.
+    if w < 4 || h < 4 {
+      "Width and height must both be at least four"
+    } else if w > max_squares / h {
+      "Width times height must not be unreasonably large"
+    } else if full && w * h > max_made {
+      "More than $max_made squares take too long to make"
+    } else {
+      none
+    }
+}
+
+const max_squares: int = 10000
+/// Making a grid of 20x20 already takes some seconds, and the window stands still.
+const max_made: int = 400

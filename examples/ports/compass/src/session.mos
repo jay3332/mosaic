@@ -1,0 +1,47 @@
+//! Who is signed in.
+
+import api
+import api.{Login, answer}
+import models.{Trouble}
+
+/// Signing in and out. The app shows nothing but the login screen while nobody is signed in, see `frame.mos`.
+export service session {
+  /// What the server wants to see with each request.
+  state token: string? = none
+  computed signed_in: bool = token != none
+  async func login(form: Login) -> Result<void, Trouble>
+  func logout()
+}
+
+/// Everybody may use the data that lies in the app. Somebody is signed in from the start.
+export service LocalSession for session {
+  state token: string? = "local"
+  async func login(form: Login) -> Result<void, Trouble> {
+    token = "local"
+    return .ok()
+  }
+  func logout() { token = none }
+}
+
+/// Where the token is kept.
+const key = "TOKEN"
+
+/// Asks the server who may come in, and remembers it for the next start.
+export service ServerSession for session {
+  consume http
+  consume log
+  consume storage
+  state token: string? = storage.get(key)
+
+  async func login(form: Login) -> Result<void, Trouble> {
+    let pass = await answer(api.login(form))?
+    token = pass.token
+    storage.set(key, pass.token)
+    return .ok()
+  }
+
+  func logout() {
+    token = none
+    storage.remove(key)
+  }
+}

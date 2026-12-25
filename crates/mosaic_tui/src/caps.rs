@@ -52,6 +52,8 @@ pub struct Capabilities {
     pub is_basic: bool,
     /// Understands questions and drops those that it doesn't know, instead of showing them.
     pub can_be_asked: bool,
+    /// Keeps strings to itself that it doesn't know (DCS). GNU Screen passes them on without what makes them strings.
+    pub takes_strings: bool,
 }
 
 impl Default for Capabilities {
@@ -73,6 +75,7 @@ impl Default for Capabilities {
             repeats: false,
             is_basic: false,
             can_be_asked: true,
+            takes_strings: true,
         }
     }
 }
@@ -135,6 +138,7 @@ impl Capabilities {
         }
         out.is_basic = term == "linux" || term.starts_with("vt");
         out.can_be_asked = !out.is_basic && !is_apple;
+        out.takes_strings = is_tmux || !term.starts_with("screen");
         out.erases_in_color = !is_apple && (is_tmux || !term.starts_with("screen"));
         // Only a number of the 16: the last one is what is behind.
         let behind = get("COLORFGBG");

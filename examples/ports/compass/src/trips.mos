@@ -1,0 +1,42 @@
+//! Where everything about trips comes from. The screens know only this, and not whether there is a server behind it.
+//! `local_trips.mos` answers from the data in the app, and `server_trips.mos` asks a server.
+
+import models.{Activity, Booking, BookingSummary, Destination, Itinerary, Trouble, User}
+
+export service trips {
+  async func user() -> Result<User, Trouble>
+  async func continents() -> Result<List<string>, Trouble>
+  async func destinations() -> Result<List<Destination>, Trouble>
+  async func activities(destination: string) -> Result<List<Activity>, Trouble>
+  async func bookings() -> Result<List<BookingSummary>, Trouble>
+  async func booking(id: int) -> Result<Booking, Trouble>
+  /// Gives the number of the new booking.
+  async func create(booking: Booking) -> Result<int, Trouble>
+  async func delete(id: int) -> Result<void, Trouble>
+}
+
+/// Books what somebody has chosen, and gives the number of the booking.
+export async func book(plan: Itinerary) -> Result<int, Trouble> needs { trips } {
+  let ref = plan.destination else { return .error(Trouble("Destination is not set")) }
+  let destinations = await trips.destinations()?
+  let activities = await trips.activities(ref)?
+  return await trips.create(booking_from(plan, destinations: destinations, activities: activities)?)
+}
+
+/// The booking that belongs to an itinerary, or what is missing in it.
+export func booking_from(
+  plan: Itinerary,
+  destinations: List<Destination>,
+  activities: List<Activity>,
+) -> Result<Booking, Trouble> {
+  let destination = destinations.find(d => plan.destination == d.ref) else {
+    return .error(Trouble("Destination is not set"))
+  }
+  if plan.activities.is_empty { return .error(Trouble("Activities are not set")) }
+  let dates = plan.dates else { return .error(Trouble("Dates are not set")) }
+  return .ok(Booking(dates, destination: destination, activities: chosen(activities, refs: plan.activities)))
+}
+
+/// Those of `activities` that `refs` name, in their own order.
+export func chosen(activities: List<Activity>, refs: List<string>) -> List<Activity> =
+  activities.filter(a => a.ref in refs)

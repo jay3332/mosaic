@@ -56,6 +56,7 @@ impl<'a> Checker<'a> {
             let module = self.funcs[id].module;
             self.function(id, &TypeScope::module(module), &[], None);
         }
+        self.kernel_signatures();
         for id in ids!(self.services, ServiceId) {
             self.service(id);
         }
@@ -316,6 +317,12 @@ impl<'a> Checker<'a> {
                     Some(place.def),
                 );
                 self.member(block, case.name, MemberKind::Case(i as u32), def);
+                for (part, (name, _)) in case.payload.iter().enumerate() {
+                    let ty = self.program.enums[id].cases[i].payload[part].1;
+                    if let Some(name) = name {
+                        self.index.define_param(name.name, name.span, ty, Some(def));
+                    }
+                }
             }
             self.block_members(block, &ast.members, Some(place.def), place.exported);
         }
@@ -755,7 +762,10 @@ impl<'a> Checker<'a> {
                     name: name.unwrap_or(Symbol::EMPTY),
                     ty: *ty,
                     has_default: false,
-                    span: ast.map_or(declared.span, |ast| ast.payload[i].1.span),
+                    span: ast.map_or(declared.span, |ast| {
+                        let (name, ty) = &ast.payload[i];
+                        name.map_or(ty.span, |name| name.span)
+                    }),
                 })
                 .collect(),
             this: None,

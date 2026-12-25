@@ -33,6 +33,10 @@ func alpha(b: ‹int¦Alpha›) -> int = 1
 === type.not_a_type
 component Alpha { "alpha" }
 func alpha(b: ‹int¦Alpha›) -> int = 1
+=== type.whole_division
+func alpha(a: int, b: int) -> float = 0.5 * («‹float(a) / float(b)¦a / b›»)
+=== type.whole_division
+func alpha(a: int, b: int) -> Ratio = «‹float(a) / float(b) * 1x¦a / b›»
 === number.whole_share warning
 func alpha(a: int, b: int) -> Ratio = «‹float(a) / float(b)¦a / b›» * 1x
 === number.range stmt

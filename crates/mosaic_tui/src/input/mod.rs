@@ -7,12 +7,14 @@
 mod base64;
 mod keys;
 mod mouse;
+mod paste;
 mod reply;
 
 use mosaic_scene::{Key, NamedKey};
 
 pub(crate) use base64::{decode, encode};
 pub use mouse::Mouse;
+use paste::{Paste, Step};
 pub use reply::Reply;
 
 /// Something that arrived.
@@ -32,14 +34,11 @@ pub enum Item {
     Reply(Reply),
 }
 
-/// The longest sequence that is waited for, and the longest string in one.
-const LONGEST: usize = 256;
+/// The longest sequence, and the longest string in one. Longer ones are dropped.
+const LONGEST: usize = 1024;
 const LONGEST_STRING: usize = 8 << 20;
-/// The most that is pasted at once.
-const LONGEST_PASTE: usize = 64 << 20;
 
 const ESC: u8 = 0x1b;
-const PASTE_END: &[u8] = b"\x1b[201~";
 
 /// Takes the bytes of a terminal apart.
 #[derive(Debug, Default)]
@@ -48,16 +47,23 @@ pub struct Parser {
     /// How much of `bytes` is done.
     done: usize,
     /// Text that is being pasted.
-    paste: Option<Vec<u8>>,
-    /// Inside of a string that is too long or belongs to nothing.
-    skips: bool,
+    paste: Option<Paste>,
+    /// Inside of something that is too long, whose rest is dropped.
+    skips: Option<Skip>,
     /// How much of what comes next was already looked at without finding its end, so that long strings in many pieces
     /// aren't read again and again.
     searched: usize,
     /// The Backspace key sends Ctrl+H, as on some old terminals, and Ctrl with it sends the other one.
     pub(crate) swaps_erase: bool,
-    /// Positions of the cursor that were asked for. They look the same as F3 with Shift.
+    /// Positions of the cursor that were asked for.
     pub(crate) awaits_positions: u32,
+}
+
+/// What is dropped until its end.
+#[derive(Clone, Copy, Debug)]
+enum Skip {
+    String,
+    Sequence,
 }
 
 /// What was found at the start of the bytes.
@@ -70,6 +76,8 @@ enum Found {
     Nothing(usize),
     /// Its end is missing.
     Part,
+    /// The same, but it is too long already.
+    Endless(Skip),
 }
 
 impl Parser {
@@ -85,26 +93,66 @@ impl Parser {
             self.done = 0;
         }
         self.bytes.extend_from_slice(bytes);
+        if let Some(paste) = &mut self.paste
+            && !bytes.is_empty()
+        {
+            paste.arrived();
+        }
     }
 
     /// Whether the end of something is missing. If it doesn't arrive soon, call [`give_up`](Self::give_up).
     pub fn is_waiting(&self) -> bool {
-        self.done < self.bytes.len() || self.paste.is_some() || self.skips
+        match &self.paste {
+            Some(paste) => paste.is_waiting(),
+            None => self.done < self.bytes.len() || self.skips.is_some(),
+        }
     }
 
-    /// Whether what is missing is a part of something long, for which it is worth waiting longer.
+    /// Whether what is there can't be a key, however long the rest takes to arrive. Someone who presses Escape doesn't want
+    /// to wait, but the rest of a sequence that is given up too early would be typed.
     pub fn is_in_string(&self) -> bool {
-        self.paste.is_some() || self.skips || self.bytes.len() - self.done > 16
+        match &self.paste {
+            Some(paste) => paste.is_steady(),
+            None => self.skips.is_some() || self.bytes.len() - self.done > 2,
+        }
+    }
+
+    /// Whether what is there can only be the start of an answer, which arrives in the end even if the connection is stuck.
+    pub fn is_in_answer(&self) -> bool {
+        let rest = &self.bytes[self.done..];
+        let starts = [
+            &b"\x1b]1"[..],
+            b"\x1b]52;",
+            b"\x1bP1$r",
+            b"\x1bP>|",
+            b"\x1b_G",
+            b"\x1b[?",
+        ];
+        self.paste.is_none() && starts.iter().any(|start| rest.starts_with(start))
     }
 
     /// The next thing that is complete.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<Item> {
         loop {
-            if self.paste.is_some() {
-                return self.pasted();
+            if let Some(paste) = &mut self.paste {
+                let (len, step) = paste.take(&self.bytes[self.done..]);
+                self.advance(len);
+                match step {
+                    Step::More => return None,
+                    Step::Done(text) => {
+                        self.paste = None;
+                        if let Some(text) = text {
+                            return Some(Item::Paste(text));
+                        }
+                    }
+                    Step::Key => self.paste = None,
+                }
+                continue;
             }
-            if self.skips && !self.skip() {
+            if let Some(what) = self.skips
+                && !self.skip(what)
+            {
                 return None;
             }
             let rest = &self.bytes[self.done..];
@@ -121,12 +169,12 @@ impl Parser {
                 }
                 Found::Paste(len) => {
                     self.advance(len);
-                    self.paste = Some(Vec::new());
+                    self.paste = Some(Paste::default());
                 }
                 Found::Nothing(len) => self.advance(len.max(1)),
-                Found::Part if rest.len() > LONGEST_STRING => {
+                Found::Endless(what) => {
                     self.advance(self.bytes.len() - self.done);
-                    self.skips = true;
+                    self.skips = Some(what);
                 }
                 Found::Part => {
                     self.searched = rest.len();
@@ -143,15 +191,19 @@ impl Parser {
 
     /// Takes what is there as it is, as nothing followed for a while: Escape, for one.
     pub fn give_up(&mut self) -> Option<Item> {
+        if !self.is_waiting() {
+            return None;
+        }
         self.searched = 0;
-        if self.skips {
-            self.skips = false;
+        if self.skips.take().is_some() {
             self.done = self.bytes.len();
             return None;
         }
-        if let Some(text) = self.paste.take() {
-            self.done = self.bytes.len();
-            return Some(Item::Paste(clean(&text)));
+        if let Some(paste) = &mut self.paste {
+            match paste.pause(&self.bytes[self.done..]) {
+                Ok(text) => return text.map(Item::Paste),
+                Err(()) => self.paste = None,
+            }
         }
         let rest = &self.bytes[self.done..];
         if rest.is_empty() {
@@ -168,42 +220,26 @@ impl Parser {
                 self.done += len.clamp(1, all);
                 None
             }
-            Found::Part => {
+            Found::Part | Found::Endless(_) => {
                 self.done += all;
                 None
             }
         }
     }
 
-    /// Goes on with a paste.
-    fn pasted(&mut self) -> Option<Item> {
+    /// Drops bytes until the end of something. Whether it was there.
+    fn skip(&mut self, what: Skip) -> bool {
         let rest = &self.bytes[self.done..];
-        let text = self.paste.as_mut()?;
-        if let Some(end) = rest.windows(PASTE_END.len()).position(|w| w == PASTE_END) {
-            text.extend_from_slice(&rest[..end]);
-            self.done += end + PASTE_END.len();
-            let text = self.paste.take()?;
-            return Some(Item::Paste(clean(&text)));
-        }
-        // The end may be cut in two.
-        let kept = (1..PASTE_END.len())
-            .rev()
-            .find(|&n| rest.ends_with(&PASTE_END[..n]))
-            .unwrap_or(0);
-        let whole = rest.len() - kept;
-        if text.len() < LONGEST_PASTE {
-            text.extend_from_slice(&rest[..whole]);
-        }
-        self.done += whole;
-        None
-    }
-
-    /// Drops bytes until the end of a string. Whether it was there.
-    fn skip(&mut self) -> bool {
-        let rest = &self.bytes[self.done..];
-        if let Some((_, len)) = string_end(rest, 0) {
+        let end = match what {
+            Skip::String => string_end(rest, 0).map(|end| end.whole),
+            Skip::Sequence => {
+                let inside = rest.iter().position(|b| !IN_SEQUENCE.contains(b));
+                inside.map(|at| at + usize::from(is_last_letter(rest[at])))
+            }
+        };
+        if let Some(len) = end {
             self.done += len;
-            self.skips = false;
+            self.skips = None;
             return true;
         }
         // An Escape could be the start of the end.
@@ -216,6 +252,8 @@ impl Parser {
             ESC => self.escape(rest, is_last),
             b if b < 0x20 || b == 0x7f => Found::Item(Item::Key(self.control(b)), 1),
             _ => match first_char(rest) {
+                // C1 control characters aren't text either.
+                Ok((c, len)) if c.is_control() => Found::Nothing(len),
                 Ok((c, len)) => Found::Item(Item::Key(keys::typed(c)), len),
                 Err(true) if !is_last => Found::Part,
                 Err(_) => Found::Nothing(1),
@@ -241,6 +279,7 @@ impl Parser {
         match second {
             b'[' => match sequence(rest) {
                 Ok(Some(found)) => self.control_sequence(&found, rest),
+                Ok(None) if rest.len() > LONGEST => Found::Endless(Skip::Sequence),
                 // rxvt ends some with what has something after it everywhere else.
                 Ok(None) if is_last && rest.ends_with(b"$") => {
                     self.control_sequence(&ending_early(rest), rest)
@@ -259,10 +298,14 @@ impl Parser {
             },
             b']' | b'P' | b'_' if rest.get(2).is_none_or(|b| *b >= b' ') => {
                 match string_end(&rest[2..], self.searched.saturating_sub(3)) {
-                    Some((end, len)) => match reply::string(second, &rest[2..2 + end]) {
-                        Some(reply) => Found::Item(Item::Reply(reply), 2 + len),
-                        None => Found::Nothing(2 + len),
+                    Some(end) => match reply::string(second, &rest[2..2 + end.content]) {
+                        // Half of an answer is none.
+                        Some(reply) if end.is_complete => {
+                            Found::Item(Item::Reply(reply), 2 + end.whole)
+                        }
+                        _ => Found::Nothing(2 + end.whole),
                     },
+                    None if rest.len() > LONGEST_STRING => Found::Endless(Skip::String),
                     None => part(rest),
                 }
             }
@@ -275,7 +318,7 @@ impl Parser {
                     Found::Item(..) => Found::Item(escape_key(), 1),
                     Found::Nothing(len) => Found::Nothing(len + 1),
                     Found::Paste(_) => Found::Nothing(1),
-                    Found::Part => Found::Part,
+                    other => other,
                 },
                 None if !is_last => Found::Part,
                 _ => Found::Item(escape_key(), 1),
@@ -284,6 +327,7 @@ impl Parser {
                 Found::Item(Item::Key(keys::with_alt(self.control(b))), 2)
             }
             _ => match first_char(&rest[1..]) {
+                Ok((c, len)) if c.is_control() => Found::Nothing(1 + len),
                 Ok((c, len)) => Found::Item(Item::Key(keys::with_alt(keys::typed(c))), 1 + len),
                 Err(true) if !is_last => Found::Part,
                 Err(_) => Found::Nothing(2),
@@ -329,14 +373,18 @@ impl Parser {
             (0, b"", b'I') if found.params.is_empty() => Found::Item(Item::Focus(true), len),
             (0, b"", b'O') if found.params.is_empty() => Found::Item(Item::Focus(false), len),
             (0, b"", b'~') if found.number(0) == 200 => Found::Paste(len),
-            (0, b"", b'R') if self.awaits_positions > 0 => {
-                let position = Reply::Position {
-                    row: found.number(0).max(1),
-                    column: found.number(1).max(1),
-                };
-                Found::Item(Item::Reply(position), len)
-            }
-            (0, b"", _) if found.last != b't' => key(keys::sequence(found)),
+            // In the first row it would look like F3 with keys held, so nobody asks there.
+            (0, b"", b'R') if found.number(0) > 1 => match self.awaits_positions {
+                0 => Found::Nothing(len),
+                _ => {
+                    let position = Reply::Position {
+                        row: found.number(0),
+                        column: found.number(1).max(1),
+                    };
+                    Found::Item(Item::Reply(position), len)
+                }
+            },
+            (0, b"", _) if !matches!(found.last, b't' | b'n') => key(keys::sequence(found)),
             _ => match reply::sequence(found) {
                 Some(reply) => Found::Item(Item::Reply(reply), len),
                 None => Found::Nothing(len),
@@ -366,12 +414,28 @@ impl Sequence<'_> {
 
     /// The number after some `:` in a parameter.
     pub fn part(&self, at: usize, part: usize) -> u32 {
-        let param = self.params.split(|b| *b == b';').nth(at).unwrap_or(b"");
-        let part = param.split(|b| *b == b':').nth(part).unwrap_or(b"");
-        part.iter().fold(0, |sum: u32, b| {
-            sum.saturating_mul(10)
-                .saturating_add(u32::from(b.saturating_sub(b'0')))
-        })
+        self.parts(at).nth(part).unwrap_or(0)
+    }
+
+    /// The numbers between the `:` in a parameter.
+    pub fn parts(&self, at: usize) -> impl Iterator<Item = u32> {
+        self.param(at).split(|b| *b == b':').map(value)
+    }
+
+    /// A parameter that can be less than 0.
+    pub fn signed(&self, at: usize) -> Option<i32> {
+        const MOST: u32 = 1 << 20;
+        let param = self.param(at);
+        let (digits, sign) = match param.strip_prefix(b"-") {
+            Some(digits) => (digits, -1),
+            None => (param, 1),
+        };
+        let is_number = digits.iter().all(u8::is_ascii_digit) && (sign == 1 || !digits.is_empty());
+        is_number.then(|| value(digits).min(MOST) as i32 * sign)
+    }
+
+    fn param(&self, at: usize) -> &[u8] {
+        self.params.split(|b| *b == b';').nth(at).unwrap_or(b"")
     }
 
     pub fn count(&self) -> usize {
@@ -379,31 +443,57 @@ impl Sequence<'_> {
     }
 }
 
+/// A number, or the largest one if it is too large.
+fn value(digits: &[u8]) -> u32 {
+    digits.iter().fold(0, |sum: u32, b| {
+        sum.saturating_mul(10)
+            .saturating_add(u32::from(b.saturating_sub(b'0')))
+    })
+}
+
+/// What there can be between the start of a sequence and its last letter.
+const IN_SEQUENCE: std::ops::RangeInclusive<u8> = b' '..=b'?';
+
+fn is_last_letter(b: u8) -> bool {
+    matches!(b, 0x40..=0x7e)
+}
+
 /// Takes a control sequence apart. None if its end is missing, and how much to drop if it is broken.
 fn sequence(rest: &[u8]) -> Result<Option<Sequence<'_>>, usize> {
     let body = &rest[2..];
+    let count = |bytes: &[u8], is_part: &dyn Fn(u8) -> bool| {
+        bytes.iter().take_while(|b| is_part(**b)).count()
+    };
+    let end = count(body, &|b| IN_SEQUENCE.contains(&b));
+    let len = 2 + end + 1;
+    let last = match body.get(end) {
+        Some(last) if is_last_letter(*last) => *last,
+        None => return Ok(None),
+        // What broke it is the start of something else.
+        _ => return Err(2 + end),
+    };
+    if len > LONGEST {
+        return Err(len);
+    }
     let lead = match body.first() {
         Some(b @ b'<'..=b'?') => *b,
         _ => 0,
     };
     let from = usize::from(lead != 0);
-    let count = |bytes: &[u8], range: std::ops::RangeInclusive<u8>| {
-        bytes.iter().take_while(|b| range.contains(b)).count()
-    };
-    let params = from + count(&body[from..], b'0'..=b';');
-    let middle = params + count(&body[params..], b' '..=b'/');
-    match body.get(middle) {
-        Some(&last @ 0x40..=0x7e) => Ok(Some(Sequence {
-            lead,
-            params: &body[from..params],
-            middle: &body[params..middle],
-            last,
-            len: 2 + middle + 1,
-        })),
-        None if middle < LONGEST => Ok(None),
-        // What broke it is the start of something else.
-        _ => Err(2 + middle),
+    // The mouse can be to the left of the window, or above it.
+    let is_param = |b: u8| matches!(b, b'0'..=b';') || b == b'-' && lead == b'<';
+    let params = from + count(&body[from..end], &is_param);
+    let middle = params + count(&body[params..end], &|b| b < b'0');
+    if middle < end {
+        return Err(len);
     }
+    Ok(Some(Sequence {
+        lead,
+        params: &body[from..params],
+        middle: &body[params..middle],
+        last,
+        len,
+    }))
 }
 
 /// A sequence that ends with `$`.
@@ -421,21 +511,33 @@ fn escape_key() -> Item {
     Item::Key(keys::named(NamedKey::Escape))
 }
 
-/// Where the content of a string ends, and where all of it does. The end isn't before `from`.
-fn string_end(bytes: &[u8], from: usize) -> Option<(usize, usize)> {
+/// Where a string ends.
+struct End {
+    content: usize,
+    /// With what ends it.
+    whole: usize,
+    /// Nothing else starts there.
+    is_complete: bool,
+}
+
+/// The end of a string, which isn't before `from`.
+fn string_end(bytes: &[u8], from: usize) -> Option<End> {
     let found = bytes
         .get(from..)?
         .iter()
         .position(|b| matches!(*b, 0x07 | ESC))?;
-    let at = from + found;
-    if bytes[at] == 0x07 {
-        return Some((at, at + 1));
-    }
-    match bytes.get(at + 1)? {
-        b'\\' => Some((at, at + 2)),
-        // Something else starts, so this one was broken off.
-        _ => Some((at, at)),
-    }
+    let content = from + found;
+    let (len, is_complete) = match (bytes[content], bytes.get(content + 1)) {
+        (0x07, _) => (1, true),
+        (_, Some(b'\\')) => (2, true),
+        (_, Some(_)) => (0, false),
+        (_, None) => return None,
+    };
+    Some(End {
+        content,
+        whole: content + len,
+        is_complete,
+    })
 }
 
 /// The first character. Otherwise whether its end is missing.
@@ -452,22 +554,4 @@ fn first_char(bytes: &[u8]) -> Result<(char, usize), bool> {
         Ok(s) => s.chars().next().map(|c| (c, len)).ok_or(false),
         Err(e) => Err(e.error_len().is_none()),
     }
-}
-
-/// Pasted text without what only a terminal understands.
-fn clean(text: &[u8]) -> String {
-    let text = String::from_utf8_lossy(text);
-    let mut out = String::with_capacity(text.len());
-    let mut before = ' ';
-    for c in text.chars() {
-        match c {
-            '\r' => out.push('\n'),
-            '\n' if before == '\r' => {}
-            '\n' | '\t' => out.push(c),
-            c if c.is_control() => {}
-            c => out.push(c),
-        }
-        before = c;
-    }
-    out
 }
