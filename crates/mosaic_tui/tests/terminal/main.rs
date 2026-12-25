@@ -15,6 +15,8 @@ mod fuzz;
 mod input;
 #[path = "../../examples/kit/mod.rs"]
 mod kit;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 mod looks;
 mod picture;
 mod protocols;

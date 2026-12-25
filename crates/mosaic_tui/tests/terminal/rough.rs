@@ -1,5 +1,6 @@
 //! Terminals and systems that aren't nice to a program: late or without answers, slow, stuck, or gone.
 
+use crate::left_out::left_out;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -175,8 +176,7 @@ fn closed_terminal() {
 #[test]
 fn ignored_signals() {
     if !std::path::Path::new("/proc/self/status").exists() {
-        // Nobody else tells it.
-        return;
+        return left_out("only Linux tells which signals are ignored");
     }
     let bits = |signals: &[i32]| signals.iter().fold(0_u64, |sum, s| sum | 1 << (s - 1));
     let session = |ignored: &'static [i32]| {

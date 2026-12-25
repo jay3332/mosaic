@@ -1,5 +1,6 @@
 //! `check`: all that can be wrong with a package.
 
+use crate::left_out::left_out;
 use std::io::{BufRead, BufReader, Read};
 use std::process::Stdio;
 
@@ -161,8 +162,7 @@ fn a_file_without_permission() {
     let place = folder.path().join("src/secret.mos");
     std::fs::set_permissions(&place, PermissionsExt::from_mode(0o000)).unwrap();
     if std::fs::read(&place).is_ok() {
-        // Administrators can read everything, so there is nothing to test.
-        return;
+        return left_out("administrators can read everything");
     }
     let text = folder.run(&["check"]).ended(1);
     assert!(
