@@ -123,6 +123,7 @@ impl Facts {
             | CellKind::Service(..)
             | CellKind::SelfWidth
             | CellKind::SelfHeight
+            | CellKind::SelfIs(_)
             | CellKind::Environment(_) => false,
         }
     }

@@ -179,7 +179,8 @@ fn is_same(a: &StyleCond, b: &StyleCond) -> bool {
     match (a, b) {
         (StyleCond::Interaction(a), StyleCond::Interaction(b)) => a == b,
         (StyleCond::Dark, StyleCond::Dark)
-        | (StyleCond::ReducedMotion, StyleCond::ReducedMotion) => true,
+        | (StyleCond::ReducedMotion, StyleCond::ReducedMotion)
+        | (StyleCond::CanHover, StyleCond::CanHover) => true,
         (StyleCond::SelfWidth(from, below), StyleCond::SelfWidth(a, b))
         | (StyleCond::WindowWidth(from, below), StyleCond::WindowWidth(a, b)) => {
             (from, below) == (a, b)
