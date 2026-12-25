@@ -593,10 +593,8 @@ impl Packages {
                 file,
             };
             match (&package.content, &document.place) {
-                (Content::Disk(workspace), Place::Disk(path))
-                    if workspace.is_open_in_editor(path) =>
-                {
-                    if let Some(file) = workspace.file_at(path) {
+                (Content::Disk(workspace), Place::Disk(path)) => {
+                    if let Some(file) = workspace.open_file_at(path) {
                         return Some(target(file));
                     }
                 }

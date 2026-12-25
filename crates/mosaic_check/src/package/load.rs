@@ -58,6 +58,8 @@ pub struct Loaded {
     pub lock: Lock,
     /// Where files are.
     places: HashMap<FileId, PathBuf>,
+    /// The first file at each place.
+    files: HashMap<PathBuf, FileId>,
 }
 
 impl Loaded {
@@ -68,11 +70,14 @@ impl Loaded {
 
     /// The file at a place.
     pub fn file_at(&self, place: &Path) -> Option<FileId> {
-        let place = canonical(place).unwrap_or_else(|_| place.to_owned());
-        self.places
-            .iter()
-            .find(|(_, path)| **path == place)
-            .map(|(file, _)| *file)
+        let known = self.files.get(place);
+        let known = known.or_else(|| self.files.get(&canonical(place).ok()?));
+        known.copied()
+    }
+
+    fn put(&mut self, file: FileId, place: PathBuf) {
+        self.files.entry(place.clone()).or_insert(file);
+        self.places.insert(file, place);
     }
 
     /// Where `mosaic.lock` is or would be. A single file has none.
@@ -119,6 +124,7 @@ impl Loader {
                 diagnostics: Vec::new(),
                 lock: Lock::default(),
                 places: HashMap::new(),
+                files: HashMap::new(),
             },
             here: Here::now(),
         };
@@ -219,7 +225,7 @@ struct Loading {
 impl Sources for Loading {
     fn add(&mut self, place: &Path, shown: &str, text: &str) -> FileId {
         let file = self.other_file(shown, text);
-        self.out.places.insert(file, place.to_owned());
+        self.out.put(file, place.to_owned());
         file
     }
 }
@@ -363,7 +369,7 @@ impl Loading {
             let path = format!("{shown}{tag}.toml");
             let file = self.out.project.add_translations(id, &tag, &path, text);
             let place = canonical(&place).unwrap_or(place);
-            self.out.places.insert(file, place);
+            self.out.put(file, place);
             if let Some(mut problem) = problem {
                 problem.span.file = file;
                 self.out.diagnostics.push(problem);
@@ -376,7 +382,7 @@ impl Loading {
         let (text, problem) = read(place);
         let file = self.out.project.add_file(package, path, text);
         let place = canonical(place).unwrap_or_else(|_| place.to_owned());
-        self.out.places.insert(file, place);
+        self.out.put(file, place);
         let Some(mut problem) = problem else {
             return Some(file);
         };
