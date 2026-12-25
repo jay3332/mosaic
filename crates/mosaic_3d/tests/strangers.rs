@@ -182,6 +182,28 @@ fn many_things_in_many_lights() {
     assert!(many > one / 2, "{one} {many}");
 }
 
+/// One or two corners are no triangle, and no reason to make triangles of everything that is there.
+#[test]
+fn corners_without_triangles() {
+    for mode in [4, 5, 6] {
+        for corners in [1, 2] {
+            for count in [4, 3000] {
+                let model = file(
+                    &format!(
+                        r#",{{"componentType":5126,"type":"VEC3","count":{count}}},{{"componentType":5125,"type":"SCALAR","count":{corners}}}"#
+                    ),
+                    &format!(
+                        r#""meshes":[{{"primitives":[{{"attributes":{{"POSITION":1}},"indices":2,"mode":{mode}}}]}}],"nodes":[{{"mesh":0}}]"#
+                    ),
+                );
+                let model = read(&model, &TRIANGLE).unwrap();
+                let triangles = model.nodes()[0].parts[0].0.triangles();
+                assert_eq!(triangles, 0, "mode {mode}, {corners} of {count}");
+            }
+        }
+    }
+}
+
 fn ahead(x: f32, y: f32, z: f32) -> Ray {
     Ray {
         from: vec3(x, y, z * 10.0),
@@ -269,4 +291,25 @@ fn materials_and_tangents() {
     // "When normals are not specified, the mesh primitive has implicit flat normals. The provided tangents are ignored."
     assert_eq!(mesh.vertices()[0].normal, Vec3::Z);
     assert_eq!(mesh.vertices()[0].tangent[..3], [1.0, 0.0, 0.0]);
+}
+
+/// The specification gives all of these a largest value, and formulas rely on it.
+#[test]
+fn numbers_that_are_too_large() {
+    let material = r#"{"normalTexture":{"index":0},"occlusionTexture":{"index":0,"strength":2},
+        "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":3,"clearcoatRoughnessFactor":-1}}}"#;
+    let model = format!(
+        r#"{{"images":[{{"uri":"a"}}],"textures":[{{"source":0}}],"materials":[{material}],
+        "meshes":[{{"primitives":[{{"attributes":{{}},"material":0}}]}}],"nodes":[{{"mesh":0}}]}}"#
+    );
+    let picture = mosaic_image::encode_png(&mosaic_image::Pixels {
+        width: 1,
+        height: 1,
+        data: vec![128, 128, 255, 255],
+    });
+    let picture = picture.unwrap();
+    let model = Model::from_gltf(model.as_bytes(), |_| Some(picture.clone())).unwrap();
+    let material = &model.nodes()[0].parts[0].1;
+    let is = [material.occlusion, material.coat, material.coat_roughness];
+    assert_eq!(is, [1.0, 1.0, 0.0]);
 }

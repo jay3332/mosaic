@@ -284,6 +284,15 @@ mod tests {
     }
 
     #[test]
+    fn every_seed_is_another_one() {
+        let of = |seed: u32| Particles { seed, ..some() }.at(7.3);
+        for bit in 0..32 {
+            assert_ne!(of(1 << bit), of(0), "{bit}");
+            assert_ne!(of(1 << bit | 5), of(5), "{bit}");
+        }
+    }
+
+    #[test]
     fn a_limited_number() {
         let burst = Particles {
             rate: 1000.0,

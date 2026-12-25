@@ -717,6 +717,26 @@ mod tests {
         assert_eq!(sizes, [(5, 3), (2, 1), (1, 1)]);
     }
 
+    /// Each pixel counts as much as every other in the smallest version, whatever sizes are on the way there.
+    #[test]
+    fn odd_sizes() {
+        for (width, height) in [(3, 1), (1, 3), (50, 50), (63, 1), (37, 21), (1000, 1)] {
+            // Black in one corner, and white in the other.
+            let all = picture(width, height, |x, y| {
+                let v = if x + y < (width + height) / 2 { 0 } else { 255 };
+                [v, v, v, 255]
+            });
+            let count = all.pixels.iter().filter(|p| p[0] > 0).count();
+            let right = srgb_byte(count as f32 / all.pixels.len() as f32);
+            let t = color(Some(&all), None, Look::default()).unwrap().unwrap();
+            let [is, _, _, a] = t.levels.last().unwrap().pixels[0];
+            assert!(
+                is.abs_diff(right) <= 2 && a == 255,
+                "{width} by {height}: {is}, not {right}"
+            );
+        }
+    }
+
     #[test]
     fn normals_that_differ_look_rough() {
         let bumps = picture(2, 2, |x, _| [if x == 0 { 218 } else { 38 }, 128, 218, 255]);

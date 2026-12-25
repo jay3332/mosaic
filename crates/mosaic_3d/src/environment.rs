@@ -605,6 +605,15 @@ mod tests {
     }
 
     #[test]
+    fn texels_are_what_they_were_made_of() {
+        let square = Square::new(8, |d| d);
+        for (i, &texel) in square.texels.iter().enumerate() {
+            let at = square.sample(Square::direction(8, i % 9, i / 9));
+            assert!((at - texel).length() < 1e-5, "{i}: {at:?} {texel:?}");
+        }
+    }
+
+    #[test]
     fn squares_are_apart_and_folding_goes_back() {
         for d in directions(500) {
             let [u, v] = unfold(d);

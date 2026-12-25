@@ -627,6 +627,34 @@ mod tests {
         ));
     }
 
+    /// Painters expect tangents with length 1.
+    #[test]
+    fn tangents_of_forms() {
+        let form = |tangents| Form {
+            positions: vec![Vec3::X; 3],
+            normals: Vec::new(),
+            tangents,
+        };
+        let mesh = |tangents| {
+            let parts = Parts {
+                positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+                normals: vec![Vec3::Z; 3],
+                tangents: vec![[1.0, 0.0, 0.0, -1.0]; 3],
+                forms: vec![form(tangents)],
+                ..Parts::default()
+            };
+            Mesh::new(parts).unwrap()
+        };
+        let tangent = |mesh: Mesh| mesh.bend(&[0.5], &[]).unwrap().vertices[0].tangent;
+        let [x, y, z, sign] = tangent(mesh(vec![vec3(1.0, 2.0, 0.0); 3]));
+        assert!(
+            near(vec3(x, y, z), vec3(1.5, 1.0, 0.0).normalized()),
+            "{x} {y} {z}"
+        );
+        assert_eq!(sign, -1.0);
+        assert_eq!(tangent(mesh(Vec::new())), [1.0, 0.0, 0.0, -1.0]);
+    }
+
     #[test]
     fn wrong_models() {
         let node = |parent| Node {
