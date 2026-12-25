@@ -378,6 +378,19 @@ struct D { next: D?, all: List<D> }
 >>   note: an optional or a list can be empty, which ends it
 >>   fix (likely): make this part optional: 2:16 `` -> `?`
 
+## types with several parts that get ever larger
+struct Big<T> { a: Big<(T, T)>, b: Big<(T, int)> }
+enum Tall<T> { case left(Tall<(T, T)>) case right(Tall<(T, int)>) }
+struct Both { big: Big<int>, tall: Tall<int>, both: Both }
+>> generic.infinite 1:8 `Big`: `Big` needs itself with ever larger types: with `(T, T)` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> generic.infinite 2:6 `Tall`: `Tall` needs itself with ever larger types: with `(T, T)` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> type.infinite 3:8 `Both`: every `Both` would contain another one, without end
+>>   3:53 `Both`: this part
+>>   note: an optional or a list can be empty, which ends it
+>>   fix (likely): make this part optional: 3:57 `` -> `?`
+
 ## enums that need themselves
 enum A { case more(A) }
 enum B { case more(B)  case done }
