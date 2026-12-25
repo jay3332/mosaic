@@ -184,7 +184,7 @@ mod tests {
             let size = solver.real("size");
             solver.assert(size.ge(0) & size.le(width / 5));
             let size = solver.max([size.into(), Term::from(3)]);
-            end = end + size;
+            end += size;
             ends.push(end.clone());
         }
         for end in &ends {
