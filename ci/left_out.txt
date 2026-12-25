@@ -3,3 +3,21 @@
 
 # They take long, measure something or are for looking at something by hand, and say so themselves.
 ignored*
+
+# They would change the computer: install packages, or trust a certificate.
+others may use this computer: *
+
+# Whoever runs tests as an administrator may read and write everything.
+administrators can *
+
+# Cards of NVIDIA, their driver and their compilers.
+there is no driver for CUDA
+there is no card for CUDA: *
+there is no NVRTC, *
+
+# The shells of GNOME and KDE are large, and `.github/workflows/shell.yml` has them.
+gnome-shell is not installed
+kwin_wayland is not installed
+
+# A library of the runtime with the renderer for graphics cards, which takes minutes to build.
+MOSAIC_GPU_LIBRARY names no library

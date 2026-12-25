@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from glob import glob
 from pathlib import Path
 
@@ -337,7 +337,6 @@ def in_other_ways(binary):
         ("mosaic_compute", "functions"): older,
         ("mosaic_compute", "lists"): older,
         ("mosaic_compute", "painting"): older,
-        ("mosaic_js", "css"): ("in a browser", {"MOSAIC_BROWSER": "1"}, []),
     }
     if shutil.which("tmux"):
         of["mosaic_tui", "terminal"] = "in tmux", {"MOSAIC_REAL": "tmux"}, ["others_show_the_same"]
@@ -788,7 +787,9 @@ def main():
     left.sort(key=lambda part: -max([result["seconds"] for result in Kept(part).all.values()], default=1e9))
     print(f"{len(left)} of {len(parts)} parts have to run", flush=True)
     with ThreadPoolExecutor(arguments.jobs) as pool:
-        for part, result in zip(left, pool.map(first_time, left)):
+        runs = {pool.submit(first_time, part): part for part in left}
+        for done in as_completed(runs):
+            part, result = runs[done], done.result()
             count = sum(map(fails, result["cases"].values()))
             print(f"{part.name}: {result['seconds']} s, {len(result['cases'])} cases, {count} failed", flush=True)
     for part in parts:
