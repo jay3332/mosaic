@@ -2,10 +2,10 @@
 
 use mosaic_abi::{Align, Extent, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Symbol;
-use mosaic_ir::builder::{boolean, color, float, int, make, string};
+use mosaic_ir::builder::{Builder, boolean, color, float, int, make, string};
 use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue, Widths};
 use mosaic_ir::{
-    CellId, Code, CompId, Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
+    CellId, Code, Expr, ExprKind, Program, Sides, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
 };
 use mosaic_js::css::{Count, Css, Meaning, Options, Played, Sheet, Target, ViewCss, ViewId};
 
@@ -588,12 +588,20 @@ fn below(width: f32) -> Cond {
 /// What a view does can depend on the width of the component around it and on that of the component that it is given to.
 #[test]
 fn a_rule_can_ask_for_the_widths_of_two_components() {
-    let program = Program::default();
+    let mut builder = Builder::default();
+    let [outer, inner] = ["Outer", "Inner"].map(|name| {
+        let comp = builder.component(name);
+        builder.program.comps[comp].uses_size = Some(Sides {
+            width: true,
+            height: false,
+        });
+        comp
+    });
+    let program = builder.program;
     let mut css = Css::new(&program, Options::default());
     let view = |css: &mut Css<'_>, kind, style: &Style, comp| {
         css.view(kind, (style, &[]), Some(comp), Meaning::default(), "view")
     };
-    let (outer, inner) = (CompId(0), CompId(1));
     let length = |prop, of| vec![(prop, value(&extent(of)))];
     let wide = Style {
         base: length(PropId::Width, Extent::Fill(1.0)),
