@@ -12,8 +12,8 @@ export intrinsic component View {
   property height: Extent = .auto
   /// Sets `width` and `height`. In the same call, those two win over it.
   property size: Extent = .auto
-  /// Least width. It wins over `max_width`. In a `Row`, a text gets narrower than its longest word only if this is
-  /// set.
+  /// Least width. It wins over `max_width`. Once it is set, a text in a `Row` can also get narrower than its longest
+  /// word.
   property min_width: px = 0px
   /// Greatest width. There is none unless it is set. `width: .fill, max_width: 640px, align_self: .center` keeps a
   /// page readable in a wide window.
@@ -410,8 +410,9 @@ export intrinsic component Icon {
 export intrinsic component Layer {
   /// What stands in it, from top to bottom.
   property children: View
-  /// Where it goes: `.below`, `.after` and the like are next to the view that it is written in, `.window`, the
-  /// default, and `.window_top` are places of the window. Where there is no room, it goes to the other side.
+  /// Where it goes: `.below`, `.after` and the like are next to the view that it is written in, `.pointer` at the
+  /// pointer, and `.window`, the default, `.window_top` and so on in the window. Where there is no room, it goes to
+  /// the other side.
   property anchor: Anchor = .window
   /// Blocks what is behind, and keeps the keyboard focus inside. To darken what is behind, there is `scrim`.
   property modal: bool = false
