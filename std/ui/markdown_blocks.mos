@@ -1,0 +1,724 @@
+//! Reads the blocks of Markdown, line by line, in the way that the specification of CommonMark describes.
+//!
+//! What stands in a paragraph is read later, in `markdown_inline.mos`, because a link can use an address that comes at the end of the text. Until then, each
+//! text in a block is a single `Piece` with all its signs.
+
+import ui.markdown.{Block, Item, Piece}
+import ui.markdown_inline.{definition_at, tag_at}
+import ui.markdown_signs.{unescaped}
+
+/// The blocks of a text whose pieces aren't read yet.
+export struct Draft {
+  blocks: List<Block>
+  /// Addresses that are defined in one place and used in others, by their names.
+  references: Map<string, string>
+  /// All texts in which a link can stand, if somebody has asked for their places.
+  sources: List<Source>
+  /// Where addresses of definitions stand: from here up to there. Only together with `sources`.
+  addresses: List<(int, int)>
+}
+
+/// A text of a block, and where its lines stand in the whole text.
+export struct Source {
+  text: string
+  lines: List<string>
+  starts: List<int>
+  /// How much of it was definitions, in which no link can stand.
+  from: int = 0
+  /// The line of the last place that somebody asked for, and where it begins in `text`.
+  line: int = 0
+  offset: int = 0
+
+  /// Where the character `at` of the text stands in the whole one. Whoever asks for several goes from the start to the end, so that no line is counted twice.
+  mutating func place(at: int) -> int {
+    while line + 1 < lines.count && at > offset + lines[line].count {
+      offset += lines[line].count + 1
+      line += 1
+    }
+    return starts[line] + at - offset
+  }
+}
+
+/// Reads the lines of a text, which have no line breaks at their ends. `starts` says where each of them begins, for the places of addresses.
+export func draft(lines: List<string>, starts: List<int> = []) -> Draft {
+  var reader = Reader(has_places: !starts.is_empty)
+  for (i, line) in lines.enumerated() {
+    reader.line_start = starts.get(i) ?? 0
+    reader.read(line)
+  }
+  reader.close(to: 1)
+  reader.close_leaf()
+  return Draft(reader.opened[0].blocks, reader.references, reader.sources, reader.addresses)
+}
+
+/// Quotes, lists, their items and tags in each other. What goes deeper is plain text: nobody writes that, and each level takes room on the stack, most of all
+/// when it is shown. A list is two of them.
+const most_levels = 32
+
+/// Cells that are missing in the rows of a table and get added. A row with one cell in a table with many columns is short to write and long to show.
+const most_missing = 50000
+
+/// What has begun and can hold blocks.
+enum Kind {
+  /// The text itself.
+  case all
+  case quote
+  /// `sign` is `-`, `+` or `*`, or `.` or `)` behind a number. Another one begins another list.
+  case list(sign: char, first: int?)
+  /// Lines belong to it if they are indented by as many columns.
+  case item(width: int)
+  case tag(name: string, values: Map<string, string>, colons: int)
+}
+
+struct Open {
+  kind: Kind
+  blocks: List<Block> = []
+  /// Of a list.
+  items: List<Item> = []
+  /// Whether an empty line stands between two of the blocks or items.
+  is_loose: bool = false
+  /// Of an item with a box.
+  done: bool? = none
+}
+
+/// What has begun and holds lines.
+enum Leaf {
+  case nothing
+  case paragraph
+  case fenced(Fence)
+  case indented
+  case table(columns: List<Align>, head: List<List<Piece>>)
+}
+
+/// The first line of a block of code: `` ```go ``.
+struct Fence {
+  sign: char
+  count: int
+  /// Columns in front of it. The lines in it lose as many.
+  margin: int
+  language: string
+}
+
+struct Marker {
+  sign: char
+  number: int?
+  /// How many characters it has.
+  count: int
+}
+
+struct Reader {
+  has_places: bool
+  references: Map<string, string> = [:]
+  sources: List<Source> = []
+  addresses: List<(int, int)> = []
+
+  /// From the outside to the inside.
+  opened: List<Open> = [Open(.all)]
+  leaf: Leaf = .nothing
+  /// The lines of the leaf, and where they begin in the whole text.
+  lines: List<string> = []
+  starts: List<int> = []
+  rows: List<List<List<Piece>>> = []
+  /// How many cells were added to rows so far.
+  missing: int = 0
+
+  /// The line that is being read, and where it begins in the whole text.
+  line: string = ""
+  chars: List<char> = []
+  line_start: int = 0
+  /// How far it is read. A tab goes on to the next column that can be divided by 4, so the column can be in the middle of one.
+  at: int = 0
+  column: int = 0
+  is_in_tab: bool = false
+  /// The next character that is no space, and how many columns further it is.
+  next: int = 0
+  indent: int = 0
+  is_blank: bool = false
+  /// Whether the last line was empty, so that what follows stands apart from what was before.
+  is_apart: bool = false
+  was_blank: bool = false
+
+  mutating func read(text: string) {
+    line = text
+    chars = text.chars()
+    // A line break of Windows is one.
+    if chars.last == '\r' {
+      chars.pop()
+      line = string.from_chars(chars)
+    }
+    at = 0
+    column = 0
+    is_in_tab = false
+    is_apart = was_blank
+    was_blank = false
+    let depth = matched()
+    look()
+    if depth == opened.count && goes_on() { return }
+    begin(depth)
+  }
+
+  /// Finds the next character that is no space.
+  mutating func look() {
+    var i = at
+    var wide = column
+    while i < chars.count {
+      let c = chars[i]
+      if c == ' ' {
+        wide += 1
+      } else if c == '\t' {
+        wide += 4 - wide % 4
+      } else {
+        break
+      }
+      i += 1
+    }
+    next = i
+    indent = wide - column
+    is_blank = i >= chars.count
+  }
+
+  /// Goes on by this many columns, which are spaces or tabs.
+  mutating func skip(columns: int) {
+    var left = columns
+    while left > 0 && at < chars.count {
+      if chars[at] == '\t' {
+        let width = 4 - column % 4
+        is_in_tab = width > left
+        column += min(width, left)
+        left -= width
+        if !is_in_tab { at += 1 }
+      } else {
+        is_in_tab = false
+        at += 1
+        column += 1
+        left -= 1
+      }
+    }
+  }
+
+  /// Goes on behind the next character that is no space, and `count` characters from there.
+  mutating func pass(count: int) {
+    at = next + count
+    column += indent + count
+    is_in_tab = false
+  }
+
+  func char_at(i: int) -> char = chars.get(i) ?? ' '
+
+  func is_space_at(i: int) -> bool = i < chars.count && (chars[i] == ' ' || chars[i] == '\t')
+
+  /// How often the character at `i` stands there in a row.
+  func run_at(i: int) -> int {
+    var end = i
+    while end < chars.count && chars[end] == chars[i] { end += 1 }
+    return end - i
+  }
+
+  func is_blank_from(i: int) -> bool {
+    var i = i
+    while is_space_at(i) { i += 1 }
+    return i >= chars.count
+  }
+
+  /// The line from the next character that is no space.
+  func rest() -> string = if next == 0 { line } else { string.from_chars(chars.slice(next)) }
+
+  // Lines that belong to what is open
+
+  /// How many of the open ones this line belongs to, from the outside.
+  mutating func matched() -> int {
+    var depth = 1
+    while depth < opened.count {
+      look()
+      match opened[depth].kind {
+        case quote {
+          if indent > 3 || char_at(next) != '>' { return depth }
+          pass(1)
+          if is_space_at(at) { skip(1) }
+        }
+        case item(width) {
+          // An item can begin with one empty line, and not with two.
+          let is_empty = depth == opened.count - 1 && opened[depth].blocks.is_empty && leaf is .nothing
+          if is_blank && is_empty { return depth }
+          if indent >= width {
+            skip(width)
+          } else if is_blank {
+            pass(0)
+          } else {
+            return depth
+          }
+        }
+        case _ {}
+      }
+      depth += 1
+    }
+    return depth
+  }
+
+  /// Whether the line goes on with a block of code. Everything else can be ended by a line, so that is looked for first.
+  mutating func goes_on() -> bool {
+    match leaf {
+      case fenced(fence) {
+        if indent < 4 && ends(fence) {
+          close_leaf()
+        } else {
+          var left = fence.margin
+          while left > 0 && is_space_at(at) {
+            skip(1)
+            left -= 1
+          }
+          add_code()
+        }
+        return true
+      }
+      case indented {
+        if indent >= 4 {
+          skip(4)
+        } else if is_blank {
+          pass(0)
+        } else {
+          return false
+        }
+        add_code()
+        return true
+      }
+      case _ => return false
+    }
+  }
+
+  func ends(fence: Fence) -> bool {
+    if char_at(next) != fence.sign { return false }
+    let count = run_at(next)
+    return count >= fence.count && is_blank_from(next + count)
+  }
+
+  mutating func add_code() {
+    // What is left of a tab that isn't used up.
+    let part = if is_in_tab { " ".repeated(4 - column % 4) } else { "" }
+    lines.push(part + string.from_chars(chars.slice(if is_in_tab { at + 1 } else { at })))
+  }
+
+  // What begins in a line
+
+  mutating func begin(matched: int) {
+    var depth = matched
+    /// Whether the line is behind one of a paragraph, and not only near it as below a quote.
+    var is_below = depth == opened.count && leaf is .paragraph
+    var is_new = false
+    while !is_blank {
+      if indent >= 4 {
+        // In a paragraph this is nothing special.
+        if leaf is .paragraph { break }
+        add_leaf(.indented, depth)
+        skip(4)
+        add_code()
+        return
+      }
+      let c = chars[next]
+      match c {
+        case '#' {
+          if heading(depth) { return }
+          break
+        }
+        case '`' | '~' {
+          let fence = fence() else { break }
+          add_leaf(.fenced(fence), depth)
+          return
+        }
+        case '>' if opened.count < most_levels {
+          close(to: depth)
+          leave_list()
+          stand_apart()
+          opened.push(Open(.quote))
+          pass(1)
+          if is_space_at(at) { skip(1) }
+        }
+        case ':' {
+          if tag(depth) { return }
+          break
+        }
+        case '-' | '+' | '*' | '_' | '=' | '0'..'9' {
+          if is_below && underlined() { return }
+          if is_line() {
+            add(.line, depth)
+            return
+          }
+          if opened.count + 1 >= most_levels { break }
+          let marker = marker(is_below) else { break }
+          item(marker, depth)
+        }
+        case _ => break
+      }
+      depth = opened.count
+      is_below = false
+      is_new = true
+      look()
+    }
+    if is_below && !is_blank && table() { return }
+    if is_blank {
+      close(to: depth)
+      // An empty line in a quote stands between the blocks of the quote, and not between those around it.
+      was_blank = !(opened[depth - 1].kind is .quote) && !is_new
+    } else if leaf is .paragraph {
+      add_line()
+    } else if leaf is .table && depth == opened.count {
+      row()
+    } else {
+      add_leaf(.paragraph, depth)
+      add_line()
+    }
+  }
+
+  mutating func add_line() {
+    lines.push(rest())
+    starts.push(line_start + next)
+  }
+
+  /// `## Name`, or `## Name ##`.
+  mutating func heading(depth: int) -> bool {
+    let level = run_at(next)
+    let from = next + level
+    if level > 6 || from < chars.count && !is_space_at(from) { return false }
+    var start = from
+    while is_space_at(start) { start += 1 }
+    var end = without_spaces(start, chars.count)
+    // The signs at the end belong to the name if there is no space in front of them, as in `# C#`.
+    var closing = end
+    while closing > start && chars[closing - 1] == '#' { closing -= 1 }
+    if closing == start || is_space_at(closing - 1) { end = without_spaces(start, closing) }
+    let text = string.from_chars(chars.slice(start, end))
+    add(.heading(level: level, id: "", text: [Piece(text)]), depth)
+    note_source(text, [text], [line_start + start])
+    return true
+  }
+
+  func without_spaces(start: int, end: int) -> int {
+    var end = end
+    while end > start && is_space_at(end - 1) { end -= 1 }
+    return end
+  }
+
+  func fence() -> Fence? {
+    let sign = chars[next]
+    let count = run_at(next)
+    if count < 3 { return none }
+    let info = string.from_chars(chars.slice(next + count))
+    if sign == '`' && info.contains("`") { return none }
+    return Fence(sign, count, margin: indent, language: unescaped(info.words().first ?? ""))
+  }
+
+  /// `===` or `---` below a paragraph, which makes a heading of it.
+  mutating func underlined() -> bool {
+    let c = chars[next]
+    if c != '=' && c != '-' || !is_blank_from(next + run_at(next)) { return false }
+    let text = define(lines.join("\n"))
+    // Only definitions stood there, so there is nothing that could be a heading.
+    if text == "" {
+      lines = []
+      starts = []
+      return false
+    }
+    leaf = .nothing
+    lines = []
+    starts = []
+    put(.heading(level: if c == '=' { 1 } else { 2 }, id: "", text: [Piece(text)]))
+    return true
+  }
+
+  /// `---`, `* * *` and the like.
+  func is_line() -> bool {
+    let sign = chars[next]
+    if sign != '-' && sign != '*' && sign != '_' { return false }
+    var count = 0
+    for c in chars.slice(next) {
+      if c == sign {
+        count += 1
+      } else if c != ' ' && c != '\t' {
+        return false
+      }
+    }
+    return count >= 3
+  }
+
+  /// The start of an item, such as `- ` or `2. `.
+  func marker(is_below: bool) -> Marker? {
+    var end = next
+    while end < next + 10 && char_at(end).is_digit() { end += 1 }
+    let digits = end - next
+    let sign = char_at(end)
+    let is_sign = if digits == 0 {
+      sign == '-' || sign == '+' || sign == '*'
+    } else {
+      digits < 10 && (sign == '.' || sign == ')')
+    }
+    if !is_sign || end + 1 < chars.count && !is_space_at(end + 1) { return none }
+    let number = if digits == 0 { none } else { int.parse(string.from_chars(chars.slice(next, end))) }
+    // A number at the start of a line is most often a part of the sentence.
+    if is_below && ((number ?? 1) != 1 || is_blank_from(end + 1)) { return none }
+    return Marker(sign, number, count: digits + 1)
+  }
+
+  mutating func item(marker: Marker, depth: int) {
+    let margin = indent
+    close(to: depth)
+    let goes_on = if let .list(sign, _) = opened[opened.count - 1].kind { sign == marker.sign } else { false }
+    if !goes_on { leave_list() }
+    stand_apart()
+    if !goes_on {
+      opened.push(Open(.list(sign: marker.sign, first: marker.number)))
+    }
+    pass(marker.count)
+    look()
+    // More than 4 spaces are one, and a block of code behind it.
+    let gap = if is_blank || indent > 4 { 1 } else { indent }
+    skip(gap)
+    opened.push(Open(.item(width: margin + marker.count + gap)))
+  }
+
+  // Tables
+
+  /// Makes a table of the last line, if this one says how its columns stand: `|:--|--:|`.
+  mutating func table() -> bool {
+    let c = chars[next]
+    if indent >= 4 || c != '|' && c != ':' && c != '-' { return false }
+    // There is none if all lines so far were definitions.
+    let head = lines.last else { return false }
+    if !line.contains("|") && !head.contains("|") { return false }
+    let columns = columns() else { return false }
+    let names = cells(head, start: starts[starts.count - 1])
+    if names.count != columns.count { return false }
+    lines.pop()
+    starts.pop()
+    close_leaf()
+    for name in names { note_source(name.0, [name.0], [name.1]) }
+    leaf = .table(columns, head: names.map(name => [Piece(name.0)]))
+    return true
+  }
+
+  func columns() -> List<Align>? {
+    var found: List<Align> = []
+    for cell in cells(rest(), start: 0) {
+      let line = cell.0.trim_prefix(":").trim_suffix(":")
+      if line == "" || line.replace("-", with: "") != "" { return none }
+      let is_end = cell.0.ends_with(":")
+      found.push(if !is_end { .start } else if cell.0.starts_with(":") { .center } else { .end })
+    }
+    return found
+  }
+
+  mutating func row() {
+    let .table(columns, _) = leaf else { return }
+    let cells = cells(rest(), start: line_start + next).take(columns.count)
+    missing += columns.count - cells.count
+    if missing > most_missing {
+      close_leaf()
+      add_leaf(.paragraph, opened.count)
+      add_line()
+      return
+    }
+    for cell in cells { note_source(cell.0, [cell.0], [cell.1]) }
+    rows.push(cells.map(cell => [Piece(cell.0)]).concat(List.filled(columns.count - cells.count, [])))
+  }
+
+  /// The cells of a row with their places. `\|` doesn't end a cell.
+  func cells(text: string, start: int) -> List<(string, int)> {
+    let chars = text.chars()
+    var end = chars.count
+    while end > 0 && chars[end - 1].is_space() { end -= 1 }
+    var from = if chars.get(0) == '|' { 1 } else { 0 }
+    var found: List<(string, int)> = []
+    var at = from
+    var has_escape = false
+    while at <= end {
+      let c = if at < end { chars[at] } else { '|' }
+      if c == '\\' {
+        has_escape = has_escape || chars.get(at + 1) == '|'
+        at += 2
+        // A backslash at the end of the row is only that.
+        if at > end { at = end }
+        continue
+      }
+      if c == '|' && (at < end || from < end) {
+        while from < at && chars[from].is_space() { from += 1 }
+        let text = string.from_chars(chars.slice(from, at)).trim()
+        // With places nothing may move. A link means the same with the backslash in it.
+        found.push((
+          if has_escape && !has_places { text.replace("\\|", with: "|") } else { text },
+          start + from,
+        ))
+        from = at + 1
+        has_escape = false
+      }
+      at += 1
+    }
+    return found
+  }
+
+  // Tags
+
+  /// `::name{a="1"}`, `:::name{…}` and the `:::` that ends it.
+  mutating func tag(depth: int) -> bool {
+    let colons = run_at(next)
+    if colons < 2 { return false }
+    if colons > 2 && is_blank_from(next + colons) {
+      var i = depth - 1
+      while i > 0 {
+        if let .tag(_, _, count) = opened[i].kind {
+          if count == colons {
+            close(to: i)
+            return true
+          }
+        }
+        i -= 1
+      }
+      return false
+    }
+    let (name, values, end) = tag_at(chars, next + colons) else { return false }
+    if !is_blank_from(end) { return false }
+    if colons == 2 {
+      add(.tag(name, values: values, blocks: []), depth)
+      return true
+    }
+    if opened.count >= most_levels { return false }
+    close(to: depth)
+    leave_list()
+    stand_apart()
+    opened.push(Open(.tag(name, values: values, colons: colons)))
+    return true
+  }
+
+  // Closing
+
+  /// Closes all but the outer `to`, and the leaf in them.
+  mutating func close(to: int) {
+    if !(leaf is .nothing) { close_leaf() }
+    while opened.count > to { close_last() }
+  }
+
+  /// A list ends where something begins that is no item of it.
+  mutating func leave_list() {
+    if opened[opened.count - 1].kind is .list { close_last() }
+  }
+
+  /// Notes that an empty line stands between what is there and what comes now.
+  mutating func stand_apart() {
+    let i = opened.count - 1
+    if is_apart && !(opened[i].blocks.is_empty && opened[i].items.is_empty) { opened[i].is_loose = true }
+  }
+
+  mutating func close_last() {
+    let last = opened.pop() else { return }
+    match last.kind {
+      case all {}
+      case quote => put(note_of(last.blocks) ?? .quote(last.blocks))
+      case tag(name, values, _) => put(.tag(name, values: values, blocks: last.blocks))
+      case item {
+        let i = opened.count - 1
+        opened[i].items.push(Item(last.blocks, done: last.done))
+        if last.is_loose { opened[i].is_loose = true }
+      }
+      case list(_, first) =>
+        put(.list(items: last.items.map(item => item.with(loose: last.is_loose)), first: first))
+    }
+  }
+
+  mutating func put(block: Block) { opened[opened.count - 1].blocks.push(block) }
+
+  /// Adds a block that is a single line, or that is closed in its first one.
+  mutating func add(block: Block, depth: int) {
+    close(to: depth)
+    leave_list()
+    stand_apart()
+    put(block)
+  }
+
+  mutating func add_leaf(next: Leaf, depth: int) {
+    close(to: depth)
+    leave_list()
+    stand_apart()
+    leaf = next
+  }
+
+  mutating func close_leaf() {
+    match leaf {
+      case nothing {}
+      case paragraph => close_paragraph()
+      case fenced(fence) => put(.code(language: fence.language, text: lines.join("\n")))
+      case indented {
+        while lines.last?.trim() == "" { lines.pop() }
+        put(.code(language: "", text: lines.join("\n")))
+      }
+      case table(columns, head) {
+        put(.table(columns, head: head, rows: rows))
+        rows = []
+      }
+    }
+    leaf = .nothing
+    lines = []
+    starts = []
+  }
+
+  mutating func close_paragraph() {
+    if lines.is_empty { return }
+    var text = define(lines.join("\n"))
+    if text == "" { return }
+    let i = opened.count - 1
+    if opened[i].kind is .item && opened[i].blocks.is_empty && text.starts_with("[") {
+      opened[i].done = match text.slice(0, 4).trim() {
+        case "[ ]" => false
+        case "[x]" | "[X]" => true
+        case _ => none
+      }
+      if opened[i].done != none { text = text.slice(4) }
+      // Only a box, as while somebody is still writing.
+      if text == "" { return }
+    }
+    put(.paragraph([Piece(text)]))
+  }
+
+  // Addresses with names
+
+  /// Takes the definitions from the start of a paragraph, and gives what is left.
+  mutating func define(text: string) -> string {
+    var source = Source(text, lines, starts)
+    let chars = if text.starts_with("[") { text.chars() } else { [] }
+    var at = 0
+    while let found = definition_at(chars, at) {
+      // The first one wins.
+      if !references.contains(found.name) { references[found.name] = found.address }
+      if has_places {
+        addresses.push((source.place(found.start), source.place(found.end)))
+      }
+      at = found.after
+    }
+    if has_places { sources.push(source.with(from: at)) }
+    return if at == 0 { text } else { string.from_chars(chars.slice(at)) }
+  }
+
+  mutating func note_source(text: string, lines: List<string>, starts: List<int>) {
+    if has_places { sources.push(Source(text, lines, starts)) }
+  }
+}
+
+/// The kinds of notes that GitHub has.
+const notes = ["note", "tip", "important", "warning", "caution"]
+
+/// For a quote that begins with `[!NOTE]`, the tag that means the same. A title of its own can stand behind that, as in other programs.
+func note_of(blocks: List<Block>) -> Block? {
+  let first = blocks.first else { return none }
+  let .paragraph(pieces) = first else { return none }
+  let text = pieces[0].text
+  if !text.starts_with("[!") { return none }
+  let end = text.index_of("\n") ?? text.count
+  let line = text.slice(2, end)
+  let close = line.index_of("]") else { return none }
+  let name = line.slice(0, close).lower()
+  if !notes.contains(name) { return none }
+  let title = line.slice(close + 1).trim()
+  let rest = text.slice(end + 1)
+  return .tag(
+    name,
+    values: ["title": if title == "" { name.capitalized() } else { title }],
+    blocks: (if rest == "" { [] } else { [Block.paragraph([Piece(rest)])] }).concat(blocks.drop(1)),
+  )
+}

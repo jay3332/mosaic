@@ -1,0 +1,400 @@
+//! Reads what stands between the two lines `---` at the top of a file in Markdown.
+//!
+//! It is a small part of YAML, as GitHub and all editors know it: `name: value`, lists, and one more level. A value is a text until the type of its field says
+//! something else. So `title: 2026` is a text, and the country `no` is never `false`. All that YAML can do beside it is a mistake, because it would be read in
+//! another way here than elsewhere.
+
+/// A file in its two parts.
+export struct Split {
+  /// The lines between `---` and `---`. Empty if there are none.
+  head: string
+  text: string
+  /// In which line of the file the text begins, from 1.
+  line: int
+}
+
+/// Takes the head off a file.
+export func split_head(file: string) -> Split {
+  let file = file.trim_prefix("\u{FEFF}")
+  if !file.starts_with("---") { return Split("", text: file, line: 1) }
+  let lines = file.split("\n")
+  if lines[0].trim_end() == "---" {
+    for i in 1..<lines.count {
+      if lines[i].trim_end() == "---" {
+        return Split(lines.slice(1, i).join("\n"), text: lines.slice(i + 1).join("\n"), line: i + 2)
+      }
+    }
+  }
+  return Split("", text: file, line: 1)
+}
+
+/// What is wrong in a head, and in which line of the file, from 1.
+export struct HeadError {
+  message: string
+  line: int
+}
+
+/// The values of a head. All that isn't a list or a level is a text, or `null` if nothing stands there.
+export struct Head {
+  value: Json
+  /// In which line of the file each value stands, by its path, such as `tags.0`.
+  lines: Map<string, int>
+}
+
+/// Reads the lines of a head.
+export func read_head(head: string) -> Result<Head, HeadError> {
+  // The first line of the file is `---`.
+  let lines = head
+    .split("\n")
+    .enumerated()
+    .map(line => Line(line.1.trim_end(), number: line.0 + 2, indent: after_spaces(line.1.chars(), from: 0)))
+  if let bad = lines.find(line => line.text.has("\t", at: line.indent)) {
+    return .error(HeadError("a tab can't be in front of a line, only spaces", line: bad.number))
+  }
+  var reader = HeadReader(lines.filter(line => line.text != ""))
+  let value = reader.object("", indent: 0)?
+  if let line = reader.lines.get(reader.at) { return .error(too_far(line)) }
+  return .ok(Head(value, lines: reader.places))
+}
+
+/// Reads the lines of a head into a type, which says for each text whether it is a number or `true` and `false`.
+///
+/// ```mosaic
+/// struct Post { title: string  day: Date  tags: List<string> = []  draft: bool = false }
+/// let post = decode_head<Post>("title: Rice\nday: 2026-12-25\ntags: [food, slow]")
+/// ```
+export func decode_head<T: Codable>(head: string) -> Result<T, HeadError> {
+  let found = read_head(head)?
+  var value = found.value
+  var last = ""
+  while true {
+    match json.decode<T>(json.encode(value)) {
+      case ok(done) => return .ok(done)
+      case error(error) {
+        let path = if error.path == "" { [] } else { error.path.split(".") }
+        let next = typed(value, path)
+        // What has been changed already is right as far as its look says.
+        if next == none || error.path == last {
+          let line = line_of(error.path, found.lines)
+          return .error(HeadError(
+            if error.path == "" { error.message } else { "`${error.path}`: ${error.message}" },
+            line: line,
+          ))
+        }
+        value = next ?? value
+        last = error.path
+      }
+    }
+  }
+}
+
+/// The line of a value, or of the one around it.
+func line_of(path: string, lines: Map<string, int>) -> int {
+  var path = path
+  while path != "" {
+    if let line = lines[path] { return line }
+    let parts = path.split(".")
+    path = parts.take(parts.count - 1).join(".")
+  }
+  return 1
+}
+
+/// The same with a number or `true` in place of the text at `path`, or nothing if it doesn't look like one.
+func typed(value: Json, path: List<string>) -> Json? {
+  let first = path.first else {
+    let .text(text) = value else { return none }
+    if text == "true" || text == "false" { return .bool(text == "true") }
+    return float.parse(text).map(number => .number(number))
+  }
+  let rest = path.drop(1)
+  match value {
+    case object(all) {
+      var changed = all
+      changed[first] = typed(all[first]?, rest)?
+      return .object(changed)
+    }
+    case list(all) {
+      let i = int.parse(first)?
+      var changed = all
+      changed[i] = typed(all.get(i)?, rest)?
+      return .list(changed)
+    }
+    case _ => return none
+  }
+}
+
+struct Line {
+  text: string
+  number: int
+  /// How many spaces it begins with.
+  indent: int
+}
+
+func too_far(line: Line) -> HeadError =
+  HeadError("this line is indented further than the one it belongs to allows", line: line.number)
+
+struct HeadReader {
+  lines: List<Line>
+  at: int = 0
+  places: Map<string, int> = [:]
+
+  /// Lines with `name: value`, all indented by `indent`.
+  mutating func object(path: string, indent: int) -> Result<Json, HeadError> {
+    var values: Map<string, Json> = [:]
+    while let line = lines.get(at) {
+      if line.indent != indent { break }
+      let text = line.text.slice(indent)
+      let end = text.index_of(":") ?? 0
+      let name = text.slice(0, end)
+      if end == 0 || !name.chars().all(is_of_name) {
+        return .error(HeadError("a line of the head is `name: value`", line: line.number))
+      }
+      if values.contains(name) {
+        return .error(HeadError("`$name` is there already", line: line.number))
+      }
+      let rest = text.slice(end + 1)
+      if rest != "" && !rest.starts_with(" ") {
+        return .error(HeadError("a space belongs behind `$name:`", line: line.number))
+      }
+      let place = "$path$name"
+      places[place] = line.number
+      at += 1
+      values[name] =
+        if rest.trim() == "" { below(place, indent)? } else { value(rest.trim(), place, line.number)? }
+    }
+    return .ok(.object(values))
+  }
+
+  /// What stands in the lines below a name without a value.
+  mutating func below(path: string, indent: int) -> Result<Json, HeadError> {
+    let line = lines.get(at) else { return .ok(.null) }
+    // The items of a list needn't be indented.
+    if line.indent >= indent && line.text.trim().starts_with("-") { return items(path, indent: line.indent) }
+    if line.indent <= indent { return .ok(.null) }
+    if indent > 0 || line.indent != 2 { return .error(too_far(line)) }
+    return object("$path.", indent: 2)
+  }
+
+  mutating func items(path: string, indent: int) -> Result<Json, HeadError> {
+    var items: List<Json> = []
+    while let line = lines.get(at) {
+      let text = line.text.trim()
+      if line.indent != indent || !text.starts_with("-") { break }
+      if !text.starts_with("- ") {
+        return .error(HeadError("an item of a list is `- value`", line: line.number))
+      }
+      let place = "$path.${items.count}"
+      places[place] = line.number
+      at += 1
+      items.push(value(text.slice(2).trim(), place, line.number)?)
+    }
+    return .ok(.list(items))
+  }
+
+  /// A value in one line.
+  mutating func value(text: string, path: string, line: int) -> Result<Json, HeadError> {
+    if !text.starts_with("[") {
+      let (value, end) = scalar(text.chars(), from: 0, in_list: false, line: line)?
+      if end < text.count {
+        return .error(HeadError("nothing can stand behind the quotes", line: line))
+      }
+      return .ok(.text(value))
+    }
+    let chars = text.chars()
+    var items: List<Json> = []
+    var i = after_spaces(chars, from: 1)
+    while chars.get(i) != ']' {
+      let (value, end) = scalar(chars, from: i, in_list: true, line: line)?
+      places["$path.${items.count}"] = line
+      items.push(.text(value))
+      i = after_spaces(chars, from: end)
+      if chars.get(i) == ',' {
+        i = after_spaces(chars, from: i + 1)
+      } else if chars.get(i) != ']' {
+        return .error(HeadError("a list is `[a, b]`, in one line", line: line))
+      }
+    }
+    if i + 1 < chars.count {
+      return .error(HeadError("nothing can stand behind the `]`", line: line))
+    }
+    return .ok(.list(items))
+  }
+}
+
+func is_of_name(c: char) -> bool = c.is_letter() || c.is_digit() || c == '_' || c == '-'
+
+func after_spaces(chars: List<char>, from: int) -> int {
+  var i = from
+  while chars.get(i) == ' ' { i += 1 }
+  return i
+}
+
+/// A text with or without quotes, and where it ends.
+func scalar(chars: List<char>, from: int, in_list: bool, line: int) -> Result<(string, int), HeadError> {
+  let first = chars.get(from) ?? ','
+  if first == '"' || first == '\'' { return quoted(chars, from, line) }
+  var end = from
+  while end < chars.count && !(in_list && (chars[end] == ',' || chars[end] == ']')) { end += 1 }
+  let text = string.from_chars(chars.slice(from, end)).trim()
+  // YAML does something else with all of these, and never what somebody means who doesn't know that.
+  let is_other =
+    text == ""
+    || "&*!|>{}%@`#,[]?".contains("$first")
+    || text == "~"
+    || text == "-"
+    || text.starts_with("- ")
+    || text.contains(" #")
+    || text.contains(": ")
+    || text.ends_with(":")
+  if is_other {
+    return .error(HeadError("this text needs quotes: \"$text\"", line: line))
+  }
+  return .ok((text, end))
+}
+
+func quoted(chars: List<char>, from: int, line: int) -> Result<(string, int), HeadError> {
+  let quote = chars[from]
+  var parts: List<char> = []
+  var i = from + 1
+  while i < chars.count {
+    let c = chars[i]
+    let next = chars.get(i + 1)
+    if c == quote {
+      // Two of them are one in the text.
+      if quote == '"' || next != quote { return .ok((string.from_chars(parts), i + 1)) }
+      i += 1
+    }
+    if c == '\\' && quote == '"' {
+      let sign: char? = match next {
+        case '"' | '\\' | '/' => next
+        case 'n' => '\n'
+        case 't' => '\t'
+        case _ => none
+      }
+      let meant = sign else {
+        return .error(HeadError("`\\${next ?? ' '}` means nothing. A backslash itself is `\\\\`", line: line))
+      }
+      parts.push(meant)
+      i += 2
+    } else {
+      parts.push(c)
+      i += 1
+    }
+  }
+  return .error(HeadError("the quotes have no end", line: line))
+}
+
+struct Post {
+  title: string
+  day: Date? = none
+  tags: List<string> = []
+  order: int = 0
+  draft: bool = false
+  place: Place? = none
+}
+
+struct Place {
+  country: string
+  height: float = 0.0
+}
+
+func message(head: string) -> string = match decode_head<Post>(head) {
+  case ok(_) => "right"
+  case error(error) => "${error.line}: ${error.message}"
+}
+
+test "a file has a head and a text" {
+  let split = split_head("---\ntitle: Rice\n---\n\n# Rice\n---\n")
+  expect split.head == "title: Rice"
+  expect split.text == "\n# Rice\n---\n"
+  expect split.line == 4
+  expect split_head("---\n---\nText") == Split("", text: "Text", line: 3)
+  expect split_head("---\r\na: b\r\n---\r\nText").text == "Text"
+}
+
+test "a file without a head is all text" {
+  for file in ["", "Text", "---", "---\ntitle: Rice\n", "----\na\n---\n", " ---\n---\n"] {
+    expect split_head(file) == Split("", text: file, line: 1)
+  }
+}
+
+test "values of a head" {
+  let head = """
+    title: Rice, in a pot
+    quoted: "a \\"b\\": \\\\ #c"
+    single: 'it''s # so'
+    empty:
+    tags: [food, "slow, very", 3]
+    steps:
+      - Wash it
+      - 'Cook: 12 min'
+    flat:
+    - a
+    place:
+      country: no
+      height: 12.5
+
+    last: true
+    """
+  let found = read_head(head).value
+  expect found?.value.get("title") == .text("Rice, in a pot")
+  expect found?.value.get("quoted") == .text("a \"b\": \\ #c")
+  expect found?.value.get("single") == .text("it's # so")
+  expect found?.value.get("empty") == .null
+  expect found?.value.get("tags") == .list([.text("food"), .text("slow, very"), .text("3")])
+  expect found?.value.get("steps") == .list([.text("Wash it"), .text("Cook: 12 min")])
+  expect found?.value.get("flat") == .list([.text("a")])
+  expect found?.value.get("place") == .object(["country": .text("no"), "height": .text("12.5")])
+  expect found?.value.get("last") == .text("true")
+  expect found?.lines["title"] == 2
+  expect found?.lines["steps.1"] == 9
+  expect found?.lines["place.height"] == 14
+  expect found?.lines["last"] == 16
+}
+
+test "the type says what a value is" {
+  let head =
+    "title: 2026\nday: 2026-12-25\ntags: [1, true]\norder: 12\ndraft: true\nplace:\n  country: no\n  height: 3"
+  let post = Post(
+    "2026",
+    day: Date(2026, 12, 25),
+    tags: ["1", "true"],
+    order: 12,
+    draft: true,
+    place: Place("no", height: 3.0),
+  )
+  expect decode_head<Post>(head).value == post
+  expect decode_head<Post>("title: a").value == Post("a")
+  expect decode_head<Post>("title: a\nday:\nplace:").value == Post("a")
+}
+
+test "mistakes in a head have a line" {
+  let mistakes = [
+    "title",
+    "title:Rice",
+    "title: a\ntitle: b",
+    "title: a: b",
+    "title: a #b",
+    "title: *a",
+    "title: {a: b}",
+    "title: |\n  a",
+    "title: \"a",
+    "title: \"a\" b",
+    "title: \"\\q\"",
+    "title: a\ntags: [a",
+    "title: a\ntags: [a] b",
+    "title: a\ntags: [[a]]",
+    "title: a\ntags:\n  - a\n  -b",
+    "title: a\nplace:\n    country: a",
+    "title: a\nplace:\n  country:\n    a: b",
+    "title: a\n  b: c",
+    "# title: a",
+    "\ttitle: a",
+  ]
+  for mistake in mistakes { expect read_head(mistake).value == none }
+  expect message("title: a\n\ntags: [a") == "4: a list is `[a, b]`, in one line"
+  expect message("title: a\norder: first") == "3: `order`: expected a number but found a text"
+  expect message("title: a\nplace:\n  country: a\n  height: high")
+    == "5: `place.height`: expected a number but found a text"
+  expect message("order: 1") == "1: `title`: there is no \"title\""
+}

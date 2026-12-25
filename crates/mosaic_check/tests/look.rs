@@ -344,6 +344,12 @@ fn how_files_are_imported() {
     let mut files = project.files();
     let library = files.find(|file| project.is_std(*file)).expect("a library");
     assert_eq!(path(library, own), None);
+    let markdown = project.find("std/ui/markdown.mos").expect("Markdown");
+    assert_eq!(path(markdown, own).as_deref(), Some("markdown"));
+    let blocks = project
+        .find("std/ui/markdown_blocks.mos")
+        .expect("a part of it");
+    assert_eq!(path(blocks, own), None);
 }
 
 #[test]

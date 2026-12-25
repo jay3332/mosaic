@@ -85,6 +85,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("List.sorted", "sort order"),
     ("Load", "loading pending async state failed"),
     ("Map", "dictionary hash object table"),
+    ("Markdown", "commonmark md richtext formatted chat html"),
     ("Menu", "dropdown context right click actions"),
     ("MenuButton", "dropdown kebab more"),
     ("Motion", "animation easing curve"),
