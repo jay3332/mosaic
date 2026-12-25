@@ -67,12 +67,52 @@ const char *mos_foreign_text(mos_str s, mos_at at) {
 
 bool mos_foreign_char(uint32_t c) { return c < 0xD800 || (c > 0xDFFF && c <= 0x10FFFF); }
 
-// Null when it isn't UTF-8.
+// How many bytes belong together here: those of a character, or the beginning of one that doesn't go on.
+static size_t mos_foreign_part(const uint8_t *at, size_t left, bool *is_whole) {
+  uint8_t first = at[0], low = 0x80, high = 0xBF;
+  size_t more = first < 0x80 ? 0 : first < 0xE0 ? 1 : first < 0xF0 ? 2 : 3;
+  *is_whole = false;
+  if ((first >= 0x80 && first < 0xC2) || first > 0xF4) return 1;
+  if (first == 0xE0) low = 0xA0;
+  if (first == 0xED) high = 0x9F;
+  if (first == 0xF0) low = 0x90;
+  if (first == 0xF4) high = 0x8F;
+  for (size_t i = 1; i <= more; i++) {
+    if (i >= left || at[i] < low || at[i] > high) return i;
+    low = 0x80;
+    high = 0xBF;
+  }
+  *is_whole = true;
+  return more + 1;
+}
+
+// Each part that isn't a character becomes U+FFFD, as in browsers. Writes nothing without `to`, and gives the number of bytes.
+static size_t mos_foreign_mend(const uint8_t *from, size_t bytes, uint8_t *to) {
+  static const uint8_t replacement[3] = {0xEF, 0xBF, 0xBD};
+  size_t count = 0;
+  for (size_t i = 0; i < bytes;) {
+    bool is_whole;
+    size_t part = mos_foreign_part(from + i, bytes - i, &is_whole), more = is_whole ? part : sizeof replacement;
+    if (to) memcpy(to + count, is_whole ? from + i : replacement, more);
+    count += more;
+    i += part;
+  }
+  return count;
+}
+
 static mos_str mos_foreign_utf8(const uint8_t *from, size_t bytes) {
   if (bytes > MOS_STR_MOST) mos_stop_memory();
   mos_bytes given = mos_bytes_new((uint32_t)bytes);
   if (bytes) memcpy(given->at, from, bytes), given->head.count = (uint32_t)bytes;
   mos_str s = mos_str_from_bytes(given);
+  mos_bytes_drop(given);
+  if (MOS_LIKELY(s != NULL)) return s;
+  size_t count = mos_foreign_mend(from, bytes, NULL);
+  if (count > MOS_STR_MOST) mos_stop_memory();
+  given = mos_bytes_new((uint32_t)count);
+  mos_foreign_mend(from, bytes, given->at);
+  given->head.count = (uint32_t)count;
+  s = mos_str_from_bytes(given);
   mos_bytes_drop(given);
   return s;
 }
@@ -137,7 +177,7 @@ bool mos_unpack_str(mos_unpack *u, mos_str *to) {
   if (!MOS_UNPACK(u, bytes) || bytes > (size_t)(u->end - u->at)) return false;
   *to = mos_foreign_utf8(u->at, bytes);
   u->at += bytes;
-  return *to != NULL;
+  return true;
 }
 bool mos_unpack_handle(mos_unpack *u, mos_foreign *to, void (*close)(void *handle)) {
   void *handle;
@@ -146,10 +186,7 @@ bool mos_unpack_handle(mos_unpack *u, mos_foreign *to, void (*close)(void *handl
   return true;
 }
 
-mos_str mos_answer_message(const mos_answer *answer) {
-  mos_str message = mos_foreign_utf8(answer->at, answer->count);
-  return message ? message : mos_foreign_string("");
-}
+mos_str mos_answer_message(const mos_answer *answer) { return mos_foreign_utf8(answer->at, answer->count); }
 
 mos_unpack mos_answer_given(const mos_answer *answer, const char *function, const char *type, mos_at at) {
   if (answer->state == MOS_FAILED) mos_stop("extern.failed", (const char *)answer->at, answer->count, at);

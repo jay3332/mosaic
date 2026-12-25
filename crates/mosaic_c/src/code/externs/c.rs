@@ -343,15 +343,13 @@ impl<'p> Cx<'p> {
                 if *optional {
                     _ = writeln!(
                         out,
-                        "  {to} = {value} ? mos_foreign_string({value}) : NULL;\n  if ({value} && !{to}) {}",
-                        stop("a text that isn't UTF-8")
+                        "  {to} = {value} ? mos_foreign_string({value}) : NULL;"
                     );
                 } else {
                     _ = writeln!(
                         out,
-                        "  if (!{value}) {}\n  {to} = mos_foreign_string({value});\n  if (!{to}) {}",
-                        stop("null"),
-                        stop("a text that isn't UTF-8")
+                        "  if (!{value}) {}\n  {to} = mos_foreign_string({value});",
+                        stop("null")
                     );
                 }
             }

@@ -61,7 +61,7 @@ const char *greet(const char *name) {
   static char text[64] = "Hi ";
   if (!name) return "Hi";
   if (!strcmp(name, "nobody")) return NULL;
-  if (!strcmp(name, "broken")) return "\xC3(";
+  if (!strcmp(name, "broken")) return "\xC3(\xE2\x82\xE2\x82\xAC\xFF";
   strcpy(text + 3, name);
   return text;
 }
@@ -281,10 +281,11 @@ fn a_library_in_c() {
     case(&mut b, T::STR, is_no("null", "string", "greet"), &|f| {
         f.call(greet, vec![string("nobody")])
     });
+    // `E2 82` is one part of a character, and `FF` never is any.
     case(
         &mut b,
         T::STR,
-        is_no("a text that isn't UTF-8", "string", "greet"),
+        value("\"\u{fffd}(\u{fffd}€\u{fffd}\""),
         &|f| f.call(greet, vec![string("broken")]),
     );
     case(&mut b, T::STR, stop("extern.argument", "*"), &|f| {

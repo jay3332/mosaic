@@ -37,7 +37,7 @@ void mos_foreign_end(void); // at the end of the program: closes all that are op
 
 const char *mos_foreign_text(mos_str s, mos_at at); // for C, with a zero at its end: stops when there is one in it
 bool mos_foreign_char(uint32_t c); // whether it is a character
-mos_str mos_foreign_string(const char *text); // null when it isn't UTF-8
+mos_str mos_foreign_string(const char *text); // with U+FFFD for what isn't UTF-8
 
 // "the foreign function `open` gave null, which isn't a `Database`"
 MOS_NORETURN MOS_COLD void mos_stop_result(const char *function, const char *value, const char *type, mos_at at);
