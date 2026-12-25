@@ -109,6 +109,9 @@ pub fn open(what: Option<&str>) -> Result<(Workspace, Subject), Failure> {
                 if !is_name(what) {
                     return failure;
                 }
+                if in_files(&nothing, library(&nothing)).iter().any(|c| c.name == what) {
+                    return is_generic(what);
+                }
                 Failure::usage(format!("there is no package here that could have `{what}`"))
                     .hint(format!("Name the file too, as in `cards.mos:{what}`, or go to the folder of the package."))
             })?;
@@ -255,12 +258,10 @@ impl Subject {
         let mut failure = Failure::usage(format!("{place} has no component `{name}`"));
         let library = in_files(workspace, library(workspace).filter(|_| file.is_none()));
         let near = |all: &[Found<'_>]| closest(name, all.iter().map(|c| c.name)).map(str::to_owned);
-        if own.len() > LISTED || own.is_empty() {
-            let near = near(&own).or_else(|| near(&library));
-            failure
-                .hints
-                .extend(near.map(|near| format!("Is it `{near}`?")));
-        } else if let Some(near) = near(&library).filter(|_| near(&own).is_none()) {
+        if let Some(near) = near(&own) {
+            return Err(failure.hint(format!("Is it `{near}`?")));
+        }
+        if let Some(near) = near(&library) {
             failure = failure.hint(format!("The library has `{near}`."));
         }
         if !own.is_empty() {

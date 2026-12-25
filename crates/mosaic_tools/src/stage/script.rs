@@ -334,8 +334,10 @@ fn take(
                 .map(|i| program.services[i.service].name);
             of.is_some_and(|of| of == service.as_str())
         };
-        let all: Vec<_> = program.comps.iter().filter(implements).collect();
+        let mut all: Vec<_> = program.comps.iter().filter(implements).collect();
         let Some(found) = all.iter().find(|c| c.name == by.as_str()) else {
+            // What it does by itself has the name of the service.
+            all.retain(|c| c.name != service.as_str());
             let names: Vec<_> = all.iter().map(|c| format!("`{}`", c.name)).collect();
             let hint = match names.is_empty() {
                 true => format!("Write one with `service {by} for {service} {{ … }}`."),
