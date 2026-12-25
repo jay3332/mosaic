@@ -165,6 +165,7 @@ export default grammar({
 
     function_declaration: $ => seq(
       optional($.modifiers),
+      optional('const'),
       'func',
       field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
       optional(field('type_parameters', $.type_parameters)),
@@ -223,7 +224,11 @@ export default grammar({
     ),
     enum_case: $ => seq('case', field('name', $._any_name), optional(field('payload', $.payload))),
     payload: $ => seq('(', commaSep($.payload_part), ')'),
-    payload_part: $ => seq(optional(seq(field('name', $._lower_name), ':')), field('type', $.type)),
+    payload_part: $ => seq(
+      optional(seq(field('name', $._lower_name), ':')),
+      field('type', $.type),
+      optional($._initializer),
+    ),
 
     type_declaration: $ => prec.right(seq(
       optional($.modifiers),

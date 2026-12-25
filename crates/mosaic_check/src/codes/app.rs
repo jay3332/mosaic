@@ -73,7 +73,7 @@ app Greeter {
     ),
     error(
         "app.setting",
-        "The app has no such setting",
+        "The app has no such setting, or it takes another value",
         "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
         r#"
 component Hello { Text("Hello") }
@@ -225,6 +225,21 @@ component Foot {
   Link("About us", href: "/about")
 }
 "##,
+    ),
+    error(
+        "shortcut.text",
+        "This is no text of a shortcut",
+        "A `Shortcut` has one small letter, digit or sign, and says everything else beside it: `shift: true`, `alt: true`. Without that it is Command and the letter on Apple's systems, and Control and the letter elsewhere. `Shortcut.types(\"n\")` is a letter alone, and `Shortcut.key(.f5)` a key that has a name.",
+        r#"
+component Bar {
+  Keys(shortcut: Shortcut("Ctrl+Shift+Z"))
+}
+"#,
+        r#"
+component Bar {
+  Keys(shortcut: Shortcut("z", shift: true))
+}
+"#,
     ),
     error(
         "route.none",

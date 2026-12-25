@@ -7,7 +7,7 @@ use std::rc::Rc;
 use mosaic_base::Symbol;
 
 use super::dom::Dom;
-use super::value::{Kind, Obj, Slot, V, int32, number_text};
+use super::value::{Kind, Obj, Slot, Steps, V};
 use crate::js::tree::{Binary, Binding, Call, ForOf, FuncKind, Prop, StmtKind, Try, Unary};
 use crate::js::{Expr, Func, Script, Stmt, Var};
 
@@ -17,7 +17,11 @@ pub(super) enum Stop<'a> {
     Throws(V<'a>),
     /// It can't be known here: it depends on the visitor or on something that happens later, or this has never been needed.
     Asks(String),
+    /// A generator function waits, with what it gives to who runs it. What it does after that isn't part of the first screen.
+    Waits(V<'a>),
 }
+
+const LATER: &str = "something that happens later";
 
 pub(super) type Result<'a, T = V<'a>> = std::result::Result<T, Stop<'a>>;
 
@@ -87,7 +91,7 @@ impl<'a> Scope<'a> {
 
 /// How many calls may be inside of each other, and how many expressions there may be in all.
 const DEEPEST: u32 = 2000;
-const LONGEST: u64 = 30_000_000;
+const LONGEST: u64 = 5_000_000;
 
 /// A browser that has loaded the script.
 pub(super) struct Browser<'a> {
@@ -107,6 +111,8 @@ pub(super) struct Browser<'a> {
     pub made: RefCell<Vec<(super::dom::Id, super::dom::Id)>>,
     /// Whether something was asked for that calls back later.
     pub waits: Cell<bool>,
+    /// JavaScript that has to be true for the page to be right.
+    pub assumed: RefCell<Vec<String>>,
     depth: Cell<u32>,
     steps: Cell<u64>,
 }
@@ -115,8 +121,8 @@ pub(super) fn asks<'a, T>(what: impl Into<String>) -> Result<'a, T> {
     Err(Stop::Asks(what.into()))
 }
 
-pub(super) fn error<'a>(what: &str) -> V<'a> {
-    let error = V::object(Kind::Error);
+pub(super) fn error<'a>(kind: &'static str, what: &str) -> V<'a> {
+    let error = V::object(Kind::Error(kind));
     if let V::Obj(o) = &error {
         let message = Slot::Value(V::str(what));
         o.props.borrow_mut().set(Symbol::new("message"), message);
@@ -125,7 +131,7 @@ pub(super) fn error<'a>(what: &str) -> V<'a> {
 }
 
 pub(super) fn type_error<'a, T>(what: &str) -> Result<'a, T> {
-    Err(Stop::Throws(error(what)))
+    Err(Stop::Throws(error("TypeError", what)))
 }
 
 impl<'a> Browser<'a> {
@@ -148,6 +154,7 @@ impl<'a> Browser<'a> {
             place: place.to_owned(),
             made: RefCell::default(),
             waits: Cell::new(false),
+            assumed: RefCell::default(),
             depth: Cell::new(0),
             steps: Cell::new(0),
         }
@@ -229,12 +236,37 @@ impl<'a> Browser<'a> {
         args: Vec<V<'a>>,
     ) -> Result<'a> {
         if func.kind == FuncKind::Generator {
-            self.waits.set(true);
-            return Ok(V::object(Kind::Task));
+            let scope = scope.clone();
+            let steps = Steps {
+                func,
+                scope,
+                this,
+                args,
+            };
+            return Ok(V::object(Kind::Steps(Cell::new(Some(Box::new(steps))))));
         }
         if func.is_async {
-            return asks("something that takes time");
+            self.waits.set(true);
+            return Ok(V::object(Kind::Promise));
         }
+        self.enter(func, scope, this, args)
+    }
+
+    /// `steps.next()`, `steps.return()` and `yield* steps`: runs what a generator function does before it waits.
+    pub fn go_on(&self, steps: &Cell<Option<Box<Steps<'a>>>>) -> Result<'a> {
+        let Some(steps) = steps.take() else {
+            return asks(LATER);
+        };
+        self.enter(steps.func, &steps.scope, steps.this, steps.args)
+    }
+
+    fn enter(
+        &self,
+        func: &'a Func,
+        scope: &Rc<Scope<'a>>,
+        this: V<'a>,
+        args: Vec<V<'a>>,
+    ) -> Result<'a> {
         if self.depth.get() > DEEPEST {
             return asks("too many calls inside of each other");
         }
@@ -414,7 +446,7 @@ impl<'a> Browser<'a> {
             }
             StmtKind::ForOf(of) => {
                 if of.waits {
-                    return asks("something that takes time");
+                    return asks(LATER);
                 }
                 return self.for_of(of, scope, ends);
             }
@@ -481,7 +513,7 @@ impl<'a> Browser<'a> {
             result = self.block(body, &own);
         }
         if let Some(last) = &of.finally
-            && !matches!(result, Err(Stop::Asks(_)))
+            && !matches!(result, Err(Stop::Asks(_) | Stop::Waits(_)))
         {
             match self.block(last, scope)? {
                 Flow::Next => {}
@@ -544,10 +576,16 @@ impl<'a> Browser<'a> {
             Expr::Unary(op, of) => self.unary(*op, of, scope)?,
             Expr::Update { up, prefix, of } => {
                 let place = self.place(of, scope)?;
-                let old = self.number(&self.read(&place, scope)?)?;
-                let new = if *up { old + 1.0 } else { old - 1.0 };
-                self.write(&place, V::Num(new), scope)?;
-                V::Num(if *prefix { new } else { old })
+                let old = self.read(&place, scope)?;
+                let by = if *up { Binary::Add } else { Binary::Sub };
+                let one = if matches!(old, V::Big(_)) {
+                    V::Big(1)
+                } else {
+                    V::Num(1.0)
+                };
+                let new = self.binary(by, &old, &one)?;
+                self.write(&place, new.clone(), scope)?;
+                if *prefix { new } else { old }
             }
             Expr::Binary(op, sides) => {
                 let left = self.expr(&sides.0, scope)?;
@@ -573,11 +611,16 @@ impl<'a> Browser<'a> {
             }
             Expr::Call(call) => self.call_expr(call, scope)?.unwrap_or(V::Undefined),
             Expr::New(call) => {
-                let Expr::Global(name) = &call.callee else {
-                    return asks("a class");
+                let name = match &call.callee {
+                    Expr::Global(name) => *name,
+                    // `Intl.Segmenter`
+                    Expr::Member(of, part, _) if let Expr::Global(of) = **of => {
+                        Symbol::new(&format!("{of}.{}", part.text))
+                    }
+                    _ => return asks("a class"),
                 };
                 let args = self.exprs(&call.args, scope)?;
-                self.make(*name, args)?
+                self.make(name, args)?
             }
             Expr::Member(..) | Expr::Index(..) => self
                 .chained(e, scope)?
@@ -589,11 +632,24 @@ impl<'a> Browser<'a> {
                 }
                 last
             }
-            Expr::Big(_) => return asks("whole numbers of 64 bits"),
+            Expr::Big(digits) => match digits.as_str().parse() {
+                Ok(n) => V::Big(n),
+                Err(_) => return asks("a BigInt in another base"),
+            },
             Expr::Raw(_) => return asks("JavaScript of the program"),
-            Expr::Yield(_) | Expr::YieldAll(_) | Expr::Await(_) => {
-                return asks("something that takes time");
+            Expr::Yield(value) => {
+                self.waits.set(true);
+                let value = match value {
+                    Some(value) => self.expr(value, scope)?,
+                    None => V::Undefined,
+                };
+                return Err(Stop::Waits(value));
             }
+            Expr::YieldAll(steps) => match self.expr(steps, scope)?.kind() {
+                Some(Kind::Steps(steps)) => self.go_on(steps)?,
+                _ => return asks("`yield*` with a list"),
+            },
+            Expr::Await(_) => return asks(LATER),
             Expr::Hole | Expr::Spread(_) => unreachable!("lists and calls look at these"),
         })
     }
@@ -724,23 +780,6 @@ impl<'a> Browser<'a> {
         self.unary_of(op, &v)
     }
 
-    fn unary_of(&self, op: Unary, v: &V<'a>) -> Result<'a> {
-        if let Some(Kind::Either(light, dark)) = v.kind() {
-            return Ok(V::either(
-                self.unary_of(op, light)?,
-                self.unary_of(op, dark)?,
-            ));
-        }
-        Ok(match op {
-            Unary::Not => V::Bool(!self.is_true(&v)?),
-            Unary::Neg => V::Num(-self.number(&v)?),
-            Unary::Plus => V::Num(self.number(&v)?),
-            Unary::BitNot => V::Num(f64::from(!int32(self.number(&v)?))),
-            Unary::Typeof => V::str(v.type_name()),
-            Unary::Void | Unary::Delete => V::Undefined,
-        })
-    }
-
     fn assign(
         &self,
         op: Option<Binary>,
@@ -820,139 +859,6 @@ impl<'a> Browser<'a> {
             Place::Parts(_) => return asks("an assignment to something else"),
         }
         Ok(())
-    }
-
-    fn binary(&self, op: Binary, a: &V<'a>, b: &V<'a>) -> Result<'a> {
-        if let Some(Kind::Either(light, dark)) = a.kind() {
-            return Ok(V::either(
-                self.binary(op, light, b)?,
-                self.binary(op, dark, b)?,
-            ));
-        }
-        if let Some(Kind::Either(light, dark)) = b.kind() {
-            return Ok(V::either(
-                self.binary(op, a, light)?,
-                self.binary(op, a, dark)?,
-            ));
-        }
-        self.see(a)?;
-        self.see(b)?;
-        let numbers = || Ok((self.number(a)?, self.number(b)?));
-        let whole = |f: fn(i32, i32) -> i32| {
-            let (a, b) = numbers()?;
-            Ok(V::Num(f64::from(f(int32(a), int32(b)))))
-        };
-        let compare = |f: fn(std::cmp::Ordering) -> bool| {
-            if let (V::Str(a), V::Str(b)) = (a, b) {
-                return Ok(V::Bool(f(a.encode_utf16().cmp(b.encode_utf16()))));
-            }
-            let (a, b) = numbers()?;
-            Ok(V::Bool(a.partial_cmp(&b).is_some_and(f)))
-        };
-        match op {
-            Binary::Add => {
-                let is_text = |v: &V| matches!(v, V::Str(_) | V::Obj(_));
-                if is_text(a) || is_text(b) {
-                    return Ok(V::str(self.text(a)?.to_string() + &self.text(b)?));
-                }
-                numbers().map(|(a, b)| V::Num(a + b))
-            }
-            Binary::Sub => numbers().map(|(a, b)| V::Num(a - b)),
-            Binary::Mul => numbers().map(|(a, b)| V::Num(a * b)),
-            Binary::Div => numbers().map(|(a, b)| V::Num(a / b)),
-            Binary::Rem => numbers().map(|(a, b)| V::Num(a % b)),
-            Binary::Pow => numbers().map(|(a, b)| V::Num(a.powf(b))),
-            Binary::BitAnd => whole(|a, b| a & b),
-            Binary::BitOr => whole(|a, b| a | b),
-            Binary::BitXor => whole(|a, b| a ^ b),
-            Binary::Shl => whole(|a, b| a.wrapping_shl(b as u32)),
-            Binary::Shr => whole(|a, b| a.wrapping_shr(b as u32)),
-            Binary::UShr => {
-                let (a, b) = numbers()?;
-                let shifted = (int32(a) as u32).wrapping_shr(int32(b) as u32);
-                Ok(V::Num(f64::from(shifted)))
-            }
-            Binary::Eq => Ok(V::Bool(a.is(b))),
-            Binary::Ne => Ok(V::Bool(!a.is(b))),
-            Binary::LooseEq => self.is_like(a, b).map(V::Bool),
-            Binary::LooseNe => self.is_like(a, b).map(|is| V::Bool(!is)),
-            Binary::Lt => compare(std::cmp::Ordering::is_lt),
-            Binary::Le => compare(std::cmp::Ordering::is_le),
-            Binary::Gt => compare(std::cmp::Ordering::is_gt),
-            Binary::Ge => compare(std::cmp::Ordering::is_ge),
-            Binary::In => {
-                let name = self.key(a)?;
-                Ok(V::Bool(self.own(b, name)?.is_some()))
-            }
-            Binary::InstanceOf => asks("`instanceof`"),
-            Binary::And | Binary::Or | Binary::Else => {
-                unreachable!("those don't need both sides")
-            }
-        }
-    }
-
-    /// `==`
-    fn is_like(&self, a: &V<'a>, b: &V<'a>) -> Result<'a, bool> {
-        Ok(match (a, b) {
-            _ if a.is_nothing() || b.is_nothing() => a.is_nothing() && b.is_nothing(),
-            (V::Str(_), V::Str(_)) | (V::Obj(_), V::Obj(_)) => a.is(b),
-            (V::Obj(_), _) | (_, V::Obj(_)) => return asks("whether an object is a number"),
-            _ => self.number(a)? == self.number(b)?,
-        })
-    }
-
-    // Conversions
-
-    /// Fails for a value that isn't known.
-    pub fn see(&self, v: &V<'a>) -> Result<'a, ()> {
-        v.secret().map_or(Ok(()), asks)
-    }
-
-    pub fn is_true(&self, v: &V<'a>) -> Result<'a, bool> {
-        match v.truth() {
-            Some(is_true) => Ok(is_true),
-            None => asks(v.secret().unwrap_or_default()),
-        }
-    }
-
-    pub fn number(&self, v: &V<'a>) -> Result<'a, f64> {
-        match v.number() {
-            Some(x) => Ok(x),
-            None => asks(v.secret().unwrap_or("an object as a number")),
-        }
-    }
-
-    pub fn text(&self, v: &V<'a>) -> Result<'a, Rc<str>> {
-        Ok(match v {
-            V::Undefined => "undefined".into(),
-            V::Null => "null".into(),
-            V::Bool(b) => b.to_string().into(),
-            V::Num(x) => number_text(*x).into(),
-            V::Str(text) => text.clone(),
-            V::Obj(o) => match &o.kind {
-                Kind::List(_) => self.join(v, ",")?.into(),
-                Kind::Regex(text) => text.as_str().into(),
-                _ => return asks(v.secret().unwrap_or("an object as text")),
-            },
-        })
-    }
-
-    pub fn join(&self, list: &V<'a>, between: &str) -> Result<'a, String> {
-        let mut out = String::new();
-        for (i, item) in self.items(list)?.iter().enumerate() {
-            if i > 0 {
-                out.push_str(between);
-            }
-            if !item.is_nothing() {
-                out.push_str(&self.text(item)?);
-            }
-        }
-        Ok(out)
-    }
-
-    /// The name of a property.
-    pub fn key(&self, v: &V<'a>) -> Result<'a, Symbol> {
-        self.text(v).map(|text| Symbol::new(&text))
     }
 
     // Properties of our own objects

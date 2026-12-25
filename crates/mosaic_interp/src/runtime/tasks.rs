@@ -7,6 +7,7 @@ use mosaic_ir::{FuncId, OUTDATED_FOR};
 
 use super::Runtime;
 use super::time::{Timer, Wakes};
+use super::turns::Begun;
 use crate::code::Chunk;
 use crate::context::{Cx, Outside};
 use crate::instance::{Flags, Outdated, Scope};
@@ -300,6 +301,10 @@ impl Runtime {
                 state.known = value;
                 state.run.take()
             };
+            self.begun = Some(Begun {
+                what: "this `watch` starts again and again, because what it changes leads back to what it watches",
+                at: watch.span,
+            });
             self.work()?;
             started = true;
             self.now.begin_code();
@@ -344,6 +349,10 @@ impl Runtime {
             if !self.load_is_due(scope, at)? {
                 self.load_is_current(scope, at);
             } else if !self.load_may_go_on(scope, at)? {
+                self.begun = Some(Begun {
+                    what: "this `async computed` starts again and again, because what it leads to changes what it uses",
+                    at: scope.plan.loads[at].span,
+                });
                 self.work()?;
                 started = true;
                 self.now.begin_code();

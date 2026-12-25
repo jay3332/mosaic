@@ -1,0 +1,301 @@
+//! A program for the system that this runs on: for its windows, or for a terminal.
+
+use std::path::{Path, PathBuf};
+use std::{env, fs};
+
+use mosaic_base::Diagnostic;
+use mosaic_bundle::Kind;
+use mosaic_c::driver::{self, Link, Links};
+use mosaic_c::target::System;
+use mosaic_c::whole::{self, Front, Library, Whole};
+use mosaic_c::{Options as How, Target};
+use mosaic_check::Checked;
+use mosaic_check::package::Loader;
+use mosaic_ir::App;
+
+use super::folder::Folder;
+use super::{Content, Options, Said, level, parts};
+use crate::answer::Failure;
+use crate::files::{describe, shown};
+use crate::workspace::Workspace;
+
+/// The license texts of everything in a program, in a file beside it.
+const NOTICES: &str = "licenses.txt";
+
+/// Builds a program that was checked and has an `app`.
+pub fn build(
+    workspace: &Workspace,
+    checked: &Checked,
+    options: &Options,
+    target: &str,
+    place: &Path,
+) -> Result<Said, Failure> {
+    let Some(app) = checked.program.app.as_ref() else {
+        return Err(Failure::tool("the program has no `app`"));
+    };
+    let in_terminal = target == "terminal";
+    let files = assets(workspace, checked);
+    let kinds: &[Kind] = match target {
+        // Whoever looks for mistakes gives nothing away.
+        "macos" if options.develop => &[Kind::MacApp],
+        "macos" => &[Kind::MacApp, Kind::Dmg],
+        // Only the program itself fits into an `.exe`.
+        "windows" if files.is_empty() => &[Kind::Exe],
+        "windows" => &[Kind::Msi],
+        _ => &[],
+    };
+    let mut about = about(workspace, checked, app)?;
+    let host = Target::host();
+    about.notices = notices(host, in_terminal);
+    // Before the work, so that nobody waits for a mistake in the description.
+    if !kinds.is_empty() {
+        about.files.clone_from(&files);
+    }
+    if let Some(error) = about.check(kinds).into_iter().next() {
+        return Err(refused(&error));
+    }
+    let mut folder = Folder::new(place)?;
+    let how = if options.develop {
+        How::develop(host)
+    } else {
+        let optimize = options.optimize.as_deref();
+        How::release(host, optimize.map_or(app.optimize, level))
+    };
+    let links = links(workspace, host);
+    let cache = Loader::default().cache.join("build");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let ready = ready_library(host);
+    let library = match &ready {
+        Some(library) => Library::File(library),
+        None if root.join("crates/mosaic_rt/tools/build.py").is_file() => Library::Source(&root),
+        None => {
+            return Err(Failure::tool(
+                "the library with windows, text and pictures isn't there, which every program needs",
+            )
+            .hint("Name its file in `MOSAIC_LIBRARY`, or install Mosaic again."));
+        }
+    };
+    let name = format!("{}{}", about.command, host.program_suffix());
+    // Packages take the program from there.
+    let work = (!kinds.is_empty()).then(|| folder.path().join(".program"));
+    if let Some(work) = &work {
+        fs::create_dir(work).map_err(|e| unwritable(place, &e))?;
+    }
+    let program = work.as_deref().unwrap_or(folder.path()).join(&name);
+    let front = if in_terminal {
+        Front::Terminal
+    } else {
+        Front::Window
+    };
+    // It isn't a part of the result.
+    let list = options.explain.then(|| {
+        let name = format!("mosaic-{}-{target}.map", std::process::id());
+        env::temp_dir().join(name)
+    });
+    let link: Vec<String> = list
+        .iter()
+        .filter_map(|list| wish_for_list(host, list))
+        .collect();
+    let whole = Whole {
+        options: &how,
+        component: None,
+        fronts: &[front],
+        library,
+        extra: &[],
+        link: &link,
+        links: &links,
+        cache: &cache,
+        program: &program,
+    };
+    let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
+    let mut content = Content::default();
+    if let Some(list) = list {
+        // Paths in it don't have to be text.
+        let text = fs::read(&list).unwrap_or_default();
+        _ = fs::remove_file(&list);
+        let text = String::from_utf8_lossy(&text);
+        content.parts = parts::of_program(&text, &checked.program, workspace.project());
+        if content.parts.is_empty() {
+            let note = "The linker here doesn't say what takes the space.";
+            content.notes.push(note.to_owned());
+        }
+    }
+    if let Err(error) = built {
+        return wrong(error).map(Err);
+    }
+    if let Some(work) = work {
+        let programs = [mosaic_bundle::Program::read(&program).map_err(|e| refused(&e))?];
+        let how = mosaic_bundle::Options::default();
+        for kind in kinds {
+            let made = mosaic_bundle::bundle(&about, &programs, *kind, &how, folder.path());
+            for package in made.map_err(|e| refused(&e))? {
+                let name = package.path.file_name().unwrap_or_default();
+                folder.has(&name.to_string_lossy(), package.size);
+            }
+        }
+        fs::remove_dir_all(work).map_err(|e| unwritable(place, &e))?;
+    } else {
+        let size = fs::metadata(&program).map_err(|e| unwritable(place, &e))?;
+        folder.has(&name, size.len());
+        for file in files {
+            let bytes = fs::read(&file.path).map_err(|error| {
+                let place = shown(&file.path);
+                Failure::tool(format!("`{place}` can't be read: {}", describe(&error)))
+            })?;
+            folder.write(&format!("assets/{}", file.name), &bytes)?;
+        }
+        folder.write(NOTICES, about.notices.as_bytes())?;
+    }
+    content.files = folder.finish()?;
+    Ok(Ok(content))
+}
+
+/// Asks the linker for a list of what it puts into the program. Microsoft's has one without the crates.
+fn wish_for_list(host: Target, list: &Path) -> Option<String> {
+    let option = match host.system {
+        System::MacOs => "-map",
+        System::Windows { gnu: false } => return None,
+        _ => "-Map",
+    };
+    Some(format!("-Wl,{option},{}", list.display()))
+}
+
+/// A finished library, for computers without the source of Mosaic.
+fn ready_library(host: Target) -> Option<PathBuf> {
+    if let Some(named) = env::var_os("MOSAIC_LIBRARY").filter(|name| !name.is_empty()) {
+        return Some(named.into());
+    }
+    let program = env::current_exe().ok()?;
+    let below = format!("../lib/mosaic/{}/libmosaic_rt.a", host.rust_name());
+    let library = program.parent()?.join(below);
+    library.is_file().then_some(library)
+}
+
+/// What packages say about the app.
+fn about(
+    workspace: &Workspace,
+    checked: &Checked,
+    app: &App,
+) -> Result<mosaic_bundle::App, Failure> {
+    let version = if app.version.is_empty() {
+        let own = workspace.package().version.as_ref();
+        own.map_or_else(|| "0.0.0".to_owned(), ToString::to_string)
+    } else {
+        app.version.clone()
+    };
+    let mut about = mosaic_bundle::App::new(&app.title, &app.id, &version);
+    if let Some(icon) = &app.icon {
+        let mut all = checked.assets.iter();
+        let asset = all.find(|asset| asset.name == *icon);
+        let from = asset.and_then(|asset| workspace.project().place_of_asset(asset));
+        if let Some(from) = from {
+            about.icon = Some(fs::read(&from).map_err(|error| {
+                Failure::tool(format!(
+                    "`{}` can't be read: {}",
+                    shown(&from),
+                    describe(&error)
+                ))
+            })?);
+        }
+    }
+    let license = workspace.package().folder.join("LICENSE");
+    about.license = fs::read_to_string(license).unwrap_or_default();
+    Ok(about)
+}
+
+fn assets(workspace: &Workspace, checked: &Checked) -> Vec<mosaic_bundle::File> {
+    let files = checked.assets.iter().filter_map(|asset| {
+        Some(mosaic_bundle::File {
+            name: asset.name.clone(),
+            path: workspace.project().place_of_asset(asset)?,
+        })
+    });
+    files.collect()
+}
+
+fn notices(host: Target, in_terminal: bool) -> String {
+    let front: &[&str] = if in_terminal {
+        &["terminal"]
+    } else {
+        &["desktop", "accessibility", "x11", "wayland"]
+    };
+    let features = [&["shaping", "images", "picture-emoji"], front].concat();
+    // Icons are a part of the usual controls.
+    let all = mosaic_rt::notices::notices(host.rust_name(), &features, true);
+    mosaic_rt::notices::as_text(&all)
+}
+
+/// What the packages say about C libraries.
+fn links(workspace: &Workspace, host: Target) -> Links {
+    let mut links = Links::default();
+    for package in &workspace.loaded().packages {
+        for link in &package.links {
+            let settings = link.for_target(host.system.name());
+            links.add(
+                &package.folder,
+                &Link {
+                    library: &link.library,
+                    include: &settings.include,
+                    folders: &settings.folders,
+                    sources: &settings.sources,
+                    is_static: settings.is_static,
+                },
+            );
+        }
+    }
+    links
+}
+
+/// Whether the program is to blame or something on this computer.
+fn wrong(error: whole::Error) -> Result<Vec<Diagnostic>, Failure> {
+    match error {
+        whole::Error::Program(found) => Ok(vec![*found]),
+        whole::Error::Problems(problems) => {
+            let found = problems.into_iter().map(|problem| {
+                let message = format!("native programs can't have this yet: {}", problem.text);
+                Diagnostic::error("program.unsupported", problem.span, message)
+            });
+            Ok(found.collect())
+        }
+        whole::Error::Build(driver::Error::Library { span, .. }) => {
+            let text = error.to_string();
+            let mut lines = text.lines();
+            let first = lines.next().unwrap_or_default().trim_end_matches(':');
+            let found = Diagnostic::error("extern.library", span, first);
+            Ok(vec![lines.fold(found, |found, line| found.note(line))])
+        }
+        whole::Error::Build(driver::Error::NoCompiler {
+            target,
+            tried,
+            help,
+        }) => {
+            let message = format!(
+                "there is no C compiler for {target}, which native programs need. Looked for {}",
+                tried.join(", ")
+            );
+            Err(help.into_iter().fold(Failure::tool(message), Failure::hint))
+        }
+        whole::Error::Build(driver::Error::Link { message }) if message.contains("mos_js_call") => {
+            Err(Failure::tool("the program uses JavaScript, which native programs can't run yet")
+                .hint("Build it for the web, or let only `web` be among the `targets` of the app."))
+        }
+        other => {
+            let text = other.to_string();
+            let mut lines = text.lines();
+            let failure = Failure::tool(lines.next().unwrap_or_default().trim_end_matches(':'));
+            Err(lines.fold(failure, Failure::hint))
+        }
+    }
+}
+
+fn refused(error: &mosaic_bundle::Error) -> Failure {
+    Failure::tool(format!("the package can't be made: {error}"))
+}
+
+fn unwritable(place: &Path, error: &std::io::Error) -> Failure {
+    Failure::tool(format!(
+        "`{}` can't be written: {}",
+        shown(place),
+        describe(error)
+    ))
+}

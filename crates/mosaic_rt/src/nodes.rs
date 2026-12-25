@@ -30,7 +30,7 @@ impl Listener {
     }
 }
 
-/// A press of a pointer on a node with more than one listener.
+/// A press of a pointer on a node with more than one listener, or one that its only listener has claimed.
 pub(crate) struct Press {
     pub pointer: (PointerKind, i32),
     /// Which listener has claimed it, by its `cx`.
@@ -56,10 +56,12 @@ pub(crate) struct More {
     pub presses: Vec<Press>,
     /// The styles after the first one.
     pub layers: Vec<u32>,
-    /// How many of these are gestures, which hear everything before the others.
+    /// How many of the listeners are gestures, which hear everything before the others.
     pub gestures: usize,
     /// Who asks for the size: components whose root it is, and what paints or arranges in it.
     pub watchers: Vec<Cx>,
+    /// Instances that find the node with `focus.to`.
+    pub named: Vec<Cx>,
     pub items: Option<(ItemsFn, Cx)>,
     pub draw: Option<(DrawFn, Cx)>,
     pub arrange: Option<(ArrangeFn, Cx)>,

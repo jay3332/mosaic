@@ -146,6 +146,9 @@ impl<'p> Scan<'p> {
                 .filter_map(|f| f.default.as_ref())
                 .for_each(|code| self.code(code));
         }
+        for case in program.enums.iter().flat_map(|e| &e.cases) {
+            (case.defaults.iter().flatten()).for_each(|code| self.code(code));
+        }
         program.contexts.iter().for_each(|c| self.code(&c.default));
         program.globals.iter().for_each(|g| self.code(&g.value));
         for (_, provided) in program.app.iter().flat_map(|app| &app.provides) {

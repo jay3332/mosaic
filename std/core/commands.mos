@@ -1,0 +1,105 @@
+//! Keys that do something, and what a program can do.
+
+/// Keys that do something, such as `Shortcut("s")` for ⌘S or Ctrl+S. Written once, a program hears them and shows them.
+export struct Shortcut {
+  /// A small letter, a digit or a sign. `""` for a key that has a name.
+  text: string = ""
+  /// The shortcut key is held: Command on Apple's systems, Control elsewhere.
+  command: bool = true
+  /// Shift is held. For a sign it doesn't matter, because on many keyboards one needs it to type `?`.
+  shift: bool = false
+  /// Alt is held, which is Option on Apple's systems.
+  alt: bool = false
+  /// A key that types nothing, such as `.f5`.
+  named: NamedKey = .character
+
+  /// A letter, a digit or a sign alone, such as `Shortcut.types("?")`.
+  static func types(text: string) -> Shortcut = Shortcut(text, command: false)
+  /// A key that has a name, alone or with others: `Shortcut.key(.f5)`, `Shortcut.key(.enter, command: true)`.
+  static func key(
+    named: NamedKey,
+    command: bool = false,
+    shift: bool = false,
+    alt: bool = false,
+  ) -> Shortcut = Shortcut(command: command, shift: shift, alt: alt, named: named)
+
+  /// Whether a key is this one.
+  func fits(k: Key) -> bool {
+    let held = k.modifiers
+    // Control on Apple's systems, and the Windows key elsewhere, belong to other shortcuts.
+    let others = if command { held.control && held.meta } else { held.control || held.meta }
+    if k.command != command || k.named != named || others { return false }
+    // A sign, whatever has to be held to type it.
+    if named == .character && k.base != text { return k.text == text }
+    return held.shift == shift && held.alt == alt
+  }
+
+  /// As the system writes it: `⇧⌘Z` on Apple's, `Ctrl+Shift+Z` on others.
+  func label() -> string needs { system } {
+    let is_apple = system.platform() is "macos" | "ios"
+    let name = if named == .character { text.upper() } else { name_of(named, is_apple) }
+    return if is_apple {
+      let held = [(alt, "⌥"), (shift, "⇧"), (command, "⌘")]
+      "${held.filter(h => h.0).map(h => h.1).join("")}$name"
+    } else {
+      let held = [(command, "Ctrl"), (alt, "Alt"), (shift, "Shift")]
+      held.filter(h => h.0).map(h => h.1).concat([name]).join("+")
+    }
+  }
+}
+
+/// What is written on a key that types nothing.
+func name_of(key: NamedKey, is_apple: bool) -> string = match key {
+  case .enter => if is_apple { "↩" } else { "Enter" }
+  case .tab => if is_apple { "⇥" } else { "Tab" }
+  case .space => "Space"
+  case .escape => if is_apple { "⎋" } else { "Esc" }
+  case .backspace => if is_apple { "⌫" } else { "Backspace" }
+  case .delete => if is_apple { "⌦" } else { "Del" }
+  case .up => "↑"
+  case .down => "↓"
+  case .left => "←"
+  case .right => "→"
+  case .home => if is_apple { "↖" } else { "Home" }
+  case .end => if is_apple { "↘" } else { "End" }
+  case .page_up => if is_apple { "⇞" } else { "Page Up" }
+  case .page_down => if is_apple { "⇟" } else { "Page Down" }
+  case .insert => "Ins"
+  case .menu => "Menu"
+  case .f1 => "F1"
+  case .f2 => "F2"
+  case .f3 => "F3"
+  case .f4 => "F4"
+  case .f5 => "F5"
+  case .f6 => "F6"
+  case .f7 => "F7"
+  case .f8 => "F8"
+  case .f9 => "F9"
+  case .f10 => "F10"
+  case .f11 => "F11"
+  case .f12 => "F12"
+  case .character | .other => ""
+}
+
+/// Something that a program can do. `CommandPalette` finds it by typing, and a program can ask `command.fits(k)` for each key.
+export struct Command {
+  /// What it does, beginning with a verb.
+  title: Words
+  /// Commands with the same group are shown together.
+  group: Words = ""
+  /// Before the words.
+  icon: IconData? = none
+  /// Its shortcut, which is shown beside it.
+  keys: Shortcut? = none
+  /// More shortcuts for it, which aren't shown.
+  more_keys: List<Shortcut> = []
+  /// More words to find it by.
+  words: Words = ""
+  /// Shown, but it can't be done now.
+  disabled: bool = false
+  /// Does it. The palette gets `close` before.
+  run: () -> void
+
+  /// Whether a key is one of its shortcuts.
+  func fits(k: Key) -> bool = (keys?.fits(k) ?? false) || more_keys.any(s => s.fits(k))
+}

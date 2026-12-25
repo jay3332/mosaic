@@ -148,15 +148,29 @@ pub enum Input {
     },
     /// Text from the keyboard or an input method, after `Key` was not used.
     Text(Str),
-    /// Text that an input method is still composing, with the selected part in characters. Empty ends composing.
+    /// Text that an input method is still composing, with the selected part in characters. Empty ends composing, and what it
+    /// stood for is there again.
     Compose {
         /// The text.
         text: Str,
+        /// It is shown instead of this part of the text that was given with [`TextInputState`], in characters, and not of the
+        /// selection: a word that is already there and is composed again. It is said each time.
+        over: Option<(u32, u32)>,
         /// Start and end of the selection or caret.
         selection: Option<(u32, u32)>,
     },
+    /// An input method puts text in the place of a part of the text it was given with [`TextInputState`], in characters: a
+    /// correction, or an accent for the letter before. The caret goes behind it. It ends composing.
+    Replace {
+        /// Where the part begins.
+        from: u32,
+        /// And where it ends.
+        to: u32,
+        /// The text.
+        text: Str,
+    },
     /// An input method selects a part of the text it was given with [`TextInputState`], in characters: where the selection
-    /// starts, and where the caret is. [`Input::Text`] then takes the place of that part.
+    /// starts, and where the caret is.
     Select(u32, u32),
     /// The window gained or lost the keyboard.
     WindowFocus(bool),

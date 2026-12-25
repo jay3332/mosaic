@@ -530,7 +530,7 @@ impl Parser<'_> {
                 let kind = MemberKind::Spec(spec);
                 out.push(self.finish_member(start, &mut docs, kind));
             }
-            T::Func | T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
+            T::Func | T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic
                 if self.at_func() =>
             {
                 let modifiers = self.modifiers(Modifiers {
@@ -641,12 +641,15 @@ impl Parser<'_> {
 
     /// At `func` or modifiers in front of it.
     pub(super) fn at_func(&self) -> bool {
-        // There are five modifiers; a long row of them is something else.
+        // There are six modifiers; a long row of them is something else.
+        if self.at(T::Const) {
+            return self.at_const_func();
+        }
         let mut n = 0;
         while n < 8
             && matches!(
                 self.nth(n),
-                T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
+                T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic
             )
             && self.nth(n + 1).is_word()
             && !self.nth_token(n + 1).newline_before
@@ -686,7 +689,9 @@ impl Parser<'_> {
             T::Semantics => self.nth(1) == T::LParen && !self.nth_token(1).newline_before,
             T::Spec => self.nth(1) == T::LBrace,
             T::Async if self.nth(1) == T::Computed => true,
-            T::Func | T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic => self.at_func(),
+            T::Func | T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic => {
+                self.at_func()
+            }
             _ => false,
         }
     }
@@ -918,6 +923,7 @@ impl Parser<'_> {
         let ctx = super::Ctx {
             head: true,
             guard: true,
+            key: false,
             ..self.ctx
         };
         self.beside(|p| p.within(ctx, |p| p.expr_after(after)))

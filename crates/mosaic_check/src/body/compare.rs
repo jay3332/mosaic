@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::Body;
 use super::flexible::is_float_literal;
+use super::operands::PERCENT;
 use super::ops::not;
 use crate::decl::Structural;
 
@@ -114,6 +115,17 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
             return;
         }
+        // `system.platform == "web"`
+        for (value, other, e) in [(left, right, a), (right, left, b)] {
+            if let Ty::Func { params, ret, .. } = self.c.kind(value.ty)
+                && params.is_empty()
+                && *ret == other.ty
+            {
+                let fixed = diagnostic.fix(FixStatus::Likely, "call it", e.span.at_end(), "()");
+                self.report(fixed);
+                return;
+            }
+        }
         // One side converts to the other.
         for (value, ty, e, name) in [(left, right.ty, a, &y), (right, left.ty, b, &x)] {
             let is_number = matches!(
@@ -128,6 +140,10 @@ impl<'a> Body<'_, 'a> {
                     e.span,
                     format!("{name}({text})"),
                 );
+                break;
+            }
+            if value.ty == TypeTable::RATIO {
+                diagnostic = diagnostic.note(PERCENT);
                 break;
             }
             if let ast::ExprKind::Number(_) = e.kind
@@ -157,6 +173,9 @@ impl<'a> Body<'_, 'a> {
         for (value, none) in [(a, b), (b, a)] {
             if !is_none(none) || is_none(value) {
                 continue;
+            }
+            if let Some(handled) = self.is_handled(value) {
+                return if op == Op::Eq { not(handled) } else { handled };
             }
             let found = self.value(value, None);
             if self.c.has_error(found.ty) {

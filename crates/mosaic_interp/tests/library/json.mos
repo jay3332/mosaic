@@ -37,6 +37,23 @@ test "leaves out what has a value of its own" {
   expect read == .ok(Drawing("n", []))
 }
 
+struct Settings {
+  name: string? = "Ana"
+  size: px?
+  is_dark: bool? = true
+  tone: Shape? = .dot
+  note: string? = none
+}
+
+test "what was cleared stays cleared" {
+  let cleared = Settings(name: none, size: none, is_dark: none, tone: none)
+  let text = json.encode(cleared)
+  expect text == "{\"name\":null,\"is_dark\":null,\"tone\":null}"
+  expect json.decode<Settings>(text) == .ok(cleared)
+  expect json.encode(Settings(size: 2px)) == "{\"name\":\"Ana\",\"size\":2,\"is_dark\":true,\"tone\":\"dot\"}"
+  expect json.decode<Settings>("{}") == .ok(Settings(size: none))
+}
+
 test "null in a map" {
   let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": 1}").value ?? [:]
   let made: Map<string, int?> = ["a": none, "b": 1]
@@ -157,6 +174,26 @@ func said(read: Result<Visit, json.JsonError>) -> string = match read {
   case error(e) => "${e.path}: ${e.message}"
 }
 
+func usual() -> string? = none
+
+struct Settings {
+  name: string? = "Ana"
+  sizes: List<int>? = []
+  note: string? = none
+  other: string? = usual()
+  more: json.Json? = .number(1)
+}
+
+test "what was cleared stays so" {
+  let cleared = Settings(name: none, sizes: none, more: .null)
+  let text = json.encode(cleared)
+  expect text == "{\"name\":null,\"sizes\":null,\"other\":null,\"more\":null}"
+  expect json.decode<Settings>(text) == .ok(cleared)
+  expect json.decode<Settings>("{}") == .ok(Settings())
+  // `null` would be a value there.
+  expect json.encode(Settings(more: none)) == "{\"name\":\"Ana\",\"sizes\":[],\"other\":null}"
+}
+
 struct Change {
   name: string
   image: json.Json?
@@ -177,6 +214,27 @@ test "null can be written, and any value read" {
     expect value.get("user")?.get("tags")?.at(3) == none && value.at(0) == none
     expect value.get("user")?.get("is_new") == json.Json.bool(false)
   }
+}
+
+enum Piece {
+  case heading(words: string, number: string = "", at: List<int> = [1, 2])
+  case line(string, int = 3)
+  case more(next: Piece = .line("last"), far: int? = 4)
+}
+/// Parts that aren't there have their defaults.
+func pieces_back(s: string, n: int) -> string {
+  let word = json.encode(s)
+  let text = "[{\"heading\":{\"words\":$word}},{\"heading\":{\"words\":$word,\"at\":[$n]}},{\"line\":{\"0\":$word}},{\"more\":{}},{\"more\":{\"next\":{\"more\":{\"far\":$n}},\"far\":null}}]"
+  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}"  case error(e) => "wrong ${e.path}" }
+}
+
+test "parts of cases have defaults" {
+  expect pieces_back("a", 7).starts_with("true ")
+  let made = Piece.heading("One")
+  expect made is .heading("One", "", _) && made == .heading("One", number: "", at: [1, 2]) && made != .heading("One", "1")
+  expect Piece.more() == .more(next: .line("last", 3), far: 4)
+  let missing = match json.decode<Piece>("{\"line\":{}}") { case ok(_) => ""  case error(e) => e.path }
+  expect missing == "line.0"
 }
 
 // These are compared for many arguments, by the tests of the generators.

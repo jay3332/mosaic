@@ -50,6 +50,9 @@ impl<'a> Body<'_, 'a> {
         let mut children = Vec::new();
         let mut arguments = Styling::default();
         let mut ranked = Ranked::default();
+        // It is reported together with what it should be.
+        let binds_other = self.binds_other(&call);
+        call.is_wrong |= binds_other;
         match call.sig.target {
             ViewTarget::Node(_) | ViewTarget::Every => {
                 self.node_values(&mut call, &mut ranked, &mut children, &mut bounds);
@@ -58,7 +61,6 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
-        let binds_other = self.binds_other(&call);
         for value in &call.universal {
             let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
@@ -72,8 +74,6 @@ impl<'a> Body<'_, 'a> {
             let code = self.styled(value.name, raw, value.value, ty);
             self.attrs(value.name, code, &mut ranked);
         }
-        // It was reported together with what it should be.
-        call.is_wrong |= binds_other;
         let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()

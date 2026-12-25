@@ -86,18 +86,28 @@ impl<'a> Body<'_, 'a> {
         self.cases_here(name.span, ty);
         let shown = self.show(ty);
         let Ty::Enum(id, type_args) = self.c.kind(ty).clone() else {
-            let mut diagnostic = Diagnostic::error(
-                "match.pattern_type",
-                p.span,
-                format!(
+            // `case User(name)`
+            let message = match self.c.kind(ty) {
+                Ty::Struct(id, _) if self.c.program.structs[*id].name == name.name => {
+                    format!("patterns don't look into a struct such as `{shown}`")
+                }
+                _ => format!(
                     "`{}` is a case of an enum, and the value is a `{shown}`",
                     name.name
                 ),
-            );
+            };
+            let mut diagnostic = Diagnostic::error("match.pattern_type", p.span, message);
+            if let Ty::Struct(..) = self.c.kind(ty) {
+                diagnostic = diagnostic.note("a name takes the whole value, and conditions look at its fields: `case x if x.done => …`");
+            }
             if let ("some" | "Some", Some([inner])) = (name.name.as_str(), args) {
-                diagnostic = diagnostic
-                    .note("a value that is there has no case of its own: `case x` takes it, and `case none` is for the other")
-                    .fix(FixStatus::Certain, "leave out the case", p.span, self.c.text(inner.span));
+                diagnostic = if names.can_fail {
+                    diagnostic
+                        .note("a value that is there has no case of its own: `case x` takes it, and `case none` is for the other")
+                        .fix(FixStatus::Certain, "leave out the case", p.span, self.c.text(inner.span))
+                } else {
+                    diagnostic.note("a value that is there has no case of its own: `if let x = …` and `let x = … else { … }` take it out")
+                };
             }
             self.report(diagnostic);
             self.bind_unknown(p, names);

@@ -35,7 +35,7 @@ export component SettingsScreen {
     } else if let one = part {
       Column(width: .fill, pad: space.gutter, gap: space.lg) {
         Row {
-          Button(use Quiet, use Small, icon: .chevron_left, on click => go(.settings(none))) {
+          Button(use Quiet, use Small, icon: .chevron_back, on click => go(.settings(none))) {
             texts.settings
           }
         }

@@ -387,7 +387,7 @@ function first({ root, command, highlight }) {
   };
   const themed = readFileSync(join(root, 'site/previews/src/base.mos'), 'utf8');
   return {
-    head: color(invite.slice(2, from - 1)),
+    head: color(invite.slice(0, from - 1)),
     body: color(invite.slice(from, to - 1)),
     promise: color(invite.slice(to)),
     answer: answer.split('\n').flatMap(line => [...message(line), { text: '\n' }]).slice(0, -1),

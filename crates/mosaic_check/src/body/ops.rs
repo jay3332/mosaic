@@ -88,7 +88,7 @@ impl<'a> Body<'_, 'a> {
         match op {
             ast::UnaryOp::Neg => {
                 if let ast::ExprKind::Number(number) = &operand.kind {
-                    let value = self.number(number, true, span, want);
+                    let value = self.number(number, operand.span, true, span, want);
                     self.c.index.types.push((operand.span, value.ty));
                     return value;
                 }
@@ -104,6 +104,9 @@ impl<'a> Body<'_, 'a> {
                         return self.negative_vector(id, value, span);
                     }
                     _ => {
+                        if let Some(lanes) = self.lanes_without_sign(ty, operand.span, span) {
+                            return lanes;
+                        }
                         let shown = self.show(ty);
                         self.report(Diagnostic::error(
                             "type.operator",
@@ -126,6 +129,9 @@ impl<'a> Body<'_, 'a> {
                         Expr::new(ExprKind::Unary(UnaryOp::Not, Box::new(value)), ty, span)
                     }
                     _ => {
+                        if let Some(lanes) = self.lanes_negated(ty, operand.span, span) {
+                            return lanes;
+                        }
                         if self.meant_as_whole(ty, operand.span, span) {
                             return self.error(span);
                         }
@@ -214,7 +220,7 @@ impl<'a> Body<'_, 'a> {
             self.not_the_view(e);
             return self.convert(value, TypeTable::BOOL, e.span);
         }
-        if self.own_in_rule(e, value.ty) {
+        if self.own_in_rule(e, value.ty) || self.lanes_as_condition(&value, e.span) {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, e.span);
         }
         let shown = self.show(value.ty);
@@ -246,6 +252,9 @@ impl<'a> Body<'_, 'a> {
             // `!xs.count`: `!` changes the bits of an integer.
             let new = format!("{} == 0", self.c.text(inner.span));
             diagnostic = diagnostic.fix(FixStatus::Likely, test.title, e.span, new);
+        } else if self.is_optional_event(e) {
+            let title = "ask whether somebody handles it";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, e.span.at_end(), " != none");
         }
         self.report(diagnostic);
         Expr::new(ExprKind::Error, TypeTable::BOOL, e.span)
@@ -299,9 +308,10 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         want: Want,
     ) -> Expr {
-        match op {
-            Op::And | Op::Or => self.logic(op, a, b, span),
-            Op::Coalesce => self.or_else(a, b, span, want),
+        let reported = self.c.diagnostics.len();
+        let value = match op {
+            Op::And | Op::Or => self.logic(op, a, b, span, want),
+            Op::Coalesce => self.coalesce(a, b, span, want),
             Op::In => self.contained_in(a, b, span),
             Op::Eq | Op::Ne => self.equality(op, a, b, span),
             Op::Lt | Op::Le | Op::Gt | Op::Ge => self.comparison(op, a, b, span),
@@ -312,7 +322,9 @@ impl<'a> Body<'_, 'a> {
                 };
                 self.arithmetic(op, side, b, span, want)
             }
-        }
+        };
+        self.lanes_tested(op, (a, b), span, reported)
+            .unwrap_or(value)
     }
 
     /// `a + b` for `a += b`, where `a` was found before.
@@ -331,12 +343,25 @@ impl<'a> Body<'_, 'a> {
         self.arithmetic(op, side, b, span, None)
     }
 
-    fn logic(&mut self, op: Op, a: &'a ast::Expr, b: &'a ast::Expr, span: Span) -> Expr {
+    fn logic(
+        &mut self,
+        op: Op,
+        a: &'a ast::Expr,
+        b: &'a ast::Expr,
+        span: Span,
+        want: Want,
+    ) -> Expr {
+        let reported = self.c.diagnostics.len();
         let left = self.condition(a);
         let before = self.flow.fork();
         self.assume(&left, op == Op::And);
         let right = self.condition(b);
         self.flow.back(before);
+        let is_wrong = |e: &Expr| matches!(e.kind, ExprKind::Error);
+        if is_wrong(&left) && is_wrong(&right) {
+            self.not_conditions(op, reported, span, want);
+            return self.error(span);
+        }
         let (left, right) = (Box::new(left), Box::new(right));
         let kind = if op == Op::And {
             ExprKind::And(left, right)
@@ -344,6 +369,40 @@ impl<'a> Body<'_, 'a> {
             ExprKind::Or(left, right)
         };
         Expr::new(kind, TypeTable::BOOL, span)
+    }
+
+    /// For `a && b` where neither side is a condition, and none is wanted: that is one mistake, not one on each side.
+    fn not_conditions(&mut self, op: Op, reported: usize, span: Span, want: Want) {
+        let Some(want) = want.filter(|w| !self.c.has_error(*w) && !self.c.is_open(*w)) else {
+            return;
+        };
+        let below = self.c.below_optionals(want);
+        let new = &self.c.diagnostics[reported..];
+        if self.c.underlying(below) == TypeTable::BOOL
+            || new.len() != 2
+            || new.iter().any(|d| d.code != "type.mismatch")
+        {
+            return;
+        }
+        self.c.diagnostics.truncate(reported);
+        let (sign, how) = match op {
+            Op::And => ("&&", "`if a { b } else { c }` chooses between two values"),
+            _ => (
+                "||",
+                "`a ?? b` gives `b` where `a` is `none`, and `if a { b } else { c }` chooses between two values",
+            ),
+        };
+        let shown = self.show(want);
+        self.report(
+            Diagnostic::error(
+                "type.mismatch",
+                span,
+                format!(
+                    "`{sign}` joins two conditions and gives a `bool`, and a `{shown}` is expected"
+                ),
+            )
+            .note(how),
+        );
     }
 
     // Arithmetic

@@ -494,7 +494,10 @@ impl<'a> Body<'_, 'a> {
             ),
         };
         let mut diagnostic = Diagnostic::error("refine.unproved", span, message);
-        if let (Some(wrong), Verdict::Sometimes) = (misfit.value, misfit.verdict) {
+        let is_possible = |(term, _): &(Term, Number)| !self.c.terms.is_result(*term);
+        if let (Some(wrong), Verdict::Sometimes) = (misfit.value, misfit.verdict)
+            && misfit.example.iter().all(is_possible)
+        {
             let when: Vec<String> = misfit
                 .example
                 .iter()
@@ -510,6 +513,18 @@ impl<'a> Body<'_, 'a> {
                 )
             };
             diagnostic = diagnostic.note(note);
+        } else if misfit.verdict == Verdict::Sometimes && matches!(value.kind, ExprKind::Binary(..))
+        {
+            let what = match self.c.kind(self.c.underlying(value.ty)) {
+                Ty::Int(_) => Some("a product or quotient of two variables"),
+                Ty::Float | Ty::Float32 | Ty::Dim(_) => Some("a computation with fractions"),
+                _ => None,
+            };
+            if let Some(what) = what {
+                diagnostic = diagnostic.note(format!(
+                    "what {what} can give isn't worked out while compiling"
+                ));
+            }
         }
         let literal = |n: Number| self.number_literal(n, value.ty);
         let mut can_check = false;

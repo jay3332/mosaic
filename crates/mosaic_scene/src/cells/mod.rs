@@ -11,7 +11,7 @@ mod painter;
 
 use std::rc::Rc;
 
-use mosaic_abi::{Axis, Extent, Fit, NodeKind, Overflow, PropId};
+use mosaic_abi::{Axis, Blend, Extent, Fit, NodeKind, Overflow, PropId};
 use mosaic_layout::{Cell, LayoutStyle};
 use mosaic_paint::IRect;
 use mosaic_text::FontDb;
@@ -383,12 +383,14 @@ impl<'a> CellWalk<'a> {
             opacity: self.opacity,
             group: false,
         };
-        if pose.opacity < 1.0 {
-            if node.children.as_slice().is_empty() || node.kind == NodeKind::Text {
+        if pose.opacity < 1.0 || look.blend != Blend::Normal {
+            let is_one = node.children.as_slice().is_empty() || node.kind == NodeKind::Text;
+            if is_one && look.blend == Blend::Normal {
                 self.opacity *= pose.opacity;
             } else {
                 let area = self.around(ink).intersect(&self.cells(self.clip));
-                self.out.open(area, pose.opacity * self.opacity);
+                let opacity = pose.opacity * self.opacity;
+                self.out.open(area, opacity, look.blend);
                 self.opacity = 1.0;
                 end.group = true;
             }
@@ -485,6 +487,7 @@ impl<'a> CellWalk<'a> {
                 let start = at.x as f32 + at.rest_x;
                 self.out.icon(&CellsIcon {
                     name: &icon.icon.name,
+                    mirrored: icon.mirrored,
                     area,
                     exact: [start, start + width].map(|x| x / f32::from(self.geometry.grid.x)),
                     clip: self.cells(self.clip),

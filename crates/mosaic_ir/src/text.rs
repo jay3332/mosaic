@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// Whether an expression in `comp` names the size of its instance: a cell of the kind [`CellKind::SelfWidth`] or [`CellKind::SelfHeight`]. Names in
-/// computed values, defaults and functions that it names count, those in lambdas and handlers don't.
+/// computed values, defaults and functions that it names count, also if a function isn't called but given away. Those in lambdas and handlers don't.
 pub(crate) fn needs_size(program: &Program, comp: CompId, expr: &Expr) -> bool {
     let mut names = Names::new(program, comp, false);
     names.expr(expr);
@@ -266,6 +266,12 @@ impl<'p> Names<'p> {
         }
     }
 
+    /// Whether the component declares this function. If not, it is a lambda where it is a value.
+    fn is_declared(&self, id: FuncId) -> bool {
+        let mut funcs = self.program.comps[self.comp].funcs.iter();
+        funcs.any(|(_, func)| *func == id)
+    }
+
     fn called(&mut self, id: FuncId) {
         if !self.funcs.insert(id) {
             return;
@@ -286,7 +292,9 @@ impl Visitor for Names<'_> {
             ExprKind::Call(func, _, args)
                 if args.len() > self.program.funcs[*func].params as usize => {}
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.called(*func),
-            ExprKind::Closure(func, _) if self.lambdas => self.called(*func),
+            ExprKind::Closure(func, _) if self.lambdas || self.is_declared(*func) => {
+                self.called(*func);
+            }
             // It reads everything at once.
             ExprKind::Background(func, _) => self.called(*func),
             ExprKind::CheckRefined(id, _) => self.called(self.program.refined[*id].condition),

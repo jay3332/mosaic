@@ -207,6 +207,11 @@ fn a_key_that_stops() {
 }
 
 #[test]
+fn editing() {
+    check_functions("editing.mos", include_str!("library/editing.mos"), "");
+}
+
+#[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
@@ -316,6 +321,12 @@ fn types_that_follow() {
 #[test]
 fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
+}
+
+#[test]
+fn const_funcs() {
+    let source = include_str!("library/const_funcs.mos");
+    check("const_funcs.mos", source, "");
 }
 
 #[test]
@@ -458,6 +469,11 @@ fn optional_views() {
 }
 
 #[test]
+fn handled_events() {
+    check("handled.mos", include_str!("library/handled.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");
@@ -482,6 +498,7 @@ fn views() {
 
 #[test]
 fn moments() {
+    // What the first two tests have rendered goes when they end.
     check(
         "moments.mos",
         include_str!("library/moments.mos"),

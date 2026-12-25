@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod again;
+mod ahead;
 mod apps;
 mod assets;
 mod background;
@@ -23,6 +24,7 @@ mod finish;
 mod finite;
 mod functions;
 mod hash;
+mod heard;
 mod idle;
 mod index;
 mod kept;
@@ -33,6 +35,7 @@ mod look;
 mod lost;
 mod member_hints;
 mod members;
+mod misfits;
 mod names;
 mod needed;
 pub mod package;
@@ -40,6 +43,7 @@ mod painters;
 pub mod patterns;
 mod primitives;
 mod private;
+mod problems;
 mod project;
 pub mod refine;
 pub mod services;
@@ -53,6 +57,7 @@ mod themes;
 mod tokens;
 mod traits;
 mod types;
+mod unheard;
 mod unused;
 mod used;
 

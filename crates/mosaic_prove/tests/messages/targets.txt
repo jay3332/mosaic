@@ -1,0 +1,15 @@
+warning[layout.overflow]: `Text` in `Button` sticks out of its `Button` by 3px at the bottom when `self.width` is 320px
+ --> app.mos:5:3
+5 |   Button(height: 16px, on click => save()) { "Save" }
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+ --> app.mos:5:3
+5 |   Button(height: 16px, on click => save()) { "Save" }
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 15px
+  note: it is 20px high and ends at 18px
+  fix (proved): let the `Button` grow: `min_height: 16px`
+
+error[access.small_target]: `Button` is only 16px high, and controls need at least 24px
+ --> app.mos:5:18
+5 |   Button(height: 16px, on click => save()) { "Save" }
+  |                  ^^^^ 
+  note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller

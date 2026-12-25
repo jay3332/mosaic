@@ -414,7 +414,7 @@ impl Parser<'_> {
             && !self.nth_token(1).newline_before
             && matches!(
                 self.nth(1),
-                T::Func | T::Async | T::Mutating | T::Static | T::Pure | T::Intrinsic
+                T::Func | T::Async | T::Mutating | T::Static | T::Const | T::Pure | T::Intrinsic
             )
     }
 
@@ -639,7 +639,11 @@ impl Parser<'_> {
             return Vec::new();
         };
         self.bump();
-        let outer = std::mem::replace(&mut self.ctx, super::Ctx::PAREN);
+        let ctx = super::Ctx {
+            pattern: self.ctx.pattern,
+            ..super::Ctx::PAREN
+        };
+        let outer = std::mem::replace(&mut self.ctx, ctx);
         let start = self.pool::<R>().len();
         loop {
             if self.tok.kind == close {

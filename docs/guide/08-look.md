@@ -54,7 +54,7 @@ component Home {
 
 ![A page on a warm, light ground with a title in a font with serifs, a card with a bar, and a dark red button](library-theme.png)
 
-- `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out.
+- `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out. If you know the color, write `color { accent = #0a5f7a }`, and the others follow it.
 - `tint` says how much color there is in grounds and grays, `vividness` how strong the accent is.
 - `roundness`, `density` and `depth` change corners, space and shadows. 1 is normal.
 
@@ -97,7 +97,7 @@ component Home {
 
 `oklch(lightness, strength, hue)` describes a color the way that people see it: two colors with the same lightness look equally light. `#8a3b2e` works too. If a pair of colors, like `cover` and `on_cover`, is too similar to read, `mosaic check` says so and proposes the nearest color that isn't.
 
-If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`.
+If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`. In an `if`, it can stand in the branch that needs it: `if gold { raw #ffd700 } else { color.surface }`.
 
 ## Under the pointer
 

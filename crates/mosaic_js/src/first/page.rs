@@ -5,9 +5,9 @@ use std::rc::Rc;
 use mosaic_base::Symbol;
 
 use super::dom::{Id, What};
-use super::html;
 use super::run::{Browser, Result, asks, error, type_error};
 use super::value::{Kind, Obj, Slot, V};
+use super::{html, visitor};
 
 /// Properties of elements that are attributes with another name.
 const ATTRIBUTES: &[(&str, &str)] = &[
@@ -122,7 +122,7 @@ impl<'a> Browser<'a> {
             "childNodes" => nodes(dom.children(id).to_vec()),
             "children" => nodes(elements().collect()),
             "firstElementChild" => self.node_or_null(elements().next()),
-            "lastElementChild" => self.node_or_null(elements().last()),
+            "lastElementChild" => self.node_or_null(elements().next_back()),
             "childElementCount" => V::int(elements().count()),
             "isConnected" => V::Bool(self.is_in_page(id)),
             "nodeType" => V::Num(match dom.what(id) {
@@ -188,6 +188,11 @@ impl<'a> Browser<'a> {
             return Ok(());
         }
         let is_nothing = value.is_nothing();
+        let value = if value.is_secret() {
+            self.seen(&value)?
+        } else {
+            value
+        };
         if text == "innerHTML" {
             let html = self.text(&value)?;
             let mut dom = self.dom.borrow_mut();
@@ -274,6 +279,20 @@ impl<'a> Browser<'a> {
                 let before = before.and_then(|before| self.node_of(before));
                 self.dom.borrow_mut().insert(id, node, before);
                 first
+            }
+            "insertAdjacentHTML" if *text(0)? == *"beforeend" => {
+                let html = text(1)?;
+                let mut dom = self.dom.borrow_mut();
+                let before = dom.children(id).len();
+                if html::read(&mut dom, id, &html).is_none() {
+                    return asks("HTML that isn't written as this compiler does");
+                }
+                // The program makes it again.
+                let added = dom.children(id)[before..].to_vec();
+                for child in added {
+                    dom.leave_out(child);
+                }
+                V::Undefined
             }
             "append" | "prepend" | "replaceChildren" => {
                 let nodes = nodes(args)?;
@@ -456,7 +475,8 @@ impl<'a> Browser<'a> {
             "undefined" => return Ok(V::Undefined),
             "NaN" => return Ok(V::Num(f64::NAN)),
             "Infinity" => return Ok(V::Num(f64::INFINITY)),
-            "innerWidth" | "innerHeight" => return Ok(V::object(Kind::Secret(WINDOW))),
+            "innerWidth" => return Ok(visitor::width()),
+            "innerHeight" => return Ok(visitor::height()),
             _ if KNOWN.contains(&text) => {}
             _ => return asks(format!("`{text}`")),
         }
@@ -474,6 +494,7 @@ impl<'a> Browser<'a> {
             ("document", "documentElement") => self.node(self.root),
             ("document", "activeElement") => self.node(self.body),
             ("document", "hidden") => V::Bool(false),
+            ("document", "fonts") => V::object(Kind::Watcher),
             ("location", "pathname") => V::str(&self.place),
             ("location", "search" | "hash") => V::str(""),
             ("history", "state") => V::Null,
@@ -482,6 +503,7 @@ impl<'a> Browser<'a> {
             ("Math", "SQRT2") => V::Num(std::f64::consts::SQRT_2),
             ("Number", "MAX_SAFE_INTEGER") => V::Num(9_007_199_254_740_991.0),
             ("Number", "EPSILON") => V::Num(f64::EPSILON),
+            ("navigator", _) => return self.navigator(text),
             ("Symbol", _) => return asks("`Symbol`"),
             (_, _) if text.starts_with(['_', '$']) => V::Undefined,
             ("document" | "location" | "history", _) if !METHODS.contains(&text) => {
@@ -551,7 +573,24 @@ impl<'a> Browser<'a> {
                 V::Undefined
             }
             ("console", _) => V::Undefined,
+            ("performance" | "Date", "now") => visitor::time(),
+            ("localStorage", "getItem") => return self.stored(&self.text(&first)?),
+            ("Promise", _) => {
+                self.waits.set(true);
+                V::object(Kind::Promise)
+            }
+            ("document", "getElementById") => {
+                let id = self.text(&first)?;
+                let dom = self.dom.borrow();
+                let has_it = |node: &Id| dom.attribute(*node, "id").as_deref() == Some(&*id);
+                self.node_or_null(dom.inside(self.root).into_iter().find(has_it))
+            }
             ("document", _) => return asks(format!("`document.{name}`")),
+            ("TextEncoder" | "TextDecoder" | "Intl.Segmenter", _) => {
+                return self.tool_of_text(global, &first);
+            }
+            // It says only whether the runtime has to help, which changes no nodes.
+            ("CSS", "supports") => V::Bool(true),
             _ => return self.standard(global, name, &args),
         })
     }
@@ -568,19 +607,15 @@ impl<'a> Browser<'a> {
             }
             "matchMedia" => {
                 let query = self.text(args.first().unwrap_or(&V::Undefined))?;
-                let matches = if query.contains("prefers-color-scheme:dark") {
-                    V::either(V::Bool(false), V::Bool(true))
-                } else {
-                    V::object(Kind::Secret("what the device can do and its user likes"))
-                };
                 let found = V::object(Kind::Watcher);
                 if let V::Obj(o) = &found {
                     let name = Symbol::new("matches");
-                    o.props.borrow_mut().set(name, Slot::Value(matches));
+                    o.props
+                        .borrow_mut()
+                        .set(name, Slot::Value(visitor::matches(&query)));
                 }
                 Ok(found)
             }
-            // The one in env.js, for the first time. It compares with what was there before, which is never the same.
             "lookAround" => self.look_around(),
             "clearTimeout" | "clearInterval" | "cancelAnimationFrame" => Ok(V::Undefined),
             name @ ("decodeURIComponent" | "encodeURIComponent") => {
@@ -595,28 +630,6 @@ impl<'a> Browser<'a> {
         }
     }
 
-    fn look_around(&self) -> Result<'a> {
-        let around = self.named("around")?;
-        let theme = self.named("ownTheme")?;
-        let of = self.get(&theme, Symbol::new("_of"))?;
-        if !of.is_nothing() {
-            return asks("a theme that changes");
-        }
-        let dark = self.call(&self.named("isDark")?, Vec::new())?;
-        let size = || V::object(Kind::Secret(WINDOW));
-        let motion = V::object(Kind::Secret("whether the visitor wants less motion"));
-        let facts = [
-            ("_width", size()),
-            ("_height", size()),
-            ("_dark", dark),
-            ("_less", motion),
-        ];
-        for (name, value) in facts {
-            self.set_at(&around, &V::str(name), value)?;
-        }
-        Ok(V::Undefined)
-    }
-
     /// `new Map(…)`
     pub fn make(&self, name: Symbol, args: Vec<V<'a>>) -> Result<'a> {
         let made = match name.as_str() {
@@ -626,9 +639,19 @@ impl<'a> Browser<'a> {
                 return Ok(V::object(Kind::Watcher));
             }
             "Array" => return self.convert("Array", &args),
-            "Error" | "TypeError" | "RangeError" => {
+            "TextEncoder" | "TextDecoder" | "Intl.Segmenter" => {
+                return Ok(V::object(Kind::Global(name)));
+            }
+            "Uint8Array" if matches!(args.first().and_then(V::kind), Some(Kind::List(_))) => {
+                return self.items(&args[0]).map(V::list);
+            }
+            // It is told to stop only later.
+            "AbortController" => return Ok(V::object(Kind::Promise)),
+            "Date" => return asks("what day it is"),
+            "Uint32Array" => return asks("random numbers"),
+            kind @ ("Error" | "TypeError" | "RangeError") => {
                 let text = args.first().map(|text| self.text(text)).transpose()?;
-                return Ok(error(&text.unwrap_or_default()));
+                return Ok(error(kind, &text.unwrap_or_default()));
             }
             name => return asks(format!("`new {name}`")),
         };
@@ -649,9 +672,6 @@ impl<'a> Browser<'a> {
         Ok(made)
     }
 }
-
-/// What `innerWidth` tells.
-const WINDOW: &str = "the size of the window";
 
 /// Methods that can be taken from a node or the document without calling them.
 const METHODS: &[&str] = &[
@@ -675,12 +695,14 @@ const KNOWN: &[&str] = &[
     "location",
     "history",
     "console",
+    "CSS",
     "Math",
     "Object",
     "Array",
     "Number",
     "String",
     "Boolean",
+    "BigInt",
     "JSON",
     "Map",
     "Set",
@@ -698,6 +720,15 @@ const KNOWN: &[&str] = &[
     "requestAnimationFrame",
     "cancelAnimationFrame",
     "queueMicrotask",
+    "navigator",
+    "performance",
+    "Date",
+    "localStorage",
+    "Promise",
+    "Error",
+    "TypeError",
+    "RangeError",
+    "SyntaxError",
     "matchMedia",
     "encodeURIComponent",
     "decodeURIComponent",

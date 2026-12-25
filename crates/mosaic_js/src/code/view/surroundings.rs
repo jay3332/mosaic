@@ -6,18 +6,25 @@ use mosaic_ir::{CellId, CellKind, CompId, FuncBody};
 
 use super::html::{Element, NodeRef, Part};
 use super::take_bit;
+use crate::Entry;
 use crate::code::{Gen, Want};
-use crate::js::tree::StmtKind as Js;
+use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Stmt, Var};
 use crate::runtime::Part as Of;
 
-/// The size of an instance, which is known after its first layout.
+/// The size of an instance, which is known after its first layout, with only the sides that it uses.
 #[derive(Clone, Copy)]
 pub(in crate::code) struct Size {
     pub known: Var,
-    pub width: Var,
-    pub height: Var,
+    pub width: Option<Var>,
+    pub height: Option<Var>,
     pub bits: u32,
+    /// It is known from the start.
+    is_window: bool,
+    /// The function that hears of it, if the root of the instance can be replaced: then all of its roots share it.
+    told: Var,
+    /// Whether one of them does.
+    is_shared: bool,
 }
 
 /// A fact, with the bit that `surroundings()` has for it and the name of its value there.
@@ -87,29 +94,27 @@ impl<'p> Gen<'p> {
         }
         self.declare_theme(comp, has_parts, next_bit);
         let plan = self.plan();
-        let is_size = |cell: &mosaic_ir::Cell| {
-            matches!(cell.kind, CellKind::SelfWidth | CellKind::SelfHeight)
-        };
-        if !plan.sized.contains(&comp) && !of.cells.iter().any(is_size) {
+        let Some(sides) = plan.sized.get(&comp).copied() else {
             return;
-        }
-        let [known, width, height] =
-            ["known", "width", "height"].map(|name| self.changing_var(name));
+        };
+        // What fills the window has its size from the start.
+        let is_window = self.options.entry == Entry::App && plan.fills_window(comp);
         let bits = take_bit(next_bit);
-        for (var, value) in [
-            (known, js::Expr::int(0)),
-            (width, js::Expr::global("innerWidth")),
-            (height, js::Expr::global("innerHeight")),
-        ] {
+        let mut declare = |name, value| {
+            let var = self.changing_var(name);
             self.out.push(Stmt::variable(var, Some(value)));
-        }
+            var
+        };
+        let known = declare("known", js::Expr::int(is_window.into()));
+        let width = (sides.width).then(|| declare("width", js::Expr::global("innerWidth")));
+        let height = (sides.height).then(|| declare("height", js::Expr::global("innerHeight")));
         for (id, cell) in of.cells.iter_enumerated() {
             let var = match cell.kind {
                 CellKind::SelfWidth => width,
                 CellKind::SelfHeight => height,
                 _ => continue,
             };
-            cells.bind(id, var.into());
+            cells.bind(id, var.expect("the cell uses it").into());
             cells.set_bits(id, bits);
         }
         self.uses(Of::SIZE);
@@ -118,6 +123,9 @@ impl<'p> Gen<'p> {
             width,
             height,
             bits,
+            is_window,
+            told: self.var("told"),
+            is_shared: false,
         });
     }
 
@@ -178,19 +186,29 @@ impl<'p> Gen<'p> {
     /// `known`, the width of the instance, and their bit.
     pub(super) fn own_width(&mut self) -> (Var, js::Expr, u32) {
         let size = self.body.cells.size().expect("the plan knows who asks");
-        (size.known, size.width.into(), size.bits)
+        let width = size.width.expect("the plan knows what it asks for");
+        (size.known, width.into(), size.bits)
     }
 
-    /// `watchSize(owner, node, (w, h) => { … }, 1)` for a root of the instance.
-    pub(super) fn watch_root(&mut self, owner: Var, node: js::Expr) -> Option<Stmt> {
-        let size = self.body.cells.size()?;
+    /// `const told = (w, h) => { … }`, which hears of the size, if the instance has more than one root. The runtime then knows that another root with the
+    /// size of the one before is nothing new, and tells of one new size in a frame at most.
+    pub(super) fn told_size(&mut self) -> Option<Stmt> {
+        let size = self.body.cells.size().filter(|size| size.is_shared)?;
+        let f = self.hears_of(size).into();
+        Some(Stmt::constant(size.told, f))
+    }
+
+    /// `w => { known = 1, width = w, … }`, with only the sides that count.
+    fn hears_of(&mut self, size: Size) -> js::Func {
         let o = self.owner();
         let (w, h) = (self.var("w"), self.var("h"));
+        let sides = [(size.width, w), (size.height, h)];
+        let sides: Vec<_> = (sides.into_iter())
+            .filter_map(|(own, new)| Some((own?, new)))
+            .collect();
         let set = |to: Var, value: js::Expr| Stmt::expr(js::Expr::assign(to.into(), value));
-        let mut body = Vec::new();
-        body.push(set(size.known, js::Expr::int(1)));
-        body.push(set(size.width, w.into()));
-        body.push(set(size.height, h.into()));
+        let mut body = vec![set(size.known, js::Expr::int(1))];
+        body.extend(sides.iter().map(|(own, new)| set(*own, (*new).into())));
         let mark = self.call(
             "mark",
             vec![o, js::Expr::int(size.bits.into())],
@@ -202,8 +220,39 @@ impl<'p> Gen<'p> {
             let remember = self.call("remember", vec![watch.into()], Span::default());
             body.push(Stmt::expr(remember));
         }
-        let f = js::Func::arrow(vec![w, h], body).into();
-        let args = vec![owner.into(), node, f, js::Expr::int(1)];
+        if size.is_window {
+            // The first one is often that of the window, which is known.
+            let is_new =
+                sides
+                    .iter()
+                    .fold(js::Expr::from(size.known).negated(), |test, (own, new)| {
+                        let differs = js::Expr::binary(Binary::Ne, (*own).into(), (*new).into());
+                        js::Expr::binary(Binary::Or, test, differs)
+                    });
+            body = vec![Stmt::new(Js::If(is_new, body, Vec::new()))];
+        }
+        let params = if size.height.is_some() {
+            vec![w, h]
+        } else {
+            vec![w]
+        };
+        js::Func::arrow(params, body)
+    }
+
+    /// `watchSize(owner, node, w => { … }, 1)` for a root of the instance. The last number tells which sides count: 1 is the width, 2 the height.
+    pub(super) fn watch_root(&mut self, owner: Var, node: js::Expr) -> Option<Stmt> {
+        let size = self.body.cells.size()?;
+        let f = if self.owner() == js::Expr::from(owner) {
+            self.hears_of(size).into()
+        } else {
+            self.body.cells.set_size(Size {
+                is_shared: true,
+                ..size
+            });
+            size.told.into()
+        };
+        let sides = i64::from(size.width.is_some()) + 2 * i64::from(size.height.is_some());
+        let args = vec![owner.into(), node, f, js::Expr::int(sides)];
         Some(Stmt::expr(self.call("watchSize", args, Span::default())))
     }
 

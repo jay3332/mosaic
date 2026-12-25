@@ -36,6 +36,7 @@ impl<'a> Body<'_, 'a> {
         let is_lambda = work.is_some_and(|e| matches!(e.kind, ast::ExprKind::Lambda(_)));
         // The result is just what the lambda gives. So where an `int?` is expected, that can be `none`, and where a type with a condition is
         // expected, the condition is shown in the lambda. Other functions only take the type below from there.
+        known.resize(sig.generics.len(), None);
         if is_lambda
             && let ([slot @ None], Some(want)) = (&mut known[..], want)
             && self.c.underlying(self.c.below_optionals(want)) != want
@@ -166,17 +167,21 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `await` or `spawn` in a lambda that runs in the background.
-    pub(super) fn no_wait_in_work(&mut self, word: Span, operand: &ast::Expr) {
+    pub(super) fn no_wait_in_work(
+        &mut self,
+        word: Span,
+        operand: &ast::Expr,
+    ) -> Option<Diagnostic> {
         self.needs_wrong = true;
         // That is said about `in_background` itself.
         if let ast::ExprKind::Call(call) = &without_parens(operand).kind {
             if matches!(call.callee.kind, ast::ExprKind::Name(name) if name == "in_background") {
-                return;
+                return None;
             }
             self.c.waited_in_works.push(call.callee.span);
         }
         let is_wait = self.c.text(word) == "await";
-        self.report(
+        Some(
             Diagnostic::error(
                 "background.effect",
                 word,
@@ -187,7 +192,7 @@ impl<'a> Body<'_, 'a> {
                 },
             )
             .note(WAIT_BEFORE),
-        );
+        )
     }
 
     /// Whether a value comes from a call that could run in the background, as far as the heads say of the function and of the one around.

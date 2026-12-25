@@ -1,5 +1,7 @@
 //! Names that nothing has: what was most likely meant.
 
+use std::hash::Hash;
+
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident, ItemKind};
@@ -7,7 +9,8 @@ use mosaic_syntax::ast::{self, Ident, ItemKind};
 use crate::checker::Checker;
 use crate::decl::{Def, Entry, ModuleId};
 use crate::hash::Map;
-use crate::suggest::{Foreign, Use, foreign};
+use crate::index::DefinitionId;
+use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
 
@@ -18,6 +21,7 @@ impl Wanted {
             Self::Type => matches!(def, Def::Type(_)),
             Self::Trait => matches!(def, Def::Trait(_)),
             Self::Need => matches!(def, Def::Service(_) | Def::Context(_)),
+            Self::Used => matches!(def, Def::Other(_)),
             Self::Value => !matches!(def, Def::Error | Def::Trait(_)),
         }
     }
@@ -27,6 +31,7 @@ impl Wanted {
             Self::Type => "type",
             Self::Trait => "trait",
             Self::Need => "service or context",
+            Self::Used => "template",
             Self::Value => "name",
         }
     }
@@ -74,41 +79,19 @@ impl<'a> Checker<'a> {
         );
 
         let (found, hidden) = self.elsewhere(name.name, module, wanted);
-        if !found.is_empty() || hidden.is_some() {
-            // The import will cure every other place too.
-            if !self.reported.insert((module, name.name)) {
-                return;
-            }
-        }
-        if let [first, ..] = &found[..] {
-            let paths = list_of_names(found.iter().map(|e| &e.path));
-            diagnostic = diagnostic.note(if found.len() == 1 {
-                format!("the module {paths} exports it")
-            } else {
-                format!("the modules {paths} export something with this name")
-            });
-            let status = if found.len() == 1 {
-                FixStatus::Certain
-            } else {
-                FixStatus::Likely
-            };
-            let edit = self.add_import(module, &first.path, text);
-            let title = format!("import it from `{}`", first.path);
-            self.report(diagnostic.fix_edits(status, title, vec![edit]));
+        let is_elsewhere = !found.is_empty() || hidden.is_some();
+        if is_elsewhere && !self.reports_import(module, name) {
             return;
         }
-        if let Some((path, span)) = hidden {
-            diagnostic = diagnostic.label(span, "declared here").note(format!(
-                "the module `{path}` has it, but doesn't `export` it"
-            ));
-            self.report(diagnostic);
-            return;
-        }
+        diagnostic = match self.with_import(diagnostic, name.name, module, found, hidden) {
+            Ok(done) => return self.report(done),
+            Err(diagnostic) => *diagnostic,
+        };
 
         if let Some(path) = self.module_called(name.name, module)
             && self.text(Span::new(name.span.file, name.span.end, name.span.end + 1)) == "."
         {
-            if !self.reported.insert((module, name.name)) {
+            if !self.reports_import(module, name) {
                 return;
             }
             let edit = self.add_line(module, &format!("import {path}"));
@@ -122,8 +105,9 @@ impl<'a> Checker<'a> {
 
         let used = match wanted {
             Wanted::Type | Wanted::Trait => Use::Type,
+            Wanted::Need | Wanted::Used => Use::Value,
             Wanted::Value if self.is_like_view(name.span) => Use::Component,
-            Wanted::Value | Wanted::Need => Use::Value,
+            Wanted::Value => Use::Value,
         };
         // `int32.max` and `f32(x)`
         let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 2));
@@ -142,7 +126,10 @@ impl<'a> Checker<'a> {
                 || text.starts_with(char::is_uppercase)
                 || is_shown && is_tag(text)
         };
-        let known = foreign(text, used).filter(is_meant);
+        let is_called = next.starts_with('(');
+        let known = foreign(text, used)
+            .filter(is_meant)
+            .filter(|_| is_called || !ONLY_CALLED.contains(&text));
         let known = match next.chars().next() {
             Some('.') => number.or(known),
             Some('(') => known.or(number),
@@ -213,6 +200,12 @@ impl<'a> Checker<'a> {
         self.report(diagnostic);
     }
 
+    /// Whether this is the place to report that a module needs an import for a name. It cures every other place too.
+    pub fn reports_import(&mut self, module: ModuleId, name: Ident) -> bool {
+        let import = (module, name.name);
+        is_place_for(import, name.span, &mut self.reported, &self.diagnostics)
+    }
+
     /// Whether a name is written as a view is: with `(…)` or `{ … }` behind it, at the beginning of a statement or of
     /// what is behind a `=>`.
     fn is_like_view(&self, name: Span) -> bool {
@@ -222,6 +215,65 @@ impl<'a> Checker<'a> {
         let line = before.trim_end_matches([' ', '\t']);
         (after.starts_with(['(', '{']) || after.starts_with(" {"))
             && (line.is_empty() || line.ends_with(['\n', '{', '}', ';']) || line.ends_with("=>"))
+    }
+
+    /// Adds to an error about a name what other modules have with this name. `Err` gives it back if there is nothing.
+    fn with_import(
+        &self,
+        mut diagnostic: Diagnostic,
+        name: Symbol,
+        module: ModuleId,
+        found: Vec<Exported>,
+        hidden: Option<(String, Span)>,
+    ) -> Result<Diagnostic, Box<Diagnostic>> {
+        if let [first, ..] = &found[..] {
+            let paths = list_of_names(found.iter().map(|e| &e.path));
+            diagnostic = diagnostic.note(if found.len() == 1 {
+                format!("the module {paths} exports it")
+            } else {
+                format!("the modules {paths} export something with this name")
+            });
+            let status = if found.len() == 1 {
+                FixStatus::Certain
+            } else {
+                FixStatus::Likely
+            };
+            let edit = self.add_import(module, &first.path, name.as_str());
+            let title = format!("import it from `{}`", first.path);
+            return Ok(diagnostic.fix_edits(status, title, vec![edit]));
+        }
+        let Some((path, span)) = hidden else {
+            return Err(Box::new(diagnostic));
+        };
+        Ok(diagnostic.label(span, "declared here").note(format!(
+            "the module `{path}` has it, but doesn't `export` it"
+        )))
+    }
+
+    /// Adds the import that is missing for something after `use`, as [`Checker::with_import`] does for other names.
+    pub fn with_import_of_used(
+        &self,
+        diagnostic: Diagnostic,
+        name: Symbol,
+        module: ModuleId,
+    ) -> Result<Diagnostic, Box<Diagnostic>> {
+        let (found, hidden) = self.elsewhere(name, module, Wanted::Used);
+        self.with_import(diagnostic, name, module, found, hidden)
+    }
+
+    /// The changes after which a module knows something by its name: none if it knows it already. `None` if an import
+    /// isn't enough for that.
+    pub fn reach(&self, module: ModuleId, name: Symbol, what: DefinitionId) -> Option<Vec<Edit>> {
+        let is_it = |entry: &Entry| self.definition_of(entry.def) == Some(what);
+        let known = self.modules[module].names.get(&name);
+        if let Some(known) = known.or_else(|| self.prelude.get(&name)) {
+            return is_it(known).then(Vec::new);
+        }
+        let (found, _) = self.elsewhere(name, module, Wanted::Value);
+        let from = found
+            .iter()
+            .find(|e| self.modules[e.module].names.get(&name).is_some_and(is_it))?;
+        Some(vec![self.add_import(module, &from.path, name.as_str())])
     }
 
     /// The edits that give something at a place the name that it has here.
@@ -307,7 +359,8 @@ impl<'a> Checker<'a> {
         let Some((owner, generics, end)) = place else {
             return false;
         };
-        if !self.undeclared.insert((owner, name.name)) {
+        let param = (owner, name.name);
+        if !is_place_for(param, name.span, &mut self.undeclared, &self.diagnostics) {
             return true;
         }
         let (at, new) = match generics.last() {
@@ -363,6 +416,18 @@ impl<'a> Checker<'a> {
     pub fn is_elsewhere(&self, name: Symbol, from: ModuleId) -> bool {
         let (found, hidden) = self.elsewhere(name, from, Wanted::Value);
         !found.is_empty() || hidden.is_some()
+    }
+
+    /// What other modules of the same package export under a name, with their paths.
+    pub fn same_name_in_package(&self, name: Symbol, from: ModuleId) -> Vec<(Def, String)> {
+        let package = self.modules[from].package;
+        let (found, _) = self.elsewhere(name, from, Wanted::Value);
+        let own = found.into_iter().filter_map(|exported| {
+            let module = &self.modules[exported.module];
+            let entry = module.names.get(&name)?;
+            (module.package == package).then_some((entry.def, exported.path))
+        });
+        own.collect()
     }
 
     /// The service or context with this name that a module could import.
@@ -469,7 +534,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The edit that makes `name` of the module at `path` known in `module`.
-    fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
+    pub fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
         let ast = self.modules[module].ast;
         for item in &ast.items {
             let ItemKind::Import(import) = &item.kind else {
@@ -517,6 +582,24 @@ impl<'a> Checker<'a> {
             },
         }
     }
+}
+
+/// Whether `place` is where something is reported for which one error is enough. Then it is remembered.
+///
+/// An error elsewhere only counts while it is there. Some code is checked several times, and what was said about it before is
+/// taken back.
+fn is_place_for<T: Eq + Hash>(
+    what: T,
+    place: Span,
+    reported: &mut Map<T, Span>,
+    diagnostics: &[Diagnostic],
+) -> bool {
+    let is_there = |at: &Span| diagnostics.iter().any(|d| d.is_error() && d.span == *at);
+    if reported.get(&what).is_some_and(is_there) {
+        return false;
+    }
+    reported.insert(what, place);
+    true
 }
 
 /// The elements of HTML that people write out of habit, as far as they have a component here.

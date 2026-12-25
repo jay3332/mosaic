@@ -17,6 +17,7 @@ mod background;
 mod bare_tokens;
 mod behind;
 mod call;
+mod called_on;
 mod collections;
 mod compare;
 mod control;
@@ -26,6 +27,7 @@ mod flexible;
 mod follow;
 mod func_value;
 mod gesture;
+mod heard;
 mod held;
 mod here;
 mod hidden;
@@ -35,6 +37,7 @@ mod items;
 mod json;
 mod kernel;
 mod lambda;
+mod lanes;
 mod looks;
 mod meant;
 mod members;
@@ -51,6 +54,8 @@ mod position;
 mod private;
 mod proof;
 mod range;
+mod raw;
+mod shortcuts;
 mod simple;
 mod spec;
 mod stmt;
@@ -76,6 +81,7 @@ pub(crate) use call::unit_word;
 pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
+pub(crate) use spec::is_fact;
 pub(crate) use view::{AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
@@ -341,10 +347,12 @@ pub(crate) struct Body<'c, 'a> {
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
     assigning: Option<Span>,
+    /// Each `raw` in a branch that is the value of an argument of a view.
+    raws: Vec<Span>,
     /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
     chain: Vec<behind::Link>,
-    /// How many lambdas around the code are checked a second time.
-    reruns: u32,
+    /// How much of the code around is checked again.
+    attempts: attempt::Attempts,
     flow: proof::Flow,
 }
 
@@ -397,8 +405,9 @@ impl<'c, 'a> Body<'c, 'a> {
             needs_value: Span::default(),
             growing: None,
             assigning: None,
+            raws: Vec::new(),
             chain: Vec::new(),
-            reruns: 0,
+            attempts: Default::default(),
             flow,
         }
     }
@@ -529,7 +538,13 @@ impl<'c, 'a> Body<'c, 'a> {
         let is_self = matches!(kind, VarKind::SelfValue | VarKind::MutableSelf);
         if !is_self && kind != VarKind::Param {
             self.c.check_reserved(name);
-            self.check_duplicate(name, "a `var` can get a new value: leave out the `let`");
+            self.check_duplicate(
+                name,
+                match kind {
+                    VarKind::LambdaParam => "",
+                    _ => "a `var` can get a new value: leave out the `let`",
+                },
+            );
         }
         let def = if is_self {
             DefinitionId(u32::MAX)
@@ -570,6 +585,7 @@ impl<'c, 'a> Body<'c, 'a> {
         (var, local)
     }
 
+    /// Without a note, it is a parameter.
     fn check_duplicate(&mut self, name: ast::Ident, note: &str) {
         let same = self.names[self.block..]
             .iter()
@@ -579,15 +595,23 @@ impl<'c, 'a> Body<'c, 'a> {
             let first = &mut self.vars[*first];
             first.used = true;
             let first = first.span;
-            self.c.report(
+            let shown = name.name;
+            let diagnostic = if note.is_empty() {
+                Diagnostic::error(
+                    "function.duplicate_parameter",
+                    name.span,
+                    format!("there are two parameters with the name `{shown}`"),
+                )
+            } else {
                 Diagnostic::error(
                     "name.duplicate",
                     name.span,
-                    format!("this block already has a `{}`", name.name),
+                    format!("this block already has a `{shown}`"),
                 )
-                .label(first, "the first one is here")
-                .note(note),
-            );
+                .note(note)
+            };
+            self.c
+                .report(diagnostic.label(first, "the first one is here"));
         }
     }
 

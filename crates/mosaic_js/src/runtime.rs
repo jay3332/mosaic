@@ -15,7 +15,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
-    "canvas" "arrange" "service" "outside" "test" "hands" "extern" "locale"
+    "canvas" "shader" "effect" "arrange" "service" "outside" "test" "hands" "extern" "locale"
 }
 
 macro_rules! parts {
@@ -35,7 +35,7 @@ macro_rules! parts {
     };
 }
 parts! {
-    SCOPE THEME TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
+    SCOPE THEME DIRECTION TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
     LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME DEV
 }
 
@@ -344,6 +344,33 @@ mod tests {
             .collect();
         let here: Vec<&str> = MODULES.iter().map(|(name, _)| *name).collect();
         assert_eq!(there, here);
+    }
+
+    /// The texts in single quotes of `export const NAME = […];` in a module.
+    fn words_of(module: &str, name: &str) -> Vec<&'static str> {
+        let (_, text) = MODULES
+            .iter()
+            .find(|(of, _)| *of == module)
+            .expect("a module");
+        let (_, list) = text
+            .split_once(&format!("export const {name} = ["))
+            .expect("a list");
+        let (list, _) = list.split_once("];").expect("its end");
+        list.split('\'').skip(1).step_by(2).collect()
+    }
+
+    #[test]
+    fn lists_are_those_of_the_generator() {
+        let roles: Vec<&str> = mosaic_abi::Role::ALL
+            .iter()
+            .map(|role| role.name())
+            .collect();
+        assert_eq!(words_of("hands", "ROLES"), roles);
+        let kinds = crate::code::view::INPUT_KINDS.map(|(mode, fill)| match fill {
+            "" => mode.to_owned(),
+            _ => format!("{mode},{fill}"),
+        });
+        assert_eq!(words_of("field", "INPUT_KINDS"), kinds);
     }
 
     #[test]

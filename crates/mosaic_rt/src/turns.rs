@@ -21,11 +21,10 @@ use crate::abi::{self, Surroundings};
 ))]
 use crate::core::mos_window_open;
 use crate::core::{
-    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_closed,
-    take, turn,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, take, turn,
 };
 use crate::host::Program;
-use crate::ops::{self, Answer, Arrival};
+use crate::ops::{self, Answer, Arrival, FrameWait};
 use crate::runtime::{Window, at_work, with};
 use crate::services::clock;
 
@@ -57,17 +56,11 @@ const SYSTEM: System = if cfg!(target_vendor = "apple") {
     System::Other
 };
 
-/// The language is written from right to left.
-#[cfg(any(feature = "desktop", feature = "terminal", target_family = "wasm"))]
-pub(crate) fn is_rtl(language: &str) -> bool {
-    let first = language.split(['-', '_', '.']).next().unwrap_or("");
-    let rtl = [
-        "ar", "arc", "ckb", "dv", "fa", "ha", "he", "iw", "khw", "ks", "ku", "ps", "sd", "syr",
-        "ug", "ur", "yi",
-    ];
-    // Kurdish is only written with Arabic letters in some places, and Hausa hardly ever.
-    let latin = matches!(first, "ku" | "ha") && !language.contains("Arab");
-    rtl.iter().any(|other| other.eq_ignore_ascii_case(first)) && !latin
+/// Whether windows run from right to left. That is a matter of the language that the program shows, and not of that of the system.
+pub(crate) fn is_rtl() -> bool {
+    let ask = with(|rt| rt.app.right_to_left);
+    // SAFETY: the program has started, and nothing of it runs.
+    ask.is_some_and(|ask| unsafe { ask() })
 }
 
 /// What the user wants from all programs.
@@ -183,7 +176,7 @@ pub(crate) fn close(window: usize) {
     let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
     if !frame.is_null() {
         // SAFETY: the window was open, and nothing of the program runs.
-        unsafe { mos_window_closed(frame) };
+        unsafe { crate::core::mos_window_closed(frame) };
         crate::host::turn_is_over();
     }
 }
@@ -274,25 +267,32 @@ pub(crate) fn act<R>(window: usize, f: impl FnOnce(&mut Scene, &mut Program) -> 
         (result, scene.take_places())
     });
     for place in places {
-        open_place(&place);
+        open_place(window, &place);
     }
     with(|rt| rt.tidy());
     result
 }
 
-/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it. False if the address isn't one of a place, or the
-/// program has no routes.
-pub(crate) fn open_place(address: &str) -> bool {
+/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it in this window. False if the address isn't one of a
+/// place, or the program has no routes.
+pub(crate) fn open_place(window: usize, address: &str) -> bool {
     let Some(Address::Inside(path)) = Address::read(address) else {
         return false;
     };
-    let Some(push) = with(|rt| rt.app.push) else {
+    let (push, frame) = with(|rt| {
+        let shown = rt.windows.get(window);
+        (
+            rt.app.push,
+            shown.map_or(std::ptr::null_mut(), |shown| shown.frame),
+        )
+    });
+    let Some(push) = push else {
         return false;
     };
     let path = give_new(path);
     // SAFETY: nothing of the program runs. The text is only lent to it, so it is freed here.
     unsafe {
-        push(path);
+        push(frame, path);
         drop(take(path));
     }
     settle();
@@ -345,15 +345,15 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
     pass_time(now);
     let now = with(|rt| rt.time);
     // What these start waits for the next frame, and that of another window at the same time isn't the next one.
-    let waiting = with(|rt| {
-        let all = std::mem::take(&mut rt.ops.frames);
-        let (due, rest) = all.into_iter().partition(|(_, since)| *since < now);
+    let waiting: Vec<FrameWait> = with(|rt| {
+        rt.last_frame = now;
+        let (due, rest) =
+            (std::mem::take(&mut rt.ops.frames).into_iter()).partition(|wait| wait.last < now);
         rt.ops.frames = rest;
-        let due: Vec<_> = due;
         due
     });
-    for (ticket, since) in waiting {
-        ops::finish(ticket, &Answer::Frame(now - since));
+    for wait in waiting {
+        ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
     }
     timers();
     layout(window, now)

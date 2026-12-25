@@ -785,7 +785,8 @@ impl Gen {
             let children = Some(views);
             views = vec![View::Node(Node {
                 name: "Column",
-                args: Vec::new(),
+                // Room for the bar that lies over the end of a scroll, where a click would take hold of it.
+                args: vec![(Some("pad_bottom"), NodeArg::Raw("space.xl".into()))],
                 handlers: Vec::new(),
                 children,
             })];

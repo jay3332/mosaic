@@ -1,0 +1,80 @@
+export component Main {
+  consume clock, focus
+  state email = ""
+  state password = ""
+  /// The one that was left or sent, so that nobody is told off while typing.
+  state seen_email = false
+  state seen_password = false
+  state sending = false
+  state failed = ""
+  computed wrong_email = if email.contains("@") { "" } else { "Write an address such as ana@example.com" }
+  computed wrong_password = if password.count >= 10 { "" } else { "Take at least 10 characters" }
+
+  async func send() {
+    seen_email = true
+    seen_password = true
+    if wrong_email != "" {
+      focus.to("email")
+      return
+    }
+    if wrong_password != "" {
+      focus.to("password")
+      return
+    }
+    sending = true
+    failed = ""
+    await clock.sleep(1s)
+    sending = false
+    failed = "There is an account with this address already."
+  }
+
+  Scroll(width: .fill, height: 100%) {
+    Box(fill: true, pad: space.lg, align: .center) {
+      Column(width: .fill, max_width: 360px, gap: space.xl) {
+        Column(gap: space.xs) {
+          Heading("Make an account", level: 1)
+          Text("Two weeks free, then €9 a month.", color: color.text_muted)
+        }
+        if failed != "" { Callout(failed, tone: .danger) }
+        Column(gap: space.lg) {
+          TextField(
+            id: "email",
+            label: "Email",
+            input: .email,
+            value: bind email,
+            autofocus: true,
+            error: if seen_email { wrong_email } else { "" },
+            on blur => seen_email = email != "",
+            on submit => send(),
+          )
+          TextField(
+            id: "password",
+            label: "Password",
+            input: .password,
+            value: bind password,
+            hint: "At least 10 characters. Three words are easier to remember than signs.",
+            error: if seen_password { wrong_password } else { "" },
+            on blur => seen_password = password != "",
+            on submit => send(),
+          )
+          Button(use Primary, busy: sending, on click => send()) { "Make the account" }
+        }
+        Divider(label: "or")
+        Button(icon: .key_round, on click {}) { "Use a passkey" }
+        Row(gap: space.xs, justify: .center) {
+          Text("Been here before?", font: font.small, color: color.text_muted)
+          Link("Sign in", href: "/login", font: font.small)
+        }
+      }
+    }
+  }
+}
+
+test "says what is wrong only after a try" {
+  let view = render Main()
+  view.find(.text_field, "Email").type("ana")
+  expect !view.text.contains("such as")
+  view.press(.enter)
+  expect view.text.contains("Write an address such as ana@example.com")
+  expect view.find(.text_field, "Email").focused
+}

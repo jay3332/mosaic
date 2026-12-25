@@ -203,6 +203,14 @@ impl Probe {
         })
     }
 
+    /// Whether the name is one after a `$` in a text, where nothing longer than a name can stand.
+    pub fn is_in_text(&self) -> bool {
+        let before = self.around.before;
+        before.is_some_and(|token| {
+            token.kind == TokenKind::StrName && token.span.end == self.name.end
+        })
+    }
+
     pub(super) fn parsed(&self) -> &Parsed {
         self.project.parsed(self.name.file)
     }
@@ -329,8 +337,14 @@ impl Probe {
                         }
                     }
                 }
-                // `struct A { count }`: a field without its type can be anything.
-                ItemKind::Struct(it) if it.name.span != ident.span => Place::Member(Inside::Struct),
+                // `struct A { count }`: a field without its type can be anything. Behind another one it needs a line of its own, or a comma.
+                ItemKind::Struct(it)
+                    if it.name.span != ident.span
+                        && (self.starts_statement()
+                            || self.around.before.map(|t| t.kind) == Some(TokenKind::Comma)) =>
+                {
+                    Place::Member(Inside::Struct)
+                }
                 // Without `case` before it, this is going to be that word.
                 ItemKind::Enum(it)
                     if it.name.span != ident.span

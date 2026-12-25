@@ -54,7 +54,7 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
         .iter()
         .find(|span| !question.package().can_edit(span.file))
     {
-        let file = &before.source(span.file).path;
+        let file = in_package(question, span.file);
         return refuse(format!(
             "`{old}` is also in `{file}`, which isn't yours to change"
         ));
@@ -90,6 +90,9 @@ fn may_rename(question: &Question, analysis: &Analysis, id: DefinitionId) -> Res
 }
 
 fn good_name(old: &str, new: &str) -> Result<(), Problem> {
+    if new.is_empty() {
+        return refuse("the new name is empty".into());
+    }
     let parsed = parse(FileId(0), new);
     let is_name = match parsed.tokens.as_slice() {
         [token, end] => {
@@ -178,13 +181,37 @@ fn check(
     if was == is && errors(&changed) <= errors(&old) {
         return Ok(());
     }
-    let different = was.iter().find(|one| !is.contains(one));
-    let different = different.or_else(|| is.iter().find(|one| !was.contains(one)));
-    let place = different.map(|(span, _)| changed.project.sources().locate(*span));
-    let place = place
-        .map(|place| format!(" in {place}"))
-        .unwrap_or_default();
+    // The place that is nearest to whoever asks says the most.
+    let first = |from: &[(Span, Span)], other: &[(Span, Span)]| {
+        let mut all = from.iter().filter(|one| !other.contains(one));
+        let own = all.clone().find(|(span, _)| span.file == question.file());
+        own.or_else(|| all.next()).copied()
+    };
+    let (gone, new_ones) = (first(&was, &is), first(&is, &was));
+    let is_own = |one: &(Span, Span)| one.0.file == question.file();
+    let different = gone.filter(is_own).or(new_ones.filter(is_own));
+    let different = different.or(gone).or(new_ones);
+    let place = different.map(|(span, _)| {
+        let file = changed.project.sources().file(span.file);
+        let line = file.line_index(span.start) + 1;
+        match span.file == question.file() {
+            true => format!(" in line {line}"),
+            false => format!(" in `{}`, line {line}", in_package(question, span.file)),
+        }
+    });
+    let place = place.unwrap_or_default();
     refuse(format!("`{new}` already means something else{place}"))
+}
+
+/// The path of a file as somebody sees it in an editor: from the folder of its package.
+fn in_package(question: &Question, file: FileId) -> String {
+    let package = question.package();
+    let place = package.workspace().and_then(|w| w.place(file));
+    let inside = place.and_then(|place| place.strip_prefix(package.folder()?).ok());
+    match inside {
+        Some(inside) => inside.to_string_lossy().replace('\\', "/"),
+        None => question.project.sources().file(file).path.clone(),
+    }
 }
 
 /// Where a place is when the names before it have become longer or shorter.
