@@ -8,6 +8,8 @@ $env:MOSAIC_FROM = $all
 $env:LOCALAPPDATA = $work
 
 function Wants([string] $text, [bool] $fails = $false) {
+    # What another program writes as an error would end this one in Windows PowerShell.
+    $ErrorActionPreference = 'Continue'
     # In a process of its own, as `irm … | iex` runs it.
     $said = (& $shell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw '$script' | Invoke-Expression" 2>&1 | Out-String) -replace '\s+', ' '
     Write-Host "$said`n-> $LASTEXITCODE`n"
