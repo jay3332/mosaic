@@ -210,6 +210,24 @@ impl<'a> Checker<'a> {
         found
     }
 
+    /// The type arguments of a trait for each time that a type has it, by itself or by the base of a refinement type.
+    pub fn every_implementation(&mut self, ty: TyId, of: TraitId, env: &Env) -> Vec<Vec<TyId>> {
+        let mut all = Vec::new();
+        let mut at = Some(ty);
+        while let Some(ty) = at {
+            for args in self.trait_args(ty, of, env) {
+                if !all.contains(&args) && self.implements(ty, of, &args, env) {
+                    all.push(args);
+                }
+            }
+            at = match self.kind(ty) {
+                Ty::Refined(id) => Some(self.program.refined[*id].base),
+                _ => None,
+            };
+        }
+        all
+    }
+
     /// The type arguments with which a type has a trait: none if it doesn't have it.
     fn trait_args(&mut self, ty: TyId, of: TraitId, env: &Env) -> Vec<Vec<TyId>> {
         match *self.kind(ty) {
@@ -424,7 +442,7 @@ impl<'a> Checker<'a> {
                         name.name
                     ),
                 );
-                let how = self.with_trait(diagnostic, arg, of, name.span, env);
+                let how = self.with_trait(diagnostic, arg, (of, &[]), name.span, env);
                 self.report(how);
                 return;
             }

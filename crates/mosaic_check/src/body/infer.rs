@@ -170,6 +170,7 @@ impl<'a> Body<'_, 'a> {
         let mut known = callee.known.clone();
         known.resize(count, None);
         self.written_type_args(&sig, &mut known, given, &mut failed);
+        let fixed: Vec<bool> = known.iter().map(Option::is_some).collect();
 
         // The signature with unknowns.
         let unknowns: Vec<TyId> = (0..count).map(|i| self.c.ty(Ty::Infer(i as u32))).collect();
@@ -182,6 +183,7 @@ impl<'a> Body<'_, 'a> {
 
         let from_want = self.use_expected(ret, want, &mut known);
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         if let (Ty::Infer(i), Some(want)) = (self.c.kind(ret), from_want) {
             let slot = &mut known[*i as usize];
             if slot.is_none() {
@@ -189,14 +191,16 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
 
         for arg in &args {
             let bad = arg.found.as_ref().is_some_and(|e| self.c.has_error(e.ty));
             failed |= bad;
         }
         if let Some(missing) = known.iter().position(Option::is_none) {
-            if !failed {
+            if !failed && !self.does_not_follow(&sig, missing, &known, given) {
                 self.unknown_type_arg(&sig, missing, given);
             }
             failed = true;
@@ -241,6 +245,27 @@ impl<'a> Body<'_, 'a> {
             ret: self.c.fill(ret, &found),
             lambdas,
             failed,
+        }
+    }
+
+    /// Finds type arguments that follow from others. An argument whose parameter has another type by that isn't done.
+    fn follow_in(
+        &mut self,
+        sig: &Sig,
+        args: &mut [Arg<'a>],
+        types: &[TyId],
+        unknowns: &[TyId],
+        known: &mut [Option<TyId>],
+        fixed: &[bool],
+    ) {
+        for changed in self.follow(&sig.generics, unknowns, known, fixed) {
+            let mut others: Vec<Option<TyId>> =
+                unknowns.iter().map(|_| Some(TypeTable::INT)).collect();
+            others[changed] = None;
+            for arg in args.iter_mut().filter(|arg| arg.done) {
+                let ty = arg.param.map(|param| self.c.fill(types[param], &others));
+                arg.done = !ty.is_some_and(|ty| self.c.is_open(ty));
+            }
         }
     }
 

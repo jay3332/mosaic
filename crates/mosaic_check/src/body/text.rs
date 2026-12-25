@@ -165,7 +165,7 @@ impl<'a> Body<'_, 'a> {
                 Ty::Struct(..) | Ty::Enum(..) | Ty::Param(..)
             )
         {
-            diagnostic = self.c.with_trait(diagnostic, ty, of, at, &self.env);
+            diagnostic = self.c.with_trait(diagnostic, ty, (of, &[]), at, &self.env);
         }
         self.report(diagnostic);
     }

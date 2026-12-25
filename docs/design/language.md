@@ -148,6 +148,8 @@ Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums wh
 
 **Generics.** `struct Pair<A, B>`, `func first<T>(items: List<T>) -> T?`, constraints `<T: Comparable + Describable>`.
 Type arguments are inferred, or written `parse<int>("4")`: `<` directly after a name begins them when what follows reads as types, `>` and `(` or a children block. Generic code is specialized per type.
+A type argument also follows from the trait of another one: for `func ending<P, S: Puzzle<P>>(of: S)`, `ending(net)` finds that `P` is `int` if
+`Net` has one implementation of `Puzzle`, `Puzzle<int>`. With several, nothing follows. A trait has functions only, and no types of its own.
 
 **Traits** declare methods; `extend Track: Describable { … }` implements one, and `extend Track { … }` adds methods.
 Implementing a trait requires owning the trait or the type (package level). Functions added to a type of another package are visible only in the package that adds them. Built-in traits, implemented automatically when every

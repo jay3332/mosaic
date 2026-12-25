@@ -505,6 +505,8 @@ Type arguments that are written are used. Otherwise they are inferred from the c
 
 *Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
 
+*What follows from a trait.* Let $X$ be a type parameter with the bound $B#code("<")Q_1, …, Q_k#code(">")$, where $X$ is known. If the type of $X$ has the trait $B$ with exactly one list of type arguments $A_1, …, A_k$, then $Q_1 tilde.equiv A_1, …, Q_k tilde.equiv A_k$. What an unknown gets in this way replaces what arguments or $E$ said about it, because no other type has the bound, and the arguments for it are checked against the new type. Only a written type argument stays. This is repeated until nothing changes, at most once for each type parameter.
+
 #algorithm("Infer a call", takes: [a function with the type parameters $X_1 … X_n$, arguments, and perhaps an expected type $E$], gives: [types for $X_1 … X_n$ and the result type])[
   + Match the arguments to the parameters (#sec("expressions-calls")).
   + If $E$ is known, take away its `?` if the result type isn't an optional, and take the base of a refinement type. If the result type isn't just one of the $X_i$, and has the same head as $E$, unify the two. If that fails, forget what it found.
@@ -512,10 +514,10 @@ Type arguments that are written are used. Otherwise they are inferred from the c
     + If $P$ has no unknowns, check $e arrow.l.double P$.
     + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$.
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
-  + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")).
+  + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")). Find what follows from traits.
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.
-  + Go through the flexible arguments in the same way as in step 3. An unknown $X$ gets the type that the argument has by itself, if it has one: `int` for a literal.
-  + Go through the lambdas from first to last. Every type of a parameter must be known by now, or written in the lambda. If the result type in $P$ is known, check the body against it. Otherwise find the type of the body (#sec("expressions-lambdas")) and unify.
+  + Go through the flexible arguments in the same way as in step 3. An unknown $X$ gets the type that the argument has by itself, if it has one: `int` for a literal. Find what follows from traits.
+  + Go through the lambdas from first to last. Every type of a parameter must be known by now, or written in the lambda. If the result type in $P$ is known, check the body against it. Otherwise find the type of the body (#sec("expressions-lambdas")) and unify. At the end, find what follows from traits.
   + If an unknown is left, or a check failed, the call is an error. Check the bounds.
   + The result is the result type with everything put in. It is converted to $E$ like any other type.
 ]
@@ -532,7 +534,20 @@ const d = [3, 1].fold([0], (sum, x) => sum.concat([x]))
 const e = [3, 1].fold([], (sum, x) => sum.concat([x]))       // error type.unknown
 ```]
 
-The type arguments of a generic struct, enum or component are found in the same way, with the fields, the payload or the properties as parameters.
+#example[
+```mosaic
+trait Puzzle<P> { func size() -> P }
+struct Net { width: int }
+extend Net: Puzzle<int> { func size() -> int = width }
+
+func shown<P, S: Puzzle<P>>(of: S, text: (P) -> string) -> string = text(of.size())
+func net() -> string = shown(Net(width: 5), n => "$n columns")
+```
+The argument gives `S` = `Net`. `Puzzle<int>` is the only `Puzzle` that `Net` has, so `P` is `int`, and the lambda takes an `int`.
+]
+
+The type arguments of a generic struct, enum or component are found in the same way, with the fields, the payload or the properties as parameters, and so are those of a generic function that is used as a value, from the expected type.
+A type that is written, as in `let g: Game<int, Net>`, lists all its type arguments.
 For a function of a value, the type parameters of its type are known from the value before the dot.
 
 === Joining types <types-join>
@@ -569,6 +584,7 @@ extend Square: Shape { func area() -> float = side * side }
 - `Self` is the type that has the trait. A function with a body is a default, for types that don't write their own.
 - `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels and result, and nothing else.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
+- A trait has no types of its own. What differs between its implementations is a type parameter of the trait: `trait Puzzle<P>`.
 - A trait isn't a type. It can stand only after `:` in a bound or an `extend`.
 - The functions of a trait are used like others: `square.area()`, and on types and type parameters `T.zero()` for a `static` one.
 
