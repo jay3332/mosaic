@@ -136,6 +136,29 @@ func f(x: int?, y: (int?, int)) -> int {
 >> syntax.none 4:18 `None`: `None` is written `none`
 >>   fix (certain): write `none`: 4:18 `None` -> `none`
 
+## conditions that `&&` joins, as in Rust
+enum State { case ready(count: int); case idle }
+func f(name: string?, state: State, on: bool) -> int {
+  if let name = name && name != "" { return 1 }
+  if on, let .ready(n) = state
+    && n > 3
+    && on { return n }
+  while let name = name && on && name == "x" { return 2 }
+  if let both = on && on { return 3 }
+  return 0
+}
+>> match.always 3:22 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 3:21 ` &&` -> `,`
+>> match.always 5:5 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 4:31 `` -> `,`, 5:5 `&& ` -> ``
+>> match.always 7:25 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 7:24 ` &&` -> `,`
+>> match.always 8:10 `both`: this matches every `bool`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+
 ## a case without its dot
 enum Size { case s  case m  case l }
 enum Load { case ready(Size)  case failed(why: string) }

@@ -1094,6 +1094,18 @@ func f() { if a = b { g() } }
 ---
 func f() { if a == b { g() } }
 
+=== let behind &&, from Rust
+func f() { if u && let y = g() && y > 1 { h() }  while let a = g()
+  && let b = h(a) { } }
+---
+1:17 error syntax.operator at `&&`: a comma joins conditions when one of them is a `let`
+    fix (Certain): write a comma
+2:3 error syntax.operator at `&&`: a comma joins conditions when one of them is a `let`
+    fix (Certain): write a comma
+---
+func f() { if u, let y = g() && y > 1 { h() }  while let a = g(),
+  let b = h(a) { } }
+
 === chained comparison
 func f() { if 0 < a < 10 { g() } }
 ---

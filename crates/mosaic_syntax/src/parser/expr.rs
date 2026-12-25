@@ -149,6 +149,10 @@ impl Parser<'_> {
             if strength < least || self.odd_operator() {
                 break;
             }
+            if self.at(T::AmpAmp) && self.nth(1) == T::Let && self.ctx.head {
+                self.and_let();
+                break;
+            }
             if left.span.is_empty() {
                 // Nothing in front of the operator.
                 left.span = self.tok.span.at_start();
@@ -225,6 +229,30 @@ impl Parser<'_> {
         }
         self.height = outer.max(self.height);
         left
+    }
+
+    /// `a && let b = c` in a condition, from Rust, at `&&`, which becomes a comma.
+    #[cold]
+    fn and_let(&mut self) {
+        let sign = self.tok.span;
+        let end = self.prev.span.end;
+        let between = &self.text[end as usize..sign.start as usize];
+        // At the start of a line, the comma goes to the end of the one before.
+        let edits = if between.trim_matches(' ').is_empty() {
+            vec![self.edit(end, sign.end, ",")]
+        } else {
+            let next = self.nth_token(1).span.start;
+            vec![self.edit(end, end, ","), self.edit(sign.start, next, "")]
+        };
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                sign,
+                "a comma joins conditions when one of them is a `let`",
+            )
+            .fix_edits(FixStatus::Certain, "write a comma", edits),
+        );
+        self.tok.kind = T::Comma;
     }
 
     /// `x is .a + 1`, at the `+`.

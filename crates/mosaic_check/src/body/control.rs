@@ -1,6 +1,6 @@
 //! `if`, `match` and blocks, as statements and where their value is used.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Arm, BlockId, Code, Conversion, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable,
 };
@@ -45,12 +45,32 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         let binding = self.binding.take();
         let mut all: Option<Expr> = None;
+        let mut parts: Vec<(Option<&'a ast::Pattern>, &'a ast::Expr, Option<Span>)> = Vec::new();
         for part in &condition.parts {
-            let part = match part {
-                ast::ConditionPart::Expr(e) => self.condition_for(e, body, binding),
+            match part {
+                ast::ConditionPart::Expr(e) => parts.push((None, e, None)),
                 ast::ConditionPart::Let(pattern, value) => {
-                    self.let_condition(pattern, value, binding)
+                    // `let x = y && z`, where a comma was meant.
+                    let mut rest = Vec::new();
+                    let mut first = value;
+                    if !matches!(pattern.kind, ast::PatternKind::Literal(_)) {
+                        while let ast::ExprKind::Binary(ast::BinaryOp::And, a, b) = &first.kind {
+                            rest.push((None, &**b, None));
+                            first = a;
+                        }
+                    }
+                    let next = rest
+                        .last()
+                        .map(|(_, e, _)| Span::new(e.span.file, first.span.end, e.span.start));
+                    parts.push((Some(pattern), first, next));
+                    parts.extend(rest.into_iter().rev());
                 }
+            }
+        }
+        for (pattern, value, joined) in parts {
+            let part = match pattern {
+                Some(pattern) => self.let_condition(pattern, value, joined, binding),
+                None => self.condition_for(value, body, binding),
             };
             self.assume(&part, true);
             all = Some(match all {
@@ -66,11 +86,12 @@ impl<'a> Body<'_, 'a> {
         all.unwrap_or_else(|| Expr::new(ExprKind::Error, TypeTable::BOOL, Span::default()))
     }
 
-    /// `let p = e` in a condition
+    /// `let p = e` in a condition. If `&&` joins it with the next one, `joined` is where that stands.
     fn let_condition(
         &mut self,
         pattern: &'a ast::Pattern,
         value: &'a ast::Expr,
+        joined: Option<Span>,
         binding: Option<BlockId>,
     ) -> Expr {
         let value = self.value(value, None);
@@ -83,7 +104,13 @@ impl<'a> Body<'_, 'a> {
         if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
         }
-        if self.c.always_matches(ty, &pat) {
+        let is_always = self.c.always_matches(ty, &pat);
+        if let Some(joined) = joined
+            && !is_always
+        {
+            self.joined_by_and(joined);
+        }
+        if is_always {
             let note = "`let … = …` alone gives names to a value";
             self.always_matches(pattern, ty, Some(&value), note);
         }
@@ -110,6 +137,45 @@ impl<'a> Body<'_, 'a> {
         }
         let kind = ExprKind::Is(Box::new(value), Box::new(ir));
         Expr::new(kind, TypeTable::BOOL, span)
+    }
+
+    /// `if let p = a && b { … }`, from Rust, where `between` is what stands between `a` and `b`.
+    fn joined_by_and(&mut self, between: Span) {
+        let text = self.c.text(between);
+        let Some(at) = text.find("&&") else {
+            return;
+        };
+        let start = between.start + at as u32;
+        let sign = Span::new(between.file, start, start + 2);
+        let before = &text[..at];
+        // `a, b`, and a comment or a new line in front of the sign stays behind the comma.
+        let edits = if before.trim().is_empty() && !before.contains('\n') {
+            vec![Edit {
+                span: Span::new(between.file, between.start, sign.end),
+                text: ",".into(),
+            }]
+        } else {
+            let space = text[at + 2..].len() - text[at + 2..].trim_start_matches(' ').len();
+            vec![
+                Edit {
+                    span: between.at_start(),
+                    text: ",".into(),
+                },
+                Edit {
+                    span: Span::new(between.file, sign.start, sign.end + space as u32),
+                    text: String::new(),
+                },
+            ]
+        };
+        self.report(
+            Diagnostic::error(
+                "match.always",
+                sign,
+                "`&&` joins two values here, and not two conditions",
+            )
+            .note("a comma joins conditions: `if let name = name, name != \"\" { … }`")
+            .fix_edits(FixStatus::Certain, "write a comma", edits),
+        );
     }
 
     /// A pattern that should test something, and doesn't.
