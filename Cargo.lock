@@ -776,6 +776,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_package",
  "mosaic_paint",
+ "mosaic_prove",
  "mosaic_rt",
  "mosaic_scene",
  "mosaic_syntax",

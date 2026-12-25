@@ -20,6 +20,15 @@ fn documentation_with_and_without_a_package() {
     );
     let json = folder.run(&["docs", "--json", "Button"]).json(0);
     assert_eq!(json.at("ok").and_then(Json::as_bool), Some(true));
+    let guide = folder.run(&["docs", "references/state.md"]).ended(0);
+    assert!(
+        guide.starts_with("# ") && guide.contains("storage"),
+        "{guide}"
+    );
+    let first = folder.run(&["docs", "mosaic"]).ended(0);
+    assert!(first.contains("name: mosaic\n"), "{first}");
+    let text = folder.run(&["docs", "references/nothing.md"]).ended(2);
+    assert!(text.starts_with("error: there is no guide"), "{text}");
     let text = folder.run(&["docs", "qwrtzpsdf"]).ended(2);
     assert!(text.starts_with("error: nothing"), "{text}");
 

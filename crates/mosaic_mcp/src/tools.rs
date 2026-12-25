@@ -349,12 +349,8 @@ fn answer(answer: &dyn Answer) -> Result<Blocks, Failure> {
 
 fn docs(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
     let words = arguments.text("words").unwrap_or_default().trim();
-    if let Some(guide) = skills::text_at(words).or_else(|| skills::text_called(words)) {
-        return Ok(text(guide));
-    }
-    if skills::is_address(words) {
-        let failure = Failure::usage(format!("there is no guide `{words}`"));
-        return Err(failure.hint("Begin with skill://mosaic/SKILL.md."));
+    if let Some(guide) = skills::guide(words)? {
+        return answer(&guide);
     }
     // Without a package, or with several, the library is all there is.
     match project.ask(None) {

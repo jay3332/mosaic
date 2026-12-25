@@ -2,36 +2,24 @@
 
 import editor.rows.{Rows}
 
-/// A text at some time. Undo goes back to it.
-export struct Moment {
-  text: string
-  anchor: int
-  caret: int
-}
-
-/// How many steps undo remembers.
-const longest_past = 200
-
 /// What the Tab key writes.
 const indent = "  "
 
 /// Positions count characters, and are always between two that people see as one.
 export struct Code {
-  text: string = ""
-  /// Where the selection began. It is where the caret is, if nothing is selected.
-  anchor: int = 0
-  caret: int = 0
-  past: List<Moment> = []
-  future: List<Moment> = []
-  /// Where the last typed character ended. What is typed right there belongs to the same step of undo.
-  typed_to: int? = none
+  doc: History<EditedText> = History(EditedText())
   /// Up and Down stay in this cell, also when a row between is shorter.
   aim: int? = none
 
-  computed start: int = min(anchor, caret)
-  computed end: int = max(anchor, caret)
-  computed has_selection: bool = anchor != caret
-  computed selected: string = text.slice(start, end)
+  computed text: string = doc.value.text
+  computed selection: TextRange = doc.value.selection
+  computed start: int = selection.start
+  computed end: int = selection.end
+  computed caret: int = selection.caret
+  /// Where the selection began. It is where the caret is, if nothing is selected.
+  computed anchor: int = if selection.caret_first { end } else { start }
+  computed has_selection: bool = !selection.is_empty
+  computed selected: string = doc.value.selected
 
   /// What is run: the selected part, or everything.
   func query() -> string {
@@ -42,13 +30,12 @@ export struct Code {
   /// The caret is at the end, ready for more.
   static func of(text: string) -> Code {
     let clean = with_plain_breaks(text)
-    return Code(clean, anchor: clean.count, caret: clean.count)
+    return Code(History(EditedText(clean, selection: TextRange.at(clean.count))))
   }
 
   mutating func go(to: int, selecting: bool = false) {
-    caret = to.clamp(0, text.count)
-    if !selecting { anchor = caret }
-    typed_to = none
+    let place = to.clamp(0, text.count)
+    doc.value.selection = if selecting { selected_from(anchor, to: place) } else { TextRange.at(place) }
     aim = none
   }
 
@@ -58,49 +45,34 @@ export struct Code {
   }
 
   /// Writes over what is selected, or at the caret.
-  mutating func write(input: string) {
-    let new = with_plain_breaks(input)
-    let is_typing = new.count == 1 && new != "\n"
-    if !is_typing || has_selection || typed_to != caret { remember() }
-    let at = start
-    text = "${text.slice(0, at)}$new${text.slice(end)}"
-    go(at + new.count)
-    typed_to = if is_typing { caret } else { none }
-  }
+  mutating func write(input: string) { put(with_plain_breaks(input), over: selection.plain) }
 
   /// Takes out what is selected, or everything between the caret and `to`.
   mutating func remove(to: int) {
-    if !has_selection { caret = to.clamp(0, text.count) }
-    if has_selection { write("") }
+    put(
+      "",
+      over: if has_selection {
+        selection.plain
+      } else {
+        selected_from(caret, to: to.clamp(0, text.count)).plain
+      },
+    )
+  }
+
+  mutating func put(more: string, over: TextRange) {
+    if more == "" && over.is_empty { return }
+    doc.step(more, over)
+    doc.value.write(more, over)
+    aim = none
   }
 
   mutating func undo() {
-    if let last = past.last {
-      future.push(Moment(text, anchor, caret))
-      past = past.slice(0, past.count - 1)
-      show(last)
-    }
+    doc.undo()
+    aim = none
   }
 
   mutating func redo() {
-    if let next = future.last {
-      past.push(Moment(text, anchor, caret))
-      future = future.slice(0, future.count - 1)
-      show(next)
-    }
-  }
-
-  mutating func remember() {
-    past.push(Moment(text, anchor, caret))
-    if past.count > longest_past { past = past.drop(1) }
-    future = []
-  }
-
-  mutating func show(moment: Moment) {
-    text = moment.text
-    anchor = moment.anchor
-    caret = moment.caret
-    typed_to = none
+    doc.redo()
     aim = none
   }
 
@@ -215,6 +187,9 @@ export struct Code {
   }
 }
 
+func selected_from(anchor: int, to: int) -> TextRange =
+  TextRange(min(anchor, to), max(anchor, to), caret_first: to < anchor)
+
 func with_plain_breaks(text: string) -> string = text.replace("\r\n", with: "\n").replace("\r", with: "\n")
 
 func is_of_word(c: char) -> bool = c.is_letter() || c.is_digit() || c == '_'
@@ -226,7 +201,8 @@ func is_alike(a: char, b: char) -> bool =
 func code(marked: string) -> Code {
   let caret = marked.replace("[", with: "").index_of("|") ?? 0
   let anchor = marked.replace("|", with: "").index_of("[") ?? caret
-  return Code(marked.replace("[", with: "").replace("|", with: ""), anchor: anchor, caret: caret)
+  let text = marked.replace("[", with: "").replace("|", with: "")
+  return Code(History(EditedText(text, selection: selected_from(anchor, to: caret))))
 }
 
 func marked(code: Code) -> string {

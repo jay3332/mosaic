@@ -838,7 +838,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 - `Url`: `parse`, its parts, `with`, and `text()` (177). `http` takes one wherever it takes a text. `Method.options`, `Request(redirects:)` and `Response.url` (176).
 - `SplitPane(keep: .first)`, `.second` or `.share`: what stays when the window changes (175). A `Menu` is as high as its entries if there is room, and `max_height` counts.
 - `canvas.clip` takes a `Path`, and both `clip` and `fill_path` take a `fill_rule` (172). A hole is a path with a second outline and `.even_odd`.
-- An optional's `map` with a function that gives an optional gives no optional of an optional: `words.get(1).map(parsed)` is an `int?` (15). There is no type `int??` that it could be.
+- An optional's `map` with a function that gives an optional gives no optional of an optional: `words.get(1).map(parsed)` is an `int?` (15). `T??` stays a type of its own, as chapter 4 has it: `get` of a `Map<string, int?>` gives one.
 - `mosaic docs` says for `Map` that the order doesn't count for `==`, and for `fill_rect` that edges between pixels are blended, so tiles are rounded to whole pixels (177, 180).
 
 **Speed** (178, 179). Whether something has *changed* is first answered by a look at the memory: a list, struct or text that is the same block is unchanged. `==` may do this too, but not for types with a `float` in them, since `nan == nan` is false. Sorting by a tuple compares its parts without making the tuples. `float32` has its own `pow`, `sin` and `exp`, which are worked out with one `float` and rounded, so they are right for all but a few numbers in a billion, and equal everywhere.

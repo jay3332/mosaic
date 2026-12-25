@@ -2,7 +2,7 @@
 
 `mosaic run` is for you. `mosaic build` makes something for others.
 
-`mosaic build` makes pages for the web, apps for the system that you are on, and programs for terminals. All of it is being tested. Building for another system than your own, phones, `mosaic prove`, `mosaic bench`, `why` and `diff` are being written.
+`mosaic build` makes pages for the web, apps for the system that you are on, and programs for terminals. All of it is being tested. Building for another system than your own, phones, `mosaic bench`, `why` and `diff` are being written.
 
 ## Describe the program
 

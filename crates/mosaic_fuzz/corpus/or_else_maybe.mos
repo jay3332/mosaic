@@ -1,5 +1,5 @@
-// Chapter 5, T-Or-Maybe: in `a ?? b`, both are a `char??`, and so is the result. The checker expects a `char?` on the right first, and
-// then the lambda of `map` has to give a `char`.
+// Chapter 5, T-Or-Maybe: in `a ?? b`, both are a `char??`, and so is the result. The checker expected a `char?` on the right, and
+// then the lambda of `map` had to give a `char`.
 
 func same<T>(x: T) -> T = x
 
