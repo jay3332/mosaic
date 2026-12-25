@@ -145,7 +145,6 @@ fn locale() {
 }
 
 #[test]
-#[ignore = "the checker can't compile tests and components yet"]
 fn locale_in_views() {
     check(
         "locale_views.mos",
