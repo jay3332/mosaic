@@ -247,3 +247,30 @@ fn whole_lists_are_only_read() {
         assert!(problems[0].message.contains(what), "{problems:?}");
     }
 }
+
+/// On the processor, the exponent of `float32.pow` has 64 bits, and the function for CUDA takes all of them. Angles are those of the card there.
+#[test]
+fn cuda_has_some_functions_of_its_own() {
+    let source = "const gamma: float = 2.4
+export func it(a: float32) -> (float32, float32, float32) = (a.pow(1.0 / gamma), a.pow(-0.1), a.pow(0.5))
+export func angle(a: float) -> deg = a.asin()";
+    let program = compile(source);
+    let funcs = ["it", "angle"].map(|name| find(&program, name));
+    let text = |language| {
+        let module = translate(&program, &funcs, language);
+        module.expect("both only compute").text
+    };
+    let (cuda, metal) = (text(Language::Cuda), text(Language::Metal));
+    for (in_cuda, in_metal) in [
+        ("0.4166666666666667", "0.41666666f"),
+        ("(-0.1)", "(-0.1f)"),
+        ("0.5f", "0.5f"),
+    ] {
+        for (text, exponent) in [(&cuda, in_cuda), (&metal, in_metal)] {
+            let call = format!("mo_pow_float32(a_l0, {exponent})");
+            assert!(text.contains(&call), "{call} isn't in\n{text}");
+        }
+    }
+    assert!(cuda.contains("return mo_asin(a_l0);"), "{cuda}");
+    assert!(!metal.contains("mo_asin"), "{metal}");
+}

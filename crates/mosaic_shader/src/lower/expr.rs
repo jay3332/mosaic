@@ -211,16 +211,24 @@ impl<'a> Body<'a, '_> {
         }
     }
 
-    /// The number that an expression is, if it is a constant.
+    /// What a `float` made of constants is on the processor.
     pub fn known_float(&self, e: &Expr) -> Option<f64> {
-        let kind = match &e.kind {
-            ExprKind::Global(id) => &self.cx.program.globals[*id].value.expr.kind,
-            kind => kind,
-        };
-        match kind {
-            ExprKind::Const(Const::Float(value)) => Some(*value),
-            _ => None,
-        }
+        Some(match &e.kind {
+            ExprKind::Const(Const::Float(value)) => *value,
+            ExprKind::Global(id) => self.known_float(&self.cx.program.globals[*id].value.expr)?,
+            ExprKind::Unary(UnaryOp::Neg, a) => -self.known_float(a)?,
+            ExprKind::Binary(op, a, b) => {
+                let (a, b) = (self.known_float(a)?, self.known_float(b)?);
+                match op {
+                    BinaryOp::Add => a + b,
+                    BinaryOp::Sub => a - b,
+                    BinaryOp::Mul => a * b,
+                    BinaryOp::Div => a / b,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        })
     }
 
     fn input(&mut self, source: Source) -> Val {

@@ -711,6 +711,8 @@ impl Judge {
     /// How far off a value may be: in units in the last place, or in this part of 1 if the value is small.
     fn limit(&self, expected: u32, kind: &Type, case: &Case) -> f64 {
         match (kind, self.alike(case)) {
+            // An exponent with 32 bits is off by half a unit, which counts up to 88 times: that is the logarithm of the largest number.
+            (Type::Float, Alike::Near) if self.strict && case.name == "near_gamma_f32" => 50.0,
             (Type::Float, Alike::Near) if self.strict => 6.0,
             (Type::Float, Alike::Near) => match case.name.as_str() {
                 // WGSL only promises 2^-11, and the tangent is their quotient. `exp` may be off by 3 + 2 * |x|.

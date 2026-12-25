@@ -153,7 +153,7 @@ fn functions_of_float32_are_exact() {
     let source = "export func f0(a: float32) -> float32 = a.sin()
 export func f1(a: float32) -> float32 = a.exp()
 export func f2(a: float32, b: float32) -> float32 = a.pow(float(b))
-export func f3(a: float32) -> float32 = a.pow(0.4166666666666667)
+export func f3(a: float32) -> float32 = a.pow(1.0 / 2.4)
 ";
     let program = common::compile(source);
     let funcs: Vec<_> = (0..4)
@@ -181,10 +181,11 @@ export func f3(a: float32) -> float32 = a.pow(0.4166666666666667)
     const COUNT: usize = 1 << 22;
     let all = common::setting("MOSAIC_ALL", 0) == 1;
     let step = if all { 1 } else { 251 };
-    let ones: [(_, &str, fn(f64) -> f64); 3] = [
+    type Ours = fn(f64) -> f64;
+    let ones: [(usize, &str, Ours); 3] = [
         (0, "sin", sin_float32),
         (1, "exp", exp_float32),
-        (3, "pow", |x| pow_float32(x, 0.4166666666666667)),
+        (3, "pow", |x| pow_float32(x, 1.0 / 2.4)),
     ];
     for (i, name, ours) in ones {
         for first in (0..1u64 << 32).step_by(COUNT * step) {

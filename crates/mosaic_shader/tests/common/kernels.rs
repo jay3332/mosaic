@@ -252,9 +252,8 @@ export func pair(a: int, b: Color) -> (int, Color, bool, int, int) = (a, b, a > 
 /// These, also with as many rounds as a card does for one item, and with one more.
 pub fn lists() -> Kernels {
     let mut rng = Rng::new(8);
-    let mut numbers = |count: usize| -> Vec<i64> {
-        (0..count).map(|_| i64::from(rng.next() as i32)).collect()
-    };
+    let mut numbers =
+        |count: usize| -> Vec<i64> { (0..count).map(|_| i64::from(rng.next() as i32)).collect() };
     let each = |values: Vec<i64>| Arg::Each(values.into_iter().map(Value::Int).collect());
     let same = |value| Arg::Same(Value::Int(value));
     let mut tests = Vec::new();
@@ -274,9 +273,12 @@ pub fn lists() -> Kernels {
     tests.push(("rounds", vec![each(vec![0, 65_537, most]), same(0)]));
     tests.push(("rounds", vec![each(vec![1, most + 1, 5]), same(0)]));
     let mut kernels = made(LISTS, tests);
-    // The interpreter goes on.
+    // The interpreter goes on. A card stops at the loop.
     let last = kernels.jobs.last_mut().expect("the one that is too long");
-    last.case.expected[1] = End::Stop(Stop::TooLong.name(), Span::default());
+    let is_loop = |place: &Span| LISTS[place.start as usize..].starts_with("for i in 0..<count");
+    let mut places = kernels.kernels[last.kernel].sites().map(|(place, _)| place);
+    let place = places.find(is_loop).expect("a loop can be too long");
+    last.case.expected[1] = End::Stop(Stop::TooLong.name(), place);
     kernels
 }
 

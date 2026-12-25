@@ -102,7 +102,10 @@ mod tests {
         // One with 32 bits, and one for constants.
         let text = own("mo_pow_float32(x, y)", Language::Cuda);
         assert_eq!(text.matches("float mo_pow_float32(").count(), 2);
-        // `log10` is the one of all languages, with a function of the card in it.
+        // Helpers for all languages may use some of them.
+        let text = needed("mo_rem_int(RUN, a, b, 8u)", Language::Cuda, 9);
+        assert!(text.contains("mo_left(mo_size(a), y)") && !text.contains("uint mo_left("));
+        assert!(own(&text, Language::Cuda).contains("return a % b;"));
         let text = needed("mo_log10(x)", Language::Cuda, 9);
         assert!(text.contains("mo_log2(x) * 0.30103") && !text.contains("mo_is_nan"));
         assert!(own(&text, Language::Cuda).contains("return log2f(v);"));
