@@ -1,0 +1,34 @@
+//! paint 354 fit
+//! wide 612 fit
+
+struct Letter { id: string, from: string, subject: string }
+
+const inbox = [
+  Letter("a1", from: "Mina Okafor", subject: "Photos from the harbor"),
+  Letter("a2", from: "City Library", subject: "Two books are due"),
+  Letter("a3", from: "Ravi Menon", subject: "Notes on the draft"),
+]
+
+export component Preview {
+  state letters = inbox
+  state picked: Set<string> = ["a1", "a3"]
+  computed chosen = letters.filter(l => picked.contains(l.id))
+
+  Column(gap: space.md) {
+    if chosen.is_empty {
+      Button(on click => letters = inbox) { "Start again" }
+    } else {
+      SelectionBar(chosen: bind picked, all: letters.map(l => l.id)) {
+        Button(icon: .archive, on click => letters.remove_where(l => picked.contains(l.id))) { "Archive" }
+        Button(icon: .trash, on click => letters.remove_where(l => picked.contains(l.id))) { "Delete" }
+      }
+    }
+    RowList(
+      items: letters,
+      key: l => l.id,
+      chosen: bind picked,
+      row: l => ListRow(title: l.from, text: l.subject),
+      empty: EmptyState(title: "No mail", icon: .mail_open),
+    )
+  }
+}

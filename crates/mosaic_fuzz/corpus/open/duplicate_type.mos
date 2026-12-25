@@ -2,14 +2,14 @@
 
 struct Pair<T> {
   a: T
-  func twice() -> Pair<T> = Pair(a)
+  mutating func reset(to: T) { self = Pair(to) }
 }
 
 struct Pair<T> {
   a: T
-  func twice() -> Pair<T> = Pair(a)
+  mutating func reset(to: T) { self = Pair(to) }
 }
 
-func main() { print("${Pair(1).twice().a}") }
+func main() { print("a") }
 
 // error name.duplicate in line 8

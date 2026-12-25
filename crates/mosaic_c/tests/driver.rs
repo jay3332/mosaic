@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use mosaic_c::driver::{Build, Built, Error};
+use mosaic_c::driver::{Build, Built, Error, Links};
 use mosaic_c::{File, Options, Output, Target};
 use mosaic_ir::Optimize;
 
@@ -26,8 +26,7 @@ impl Folder {
             output: &Output::default(),
             extra: &extra,
             link: &[],
-            include: &[],
-            folders: &[],
+            links: &Links::NONE,
             cache: &self.0.join("cache"),
             program: &self.0.join("program"),
         };
@@ -122,8 +121,7 @@ fn several_can_build_the_same_at_once() {
                     output: &Output::default(),
                     extra: files,
                     link: &[],
-                    include: &[],
-                    folders: &[],
+                    links: &Links::NONE,
                     cache: &folder.0.join("cache"),
                     program: &program,
                 };

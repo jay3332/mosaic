@@ -65,7 +65,7 @@ impl<'c, 'p> Views<'c, 'p> {
         for prop in &plan.comp.props {
             let of = &plan.comp.cells[prop.cell];
             let c_type = self.cx.ty(needs, of.ty).to_owned();
-            params.push(declared(&c_type, &crate::names::local(of.name.as_str())));
+            params.push(declared(&c_type, &crate::names::property(of.name.as_str())));
         }
         format!("{} *{}({})", plan.name, plan.new, params.join(", "))
     }

@@ -39,7 +39,7 @@ Code runs on such values as it does on numbers. A number is a linear term (`W - 
 
 ### 2. One tree (`scene`)
 
-The view becomes a tree of nodes with styles made of terms. Nothing is left out: a node inside of an `if` is there with the condition for it, and a rule such as `when hovered { … }` makes the property one of two values. Here there are no conditions:
+The view becomes a tree of nodes with styles made of terms. Nothing is left out: a node inside of an `if` is there with the condition for it, and a rule such as `when hovered { … }` makes the property one of two values. Where `theme:` puts another theme in force, tokens have the values of that one, for every theme that it can be. Here there are no conditions:
 
 ```text
 Row#1  gap 8, padding 12 on both sides
@@ -72,6 +72,8 @@ The first assertion has the only pair of neighbors, so it is `12 + 10 + 8 <= 12 
 first:   30 > 30                  they can't. Proved, and the proof is checked
 second:  max(0, W - 42) < n       they can, for example with W = 100 and n = 1000
 ```
+
+A page has thousands of facts, and a question needs few of them. So the solver first only gets those from which the sizes in the question were made (`Solver::prove_near`), and all of them if that isn't enough.
 
 ### 5. An example that a person understands (`prove::search`, `replay`)
 
@@ -232,7 +234,7 @@ How to build on this (states, kernels, wording) is in the documentation of `lib.
 | `key` | Which changes of a program change the key |
 | `kernel::tests` | The graph of a kernel, its columns, its normal form, circuits, the search and its proofs, each against trying all inputs of random calculations. Runs of random functions against the reference evaluator |
 | `kernels` | The kernels of the examples as the checker makes them, others with the answers that they should get, every function of `Lanes` against its rule in the specification, mistakes in the kernels of the examples, and what the checker hands over: needs `--features check` |
-| `library` | `mosaic check --strict` for every component of the library and the examples: nothing panics, and most have an answer. `MOSAIC_PROVE_SHOW=1` prints every word: needs `--features check` |
+| `library` | `mosaic check --strict` for every component of the library, of which none may be refuted, and `mosaic check` for the examples, whose `spec`s have to hold. `MOSAIC_PROVE_SHOW=1` prints every word, `MOSAIC_PROVE_IN=std` and `MOSAIC_PROVE_ONLY=Dialog` choose a program and a component, and `MOSAIC_PROVE_STD` a folder with another version of the library: needs `--features check` |
 | `programs` | Functions of the library, compiled by `mosaic_check`: `cargo test -p mosaic_prove --features check` |
 
 `MOSAIC_PROVE_SEEDS` and `MOSAIC_PROVE_FROM` choose the random programs of `layout` and `exec`, and `MOSAIC_PROVE_RUNS` the number of runs in `agree`. `MOSAIC_PROVE_ONLY=lists.Groups` prints the answers of one component of `spec`. Whoever changes the layout engine or adds to the language changes the model too: `layout` and `exec` say what is missing.

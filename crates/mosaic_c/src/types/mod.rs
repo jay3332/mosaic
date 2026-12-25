@@ -7,7 +7,9 @@ pub mod layout;
 mod ops;
 pub mod owners;
 mod pack;
+mod see;
 mod show;
+mod tell;
 
 use mosaic_ir::TyId;
 

@@ -16,6 +16,7 @@ use crate::code::quoted;
 use crate::context::Cx;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
+use crate::testing::Tests;
 
 /// What a program is written for.
 #[derive(Clone, Debug, Default)]
@@ -26,6 +27,8 @@ pub struct Roots {
     pub main: Option<CompId>,
     /// Functions that are called from outside.
     pub funcs: Vec<FuncId>,
+    /// Runs these tests instead of opening windows.
+    pub tests: Option<Tests>,
 }
 
 impl Roots {
@@ -39,6 +42,21 @@ impl Roots {
                 .then(|| main_component(program))
                 .flatten(),
             funcs: Vec::new(),
+            tests: None,
+        }
+    }
+
+    /// A program that runs its tests: what [`crate::testing::prepare`] gave.
+    pub fn tests_of(tests: Tests) -> Self {
+        let funcs = tests
+            .all
+            .iter()
+            .flat_map(|test| [Some(test.func), test.around]);
+        Self {
+            is_app: true,
+            main: None,
+            funcs: funcs.flatten().collect(),
+            tests: Some(tests),
         }
     }
 
@@ -163,6 +181,7 @@ impl<'c, 'p> Views<'c, 'p> {
     pub(super) fn define_app(&self, out: &mut Pieces) {
         let program = self.cx.program;
         let app = self.roots.app(program);
+        let has_tests = self.define_tests(out).is_some();
         let windows = self.define_windows(out);
         self.define_themes(out, app);
         out.push(crate::file::FILES);
@@ -224,6 +243,11 @@ impl<'c, 'p> Views<'c, 'p> {
             "(const void *const *)constants",
         );
         let themes = or_null(!program.themes.is_empty(), "themes");
+        let main = if has_tests {
+            "mos_test_main(&app, &all_tests"
+        } else {
+            "mos_main(&app"
+        };
         let windows = or_null(windows > 0, "windows");
         _ = write!(
             text,
@@ -232,7 +256,7 @@ impl<'c, 'p> Views<'c, 'p> {
   .files = source_files, .constants = {constants}, .themes = {themes}, .windows = {windows},
   {}{calls}
 }};
-int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
+int main(int argc, char **argv) {{ return {main}, argc, argv); }}
 ",
             quoted(id),
             quoted(name),

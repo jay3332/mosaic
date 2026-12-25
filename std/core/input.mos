@@ -1,14 +1,31 @@
 //! What event handlers receive.
 
 /// What is pointing. (abi)
-export enum PointerKind { case mouse  case touch  case pen }
-/// abi
-export enum PointerButton { case primary  case secondary  case middle }
+export enum PointerKind {
+  /// A mouse or a trackpad. It can be over something without pressing it.
+  case mouse
+  /// A finger. It is only there while it touches, so nothing is ever `hovered` by it.
+  case touch
+  /// A pen on a screen or a tablet.
+  case pen
+}
+/// Which button is pressed. Fingers and the tip of a pen are always `.primary`. (abi)
+export enum PointerButton {
+  /// Usually the left one. Only this one makes `on click`, `on long_press` and `on drag`.
+  case primary
+  /// Usually the right one. It is for menus: `on context_menu` gets it.
+  case secondary
+  /// The wheel, when it is pressed down. Only `on pointer_down` and the like get it.
+  case middle
+}
 
 /// Modifier keys held down.
 export struct Modifiers {
+  /// Shift, as for choosing everything up to a place.
   shift: bool = false
+  /// Control. For shortcuts, `Key.command` is Command where people expect that.
   control: bool = false
+  /// Alt, or Option on Apple systems.
   alt: bool = false
   /// Command on Apple systems, the Windows key elsewhere.
   meta: bool = false
@@ -22,10 +39,13 @@ export struct Pointer {
   window_position: Point
   /// The view's size.
   view_size: Size
+  /// Whether it is a mouse, a finger or a pen.
   kind: PointerKind = .mouse
+  /// Which button of the mouse this is about.
   button: PointerButton = .primary
   /// 0 to 1.
   pressure: float = 1.0
+  /// Whether Shift, Control and so on are held down.
   modifiers: Modifiers = Modifiers()
   /// Tells fingers apart.
   id: int = 0
@@ -33,11 +53,21 @@ export struct Pointer {
   clicks: int = 1
 }
 
-/// abi
-export enum DragPhase { case started  case moved  case ended  case cancelled }
+/// How far a drag is. (abi)
+export enum DragPhase {
+  /// Pressed, but not moved yet: the time to remember where something was.
+  case started
+  /// Moved again.
+  case moved
+  /// Let go: the time to keep what the drag has changed.
+  case ended
+  /// Taken away, as by a `Scroll` that moves with the finger. `.ended` doesn't come: put everything back.
+  case cancelled
+}
 
 /// A press that moves.
 export struct Drag {
+  /// Whether it begins, goes on or is over.
   phase: DragPhase
   /// Where it began, relative to the view.
   start: Point
@@ -62,29 +92,47 @@ export struct Drag {
 
 /// Wheel or trackpad movement.
 export struct Wheel {
+  /// How far to go. More than `0px` in `y` is down, toward the end of a page.
   delta: Point
+  /// Whether Shift, Control and so on are held down.
   modifiers: Modifiers = Modifiers()
 }
 
-/// Keys that don't type a character. (abi)
+/// Keys that don't type a character. `.f1` to `.f12` are those at the top, of which the system may keep some. (abi)
 export enum NamedKey {
   /// The key types `Key.text`.
   case character
+  /// Enter, or Return on some keyboards.
   case enter
+  /// Tab. Unless `on key` gives `true` for it, the focus goes on to the next control.
   case tab
+  /// The space bar. It also types: `Key.text` is `" "`.
   case space
+  /// Escape, for leaving something. A `Layer` gets `on dismiss` for it.
   case escape
+  /// Deletes what is before the caret.
   case backspace
+  /// Deletes what is behind the caret.
   case delete
+  /// The arrow up.
   case up
+  /// The arrow down.
   case down
+  /// The arrow to the left. In a horizontal `focus_group` it goes back, or forward where one writes from right to left.
   case left
+  /// The arrow to the right. In a horizontal `focus_group` it goes forward, or back where one writes from right to left.
   case right
+  /// To the start of a line or a list.
   case home
+  /// To the end of a line or a list.
   case end
+  /// Up by as much as can be seen.
   case page_up
+  /// Down by as much as can be seen.
   case page_down
+  /// Insert, which many keyboards don't have.
   case insert
+  /// Opens the menu for what has the focus: `on context_menu` gets it.
   case menu
   case f1
   case f2
@@ -98,14 +146,17 @@ export enum NamedKey {
   case f10
   case f11
   case f12
+  /// A key that has no name here, such as one for the volume.
   case other
 }
 
 /// A key press.
 export struct Key {
+  /// Which key it is. `.character` for letters, digits and signs, which are in `text`.
   named: NamedKey
   /// What it types with the Shift and Alt that are held, also with the shortcut key.
   text: string = ""
+  /// Whether Shift, Control and so on are held down.
   modifiers: Modifiers = Modifiers()
   /// Sent again because it is held.
   repeated: bool = false
@@ -126,6 +177,7 @@ export struct Key {
 
 /// Where a `Scroll` is.
 export struct ScrollPosition {
+  /// How far it is scrolled: down in `y`, and sideways in `x`.
   offset: Point
   /// Size of the visible part.
   viewport: Size
@@ -140,7 +192,9 @@ export struct ScrollPosition {
 
 /// Something dropped onto a view.
 export enum DropItem {
+  /// Text, such as what was selected in another app.
   case text(string)
+  /// A file with its name and all that is in it.
   case file(name: string, data: Bytes)
 }
 

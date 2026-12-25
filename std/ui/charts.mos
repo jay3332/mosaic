@@ -2,7 +2,9 @@
 
 /// Values that belong together.
 export struct Series {
+  /// What they are, in the legend.
   name: Words
+  /// One for each place along the bottom.
   values: List<float>
 }
 
@@ -98,7 +100,9 @@ func turns_sharply(from: Point, at: Point, to: Point) -> bool {
 
 /// A small line without axes, for use beside a number.
 export component Sparkline {
+  /// From left to right.
   property values: List<float>
+  /// The color of the line.
   property tint: Color = color.data_1
   /// What it shows, such as "Visitors this week". Without it, assistive technology skips the line.
   property label: Words = ""
@@ -331,9 +335,11 @@ layout BesideValue(index: int, count: int, kind: ChartKind) {
 export component Chart {
   /// What it shows, such as "Visitors per day". It is said and not shown, so put a `Heading` above.
   property label: Words
+  /// Each has a color of its own.
   property series: List<Series>
   /// Words along the bottom, one per value. Where there is no room for all of them, some are left out.
   property names: List<Words>
+  /// Lines for what changes over time, bars for amounts.
   property kind: ChartKind = .lines
   /// The words for a value.
   property format: (float) -> Words = short_number
@@ -526,7 +532,9 @@ layout RingAndList(gap: px) {
 
 /// Parts of a whole, with a legend. Best for two to five parts.
 export component Donut {
+  /// What it shows, such as "Costs by team". It is said and not shown.
   property label: Words
+  /// Names and amounts. What part of the whole each is follows from them.
   property parts: List<(Words, float)>
   /// The words for a value.
   property format: (float) -> Words = short_number

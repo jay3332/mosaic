@@ -1,5 +1,6 @@
 // Runs generated programs in Chromium.
 // `node run.mjs tests <folder> [part of a name]`: every test of a program that was built with `Entry::Tests`, each in a page of its own.
+// `node run.mjs logs <folder>...`: the same for many programs, and gives everything as JSON: `[folder, [[name, error or null, printed lines], ...]]`, a line for each.
 // `node run.mjs open <folder>...`: opens programs, and says what their consoles do. With `PICTURES=<folder>` it takes a picture of each.
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -38,7 +39,7 @@ export const open = async (browser, address, options) => {
   return { page, problems };
 };
 
-/** Runs the tests with these numbers, one after the other in one page, each in a frame of its own. Gives a list of `[name, error or nothing]`. */
+/** Runs the tests with these numbers, one after the other in one page, each in a frame of its own. Gives a list of `[name, error or nothing, printed lines]`. */
 export const runTests = async (browser, address, part = '') => {
   const { page, problems } = await open(browser, address, { viewport: { width: 1280, height: 800 } }), results = [];
   await page.goto(address + '/tests');
@@ -52,18 +53,20 @@ export const runTests = async (browser, address, part = '') => {
   for (const [i, name] of names.entries()) {
     if (!name.includes(part)) continue;
     problems.length = 0;
-    const error = await page.evaluate(async i => {
+    const [error, printed] = await page.evaluate(async i => {
       document.body.textContent = '';
       const frame = document.createElement('iframe');
       frame.src = '/';
       frame.style.cssText = 'position:fixed;top:0;left:0;border:0;width:1280px;height:800px';
       await new Promise(done => { frame.onload = done; document.body.append(frame) });
-      const { tests, runTest } = frame.contentWindow.program, [, test, given] = tests[i];
+      const { program: { tests, runTest }, console } = frame.contentWindow, [, test, given] = tests[i], printed = [];
+      console.log = text => { printed.push(text) };
       const late = new Promise(done => setTimeout(done, 20000, 'it takes longer than 20 seconds'));
       const ended = runTest(test, given).then(() => null, error => String(error?.stack || error).replaceAll(location.origin, '').split('\n').slice(0, 8).join('\n    '));
-      return Promise.race([ended, late]);
-    }, i).catch(error => String(error));
-    results.push([name, error || problems.join('\n') || null]);
+      return [await Promise.race([ended, late]), printed];
+    }, i).catch(error => [String(error), []]);
+    results.push([name, error || problems.join('\n') || null, printed]);
+    if (error && process.env.SHOW) console.log(await page.frames().at(-1).evaluate(() => document.body.innerText).catch(String));
   }
   await page.close();
   return results;
@@ -76,6 +79,10 @@ const main = async ([what, ...args]) => {
     const [folder, part] = args, { address, close } = await serve(folder), results = await runTests(browser, address, part);
     for (const [name, error] of results) if (error) failures++, console.log(`FAILED ${name}\n    ${error}`);
     console.log(`${results.length - failures} of ${results.length} tests`);
+    close();
+  } else if (what === 'logs') for (const folder of args) {
+    const { address, close } = await serve(folder);
+    console.log(JSON.stringify([folder, await runTests(browser, address)]));
     close();
   } else if (what === 'open') for (const folder of args) {
     const { address, close } = await serve(folder), { page, problems } = await open(browser, address, { viewport: { width: 900, height: 700 } });
@@ -91,7 +98,7 @@ const main = async ([what, ...args]) => {
     await page.close();
     close();
   } else {
-    console.log('node run.mjs tests <folder> [part of a name], or node run.mjs open <folder>...');
+    console.log('node run.mjs tests <folder> [part of a name], node run.mjs logs <folder>..., or node run.mjs open <folder>...');
     failures = 1;
   }
   await browser.close();

@@ -1048,6 +1048,8 @@ impl<'a> Body<'_, 'a> {
                 return self.error(e.span);
             }
         };
+        // Nothing else looks at the measure as an expression, and editors want to say what it is.
+        self.c.index.types.push((a.span, ty));
         let kind = match op {
             Op::Le => mosaic_ir::BinaryOp::Le,
             Op::Lt => mosaic_ir::BinaryOp::Lt,

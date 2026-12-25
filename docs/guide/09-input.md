@@ -37,8 +37,7 @@ export component App {
       label: "Genre",
       options: ["Novel", "Essay", "Poetry"],
       name: genre => genre,
-      value: draft.genre,
-      on change(genre) => draft.genre = genre,
+      value: bind draft.genre,
     )
     Checkbox(label: "I have it at home", value: bind draft.is_owned)
     Row(justify: .end) {
@@ -64,14 +63,20 @@ export component App {
 | `click`, `double_click`, `long_press` | The view is pressed: once, twice, for half a second |
 | `context_menu` | With the right button, or a long press |
 | `hover(inside)` | The pointer comes or goes |
-| `drag(d)` | Something is pressed and moved |
+| `drag(d)` | The view is pressed, and the pointer moves |
+| `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)` | The pointer goes down, moves (pressed or not), goes up |
+| `wheel(w)` | The wheel or a trackpad moves over it |
 | `drop(items)` | Files or text are dropped on it |
-| `focus`, `blur` | The keyboard comes to it, or leaves |
-| `appear`, `resize(size)` | It is on the screen for the first time, or has another size |
+| `increment`, `decrement` | One step more or less is wanted, by an arrow key or a screen reader |
+| `focus`, `blur` | The keyboard comes to it or to something inside, or leaves |
+| `appear`, `disappear` | It is on the screen for the first time, or is taken away |
+| `resize(size)` | It has another size, also the first time |
 
 What is in parentheses comes with the event. Leave it out when you don't need it.
 
-A `drag` tells where the pointer is, also as a part of the view. That is enough for a slider of your own:
+If views stand in each other, only the innermost one with an `on click` is clicked. Most events work like that. `hover`, `focus`, `blur` and those that begin with `pointer_` go to all of them.
+
+A `drag` begins with the press, and tells where the pointer is, also as a part of the view. That is enough for a slider of your own:
 
 ```mosaic
 component PageSlider {
@@ -91,16 +96,8 @@ component PageSlider {
     focusable: true,
     cursor: .pointer,
     on drag(d) => go((float(pages) * d.x_ratio).round()),
-    on key(k) {
-      if k.is(.right) {
-        go(page + 1)
-      } else if k.is(.left) {
-        go(page - 1)
-      } else {
-        return false
-      }
-      return true
-    },
+    on increment => go(page + 1),
+    on decrement => go(page - 1),
   ) {
     Box(width: 100%, height: 8px, radius: radius.full, background: color.surface_sunken)
     Box(width: part, height: 8px, radius: radius.full, background: color.accent)
@@ -118,13 +115,15 @@ export component App {
 
 ![The words "Page 80" above a bar that is a little filled](page-slider.png)
 
-`d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse, and the next two sections explain it.
+`d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. A screen reader says `role`, `label` and `value_text`.
 
 ## Keyboard
 
 One view has the **focus**, and gets what is typed. Tab goes to the next one, in the order of your program. Everything with an `on click` can have the focus, and reacts to Enter and Space.
 
-`on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. The handler gives `true` when it has used the key. Otherwise the key goes on to the view around it. So shortcuts for the whole program belong to its outermost view:
+`on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. The handler of the view with the focus is asked first, then those of the views around it. The first one that gives `true` has used the key. Only if none has does the key do what it usually does: type a letter, press the button, go to the next field.
+
+If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
 
 ```mosaic
 export component App {
@@ -136,14 +135,12 @@ export component App {
     height: .fill,
     pad: space.xl,
     gap: space.xs,
-    focusable: true,
-    autofocus: true,
     on key(k) {
       if k.is(.down) {
         chosen = min(chosen + 1, books.count - 1)
       } else if k.is(.up) {
         chosen = max(chosen - 1, 0)
-      } else if k.shortcut("n") {
+      } else if k.shortcut("b") {
         books.push("New book ${books.count + 1}")
       } else {
         return false
@@ -155,26 +152,31 @@ export component App {
       Row(
         pad: space.sm,
         radius: radius.sm,
-        background: if i == chosen { color.accent_soft } else { .clear },
-        color: if i == chosen { color.on_accent_soft } else { color.text },
+        selected: i == chosen,
+        when selected {
+          set background = color.accent_soft
+          set color = color.on_accent_soft
+        },
       ) { Text(book) }
     }
-    Text("Arrow keys choose, Ctrl+N adds one", font: font.caption, color: color.text_muted)
+    Text("Arrow keys choose, Ctrl+B adds one", font: font.caption, color: color.text_muted)
   }
 }
 ```
 
 ![Three titles below each other, the first one on a blue ground, and a small gray line about keys](book-keys.png)
 
+- A handler around a field gets a letter before it is typed. If it answers `true` to `k.text == "b"`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
+- A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
 - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that.
-- `focus.to("name")` moves the focus to the view with `id: "name"`, for instance to the first field with a mistake. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
+- `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
 - The ring around what has the focus is there for a reason. Don't take it away.
 
 ## For everybody
 
 About one person in six has a disability, and everybody has one sometimes: a broken arm, bright sun, a child asleep. Mosaic insists on the most important things and does others by itself.
 
-- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A button with only an icon and no name is a mistake, and the program isn't built.
+- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A `Box`, a `Row` or an `IconButton` that has none is a mistake, and the program isn't built. `mosaic tree` finds a `Button` that has none.
 - **Pictures have a `label`,** or say `label: .decorative`.
 - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
 - **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud.

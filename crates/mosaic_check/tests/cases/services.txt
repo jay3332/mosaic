@@ -399,3 +399,31 @@ export service Fixed for times {
 export service Real for times {
   func now() -> int = 4
 }
+
+## an implementation consumes what its service does too
+service base {
+  func one() -> int = 1
+}
+
+service sum {
+  consume base
+  func total() -> int = base.one()
+}
+
+service Double for sum {
+  consume base
+  func total() -> int = base.one() * 2
+}
+
+service Twice for sum {
+  consume base
+  consume base
+  func total() -> int = base.one() * 2
+}
+
+component App {
+  consume sum
+  "${sum.total()}"
+}
+>> component.duplicate_member 17:11 `base`: `base` is consumed twice
+>>   16:11 `base`: the first time here

@@ -14,7 +14,7 @@ const nouns = ["table", "chair", "house", "bbq", "desk", "car", "pony", "cookie"
 
 component App {
   state rows: List<Item> = []
-  state selected: int? = none
+  state chosen: int? = none
   state seed = 1
   state last_id = 0
 
@@ -32,7 +32,7 @@ component App {
   }
   func create(count: int) {
     rows = build(count)
-    selected = none
+    chosen = none
   }
   func update() {
     for i in 0..<rows.count { if i % 10 == 0 { rows[i].label += " !!!" } }
@@ -57,9 +57,9 @@ component App {
       }
       Column(role: .table, id: "tbody") {
         for row in rows key row.id {
-          Row(role: .table_row, selected: row.id == selected, border_top: color.line, when selected { set background = color.danger_soft }) {
+          Row(role: .table_row, selected: row.id == chosen, border_top: color.line, when selected { set background = color.danger_soft }) {
             Text("${row.id}", width: 80px, pad: space.sm)
-            Box(role: .button, fill: true, pad: space.sm, color: color.text_accent, cursor: .pointer, on click => selected = row.id) { Text(row.label) }
+            Box(role: .button, fill: true, pad: space.sm, color: color.text_accent, cursor: .pointer, on click => chosen = row.id) { Text(row.label) }
             Box(role: .button, label: "Remove", width: 80px, pad: space.sm, color: color.text_accent, cursor: .pointer, on click => rows.remove_where(r => r.id == row.id)) {
               Icon(.x, size: 14px)
             }
