@@ -146,6 +146,8 @@ fn questions_find_what_they_mean() {
         ("table with sorting", "Table"),
         ("svg icon", "Icon"),
         ("icon button", "IconButton"),
+        ("icon picker", "IconData"),
+        ("list of all icons", "IconData"),
         ("radio buttons", "RadioGroup"),
         ("toggle switch", "Switch"),
         ("disable a button", "View.disabled"),

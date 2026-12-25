@@ -315,12 +315,15 @@ func empty() -> string = asset.text(\"texts/empty.txt\")
 func names() -> List<string> = asset.names(\"texts\")
 const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
 func joined() -> string = both.join(\", \")
+func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
 ";
     let mut project = Project::single("files.mos", source);
     let package = project.root().expect("the program");
     project.add_asset(package, "texts/odd.txt", ODD);
     project.add_asset(package, "texts/empty.txt", "");
     project.add_asset(package, "texts/more/last.txt", "");
+    // The longest that there can be.
+    project.add_asset(package, "long.txt", "12 é 👋\n".repeat(90_909));
     check("files", &project);
 }
 
