@@ -219,7 +219,7 @@ struct Look<'p> {
 }
 
 impl Look<'_> {
-    /// Whether something in a value of this type is what somebody looks for. Of function values, only the type itself is asked.
+    /// Whether something in a value of this type is what somebody looks for, or in what its functions give. A type can have itself in it.
     fn has(&self, ty: TyId, is_it: &mut dyn FnMut(&Ty) -> bool) -> bool {
         let program = self.program;
         let (mut open, mut seen) = (vec![ty], HashSet::new());
@@ -232,7 +232,11 @@ impl Look<'_> {
                 return true;
             }
             match ty {
-                Ty::Optional(of) | Ty::List(of) | Ty::Set(of) | Ty::Task(of) => open.push(*of),
+                Ty::Optional(of)
+                | Ty::List(of)
+                | Ty::Set(of)
+                | Ty::Task(of)
+                | Ty::Func { ret: of, .. } => open.push(*of),
                 Ty::Map(key, value) => open.extend([*key, *value]),
                 Ty::Tuple(parts) => open.extend(parts),
                 Ty::Refined(id) => open.push(program.refined[*id].base),
@@ -251,12 +255,13 @@ impl Look<'_> {
         false
     }
 
-    /// Whether there can be text in a value, or in what a function value gives.
+    /// Whether there can be text in a value.
     fn has_text(&self, ty: TyId) -> bool {
-        self.has(ty, &mut |ty| match ty {
-            Ty::Str | Ty::Char | Ty::Error | Ty::Param(..) | Ty::Rendered(_) => true,
-            Ty::Func { ret, .. } => self.has_text(*ret),
-            _ => false,
+        self.has(ty, &mut |ty| {
+            matches!(
+                ty,
+                Ty::Str | Ty::Char | Ty::Error | Ty::Param(..) | Ty::Rendered(_)
+            )
         })
     }
 
@@ -920,6 +925,30 @@ mod tests {
         b.view(comp, BlockId(0), View::Node(Box::new(input)));
         let shown = Shown::of(&b.finish());
         assert_eq!(shown.others.as_deref(), Some("people can type text"));
+    }
+
+    #[test]
+    fn a_type_that_gives_itself() {
+        let mut b = Builder::new();
+        let node = b.strukt("Node", &[], &[]);
+        let ty = b.struct_ty(node);
+        let next = b.func_ty(&[], ty);
+        let field = |ty| mosaic_ir::Field {
+            name: "next".into(),
+            ty,
+            default: None,
+            has_other_default: false,
+            is_private: false,
+        };
+        b.program.structs[node].fields.push(field(next));
+        let func = b.intrinsic("http.nodes", &[], ty);
+        let call = b.code(|b| b.call(func, Vec::new())).expr;
+        showing(&mut b, call);
+        let mut program = b.finish();
+        assert_eq!(Shown::of(&program).others, None);
+        program.structs[node].fields.push(field(TypeTable::STR));
+        let why = "`http.nodes` can give any text";
+        assert_eq!(Shown::of(&program).others.as_deref(), Some(why));
     }
 
     #[test]
