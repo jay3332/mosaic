@@ -207,6 +207,9 @@ impl<'p> Gen<'p> {
             };
             svg.set("viewBox", &format!("0 0 {size} {size}"));
             path.set("d", element::text(&parts[2]).unwrap_or_default());
+            if boolean(&parts[5]) == Some(true) {
+                path.set("data-m", "");
+            }
         } else if let Some(found) = self.found(style, layer, PropId::Data) {
             let (stmts, value, bits) = found.parts();
             let (svg, path) = (self.node_var(&svg.node), self.node_var(&path.node));

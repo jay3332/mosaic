@@ -670,12 +670,14 @@ impl Scene {
             } else {
                 own
             };
-            let (number, path) = self.pictures.icon(&icon);
+            let mirrored = icon.mirrors && self.rtl;
+            let (number, path) = self.pictures.icon(&icon, mirrored);
             Box::new(crate::picture::IconNode {
                 icon,
                 lines,
                 number,
                 path,
+                mirrored,
             })
         });
         let node = &mut self.nodes[ix];

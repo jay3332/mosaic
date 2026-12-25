@@ -268,6 +268,8 @@ export struct IconData {
   stroke: float = 2.0
   /// Which parts a filled path has. An icon whose SVG says `fill-rule="evenodd"` loses its holes without it.
   fill_rule: FillRule = .nonzero
+  /// Painted as in a mirror where lines begin on the right, as in Arabic. For an arrow that means "back", not for one that means "left".
+  mirrors: bool = false
 }
 
 /// What is inside a path that goes around something more than once, as in SVG. (abi)

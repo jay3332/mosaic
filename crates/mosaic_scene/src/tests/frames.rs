@@ -403,6 +403,47 @@ fn pictures_at_an_edge() {
     );
 }
 
+/// An icon that means back or on points the other way where lines begin on the right, and one that means a side doesn't.
+#[test]
+fn icons_that_follow_the_line() {
+    let mut world = World::new(200.0, 100.0);
+    let icon = |mirrors: bool| crate::Icon {
+        name: "test".into(),
+        size: 20.0,
+        // The left half.
+        path: "M0 0h10v20h-10z".into(),
+        stroke: 0.0,
+        fill_rule: mosaic_paint::FillRule::NonZero,
+        mirrors,
+    };
+    let node = world.add(
+        view(NodeKind::Icon)
+            .size(20.0, 20.0)
+            .color(BLUE)
+            .slot(PropId::Data, 0),
+    );
+    // The icon is only set where it changes, so that the direction alone has to change what is painted.
+    let mut last = None;
+    let mut is_left = |mirrors: bool, rtl: bool| {
+        world.scene.set_rtl(rtl);
+        if last.replace(mirrors) != Some(mirrors) {
+            world.set(node, 0, Value::Icon(std::rc::Rc::new(icon(mirrors))));
+        }
+        world.check();
+        let [x, y] = [0, 1].map(|side| world.at(node)[side] as i32);
+        let empty = world.pixels.get(199, 99);
+        let [left, right] = [4, 15].map(|dx| world.pixels.get(x + dx, y + 10) != empty);
+        assert_ne!(left, right);
+        left
+    };
+    assert!(is_left(true, false));
+    assert!(!is_left(true, true));
+    assert!(is_left(false, true));
+    assert!(is_left(false, false));
+    assert!(is_left(true, false));
+    assert!(!is_left(true, true));
+}
+
 #[test]
 fn canvases_draw_when_they_have_to() {
     let mut world = World::new(200.0, 100.0);

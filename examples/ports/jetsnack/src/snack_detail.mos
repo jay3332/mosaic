@@ -46,7 +46,7 @@ export component SnackDetail {
     }
     Box(align_self: .top_start, pad_x: space.lg, pad_y: raw 10px) {
       IconButton(
-        icon: .arrow_left,
+        icon: .arrow_back,
         label: "Back",
         size: 36px,
         radius: radius.full,

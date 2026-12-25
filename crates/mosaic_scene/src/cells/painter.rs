@@ -231,6 +231,8 @@ pub struct CellsIcon<'a> {
     pub color: u32,
     /// How far it is turned, in degrees.
     pub turn: f32,
+    /// It is seen as in a mirror, with left and right in each other's place.
+    pub mirrored: bool,
 }
 
 /// A picture.
