@@ -18,6 +18,7 @@ mosaic_locale = { path = "../mosaic_locale", features = ["data"] }
 mosaic_check.workspace = true
 mosaic_fuzz = { path = "../mosaic_fuzz" }
 mosaic_interp = { path = "../mosaic_interp" }
+mosaic_text.workspace = true
 
 [lints]
 workspace = true

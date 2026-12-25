@@ -3,7 +3,8 @@
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::builder::{self, discard, make};
 use mosaic_ir::{
-    BinaryOp, ContextId, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId, TypeTable as T,
+    BinaryOp, CellKind, ContextId, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId,
+    TypeTable as T,
 };
 use mosaic_syntax::ast::{self, ArgKind};
 
@@ -106,6 +107,13 @@ impl Lower {
                     "claim" => {
                         let claim = self.library("claim", &[], T::VOID);
                         return make(ExprKind::Call(claim, vec![], vec![]), T::VOID);
+                    }
+                    // What `mono` makes of it in the service of the library.
+                    "storage_problem" => {
+                        let (comp, ty) = (env.comp.expect("a service"), want.expect("a type"));
+                        let fact = CellKind::Environment(*name);
+                        let cell = self.special(comp, name.as_str(), ty, fact);
+                        return make(ExprKind::Cell(cell), ty);
                     }
                     _ => {}
                 }

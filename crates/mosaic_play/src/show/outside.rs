@@ -69,7 +69,9 @@ impl Platform for Outside {
                 Answer::Done(Err(denied))
             }
             Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
-            Request::Notify { .. } | Request::Share { .. } => Answer::Agreed(false),
+            Request::AskToNotify | Request::Notify { .. } | Request::Share { .. } => {
+                Answer::Agreed(false)
+            }
             Request::ReadClipboard => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))
@@ -98,8 +100,9 @@ impl Platform for Outside {
         }
     }
 
-    fn copy_text(&mut self, text: &str) {
+    fn copy_text(&mut self, text: &str) -> bool {
         self.ask("copy", text);
+        true
     }
 
     fn set_title(&mut self, _: u32, title: &str) {

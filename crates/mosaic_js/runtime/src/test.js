@@ -50,12 +50,12 @@ export const showAll = (open, items, show, close) => {
   return text + close;
 };
 
-// `TestClock`, whose time moves only by `advance`. `at` is the moment at which it starts, and `o` its instance.
+// `TestClock`, whose time moves only by `advance` and `skip`. `at` is the moment at which it starts, and `o` its instance.
 export const testTime = (o, at) => o._moved ?? at;
-/** Waits until `ms` have passed, and gives `value`. */
-export function* testSleep(o, at, ms, value) {
+/** Waits until `ms` have passed. `frame` is how long a frame is, for code that gets the time that has passed. */
+export function* testSleep(o, at, ms, frame) {
   return yield t => {
-    const timers = o._timers ||= [], timer = [testTime(o, at) + (ms > 0 ? ms : 0), t, value];
+    const timers = o._timers ||= [], timer = [testTime(o, at) + (ms > 0 ? ms : 0), t, frame];
     let i = timers.length;
     while (i && timers[i - 1][0] > timer[0]) i--;
     timers.splice(i, 0, timer);
@@ -77,11 +77,17 @@ export const advance = (o, at, ms) => {
     // Those that come while these go on have to wait for the next round.
     for (const timer of timers.filter(([due]) => due <= next)) if (timers.includes(timer)) {
       timers.splice(timers.indexOf(timer), 1);
-      turn(resume, timer[1], timer[2]);
+      turn(resume, timer[1], timer[2] && timer[2] + next - timer[0]);
     }
     untilIdle();
   }
   o._moved = end;
+};
+/** Lets time pass in one step. What waits for a moment on the way goes on at its end. */
+export const skip = (o, at, ms) => {
+  untilIdle();
+  o._moved = testTime(o, at) + (ms > 0 ? ms : 0);
+  advance(o, at, 0);
 };
 /** `random.float` of a `TestRandom`. */
 export const testFloat = (o, seed) => (o._random ||= randomFrom(seed))();

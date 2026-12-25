@@ -112,4 +112,5 @@ component Upload {
 ```
 
 - Shapes that should touch need whole pixels, `let left = (size.width / 10.0 * i).rounded()`, or a line shows between them.
+- `font.body.measure("Total", width: 200px)` says how wide and high a `Text` would be, and in how many lines, before it is there. `canvas.measure` does it inside of a `draw`.
 - Text isn't exactly twice as wide at twice the size: measure and paint it at one size, and scale.
