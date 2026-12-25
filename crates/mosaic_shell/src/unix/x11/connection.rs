@@ -397,7 +397,8 @@ impl Connection {
         let current = current.first().map_or(0, |desktop| *desktop as usize);
         let areas = self.property_longs(self.root, self.atoms.NET_WORKAREA);
         // Left, top, width and height for each desktop.
-        let area = areas.chunks_exact(4).nth(current).or(areas.get(..4));
+        let (areas, _) = areas.as_chunks::<4>();
+        let area = areas.get(current).or(areas.first());
         match area {
             Some([_, _, width, height]) if *width > 0 && *height > 0 => {
                 (*width as i32, *height as i32)
