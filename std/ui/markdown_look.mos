@@ -192,11 +192,18 @@ component Items {
             Text(match depth { case 0 => "•"  case 1 => "◦"  case _ => "▪" }, font: style.face, hidden: true)
           }
         }
-        Blocks(item.blocks, style: style, depth: depth + 1, tight: !loose, fill: true)
+        // Lines of words are only as wide as they are, so that a bubble around them is. Code and tables take all the room.
+        Blocks(item.blocks, style: style, depth: depth + 1, tight: !loose, fill: !is_words(item))
       }
     }
   }
 }
+
+func is_words(item: Item) -> bool = item.blocks.all(block => match block {
+  case paragraph(_) | heading(_, _, _) => true
+  case list(items, _) => items.all(is_words)
+  case _ => false
+})
 
 /// The box in front of something to do. It only shows how far that is: a text can't be changed by a press.
 component Done {

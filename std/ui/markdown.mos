@@ -553,7 +553,9 @@ component Wide {
 }
 
 test "a bubble is as wide as its words" {
-  expect (render Wide("Hi") at (600px, 800px)).text.contains("narrow")
+  for text in ["Hi", "- a\n- b\n  1. c"] {
+    expect (render Wide(text) at (600px, 800px)).text.contains("narrow")
+  }
   expect !(render Wide("Hi, how are you, and what is there to eat?") at (600px, 800px)).text.contains(
     "narrow",
   )
