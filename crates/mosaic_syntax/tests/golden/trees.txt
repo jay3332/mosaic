@@ -1289,9 +1289,16 @@ func f() {
 ---
 (module (func f (block (let a (< b (+ (await c) d))))))
 
+=== what a component says of its page
+component A { page(title: "x", also: []); save() }
+---
+(module (component A (page (: title "x") (: also (list []))) (view (call save ()))))
+
 === names that are contextual keywords, at the end of a line
 component C {
   semantics
+  (a)
+  page
   (a)
   Box { on
     item }
@@ -1311,6 +1318,8 @@ func f() {
   (component
     C
     (view semantics)
+    (view (paren a))
+    (view page)
     (view (paren a))
     (view (call Box (block on item)))
     (state b (: int) (index (try c) 1))

@@ -38,7 +38,7 @@ export component Sentence {
       match word.style {
         case code | strong_code | title => Span(
           if words.get(i - 1)?.text.ends_with(" ") ?? true { breakable(word.text) } else { word.text },
-          font: if word.kind == .declared || word.style == .strong_code { code.bold } else { code },
+          font: if word.kind == .declared || word.style == .strong_code { self.code.bold } else { self.code },
           color: if word.style == .title || word.to == "" && word.kind != .wrong {
             color.text
           } else if word.to != "" {
@@ -88,7 +88,7 @@ export component Program {
   consume sizes
 
   Text(font: self.font, color: color.text_body, overflow: overflow, max_lines: 0, selectable: true) {
-    for word in code {
+    for word in self.code {
       Span(
         word.text,
         color: shade(word.kind),
@@ -175,10 +175,10 @@ export component Listing {
     }
     Box(theme: ink(look.dark), background: color.surface, align: .top_end, on hover(now) => inside = now) {
       if goes_on {
-        Lines(lines: lines_of(code), width: .fill, pad_x: room, pad_y: raw 20px)
+        Lines(lines: lines_of(self.code), width: .fill, pad_x: room, pad_y: raw 20px)
       } else {
         Scroll(axis: .horizontal, width: .fill, pad_x: room, pad_y: raw 20px) {
-          Program(code: code, overflow: .clip)
+          Program(code: self.code, overflow: .clip)
         }
       }
       if is_wide {
@@ -196,7 +196,7 @@ export component Listing {
   computed room = if is_wide { 22px } else { sizes.tile }
 
   async func copy() {
-    clipboard.write_text(plain(code))
+    clipboard.write_text(plain(self.code))
     is_copied = true
     await clock.sleep(1500ms)
     is_copied = false

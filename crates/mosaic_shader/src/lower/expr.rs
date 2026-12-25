@@ -204,6 +204,9 @@ impl<'a> Body<'a, '_> {
             ExprKind::Reload(_) => self.unsupported("`reload`", NO_WAIT),
             ExprKind::Await(_) => self.unsupported("`await`", NO_WAIT),
             ExprKind::Spawn(_) => self.unsupported("`spawn`", NO_WAIT),
+            ExprKind::Background(..) | ExprKind::Known(_) => {
+                self.unsupported("`in_background`", NO_WAIT)
+            }
             ExprKind::ViewBlock(_) | ExprKind::MakeView(_) => self.unsupported("a `View`", NO_VIEW),
             ExprKind::Render(_) => self.unsupported("`render`", NO_TESTS),
             ExprKind::Quantifier(_) => self.unsupported("`forall` and `exists`", NO_TESTS),
