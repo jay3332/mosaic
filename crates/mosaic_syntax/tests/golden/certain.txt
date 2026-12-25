@@ -2219,3 +2219,22 @@ const d = [(a): b => c]
     fix (Likely): remove it
 3:12 error syntax.reserved at `in`: `in` is a keyword and can't be a name
     fix (Likely): write `in_`
+
+=== formats of values in strings
+func f(price: float, n: int) -> string {
+  let a = "${price:.2f} and ${price + 1:.1}"
+  let b = "${n:04d}"
+  let c = "${n:}"
+  return "${f(price: 1.5, n: 2)}"
+}
+---
+2:19 error syntax.interpolation at `:.2f`: a value has no format after `:`
+    note: Functions make the text, as in `${x.fixed(2)}`.
+    fix (Likely): write `price.fixed(2)`
+2:40 error syntax.interpolation at `:.1`: a value has no format after `:`
+    note: Functions make the text, as in `${x.fixed(2)}`.
+    fix (Likely): write `(price + 1).fixed(1)`
+3:15 error syntax.interpolation at `:04d`: a value has no format after `:`
+    note: Functions make the text, as in `${x.fixed(2)}`.
+4:15 error syntax.interpolation at `:`: a value has no format after `:`
+    note: Functions make the text, as in `${x.fixed(2)}`.

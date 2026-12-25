@@ -8,7 +8,7 @@ use crate::ast::{Expr, ExprKind, Ident, Pattern, PatternKind, Stmt, StmtKind};
 use crate::token::TokenKind as T;
 
 /// How strongly names, calls and members hold together, beside [`crate::ast::BinaryOp::precedence`].
-const POSTFIX: u8 = 11;
+pub(super) const POSTFIX: u8 = 11;
 
 impl Parser<'_> {
     /// `for (…) {`, at `(`. `None` when the parentheses are a tuple pattern.
@@ -270,7 +270,7 @@ impl Parser<'_> {
     }
 
     /// How a value is written beside an operator: in parentheses if what is in it binds less than `least`.
-    fn operand(&self, expr: &Expr, least: u8) -> String {
+    pub(super) fn operand(&self, expr: &Expr, least: u8) -> String {
         let text = self.slice(expr.span);
         let strength = match &expr.kind {
             ExprKind::Binary(op, ..) => op.precedence(),

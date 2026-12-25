@@ -3,7 +3,8 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
-use crate::ast::{Expr, ExprKind, Number, Type, TypeKind};
+use super::loops::POSTFIX;
+use crate::ast::{Expr, ExprKind, Number, Type, TypeKind, UnaryOp};
 use crate::lexer::unit;
 use crate::token::TokenKind as T;
 
@@ -157,6 +158,33 @@ impl Parser<'_> {
             .fix_edits(FixStatus::Likely, "remove it", vec![edit])
         });
         true
+    }
+
+    /// `${x:.2f}`, from Python and C#, at the `:`.
+    #[cold]
+    pub(in super::super) fn format_of_value(&mut self, value: &Expr) {
+        let colon = self.tok.span;
+        self.bump();
+        while !matches!(self.tok.kind, T::StrClose | T::Eof) {
+            self.skip_one();
+        }
+        let span = colon.to(self.prev.span);
+        let format = self.slice(span);
+        self.drop_lexed(span.start, span.end, None);
+        let mut diagnostic = Diagnostic::error(
+            "syntax.interpolation",
+            span,
+            "a value has no format after `:`",
+        )
+        .note("Functions make the text, as in `${x.fixed(2)}`.");
+        let digits = format.rsplit_once('.').map_or("", |(_, digits)| digits);
+        let digits = digits.strip_suffix('f').unwrap_or(digits);
+        if matches!(digits.as_bytes(), [b'0'..=b'9']) {
+            let text = format!("{}.fixed({digits})", self.operand(value, POSTFIX));
+            let title = format!("write `{text}`");
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, value.span.to(span), text);
+        }
+        self.report(diagnostic);
     }
 
     /// `8 px`

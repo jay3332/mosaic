@@ -304,6 +304,9 @@ impl Parser<'_> {
             self.beside(|p| p.within(super::Ctx::PAREN, Self::expr))
         };
         if !self.at(T::StrClose) && !self.at(T::Eof) {
+        if self.at(T::Colon) {
+            self.format_of_value(&expr);
+        }
             self.expected("`}` after the value");
             while !matches!(self.tok.kind, T::StrClose | T::Eof) {
                 self.skip_one();
