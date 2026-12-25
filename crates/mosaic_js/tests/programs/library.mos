@@ -20,6 +20,7 @@ struct User {
 type Small = int where self >= 0 && self <= 10
 type Far = int where 10 / self > 1
 type Rising = List<int> where self[0] < self[1]
+type Changing = int where changes(self)
 
 // Lists.
 
@@ -184,6 +185,9 @@ func negative(a: int, b: float) -> (int, float) = (-a, -b)
 func small_ones(a: int) -> int? = Small.from(a).map(x => x + 1)
 func far_ones(a: int, b: List<int>) -> (bool, bool) = (Far.from(a) == none, Rising.from(b) == none)
 func not_far(a: int) -> int = if Far.from(a) == none { 10 / a } else { a }
+// A condition that calls itself: no two digits side by side are the same.
+func changes(n: int) -> bool = n / 10 == 0 || n % 10 != n / 10 % 10 && changes(n / 10)
+func changing(a: int) -> (bool, bool) = (Changing.from(a) != none, Changing.from(a % 1000) != none)
 func rounded(a: float) -> (float, float, float, float) = (a.floor(), a.ceil(), a.round(), a.truncate())
 func sizes(a: Bytes, i: int) -> uint8 = a[i]
 
