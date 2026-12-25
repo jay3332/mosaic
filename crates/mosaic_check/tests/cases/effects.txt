@@ -526,7 +526,8 @@ component Main {
   mount { clock.sleep(1s); n = 1 }
   Column {
     Button(on click => clock.frame()) { "a" }
-    Button(on click { clock.until(clock.now()); let _ = clock.sleep(1s); n = 2 }) { "b" }
+    Button(on click { clock.until(clock.now()); n = 2 }) { "b" }
+    Button(on click { let _ = clock.sleep(1s); n = 2 }) { "e" }
     Button(on click { n += 1; defer clock.sleep(1s) }) { "c" }
     Button(on click { let wait = () => clock.sleep(time: 1s); wait() }) { "d" }
     Button(on click => change(m => clock.sleep(1s))) { "$n" }
