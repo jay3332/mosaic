@@ -169,6 +169,13 @@ export struct Key {
   /// True for this key without the shortcut key, Control, Alt or Meta.
   func is(key: NamedKey) -> bool =
     named == key && !command && !modifiers.control && !modifiers.alt && !modifiers.meta
+  /// True for the arrow that leads to the start of a line: Left, and Right where lines begin on the right. A component knows its
+  /// `direction`: `k.leads_back(direction)`.
+  func leads_back(direction: TextDirection) -> bool =
+    self.is(if direction == .right_to_left { .right } else { .left })
+  /// True for the arrow that leads to the end of a line: Right, and Left where lines begin on the right.
+  func leads_on(direction: TextDirection) -> bool =
+    self.is(if direction == .right_to_left { .left } else { .right })
   /// True for the shortcut key with this character: `k.shortcut("s")`, `k.shortcut(">")`. Another key may be needed to type it,
   /// as Shift is for `>` on many keyboards.
   func shortcut(text: string) -> bool =

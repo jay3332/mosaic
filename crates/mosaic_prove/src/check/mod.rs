@@ -5,7 +5,6 @@
 //! | `spec.refuted`, `spec.unknown`, `spec.contradiction` | Every `spec` |
 //! | the same with [`Options::strict`] | `fits(self)`, for widths from 320 to 7680 px, of every component without a `given` for its width |
 //! | `layout.overflow` | The same components otherwise. A warning, only if there is an example with texts of usual length |
-//! | `access.small_target` | Every call of a control of the library |
 //! | `kernel.refuted`, `kernel.unknown`, `kernel.too_many_inputs` | Every `impl` of a kernel |
 //!
 //! `fits(self)` takes for granted here that whatever is passed to a component fits where the component puts it and doesn't fill the height:
@@ -13,7 +12,6 @@
 
 mod place;
 mod strict;
-mod targets;
 mod words;
 
 use mosaic_base::{Diagnostic, Severity, SourceMap, Span};
@@ -21,10 +19,10 @@ use mosaic_ir::{Code, CompId, KernelId, Spec};
 
 use crate::answer::{Fact, Reason, Refutation, Verdict};
 use crate::fix::{Wanted, fixes};
-use crate::prove::{Assumed, Met, Prover, Shared, SpecAnswer};
+use crate::prove::{Assumed, Met, Prover, Shared, SpecAnswer, WIDTHS};
 use crate::spec::place_name;
 pub(crate) use place::Places;
-use strict::{Asked, WIDTHS, without};
+use strict::{Asked, without};
 use words::{Words, px};
 
 /// What `fits(self)` takes for granted where nobody wrote a `spec`.
@@ -120,8 +118,6 @@ impl<'a, 'p> Checker<'a, 'p> {
         } else if self.options.overflow {
             all.extend(look.overflow());
         }
-        let is_library = |comp| self.is_library(comp);
-        all.extend(targets::small_targets(program, comp, &is_library));
         all
     }
 
@@ -306,7 +302,7 @@ impl<'p> Look<'_, '_, 'p> {
             return Vec::new();
         };
         let prover = self.checker.prover.assuming(TO_FIT);
-        let givens = &asked.givens;
+        let givens = &[];
         let mut shared = Shared::new([&asked.inside, &asked.whole]);
         let found = self.crowded(&prover, givens, &asked.inside, &mut shared);
         let mut all = self.say_crowded(givens, &asked.inside, &found);
@@ -324,7 +320,7 @@ impl<'p> Look<'_, '_, 'p> {
             let message = format!("it isn't known whether everything in `{}` fits", comp.name);
             all.push(self.words.unsure(self.name_span(), &message, &reasons));
         }
-        let [least, most] = WIDTHS.map(px);
+        let [least, most] = WIDTHS.map(|width| px(width as f64));
         let note = format!(
             "`--strict` asks this for widths from {least} to {most}. A `given self.width in …` in a `spec` says what the component is made for"
         );
@@ -343,8 +339,8 @@ impl<'p> Look<'_, '_, 'p> {
             ..TO_FIT
         });
         let mut shared = Shared::new([&asked.in_line]);
-        let found = self.crowded(&prover, &asked.givens, &asked.in_line, &mut shared);
-        let mut all = self.say_crowded(&asked.givens, &asked.in_line, &found);
+        let found = self.crowded(&prover, &[], &asked.in_line, &mut shared);
+        let mut all = self.say_crowded(&[], &asked.in_line, &found);
         for said in &mut all {
             said.code = "layout.overflow";
             said.severity = Severity::Warning;

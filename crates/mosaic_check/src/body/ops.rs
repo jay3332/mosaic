@@ -246,6 +246,9 @@ impl<'a> Body<'_, 'a> {
             // `!xs.count`: `!` changes the bits of an integer.
             let new = format!("{} == 0", self.c.text(inner.span));
             diagnostic = diagnostic.fix(FixStatus::Likely, test.title, e.span, new);
+        } else if self.is_optional_event(e) {
+            let title = "ask whether somebody handles it";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, e.span.at_end(), " != none");
         }
         self.report(diagnostic);
         Expr::new(ExprKind::Error, TypeTable::BOOL, e.span)
@@ -301,7 +304,7 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         match op {
             Op::And | Op::Or => self.logic(op, a, b, span),
-            Op::Coalesce => self.or_else(a, b, span, want),
+            Op::Coalesce => self.coalesce(a, b, span, want),
             Op::In => self.contained_in(a, b, span),
             Op::Eq | Op::Ne => self.equality(op, a, b, span),
             Op::Lt | Op::Le | Op::Gt | Op::Ge => self.comparison(op, a, b, span),

@@ -1,0 +1,8 @@
+// Chapter 6: a part of a text is no place.
+
+func main() {
+  var alpha = "abc"
+  alpha[0] = "b"
+}
+
+// error assign.target in line 5

@@ -132,3 +132,23 @@ fn a_tree_that_shows_itself_ends() {
     let tree = "component Tree { property n: int; Column { if n > 0 { Tree(n - 1) } else { Save() } } }\ncomponent Page { Tree(3) }";
     assert_eq!(missing(tree, &[]), ["store in Save at Save"]);
 }
+
+#[test]
+fn what_is_taken_over_from_the_library_stays_its_own() {
+    let project = Project::single(
+        "main.mos",
+        "service Notes for clipboard { func write_text(text: string) { print(text) } }",
+    );
+    let checked = check(&project);
+    assert!(checked.is_ok(), "{:?}", checked.diagnostics);
+    let mut comps = checked.program.comps.iter();
+    let notes = comps.find(|c| c.name == "Notes").expect("it is there");
+    let methods = &notes.implements.as_ref().expect("a service").methods;
+    let taken: Vec<_> = (methods.iter())
+        .filter_map(|func| match &checked.program.funcs[*func].body {
+            mosaic_ir::FuncBody::Intrinsic(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(taken, ["clipboard.read_text"]);
+}

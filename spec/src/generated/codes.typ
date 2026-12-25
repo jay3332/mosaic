@@ -82,6 +82,8 @@
   ("motion.js", false, [Only in the design, in #raw("motion.md"), for something that this text doesn't cover.]),
   ("platform.none", false, []),
   ("platform.thread", false, []),
+  ("platform.window", false, []),
+  ("program.unsupported", false, []),
   ("public.folder", false, []),
   ("public.item", false, []),
   ("route.address", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),

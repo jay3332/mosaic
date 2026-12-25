@@ -201,19 +201,17 @@ fn key(text: &str) -> Result<Key> {
             ));
         }
     };
-    // `key P` is the key with a P on it, which types a small letter without Shift. Shortcuts have small letters even with it.
-    let text = match modifiers {
-        Modifiers {
-            shift: true,
-            control: false,
-            meta: false,
-            ..
-        } => text.to_uppercase(),
-        _ => text.to_lowercase(),
+    let base = text.to_lowercase();
+    // `key P` is the key with a P on it, which types a small letter without Shift.
+    let text = if modifiers.shift {
+        text.to_uppercase()
+    } else {
+        text.to_lowercase()
     };
     Ok(Key {
         named,
         text: Str::new(&text),
+        base: Str::new(&base),
         modifiers,
         repeated: false,
         command: modifiers.control,

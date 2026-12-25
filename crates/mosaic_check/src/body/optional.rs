@@ -10,6 +10,7 @@ use mosaic_syntax::ast;
 use super::behind::{Held, Link};
 use super::call::after;
 use super::ops::is_test;
+use super::proof::has_errors;
 use super::{Body, Ret, Want};
 
 const VALUE_OF: &str = "use the value, which is `none` after an error";
@@ -515,7 +516,22 @@ impl<'a> Body<'_, 'a> {
         } else {
             inner
         };
-        let mut right = self.value(b, Some(first));
+        let mut right = match first == inner {
+            // One of the branches can have an optional, or a lambda can give one, which is only seen there.
+            true => self.first_right(
+                b.span,
+                &[
+                    &|this| this.value(b, Some(inner)),
+                    &|this| this.value(b, Some(left.ty)),
+                    &|this| this.value(b, Some(inner)),
+                ],
+            ),
+            false => self.value(b, Some(first)),
+        };
+        // What is wrong there may have been an optional or not, so nothing is known about all of it.
+        if has_errors(&right) {
+            return self.error(span);
+        }
         if let Some(tested) = tested_first(b)
             && self.c.underlying(right.ty) == TypeTable::BOOL
             && !self.fits(right.ty, inner)

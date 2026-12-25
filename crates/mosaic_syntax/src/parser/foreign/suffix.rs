@@ -175,16 +175,21 @@ impl Parser<'_> {
             return false;
         }
         *none = unit(text);
+        let digits = &self.text[left.span.start as usize..left.span.end as usize];
+        // `0x10px` is no number.
+        let is_decimal = !digits.starts_with("0x") && !digits.starts_with("0b");
         let between = mosaic_base::Span::new(self.file, left.span.end, word.start);
         left.span = left.span.to(word);
-        self.report(
+        self.report(if is_decimal {
             Diagnostic::error(
                 "syntax.unit",
                 left.span,
                 "a unit stands right after its number",
             )
-            .fix(FixStatus::Certain, "remove the space", between, ""),
-        );
+            .fix(FixStatus::Certain, "remove the space", between, "")
+        } else {
+            Diagnostic::error("syntax.unit", left.span, "only decimal numbers have a unit")
+        });
         self.bump();
         true
     }

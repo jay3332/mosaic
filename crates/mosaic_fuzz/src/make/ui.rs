@@ -37,7 +37,7 @@ impl Gen {
             const WORDS: &[&str] = &[
                 "Add", "Save", "Next", "Open", "Remove", "Up", "Down", "More", "Go",
             ];
-            return Expr::text(self.rng.pick(WORDS));
+            return Expr::text(self.rng.pick::<&str>(WORDS));
         }
         let word = *self.rng.pick(&["at", "is", "now", "with", "of"]);
         let ty =

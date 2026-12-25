@@ -139,7 +139,7 @@ export extern js "atlas" version "5" {
 
   // `Map`
   func new_map(options: MapOptions) -> AtlasMap =
-    "(options) => new module.Map({ ...options, locale: options.locale && Object.fromEntries(options.locale) })"
+    "(options) => new module.Map({ ...options, ...(options.locale && { locale: Object.fromEntries(options.locale) }) })"
   func map_scroll_zoom(map: AtlasMap) -> ScrollZoomHandler = "(map) => map.scrollZoom"
   func map_show_tile_boundaries(map: AtlasMap) -> bool = "(map) => map.showTileBoundaries"
   func map_set_show_tile_boundaries(map: AtlasMap, show_tile_boundaries: bool) =

@@ -24,7 +24,13 @@ component Main {
         size: 100px,
         background: mail.paint,
         exit: Transition(opacity: 100%, offset_x: if mail.name == "one" { goes } else { 0px }, motion: curve(1s, 0.0, 0.0, 1.0, 1.0)),
-      )
+      ) {
+        Row(
+          size: 20px,
+          background: #00ff00,
+          exit: Transition(opacity: 100%, offset_x: goes, motion: curve(1s, 0.0, 0.0, 1.0, 1.0), with_parent: true),
+        )
+      }
     }
     Row {
       Button(on click => remove(140px)) { "Archive" }

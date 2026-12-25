@@ -229,7 +229,7 @@ const g = first((1, 2))
 >> type.mismatch 3:22 `[3]`: `change` must be a `(int) -> U`, and this is a `List<int>`
 >>   collections.mos `change`: declared here
 >> type.unknown 4:23 `half`: nothing here says which type `.half` belongs to
->>   note: write the type before it: `Direction.half`
+>>   note: no type here has a `.half`
 >> type.unknown 5:22 `none`: nothing here says which type `none` has
 >>   note: write the type where the value goes, as in `let x: int? = none`
 >> type.mismatch 7:17 `1`: `all` must be a `List<T>`, and this is an `int`
