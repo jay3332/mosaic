@@ -189,7 +189,7 @@ export struct Font {
   /// computed label = font.body.measure(name, width: 200px)
   /// computed is_long = label.lines > 2
   /// ```
-  func measure(text: string, width: px? = none, max_lines: int = 0) -> TextSize =
+  func measure(text: Words, width: px? = none, max_lines: int = 0) -> TextSize =
     text_size(text, self, width, max_lines, fonts_now())
 }
 

@@ -37,6 +37,9 @@ test "a storage without room" {
 test "the storage of a test has room" {
   storage.set("a", "1")
   expect storage.problem == none && storage.get("a") == "1"
+  let view = render Drafts()
+  view.find(.text_field, "Draft").type("one")
+  expect !view.text.contains("room") && !view.text.contains("allowed")
 }
 
 component Copies {
@@ -223,6 +226,81 @@ test "a service that another program on a screen uses stays" {
   one.restart()
   expect one.text.contains("Ana: 0 pages, page 1, 1 visits")
     && two.text.contains("Ben: 0 pages, empty, 1 visits")
+}
+
+/// Holds functions of components, which use it in turn.
+service undo {
+  consume log
+  state steps: List<() -> void> = []
+  mount {
+    defer { log.info("${steps.count} steps are over") }
+  }
+}
+
+component Sketch {
+  consume log
+  consume undo
+  property name: string
+  state lines = 0
+  state is_there = true
+  mount {
+    defer { log.info("$name ends with $lines lines") }
+  }
+  Column {
+    Text("$name: $lines lines, ${undo.steps.count} steps")
+    Button(
+      on click {
+        lines += 1
+        undo.steps.push(() => { lines -= 1 })
+      },
+    ) { "Draw" }
+    if is_there { Helper(on click { is_there = false }) }
+  }
+}
+
+/// Uses it only as long as it is there.
+component Helper {
+  consume undo
+  event click()
+  Button(on click => click()) { "Close at ${undo.steps.count}" }
+}
+
+test "a service that holds functions of what has closed ends" {
+  let view = render Sketch(name: "one")
+  for _ in 0..3 { view.find(.button, "Draw").click() }
+  view.restart()
+  expect view.text.starts_with("one: 0 lines, 0 steps")
+}
+
+test "who has used a service and is gone doesn't keep it" {
+  let (one, two) = (render Sketch(name: "one"), render Helper())
+  one.find(.button, "Draw").click()
+  one.find(.button, "Close at 1").click()
+  one.restart()
+  expect one.text.starts_with("one: 0 lines, 1 steps") && two.text == "Close at 1"
+}
+
+test "a window that was opened again is the last one" {
+  let (one, two) = (render Sketch(name: "one"), render Sketch(name: "two"))
+  one.find(.button, "Draw").click()
+  one.restart()
+  expect one.text.contains("1 steps") && two.text.contains("1 steps")
+}
+
+service sizes {
+  computed is_wide = window.width > 500px
+}
+
+component Wide {
+  consume sizes
+  Text(if sizes.is_wide { "wide" } else { "narrow" })
+}
+
+test "a view follows a service that follows the window" {
+  let view = render Wide() at (400px, 100px)
+  expect view.text == "narrow"
+  view.resize(600px, 100px)
+  expect view.text == "wide"
 }
 
 test "the numbers of a seed" {

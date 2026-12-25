@@ -202,3 +202,12 @@ test "optional texts and lists that are computed" {
   view.find(.button, "other").click()
   expect view.text.contains("Grace 5 2")
 }
+
+/// This one fails too: what was found belongs to the window that has closed.
+test "a view of a program that was opened again" {
+  let view = render Office()
+  let button = view.find(.button, "file a")
+  view.restart()
+  view.find(.button, "file a").click()
+  button.click()
+}
