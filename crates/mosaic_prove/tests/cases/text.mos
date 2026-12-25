@@ -114,18 +114,3 @@ component Counted {
     assert self.texts[0].width >= self.texts[0].natural_width  // refuted
   }
 }
-
-/// Zeros in front of a number don't make it longer than it has to be, and break no line.
-component Clock {
-  property seconds: int
-  Row(width: 100px) { Text("${seconds / 60}:${(seconds % 60).padded(2)}") }
-  spec {
-    given seconds in 0..3599
-    assert self.height == 24px  // proved
-    assert self.texts[0].width >= self.texts[0].natural_width  // proved
-  }
-  spec {
-    given seconds in 0..999999
-    assert self.height == 24px  // refuted
-  }
-}

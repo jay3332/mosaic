@@ -38,7 +38,7 @@ export enum Json {
 
 /// How the names of fields and cases are written in a text. In a program they are written in snake_case, and many services write them in another way.
 ///
-/// The keys of a `Map` are values and not names, so they always stay as they are.
+/// The keys of a `Map` are values and not names, so they stay as they are. Only the cases of an enum are names there too.
 export enum Names {
   /// As in the program: `tag_list`.
   case same
