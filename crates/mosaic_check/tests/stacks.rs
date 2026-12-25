@@ -163,7 +163,7 @@ fn views_that_go_elsewhere_can_be_under_every_theme() {
          component Page {\n  \
            Column(theme: Small) {\n    \
              let tabs = [Tab(\"a\", A())]\n    \
-             for tab in tabs { key tab.name  tab.body }\n    \
+             for tab in tabs key tab.name { tab.body }\n    \
              B()\n  \
            }\n\
          }",

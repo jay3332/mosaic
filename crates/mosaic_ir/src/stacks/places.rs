@@ -354,23 +354,44 @@ impl<'p> Finder<'p> {
         sets[ANYWHERE] = anywhere.apply(stacks, &windows);
         sets[WINDOW] = windows;
         self.spread(stacks, &mut sets, vec![ANYWHERE, WINDOW]);
-        // Those that nobody shows, and then those that only show each other.
+        // Those that nobody shows.
         let mut is_shown = vec![false; self.steps.len()];
         for step in self.steps.iter().flatten() {
             is_shown[step.to] = true;
         }
-        for only_unused in [true, false] {
-            for place in &self.comps {
-                if sets[*place].is_empty() && !(only_unused && is_shown[*place]) {
-                    sets[*place] = sets[WINDOW].clone();
-                    self.spread(stacks, &mut sets, vec![*place]);
-                }
+        for place in &self.comps {
+            if sets[*place].is_empty() && !is_shown[*place] {
+                sets[*place] = sets[WINDOW].clone();
+                self.spread(stacks, &mut sets, vec![*place]);
+            }
+        }
+        // What is left are those that show each other, and what only these show. Of each circle, the first one counts.
+        for place in &self.comps {
+            if !sets[*place].is_empty() {
+                continue;
+            }
+            let inside = self.inside_of(*place);
+            let mut left = self.comps.iter().filter(|left| sets[**left].is_empty());
+            if left.all(|left| inside.contains(*left) || !self.inside_of(*left).contains(*place)) {
+                sets[*place] = sets[WINDOW].clone();
+                self.spread(stacks, &mut sets, vec![*place]);
             }
         }
         Places {
             sets,
             comps: std::mem::take(&mut self.comps),
         }
+    }
+
+    /// All places that a place leads to.
+    fn inside_of(&self, place: usize) -> BitSet {
+        let mut found = BitSet::default();
+        let mut open = vec![place];
+        while let Some(place) = open.pop() {
+            let new = self.steps[place].iter().map(|step| step.to);
+            open.extend(new.filter(|to| found.insert(*to)));
+        }
+        found
     }
 
     fn spread(&self, stacks: &Stacks, sets: &mut [BitSet], mut open: Vec<usize>) {
@@ -559,6 +580,7 @@ impl<'e> Lets<'e> {
                 arms.iter().for_each(|arm| self.look(locals, &arm.body));
                 return;
             }
+            ExprKind::Convert(_, e) => return self.look(locals, e),
             _ => return,
         };
         for stmt in stmts {
