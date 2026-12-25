@@ -79,6 +79,15 @@ fn choices(program: &mut Program, param: &GenericParam) -> Vec<TyId> {
     if bounds.iter().any(|b| b == "Summable") {
         return vec![TypeTable::INT, TypeTable::PX, TypeTable::FLOAT];
     }
+    if bounds.iter().any(|b| b == "ClipShape") {
+        let shapes = ["Rect", "Path"].map(|name| {
+            let mut structs = program.structs.iter_enumerated();
+            let found = structs.find(|(_, s)| s.name == name);
+            found.expect("a struct of the library").0
+        });
+        let types = shapes.map(|id| program.types.intern(Ty::Struct(id, Vec::new())));
+        return types.to_vec();
+    }
     let pair = program
         .types
         .intern(Ty::Tuple(vec![TypeTable::INT, TypeTable::STR]));
