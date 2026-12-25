@@ -62,7 +62,7 @@ impl Parser<'_> {
                     self.pointer_access();
                     expr = self.member_access(expr);
                 }
-                T::Colon if self.touching() && self.second_touches(T::Colon) => {
+                T::Colon if self.at_double_colon() => {
                     if !self.double_colon() {
                         break;
                     }
@@ -311,9 +311,22 @@ impl Parser<'_> {
             format!("only names in UpperCamelCase take children, so `{{` can't follow `{text}`"),
         );
         let upper = to_upper(text);
-        if VIEWS.contains(&upper.as_str()) {
+        let called = match &callee.kind {
+            ExprKind::Call(call) => &call.callee.kind,
+            kind => kind,
+        };
+        let is_member = matches!(called, ExprKind::Member { .. });
+        let is_view = VIEWS.contains(&upper.as_str());
+        if is_member && !is_view {
+            return self.trailing_closure(callee, self.implied_closure());
+        }
+        if is_view {
             diagnostic = diagnostic.fix(
-                FixStatus::Certain,
+                if is_member {
+                    FixStatus::Likely
+                } else {
+                    FixStatus::Certain
+                },
                 format!("write `{upper}`"),
                 name,
                 upper.clone(),
@@ -609,10 +622,14 @@ impl Parser<'_> {
         self.tok.kind = T::Dot;
     }
 
+    pub(super) fn at_double_colon(&self) -> bool {
+        self.at(T::Colon) && self.touching() && self.second_touches(T::Colon)
+    }
+
     /// `A::b` and `f::<T>(x)`, from Rust and C++. Leaves the current token at `.` or `<`.
     #[cold]
     #[inline(never)]
-    fn double_colon(&mut self) -> bool {
+    pub(super) fn double_colon(&mut self) -> bool {
         let span = self.tok.span.to(self.nth_token(1).span);
         let after = self.nth(2);
         let better = match after {

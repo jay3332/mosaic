@@ -72,6 +72,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         },
         strings: Vec::new(),
         unclosed_at: None,
+        no_raw_end_before: 0,
         lone_returns: None,
     };
     lexer.run()
@@ -89,6 +90,8 @@ struct Lexer<'a> {
     strings: Vec<strings::OpenString>,
     /// Where the last string without a closing quote ends.
     unclosed_at: Option<usize>,
+    /// Up to here no `r"\"` from another language ends. See [`Lexer::end_after_prefix`].
+    no_raw_end_before: usize,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }

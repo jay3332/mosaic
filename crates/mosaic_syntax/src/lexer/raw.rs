@@ -157,20 +157,36 @@ impl Lexer<'_> {
 
     /// The end of `r"\d"`, whose first quote is at `start`. In Rust the next `"` ends it. In Python a `\` in front of a
     /// quote keeps it in the text, so there it ends the string only if the line can go on after it, or has no other.
-    pub(super) fn end_after_prefix(&self, start: usize) -> Option<usize> {
-        let line = self.text[start + 1..].split(['\n', '\r']).next()?;
-        if line.starts_with("\"\"") {
+    pub(super) fn end_after_prefix(&mut self, start: usize) -> Option<usize> {
+        let inside = start + 1;
+        if self.bytes[inside..].starts_with(b"\"\"") {
             return None;
         }
-        let is_end = |at: &usize| {
-            let before = &line[..*at];
-            let signs = before.len() - before.trim_end_matches('\\').len();
-            let next = line[at + 1..].trim_start_matches([' ', '\t']);
-            signs % 2 == 0 || next.is_empty() || next.starts_with([')', ']', '}', ',', ';'])
-        };
-        let mut quotes = line.match_indices('"').map(|(at, _)| at);
-        let first = quotes.clone().next()?;
-        Some(start + 2 + quotes.find(is_end).unwrap_or(first))
+        let mut first = None;
+        let mut at = inside;
+        // Nothing is looked for a second time in the same line, which could have many of these.
+        while at < self.bytes.len() && !matches!(self.bytes[at], b'\n' | b'\r') {
+            if self.bytes[at] == b'"' {
+                let signs = self.bytes[inside..at].iter().rev();
+                let signs = signs.take_while(|b| **b == b'\\').count();
+                let next = self.bytes[at + 1..].iter();
+                let next = next.copied().find(|b| !matches!(b, b' ' | b'\t'));
+                if signs % 2 == 0
+                    || next.is_none_or(|b| {
+                        matches!(b, b')' | b']' | b'}' | b',' | b';' | b'\n' | b'\r')
+                    })
+                {
+                    return Some(at + 1);
+                }
+                first = first.or(Some(at + 1));
+            }
+            if first.is_some() && start < self.no_raw_end_before {
+                return first;
+            }
+            at += 1;
+        }
+        self.no_raw_end_before = at;
+        first
     }
 }
 

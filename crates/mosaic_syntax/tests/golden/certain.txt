@@ -55,12 +55,7 @@ component A {  ela.map { x in { }#÷
 1:31 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
 1:34 error syntax.character at `#`: `#` starts a color such as `#2bc0de`, but no digits follow
 1:35 error syntax.character at `÷`: `÷` has no meaning here
-    fix (Certain): write `/`
----
-component A {  ela.map { x in { }#/
-1:24 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
-1:31 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
-1:34 error syntax.character at `#`: `#` starts a color such as `#2bc0de`, but no digits follow
+    fix (Likely): write `/`
 
 === types that are null or something else
 type A = (int) | none
@@ -115,8 +110,6 @@ template A for Button {
     fix (Certain): write `hovered`
 2:17 error syntax.set at `background`: a style sets a property with `set background = …`
     fix (Certain): add `set`
-2:27 error syntax.colon_equals at `:`: styles are written `set name = value`
-    fix (Certain): write `=`
 3:7 error syntax.unexpected at `:`: a state has no `:` in front of it: `when hovered { … }`
     fix (Certain): remove it
 4:8 error syntax.unexpected at `:`: a state has no `:` in front of it: `when hovered { … }`
@@ -195,8 +188,6 @@ func f(x: inout int, y: list[int], z: some View, w: any View, v: List[int]) {
     fix (Likely): write `int(…)`
 4:13 error syntax.operator at `as? Foo`: `as` can't give a value another type
     fix (Likely): remove it
-5:6 warning syntax.parens at `(`: a condition needs no parentheses
-    fix (Certain): remove them
 5:9 error syntax.operator at `instanceof`: there are no classes, so `instanceof` has nothing to ask for
     note: Which case of an enum a value is says `value is .a`.
 6:8 error syntax.operator at `instanceof`: there are no classes, so `instanceof` has nothing to ask for
@@ -210,7 +201,7 @@ func f(x: inout int, y: List<int>, z: some View, w: any View, v: List<int>) {
   g(b as int, a)
   let c = b as int
   let d = b as? Foo
-  if a instanceof int { }
+  if (a instanceof int) { }
   if a instanceof Foo { }
   let q = a satisfies Foo
   let t = typeof a
@@ -228,7 +219,7 @@ func f(x: inout int, y: List<int>, z: some View, w: any View, v: List<int>) {
     fix (Likely): write `int(…)`
 4:13 error syntax.operator at `as? Foo`: `as` can't give a value another type
     fix (Likely): remove it
-5:8 error syntax.operator at `instanceof`: there are no classes, so `instanceof` has nothing to ask for
+5:9 error syntax.operator at `instanceof`: there are no classes, so `instanceof` has nothing to ask for
     note: Which case of an enum a value is says `value is .a`.
 6:8 error syntax.operator at `instanceof`: there are no classes, so `instanceof` has nothing to ask for
     note: Which case of an enum a value is says `value is .a`.
@@ -417,3 +408,270 @@ func c(d: int) {
 4:8 error syntax.expected at `=>`: expected the end of the expression, but found `=>`
 4:15 error syntax.operator at `and`: `and` is written `&&`
     fix (Likely): write `&&`
+
+=== characters by their number, as in JSON and with wrong numbers
+const a = "\uD83D\uDE00 \uD83D \u00e9"
+const b = "\u{D800}\u{110000}\u{}\u{zz}\u{0000041}"
+const c = 1e308em
+---
+1:12 error syntax.escape at `\uD83D\uDE00`: `\uD83D\uDE00` is not an escape
+    note: Escapes are `\n \r \t \\ \" \' \0 \$ \u{…}`.
+    fix (Likely): write `\u{1F600}`
+1:25 error syntax.escape at `\uD83D`: `\uD83D` is not an escape
+    note: Escapes are `\n \r \t \\ \" \' \0 \$ \u{…}`.
+1:32 error syntax.escape at `\u00e9`: `\u00e9` is not an escape
+    note: Escapes are `\n \r \t \\ \" \' \0 \$ \u{…}`.
+    fix (Likely): write `\u{00e9}`
+2:12 error syntax.escape at `\u{D800}`: U+D800 is only half of a character, and stands for none
+2:20 error syntax.escape at `\u{110000}`: the last character is `\u{10FFFF}`
+2:30 error syntax.escape at `\u{}`: the number of a character belongs between the braces
+2:34 error syntax.escape at `\u{zz}`: `zz` is not a number in hexadecimal digits
+2:40 error syntax.escape at `\u{0000041}`: the number of a character has at most 6 digits
+3:16 error syntax.unit at `em`: `em` is not a unit
+    note: Units are `px fr deg ms s min h % x kb mb`.
+
+=== a kernel without parentheses, and modifiers in a theme
+kernel k -> int { reference = 1 }
+theme A {
+  async color { a = #ffffff }
+  static use X for Y
+  a { use X for Y }
+  pure b { mutating c = 1px }
+  static { static = 1px }
+  pure func f() -> int { 1 }
+}
+---
+1:9 error syntax.expected at ``: a kernel has parentheses, even without parameters
+    fix (Certain): add `()`
+3:3 error syntax.modifier at `async`: only functions can be `async`
+    fix (Certain): remove `async`
+4:3 error syntax.modifier at `static`: only functions can be `static`
+    fix (Certain): remove `static`
+5:7 error syntax.misplaced at `use`: the templates of a theme are chosen directly in it, not in a group
+6:3 error syntax.modifier at `pure`: only functions can be `pure`
+    fix (Certain): remove `pure`
+6:12 error syntax.modifier at `mutating`: only functions can be `mutating`
+    fix (Certain): remove `mutating`
+---
+kernel k() -> int { reference = 1 }
+theme A {
+  color { a = #ffffff }
+  use X for Y
+  a { use X for Y }
+  b { c = 1px }
+  static { static = 1px }
+  pure func f() -> int { 1 }
+}
+5:7 error syntax.misplaced at `use`: the templates of a theme are chosen directly in it, not in a group
+
+=== a name alone among fields, while typing
+struct A {
+  a: int
+  h
+  b: int
+  const c: int = 1
+}
+struct B {
+  a: int
+  init(x: int) { }
+  b: int
+}
+enum C {
+  case a
+  var name: string { "a" }
+  case b
+}
+---
+3:3 error syntax.missing_type at `h`: the field `h` needs its type: `h: T`
+9:3 error syntax.expected at `init`: expected a field, a function or `}`, but found `init`
+14:3 error syntax.expected at `var`: expected `case`, a function or `}`, but found `var`
+
+=== an open parenthesis in the type of a field
+struct A {
+  a: (
+  b: int = 1
+  c: int
+}
+struct B {
+  a: (b: int = 1
+  c: int
+}
+---
+2:6 error syntax.unclosed at `(`: this `(` is never closed
+    2:7 expected `)` here
+    fix (Likely): add `)`
+7:7 error syntax.type at `b:`: parts of a tuple or function type have no names, so `b:` can't be here
+    fix (Likely): remove the name
+7:14 error syntax.unexpected at `=`: `=` doesn't belong here
+
+=== closures after a member, without a name for the parameter
+func f(xs: List<int>) {
+  let a = xs.map { it * 2 }
+  xs.forEach(1) {
+    g(it)
+    h()
+  }
+  Text("a").onTap { save() }
+  a.b { a.b { g(it) } }
+  a.b { x.it }
+  ui.column { }
+  row { }
+}
+---
+2:18 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+3:17 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+7:19 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+8:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+8:13 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+9:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+10:13 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `column`
+    fix (Likely): write `Column`
+11:7 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `row`
+    fix (Certain): write `Row`
+---
+func f(xs: List<int>) {
+  let a = xs.map(it => it * 2)
+  xs.forEach(1, it => {
+    g(it)
+    h()
+  })
+  Text("a").onTap { save() }
+  a.b { a.b(it => g(it)) }
+  a.b { x.it }
+  ui.column { }
+  Row { }
+}
+7:19 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+8:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+9:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+10:13 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `column`
+    fix (Likely): write `Column`
+
+=== a case with colons
+func f(a: E) -> int {
+  match a { E::a => g(1), E::b(x) => g(x) }
+  match a { case E::a: g(1); break; case E::b: g(2); break; }
+}
+---
+2:13 error syntax.arm at `E`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+2:14 error syntax.operator at `::`: parts of a name are joined with `.`
+    fix (Certain): write `.`
+2:25 error syntax.separator at `,`: cases are separated by line breaks, not commas
+    fix (Certain): remove the commas
+2:28 error syntax.operator at `::`: parts of a name are joined with `.`
+    fix (Certain): write `.`
+3:19 error syntax.operator at `::`: parts of a name are joined with `.`
+    fix (Certain): write `.`
+3:22 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Likely): use braces
+3:43 error syntax.operator at `::`: parts of a name are joined with `.`
+    fix (Certain): write `.`
+---
+func f(a: E) -> int {
+  match a { case E.a => g(1) case E.b(x) => g(x) }
+  match a { case E.a: g(1); break; case E.b: g(2); break; }
+}
+3:21 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Likely): use braces
+
+=== formats in strings of Python
+func f(x: float) {
+  let a = f"{x:.2f} {x}"
+  let b = f"{a + b:>10}"
+  let c = f"{x!r}"
+  let d = f"{x[1:2]}"
+}
+---
+2:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+    fix (Likely): write a Mosaic string
+3:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+4:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+5:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Certain): write a Mosaic string
+---
+func f(x: float) {
+  let a = f"{x:.2f} {x}"
+  let b = f"{a + b:>10}"
+  let c = f"{x!r}"
+  let d = "${x[1:2]}"
+}
+2:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+    fix (Likely): write a Mosaic string
+3:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+4:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+5:17 error syntax.unexpected at `:`: `:` doesn't belong here
+
+=== parentheses around a condition with a mistake in it
+func f() {
+  if (a := b()) { g() }
+  if (a) { g() }
+}
+---
+2:9 error syntax.unexpected at `:`: `:` doesn't belong here
+3:6 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+---
+func f() {
+  if (a := b()) { g() }
+  if a { g() }
+}
+2:9 error syntax.unexpected at `:`: `:` doesn't belong here
+
+=== functions with their type in front
+public static List<int> f(int a) { return a; }
+void g() { h() }
+class A {
+  public int f(int a) { return a; }
+  int b;
+}
+---
+1:1 error syntax.keyword at `public`: `public` is written `export`
+    fix (Certain): write `export`
+1:8 error syntax.modifier at `static`: only functions inside a type can be `static`
+    fix (Certain): remove `static`
+1:15 error syntax.keyword at `List<int>`: the type of the result comes last: `func f() -> List<int>`
+    fix (Certain): write a function of Mosaic
+1:27 error syntax.parameter at `int a`: the type follows the name: `a: int`
+    fix (Certain): write `a: int`
+2:1 error syntax.keyword at `void`: a function starts with `func`, not with `void`
+    fix (Certain): write a function of Mosaic
+3:1 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+4:3 error syntax.visibility at `public`: members have no visibility such as `public`
+    fix (Certain): remove `public`
+4:10 error syntax.keyword at `int`: the type of the result comes last: `func f() -> int`
+    fix (Certain): write a function of Mosaic
+4:16 error syntax.parameter at `int a`: the type follows the name: `a: int`
+    fix (Certain): write `a: int`
+5:3 error syntax.parameter at `int b`: the type follows the name: `b: int`
+    fix (Certain): write `b: int`
+---
+export func f(a: int) -> List<int> { return a; }
+func g() { h() }
+struct A {
+  func f(a: int) -> int { return a; }
+  b: int;
+}

@@ -120,7 +120,7 @@ impl Parser<'_> {
             self.params()
         } else {
             if !name.name.is_empty() {
-                self.missing_params();
+                self.missing_params("function");
             }
             Vec::new()
         };

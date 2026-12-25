@@ -400,6 +400,8 @@ impl Parser<'_> {
     /// Reports that the bracket at `open` is not closed, which was noticed at the current token.
     pub(super) fn unclosed(&mut self, open: usize) {
         if self.quiet() {
+            let start = self.tokens[open].span.start;
+            self.recovery.unclosed.push((start, self.tok.span.start));
             return self.hush();
         }
         // Looking for the best explanation reads the whole item, so files with very many errors do without.
@@ -567,7 +569,18 @@ impl Parser<'_> {
                     | T::Trait
                     | T::Extend
                     | T::Func
-            ) || self.at_outer_item(open))
+            ) || self.at_outer_item(open)
+                || self.at_next_field(open))
+    }
+
+    /// True at `b:` on a new line after `a: (`, whose bracket is not closed: another field, not a part of the tuple.
+    fn at_next_field(&mut self, open: usize) -> bool {
+        self.nth(1) == T::Colon
+            && self.tok.kind.is_word()
+            && open > 0
+            && self.tokens[open].kind == T::LParen
+            && self.tokens[open - 1].kind == T::Colon
+            && self.pair(open).is_none()
     }
 
     /// After an item that is not followed by `,` or the closing bracket. False when the list ends here.

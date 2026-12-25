@@ -16,6 +16,8 @@ pub(in super::super) enum ClosureNames {
     Named(usize),
     /// `{ $0 … }`
     Numbered,
+    /// `{ it … }`, from Kotlin, or without any parameter.
+    Implied { it: bool },
 }
 
 /// `e ?? return x`, which `let` can still make something of.
@@ -402,19 +404,20 @@ impl Parser<'_> {
     #[cold]
     pub(in super::super) fn string_prefix(&mut self, prefix: Ident) {
         let mut edits = vec![self.edit(prefix.span.start, prefix.span.end, "")];
-        let mut status = FixStatus::Certain;
+        let is_raw = matches!(prefix.name.as_str(), "r" | "R");
+        let is_python = matches!(prefix.name.as_str(), "f" | "F");
+        let mut status = Some(FixStatus::Certain);
         match prefix.name.as_str() {
-            "f" | "F" => self.python_braces(&mut edits),
+            "f" | "F" => status = self.python_braces(&mut edits),
             "r" | "R" => {
                 if !self.raw_marks(&mut edits) {
-                    status = FixStatus::Likely;
+                    status = Some(FixStatus::Likely);
                 }
             }
             "s" | "u" | "U" | "L" => {}
             // Bytes, or something else that isn't a text.
-            _ => status = FixStatus::Likely,
+            _ => status = Some(FixStatus::Likely),
         }
-        let is_raw = matches!(prefix.name.as_str(), "r" | "R");
         let note = if is_raw {
             "In `#\"…\"#` nothing is special, neither `\\` nor `$`."
         } else if prefix.name == "f" || prefix.name == "s" {
@@ -422,26 +425,28 @@ impl Parser<'_> {
         } else {
             "Every string is written the same way; `\\` starts an escape."
         };
-        let edits_braces = edits.len() > 1;
-        self.report(
-            Diagnostic::error(
-                "syntax.quotes",
-                prefix.span,
-                format!("strings have no prefix such as `{}`", prefix.name),
-            )
-            .note(note)
-            .fix_edits(
-                status,
-                if edits_braces && is_raw {
-                    "write `#\"…\"#`".to_owned()
-                } else if edits_braces {
-                    "write a Mosaic string".to_owned()
-                } else {
-                    format!("remove `{}`", prefix.name)
-                },
-                edits,
-            ),
-        );
+        let title = if edits.len() == 1 {
+            format!("remove `{}`", prefix.name)
+        } else if is_raw {
+            "write `#\"…\"#`".to_owned()
+        } else {
+            "write a Mosaic string".to_owned()
+        };
+        let mut diagnostic = Diagnostic::error(
+            "syntax.quotes",
+            prefix.span,
+            format!("strings have no prefix such as `{}`", prefix.name),
+        )
+        .note(note);
+        if is_python && status != Some(FixStatus::Certain) {
+            diagnostic = diagnostic.note(
+                "A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.",
+            );
+        }
+        if let Some(status) = status {
+            diagnostic = diagnostic.fix_edits(status, title, edits);
+        }
+        self.report(diagnostic);
     }
 
     /// Where the string at the current token starts and ends.
@@ -480,12 +485,16 @@ impl Parser<'_> {
         true
     }
 
-    /// Adds the `$` to `{…}` in the string at the current token, an f-string.
-    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) {
+    /// Adds the `$` to `{…}` in the string at the current token, an f-string. `None` if a value has a format that nothing
+    /// stands for here.
+    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) -> Option<FixStatus> {
         let (start, end) = self.string_here();
         let text = &self.text[start as usize..end as usize];
         let mut bytes = text.bytes().zip(start..).peekable();
+        let mut status = Some(FixStatus::Certain);
         let mut depth = 0u32;
+        // Brackets in the value, and where it begins.
+        let (mut inner, mut value) = (0u32, start);
         while let Some((b, at)) = bytes.next() {
             let doubled =
                 bytes.next_if(|(next, _)| *next == b && matches!(b, b'{' | b'}') && depth == 0);
@@ -495,10 +504,33 @@ impl Parser<'_> {
                 b'{' => {
                     if depth == 0 {
                         edits.push(self.edit(at, at, "$"));
+                        (inner, value) = (0, at + 1);
                     }
                     depth += 1;
                 }
                 b'}' => depth = depth.saturating_sub(1),
+                b'(' | b'[' => inner += 1,
+                b')' | b']' => inner = inner.saturating_sub(1),
+                b':' | b'!' if depth == 1 && inner == 0 => {
+                    let rest = &self.text[at as usize + 1..end as usize];
+                    let format = &rest[..rest.find('}').unwrap_or(0)];
+                    if b == b'!' && !matches!(format, "r" | "s" | "a") {
+                        continue;
+                    }
+                    let value = &self.text[value as usize..at as usize];
+                    let is_simple = value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_.()".contains(&b));
+                    let digits = format.strip_prefix('.').and_then(|f| f.strip_suffix('f'));
+                    match digits.filter(|d| d.len() == 1 && is_simple) {
+                        Some(digits) => {
+                            let after = at + 1 + format.len() as u32;
+                            edits.push(self.edit(at, after, format!(".fixed({digits})")));
+                            status = status.and(Some(FixStatus::Likely));
+                        }
+                        None => status = None,
+                    }
+                }
                 _ => {}
             }
         }
@@ -508,6 +540,7 @@ impl Parser<'_> {
         for brace in found[first..].iter_mut().take_while(|b| b.span.end <= end) {
             brace.name = "".into();
         }
+        status
     }
 
     // Functions as values.
@@ -699,6 +732,36 @@ impl Parser<'_> {
         numbered.then_some(ClosureNames::Numbered)
     }
 
+    /// At `{` after `a.b`, which can't be a component: whether what follows reads `it`.
+    pub(in super::super) fn implied_closure(&self) -> ClosureNames {
+        let mut before = [T::LBrace; 2];
+        let mut depth = 0u32;
+        // Where another closure begins, which has an `it` of its own.
+        let mut inner = None;
+        let mut it = false;
+        for token in self.tokens[self.pos + 1..].iter().take(256) {
+            match token.kind {
+                T::LBrace => {
+                    if before == [T::Dot, T::Ident] {
+                        inner.get_or_insert(depth);
+                    }
+                    depth += 1;
+                }
+                T::RBrace if depth == 0 => break,
+                T::RBrace => {
+                    depth -= 1;
+                    inner.take_if(|start| *start == depth);
+                }
+                T::Ident if before[1] != T::Dot && inner.is_none() => {
+                    it |= self.slice(token.span) == "it";
+                }
+                _ => {}
+            }
+            before = [before[1], token.kind];
+        }
+        ClosureNames::Implied { it }
+    }
+
     /// Reports the closure of the brace at `open`, which ends here. `one_line` is where its body starts if that is one
     /// expression on the line of the brace, `sign` the end of its `in` or `->`.
     #[cold]
@@ -745,8 +808,13 @@ impl Parser<'_> {
                     self.edit(close.start, close.end, "})"),
                 ]
             };
-            diagnostic =
-                diagnostic.fix_edits(FixStatus::Certain, "put it in the parentheses", edits);
+            // Without a parameter it can also be children of something that should have another name.
+            let status = if params.is_empty() {
+                FixStatus::Likely
+            } else {
+                FixStatus::Certain
+            };
+            diagnostic = diagnostic.fix_edits(status, "put it in the parentheses", edits);
         }
         self.report(diagnostic);
     }
@@ -760,21 +828,37 @@ impl Parser<'_> {
             self.too_deep();
             return callee;
         }
-        let ClosureNames::Named(count) = names else {
-            self.report(closure_mistake(brace).note("Name its parameter: `$0` is not available."));
-            self.skip_one();
-            return callee;
+        let mut params = Vec::new();
+        let count = match names {
+            ClosureNames::Named(count) => count,
+            ClosureNames::Numbered => {
+                let note = "Name its parameter: `$0` is not available.";
+                self.report(closure_mistake(brace).note(note));
+                self.skip_one();
+                return callee;
+            }
+            ClosureNames::Implied { it } => {
+                if it {
+                    params.push(plain_param(Ident {
+                        name: "it".into(),
+                        span: brace.at_end(),
+                    }));
+                }
+                0
+            }
         };
         self.bump();
-        let mut params = Vec::new();
         while self.pos < open + count {
             if let Some(name) = self.binding_name() {
                 params.push(plain_param(name));
             }
             self.eat(T::Comma);
         }
-        let sign = self.tok.span;
-        self.bump();
+        let mut sign = brace;
+        if count > 0 {
+            sign = self.tok.span;
+            self.bump();
+        }
         let first = self.pos;
         let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
         let body_start = self.tok.span.start;
@@ -782,7 +866,9 @@ impl Parser<'_> {
             .beside(|p| p.deeper(|p| p.stmts(open)))
             .unwrap_or_default();
         self.ctx = outer;
-        let end = if self.prev.kind == T::RBrace {
+        // Without its own `}` the last one can belong to a statement.
+        let last = stmts.last().map_or(0, |s| s.span.end);
+        let end = if self.prev.kind == T::RBrace && self.prev.span.start >= last {
             self.prev.span.start
         } else {
             self.prev.span.end

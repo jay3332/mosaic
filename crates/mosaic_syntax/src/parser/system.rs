@@ -211,7 +211,14 @@ impl Parser<'_> {
     pub(super) fn kernel(&mut self) -> Kernel {
         self.bump();
         let name = self.name("`kernel`", Case::Snake, "kernel");
-        let params = self.optional_params();
+        let params = if self.at(T::LParen) && self.same_line() {
+            self.params()
+        } else {
+            if !name.name.is_empty() {
+                self.missing_params("kernel");
+            }
+            Vec::new()
+        };
         let ret = if self.expect(T::Arrow) {
             self.ty_after("`->`")
         } else {
