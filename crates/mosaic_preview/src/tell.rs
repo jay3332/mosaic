@@ -45,14 +45,11 @@ pub fn begin(is_json: bool, color: Color) {
     });
 }
 
-/// How text for people looks.
-pub fn style() -> Style {
-    with(|teller| teller.style)
-}
-
 /// The terminal belongs to the program from now on, until [`release`].
 pub fn hold() {
-    with(|teller| drop(teller.held.get_or_insert_default()));
+    with(|teller| {
+        teller.held.get_or_insert_default();
+    });
 }
 
 /// The terminal is free again.

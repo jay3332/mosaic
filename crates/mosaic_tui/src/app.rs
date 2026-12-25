@@ -136,6 +136,11 @@ pub struct Target<'a> {
 impl Target<'_> {
     /// Paints what [`Scene::frame`] says has changed.
     pub fn show(&mut self, scene: &Scene, frame: &Frame) {
+        self.show_all(&[scene], frame);
+    }
+
+    /// The same for scenes that lie over each other, the lowest first. The frame says what has changed in any of them.
+    pub fn show_all(&mut self, scenes: &[&Scene], frame: &Frame) {
         let (columns, rows) = self.screen.size();
         if columns < self.least.0 || rows < self.least.1 {
             let size = |(columns, rows)| format!("{columns} \u{d7} {rows}");
@@ -144,7 +149,7 @@ impl Target<'_> {
                 .screen
                 .say(&["More room, please", &format!("{has} \u{2192} {needs}")]);
         }
-        self.screen.show(scene, frame);
+        self.screen.show_all(scenes, frame);
     }
 
     /// The cells.

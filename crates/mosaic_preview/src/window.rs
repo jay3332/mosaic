@@ -1,5 +1,6 @@
-//! The window of a preview.
+//! A program in a window.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
@@ -16,8 +17,9 @@ use mosaic_shell::{
 use mosaic_text::FontDb;
 use mosaic_tools::{Exit, Failure};
 
-use crate::preview::{Around, Preview};
-use crate::source::{self, Bell, Loaded, News, Source};
+use crate::preview::Around;
+use crate::shown::Shown;
+use crate::source::{self, Bell, News, Orders, Source};
 use crate::world::{self, Wish, World};
 use crate::{Show, fonts, keys, tell};
 
@@ -48,13 +50,25 @@ pub fn run(show: Show, source: Source) -> Result<Exit, Failure> {
         // The first window comes when there is something to show.
         keep_running: true,
     };
-    let (news, bell) = source::load(source, true);
-    let window = Window::new(show, news, bell);
+    let (news, orders, bell) = source::load(source, true);
+    let failure = Rc::new(RefCell::new(None));
+    let window = Window {
+        show,
+        news,
+        orders,
+        bell,
+        window: None,
+        shown: None,
+        waiting: Vec::new(),
+        renderer: Renderer::new(),
+        is_first: true,
+        failure: failure.clone(),
+    };
     mosaic_shell::run(options, window).map_err(|why| {
         Failure::tool(format!("the window can't be shown: {why}"))
             .hint("With `--target terminal`, the program runs in this terminal.")
     })?;
-    Ok(Exit::Fine)
+    failure.take().map_or(Ok(Exit::Fine), Err)
 }
 
 /// Shows a program, and each one that comes afterwards in its place.
@@ -62,88 +76,93 @@ struct Window {
     show: Show,
     /// The program, and others when files have changed.
     news: Receiver<News>,
+    orders: Orders,
     bell: Bell,
-    around: Around,
-    shown: Option<(WindowId, Preview)>,
+    window: Option<WindowId>,
+    shown: Option<Shown>,
     waiting: Vec<(RequestId, Waiting)>,
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
+    /// Why there never was a window.
+    failure: Rc<RefCell<Option<Failure>>>,
 }
 
 impl Window {
-    fn new(show: Show, news: Receiver<News>, bell: Bell) -> Self {
-        let size = show.run.around.size;
+    /// Makes what a window shows, before there is something in it.
+    fn prepare(&self, cx: &Shell) -> Shown {
+        let language = self.show.language(&cx.appearance().language);
+        let locale = language.clone();
+        let size = self.show.run.around.size;
         let around = Around {
-            look: Look::default(),
-            fonts: Rc::new(FontDb::system),
-            props: show.run.around.props.clone(),
+            look: self.look(cx),
+            fonts: Rc::new(move || {
+                let mut fonts = FontDb::system();
+                fonts.set_loader(fonts::load);
+                fonts.set_locale(&locale);
+                fonts
+            }),
+            props: self.show.run.around.props.clone(),
             size: size.map(|size| Size::new(size.width, size.height.unwrap_or(size.width))),
             still: false,
         };
-        Self {
-            show,
-            news,
-            bell,
-            around,
-            shown: None,
-            waiting: Vec::new(),
-            renderer: Renderer::new(),
-            is_first: true,
-        }
-    }
-
-    fn open(&mut self, cx: &mut Shell, first: Loaded) -> Result<(), String> {
-        let language = self.show.language(&cx.appearance().language);
-        self.around.look = self.look(cx);
-        let locale = language.clone();
-        self.around.fonts = Rc::new(move || {
-            let mut fonts = FontDb::system();
-            fonts.set_loader(fonts::load);
-            fonts.set_locale(&locale);
-            fonts
-        });
         let (data, bell) = (self.show.data.clone(), self.bell.clone());
         let world = move || {
             let name = std::env::consts::OS;
             World::new(name, language.clone(), data.clone(), bell.clone())
         };
-        let around = self.around.clone();
-        let mut preview = Preview::start(first, around, Rc::new(world), cx.now())
-            .map_err(|wrong| wrong.to_string())?;
-        let window = cx
-            .open_window(preview.window())
-            .map_err(|error| error.to_string())?;
-        preview.event(Event::Resized(cx.metrics(window)));
-        self.shown = Some((window, preview));
-        cx.request_frame(window);
-        Ok(())
+        Shown::new(around, Rc::new(world), self.orders.clone(), false)
     }
 
     /// Shows what has come of the files since the last time.
     fn read_news(&mut self, cx: &mut Shell) {
-        // Only the last one counts.
-        let last = self.news.try_iter().last();
-        let Some(News::Program(program)) = last else {
+        let all: Vec<News> = self.news.try_iter().collect();
+        if all.is_empty() {
             return;
-        };
-        let Some((window, preview)) = &mut self.shown else {
-            if let Err(why) = self.open(cx, *program) {
-                tell::failed(&Failure::tool(why));
-                cx.quit();
-            }
-            return;
-        };
-        if let Err(wrong) = preview.load(*program, cx.now()) {
-            tell::failed(&Failure::usage(wrong.to_string()));
         }
-        // What the system was asked for was for the scene before.
-        self.waiting.clear();
-        cx.set_text_input(*window, None);
-        cx.set_cursor(*window, mosaic_shell::Cursor::Arrow);
-        cx.set_title(*window, &preview.window().title);
+        let mut shown = match self.shown.take() {
+            Some(shown) => shown,
+            None => self.prepare(cx),
+        };
+        let now = cx.now();
+        let is_program = all.iter().any(|news| matches!(news, News::Program(_)));
+        let result = all.into_iter().try_for_each(|news| shown.news(news, now));
+        let mut result = result.map_err(|wrong| Failure::usage(wrong.to_string()));
+        match self.window {
+            Some(window) => {
+                if is_program {
+                    // What the system was asked for was for the scene before.
+                    self.waiting.clear();
+                }
+                cx.set_text_input(window, None);
+                cx.set_cursor(window, mosaic_shell::Cursor::Arrow);
+                cx.set_title(window, &shown.window(&self.show.what).title);
+                cx.request_frame(window);
+                if let Err(failure) = &result {
+                    // The one before goes on.
+                    tell::failed(failure);
+                }
+            }
+            None if shown.is_something() => match cx.open_window(shown.window(&self.show.what)) {
+                Ok(window) => {
+                    shown.event(Event::Resized(cx.metrics(window)), now);
+                    self.window = Some(window);
+                    cx.request_frame(window);
+                }
+                Err(why) => {
+                    result = Err(Failure::tool(format!("the window can't be shown: {why}")));
+                }
+            },
+            None => {}
+        }
+        self.shown = Some(shown);
+        if let (Err(failure), None) = (result, self.window) {
+            *self.failure.borrow_mut() = Some(failure);
+            cx.quit();
+        }
     }
 
+    /// What the person prefers, or what was asked for.
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
         self.show.look(now.dark, now.reduced_motion, &now.language)
@@ -151,11 +170,10 @@ impl Window {
 
     /// Does what the program and its scene want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
-        while let Some((window, preview)) = &mut self.shown {
-            let window = *window;
-            let (wishes, asks) = (preview.wishes(), preview.asks());
+        while let (Some(window), Some(shown)) = (self.window, &mut self.shown) {
+            let (wishes, asks) = (shown.wishes(), shown.asks());
             if wishes.is_empty() && asks.is_empty() {
-                let next = preview.next();
+                let next = shown.next();
                 let is_due = next.is_some_and(|next| next <= cx.now());
                 if is_due {
                     cx.request_frame(window);
@@ -225,40 +243,44 @@ impl Window {
     }
 
     /// The system has answered.
-    fn answered(&mut self, request: RequestId, text: Option<String>, paths: &[PathBuf]) {
+    fn answered(&mut self, request: RequestId, text: Option<String>, paths: &[PathBuf], now: f64) {
         let at = self.waiting.iter().position(|(other, _)| *other == request);
-        let (Some(at), Some((_, preview))) = (at, &mut self.shown) else {
+        let (Some(at), Some(shown)) = (at, &mut self.shown) else {
             return;
         };
         let text = text.map(|text| Str::new(&text));
         match self.waiting.swap_remove(at).1 {
-            Waiting::Text(id) => preview.answer(id, Answer::Text(text)),
+            Waiting::Text(id) => shown.answer(id, Answer::Text(text), now),
             Waiting::Paste => {
                 if let Some(text) = text {
-                    preview.input(Input::Paste(text));
+                    shown.input(Input::Paste(text), now);
                 }
             }
-            Waiting::Files(id) => preview.answer(id, Answer::Files(World::read_all(paths))),
+            Waiting::Files(id) => {
+                shown.answer(id, Answer::Files(World::read_all(paths)), now);
+            }
             Waiting::Save(id, data) => {
                 let is_saved = paths.first().is_some_and(|path| {
                     let done = world::write(path, &data);
                     done.inspect_err(|why| tell::note(&format!("{}: {why}", path.display())))
                         .is_ok()
                 });
-                preview.answer(id, Answer::Agreed(is_saved));
+                shown.answer(id, Answer::Agreed(is_saved), now);
             }
         }
     }
 
     fn close(&mut self, cx: &mut Shell) {
-        if let Some((window, mut preview)) = self.shown.take() {
-            preview.end();
+        if let Some(mut shown) = self.shown.take() {
+            shown.end();
             // What the end of the program still wants.
-            for wish in preview.wishes() {
+            for wish in shown.wishes() {
                 if let Wish::Copy(text) = wish {
                     cx.write_clipboard(&text);
                 }
             }
+        }
+        if let Some(window) = self.window.take() {
             cx.close_window(window);
         }
         cx.quit();
@@ -266,7 +288,7 @@ impl Window {
 
     /// Paints what a frame has changed.
     fn paint(&mut self, target: &mut Target<'_>, frame: &Frame) -> Damage {
-        let Some((_, preview)) = &mut self.shown else {
+        let Some(shown) = &mut self.shown else {
             return Damage::NONE;
         };
         let painted: Vec<PxRect> = frame.damage.iter().copied().map(px_rect).collect();
@@ -297,7 +319,7 @@ impl Window {
         if let Some(mut pixels) = pixels {
             for &area in areas {
                 let mut painter = self.renderer.paint(pixels.reborrow(), area);
-                preview.paint(&mut painter, area);
+                shown.paint(&mut painter, area);
             }
         }
         changed
@@ -313,24 +335,25 @@ impl App for Window {
     }
 
     fn event(&mut self, cx: &mut Shell, window: WindowId, event: Event) {
-        let Some((_, preview)) = self.shown.as_mut().filter(|(shown, _)| *shown == window) else {
+        let Some(shown) = self.shown.as_mut().filter(|_| self.window == Some(window)) else {
             return;
         };
         if event == Event::CloseRequested {
             return self.close(cx);
         }
-        preview.pass(cx.now());
-        if preview.event(event) {
+        let now = cx.now();
+        shown.pass(now);
+        if shown.event(event, now) {
             cx.request_frame(window);
         }
         self.after(cx);
     }
 
     fn frame(&mut self, cx: &mut Shell, window: WindowId, mut target: Target<'_>) -> Damage {
-        let Some((_, preview)) = self.shown.as_mut().filter(|(shown, _)| *shown == window) else {
+        let Some(shown) = self.shown.as_mut().filter(|_| self.window == Some(window)) else {
             return Damage::NONE;
         };
-        let frame = preview.frame(target.time);
+        let frame = shown.frame(target.time);
         let changed = self.paint(&mut target, &frame);
         if std::mem::take(&mut self.is_first) {
             self.show.tell_shown();
@@ -342,28 +365,28 @@ impl App for Window {
     /// A time has come, a thread is ready, or there is another program.
     fn wake(&mut self, cx: &mut Shell) {
         self.read_news(cx);
-        let Some((window, preview)) = &mut self.shown else {
-            return;
-        };
-        preview.pass(cx.now());
-        cx.request_frame(*window);
+        if let (Some(window), Some(shown)) = (self.window, &mut self.shown) {
+            shown.pass(cx.now());
+            cx.request_frame(window);
+        }
         self.after(cx);
     }
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        let now = cx.now();
         match notice {
             Notice::Appearance => {
                 let look = self.look(cx);
-                if let Some((_, preview)) = &mut self.shown {
-                    preview.set_look(look);
+                if let Some(shown) = &mut self.shown {
+                    shown.set_look(look);
                 }
             }
-            Notice::Clipboard(request, text) => self.answered(request, text, &[]),
-            Notice::Dialog(request, paths) => self.answered(request, None, &paths),
+            Notice::Clipboard(request, text) => self.answered(request, text, &[], now),
+            Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
             _ => {}
         }
-        if let Some((window, _)) = &self.shown {
-            cx.request_frame(*window);
+        if let Some(window) = self.window {
+            cx.request_frame(window);
         }
         self.after(cx);
     }

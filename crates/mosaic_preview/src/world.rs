@@ -69,6 +69,8 @@ pub struct World {
     /// How many threads work for the program.
     pub at_work: usize,
     bell: Bell,
+    /// Keeps what is printed in place of telling it.
+    heard: Option<Vec<String>>,
 }
 
 impl World {
@@ -90,9 +92,25 @@ impl World {
             arrivals: channel(),
             at_work: 0,
             bell,
+            heard: None,
         };
         world.read_storage();
         world
+    }
+
+    /// The same for what lies over the program: it changes nothing here, and what it prints is for [`Self::heard`].
+    pub fn alone(self) -> Self {
+        Self {
+            data: None,
+            storage: BTreeMap::new(),
+            heard: Some(Vec::new()),
+            ..self
+        }
+    }
+
+    /// What was printed since the last call.
+    pub fn heard(&mut self) -> Vec<String> {
+        self.heard.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     fn storage_file(&self) -> Option<PathBuf> {
@@ -336,7 +354,10 @@ impl Platform for World {
     }
 
     fn print(&mut self, line: &str) {
-        tell::printed(line);
+        match &mut self.heard {
+            Some(heard) => heard.push(line.to_owned()),
+            None => tell::printed(line),
+        }
     }
 
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {

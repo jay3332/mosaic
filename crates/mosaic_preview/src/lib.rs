@@ -4,12 +4,14 @@
 //! | --- | --- |
 //! | [`source`] | Makes programs from files on a thread of its own, now and after each change, and says what is wrong |
 //! | [`preview`] | Runs one: what a person does goes in, and what to paint, to ask the system and to wait for comes out |
+//! | [`shown`] | The running program, with what is wrong lying over it |
 //! | [`world`], [`http`] | This computer as a `Platform`: files, storage, pictures, HTTP |
 //! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
 //! | [`tell`] | Tells whoever started it what happens |
 
 mod http;
 mod preview;
+mod shown;
 mod source;
 mod tell;
 mod terminal;
@@ -158,7 +160,11 @@ impl Show {
         let fields = obj! { "what" => self.what.as_str(), "target" => Target::Native.name(), "ms" => ms.round() };
         tell::event("shown", fields, |style| {
             let hint = "Save a change, and it shows at once. Ctrl+C or closing the window ends it.";
-            format!("{} runs in a window.\n{}\n", style.bold(&self.what), style.dim(hint))
+            format!(
+                "{} runs in a window.\n{}\n",
+                style.bold(&self.what),
+                style.dim(hint)
+            )
         });
     }
 
@@ -179,10 +185,10 @@ fn target(run: &Run, made_for: &[String]) -> Result<(Target, Option<&'static str
             "Mosaic can't run programs in a browser yet: what makes their pages isn't finished",
         )
         .hint("Without `--target`, the program runs in a window, where it looks the same.")),
-        Some(Target::Native) if !window::is_possible() => Err(Failure::usage(
-            "there is no display here for a window",
-        )
-        .hint("With `--target terminal`, the program runs in this terminal.")),
+        Some(Target::Native) if !window::is_possible() => {
+            Err(Failure::usage("there is no display here for a window")
+                .hint("With `--target terminal`, the program runs in this terminal."))
+        }
         Some(target) => Ok((target, None)),
         None if only_terminal => Ok((Target::Terminal, None)),
         None if !window::is_possible() => Ok((

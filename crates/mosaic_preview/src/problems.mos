@@ -1,0 +1,106 @@
+//! What lies over a program until its mistakes are corrected. `over.rs` shows it, and hears what is printed here.
+
+/// One mistake.
+struct Problem {
+  /// What is wrong, as a sentence.
+  text: string
+  /// `src/main.mos:12:9`, or nothing.
+  place: string
+  /// The lines around it, with a mark.
+  code: string
+}
+
+export component Problems {
+  property problems: List<Problem>
+  /// How many there are that `problems` hasn't.
+  property others: int = 0
+  /// The program has stopped, in place of not being made at all.
+  property stopped: bool = false
+  /// There is a program behind this.
+  property behind: bool = true
+  /// How many can be fixed at once.
+  property fixable: int = 0
+  /// In a terminal, where a sign is as large as eight px.
+  property cells: bool = false
+
+  computed count = problems.count + others
+  computed title = if stopped {
+    "The program has stopped"
+  } else if count == 1 {
+    "There is a mistake"
+  } else {
+    "There are $count mistakes"
+  }
+  computed next = if stopped {
+    "It starts again when you save a change."
+  } else if behind {
+    "Behind this is the last version that worked. Save the corrected file, and it goes on."
+  } else {
+    "The program starts as soon as you save the corrected file."
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    justify: .end,
+    align: .center,
+    pad: if cells { 0px } else { space.lg },
+    background: if behind { color.scrim } else { color.surface },
+    on key(key) {
+      if key.is(.escape) && behind {
+        print("hide")
+        return true
+      }
+      return false
+    },
+  ) {
+    Column(
+      role: .alert_dialog,
+      label: title,
+      width: .fill,
+      max_width: 760px,
+      background: color.surface_raised,
+      border: color.line,
+      radius: radius.lg,
+      shadow: shadow.lg,
+      max_height: window.height - (if cells { 0px } else { 2 * space.lg }),
+    ) {
+      Row(pad_x: space.lg, pad_y: space.md, gap: space.md, align: .center, border_bottom: color.line) {
+        Text(title, font: font.heading, color: color.text_danger, fill: true)
+        if behind {
+          IconButton(icon: .x, label: "Hide", on click => print("hide"))
+        }
+      }
+      Scroll {
+        Column(pad: space.lg, gap: space.xl) {
+          for (at, problem) in problems.enumerated() key at {
+            Column(gap: space.sm) {
+              Text(problem.text, font: font.subheading, selectable: true)
+              if problem.place != "" {
+                Text(problem.place, color: color.text_muted, selectable: true)
+              }
+              if problem.code != "" { Code(problem.code, block: true) }
+            }
+          }
+          if others > 0 {
+            Text("and $others more, which `mosaic check` shows", color: color.text_muted)
+          }
+        }
+      }
+      Flow(pad_x: space.lg, pad_y: space.md, gap: space.md, align: .center, border_top: color.line) {
+        Text(next, color: color.text_muted, fill: true, min_width: 240px)
+        if fixable > 0 {
+          Button(use Primary, icon: .wand, on click => print("fix")) {
+            if count == 1 {
+              "Fix it"
+            } else if fixable == 1 {
+              "Fix one"
+            } else {
+              "Fix $fixable"
+            }
+          }
+        }
+      }
+    }
+  }
+}
