@@ -77,5 +77,6 @@ The colors come from `editors/textmate` and the guides from `skills/`, and the b
 | `../../playground/` | `show.wasm`, which runs programs, and the `Stage` around it, which the page shares with the playground |
 | `../textmate/` | The colors. The build copies them here |
 | `test/panel.test.mjs` | The page in Chromium, without the editor. Needs `show.wasm` and [Playwright](https://playwright.dev), wherever it is: `NODE_PATH=<folder> npm test`. Without them it is skipped |
+| `test/desk.test.mjs` | The same with a real `mosaic lsp` and files on the disk, as somebody uses it who writes a program. Needs `mosaic` in `target/`, or `MOSAIC_PROGRAM=<mosaic>` |
 
 The page may only load its own files, and it begins its thread from a text that is in it, because pages of extensions can't begin threads from files.

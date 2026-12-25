@@ -135,16 +135,7 @@ impl<'a> Body<'_, 'a> {
                         call.is_wrong = true;
                         let end = self.c.diagnostics.len();
                         self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
-                        // `align .center` without the `:` isn't in a wrong place.
-                        let is_unknown = |d: &Diagnostic| {
-                            d.code == "name.unknown" && d.span.start == value.span.start
-                        };
-                        if self.c.diagnostics[end..].iter().any(is_unknown)
-                            && end > marks
-                            && self.c.diagnostics[end - 1].code == "call.order"
-                        {
-                            self.c.diagnostics.remove(end - 1);
-                        }
+                        self.other_than_a_value(value, marks, end);
                         continue;
                     };
                     let own = call.sig.prop(name.name);
@@ -256,6 +247,44 @@ impl<'a> Body<'_, 'a> {
                 self.address(arg.value, Leads::Anywhere);
             }
         }
+    }
+
+    /// `align .center` without the `:`, and `use Big, Loud`: what stands there isn't a value in a wrong place. `marks` is
+    /// where the messages about its place start, and `end` where those about itself do.
+    fn other_than_a_value(&mut self, value: &ast::Expr, marks: usize, end: usize) {
+        let is_no_value = |d: &Diagnostic| {
+            matches!(d.code, "name.unknown" | "name.not_a_value")
+                && d.span.start == value.span.start
+        };
+        let own = self.c.diagnostics[end..].iter().position(is_no_value);
+        let (Some(own), true) = (own, end > marks) else {
+            return;
+        };
+        if self.names_template(value) {
+            let at = value.span.at_start();
+            let title = format!("write `use {}`", self.c.text(value.span));
+            let diagnostic = &mut self.c.diagnostics[end + own];
+            *diagnostic = (diagnostic.clone()).fix(FixStatus::Certain, title, at, "use ");
+        }
+        if self.c.diagnostics[end - 1].code == "call.order" {
+            self.c.diagnostics.remove(end - 1);
+        }
+    }
+
+    /// Whether a value is the name of a template, or a call of one.
+    fn names_template(&self, value: &ast::Expr) -> bool {
+        let of = match &value.kind {
+            ast::ExprKind::Call(call) => &call.callee,
+            _ => value,
+        };
+        let ast::ExprKind::Name(of) = of.kind else {
+            return false;
+        };
+        let entry = self.c.modules[self.env.module].names.get(&of).copied();
+        entry.is_some_and(|entry| match entry.def {
+            Def::Other(id) => matches!(self.c.others[id].item.kind, ast::ItemKind::Template(_)),
+            _ => false,
+        })
     }
 
     /// The name of an argument. The first one can do without, and then it is for the first property.
@@ -426,12 +455,7 @@ impl<'a> Body<'_, 'a> {
         let ast::ExprKind::Name(of) = of.kind else {
             return false;
         };
-        let entry = self.c.modules[self.env.module].names.get(&of).copied();
-        let is_template = entry.is_some_and(|entry| match entry.def {
-            Def::Other(id) => matches!(self.c.others[id].item.kind, ast::ItemKind::Template(_)),
-            _ => false,
-        });
-        if !is_template || !WORDS.contains(&name.name.as_str()) {
+        if !self.names_template(value) || !WORDS.contains(&name.name.as_str()) {
             return false;
         }
         // It is known, so that nothing says that it is never used.
@@ -642,7 +666,10 @@ impl<'a> Body<'_, 'a> {
             return None;
         }
         let font = named(&|n| n.name == "font");
-        let base = font.map_or("font.body", |(_, text)| text);
+        // `font: bold` and `font: "Inter"` aren't fonts.
+        let base = font.map(|(_, text)| text);
+        let base = base.filter(|text| text.contains('.') && !text.contains('"'));
+        let base = base.unwrap_or("font.body");
         let shown = format!("font: {base}.{}", made.as_deref().unwrap_or("bold"));
         let diagnostic = diagnostic
             .clone()

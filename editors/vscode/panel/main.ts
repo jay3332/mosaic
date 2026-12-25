@@ -83,11 +83,11 @@ const isDark = (): boolean => {
 
 /** What a program is shown with. */
 const options = () => {
-  const wanted = stays ?? cursor ?? undefined;
+  const wanted = stays === undefined ? cursor : stays;
   const { theme, locale, props } = chosen;
   return {
     stage: true, component: wanted, dark: isDark(), theme, locale, with: chosen.with,
-    props: props?.[wanted ?? shown?.component ?? ''],
+    props: props?.[wanted ?? ''],
   };
 };
 
@@ -109,7 +109,7 @@ async function update(): Promise<void> {
       return;
     }
     if ('diagnostics' in answer) sayErrors(answer.errors, answer.diagnostics);
-    else sayNothing(sentence(answer.reason));
+    else sayNothing(sentence(answer.reason), wayOut());
     // Another look, or another component, is possible all the same.
     if (!good || good.options === key) return;
     const older = await show(stage, good, wanted);
@@ -159,14 +159,14 @@ function fail(error: unknown): void {
   // The program was ended while there was a newer one, which runs now.
   else if (kind === 'stopped' && wasStuck && program?.files !== good?.files) void update();
   else if (kind === 'question') sayNothing(sentence(message));
-  else if (kind !== 'start' && !(kind === 'stopped' && wasStuck)) explain(`The program can't be shown, because of a mistake in Mosaic: ${message}`, true);
+  else if (kind !== 'start' && !(kind === 'stopped' && wasStuck)) explain(`The program can't be shown, because of a mistake in Mosaic: ${message}`, runAgain());
   wasStuck = false;
 }
 
 /** The program was ended, because it didn't answer. */
 let wasStuck = false;
 function isStuck(): void {
-  explain("The program didn't answer for some seconds, so it was ended. It may be in a loop that never ends.", true);
+  explain("The program didn't answer for some seconds, so it was ended. It may be in a loop that never ends.", runAgain());
 }
 
 function hear(said: Said): void {
@@ -244,18 +244,18 @@ function forgetErrors(): void {
 }
 
 /** Why there is nothing to show. What was there goes on. */
-function sayNothing(why: string): void {
+function sayNothing(why: string, action?: HTMLElement): void {
   forgetErrors();
-  if (good) say('nothing', '', withCode(why));
-  else explain(why);
+  if (good) say('nothing', '', withCode(why), undefined, action);
+  else explain(why, action);
 }
 
 const sentence = (text: string) => text && text[0]?.toUpperCase() + text.slice(1);
 
 /** In place of the picture. */
-function explain(text: string, canRun = false): void {
+function explain(text: string, action?: HTMLElement): void {
   frame.classList.remove('is-there');
-  empty.replaceChildren(...withCode(text), ...canRun ? [make('br'), runAgain()] : []);
+  empty.replaceChildren(...withCode(text), ...action ? [make('br'), action] : []);
 }
 
 let isOver: ReturnType<typeof setTimeout> | undefined;
@@ -298,14 +298,15 @@ function print(things: Node[]): void {
 // --- Which component -------------------------------------------------------------------------------------------------------------------------------------
 
 function showParts(): void {
-  if (!shown) return;
-  const name = (path: string) => path.replace(/^main\./, '');
-  fill(component, [...hasApp ? [['', 'App'] as const] : [], ...shown.components.map(path => [path, name(path)] as const)]);
-  get('which').hidden = false;
-  component.value = shown.component ?? '';
+  if (shown) {
+    const name = (path: string) => path.replace(/^main\./, '');
+    fill(component, [...hasApp ? [['', 'App'] as const] : [], ...shown.components.map(path => [path, name(path)] as const)]);
+    get('which').hidden = false;
+    component.value = shown.component ?? '';
+  }
   stay.ariaPressed = String(stays !== undefined);
   keep();
-  host.postMessage({ type: 'shown', component: shown.component, stays: stays !== undefined });
+  host.postMessage({ type: 'shown', component: shown?.component ?? null, stays: stays !== undefined });
 }
 
 const keep = () => spot && host.setState({ spot, stays });
@@ -315,11 +316,17 @@ component.onchange = () => {
   showParts();
   void update();
 };
-stay.onclick = () => {
-  stays = stays === undefined ? shown?.component ?? null : undefined;
-  isToStay = false;
+function follow(): void {
+  stays = undefined;
   showParts();
   void update();
+}
+/** What the panel stays with may be gone, or have another name. */
+const wayOut = () => stays === undefined ? undefined : make('button', { onclick: follow }, 'Follow the cursor');
+stay.onclick = () => {
+  if (stays !== undefined) return follow();
+  stays = shown?.component ?? null;
+  showParts();
 };
 
 // --- How it is shown -------------------------------------------------------------------------------------------------------------------------------------
@@ -491,7 +498,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
     if (!isSame) program = { files, packages: data.packages ?? program?.packages };
     void update();
   } else if (data.type === 'nothing') {
-    sayNothing(data.why);
+    sayNothing(data.why, wayOut());
   }
 });
 host.postMessage({ type: 'ready' });

@@ -142,7 +142,7 @@ If somebody has typed while the answer was on its way, it is about a text that i
 
 ### What is out of date
 
-`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler skips those that it hasn't begun yet. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked.
+`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler skips those that it hasn't begun yet. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked. One that takes much longer than others did, and at least 2 seconds, is given up for the newer one: its program may be in a loop that the newer one corrects.
 
 ### When there is no answer
 
