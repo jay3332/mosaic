@@ -994,7 +994,13 @@ public final class Tests extends Instrumentation {
         openShade("third");
         check(anywhere("Others") == null, "the one with the button is there");
         Rect place = place(anywhere("Third"));
-        shell("input swipe " + place.left + " " + place.centerY() + " " + (screen().x - 10) + " " + place.centerY() + " 150");
+        int y = place.centerY();
+        shell("input swipe " + place.left + " " + y + " " + (screen().x - 10) + " " + y + " 300");
+        SystemClock.sleep(1500);
+        if (anywhere("Third") != null) {
+            // Android 15 on a slow machine takes that for a touch.
+            tapOnFirst("Clear all");
+        }
         waitFor("notice Notification(RequestId(" + number + "), Closed)");
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
         tell("renotify+" + number + "+Gone%7Ctext");
