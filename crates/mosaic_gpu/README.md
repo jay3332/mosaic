@@ -171,14 +171,14 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" cargo test
 | --- | --- |
 | `pictures` | Compares all scenes of `mosaic_paint` and random pictures with the software renderer |
 | `frames` | Paints parts of windows, counts allocations, loses the context |
-| `device` | Uses what 3D views need, and textures of the program among other views |
+| `device` | Uses what 3D views need, and textures of the program among other views. With Mesa it looks whether freed memory is given back |
 | `programs` | Compares functions as shaders with the interpreter: clips, layers, turned, effects, stops, refused shaders. `programs.glsl` has the texts for browsers, and `MOSAIC_BLESS=1` writes it again after `mosaic_shader` has changed |
 | `prepared` | A graphics processor that another thread got ready paints the same |
 | `sessions` | Programs in the interpreter with drawings that have `pixel` show the same with a card |
-| `torture` | Compares random sequences of all calls, with awkward numbers. What is wrong is made as short as possible and printed |
-| `limits` | Full atlases, thousands of clips and layers, all sizes, NaN, pictures longer than a texture, a refused shader, a context lost at any call, memory after huge frames, leaks over thousands of frames |
+| `torture` | Compares random sequences of all calls, with awkward numbers. What is wrong is made as short as possible and printed. Nothing old may be seen: pictures after others in white, black and faint colors are the same to the last bit |
+| `limits` | Full atlases, thousands of clips and layers, all sizes, NaN, pictures longer than a texture, a refused shader, a context lost at any call, no memory left, memory after huge frames, leaks over thousands of frames |
 | `windows` | On macOS and iOS, without showing any: two windows that change their size, have none, and miss frames show the newest picture |
-| `x11` | Changes the size of a window before the program knows. Needs `Xvfb` |
+| `x11` | Changes the size of a window before the program knows, also with OpenGL 3.3, and prepares the driver that windows have. Needs `Xvfb` |
 
 `torture` and `limits` check for errors after every call of OpenGL, fill new textures with noise, and refuse what other drivers might. Variables:
 
