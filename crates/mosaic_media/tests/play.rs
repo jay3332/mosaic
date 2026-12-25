@@ -348,6 +348,24 @@ fn problems_are_told_when_they_are_reached() {
     );
 }
 
+#[test]
+fn what_follows_may_be_said_at_the_last_moment() {
+    let (_sound, memory, mut player, _) = desk();
+    player.play(track(1, part("a", RATE, 0, 30_000)), Duration::ZERO);
+    // Everything is decoded long before it is heard.
+    assert_eq!(error(&memory.hear(25_000), 0), 0.0);
+    player.follow(vec![track(2, part("b", RATE, 30_000, 60_000))]);
+    let heard = memory.hear(20_000);
+    assert_eq!(player.state().track, Some(2));
+    let far = error(&heard, 25_000);
+    assert!(far < 0.01, "{far}");
+    // And again, with something else than what was said before.
+    player.follow(vec![track(3, part("c", RATE, 60_000, 150_000))]);
+    let far = error(&memory.hear(48_000), 45_000);
+    assert!(far < 0.01, "{far}");
+    assert_eq!(player.state().track, Some(3));
+}
+
 /// Bytes that arrive when a test says so.
 struct Slow {
     bytes: Arc<[u8]>,
@@ -414,6 +432,41 @@ fn a_network_that_is_slow_and_then_gone() {
     // Something else can be played although the old one may still wait.
     player.play(track(2, part("a", RATE, 0, 30_000)), Duration::ZERO);
     assert_eq!(error(&memory.hear(20_000), 0), 0.0);
+}
+
+#[test]
+fn a_jump_shows_where_it_goes_until_it_is_there() {
+    let (_sound, memory, mut player, news) = desk();
+    let bytes = file(RATE, (0..960_000).map(|at| tone(at, RATE)));
+    let (arrive, until) = channel();
+    let until = Arc::new(Mutex::new(until));
+    let source = Source::new("far", move || {
+        let slow = Slow {
+            bytes: Arc::clone(&bytes),
+            until: Arc::clone(&until),
+            there: 0,
+        };
+        Ok(Box::new(slow) as Box<dyn Input>)
+    });
+    player.play(track(1, source), Duration::ZERO);
+    arrive.send(500_000).expect("somebody waits");
+    memory.hear(48_000);
+    assert!(!player.state().is_waiting);
+    let before = news.load(Ordering::Relaxed);
+    let place = Duration::from_secs(15);
+    player.seek(place);
+    wait(|| player.state().is_waiting);
+    assert!(news.load(Ordering::Relaxed) > before);
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(1));
+        let state = player.state();
+        assert_eq!((state.position, state.is_waiting), (place, true));
+    }
+    arrive.send(10_000_000).expect("somebody waits");
+    wait(|| !player.state().is_waiting);
+    let heard = memory.hear(9600);
+    assert_eq!(error(&heard[1000..], 721_000), 0.0);
+    assert!((seconds(player.state().position) - 15.2).abs() < 0.001);
 }
 
 #[test]

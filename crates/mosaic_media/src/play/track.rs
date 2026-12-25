@@ -108,6 +108,8 @@ struct Inner {
     /// How many seconds of a track a frame of the ring is.
     second: f64,
     marks: VecDeque<Mark>,
+    /// Whether the ring is over although its sound isn't, because somewhere else is on its way.
+    is_left: bool,
     /// Places that were asked for and aren't reached yet: how many, and the last.
     jumps: usize,
     jump: Duration,
@@ -130,6 +132,10 @@ pub(super) struct Heard {
     pub serial: u64,
     /// Seconds from the beginning of the track.
     pub at: f64,
+    /// As many frames of the ring went to the device before.
+    pub sent: u64,
+    /// How many seconds of a track a frame of the ring is.
+    pub second: f64,
 }
 
 impl Shared {
@@ -157,6 +163,7 @@ impl Shared {
     pub fn begin(&self, ring: Arc<Ring>, second: f64, first: Mark) {
         let mut inner = self.lock();
         inner.ring = Some(ring);
+        inner.is_left = false;
         inner.second = second;
         inner.marks.clear();
         inner.marks.push_back(first);
@@ -170,7 +177,7 @@ impl Shared {
             problem,
         };
         self.begin(Arc::new(Ring::new(1, false)), 0.0, Mark { frame: 0, what });
-        self.jumped();
+        self.jumped(1);
     }
 
     pub fn mark(&self, mark: Mark) {
@@ -184,10 +191,16 @@ impl Shared {
         inner.jump = to;
     }
 
-    /// A place that was asked for is reached.
-    pub fn jumped(&self) {
+    /// So many places that were asked for are reached, or are in the past already.
+    pub fn jumped(&self, count: usize) {
         let mut inner = self.lock();
-        inner.jumps = inner.jumps.saturating_sub(1);
+        inner.jumps = inner.jumps.saturating_sub(count);
+    }
+
+    /// Nothing of the ring is heard any more, and it may take a while until the next begins.
+    pub fn leave(&self) {
+        self.lock().is_left = true;
+        self.tell();
     }
 
     /// Which part of which track is read from the ring at the moment.
@@ -203,6 +216,8 @@ impl Shared {
                 at: from
                     + (mark.frame - m.frame) as f64 * inner.second
                     + past * f64::from(m.frame == mark.frame),
+                sent: frame,
+                second: inner.second,
             }),
             _ => None,
         })
@@ -277,6 +292,7 @@ impl Shared {
             state.position = inner.jump;
             state.is_ended = false;
         }
+        state.is_waiting |= inner.is_left;
         state
     }
 
@@ -288,7 +304,7 @@ impl Shared {
             What::Track { serial, length, .. } => (
                 *serial,
                 u8::from(length.is_some()),
-                !inner.ring.as_ref().is_some_and(|ring| ring.is_ready()),
+                inner.is_left || !inner.ring.as_ref().is_some_and(|ring| ring.is_ready()),
             ),
             What::End => (u64::MAX, 2, false),
             What::Problem { .. } => (u64::MAX, 3, false),

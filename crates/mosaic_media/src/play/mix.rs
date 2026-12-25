@@ -56,13 +56,26 @@ pub(super) enum Command {
     /// How loud all short sounds are.
     ClipVolume(f32),
     /// A player goes on with this.
-    Ring { lane: u64, ring: Arc<Ring> },
+    Ring {
+        lane: u64,
+        ring: Arc<Ring>,
+        /// Whether it has the same sound as the one before, so that nobody hears the change.
+        same: Option<Same>,
+    },
     /// A player sounds, or pauses.
     Run { lane: u64, is_running: bool },
     /// How loud a player is.
     Volume { lane: u64, volume: f32 },
     /// A player ends.
     End { lane: u64 },
+}
+
+/// Where the sound of a new ring begins in the old one.
+pub(super) struct Same {
+    /// As many frames of the old one went to the device before it.
+    pub sent: u64,
+    /// How many frames of the new one are as long as one of the old one: not 1 if the speed changes.
+    pub pace: f64,
 }
 
 /// What the mixer no longer needs. Dropping it could free memory, so another thread does that.
@@ -152,13 +165,18 @@ impl Mixer {
             match command {
                 Command::Clip { clip, sides, speed } => self.begin(clip, sides, speed),
                 Command::ClipVolume(volume) => self.wanted_clip_volume = volume,
-                Command::Ring { lane, ring } => {
+                Command::Ring { lane, ring, same } => {
                     let Some(at) = self.lane(lane) else {
                         self.give_back(Used::Ring { _ring: ring });
                         continue;
                     };
                     let lane = &mut self.lanes[at];
                     let old = lane.ring.take();
+                    if let (Some(old), Some(same)) = (&old, same) {
+                        // It went on while the new one was made.
+                        let passed = old.sent().saturating_sub(same.sent) as f64 * same.pace;
+                        ring.take(passed.round() as usize, |_, _| {});
+                    }
                     lane.ring = Some(ring);
                     let level = std::mem::replace(&mut lane.level, 0.0);
                     let older = lane.old.take();
@@ -610,6 +628,7 @@ mod tests {
         desk.say(Command::Ring {
             lane: 7,
             ring: ring(&sound, true),
+            same: None,
         });
         assert_eq!(desk.hear(1000), vec![[0.0; 2]; 1000]);
         desk.say(Command::Run {
@@ -648,6 +667,7 @@ mod tests {
         desk.say(Command::Ring {
             lane: 7,
             ring: ring(&sound, true),
+            same: None,
         });
         desk.say(Command::Run {
             lane: 7,
@@ -671,6 +691,7 @@ mod tests {
         desk.say(Command::Ring {
             lane: 1,
             ring: Arc::clone(&ring),
+            same: None,
         });
         desk.say(Command::Run {
             lane: 1,
@@ -695,6 +716,7 @@ mod tests {
         desk.say(Command::Ring {
             lane: 1,
             ring: ring(&sound[..20_000], false),
+            same: None,
         });
         desk.say(Command::Run {
             lane: 1,
@@ -705,6 +727,7 @@ mod tests {
         desk.say(Command::Ring {
             lane: 1,
             ring: ring(&sound[33..30_000], true),
+            same: None,
         });
         heard.extend(desk.hear(5000));
         assert!(jump(&heard) < 0.1, "{}", jump(&heard));

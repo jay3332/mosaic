@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use super::Frame;
 use super::engine::Message;
-use super::mix::Command;
+use super::mix::{Command, Same};
 use super::resample::Resampler;
 use super::ring::Ring;
 use super::stretch::Stretcher;
-use super::track::{Mark, Problem, Shared, Track, What};
+use super::track::{Heard, Mark, Problem, Shared, Track, What};
 use crate::decode::Decoder;
 
 /// How many frames go through the line at once.
@@ -32,7 +32,7 @@ pub(super) enum Order {
     Seek(Duration),
     Speed(f64),
     Run(bool),
-    /// Wakes it, and is dropped when everything before is done.
+    /// Wakes it, and is dropped when everything before is done and the mixer has been told.
     Look(Sender<()>),
 }
 
@@ -280,6 +280,10 @@ pub(super) struct Feeder {
     /// Whether the ring is being filled without a stop, until there is no more room.
     is_filling: bool,
     serials: u64,
+    /// How many places were asked for that aren't reached yet.
+    jumps: usize,
+    /// Those who wait until everything is done that they asked for.
+    waiting: Vec<Sender<()>>,
 }
 
 impl Feeder {
@@ -310,6 +314,9 @@ impl Feeder {
             runs: 0,
             is_filling: true,
             serials: 0,
+            // The beginning.
+            jumps: 1,
+            waiting: Vec::new(),
         }
     }
 
@@ -331,8 +338,20 @@ impl Feeder {
                 return;
             }
             self.work();
+            self.reach();
             self.shared.tell();
             self.rest();
+            // Without a line, a jump or the first track is still on its way.
+            if self.line.is_some() || self.wait() != Some(Duration::ZERO) {
+                self.waiting.clear();
+            }
+        }
+    }
+
+    /// Says that all places are reached, once there is sound from the last one.
+    fn reach(&mut self) {
+        if self.line.is_some() {
+            self.shared.jumped(std::mem::take(&mut self.jumps));
         }
     }
 
@@ -400,17 +419,18 @@ impl Feeder {
                 }
             }
             Order::Seek(to) => {
+                self.jumps += 1;
                 self.go(to.as_secs_f64());
-                self.shared.jumped();
+                self.reach();
             }
             Order::Follow(tracks) => self.follow(tracks),
-            Order::Look(done) => drop(done),
+            Order::Look(done) => self.waiting.push(done),
         }
     }
 
     /// The track that is heard now, or the one that will be first.
-    fn heard(&self) -> Option<(Begun, f64)> {
-        let heard = self.shared.heard();
+    fn heard(&self) -> Option<(Begun, Heard)> {
+        let heard = self.shared.heard()?;
         let begun = |serial| {
             let parts = self.past.parts.iter().map(|part| &part.begun);
             parts
@@ -418,7 +438,7 @@ impl Feeder {
                 .find(|begun| begun.serial == serial)
                 .cloned()
         };
-        heard.and_then(|heard| Some((begun(heard.serial)?, heard.at)))
+        Some((begun(heard.serial)?, heard))
     }
 
     /// Changes what comes after the track that is heard now.
@@ -468,8 +488,8 @@ impl Feeder {
             return;
         }
         self.queue = tracks;
-        // After the end of what there was, it goes on if there is more now.
-        if self.current.is_none() && self.problem.is_none() && !self.queue.is_empty() {
+        // Everything may be on its way to the mixer already, up to the end. Then it goes on if there is more now.
+        if self.problem.is_none() && !self.queue.is_empty() {
             let is_over = self.shared.state().is_ended;
             if !is_over && self.line.as_ref().is_some_and(|line| line.is_finished) {
                 self.restart();
@@ -479,14 +499,15 @@ impl Feeder {
 
     /// Goes to a second of the track that is heard now.
     fn go(&mut self, to: f64) {
-        let Some((begun, _)) = self.heard().or(self.last.clone().map(|last| (last, 0.0))) else {
+        let heard = self.heard().map(|(begun, _)| begun);
+        let Some(begun) = heard.or(self.last.clone()) else {
             // The first one isn't open yet.
             self.from = to;
             return;
         };
         self.problem = None;
         if let Some(place) = self.past.find(begun.serial, to) {
-            self.begin(place);
+            self.begin(place, None);
             return;
         }
         self.past.clear();
@@ -515,25 +536,19 @@ impl Feeder {
 
     /// The old sound ends now, because the next may take a while.
     fn silence(&mut self) {
-        let Some(line) = &self.line else {
+        if self.line.is_none() || self.current.is_some() && self.is_near() {
             return;
-        };
-        let is_far = self
-            .current
-            .as_ref()
-            .is_none_or(|current| !current.begun.track.source.is_near());
-        if is_far {
-            let ring = Arc::new(Ring::new(1, false));
-            let command = Command::Ring {
-                lane: self.lane,
-                ring,
-            };
-            let _ = self.engine.send(Message::Mix {
-                lane: self.lane,
-                command,
-            });
         }
-        let _ = line;
+        let command = Command::Ring {
+            lane: self.lane,
+            ring: Arc::new(Ring::new(1, false)),
+            same: None,
+        };
+        let _ = self.engine.send(Message::Mix {
+            lane: self.lane,
+            command,
+        });
+        self.shared.leave();
     }
 
     /// Moves the decoder, and remembers where it is.
@@ -566,16 +581,10 @@ impl Feeder {
     /// Goes on at the same place, with another speed, for another device, or with something else after it.
     fn restart(&mut self) {
         match self.heard() {
-            Some((begun, at)) => {
-                // Until the new ring is there, the old one goes on for a moment.
-                let at = at
-                    + if self.is_running {
-                        0.005 * self.speed
-                    } else {
-                        0.0
-                    };
+            Some((begun, heard)) => {
+                let at = heard.at;
                 match self.past.find(begun.serial, at) {
-                    Some(place) => self.begin(place),
+                    Some(place) => self.begin(place, Some(heard)),
                     None if self.shared.state().is_ended
                         || self.shared.state().problem.is_some() => {}
                     None => self.go(at),
@@ -585,8 +594,8 @@ impl Feeder {
         }
     }
 
-    /// Begins a new ring with this frame of the past.
-    fn begin(&mut self, place: u64) {
+    /// Begins a new ring with this frame of the past, which may be the one that was heard when somebody looked.
+    fn begin(&mut self, place: u64, heard: Option<Heard>) {
         let (Some(rate), Some(part)) = (self.rate, self.past.part(place)) else {
             return;
         };
@@ -601,20 +610,29 @@ impl Feeder {
                 length: part.length,
             },
         };
-        self.shared
-            .begin(Arc::clone(&line.ring), self.speed / f64::from(rate), first);
-        let command = Command::Ring {
-            lane: self.lane,
-            ring: Arc::clone(&line.ring),
-        };
+        let second = self.speed / f64::from(rate);
+        self.shared.begin(Arc::clone(&line.ring), second, first);
+        let ring = Arc::clone(&line.ring);
         self.line = Some(line);
         self.is_filling = true;
-        // Near sounds are there at once, so the old one goes on until then.
-        if self.is_near() {
-            for _ in 0..8 {
-                self.step();
+        // The old one goes on while the new one gets what is there at once.
+        let is_near = self.is_near();
+        for count in 0..64 {
+            let is_here = |line: &Line| is_near || line.next < self.past.end();
+            if count >= 8 && ring.is_ready() || !self.line.as_ref().is_some_and(is_here) {
+                break;
             }
+            self.step();
         }
+        let same = heard.map(|heard| Same {
+            sent: heard.sent,
+            pace: heard.second / second,
+        });
+        let command = Command::Ring {
+            lane: self.lane,
+            ring,
+            same,
+        };
         let _ = self.engine.send(Message::Mix {
             lane: self.lane,
             command,
@@ -634,12 +652,8 @@ impl Feeder {
                 self.fail();
                 return;
             }
-            // Nobody waits any more for the place that was asked for at the beginning.
             if self.rate.is_some() {
-                self.begin(self.past.gone);
-                if self.serials == 1 {
-                    self.shared.jumped();
-                }
+                self.begin(self.past.gone, None);
             }
             return;
         }
@@ -756,7 +770,6 @@ impl Feeder {
             ..line
         });
         self.is_filling = false;
-        self.shared.jumped();
     }
 
     /// Adds more to the past: from this track, or from the next. `false` if there is nothing more.
