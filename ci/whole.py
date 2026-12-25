@@ -756,6 +756,8 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     began = time.time()
+    if wrong := packages_of_node(ROOT / "crates/mosaic_bind/tests/packages"):
+        print(wrong)
     files = Files()
     binaries, broken = build()
     if arguments.optimized:

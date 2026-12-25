@@ -4,6 +4,7 @@
 mod left_out;
 
 pub use left_out::left_out;
+
 use mosaic_paint::Pixmap;
 
 /// How far a picture is from what it should be.
