@@ -60,6 +60,14 @@ impl Watchdog {
         cancel
     }
 
+    /// The program was stopped, and goes on with other code.
+    pub fn forgive(&self) {
+        let cancel = self.shared.cancel.lock();
+        cancel
+            .unwrap_or_else(|e| e.into_inner())
+            .store(false, Ordering::Relaxed);
+    }
+
     /// The program does something, which has to end.
     pub fn during<R>(&self, work: impl FnOnce() -> R) -> R {
         let now = self.begun.elapsed().as_millis() as u64;

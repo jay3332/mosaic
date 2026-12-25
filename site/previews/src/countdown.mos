@@ -1,0 +1,14 @@
+//! paint 354 fit --steps "wait 2s"
+
+export component Preview {
+  Column(gap: space.xl) {
+    Column(gap: space.md) {
+      Text("The doors open in", font: font.heading)
+      Countdown(label: "The doors open", from: 77h + 24min + 40s, tiles: true)
+    }
+    Row(gap: space.xs) {
+      Text("Your seats are kept for", color: color.text_muted)
+      Countdown(label: "Your seats are kept", from: 9min + 42s)
+    }
+  }
+}

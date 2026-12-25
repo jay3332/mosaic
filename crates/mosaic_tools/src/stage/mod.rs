@@ -272,7 +272,8 @@ impl Stage {
         outside(&mut self.session)
     }
 
-    /// What is shown, for a heading: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this one.
+    /// What is shown, for a heading: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this
+    /// one if the program gave it one, or its name in the program.
     pub fn name(&mut self) -> String {
         heading(&self.answer(&Question::default()))
     }
@@ -503,16 +504,18 @@ fn origin(play: &Play) -> Origin<'_> {
     }
 }
 
-/// What a window is called: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this one.
+/// What a window is called: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this one if the program gave
+/// it one, or its name in the program.
 fn heading(moment: &Moment) -> String {
-    let window = moment.windows.iter();
-    let window = window.clone().find(|one| one.number == moment.window);
-    match window {
-        Some(window) if moment.windows.len() > 1 && !window.title.is_empty() => {
-            format!("{} {:?}", moment.name, window.title)
-        }
-        _ => moment.name.clone(),
+    let mut windows = moment.windows.iter();
+    let window = windows.find(|one| one.number == moment.window);
+    let mut heading = moment.name.clone();
+    match window.filter(|_| moment.windows.len() > 1) {
+        Some(window) if !window.title.is_empty() => heading.push_str(&format!(" {:?}", window.title)),
+        Some(window) if !window.name.is_empty() => heading.push_str(&format!(" {}", window.name)),
+        _ => {}
     }
+    heading
 }
 
 /// What a program says about what is around it.

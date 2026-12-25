@@ -265,7 +265,7 @@ fn target(run: &Run, made_for: &[String]) -> Result<(Target, Option<&'static str
         "It is made for the web. Mosaic can't make its pages yet, so it runs in a window.";
     match run.target {
         Some(Target::Web) => Err(Failure::usage(
-            "Mosaic can't run programs in a browser yet: what makes their pages isn't finished",
+            "`mosaic run` can't show programs in a browser yet: what makes their pages isn't finished",
         )
         .hint("Without `--target`, the program runs in a window.")),
         Some(Target::Native) if !window::is_possible() => {

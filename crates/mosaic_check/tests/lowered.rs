@@ -48,6 +48,23 @@ fn templates_from_one(text: &str) -> String {
     out
 }
 
+/// Styles counted from 0 in the order in which a text names them. Their numbers change with every other style.
+fn count_styles(text: &str) -> String {
+    let mut parts = text.split("use.");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    let mut seen: Vec<&str> = Vec::new();
+    for part in parts {
+        let end = part.find(|c: char| !c.is_ascii_digit());
+        let (number, rest) = part.split_at(end.unwrap_or(part.len()));
+        let at = seen.iter().position(|n| *n == number).unwrap_or_else(|| {
+            seen.push(number);
+            seen.len() - 1
+        });
+        out.push_str(&format!("use.{at}{rest}"));
+    }
+    out
+}
+
 /// The component `Page` of a program, and copies.
 fn page(source: &str) -> String {
     let project = project(source);
@@ -71,7 +88,7 @@ fn page(source: &str) -> String {
     }
     let problems = sound(checked.program);
     assert!(problems.is_empty(), "{problems:#?}\nin {source}");
-    shown
+    count_styles(&shown)
 }
 
 #[test]

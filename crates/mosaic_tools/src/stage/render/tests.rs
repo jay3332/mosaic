@@ -252,6 +252,26 @@ fn rows_begin_with_the_same_size_also_if_heights_differ() {
 }
 
 #[test]
+fn each_window_has_its_name() {
+    let mut workspace = Workspace::in_memory("app");
+    let app = "app Desk {\n  window Main() { \"one\" }\n  window Other() { \"two\" }\n}\n";
+    workspace.set_modules(&[("a.mos", app)]);
+    let around = Surroundings::read([("dark", "both")]).unwrap();
+    let shots = Shots::take(&workspace, &Subject::App(None), &around).unwrap();
+    let labels: Vec<String> = (0..4).map(|shot| shots.label(shot)).collect();
+    let expected = [
+        "Desk Main, light",
+        "Desk Other, light",
+        "Desk Main, dark",
+        "Desk Other, dark",
+    ];
+    assert_eq!(
+        (&labels[..], shots.group),
+        (&expected.map(String::from)[..], 2)
+    );
+}
+
+#[test]
 fn nothing_to_be_seen() {
     let mut nothing = shots("Nothing", &[("dark", "both")]);
     assert!(

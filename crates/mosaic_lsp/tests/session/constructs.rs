@@ -135,7 +135,7 @@ fn renaming_reaches_every_use() {
         ("state st‸ep", "phase", " step", " phase", 3),
         ("s.st‸ep ==", "phase", "s.step", "s.phase", 1),
         ("when id‸le", "waiting", "idle", "waiting", 3),
-        ("go he‸ld", "down", "held", "down", 2),
+        ("go he‸ld", "pressed", "held", "pressed", 2),
         ("property no‸te", "hint", "note", "hint", 4),
         ("event do‸ne", "ended", "done", "ended", 3),
         ("Hold(af‸ter", "times", "after", "times", 2),

@@ -350,7 +350,7 @@ fn a_program_can_begin_with_a_mistake_and_fix_it() {
 }
 
 #[test]
-fn a_program_that_has_stopped_starts_anew() {
+fn a_program_that_has_stopped_can_start_again() {
     let wrong = LIST.replace("count += 1", "count = 1 / count");
     let folder = Folder::new("stopped", &wrong);
     let mut screen = Screen::new(&folder.0, &folder.0);
@@ -373,6 +373,36 @@ fn a_program_that_has_stopped_starts_anew() {
     screen.read();
     screen.click(Role::Button, "Add");
     assert!(screen.has("It is 1"));
+}
+
+#[test]
+fn a_correction_after_a_stop_goes_on_with_the_state() {
+    let wrong = LIST.replace(
+        "count += 1",
+        "count += if count == 2 { 1 / (count - 2) } else { 1 }",
+    );
+    let folder = Folder::new("state", &wrong);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    screen.click(Role::Button, "Add");
+    screen.click(Role::Button, "Add");
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("The program has stopped"));
+    folder.write(LIST);
+    screen.read();
+    assert!(!screen.is_covered());
+    assert!(screen.has("It is 2"));
+
+    // Here it is the state that stops the program, whatever else is changed.
+    let wrong = LIST.replace("It is $count", "It is ${6 / (3 - count)}");
+    folder.write(&wrong);
+    screen.read();
+    assert!(screen.has("It is 6"));
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("The program has stopped"));
+    folder.write(&wrong.replace("It is", "Now it is"));
+    screen.read();
+    assert!(!screen.is_covered());
+    assert!(screen.has("Now it is 2"));
 }
 
 #[test]

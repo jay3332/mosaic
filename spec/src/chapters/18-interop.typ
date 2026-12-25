@@ -102,7 +102,7 @@ A function with `async` is an #t[operation] (#sec("async-await")). The turn goes
 - In `c`, `rust` and `wasm`, it is an ordinary function that runs on another thread, with copies of its arguments. Two calls that were given the same handle never run at the same time: the later one waits, also if it isn't `async`.
 - If the task that waits is cancelled, the foreign code isn't told. Its result is dropped, and handles in it are closed.
 
-A function can have parameters of function types, except in `c` and `wasm`. When the foreign code calls such a function value $f$:
+A function can have parameters of function types, except in `c` and `wasm`. In `js`, such a parameter can also be optional. When the foreign code calls such a function value $f$:
 
 - _During the call it was given to, on the same thread_, $f$ runs at once, as a part of the turn, and gives its result.
 - _Later, or from another thread_, the call is the cause of a new turn, and the foreign code doesn't wait. This works only for a function without a result. If the instance around $f$ has been removed by then, #sec("execution-life") says what $f$ can still do.

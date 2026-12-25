@@ -25,7 +25,14 @@ fn package(files: &[File], names: impl Fn(usize) -> String) -> (Project, Vec<mos
     let ids = files
         .iter()
         .enumerate()
-        .map(|(i, file)| project.add_file(package, &names(i), file.text.as_str()))
+        .map(|(i, file)| {
+            let (path, text) = (names(i), file.text.as_str());
+            let language = path.strip_prefix("languages/");
+            match language.and_then(|name| name.strip_suffix(".toml")) {
+                Some(tag) => project.add_translations(package, tag, &path, text),
+                None => project.add_file(package, &path, text),
+            }
+        })
         .collect();
     (project, ids)
 }
@@ -69,6 +76,8 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
             "statement.unused",
             "statement.unreachable",
             "syntax.parens",
+            "watch.never_starts",
+            "watch.stops_itself",
         ];
         said.is_foreseen || said.is_warning && usual.contains(&said.code)
     };

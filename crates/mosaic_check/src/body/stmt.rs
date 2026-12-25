@@ -1,6 +1,6 @@
 //! Statements.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
@@ -8,7 +8,6 @@ use super::assigned::Assigned;
 use super::control::to_type;
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, Ret, VarKind};
-use crate::effects::EffectKind;
 use crate::refine::Facts;
 
 impl<'a> Body<'_, 'a> {
@@ -212,17 +211,23 @@ impl<'a> Body<'_, 'a> {
 
     /// The value of a `let`, which can be a task that was spawned.
     fn bound_value(&mut self, value: &'a ast::Expr, ty: Option<TyId>) -> Expr {
-        if let Some(ty) = ty {
-            return self.check(value, ty);
+        let outer = std::mem::replace(&mut self.task_ok, false);
+        let found = self.expr(value, ty);
+        self.task_ok = outer;
+        let must_wait = self.frame().must_wait && !self.frame().in_defer;
+        let found = match (self.c.kind(found.ty), &found.kind) {
+            (Ty::Task(_), ExprKind::Spawn(_)) if ty.is_none() => found,
+            (Ty::Task(_), ExprKind::Spawn(_) | ExprKind::Local(_)) => self.as_value(found, value),
+            (Ty::Task(_), _) if must_wait => {
+                // The name of a task has no type that can be written.
+                self.forgotten(found.span, ty.is_none())
+            }
+            _ => self.as_value(found, value),
+        };
+        match ty {
+            Some(ty) => self.convert(found, ty, value.span),
+            None => found,
         }
-        let mut inner = value;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        if let ast::ExprKind::Spawn(_) = &inner.kind {
-            return self.expr(value, None);
-        }
-        self.value(value, None)
     }
 
     /// The value in `let _ = …`, which nobody looks at. `let _ = store.save()` starts a task that nobody waits for.
@@ -506,39 +511,6 @@ impl<'a> Body<'_, 'a> {
             self.report(lost);
         }
         started
-    }
-
-    /// Starts a task by calling an async function, if nothing around it waits.
-    fn start(&mut self, call: Expr) -> Expr {
-        let span = call.span;
-        let frame = self.frame();
-        if frame.must_wait && !frame.in_defer {
-            let text = self.c.text(span);
-            let name = text.split(['(', '<']).next().unwrap_or(text);
-            let mut diagnostic = Diagnostic::error(
-                "async.forgotten",
-                span,
-                format!("`{name}` is `async`, and nothing says whether to wait for it"),
-            );
-            // Both are effects, which the function may have to say.
-            let func = self.func.filter(|func| self.c.must_be_pure(*func));
-            let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
-            for (word, title) in [
-                ("await ", "wait until it has ended"),
-                ("spawn ", "let it run on its own"),
-            ] {
-                let mut edits = vec![Edit {
-                    span: span.at_start(),
-                    text: word.into(),
-                }];
-                edits.extend(needs.clone());
-                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
-            }
-            self.report(diagnostic);
-            return self.error(span);
-        }
-        self.effect(EffectKind::Start, span);
-        call
     }
 
     /// Something that was evaluated for what it does, with the type `void` or `never`.
