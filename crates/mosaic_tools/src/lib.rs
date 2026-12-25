@@ -23,6 +23,7 @@ pub mod languages;
 pub mod new;
 pub mod outline;
 pub mod position;
+pub mod prove;
 pub mod report;
 pub mod run;
 mod search;

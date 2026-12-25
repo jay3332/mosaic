@@ -151,6 +151,18 @@ Tests that pass are only counted. If the failure is outside of the block, the bl
 
 `--json` gives `{"ok": false, "passed": 1, "failed": 1, "left_out": 0, "ms": 21, "failures": […]}`. Each failure has the form of a problem, and with it `test`, `test_at`, and where there are some `left`, `right`, `after` (what it ran because of), `pictures`, `printed` and `screens`. `new_pictures` names those that `matches_picture` has written for the first time.
 
+## Proving: `prove`
+
+`mosaic prove` decides every `assert` of the `spec` blocks of a package, or of a file or folder in one, and every version of its kernels. What isn't proved comes first, in the form of `mosaic check`: `spec.refuted` with an example that was run and the changes that help, `spec.unknown` with the place that makes it hard, `spec.contradiction`, `kernel.refuted` and the others. Then there is a line for each component and kernel, and the sum:
+
+```
+Tag: 1 proved, 1 refuted
+Dot: 1 proved
+2 proved, 1 refuted in small, 1 file, 0.31 s
+```
+
+`tested` is a kernel with `verify sampled(n)`, `about nothing` a statement whose conditions no input meets. Statements of something generic are decided for each type that the program uses it with, and are only named if it uses none. Exit code 1 if something is refuted, unknown or about nothing. `--json` has the same numbers, `parts` for each component and kernel, and `diagnostics`.
+
 ## What changed: `diff`
 
 Compares the working tree with a commit (default `HEAD`), by behavior and not by text:
