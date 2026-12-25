@@ -227,6 +227,7 @@ fn endless_types() {
         "type A = { a: A }; export declare function f(a: A): A;",
         "type A = A | { a: A } | A[]; export declare function f(a: A): A;",
         "type A = A & { a: A }; export declare function f(a: A): A;",
+        "interface M { a?: A, b?: A, c?: A, d?: A, e?: A, f?: A } type A = Omit<M, 'x'> & { a?: A, b?: A, c?: A, d?: A, e?: A, f?: A }; export declare class C implements A { g: A } export declare function f(a: A): A;",
         "type A<T> = A<A<T>>; export declare function f(a: A<1>): A<2>;",
         "type A<T> = { a: A<T[]> }; export declare function f(a: A<1>): A<2>;",
         "type A<T> = { a: A<{ b: T, c: T }>, d: A<T | [T]> }; export declare function f(a: A<1>): A<2>;",

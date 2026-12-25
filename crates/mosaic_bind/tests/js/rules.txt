@@ -463,7 +463,7 @@ export declare function current(): Settings;
   func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
   const settings: Settings
   func configure(settings: XSettings? = none) =
-    "(settings) => module.configure({ ...settings, extra: settings?.extra && Object.fromEntries(settings?.extra) })"
+    "(settings) => module.configure({ ...settings, ...(settings?.extra && { extra: Object.fromEntries(settings?.extra) }) })"
   func current() -> Settings
   // `Settings`
   func settings_depth(settings: Settings) -> float = "(settings) => settings.depth"

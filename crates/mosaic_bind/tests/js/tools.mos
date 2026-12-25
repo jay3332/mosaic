@@ -65,7 +65,7 @@ export extern js "@people/tools" version "2" {
   func random(bytes: float) -> Bytes
   func fill(text: string, buffer: Bytes, offset: float? = none) -> Bytes
   func clean(text: string, settings: CleanSettings? = none) -> string =
-    "(text, settings) => module.clean(text, { ...settings, addresses: settings?.addresses == null ? undefined : new RegExp(settings?.addresses) })"
+    "(text, settings) => module.clean(text, { ...settings, ...(settings?.addresses != null && { addresses: new RegExp(settings?.addresses) }) })"
 
   /// Waits until nobody has called for `wait` milliseconds.
   func debounce(call: () -> void, wait: float? = none, settings: DebounceSettings? = none) -> Debounced
