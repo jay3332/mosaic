@@ -1,5 +1,5 @@
-"""Breaks the crate in one place after the other and says whether a test finds it: python3 broken.py <crate> <target>"""
-import os, re, signal, subprocess, sys, time
+"""Breaks the crate in one place after the other and says whether a test finds it: python3 broken.py <crate> <target> [build] [run]"""
+import concurrent.futures, json, os, re, shutil, subprocess, sys, time
 
 crate, target = map(os.path.abspath, sys.argv[1:3])
 system = {'linux': 'linux', 'darwin': 'macos', 'win32': 'windows'}[sys.platform]
@@ -85,51 +85,85 @@ OF = {
 }
 
 
-def tests(limit=200):
-    start = time.time()
-    command = ['cargo', 'test', '--quiet', '-p', 'mosaic_watch', '--lib', '--target-dir', target]
+def built(name):
+    """The program with the tests, as the crate is now, or what the compiler says."""
+    command = ['cargo', 'test', '-p', 'mosaic_watch', '--lib', '--no-run', '--message-format=json', '--target-dir', target]
     env = {k: v for k, v in os.environ.items() if not k.startswith('CARGO_') or k in ('CARGO_HOME', 'CARGO_INCREMENTAL', 'CARGO_PROFILE_DEV_DEBUG')}
-    out = open(target + '.txt', 'w+b')
-    child = subprocess.Popen(command, cwd=crate, env=env, stdout=out, stderr=out, start_new_session=system != 'windows')
+    done = subprocess.run(command, cwd=crate, env=env, capture_output=True)
+    said = done.stdout.decode('utf-8', 'replace')
+    made = [json.loads(line) for line in said.splitlines() if line.startswith('{')]
+    program = [m['executable'] for m in made if m.get('executable') and m['target']['name'] == 'mosaic_watch']
+    if done.returncode or not program:
+        texts = [m['message']['rendered'] for m in made if m.get('message', {}).get('level') == 'error']
+        return None, ''.join(texts)[-1500:] or done.stderr.decode('utf-8', 'replace')[-1500:]
+    copy = os.path.join(kept, name + ('.exe' if system == 'windows' else ''))
+    shutil.copy2(program[0], copy)
+    return copy, ''
+
+
+def tests(program, limit=240):
+    start, out = time.time(), open(program + '.txt', 'w+b')
+    child = subprocess.Popen([program, '--test-threads=4'], cwd=crate, stdout=out, stderr=out)
     try:
         code = child.wait(limit)
     except subprocess.TimeoutExpired:
         code = 'no end'
-        # With the tests themselves, which would go on otherwise.
-        if system == 'windows':
-            subprocess.run(['taskkill', '/F', '/T', '/PID', str(child.pid)], capture_output=True)
-        else:
-            os.killpg(child.pid, signal.SIGKILL)
+        child.kill()
         child.wait()
     out.seek(0)
     said = out.read().decode('utf-8', 'replace')
     out.close()
-    failed = sorted(set(re.findall(r'^    (tests::\S+|\S*tests::\S+)$', said, re.M)))
-    return code, failed, said, time.time() - start
+    failed = sorted(set(re.findall(r'^test (\S+) \.\.\. FAILED', said, re.M)))
+    if code == 'no end':
+        failed.append('without an end')
+    return code, [f.replace('tests::', '') for f in failed], said, time.time() - start
 
 
-code, failed, said, took = tests()
-print(f'as it is: {code} {failed} {took:.0f} s', flush=True)
-if code != 0:
-    print(said[-3000:])
-found = missed = 0
-for name, file, old, new in ALL + OF[system]:
-    path = os.path.join(crate, *file.split('/'))
-    text = open(path, encoding='utf-8', newline='').read()
-    ending = '\r\n' if '\r\n' in text else '\n'
-    old, new = old.replace('\n', ending), new.replace('\n', ending)
-    if text.count(old) != 1:
-        print(f'{name}: this text is there {text.count(old)} times', flush=True)
-        continue
-    open(path, 'w', encoding='utf-8', newline='').write(text.replace(old, new))
-    code, failed, said, took = tests()
-    open(path, 'w', encoding='utf-8', newline='').write(text)
-    if code == 0:
-        missed += 1
-        print(f'NOT FOUND: {name} ({took:.0f} s)', flush=True)
-    elif 'could not compile' in said:
-        print(f'{name}: does not compile\n{said[-700:]}', flush=True)
-    else:
-        found += 1
-        print(f'found: {name}: {code} by {", ".join(f.replace("tests::", "") for f in failed) or said[-300:]} ({took:.0f} s)', flush=True)
-print(f'{found} found, {missed} not found')
+def build_all():
+    jobs = [(f'{i:02}-as-it-is', 'as it is', built(f'{i:02}-as-it-is')) for i in range(3)]
+    for i, (name, file, old, new) in enumerate(ALL + OF[system]):
+        path = os.path.join(crate, *file.split('/'))
+        text = open(path, encoding='utf-8', newline='').read()
+        ending = '\r\n' if '\r\n' in text else '\n'
+        old, new = old.replace('\n', ending), new.replace('\n', ending)
+        if text.count(old) != 1:
+            print(f'{name}: this text is there {text.count(old)} times', flush=True)
+            continue
+        try:
+            open(path, 'w', encoding='utf-8', newline='').write(text.replace(old, new))
+            jobs.append((f'{i + 10}', name, built(f'{i + 10}')))
+        finally:
+            open(path, 'w', encoding='utf-8', newline='').write(text)
+    json.dump(jobs, open(os.path.join(kept, 'jobs.json'), 'w'))
+    print(f'{len(jobs)} programs', flush=True)
+
+
+def run_all():
+    jobs = json.load(open(os.path.join(kept, 'jobs.json')))
+    counts = {True: 0, False: 0}
+
+    def one(job):
+        _, name, (program, said) = job
+        if not program:
+            return name, None, said
+        return (name, *tests(program)[:4])
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        for result in pool.map(one, jobs):
+            name, code, *rest = result
+            if code is None:
+                print(f'{name}: does not compile\n{rest[0]}', flush=True)
+                continue
+            failed, said, took = rest
+            if name == 'as it is':
+                print(f'as it is: exit {code} {failed} ({took:.0f} s)' + ('' if code == 0 else said[-3000:]), flush=True)
+                continue
+            counts[code != 0] += 1
+            how = ', '.join(failed) or f'exit {code} {said[-300:]}'
+            print(f'NOT FOUND: {name} ({took:.0f} s)' if code == 0 else f'found: {name}: by {how} ({took:.0f} s)', flush=True)
+    print(f'{counts[True]} found, {counts[False]} not found')
+
+
+kept = target + '-kept'
+os.makedirs(kept, exist_ok=True)
+for step in sys.argv[3:] or ['build', 'run']:
+    {'build': build_all, 'run': run_all}[step]()
