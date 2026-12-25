@@ -29,7 +29,7 @@ struct Item {
 
 export component Todo {
   property title: string = "To do" // input; required when it has no default
-  event finish?(count: int) // output; `?` means it may be ignored
+  event finish?(count: int) // output; `?` means it may be ignored; `finish != none`: somebody listens
   state items: List<Item> = [] // owned here, changed by assigning
   state draft = ""
   computed left = items.count_where(i => !i.done) // always up to date, never assigned

@@ -6,6 +6,7 @@ use mosaic_ir::{Expr, Ty, TyId};
 use mosaic_syntax::ast::{self, ArgKind, ExprKind, StmtKind, StrPart};
 
 use super::super::Body;
+use super::super::raw::has_raw;
 use crate::text::is_inside;
 use crate::themes::literals::Literal;
 
@@ -14,6 +15,8 @@ const WITH_TOKENS: &[&str] = &[
     "background",
     "color",
     "border",
+    "border_x",
+    "border_y",
     "border_top",
     "border_end",
     "border_bottom",
@@ -72,7 +75,8 @@ impl<'a> Body<'_, 'a> {
         self.c.themes.literals.push(Literal {
             name,
             at,
-            whole: value.span,
+            // Beside a branch with `raw`, only this one still needs it.
+            whole: if has_raw(value) { at } else { value.span },
             value: lowered,
             module: self.env.module,
         });
@@ -82,6 +86,7 @@ impl<'a> Body<'_, 'a> {
     fn literal_part(&mut self, e: &'a ast::Expr, is_border: bool) -> Option<&'a ast::Expr> {
         match &e.kind {
             ExprKind::Paren(inner) => self.literal_part(inner, is_border),
+            ExprKind::Raw(_) => None,
             ExprKind::If(i) => self.literal_in(&i.then, is_border).or_else(|| {
                 let or_else = i.or_else.as_ref()?;
                 self.literal_in(or_else, is_border)
@@ -157,7 +162,10 @@ impl<'a> Body<'_, 'a> {
             ExprKind::List(items) | ExprKind::Tuple(items) => {
                 items.iter().for_each(|e| self.look(e, found));
             }
-            ExprKind::Paren(a) | ExprKind::Unary(_, a) | ExprKind::Member { object: a, .. } => {
+            ExprKind::Paren(a)
+            | ExprKind::Raw(a)
+            | ExprKind::Unary(_, a)
+            | ExprKind::Member { object: a, .. } => {
                 self.look(a, found);
             }
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
@@ -176,8 +184,7 @@ impl<'a> Body<'_, 'a> {
             ExprKind::Bool(_)
             | ExprKind::None
             | ExprKind::Char(_)
-            | ExprKind::Implied(_)
-            | ExprKind::Raw(_) => {}
+            | ExprKind::Implied(_) => {}
             // Whatever else it is, it isn't only written out.
             _ => found.has_names = true,
         }
