@@ -2,11 +2,13 @@
 Taken over by the Mac, 2026-12-25 17:57 UTC
 
 Status: ready
-Updated: 2026-12-25 20:51 UTC
+Updated: 2026-12-25 21:37 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
-**Step 1 is ready to be joined**: it has the shared branch of 20:24 UTC (`004da028f`) in it, compiles, and all tests about scenes and messages pass ([the tests after the merge](#after-the-merge)).
+**Step 1 is ready to be joined**: it has the shared branch of 21:00 UTC (`a43b25713`) in it and compiles. [After the merge](#after-the-merge) says what passes, what is red and what wasn't run.
+
+**This merge replaces `docs/work/unfinished/space-resolve.py`** and what [`stopped.md`](../stopped.md) says about 21 collisions of this branch: the script has nothing to do any more. With the shared branch of 21:38 UTC (`bf016b058`), `git merge origin/local/space` has one collision, in `mosaic_lsp/tests/session/actions.rs`. Two new tests stand at the same place there, `things_in_space_get_a_group_and_lose_it` and `changes_have_the_line_breaks_of_the_file`: keep both, each with its `#[test]` and its last `}`. That merge wasn't compiled.
 
 **What is left** is [below](#to-go-on): step 2 is mostly built on `local/space-3d` and has to take in the shared branch, step 3 is the rest of the library with motion, and painting beside the program. Of `space-spec.patch`, the chapters have what step 1 needs. The file keeps the rest for the later steps, and still fits.
 
@@ -112,9 +114,30 @@ All other findings are in the design, or in the plan below.
 ### After the merge
 On a Mac with ten cores, on which others built at the same time. The shared branch was first taken in twice: `bcc4f8c24` of 18:00 UTC, and `0b6718bac` of 19:20 UTC.
 
-**A third time, `004da028f` of 20:24 UTC**, because seven files collided. Everything compiles, and 816 tests pass, none fails: the crates `mosaic_space`, `scene`, `layout`, `check`, `interp` and `prove` themselves, `golden`, `certain`, `mosaic_interp/tests/space.rs`, `mosaic_prove/tests/layout.rs` and `a_scene_in_a_terminal`. `mosaic why`, which is new, writes what things in space are given as a list of numbers. `space-spec.patch` is brought up to the new text of the chapters and fits.
+**The state that is handed in** has `a43b25713` in it, the shared branch of 21:00 UTC. Fifteen files collided on the way. The whole workspace compiles with its tests, without `mosaic_shell`, and with the features `show`, `web` and `check`. 862 tests pass and one fails:
 
-**The state before that, `0b6718bac`**, with the crates that touch scenes:
+| `cargo test` | Passed | Failed |
+| --- | --- | --- |
+| `mosaic_check`: the crate itself, `golden`, `certain` | 126 | `names_of_files` in `src/assets/tests.rs:167`: it writes `B.md` and `b.md` into one folder, which are the same file on most Macs. It comes from the shared branch, and this branch changes nothing there |
+| `mosaic_interp` with `check`: the crate itself, `space` | 131 | None |
+| `mosaic_space`, `scene`, `layout`: the crates themselves | 571 | None |
+| `mosaic_prove` with `check`: the crate itself, `layout` | 34 | None |
+
+`certain` and the last two rows ran just before the last correction, which changes `quietly` in `mosaic_check/src/body/call.rs` and two expected texts.
+
+**Not run on this state**, only compiled: `mosaic_tools`, `lsp`, `preview`, `live`, `play`, `cli` (also `a_scene_in_a_terminal`, which passed with `004da028f`), `rt`, `c`, `js`, `tui`, `shader`, `fuzz`, the other tests of `prove` and `interp`, and clippy. `mosaic_shell` wasn't even compiled. In `tools`, `lsp` and `preview`, files collided, so begin there: `cargo test -p mosaic_tools -p mosaic_lsp -p mosaic_preview`, then `cargo test -p mosaic_cli --test terminal scene`.
+
+**What was decided in the collisions**, beyond keeping both sides:
+- `scene3d` is a row in the new table of `mosaic_check/src/library.rs`, and `written_path` takes the names from there.
+- `quietly` checks handlers as the shared branch does. In a block it still tells unknown names, as this branch did.
+- `mosaic preview` looks for scenes in a terminal before it loads the pictures.
+- `mosaic_tools/src/fonts/letters.rs`, which is new, knows that a scene has no letters of its own.
+- `rows` stands before the properties of things in `PropId`, and `abi.h` and `names.h` are made again.
+- `space-spec.patch` has the new sentences about `kind` in chapter 13, and fits.
+
+**Before that, `004da028f` of 20:24 UTC**, where seven files collided. Everything compiles, and 816 tests pass, none fails: the crates `mosaic_space`, `scene`, `layout`, `check`, `interp` and `prove` themselves, `golden`, `certain`, `mosaic_interp/tests/space.rs`, `mosaic_prove/tests/layout.rs` and `a_scene_in_a_terminal`. `mosaic why`, which is new, writes what things in space are given as a list of numbers. `space-spec.patch` is brought up to the new text of the chapters and fits.
+
+**Before that, `0b6718bac`**, with the crates that touch scenes:
 
 | `cargo test` | Passed | Failed |
 | --- | --- | --- |
@@ -237,7 +260,6 @@ None is open. The board has answered all five:
 - **`architecture.md`**: a row after `mosaic_3d`: `mosaic_space`, "The things in a scene: keeps them, finds how much room they take, and gives pictures of them", may depend on abi and 3d. `mosaic_interp` may depend on it, and it belongs to the list of runtime crates.
 - **`.github/workflows`**, which can't be changed from here. `ci.yml:25`: `PARTS` gets `-p mosaic_space`, whose tests take a second. `try.yml:67` and `whole.yml:41`: `mosaic_play/show` and `mosaic_play/web` belong to the features there, and then `compiling` in `mosaic_play/tests/requests.rs` has to be corrected, which fails with `web`, because the part `css` of `examples/counter.mos` is empty (seen with `ab4539ea9` taken in). Without them, all tests that show programs in the playground are left out without a word, and nothing on GitHub runs them.
 - **Clippy** stops at `mosaic_prove/src/states/plan.rs:175`, `tests/layout.rs:328` and `tests/agree.rs:137`, and at six places in `mosaic_c`. They were there before, and the shared branch has corrected them since.
-- **A mistake that the shared branch has too**: a name that only the handler of something unknown uses, such as `hit` in `Unknown(on click => hit())`, counts as unused, and `mosaic fix` takes its import out. `quietly` in `mosaic_check/src/body/call.rs` looks at values and at the block, and not at `ArgKind::On`.
 - **`local/space-3d`**, step 2, and this branch change no common file but this report. Whoever joins the second of them writes `Mesh::disc(a, 0.0)` for `Mesh::disc(a)` in `mosaic_space/src/made.rs`, because a disc has a hole there. What this step wished for is there too: `set_before` for another order of things, `View::content` for padding that isn't equal, and a `remove` that takes the same time however many things there are. With them, `settle` in `mosaic_space/src/lib.rs` needn't add all things again, and `Larger` in `src/camera.rs` goes. That belongs to step 3.
 - **Colored glass in front of nothing is gray**, which is the renderer's: `Mesh(.sphere(1), material: .glass(#20a050))` in a scene on a white page is #a3a3a3 in the middle, in front of a white wall #a7d9ba, and with `visible: true` #36a25e. A picture has one opacity for all three colors, and `Cover::Glass` in `mosaic_3d/src/surface.rs` takes the largest of the three shares that go through. Two ways out: the smallest share as the opacity and the rest as color, where nothing is behind it, which is exact on white. Or the scene paints over its own `background` if that is one color, which is always exact.
 - **`language-3`**, which is handed in: step 3 needs `event != none` (`275be1ba`) and defaults in the cases of enums (`6b70c37d`). Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
@@ -264,6 +286,12 @@ With each step come its cases in `check/tests/cases`, what the skill and the gui
 
 ### Step 2: the renderer (900 lines)
 1 to 9 [below](#what-the-renderer-lacks), only in `mosaic_3d`.
+
+**Built on `local/space-3d`** (`f2df9df13`), and stopped there with the other machines, before it was ready. Its report still says `working`. It has this branch at `9aee461f1` in it. `mosaic_3d` and `mosaic_space` pass all of their 130 tests on a Mac, with Metal, too, and the pictures of both painters look the same. What is left before it can be joined:
+1. Take in this branch again.
+2. Make `crates/mosaic_3d/src/gpu/packed.spv` again: `python3 ci/spirv.py <folder>`, with `glslang`, `spirv-opt` and `spirv-val` 1.4.370, which the Mac doesn't have. The list of modules in the script is up to date. Until then nothing can be painted with Vulkan on that branch, and `the_shaders_are_those_of_the_texts` fails. Metal and OpenGL don't use the file. Then try Vulkan.
+3. Correct two tests in `crates/mosaic_3d/src/scene/slow.rs`, which fail with `SCENES=400 SEED=5000` by their own mistakes. `seen_places_are_what_every_triangle_says` makes places that are NaN in the scenes 5057 and 5331, where the box around everything is empty: leave those out. `hits_are_what_every_triangle_says` found no wrong ray, but wants more than half as many hits as misses, and had 5,273 to 10,727: a third is enough.
+4. Run `mosaic_interp --features check --test space` with the new renderer, and clippy. Neither was done.
 
 ### Step 3: the rest of the library (3,000 to 3,500 lines)
 - `std/ui/scene3d.mos` whole, `std/core/vectors.mos` with question 4. Messages: `space.outside` and `space.flat` with their fixes where a value is shown (`check/src/body/view/block.rs:200, 251`), two roots (`root.rs:45`), `must_have` for labels (`call.rs:539`), `space.argument` with the words of other libraries, `space.px`, and `Material(#ff0000)` and `float3(1, 0, 0)` as the fixes for a color and a tuple. A template with an argument that things don't have is an error where a thing uses it. `self.width` in a thing is found where `self.width` is. `lsp/src/actions.rs:180` and `completion/values.rs`.
