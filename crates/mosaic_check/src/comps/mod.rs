@@ -6,14 +6,17 @@
 //! that need to know what every function does come last, in [`rules`].
 
 mod events;
+mod gesture;
 mod members;
-mod primitive;
+mod platform;
 pub(crate) mod rules;
 mod services;
 mod signature;
+pub(crate) mod specs;
 
 use std::rc::Rc;
 
+use gesture::Phase;
 use mosaic_abi::NodeKind;
 use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::{
@@ -61,6 +64,8 @@ pub(crate) enum ViewTarget {
     Comp(CompId),
     /// A node with an instance that draws, arranges or shows it.
     Canvas(CompId, NodeKind),
+    /// Nothing that is shown: a gesture, which `use` attaches to a view.
+    Gesture(CompId),
     /// Nothing: this only declares what every view takes.
     Every,
 }
@@ -77,7 +82,9 @@ impl ViewSig {
     /// The component behind it.
     pub fn comp(&self) -> Option<CompId> {
         match self.target {
-            ViewTarget::Comp(comp) | ViewTarget::Canvas(comp, _) => Some(comp),
+            ViewTarget::Comp(comp) | ViewTarget::Canvas(comp, _) | ViewTarget::Gesture(comp) => {
+                Some(comp)
+            }
             _ => None,
         }
     }
@@ -118,6 +125,7 @@ pub(crate) enum Sort {
     Service(ServiceId),
     /// `layout`, `draw` or `platform`.
     Primitive,
+    Gesture,
     /// Made for a function outside of components that returns a view.
     Made,
     /// The shape of a template.
@@ -161,6 +169,8 @@ pub(crate) enum CodeRole {
     Watch,
     /// Anything in the views.
     View,
+    /// A statement in a `spec`.
+    Spec,
 }
 
 /// What is known of a component, next to [`mosaic_ir::Component`].
@@ -185,14 +195,20 @@ pub(crate) struct CompInfo<'a> {
     pub codes: Vec<Noted>,
     /// Members in the order in which they are written.
     pub written: Vec<Written<'a>>,
+    /// The specs of a layout or drawing, whose members aren't in `written`.
+    pub specs: &'a [ast::Spec],
     /// Cells that need themselves, which was reported.
     pub circles: Set<CellId>,
     /// Where `self.width` or `self.height` is used first.
     pub sizes: Vec<(Symbol, Span)>,
+    /// The phases of a gesture.
+    pub phases: Vec<Phase<'a>>,
     /// Loops over views without a `key`.
     pub loops: Vec<Loop>,
     /// Services and contexts that were reported as missing, with the fix that adds them.
     pub missing: Set<Symbol>,
+    /// It is a copy of this one, in which mistakes are reported.
+    pub copy_of: Option<CompId>,
     /// The function that it was made for.
     pub made_for: Option<FuncId>,
     /// For what was made for a function: whether it has one root view, if somebody has asked.
@@ -307,10 +323,13 @@ impl<'a> Checker<'a> {
             used: Set::default(),
             codes: Vec::new(),
             written: Vec::new(),
+            specs: &[],
             circles: Set::default(),
             sizes: Vec::new(),
+            phases: Vec::new(),
             loops: Vec::new(),
             missing: Set::default(),
+            copy_of: None,
             made_for: None,
             has_root: None,
             is_broken: false,
@@ -401,6 +420,7 @@ impl<'a> Checker<'a> {
     pub fn comp_word(&self, comp: CompId) -> &'static str {
         match self.comps[comp].sort {
             Sort::Service(_) => "service",
+            Sort::Gesture => "gesture",
             _ => "component",
         }
     }

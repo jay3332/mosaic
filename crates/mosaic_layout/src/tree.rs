@@ -186,6 +186,8 @@ pub struct NodeCache {
     /// See [`NodeCache::wants`].
     wants_values: Cell<(f32, f32)>,
     wants_cases: Cell<u8>,
+    /// How many `layout`s it is inside of, up to 64. Known with its content widths.
+    pub(crate) around: Cell<u8>,
     /// Grid column.
     pub(crate) column: Cell<u16>,
     /// Grid row, or line of a flow.
@@ -198,7 +200,8 @@ pub struct NodeCache {
     pub(crate) width: Cell<f32>,
     /// Height of its content at that width, padding and border included, before the node's own extents and limits.
     pub(crate) natural_height: Cell<f32>,
-    /// Distance from its top to its first baseline.
+    /// Distance from its top to its first baseline. That of a `layout` is its bottom edge, so there it holds the bits of a place in
+    /// [`Layout::runs`](crate::Layout).
     pub(crate) baseline: Cell<f32>,
     /// Height that what is inside it was placed for. That of `rect`, unless it takes up only a part of its room.
     /// While an update looks for its path, the distance from the root of nodes on it: one more field wouldn't fit in a cache line.
@@ -352,6 +355,8 @@ impl Flags {
     pub const FOLDED: Self = Self(1 << 28);
     /// A child on its line has `FOLDED`.
     pub const FOLDS: Self = Self(1 << 29);
+    /// A `layout` that last ran for a height, and not to find its own.
+    pub const RAN_FOR_HEIGHT: Self = Self(1 << 30);
     /// Scrolls sideways, so its content doesn't keep it wide.
     pub const HIDES_X: Self = Self(1 << 26);
     /// Pictures, and whatever has a ratio.

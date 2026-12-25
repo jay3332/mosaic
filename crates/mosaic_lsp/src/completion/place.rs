@@ -8,7 +8,9 @@ use std::sync::Arc;
 use mosaic_base::{Span, Symbol};
 use mosaic_check::Project;
 use mosaic_syntax::Parsed;
-use mosaic_syntax::ast::{ExprKind, Func, ItemKind, MemberKind, StmtKind, ThemeEntry, TypeKind};
+use mosaic_syntax::ast::{
+    ArgKind, ExprKind, Func, ItemKind, MemberKind, StmtKind, ThemeEntry, TypeKind,
+};
 use mosaic_syntax::token::{Token, TokenKind};
 
 use crate::question::Question;
@@ -71,10 +73,27 @@ pub enum Place {
     Group,
     /// A token in a group of a theme.
     Token(Symbol),
-    /// A setting of an app.
-    Setting,
+    /// One of a few names that only mean something there.
+    Fixed(Fixed),
     /// Something of which there is no list, such as a name that is being invented.
     Nothing,
+}
+
+/// Names that the language has for one place.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fixed {
+    /// `targets { web }`
+    Target,
+    /// `window Main(width: 960px)`
+    WindowArgument,
+    /// `vary dark in …`
+    Dimension,
+    /// `judge contrast`
+    Measure,
+    /// `impl simd`
+    Version,
+    /// `verify exhaustive`
+    Proof,
 }
 
 /// What has begun before a place, and goes on there.
@@ -95,6 +114,15 @@ pub enum Next {
     Signature,
     /// `service A` and `template A`
     Name,
+    /// `render A()` and `test "a"`
+    Rendered {
+        /// Services can still be given.
+        with: bool,
+        /// A size can still be given.
+        at: bool,
+    },
+    /// `budget a <= b`
+    Budget,
 }
 
 /// The declaration around a member.
@@ -194,6 +222,11 @@ impl Probe {
         if let Some(next) = self.next() {
             return Place::Next(next);
         }
+        match self.around.before.map(|token| token.kind) {
+            Some(TokenKind::Impl) => return Place::Fixed(Fixed::Version),
+            Some(TokenKind::Verify) => return Place::Fixed(Fixed::Proof),
+            _ => {}
+        }
         let path = path_to(&self.parsed().module, self.name);
         let place = path.and_then(|path| self.in_tree(&path));
         place.unwrap_or_else(|| self.in_tokens())
@@ -226,13 +259,19 @@ impl Probe {
         let ends_value = last.is_name()
             || matches!(
                 last,
-                TokenKind::RParen | TokenKind::RBracket | TokenKind::Number | TokenKind::StrEnd
+                TokenKind::RParen
+                    | TokenKind::RBracket
+                    | TokenKind::Number
+                    | TokenKind::Str
+                    | TokenKind::StrEnd
             );
         if last != TokenKind::RBrace && !ends_value {
             return None;
         }
         let mut depth = 0;
         let (mut has_in, mut has_if) = (false, false);
+        // What can still be given to something that is rendered.
+        let (mut with, mut at_size) = (true, true);
         for (i, token) in before.iter().enumerate().rev() {
             match token.kind {
                 TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => depth += 1,
@@ -263,6 +302,15 @@ impl Probe {
                 TokenKind::Service | TokenKind::Template if i + 2 == before.len() => {
                     return Some(Next::Name);
                 }
+                TokenKind::With => with = false,
+                TokenKind::At => at_size = false,
+                TokenKind::Render if i + 1 < before.len() && (with || at_size) => {
+                    return Some(Next::Rendered { with, at: at_size });
+                }
+                TokenKind::Test if i + 1 < before.len() && with => {
+                    return Some(Next::Rendered { with, at: false });
+                }
+                TokenKind::Budget if i + 1 < before.len() => return Some(Next::Budget),
                 TokenKind::In => has_in = true,
                 TokenKind::For | TokenKind::Forall | TokenKind::Given
                     if last == TokenKind::RBrace || i + 1 == before.len() =>
@@ -304,13 +352,21 @@ impl Probe {
                     _ => Place::Nothing,
                 }
             }
-            (Node::Expr(_), _) => self.value(path),
+            (Node::Expr(_), _) => match explored(path) {
+                Some(found) => Place::Fixed(found),
+                None => self.value(path),
+            },
             (Node::Ident(_), Node::Expr(e)) => match &e.kind {
                 ExprKind::Member { .. } | ExprKind::Implied(_) => Place::Dot,
+                // `render A() with { clock }`
+                ExprKind::Render(_) => Place::Service,
                 _ => Place::Nothing,
             },
             (Node::Ident(_), Node::Pattern(_)) => Place::Dot,
-            (Node::Ident(_), Node::Arg(_)) => Place::ArgumentName,
+            (Node::Ident(_), Node::Arg(_)) => match is_of_window(above) {
+                true => Place::Fixed(Fixed::WindowArgument),
+                false => Place::ArgumentName,
+            },
             (Node::Ident(ident), Node::Handler(handler)) if handler.event.span == ident.span => {
                 Place::Event
             }
@@ -342,7 +398,9 @@ impl Probe {
                 {
                     Place::Member(Inside::Enum)
                 }
-                ItemKind::App(it) if it.name.span != ident.span => Place::Nothing,
+                ItemKind::App(it) if it.targets.iter().any(|target| target.span == ident.span) => {
+                    Place::Fixed(Fixed::Target)
+                }
                 _ => Place::Nothing,
             },
             (Node::Ident(_), Node::Member(member)) => match &member.kind {
@@ -362,7 +420,12 @@ impl Probe {
                 },
                 _ => Place::Group,
             },
-            (Node::Ident(_), Node::Setting(..)) => Place::Setting,
+            (Node::Ident(_), Node::Setting(..)) => match above.first() {
+                Some(Node::Item(item)) if matches!(item.kind, ItemKind::App(_)) => {
+                    Place::Member(Inside::App)
+                }
+                _ => Place::Nothing,
+            },
             _ => Place::Nothing,
         })
     }
@@ -380,7 +443,10 @@ impl Probe {
         let above = &path[..path.len() - 1];
         match above.last() {
             Some(Node::Arg(arg)) => match &arg.kind {
-                mosaic_syntax::ast::ArgKind::Value { name: None, .. } => Place::Argument,
+                ArgKind::Value { name: None, .. } if is_of_window(above) => {
+                    Place::Fixed(Fixed::WindowArgument)
+                }
+                ArgKind::Value { name: None, .. } => Place::Argument,
                 _ => Place::Value,
             },
             Some(Node::Stmt(stmt)) => {
@@ -463,6 +529,8 @@ impl Probe {
         let text = |token: &Token| Symbol::new(self.project.sources().slice(token.span));
         match last {
             Some(TokenKind::On) => return Place::Event,
+            Some(TokenKind::Vary | TokenKind::Across) => return Place::Fixed(Fixed::Dimension),
+            Some(TokenKind::Judge) => return Place::Fixed(Fixed::Measure),
             Some(TokenKind::Use) => return Place::Template { of: None },
             Some(TokenKind::Set) => return Place::Set { of: None },
             Some(TokenKind::Consume | TokenKind::Needs) => return Place::Service,
@@ -594,6 +662,33 @@ fn target(path: &[Node]) -> Option<Symbol> {
         },
         _ => None,
     })
+}
+
+/// Whether an argument at the end of a path is one of a window.
+fn is_of_window(path: &[Node]) -> bool {
+    matches!(path, [.., Node::Item(item), Node::Arg(_)] if matches!(item.kind, ItemKind::App(_)))
+}
+
+/// What a value directly in an `explore` stands for.
+fn explored(path: &[Node]) -> Option<Fixed> {
+    let [Node::Item(item), rest @ ..] = path else {
+        return None;
+    };
+    let ItemKind::Explore(explore) = &item.kind else {
+        return None;
+    };
+    let [Node::Expr(e), ..] = rest else {
+        return None;
+    };
+    let mut dimensions = explore.vary.iter().chain(&explore.across);
+    if explore
+        .judge
+        .as_ref()
+        .is_some_and(|judge| judge.span == e.span)
+    {
+        return Some(Fixed::Measure);
+    }
+    (rest.len() == 1 && dimensions.any(|(what, _)| what.span == e.span)).then_some(Fixed::Dimension)
 }
 
 /// The component that is used around a place.

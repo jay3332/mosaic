@@ -72,7 +72,8 @@ impl<'a> Checker<'a> {
                 let params = info.source.params();
                 let has_self = info.sig.as_ref().is_some_and(|s| s.this.is_some());
                 let written = param.checked_sub(u32::from(has_self))?;
-                let value = params.get(written as usize)?.default.as_ref()?;
+                let mut params = params.iter().filter(|p| !p.is_out);
+                let value = params.nth(written as usize)?.default.as_ref()?;
                 let program = &self.program.funcs[func];
                 let generics = program.generics.clone();
                 let local = &program.locals.raw[param as usize];
@@ -241,7 +242,7 @@ impl<'a> Checker<'a> {
                 .as_ref()
                 .map_or(0, |s| usize::from(s.this.is_some()));
             let mut defaults: Vec<Option<Code>> = vec![None; params as usize];
-            for (i, param) in written.iter().enumerate() {
+            for (i, param) in written.iter().filter(|p| !p.is_out).enumerate() {
                 if param.default.is_some() {
                     let at = first + i;
                     let ty = self.program.funcs[id].locals.raw[at].ty;

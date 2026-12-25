@@ -60,7 +60,7 @@ pub(crate) struct TemplateInfo<'a> {
 /// What the name after `use` stands for.
 pub(crate) enum Used {
     Template(TemplateId),
-    Gesture(OtherId),
+    Gesture,
 }
 
 impl<'a> Checker<'a> {
@@ -315,7 +315,7 @@ impl<'a> Checker<'a> {
         }
         if let Some(gesture) = all.gesture {
             self.index.refer(last.span, self.others[gesture].def);
-            return Some(Used::Gesture(gesture));
+            return Some(Used::Gesture);
         }
         // The mistake can be in the head of the template.
         if all

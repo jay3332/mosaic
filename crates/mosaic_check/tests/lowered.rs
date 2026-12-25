@@ -1,4 +1,5 @@
-//! What components become: `tests/lowered.txt` has programs, each with its component `Page` after `=>`, as `print` shows it.
+//! What components become: `tests/lowered.txt` has programs, each with its component `Page` after `=>`, as `print` shows it,
+//! and with the copies of components that templates have asked for.
 //! `UPDATE=1` writes what is found into the file, for everybody to read.
 
 mod common;
@@ -25,7 +26,7 @@ fn without_numbers(text: &str) -> String {
     out + rest
 }
 
-/// The component `Page` of a program.
+/// The component `Page` of a program, and copies.
 fn page(source: &str) -> String {
     let project = project(source);
     let checked = check_all(&project);
@@ -40,7 +41,12 @@ fn page(source: &str) -> String {
         .iter()
         .position(|c| c.name == "Page" && !project.is_std(c.span.file));
     let page = CompId(page.expect("a component `Page`") as u32);
-    let shown = without_numbers(&print::component(&checked.program, page));
+    let mut shown = without_numbers(&print::component(&checked.program, page));
+    for (id, comp) in comps.iter_enumerated() {
+        if comp.path.as_str().contains('+') {
+            shown.push_str(&without_numbers(&print::component(&checked.program, id)));
+        }
+    }
     let problems = sound(checked.program);
     assert!(problems.is_empty(), "{problems:#?}\nin {source}");
     shown

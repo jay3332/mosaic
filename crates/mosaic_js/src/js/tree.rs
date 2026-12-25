@@ -423,7 +423,7 @@ impl Expr {
 
     /// `!a`, or the opposite comparison.
     #[must_use]
-    pub fn not(self) -> Self {
+    pub fn negated(self) -> Self {
         match self {
             Self::Bool(b) => Self::Bool(!b),
             Self::Binary(op, sides) if op.opposite().is_some() => {

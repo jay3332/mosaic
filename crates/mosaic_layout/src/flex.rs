@@ -2,6 +2,8 @@
 
 use std::cmp::Ordering;
 
+use crate::UNLIMITED;
+
 /// One view on a line.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Item {
@@ -11,7 +13,7 @@ pub(crate) struct Item {
     pub inner: f32,
     /// Lower limit.
     pub min: f32,
-    /// Upper limit; NaN when there is none. The lower limit wins.
+    /// Upper limit. The lower limit wins.
     pub max: f32,
     /// Weight for growing.
     pub grow: f32,
@@ -27,13 +29,13 @@ pub(crate) struct Item {
 }
 
 impl Item {
-    /// A view that keeps the size `base`, which includes `inset`, its padding and border.
+    /// A view that keeps the size `base`, which includes `inset`, its padding and border. `max` is NaN if there is no upper limit.
     pub fn new(base: f32, inset: f32, min: f32, max: f32) -> Self {
         Self {
             base: base.max(inset),
             inner: (base - inset).max(0.0),
             min: min.max(inset),
-            max,
+            max: max.min(UNLIMITED),
             grow: 0.0,
             shrinks: false,
             room: 1.0,

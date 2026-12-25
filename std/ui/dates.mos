@@ -58,13 +58,7 @@ export component Calendar {
     },
   ) {
     Row(gap: space.xs) {
-      Text(
-        month.text(.month),
-        font: font.label.semibold,
-        fill: true,
-        pad_start: space.sm,
-        live: .polite,
-      )
+      Text(month.text(.month), font: font.label.semibold, fill: true, pad_start: space.sm, live: .polite)
       IconButton(icon: .chevron_left, label: "Previous month", on click => turn(-1))
       IconButton(icon: .chevron_right, label: "Next month", on click => turn(1))
     }

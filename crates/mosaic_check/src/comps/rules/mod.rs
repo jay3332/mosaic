@@ -2,6 +2,7 @@
 //! what its views hold, directly or through other components.
 
 mod endless;
+mod floors;
 mod keys;
 mod labels;
 mod missing;
@@ -25,6 +26,7 @@ impl Checker<'_> {
         self.keys();
         self.labels();
         self.sizes();
+        self.floors();
         self.endless_views();
         self.service_circles();
         self.missing_implementations();
@@ -59,7 +61,8 @@ impl Checker<'_> {
             );
         }
         // Others see everything of a service, and a drawing has nothing else.
-        if self.comps[comp].sort != Sort::Component || self.has_mistake(comp) {
+        let sort = self.comps[comp].sort;
+        if !matches!(sort, Sort::Component | Sort::Gesture) || self.has_mistake(comp) {
             return;
         }
         let members = self.comps[comp].members.clone();
@@ -82,11 +85,13 @@ impl Checker<'_> {
     }
 
     /// Whether an error was reported in the text of a component. What it was meant to use isn't known then.
-    fn has_mistake(&self, comp: CompId) -> bool {
+    pub fn has_mistake(&self, comp: CompId) -> bool {
         let info = &self.comps[comp];
+        let written = info.written.iter().map(|w| w.member.span);
+        let handlers = info.phases.iter().flat_map(|p| &p.ast.handlers);
+        let parts: Vec<Span> = written.chain(handlers.map(|h| h.span)).collect();
         self.diagnostics.iter().filter(|d| d.is_error()).any(|d| {
-            info.written.iter().any(|w| {
-                let of = w.member.span;
+            parts.iter().any(|of| {
                 of.file == d.span.file && of.start <= d.span.start && d.span.end <= of.end
             })
         })
@@ -147,7 +152,8 @@ impl Checker<'_> {
             let at = last.span.at_end();
             return diagnostic.fix(FixStatus::Certain, title, at, format!(", {joined}"));
         }
-        let Some(first) = own.map(|w| w.member.span).min() else {
+        let phase = info.phases.first().and_then(|phase| self.word_of(phase));
+        let Some(first) = own.map(|w| w.member.span).chain(phase).min() else {
             return diagnostic;
         };
         let text = &self.project.sources.file(first.file).text;

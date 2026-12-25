@@ -332,7 +332,10 @@ impl Checker<'_> {
             Def::Trait(_) => ChoiceKind::Trait,
             Def::Func(id) => {
                 ty = self.funcs[id].sig.as_ref().map(|sig| sig.ret);
-                ChoiceKind::Func
+                match self.is_foreign_const(id) {
+                    true => ChoiceKind::Const,
+                    false => ChoiceKind::Func,
+                }
             }
             Def::Const(id) => {
                 self.global(id);

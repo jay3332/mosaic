@@ -48,6 +48,8 @@ pub(crate) const CLIPBOARD: &[u8] = b"\x1b]52;c;?\x1b\\";
 pub(crate) struct Modes {
     pub on: Vec<u8>,
     pub off: Vec<u8>,
+    /// Each of them.
+    all: Vec<(&'static str, &'static str)>,
 }
 
 impl Modes {
@@ -106,8 +108,20 @@ impl Modes {
         out
     }
 
+    /// What has to be sent if others are wanted instead: only the difference.
+    pub fn change_to(&self, others: &Self) -> Vec<u8> {
+        let only = |a: &Self, b: &Self| {
+            let all = a.all.iter().filter(|mode| !b.all.contains(mode));
+            all.copied().collect::<Vec<_>>()
+        };
+        let off = only(self, others).into_iter().rev().map(|(_, off)| off);
+        let on = only(others, self).into_iter().map(|(on, _)| on);
+        off.chain(on).collect::<String>().into_bytes()
+    }
+
     /// The last that is turned on is the first to be turned off.
-    fn pair(&mut self, on: &str, off: &str) {
+    fn pair(&mut self, on: &'static str, off: &'static str) {
+        self.all.push((on, off));
         self.on.extend_from_slice(on.as_bytes());
         self.off.splice(0..0, off.bytes());
     }
@@ -170,6 +184,19 @@ mod tests {
             off.sort();
             assert_eq!(on, off);
         }
+        // Only what is different is sent when more is known.
+        let (few, many) = (Capabilities::default(), &capabilities);
+        let (few, many) = (Modes::new(&few, &options), Modes::new(many, &options));
+        let change = |from: &Modes, to: &Modes| String::from_utf8(from.change_to(to)).unwrap();
+        assert_eq!(
+            change(&few, &many),
+            "\x1b[>4m\x1b[?1016h\x1b[>7u\x1b[?2027h\x1b[?2031h"
+        );
+        assert_eq!(
+            change(&many, &few),
+            "\x1b[?2031l\x1b[?2027l\x1b[<u\x1b[?1016l\x1b[>4;1m"
+        );
+        assert!(change(&few, &few).is_empty());
         let place = String::from_utf8(Modes::place(&capabilities, &options).on).unwrap();
         assert!(place.contains("\x1b]2;AB\x1b\\"));
     }
