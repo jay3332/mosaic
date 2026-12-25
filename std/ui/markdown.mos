@@ -404,7 +404,7 @@ func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<File<T
         text: if is_done {
           text
         } else {
-          with_links(text, link: to => source.pictures[to] ?? page_of(to, file: source.file, addresses) ?? to)
+          with_links(text, link: to => source.pictures[to] ?? page_of(to, file: source.file, addresses: addresses) ?? to)
         },
       )
     }),
