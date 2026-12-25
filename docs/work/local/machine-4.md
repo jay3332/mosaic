@@ -52,8 +52,8 @@ On 25 December, by the plan of 18:32 UTC. Nothing is only here: every branch was
 | --- | --- | --- | --- |
 | `local/attack-12-13-fixes` | `95c6e4b0d` | Joined. 29 more findings of chapters 12 and 13 are not begun, in order in the report | The Mac |
 | `local/attack-fix-layout` | `df980d0bb` | Joined, with two questions. Three findings are not begun | The Mac |
-| `local/browsers` | `7d9164f5f` | `ready`: the first half, with a question. The tests are green in Chromium, Firefox and WebKitGTK, and what still differs is listed with a small program for each. The second half, files in older browsers, real Safari and jobs in `whole.yml`, stands in the report with its tools. Joins without a collision with the shared branch of 20:55 UTC | The cloud |
-| `local/race-web` | `7fd1e41a3` | `ready`, but it collides with the shared branch of 20:55 UTC in seven files, one of them a choice between two ways. The report says which, and what the shared branch costs without it: 28 s in place of 0.4 s for 120 components of one shape. That shape still grows with the square up to 256 calls | The cloud |
+| `local/browsers` | `79c18c472` | `handed over`: the first half is finished, with a question. The tests are green in Chromium, Firefox and WebKitGTK, and what still differs is listed with a small program for each. The second half, files in older browsers, real Safari and jobs in `whole.yml`, stands in the report with its tools. Joins without a collision with the shared branch of 20:55 UTC | The cloud |
+| `local/race-web` | `2ec68f530` | `handed over`: finished, but it collides with the shared branch of 20:55 UTC in seven files, one of them a choice between two ways. The report says which, and what the shared branch costs without it: 28 s in place of 0.4 s for 120 components of one shape. That shape still grows with the square up to 256 calls | The cloud |
 
 All others of this machine are joined: `scene3d`, `meshopt`, `look-text`, `languages`, `words`, `texts`, `direction`, `rivals`.
 
