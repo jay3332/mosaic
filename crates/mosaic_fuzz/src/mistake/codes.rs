@@ -33,8 +33,14 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "asset.font",
         "it depends on the fonts of the package, and `family` with another name is right with `.native`",
     ),
-    ("asset.kind", "the right program needs a file in its package"),
-    ("asset.missing", "the right program needs a file in its package"),
+    (
+        "asset.kind",
+        "the right program needs a file in its package",
+    ),
+    (
+        "asset.missing",
+        "the right program needs a file in its package",
+    ),
     ("export.name", "only building a library says it"),
     ("export.type", "only building a library says it"),
     (

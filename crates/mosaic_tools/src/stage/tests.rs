@@ -594,9 +594,10 @@ fn a_thousand_values_that_need_each_other() {
     }
     source += "}\n";
     let look = move || {
-        let stage = open_one(&workspace(&[("main.mos", &source)]), "App", &[]);
+        let mut stage = open_one(&workspace(&[("main.mos", &source)]), "App", &[]);
         assert_eq!(stage.stop().map(|stop| stop.message), None);
-        assert!(words(&stage).contains("1001"), "{}", words(&stage));
+        let shown = words(&mut stage);
+        assert!(shown.contains("1001"), "{shown}");
     };
     // As the command does it.
     let roomy = std::thread::Builder::new().stack_size(128 << 20);
