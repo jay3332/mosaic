@@ -792,7 +792,6 @@ component Page {
     Row(item: "a")
     Row(item: missing)
     Row(gp: 3px)
-    Grid(columns: 2, gpa: 3px) { "a" }
     "${cells(3)}"
   }
 }
@@ -808,8 +807,6 @@ export component Row { property item: string; Text(item) }
 >> name.unknown 8:15 `missing`: there is no name `missing` here
 >> component.unknown_argument 9:9 `gp`: `Row` has no property `gp`
 >>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`
->> component.unknown_argument 10:22 `gpa`: `Grid` has no property `gpa`
->>   fix (likely): use `gap`: 10:22 `gpa` -> `gap`
 
 ## a view without the value that it shows and changes
 

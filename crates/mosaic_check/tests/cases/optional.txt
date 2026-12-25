@@ -297,14 +297,14 @@ func same(name: string?) -> bool = name ?? "" == "Ana"
 func in_order(open: bool?, n: int) -> bool = open ?? n > 1
 func with_parentheses(items: List<float>) -> bool = items.last ?? (0.0 > 1.0)
 func after(name: string?) -> int = if name ?? "" != "a" { 1 } else { 2 }
->> type.mismatch 1:56 `0.0 > 1.0`: `>` is worked out before `??`, so this is a `bool`
->>   fix (certain): write `(items.last ?? 0.0) > …`: 1:42 `` -> `(`, 1:59 `` -> `)`
->> type.mismatch 2:44 `"" == "Ana"`: `==` is worked out before `??`, so this is a `bool`
->>   fix (certain): write `(name ?? "") == …`: 2:36 `` -> `(`, 2:46 `` -> `)`
+>> type.mismatch 1:56 `0.0 > 1.0`: `??` takes all of this as the other value, which is a `bool` and not a `float`
+>>   fix (certain): replace `none` first: 1:42 `` -> `(`, 1:59 `` -> `)`
+>> type.mismatch 2:44 `"" == "Ana"`: `??` takes all of this as the other value, which is a `bool` and not a `string`
+>>   fix (certain): replace `none` first: 2:36 `` -> `(`, 2:46 `` -> `)`
 >> type.mismatch 4:53 `items.last ?? (0.0 > 1.0)`: this is a `float`, and a `bool` is expected
 >> type.mismatch 4:67 `(0.0 > 1.0)`: this is a `bool`, and a `float` is expected
->> type.mismatch 5:47 `"" != "a"`: `!=` is worked out before `??`, so this is a `bool`
->>   fix (certain): write `(name ?? "") != …`: 5:39 `` -> `(`, 5:49 `` -> `)`
+>> type.mismatch 5:47 `"" != "a"`: `??` takes all of this as the other value, which is a `bool` and not a `string`
+>>   fix (certain): replace `none` first: 5:39 `` -> `(`, 5:49 `` -> `)`
 
 ## what `!` and `??` belong to
 
