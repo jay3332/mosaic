@@ -67,8 +67,10 @@ component C {
   computed first: string = code.split("\n").first ?? code
   func bigger() { font += 1 }
   // The token, though a number has no `body` that could be meant.
-  Text("$code ${code.count} $font", font: font.body, on click => bigger())
-  Text(first, color: code.keyword)
+  Column {
+    Text("$code ${code.count} $font", font: font.body, on click => bigger())
+    Text(first, color: code.word)
+  }
 }
 func faded(color: Color) -> Color = color.faded(50%)
 
@@ -76,7 +78,7 @@ func faded(color: Color) -> Color = color.faded(50%)
 component A {
   property color: Color = color.accnt
   state space = 1
-  Text("Hi", color: color.accnt, on click { space.md = 3  color = color.text })
+  Text("$space", color: color.accnt, on click { space.md = 3; space.halves(); color = color.text })
 }
 component B { Text("Hi", color: color) }
 >> 
