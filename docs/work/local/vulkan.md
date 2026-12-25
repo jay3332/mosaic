@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 15:52 UTC
+Updated: 2026-12-25 16:32 UTC
 Paths: `crates/mosaic_shader`, `crates/mosaic_vulkan`, `crates/mosaic_spirv` and `docs/work/findings/nvidia-vulkan-threads.md` (all new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -100,6 +100,18 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | `mosaic_shader`: unit tests, `check`, `validate`, `processor`, 11:52 UTC | 7, 8, 4 and 1 pass. `processor` failed first, see `cases.mos` in *For others* |
 | `cargo check -p mosaic_vulkan -p mosaic_compute -p mosaic_spirv --all-targets --target x86_64-pc-windows-gnu`, 12:08 UTC | No error and no warning |
 
+**HLSL**, with the layer as well. The texts of the first two rows are from the program of 14:14 UTC and were spelled as today by a script (`respell.py`), before `dxc` got them. All scripts are in `~/mosaic-work/scratch/hlsl`.
+
+| What | What came out |
+| --- | --- |
+| `new-seeds.sh card 1 6` and `card 31 60`, 16:02 to 16:13 UTC: all functions, and random ones of 36 seeds | 63,600 and 864,000 runs, all as in the interpreter. `dxc` warned about nothing, neither for DXIL nor for SPIR-V |
+| The same on lavapipe, Mesa 23.2.1 | Of 36 seeds, seven have a function that gives a wrong zero or no NaN (37, 41, 43, 45, 47, 51, 55). The modules of `mosaic_spirv` give the same there, and with Mesa 26.2.4 all are right, so it is a mistake of the older Mesa |
+| `arms.sh card arms_float1` and `arms_single1`, 16:14 to 16:22 UTC: random functions with short branches, without the barriers of `mosaic_spirv` | 13 of 555 with `float` and 2 of 555 with whole numbers are wrong. With `DeviceMemoryBarrier()` in each branch, none of these |
+| `arms.sh card arms_products`: functions that were made for the mistake with products | 53 of 216 are wrong |
+| `tiny/`: twelve operations with numbers below 1.2e-38 on the card | Without `-denorm preserve`, sums, products, quotients and `x > 0.0` take them for 0. With it, only `sqrt` does, but the driver doesn't offer that mode, and the layer complains |
+| `fxc/fxc.sh`: the DLL of Windows, with Wine | All 600 functions of the seeds 100 to 109 compile. As they were spelled before, 225 didn't |
+| `gh workflow run try.yml --ref local/vulkan-hlsl -f crates='mosaic_shader' -f system=windows-latest`, 16:10 UTC, run 51812339534 | All pass: unit tests 12, `check` 12, `direct3d` 6 with WARP, `processor` 7, `validate` 4 |
+
 ## How to go on
 **Step 1, kernels**, is there. What is open:
 - **The lock around pipelines has run with the library on GitHub (`local/vulkan-try`, which isn't needed any more, because this branch has the shared one in it now), but not on the card yet**, because there was no time left for a build here. Do that first: `cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute --no-run`, then the programs through `small`, each with `timeout 60`. `functions` with its tests side by side should pass ten times, on two processors as well (`taskset -c 10-11`), where one of three runs lost the card before. Until then, tests on the card run with `--test-threads 1`. After a loss, `nvidia-smi --query-gpu=gpu_recovery_action --format=csv` has to say `None`.
@@ -116,7 +128,8 @@ What the next steps can use:
 - `mosaic_spirv::pixel` translates both texts of `mosaic_shader::Pixel::glsl`, with the bindings of step 2. It writes the barriers for NVIDIA's compiler too, and `Card::module` takes them out for others. The fixed shaders come from `glslang` without them: nobody has looked whether one of them is computed wrong, nor what barriers cost in pictures.
 
 **HLSL.** What is there: `crates/mosaic_compute/tests/hlsl.rs` takes the functions and kernels that `mosaic_shader` writes in HLSL, makes DXIL and SPIR-V of them with `dxc` 1.10.0.5607, which has to say nothing about them, and compares what the SPIR-V gives on the card and on lavapipe with the interpreter: all functions of `cases.mos`, also with the edges of all types and optimized, kernels, lists, and random functions. It needs `DXC=<path>`, and does nothing without it. `crates/mosaic_shader/tests/direct3d.rs` does the same on Windows with `D3DCompile` and Direct3D 11, on a card if there is one and with WARP. What is open:
-- No card has run DXIL or anything else with Direct3D, only WARP has. Nobody knows whether NVIDIA's driver for Direct3D makes the mistakes of the one for Vulkan, which are in short branches and products. If it does, `DeviceMemoryBarrier()` may stand in a branch in HLSL, so the cure of `mosaic_spirv` is possible there. Nothing writes it now.
+- No card has run DXIL or anything else with Direct3D, only WARP has. Nobody knows whether NVIDIA's driver for Direct3D makes the mistakes of the one for Vulkan, which are in short branches and products of sums. If it does, `DeviceMemoryBarrier()` in a branch helps, as measured with Vulkan. Nothing writes it now.
+- **When `local/nvidia-arms` and `local/nvidia-products` come in**, `cases.mos` and the random functions have such branches and products, and only the text for WebGPU gets the cures. Through `dxc`, they will be wrong on a card of NVIDIA, and a product can make a loop endless there. So either HLSL gets the cures too (`can_mix_up` in `dialect.rs`, and `Body::factors`), which is safer for Direct3D as well, or `hlsl.rs` leaves out that card for these, as it does for short branches now.
 - There is no device for Direct3D. `Kernel::hlsl` and the registers are ready for one.
 
 **Step 2, the painter.** Before each text come the numbers as a block (`target`, `u[16]`) at binding 0, and `t0` to `t4` at 1 to 5. Positions are those of Metal, with a viewport of negative height. `out` and `in` get their places by name, and attributes with 16 bits become `ivec4`.
