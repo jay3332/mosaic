@@ -15,6 +15,7 @@ const CTRL: u32 = 29;
 const ESCAPE: u32 = 1;
 const A: u32 = 30;
 const X: u32 = 45;
+const C: u32 = 46;
 const V: u32 = 47;
 
 fn script() -> PathBuf {
@@ -117,6 +118,11 @@ fn shares_the_clipboard(desk: &mut Desk) {
     assert!(other.status().unwrap().success());
     desk.chord(CTRL, V);
     probe.wait_for(&["notice Clipboard", "Grüße 语 🙂"]);
+    // What we copy ourselves replaces it for everybody, also for us.
+    desk.chord(CTRL, C);
+    until("the short text arrives", || clipboard(desk) == "copied ");
+    desk.chord(CTRL, V);
+    probe.wait_for(&["notice Clipboard", "Some(\"copied \")"]);
 }
 
 /// Copies something in the moment in which the program ends.

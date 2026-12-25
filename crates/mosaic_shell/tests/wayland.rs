@@ -187,15 +187,6 @@ fn the_clipboard_goes_both_ways() {
     // Our own text comes back without the server.
     user.chord(CONTROL, V);
     probe.wait_for(&["Clipboard", "Some(\"copied a\")"]);
-    // It stays in the background, so nobody may wait for its output.
-    let quietly = |command: &mut Command| {
-        let status = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        assert!(status.unwrap().success());
-    };
     quietly(
         sway.command("sh")
             .args(["-c", "wl-copy < \"$0\""])
@@ -226,6 +217,58 @@ fn stop(program: &Running, stopped: bool) {
     };
     // SAFETY: a signal to a child that hasn't been waited for.
     unsafe { libc::kill(program.0.id() as i32, signal) };
+}
+
+/// Runs a program that stays in the background, so nobody may wait for its output.
+#[track_caller]
+fn quietly(command: &mut Command) {
+    let status = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    assert!(status.unwrap().success());
+}
+
+/// The server refuses a copy after somebody else has copied something, until there is another key or button, and says nothing about it.
+#[test]
+fn a_copy_that_was_refused_is_not_on_the_clipboard() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("refused", "").filter(|_| installed(&["wl-copy", "wl-paste"]))
+    else {
+        return;
+    };
+    let mut user = User::new(&sway.socket(), false);
+    let mut probe = sway.probe(&[("PROBE_TOLD", "1")]);
+    focus(&mut user, &mut probe);
+    let paste = || output(sway.command("wl-paste").arg("-n"));
+    let mut agree = |sent: &str, there: &str| {
+        probe.tell(&format!("copy {sent}"));
+        // At once, and when the server has answered.
+        probe.tell("v");
+        probe.wait_for(&["Clipboard"]);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(paste(), there);
+        probe.tell("v");
+        probe.wait_for(&[&format!("Some({there:?})")]);
+    };
+    agree("first", "first");
+    agree("second", "second");
+    quietly(sway.command("wl-copy").arg("newer"));
+    agree("late", "newer");
+    agree("later", "newer");
+    user.tap(A);
+    agree("with a key", "with a key");
+    // A window without the keyboard hears of it when it gets that again.
+    let other = sway.probe(&[]);
+    probe.wait_for(&["Focus(false)"]);
+    quietly(sway.command("wl-copy").arg("newest"));
+    probe.tell("copy from behind");
+    probe.wait_for(&["done copy"]);
+    drop(other);
+    probe.wait_for(&["Focus(true)"]);
+    probe.tell("v");
+    probe.wait_for(&["Some(\"newest\")"]);
 }
 
 #[test]

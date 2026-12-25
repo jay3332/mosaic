@@ -237,6 +237,7 @@ impl Wayland {
         if e.is(&WL_POINTER) {
             self.on_pointer(e);
         } else if e.is(&WL_CALLBACK) {
+            self.copy_decided(e);
             if let Some(w) = self
                 .windows
                 .iter_mut()

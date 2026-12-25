@@ -83,14 +83,25 @@ struct Write {
     done: usize,
 }
 
+/// What we have put on the clipboard.
+struct Copy {
+    source: Proxy,
+    text: Rc<str>,
+    /// A name among its types that no other copy has.
+    mark: String,
+    /// Comes when the server has taken or refused it.
+    asked: Option<Proxy>,
+    /// The server has told us since then what is on the clipboard.
+    settled: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Data {
     device: Option<Proxy>,
     offers: Vec<Offer>,
     selection: Option<Proxy>,
     drag: Option<Drag>,
-    /// What we have put on the clipboard, while it is there.
-    source: Option<(Proxy, Rc<str>)>,
+    copy: Option<Copy>,
     /// The server only takes it as the answer to a key or a button, and there was none yet.
     waiting: Option<Rc<str>>,
     /// Until when somebody may want what we copied.
@@ -114,8 +125,8 @@ impl Data {
         for offer in self.offers.drain(..) {
             c.end(offer.proxy, wl_data_offer::DESTROY);
         }
-        if let Some((source, _)) = self.source.take() {
-            c.end(source, wl_data_source::DESTROY);
+        if let Some(copy) = self.copy.take() {
+            copy.destroy(c);
         }
         if let Some(device) = self.device.take() {
             if c.version(device) >= 2 {
@@ -174,14 +185,21 @@ impl Data {
         true
     }
 
+    /// The text on the clipboard, if it is ours. The server doesn't say so when it refuses a copy, because somebody has copied something else after
+    /// our last key or button.
+    fn own_text(&self) -> Option<&Rc<str>> {
+        let copy = self.copy.as_ref()?;
+        let is_there = !copy.settled || self.types(self.selection).contains(&copy.mark);
+        is_there.then_some(&copy.text)
+    }
+
     pub(super) fn read_clipboard(
         &mut self,
         c: &Connection,
         request: RequestId,
         queue: &mut VecDeque<Item>,
     ) {
-        let own = self.waiting.as_ref().or(self.source.as_ref().map(|s| &s.1));
-        if let Some(text) = own {
+        if let Some(text) = self.waiting.as_ref().or(self.own_text()) {
             queue.push_back(Item::Notice(Notice::Clipboard(
                 request,
                 Some(text.to_string()),
@@ -264,6 +282,15 @@ impl Data {
                     queue.push_back(Item::Event(window, Event::Drop(drop)));
                 }
             }
+        }
+    }
+}
+
+impl Copy {
+    fn destroy(self, c: &Connection) {
+        c.end(self.source, wl_data_source::DESTROY);
+        if let Some(asked) = self.asked {
+            c.destroy(asked);
         }
     }
 }
@@ -375,11 +402,32 @@ impl Wayland {
         for kind in TEXT {
             c.call(source, wl_data_source::OFFER, &[Arg::Text(&c_text(kind))]);
         }
+        let mark = format!("application/x-mosaic-copy-{:x}", now().to_bits());
+        c.call(source, wl_data_source::OFFER, &[Arg::Text(&c_text(&mark))]);
         let args = [Arg::Object(source), Arg::Uint(serial)];
         c.call(device, wl_data_device::SET_SELECTION, &args);
         self.data.wanted = now() + LINGER[0];
-        if let Some((old, _)) = self.data.source.replace((source, text)) {
-            c.end(old, wl_data_source::DESTROY);
+        let copy = Copy {
+            source,
+            text,
+            mark,
+            asked: Some(c.sync()),
+            settled: false,
+        };
+        if let Some(old) = self.data.copy.replace(copy) {
+            old.destroy(c);
+        }
+    }
+
+    /// The server has taken our copy or refused it.
+    pub(super) fn copy_decided(&mut self, e: &Incoming) {
+        if let Some(copy) = &mut self.data.copy
+            && copy.asked == Some(e.object)
+        {
+            copy.asked = None;
+            // Only the window with the keyboard hears what is on the clipboard now. The others hear it when they get the keyboard.
+            copy.settled = self.seat.as_ref().is_some_and(|s| s.focus.is_some());
+            self.c.destroy(e.object);
         }
     }
 
@@ -392,7 +440,7 @@ impl Wayland {
             self.handle_events();
             let data = &mut self.data;
             data.writes.retain_mut(|w| !w.finished());
-            let end = match &data.source {
+            let end = match &data.copy {
                 _ if !data.writes.is_empty() => start + LINGER[2],
                 Some(_) => data.wanted,
                 None => return,
@@ -430,23 +478,22 @@ impl Wayland {
                 // SAFETY: the descriptor came with the event and is ours.
                 let pipe = unsafe { File::from_raw_fd(e.int(1)) };
                 set_nonblocking(e.int(1));
-                if let Some((source, text)) = &self.data.source
-                    && *source == e.object
+                if let Some(copy) = &self.data.copy
+                    && copy.source == e.object
                 {
                     self.data.writes.push(Write {
                         pipe,
-                        text: text.clone(),
+                        text: copy.text.clone(),
                         done: 0,
                     });
                     self.data.wanted = now() + LINGER[1];
                 }
             }
             // Something else was copied.
-            wl_data_source::ON_CANCELLED
-                if self.data.source.as_ref().is_some_and(|s| s.0 == e.object) =>
-            {
-                self.data.source = None;
-                self.c.end(e.object, wl_data_source::DESTROY);
+            wl_data_source::ON_CANCELLED => {
+                if let Some(copy) = self.data.copy.take_if(|copy| copy.source == e.object) {
+                    copy.destroy(&self.c);
+                }
             }
             _ => {}
         }
@@ -477,6 +524,9 @@ impl Wayland {
                 let old = std::mem::replace(&mut data.selection, e.object(0));
                 if old != data.selection {
                     data.forget_offer(c, old);
+                }
+                if let Some(copy) = &mut data.copy {
+                    copy.settled = copy.asked.is_none();
                 }
             }
             wl_data_device::ON_ENTER => {
