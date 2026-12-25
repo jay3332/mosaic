@@ -80,6 +80,7 @@ pub(super) fn int(value: i64, ty: IntTy) -> Val {
     };
     Val {
         known: Some(Known::Int(value)),
+        is_data: true,
         ..Val::new(text, Shape::Int(ty))
     }
 }
@@ -124,6 +125,7 @@ impl<'a> Body<'a, '_> {
             ExprKind::Local(id) => match self.shapes[*id] {
                 Some(shape) => Val {
                     varies: self.locals[*id].mutable,
+                    is_data: self.data[*id] && !self.locals[*id].mutable,
                     ..Val::new(self.name(*id), shape)
                 },
                 // It would have had its value from something that was reported.
@@ -153,9 +155,10 @@ impl<'a> Body<'a, '_> {
             ExprKind::Field(value, index) => {
                 let value = self.expr(value);
                 match self.cx.shapes.field(value.shape, *index) {
-                    Some((name, shape)) => {
-                        Val::of(format!("{}.{name}", value.text), shape, &[&value])
-                    }
+                    Some((name, shape)) => Val {
+                        is_data: value.is_data,
+                        ..Val::of(format!("{}.{name}", value.text), shape, &[&value])
+                    },
                     None => value_without(value),
                 }
             }
@@ -321,7 +324,10 @@ impl<'a> Body<'a, '_> {
         };
         let texts: Vec<_> = values.iter().map(|v| v.text.as_str()).collect();
         let text = format!("make_{}({})", self.cx.shapes.name(shape), texts.join(", "));
-        Val::of(text, shape, &values.iter().collect::<Vec<_>>())
+        Val {
+            is_data: values.iter().all(|v| v.is_data),
+            ..Val::of(text, shape, &values.iter().collect::<Vec<_>>())
+        }
     }
 
     fn list(&mut self, items: &'a [Expr], ty: TyId) -> Val {
@@ -456,17 +462,23 @@ impl<'a> Body<'a, '_> {
                             );
                         }
                         let text = format!("({} {symbol} {})", a.text, b.text);
-                        return Val::of(text, a.shape, &[&a, &b]);
+                        return Val {
+                            is_data: op == BinaryOp::BitAnd && a.is_data && b.is_data,
+                            ..Val::of(text, a.shape, &[&a, &b])
+                        };
                     }
                 };
                 let kind = if ty == IntTy::U32 { "uint" } else { "int" };
-                let b = match op {
-                    BinaryOp::Mul => self.factor(&a, &b),
-                    _ => b,
+                let [a, b] = match op {
+                    BinaryOp::Mul => self.factors(&a, &b),
+                    _ => [a, b],
                 };
                 let site = self.site(None);
                 let text = format!("mo_{name}_{kind}(RUN, {}, {}, {site})", a.text, b.text);
-                let result = self.pin(Val::new(text, a.shape));
+                let result = self.pin(Val {
+                    is_data: op == BinaryOp::Mul && a.is_data && b.is_data,
+                    ..Val::new(text, a.shape)
+                });
                 if ty.bits() == 32 {
                     return result;
                 }
@@ -500,15 +512,19 @@ impl<'a> Body<'a, '_> {
                 self.pin(Val::new(text, Shape::Int(IntTy::U32))).text
             }
         };
+        let of = |text: String| Val {
+            is_data: a.is_data,
+            ..Val::of(text, a.shape, &[&a])
+        };
         if op == BinaryOp::Shr {
-            return Val::of(format!("({} >> {by})", a.text), a.shape, &[&a]);
+            return of(format!("({} >> {by})", a.text));
         }
         let text = if ty == IntTy::U32 {
             format!("({} << {by})", a.text)
         } else {
             format!("int(uint({}) << {by})", a.text)
         };
-        self.wrapped(Val::of(text, a.shape, &[&a]), ty)
+        self.wrapped(of(text), ty)
     }
 
     fn convert(&mut self, conversion: Conversion, a: &'a Expr, ty: TyId) -> Val {
@@ -523,11 +539,14 @@ impl<'a> Body<'a, '_> {
             (Conversion::IntToInt, Shape::Int(from), Shape::Int(to)) => match value.known {
                 Some(Known::Int(known)) => int(known, to),
                 _ if (from == IntTy::U32) == (to == IntTy::U32) => Val { shape, ..value },
-                _ => Val::of(
-                    format!("{}({})", self.cx.shapes.name(shape), value.text),
-                    shape,
-                    &[&value],
-                ),
+                _ => Val {
+                    is_data: value.is_data,
+                    ..Val::of(
+                        format!("{}({})", self.cx.shapes.name(shape), value.text),
+                        shape,
+                        &[&value],
+                    )
+                },
             },
             (Conversion::IntToFloat, Shape::Int(_), _) => match value.known {
                 Some(Known::Int(known)) => float(known as f32),

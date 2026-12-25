@@ -71,7 +71,10 @@ impl<'a> Body<'a, '_> {
             let item = self.cx.shapes.buffers[number as usize];
             let site = self.site(None);
             let text = format!("mo_item_{number}(RUN, {}, {site})", position.text);
-            return self.pin(Val::new(text, item));
+            return self.pin(Val {
+                is_data: true,
+                ..Val::new(text, item)
+            });
         }
         let Some((item, count)) = self.cx.shapes.as_list(list.shape) else {
             return Val::error();
@@ -89,6 +92,7 @@ impl<'a> Body<'a, '_> {
             text: format!("{}.at[{at}]", list.text),
             varies: list.varies,
             known: None,
+            is_data: list.is_data,
         }
     }
 

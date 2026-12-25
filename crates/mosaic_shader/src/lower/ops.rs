@@ -28,18 +28,22 @@ pub(super) fn compared(op: BinaryOp, shape: Shape, a: &str, b: &str) -> String {
 }
 
 impl Body<'_, '_> {
-    /// The second factor of a product of whole numbers. NVIDIA's compiler for Vulkan takes some products for 0 whose factors are both a sum with an
-    /// even constant, such as the one in `x * x + x` with `x = b * 5 + 65536`. `^` with a 0 that it doesn't know hides what the factor is made
-    /// of. A constant is no such sum. Functions are put into each other later, so all other products get it.
-    pub fn factor(&self, a: &Val, b: &Val) -> Val {
-        let mut b = b.clone();
-        if self.cx.hides_factors && a.known.is_none() && b.known.is_none() {
-            b.text = match b.shape {
-                Shape::Int(IntTy::U32) => format!("({} ^ mo_zero())", b.text),
-                _ => format!("({} ^ int(mo_zero()))", b.text),
-            };
-        }
-        b
+    /// The factors of a product of whole numbers. NVIDIA's compiler for Vulkan takes some products for 0 whose factors are both a sum with a
+    /// constant, such as the one in `x * x + x` with `x = b * 5 + 65536`. It also makes such products itself: `y * c + y * 8` becomes
+    /// `y * (c + 8)`. `^` with a 0 that it doesn't know hides what a factor is made of. Data as it was read has nothing to hide, and a product
+    /// with a constant is always right.
+    pub fn factors(&self, a: &Val, b: &Val) -> [Val; 2] {
+        let is_right = !self.cx.hides_factors || a.known.is_some() || b.known.is_some();
+        [a, b].map(|factor| {
+            let mut factor = factor.clone();
+            if !is_right && !factor.is_data {
+                factor.text = match factor.shape {
+                    Shape::Int(IntTy::U32) => format!("({} ^ mo_zero())", factor.text),
+                    _ => format!("({} ^ int(mo_zero()))", factor.text),
+                };
+            }
+            factor
+        })
     }
 
     /// `a == b`

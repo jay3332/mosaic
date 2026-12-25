@@ -138,7 +138,8 @@ pub struct Module {
     /// In WGSL, functions may call `mo_zero()` and `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their products and branches right. Who
     /// writes the shader around them has to give these too. The first one is a number that is always 0, which compilers must not know, and the
     /// second one writes something to a buffer if it isn't: `fn mo_zero() -> u32 { return uniforms.zero; }` and
-    /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`.
+    /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`. Whole numbers among the arguments have to be as they were read from a
+    /// buffer, or the number of the item, and not something that the shader adds constants to.
     pub text: String,
     /// The functions that were asked for, in that order.
     pub functions: Vec<Function>,

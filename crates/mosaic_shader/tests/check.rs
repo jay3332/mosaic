@@ -27,6 +27,30 @@ fn all_cases_can_be_translated() {
     }
 }
 
+/// Only what may be a sum is hidden from the compiler that loses products, because it costs time.
+#[test]
+fn products_of_data_stay_as_they_are() {
+    for (body, hidden) in [
+        ("a.wrapping_mul(b).wrapping_mul(b & 255) + int(c) * 3", 0),
+        ("(a >> 8) * int((c * c) >> 24)", 0),
+        ("(a + 1) * b", 1),
+        ("(a ^ b).wrapping_mul(b.wrapping_sub(a))", 2),
+    ] {
+        let source = format!("export func it(a: int, b: int, c: uint32) -> int = {body}\n");
+        let program = compile(&source);
+        let text = |language| {
+            let module = translate(&program, &[find(&program, "it")], language);
+            module.expect("a card can do it").text
+        };
+        assert_eq!(
+            text(Language::Wgsl).matches("mo_zero()").count(),
+            hidden,
+            "{body}"
+        );
+        assert!(!text(Language::Metal).contains("mo_zero()"));
+    }
+}
+
 /// A program in which the function `it` has something that no graphics card can do, what the message has to say, and the source it has to
 /// be at.
 const REFUSED: &[(&str, &str, &str)] = &[

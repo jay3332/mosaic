@@ -565,6 +565,20 @@ export func square_without_sign(b: uint32, c: uint32) -> uint32 {
   let x = b.wrapping_mul(c).wrapping_add(8)
   return (x.wrapping_mul(x) & 255).wrapping_add(x)
 }
+// The compiler makes one product with a sum of the two.
+export func products_with_the_same_factor(b: int, c: int, e: int) -> int {
+  let x = b.wrapping_mul(e).wrapping_add(8)
+  return (x.wrapping_mul(c).wrapping_add(x.wrapping_mul(8)) & 255).wrapping_add(x)
+}
+// It knows which number is left after the comparisons.
+export func product_after_comparisons(b: int, c: int, e: int) -> int {
+  let f = e & 15
+  if f > 7 && f < 9 {
+    let x = b.wrapping_mul(c).wrapping_add(f)
+    return (x.wrapping_mul(x) & 255).wrapping_add(x)
+  }
+  return f
+}
 // Nothing is masked, and the number that is added is no factor.
 export func products_of_products(b: int, c: int) -> int {
   var x = b

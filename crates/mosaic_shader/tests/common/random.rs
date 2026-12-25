@@ -161,16 +161,24 @@ impl Gen {
         self.line(indent, &format!("{to} = {value}"));
     }
 
-    /// Products of numbers that are products and sums themselves, often with an even constant. NVIDIA's compiler for Vulkan took some of them for 0.
+    /// Products of numbers that are products and sums themselves, often with an even constant, and sums of products with a common factor. NVIDIA's
+    /// compiler for Vulkan took some of them for 0.
     fn products(&mut self, indent: usize) {
         for _ in 0..5 {
-            let [to, a, b, c] = [(); 4].map(|()| self.rng.pick(&["x", "y", "s.a"]));
+            let to = self.rng.pick(&["x", "y", "s.a"]);
+            // The first two are as they came from outside.
+            let [a, b, c] = [(); 3].map(|()| self.rng.pick(&["a", "b", "x", "x", "y", "s.a"]));
             let even = self.rng.pick(&["8", "64", "256", "65536"]);
-            let value = match self.rng.below(6) {
+            let value = match self.rng.below(8) {
                 0 | 1 => format!("{a}.wrapping_mul({b}).wrapping_add({even})"),
                 2 => format!("{a}.wrapping_mul(5).wrapping_add({even})"),
                 3 | 4 => format!("{a}.wrapping_mul({b}).wrapping_add({c})"),
-                _ => format!("({a}.wrapping_mul({b}) & 255).wrapping_add({c})"),
+                5 => format!("({a}.wrapping_mul({b}) & 255).wrapping_add({c})"),
+                _ => {
+                    let sum =
+                        format!("{a}.wrapping_mul({b}).wrapping_add({a}.wrapping_mul({even}))");
+                    format!("({sum} & 255).wrapping_add({c})")
+                }
             };
             self.line(indent, &format!("{to} = {value}"));
         }
