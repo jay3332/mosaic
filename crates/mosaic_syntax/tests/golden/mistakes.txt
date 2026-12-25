@@ -2469,7 +2469,7 @@ component A {
 3:5 error syntax.argument at `on click`: `on click` goes in the parentheses: `Button(on click => …)`
     fix (Certain): move it into the parentheses
 5:9 error syntax.argument at `background`: `background` goes in the parentheses: `Box(background: …)`
-    fix (Certain): move it into the parentheses
+    fix (Likely): move it into the parentheses
 ---
 component A {
   Button(on click => save())
@@ -4082,3 +4082,31 @@ type C = (in: int) -> void
 type A = (int, int)
 type B = (int)
 type C = (in_: int) -> void
+
+=== names in the wrong case where a pattern binds them
+import b.{val as Val, Typ as typ, c as d}
+func f(xs: List<int>, m: int?) -> int {
+  let (Big, small) = (1, 2)
+  if let Item = m { return Item }
+  for (Each, _) in xs { return Each }
+  let .some(Part) = m else { return 0 }
+  return match m { case None => 1 case Other => 2 }
+}
+struct point { x: int }
+func g(point: point) -> int = point.x
+struct line { x: int }
+func h(a: line) -> int = a.x
+---
+1:18 error naming.case at `Val`: value names are written in snake_case, unlike `Val`
+1:30 error naming.case at `typ`: type names are written in UpperCamelCase, unlike `typ`
+3:8 error naming.case at `Big`: variable names are written in snake_case, unlike `Big`
+    fix (Likely): rename it to `big`
+4:10 error naming.case at `Item`: variable names are written in snake_case, unlike `Item`
+    fix (Likely): rename it to `item`
+5:8 error naming.case at `Each`: variable names are written in snake_case, unlike `Each`
+    fix (Likely): rename it to `each`
+6:13 error naming.case at `Part`: variable names are written in snake_case, unlike `Part`
+    fix (Likely): rename it to `part`
+9:8 error naming.case at `point`: struct names are written in UpperCamelCase, unlike `point`
+11:8 error naming.case at `line`: struct names are written in UpperCamelCase, unlike `line`
+    fix (Likely): rename it to `Line`

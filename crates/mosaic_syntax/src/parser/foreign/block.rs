@@ -6,7 +6,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 use super::super::component::Owner;
 use super::super::recover::{indentation, is_closer};
 use super::super::{Ctx, Parser};
-use crate::ast::{Arg, ArgKind, Block, Stmt, StmtKind};
+use crate::ast::{Arg, ArgKind, Block, Stmt, StmtKind, Use};
 use crate::token::TokenKind as T;
 
 /// An argument written between the braces of a view instead of its parentheses.
@@ -67,7 +67,11 @@ impl Parser<'_> {
             // `when`, a conditional in other languages, or a `match` with arrows, from Kotlin.
             let start = self.tok.span.start;
             let has_arms = self.when_has_arms();
-            self.read_as(if has_arms { T::Match } else { T::If });
+            if has_arms {
+                self.read_as(T::Match);
+            } else if !self.views_in_rule() {
+                self.read_as(T::If);
+            }
             let expr = match has_arms {
                 true => self.match_expr(),
                 false => self.if_expr(),
@@ -77,10 +81,33 @@ impl Parser<'_> {
                 kind: StmtKind::Expr(expr),
             });
         }
+        if self.same_line() && self.args_behind_view() {
+            return None;
+        }
+        let start = self.tok.span.start;
+        let block = self.recovery.block;
+        let (name, arg, text) = self.loose_arg()?;
+        if matches!(self.tok.kind, T::Comma | T::Semi) {
+            self.bump();
+        }
+        let behind = self.rest_of_line();
+        let span = self.span_from(start);
+        self.recovery.strays.push(Stray {
+            block,
+            name,
+            span,
+            behind,
+            text,
+            arg,
+        });
+        None
+    }
+
+    /// At an argument in a statement's place: what it sets or handles, the argument, and how it is written in parentheses.
+    pub(super) fn loose_arg(&mut self) -> Option<(Span, Arg, String)> {
         let start = self.tok.span.start;
         let mut name = self.tok.span;
-        let block = self.recovery.block;
-        let (arg, text) = if self.at(T::Set) {
+        if self.at(T::Set) {
             self.bump();
             name = self.tok.span;
             let ident = self.ident();
@@ -100,37 +127,34 @@ impl Parser<'_> {
                 mode,
                 value,
             };
-            (Arg { span, kind }, text)
-        } else {
-            if matches!(self.tok.kind, T::On | T::Use) {
-                name.end = self.nth_token(1).span.end;
-            }
-            let ctx = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
-            let arg = self.beside(|p| p.arg(block));
-            self.ctx = ctx;
-            let arg = arg?;
-            let text = self.slice(arg.span).to_owned();
-            (arg, text)
-        };
-        if matches!(self.tok.kind, T::Comma | T::Semi) {
-            self.bump();
+            return Some((name, Arg { span, kind }, text));
         }
+        if matches!(self.tok.kind, T::On | T::Use) {
+            name.end = self.nth_token(1).span.end;
+        }
+        let block = self.recovery.block;
+        let ctx = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
+        let arg = self.beside(|p| p.arg(block));
+        self.ctx = ctx;
+        let arg = arg?;
+        let text = match &arg.kind {
+            // `use Night`, where this file has a theme with this name.
+            ArgKind::Use(used) if self.is_declared(&[T::Theme], used_name(used)) => {
+                format!("theme: {}", used_name(used))
+            }
+            _ => self.slice(arg.span).to_owned(),
+        };
+        Some((name, arg, text))
+    }
+
+    /// What follows on the line and is no statement of its own.
+    pub(super) fn rest_of_line(&self) -> Option<Span> {
         let is_over = self.prev.kind == T::Semi
             || self.tok.newline_before
             || is_closer(self.tok.kind)
             || self.may_share_line()
             || self.at_stray_arg();
-        let behind = (!is_over).then_some(self.tok.span);
-        let span = self.span_from(start);
-        self.recovery.strays.push(Stray {
-            block,
-            name,
-            span,
-            behind,
-            text,
-            arg,
-        });
-        None
+        (!is_over).then_some(self.tok.span)
     }
 
     /// At `when`: true when its braces hold styles or nothing yet.
@@ -246,13 +270,19 @@ impl Parser<'_> {
             }
         }
         let name = self.slice(one.name);
-        let sign = if matches!(one.arg.kind, ArgKind::On(_)) {
-            format!("{name} => …")
-        } else if matches!(one.arg.kind, ArgKind::Value { .. }) {
-            format!("{name}: …")
-        } else {
-            format!("{name} …")
+        let sign = match &one.arg.kind {
+            ArgKind::On(_) => format!("{name} => …"),
+            ArgKind::Value { .. } => format!("{name}: …"),
+            ArgKind::Use(_) => one.text.clone(),
+            ArgKind::When(..) => format!("{name} …"),
         };
+        // `use` can also name a theme that is imported, which is given in another way.
+        let is_known = mine.iter().all(|s| match &s.arg.kind {
+            ArgKind::Use(used) => {
+                self.is_declared(&[T::Theme, T::Template, T::Gesture], used_name(used))
+            }
+            _ => true,
+        });
         let mut diagnostic = Diagnostic::error(
             "syntax.argument",
             one.name,
@@ -267,8 +297,11 @@ impl Parser<'_> {
                 "An argument has one value, but `{behind}` follows it."
             ));
         } else if closed {
-            diagnostic =
-                diagnostic.fix_edits(FixStatus::Certain, "move it into the parentheses", edits);
+            let status = match is_known {
+                true => FixStatus::Certain,
+                false => FixStatus::Likely,
+            };
+            diagnostic = diagnostic.fix_edits(status, "move it into the parentheses", edits);
         }
         self.report(diagnostic);
         mine.into_iter().map(|s| s.arg).collect()
@@ -594,4 +627,9 @@ impl Parser<'_> {
             .fix_edits(status, format!("remove `{word}`"), edits),
         );
     }
+}
+
+/// The name of a template, gesture or theme behind `use`, without its module.
+fn used_name(used: &Use) -> &str {
+    used.name.parts.last().map_or("", |name| name.name.as_str())
 }

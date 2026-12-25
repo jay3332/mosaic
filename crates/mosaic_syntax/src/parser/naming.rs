@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use mosaic_base::{Diagnostic, Edit, FixStatus, Severity};
 
 use super::Parser;
-use crate::ast::Ident;
+use crate::ast::{Ident, Pattern, PatternKind};
 use crate::token::{CommentKind, TokenKind as T};
 
 /// How a name is written.
@@ -16,6 +16,35 @@ pub(super) enum Case {
     /// `snake_case`
     Snake,
 }
+
+/// Keywords in front of names in `UpperCamelCase`.
+const TYPES: &[T] = &[
+    T::Struct,
+    T::Enum,
+    T::Trait,
+    T::Type,
+    T::Component,
+    T::Template,
+    T::Theme,
+    T::Layout,
+    T::Draw,
+    T::Gesture,
+    T::Platform,
+];
+
+/// Keywords in front of names in `snake_case`.
+const VALUES: &[T] = &[
+    T::Let,
+    T::Var,
+    T::For,
+    T::Func,
+    T::Const,
+    T::Property,
+    T::Event,
+    T::State,
+    T::Computed,
+    T::Context,
+];
 
 /// Names to report at the end.
 #[derive(Default)]
@@ -117,17 +146,40 @@ impl Parser<'_> {
         }
     }
 
+    /// The same for the names that a pattern binds where it stands for nothing else, as behind `let` and `for`.
+    pub(super) fn declare_names(&mut self, pattern: &Pattern) {
+        let span = pattern.span;
+        match &pattern.kind {
+            PatternKind::Name(name) => {
+                self.declare(Ident { name: *name, span }, Case::Snake, "variable");
+            }
+            PatternKind::Tuple(parts) | PatternKind::Or(parts) => {
+                parts.iter().for_each(|p| self.declare_names(p));
+            }
+            PatternKind::Case {
+                args: Some(args), ..
+            } => args.iter().for_each(|p| self.declare_names(p)),
+            _ => {}
+        }
+    }
+
     /// Reports each wrongly written name once, with a fix that renames it everywhere in the file.
     pub(super) fn report_names(&mut self) {
         if self.naming.wrong.is_empty() {
             return;
         }
         let mut uses: HashMap<&str, Vec<Edit>> = HashMap::new();
+        let mut places = HashSet::new();
         for (name, ..) in &self.naming.wrong {
             uses.entry(self.slice(name.span)).or_default();
+            places.insert(name.span.start);
         }
         let mut taken = HashSet::new();
-        for token in &self.tokens {
+        // What else has such a name, as the parameter in `struct point { }  func f(point: point) { }`.
+        let (mut types, mut values) = (HashSet::new(), HashSet::new());
+        let mut before = T::Eof;
+        for (i, token) in self.tokens.iter().enumerate() {
+            let before = std::mem::replace(&mut before, token.kind);
             let (text, skip) = match token.kind {
                 kind if kind.is_name() => (self.slice(token.span), 0),
                 T::StrName => (&self.slice(token.span)[1..], 1),
@@ -136,6 +188,13 @@ impl Parser<'_> {
             taken.insert(text);
             if let Some(edits) = uses.get_mut(text) {
                 edits.push(self.edit(token.span.start + skip, token.span.end, ""));
+                let next = self.tokens.get(i + 1).map_or(T::Eof, |t| t.kind);
+                if places.contains(&token.span.start) {
+                } else if TYPES.contains(&before) {
+                    types.insert(text);
+                } else if VALUES.contains(&before) || matches!(next, T::Colon | T::FatArrow) {
+                    values.insert(text);
+                }
             }
         }
         for (name, case, what) in std::mem::take(&mut self.naming.wrong) {
@@ -160,7 +219,12 @@ impl Parser<'_> {
                 name.span,
                 format!("{what} names are written in {style}, unlike `{text}`"),
             );
+            let is_shared = match case {
+                Case::Upper => values.contains(text),
+                Case::Snake => types.contains(text),
+            };
             let usable = !better.is_empty()
+                && !is_shared
                 && fits(&better, case)
                 && !taken.contains(better.as_str())
                 && !T::of_word(&better).is_keyword();
