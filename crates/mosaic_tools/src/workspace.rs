@@ -204,9 +204,14 @@ impl Workspace {
 
     /// Everything that is wrong, ordered for people and agents.
     pub fn report(&self, view: View) -> Report<'_> {
-        let subject = format!("{}, {}", self.name(), count(self.files().count(), "file"));
+        let subject = self.subject();
         let can_edit = |file| self.can_edit(file);
         Report::new(self.sources(), subject, self.diagnostics(), &can_edit, view)
+    }
+
+    /// What reports are about: `mail, 5 files`.
+    pub(crate) fn subject(&self) -> String {
+        format!("{}, {}", self.name(), count(self.files().count(), "file"))
     }
 
     /// The name of the package for messages.

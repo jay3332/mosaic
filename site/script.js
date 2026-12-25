@@ -18,8 +18,10 @@ const icon = path => {
 const dark = matchMedia('(prefers-color-scheme:dark)');
 const page = document.documentElement;
 const isDark = () => (page.dataset.theme ? page.dataset.theme === 'dark' : dark.matches);
-const look = make('button', { type: 'button', className: 'look' }, icon('<circle cx=12 cy=12 r=9 /><path d="M12 3a9 9 0 0 1 0 18z" fill=currentColor />'));
-const name = () => (look.ariaLabel = look.title = isDark() ? 'Light' : 'Dark');
+const look = make('button', { type: 'button', className: 'mode' }, icon('<circle cx=12 cy=12 r=9 /><path d="M12 3a9 9 0 0 1 0 18z" fill=currentColor />'));
+const word = make('span');
+look.append(word);
+const name = () => (look.ariaLabel = look.title = word.textContent = isDark() ? 'Light' : 'Dark');
 look.onclick = () => {
   const next = isDark() ? 'light' : 'dark';
   // Whoever goes back to what the system says follows the system again.
@@ -43,7 +45,8 @@ const found = make('ul', { id: 'the-found', role: 'listbox', ariaLabel: 'Found' 
 const note = make('p', { className: 'note', role: 'status' });
 const dialog = make('dialog', { className: 'search', ariaLabel: 'Search' }, input, found, note);
 document.body.append(dialog);
-tools.append(find, look);
+tools.append(find);
+document.querySelector('.links').append(look);
 
 async function openSearch() {
   if (dialog.open) return;
