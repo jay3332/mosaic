@@ -6,6 +6,7 @@ use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
 use mosaic_scene::{Host, Input, NodeId, Scene, Size, StyleId};
 
+use super::page::Titled;
 use super::{Props, Runtime};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
 use crate::platform::{Answer, OperationId};
@@ -29,6 +30,8 @@ pub(super) struct Window {
     pub around: Around,
     /// Which window of the app it is.
     pub of_app: Option<usize>,
+    /// The title that a component has given it, and which one and when that was.
+    pub title: Option<Titled>,
     /// The time that a `TestClock` has to come to for the next frame.
     pub next: Option<f64>,
     /// Something has happened since the last frame.
@@ -83,6 +86,8 @@ pub(crate) struct Seat {
     name: Symbol,
     size: Size,
     is_closed: bool,
+    /// A component gives it its title.
+    is_titled: bool,
     /// The view that has the focus in this window.
     pub focus: Option<String>,
 }
@@ -131,12 +136,16 @@ impl Runtime {
             let seat = self.seat_of(at);
             let size = seat.map_or(self.usual.size, |seat| seat.size);
             let is_closed = seat.is_some_and(|seat| seat.is_closed);
+            let was_titled = seat.is_some_and(|seat| seat.is_titled);
             // Also when the program has stopped: each window has its number then.
             let number = self.new_window(size, self.look, None);
             let state = &mut self.windows[number as usize];
             (state.of_app, state.is_closed) = (Some(at), is_closed);
             if !is_closed {
                 self.show_in(number, window.comp, &[]);
+                if was_titled {
+                    self.give_title_back(number);
+                }
             }
         }
         if app.windows.is_empty()
@@ -175,6 +184,7 @@ impl Runtime {
                 name: app?.windows.get(window.of_app?)?.name,
                 size: window.size(),
                 is_closed: window.is_closed,
+                is_titled: window.title.is_some(),
                 focus: self.focus_in(window),
             })
         };
@@ -229,6 +239,7 @@ impl Runtime {
             text_style: None,
             around,
             of_app: None,
+            title: None,
             next: None,
             is_stale: true,
             is_moving: false,
@@ -448,7 +459,7 @@ impl Runtime {
 
     /// When something is due without anything happening: call [`frame`](Self::frame) or [`wake`](Self::wake) then.
     pub fn wake_at(&self) -> Option<f64> {
-        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty();
+        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty() || self.has_work();
         let timer = self.timers.first(None);
         if waiting {
             Some(timer.map_or(self.time, |timer| timer.min(self.time)))
@@ -462,6 +473,7 @@ impl Runtime {
         self.pass_time(now);
         self.fire_timers(None);
         self.go_on_with_known();
+        self.slice_works();
     }
 
     /// What was known at once goes on now.

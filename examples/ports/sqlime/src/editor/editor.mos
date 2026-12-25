@@ -27,9 +27,9 @@ export component CodeEditor {
   state is_active = false
 
   computed columns = max(((self.width - edge * 2 - 2px) / cell).floor(), 2)
-  computed rows = Rows.of(code.text, columns)
+  computed rows = Rows.of(self.code.text, columns)
   computed count = min(rows.lines.count, most_rows)
-  computed row = rows.row_of(code.caret)
+  computed row = rows.row_of(self.code.caret)
 
   /// Shows the row with the caret.
   func follow() {
@@ -43,7 +43,7 @@ export component CodeEditor {
 
   func pressed(p: Pointer) {
     focus.to("keys")
-    var new = code
+    var new = self.code
     if p.clicks == 1 {
       new.go(position_of(p), selecting: p.modifiers.shift)
     } else if p.clicks == 2 {
@@ -58,13 +58,13 @@ export component CodeEditor {
     // The button may have been let go outside.
     if p.pressure == 0.0 { is_selecting = false }
     if !is_selecting { return }
-    var new = code
+    var new = self.code
     new.go(position_of(p), selecting: true)
     change(new)
   }
 
   func typed(text: string) {
-    var new = code
+    var new = self.code
     new.write(text)
     change(new)
   }
@@ -73,9 +73,9 @@ export component CodeEditor {
     // Tab writes spaces. After Escape it goes on to the next control, so that nobody is caught here.
     if k.named is .tab && is_leaving { return false }
     is_leaving = k.is(.escape)
-    var new = code
-    if (k.shortcut("c") || k.shortcut("x")) && code.has_selection {
-      clipboard.write_text(code.selected)
+    var new = self.code
+    if (k.shortcut("c") || k.shortcut("x")) && self.code.has_selection {
+      clipboard.write_text(self.code.selected)
       if k.text == "x" { new.write("") }
     } else if !new.press(k, rows, max(count - 1, 1)) {
       return false
@@ -88,7 +88,7 @@ export component CodeEditor {
     focus.to("keys")
     follow()
   }
-  watch code { follow() }
+  watch self.code { follow() }
   watch columns { follow() }
 
   Box(
@@ -115,7 +115,7 @@ export component CodeEditor {
   ) {
     // Its width says how wide a cell is.
     Text("0".repeated(20), opacity: 0%, hidden: true, on resize(size) => cell = size.width / 20)
-    if code.text == "" { Text(placeholder, color: color.text_muted, hidden: true) }
+    if self.code.text == "" { Text(placeholder, color: color.text_muted, hidden: true) }
     // Always empty. It takes what is typed and pasted, and has the caret.
     TextInput(
       id: "keys",
@@ -126,7 +126,7 @@ export component CodeEditor {
       focus_ring: .clear,
       width: cell * 3,
       height: 24px,
-      offset_x: cell * min(rows.cell_of(code.caret), columns),
+      offset_x: cell * min(rows.cell_of(self.code.caret), columns),
       offset_y: row_height * (row - top),
       opacity: if row >= top && row < top + count { 100% } else { 0% },
       on change(text) => typed(text),
@@ -137,11 +137,11 @@ export component CodeEditor {
     CodeText(
       id: "code",
       role: .text,
-      label: code.text,
-      hidden: code.text == "",
+      label: self.code.text,
+      hidden: self.code.text == "",
       lines: rows.lines.slice(top, top + count),
-      from: code.start,
-      to: code.end,
+      from: self.code.start,
+      to: self.code.end,
       cell: cell,
       width: .fill,
       height: row_height * count,

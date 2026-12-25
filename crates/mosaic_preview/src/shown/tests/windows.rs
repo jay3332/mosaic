@@ -287,6 +287,18 @@ fn windows_come_and_go_with_the_changes_of_a_program() {
     desk.close("Side");
     assert_eq!(desk.open(), ["", "More"]);
 
+    // A title that a component gives goes with the line that says it.
+    desk.titles.clear();
+    let titled = more.replace("  state own", "  page(title: \"The $name\")\n  state own");
+    desk.change(&folder, &titled);
+    assert_eq!(
+        desk.titles,
+        [(0, "The main".into()), (1, "The more".into())]
+    );
+    desk.titles.clear();
+    desk.change(&folder, &more);
+    assert_eq!(desk.titles, [(0, "Two".into()), (1, "Two".into())]);
+
     // One that stops as soon as it starts closes none, and it doesn't matter how far it came.
     let stops = more.replace("state own = 0", "state own = 1 / min(shared.count, 0)");
     desk.change(&folder, &stops);

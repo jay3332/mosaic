@@ -10,7 +10,7 @@ use mosaic_abi::EventId;
 use mosaic_base::{BitSet, Idx, IndexVec, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompKind, ContextId, Expr, FuncId, HandlerEvent,
-    Local, LocalId, Program, ServiceId, Sides,
+    Local, LocalId, PageFact, Program, ServiceId, Sides,
 };
 
 use crate::cells::CellPlace;
@@ -35,6 +35,8 @@ pub(crate) struct CompPlan {
     pub loads: Vec<LoadPlan>,
     pub watches: Vec<WatchPlan>,
     pub mounts: Vec<FuncId>,
+    /// The title that it gives the page it is shown on.
+    pub title: Option<Piece>,
     pub blocks: IndexVec<BlockId, BlockPlan>,
     /// The services that it uses, in the order in which it finds them.
     pub services: Vec<ServiceId>,
@@ -167,6 +169,8 @@ pub(crate) struct LoadPlan {
     /// The call gives a `Result`.
     pub fallible: bool,
     pub inputs: Vec<CellId>,
+    /// A run may go on for a while though its inputs have changed.
+    pub only_computes: bool,
     pub waits: bool,
     pub id: CellId,
     pub span: mosaic_base::Span,
@@ -256,6 +260,7 @@ impl CompPlan {
                         ))),
                         fallible: *fallible,
                         inputs: text.inputs,
+                        only_computes: text.only_computes,
                         waits: call.needs_size,
                         id,
                         span: call.expr.span,
@@ -313,6 +318,9 @@ impl CompPlan {
             states,
             defaults,
             mounts: decl.mounts.clone(),
+            title: (decl.page.iter())
+                .find(|(fact, _)| *fact == PageFact::Title)
+                .map(|(_, code)| planner.piece(code, root)),
             blocks: IndexVec::new(),
             services,
             contexts,
