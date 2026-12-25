@@ -145,6 +145,14 @@ fn installs_the_guides() {
         folder.read("project/.claude/skills/mosaic/SKILL.md"),
         "mine"
     );
+    // Nobody is there to be asked, so settings that are there stay.
+    folder.write("home/.config/zed/settings.json", "{}\n");
+    let (_, text) = run(&["skills", "--install", "../home"]);
+    assert!(
+        text.contains("has no server yet. Add this:\n{\n  \"context_servers\""),
+        "{text}"
+    );
+    assert_eq!(folder.read("home/.config/zed/settings.json"), "{}\n");
     let (_, text) = run(&["skills", "--json"]);
     let json = Json::parse(&text).expect("JSON");
     let count = |path: &str| json.at(path).and_then(Json::as_arr).map(<[Json]>::len);

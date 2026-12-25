@@ -388,7 +388,9 @@ pub const COMMANDS: &[Command] = &[
         details: "The guides are about this version of Mosaic. Run it again after an update: guides that nobody has changed are replaced.\n\n\
                   They go into `.agents/skills`, which most agents read, and into `.claude/skills` for Claude Code. If the folder has \
                   `.junie` or `.cline`, they go in there, too. For other agents, name the folder where they keep their skills: if it is \
-                  called `skills`, the guides go straight into it.",
+                  called `skills`, the guides go straight into it.\n\n\
+                  Zed has no plugins that bring a server. If the folder is your home folder, the server goes into the settings of Zed, too. It asks \
+                  before it changes settings that are there.",
         arguments: &[],
         options: &[Opt {
             name: "install",

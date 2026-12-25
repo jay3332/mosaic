@@ -16,6 +16,7 @@ mod project;
 mod protocol;
 mod seeing;
 mod server;
+pub mod settings;
 mod skills;
 mod stdio;
 mod tools;

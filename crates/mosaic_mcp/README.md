@@ -40,6 +40,8 @@ connect to an address, and prints it: `http://127.0.0.1:8000/` with a random wor
 | `project` | Open packages, and the folder that nothing leaves |
 | `skills` | The guides in `skills/`, which `build.rs` puts into the program |
 | `install` | Copies of them in the folders of agents |
+| `settings` | The server in the settings of programs without plugins |
+| `edited` | What hooks hear after each change |
 
 ## How it works
 
