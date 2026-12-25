@@ -3,13 +3,13 @@
 // made/grammar.js   the colors, out of `editors/prism`
 // made/icons.js     the pictures, out of `std/icons`
 // made/programs.js  the programs to begin with, out of `programs/` and `examples/`
-// made/about.js     what the module can do and how large it is, out of `mosaic.wasm`
+// made/about.js     what the module can do and how large it is, out of `mosaic.wasm`, and whether there is a `show.wasm`
 // made/logo.svg     out of `branding`
 //
 // They are not in the repository, so they are never older than what they come from.
 //
 // --out  Also copies everything that a server needs into this folder, and nothing else.
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -64,24 +64,25 @@ export const make = () => {
     bytes = content.length;
     ({ web } = open(new WebAssembly.Module(content)).ask({ do: 'version' }));
   } else console.warn('There is no mosaic.wasm yet: node build.mjs makes it.');
-  write('about.js', 'mosaic.wasm', `/** Whether \`compile\` can give a page. */\nexport const web = ${web};\n/** The size of the module without compression. */\nexport const bytes = ${bytes};\n`);
+  const show = existsSync(join(here, 'show.wasm')) ? statSync(join(here, 'show.wasm')).size : 0;
+  write('about.js', 'the modules', `/** Whether \`compile\` can give a page. */\nexport const web = ${web};\n/** The size of the module without compression. */\nexport const bytes = ${bytes};\n/** The size of the module that shows programs, or 0 if there is none here. */\nexport const show = ${show};\n`);
 
   cpSync(join(root, 'branding/logo.svg'), join(made, 'logo.svg'));
 };
 
 /** What a server needs. */
-const site = ['index.html', 'style.css', 'mosaic.wasm', 'page', 'compiler', 'made'];
+const site = ['index.html', 'style.css', 'mosaic.wasm', 'show.wasm', 'page', 'compiler', 'made'];
 
 /** @param {string} out */
 const copy = out => {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  for (const name of site) cpSync(join(here, name), join(out, name), { recursive: true });
+  for (const name of site) if (name !== 'show.wasm' || existsSync(join(here, name))) cpSync(join(here, name), join(out, name), { recursive: true });
 };
 
-/** The sizes of everything but the module. */
+/** The sizes of everything but the modules. */
 export const sizes = () => {
-  const files = site.filter(name => name !== 'mosaic.wasm').flatMap(name => name.includes('.') ? [name] : readdirSync(join(here, name)).map(file => `${name}/${file}`));
+  const files = site.filter(name => !name.endsWith('.wasm')).flatMap(name => name.includes('.') ? [name] : readdirSync(join(here, name)).map(file => `${name}/${file}`));
   return files.map(file => {
     const content = readFileSync(join(here, file));
     return { file, raw: content.length, gzip: gzipSync(content, { level: 9 }).length, brotli: brotliCompressSync(content).length };

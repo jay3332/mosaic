@@ -178,6 +178,8 @@ The generator for the web isn't finished, and until it is, every program without
 
 ## Programs that run
 
+**Nothing of this is in the page yet.** `made/about.js` has `show`, the size of `show.wasm`, or 0 if it wasn't built, so the page can say how much it is about to load, or leave the preview as it is.
+
 ```js
 import { Stage } from './compiler/stage.js';
 

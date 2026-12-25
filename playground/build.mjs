@@ -64,8 +64,8 @@ const built = readFileSync(cargo());
 if (options.parts) parts(built);
 const module = options.dev ? built : withoutNames(built);
 writeFileSync(out, module);
-// The page wants to know what the module can do.
-if (out === join(here, 'mosaic.wasm')) make();
+// The page wants to know what the modules can do, and whether they are there.
+if ([join(here, 'mosaic.wasm'), join(here, 'show.wasm')].includes(out)) make();
 
 const kB = bytes => `${(bytes.length / 1000).toFixed(0)} kB`;
 const brotli = brotliCompressSync(module, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: module.length } });

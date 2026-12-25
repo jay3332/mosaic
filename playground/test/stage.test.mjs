@@ -192,6 +192,25 @@ test('Tab moves in the program, and after Escape it leaves', options, async () =
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'After');
 });
 
+test('the rules of the page allow it', options, async () => {
+  const rules = /<meta http-equiv="Content-Security-Policy"[^>]*>/.exec(readFileSync(join(folder, 'index.html'), 'utf8'))[0];
+  await page.close();
+  page = await browser.newPage();
+  await page.route('**/strict', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>Test</title>${rules}<div id="place"></div>` }));
+  await page.goto(`http://127.0.0.1:${server.address().port}/strict`);
+  await page.evaluate(async () => {
+    globalThis.said = [];
+    document.addEventListener('securitypolicyviolation', event => said.push({ broken: event.violatedDirective }));
+    const { Stage } = await import('/compiler/stage.js'), place = document.querySelector('#place');
+    Object.assign(place.style, { width: '400px', height: '300px' });
+    globalThis.stage = new Stage(place, { heard: what => said.push(what) });
+  });
+  assert.equal((await show(COUNTER)).ok, true);
+  await page.mouse.click(150, 60);
+  await printed('now 1');
+  assert.deepEqual(await page.evaluate(() => said.filter(what => what.broken)), []);
+});
+
 test('programs with mistakes, without components, and with several', options, async () => {
   assert.equal((await show('component A { Text(b) }\n')).diagnostics[0].code, 'name.unknown');
   assert.match((await show('func f() { print("a") }\n')).reason, /no component/);
