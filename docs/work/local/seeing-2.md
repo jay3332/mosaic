@@ -1,6 +1,6 @@
 # Seeing, second part
 Status: working
-Updated: 2026-12-25 18:41 UTC
+Updated: 2026-12-25 18:55 UTC
 Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic_tools/src/{stage,run}`, for icons `crates/mosaic_check/{build.rs,src/{icons,project,used}.rs}`, and for windows what stands under *For others*
 
 ## Done
@@ -52,11 +52,13 @@ The same with tools, with `docs/work/local/seeing-2/windows.sh <mosaic> <folder>
 - **With a component, only the first of these in each window.** All of a list would be the whole picture again.
 - A test that has failed is shown as it was then. Its code doesn't run any more, so `--size` and `--dark` change nothing.
 
-**Tests:** `cargo test -p mosaic_tools --lib stage::tested`, `cargo test -p mosaic_cli --test program seeing`, `cargo test -p mosaic_mcp --test server seeing` and `cargo test -p mosaic_interp --test tool_runs`. At 18:41 the first three haven't run yet with what is here. Until `32bfb50af` their programs were in an old syntax, so they can't have passed. The programs themselves were tried with `mosaic test` of an earlier build, and pass and fail there as the tests expect.
+**Tests:** the table above has `mosaic_tools`, `mosaic_interp` and `mosaic_cli`. Of the 11 tests in `stage/tested/tests.rs`, 10 pass. `what_is_asked_for_comes_after_the_end` failed, because it expected the word "light", which no heading has. It is corrected, but **not run** again; the output of that run has what its first part expects now, and the other two parts were tried by hand. **Not run:** the new test `shows_what_a_test_reaches` of `mosaic_mcp`, and `clippy` with `--test` in it.
 
-`docs/work/local/seeing-2/samples` is a package for trying the command by hand: a name that two files have, a test that fails in the middle, one without anything on the screen, two with a clock, one that never ends, and one with two windows.
+**By hand**, with a debug build of 18:53, 18 commands in the package `docs/work/local/seeing-2/samples`, and four pictures that were looked at: `tree` and `render`, with `--size`, `--dark both`, `--json`, and with a component. All did what *Seeing* in `tools.md` says.
 
-Nobody has measured what `--test` costs, nor whether `mosaic test` is as fast as before. From the code: the end of a test is one run of this test, or two with `disappear`, tasks or `defer`, and a failed one is shown once also with `--dark both`. `mosaic test` still goes its own way, through `run_tests`.
+`docs/work/local/seeing-2/samples` has a name that two files have, a test that fails in the middle, one without anything on the screen, two with a clock, one that never ends, and one with two windows.
+
+`mosaic test` in `examples/apps/sheet` needs 1525 million instructions, and 1523 before (`valgrind --tool=callgrind`, debug builds of 18:53 and 17:38), and 0.11 s with both. From the code: the end of a test is one run of this test, or two with `disappear`, tasks or `defer`, and a failed one is shown once also with `--dark both`. `mosaic test` still goes its own way, through `run_tests`.
 
 ### A window without a size
 It is 1280 by 800, and smaller if the screen is, with its bars and the frame of the window: with `mosaic run`, in built programs, and in windows that a library opens. All of them have it from `WindowOptions` in `mosaic_shell`. The same counts for a size that the program says. A `min_width` still holds, and so does the size of a window that can't be resized or has a place of its own, which Mosaic never asks for. Phones and terminals give the size themselves.
@@ -113,9 +115,8 @@ With the shared branch at `ab4539ea9`, on Linux only.
 
 For `--test` and the size of windows:
 
-4. Run what *A test as a sample* and *A window without a size* name as not run, then `clippy` for `mosaic_tools`, `mosaic_interp`, `mosaic_cli`, `mosaic_mcp` and `mosaic_shell`.
+4. `cargo test -p mosaic_tools --lib stage::tested` and `cargo test -p mosaic_mcp --test server seeing` first. Then run what *A test as a sample* and *A window without a size* name as not run, then `clippy` for `mosaic_tools`, `mosaic_interp`, `mosaic_cli`, `mosaic_mcp` and `mosaic_shell`.
 5. `cargo check -p mosaic_shell` for Windows and macOS. In `Window::place` (`windows/window.rs`), a monitor that the system says nothing about counts as one of 1 px, so the window would be that small: `first_size` needs a 0 there.
-6. Compare the time of `mosaic test` in `examples/apps/sheet` with a build from before.
 
 The tools of `mosaic mcp` came with `local/live`, so they are not done here.
 
