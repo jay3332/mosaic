@@ -177,7 +177,7 @@ impl<'a> Checker<'a> {
                 name: field.name.name,
                 ty,
                 default: None,
-                none_is_null: false,
+                has_other_default: false,
                 is_private: field.is_private,
             });
         }

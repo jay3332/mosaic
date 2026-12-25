@@ -288,16 +288,14 @@ impl<'p> Gen<'p> {
             }
             Ty::Struct(id, _) => {
                 let fields = &self.program.structs[*id].fields;
-                let is_left_out = |g: &Self, field: &Field| {
-                    !field.none_is_null && matches!(g.types.get(field.ty), Ty::Optional(_))
-                };
-                let has_optional = fields.iter().any(|field| is_left_out(self, field));
+                let leaves_out = |g: &Self, field| g.json_forms.leaves_out_none(g.program, field);
+                let has_optional = fields.iter().any(|field| leaves_out(self, field));
                 let mut written = Vec::with_capacity(fields.len());
                 for (i, field) in fields.iter().enumerate() {
                     let value = self.part(x.clone(), ty, i as u32);
                     let name = quoted(&self.named(field.name.as_str()));
-                    if let Ty::Optional(inner) = self.types.get(field.ty)
-                        && !field.none_is_null
+                    if leaves_out(self, field)
+                        && let Ty::Optional(inner) = self.types.get(field.ty)
                     {
                         let is_there =
                             js::Expr::binary(Binary::Ne, value.clone(), js::Expr::Undefined);
