@@ -205,11 +205,11 @@ fn integers_in_texts() {
     for number in numbers {
         let mut parts = [Value::str("a"), Value::Int(number), Value::Int(-1)];
         let text = super::parts::concat(&mut parts, &mut work).expect("it is short");
-        assert_eq!(text.as_str(), format!("a{number}-1"));
+        assert_eq!(text.as_str().as_str(), format!("a{number}-1"));
     }
     let long = "x".repeat(10_000);
     let mut parts = [Value::str(&long), Value::Int(1)];
     let text = super::parts::concat(&mut parts, &mut work).expect("it is short");
-    assert_eq!(text.as_str(), format!("{long}1"));
+    assert_eq!(text.as_str().as_str(), format!("{long}1"));
     assert_eq!(work.capacity(), 0, "nothing holds on to much memory");
 }
