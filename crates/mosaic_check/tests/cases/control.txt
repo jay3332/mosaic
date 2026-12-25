@@ -783,3 +783,11 @@ func main() {
   let (a, b) = (true, false)
   if let c = a && b { print("$c") }
 }
+>> match.always 4:26 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 4:25 ` &&` -> `,`
+>> match.always 5:37 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 5:36 ` &&` -> `,`
+>> match.always 7:10 `c`: this matches every `bool`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value

@@ -221,6 +221,9 @@ component Page { Button("a", on click => { color.accent = #ff0000; look.dark = t
 component Page { state n = 3; Box(width: raw 3px, pad: raw space.sm, on click => print(raw "a"), label: raw "x") }
 >> warning name.unused 1:24 `n`: nothing in `Page` uses the state `n`
 >>   fix (likely): remove it: 1:18 `state n = 3` -> ``
+>> warning access.small_view 1:46 `3px`: this is only 3px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 1:46 `3px` -> `24px`
 
 ## a misspelled token
 theme Mine { color { acent = #aa0000; brand = #aa0000 }  space { medium = 12px } }
@@ -462,7 +465,7 @@ test "a" {
 >> type.unknown_member 9:12 `children`: `TestView<P.Event>` has no member `children`
 >>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
 >> type.unknown_member 10:5 `getByText`: `TestView<P.Event>` has no member `getByText`
->>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
+>>   note: A test looks for a view by its role, and by its label if there are several: `view.find(.button, "Save")`. `view.by_id("save")` goes by an `id`.
 
 ## a draw without a size
 draw Dot(tint: Color) { func paint(canvas: Canvas) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
