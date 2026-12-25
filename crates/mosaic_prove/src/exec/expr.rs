@@ -9,7 +9,7 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
-use super::{Frame, IssueKind, Machine, State, Waits};
+use super::{Frame, IssueKind, Machine, State, TOO_MANY_STEPS, Waits};
 use crate::math::{is_false, is_true};
 use crate::text::Text;
 use crate::value::{Fragment, Function, Made, Time, Value};
@@ -22,9 +22,8 @@ impl Machine<'_> {
         }
         if !self.step() {
             let at = std::mem::replace(&mut self.g.cx.at, e.span);
-            let what = "code that takes too many steps to follow";
-            self.outside_if(Formula::TRUE, what);
-            let value = self.any(what, e.ty);
+            self.outside_if(Formula::TRUE, TOO_MANY_STEPS);
+            let value = self.any(TOO_MANY_STEPS, e.ty);
             self.g.cx.at = at;
             return value;
         }

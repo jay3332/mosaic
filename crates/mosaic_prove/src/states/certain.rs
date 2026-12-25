@@ -228,8 +228,8 @@ impl Explored<'_> {
         for fact in known {
             solver.assert(fact);
         }
-        let outcome = solver.prove(goal);
-        solver.pop();
+        let outcome = self.m().g.cx.ask(goal);
+        self.m().g.cx.solver.pop();
         match outcome {
             Outcome::Unsat(proof) => {
                 self.proof_steps += proof.len();
@@ -313,8 +313,8 @@ impl Explored<'_> {
                 for (aspect, option) in options.iter().zip(&class.options) {
                     solver.assert(aspect[usize::from(*option)].clone());
                 }
-                let never = solver.prove(&!&stops).is_unsat();
-                solver.pop();
+                let never = m.g.cx.never(&stops);
+                m.g.cx.solver.pop();
                 !never
             });
             self.may_stop[index] = may;

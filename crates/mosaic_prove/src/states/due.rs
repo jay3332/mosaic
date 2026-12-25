@@ -176,7 +176,8 @@ impl Turns<'_> {
         let steps = self.m().limits.solver[0];
         let solver = &mut self.m().g.cx.solver;
         solver.set_step_limit(STEPS_OF_DUE);
-        let is_impossible = solver.prove(&goal).is_unsat();
+        let is_impossible =
+            solver.prove_near(&goal, STEPS_OF_DUE).is_some() || solver.prove(&goal).is_unsat();
         solver.set_step_limit(steps);
         !is_impossible
     }

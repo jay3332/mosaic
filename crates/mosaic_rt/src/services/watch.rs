@@ -106,6 +106,13 @@ impl Watch {
     }
 }
 
+/// How many changes are waited for, which perhaps never come.
+#[cfg(feature = "headless")]
+pub(crate) fn waiting() -> usize {
+    let watch = watch();
+    watch.waiting.iter().filter(|w| !w.dropped.is()).count()
+}
+
 /// The program has read a file, which was like this before.
 pub(crate) fn has_read(path: &Path, state: State) {
     let mut watch = watch();
