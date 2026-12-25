@@ -1,7 +1,7 @@
 # The fourth part of the library
 
-Status: working
-Updated: 2026-12-25 18:40 UTC
+Status: ready
+Updated: 2026-12-25 19:50 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -56,7 +56,13 @@ The others fail on the shared branch in the same way: 20 previews that find no f
 
 **What is still red is red on the shared branch too**: `gallery::marked_things` in `Command`, `problems_are_told_in_these_words` and `what_is_offered_helps` in `Prover`, `rules_between_the_parts` in `Web`, the 20 previews, and `Native` because of `with_a_graphics_processor`, which has no library.
 
-**After that run** came the shared branch of 18:49, with the fonts of a package. It collided in `crates/mosaic_check/src/assets.rs` and `crates/mosaic_tools/src/watch.rs`, where both sides are needed and both are in. LATER
+**After that run** came the shared branch of 18:49, with the fonts of a package. It collided in `crates/mosaic_check/src/assets.rs` and `crates/mosaic_tools/src/watch.rs`, where both sides are needed and both are in.
+
+- **`Site`** passes, with the playground ([51835553102](https://github.com/jay3332/mosaic/actions/runs/51835553102), at `2c8840efd`). After it, only tests, one example of the skills and the line breaks of `abi.h` changed.
+- **`CI`** ([51837701372](https://github.com/jay3332/mosaic/actions/runs/51837701372), at `68e25c213`) passes but for two jobs. The first run had shown what `Whole` doesn't test: tests in C that didn't know the new fields of `mos_surroundings`, two waits with one number in `services.c`, and an example of the skills that wasn't formatted.
+  - `Format and lint` found one line in `crates/mosaic_paint/tests/sides.rs`. It is corrected since, and the same command passes here with the same version of Rust, 1.100. GitHub hasn't run it again.
+  - `Test on ubuntu-latest` fails in `mosaic_compute` (`--lib` and `functions`) and `mosaic_shader` (`processor`), six tests about loops, HLSL and CUDA. They came with the shared branch of 18:49: [`attack-16-17-fixes`](https://github.com/jay3332/mosaic/actions/runs/51835355244) has the same state of it and the same six, and branches with an older one pass.
+- **On this machine** `golden`, `library`, `documents`, `spec`, `certain`, `mosaic_rt --test programs`, the tests of the runtime in C with all compilers here, and `watch`. Two tests fail, and both do on the shared branch of 18:49 ([51832010467](https://github.com/jay3332/mosaic/actions/runs/51832010467)): the case `habits, percentages as text` of `golden`, where a fix is certain now and the expected text says likely, and `what_nobody_uses_may_be_impossible` in `library`, which finds `export.private_type` in the package that the test itself makes.
 
 **Before**, in two other runs of `Whole` with all jobs ([51805598867](https://github.com/jay3332/mosaic/actions/runs/51805598867), [51812570668](https://github.com/jay3332/mosaic/actions/runs/51812570668)), and for each large part in one of its own. A second person read each part after it was built, and found mistakes in all of them. The worst, all corrected, with tests: icons that follow the line never turned in a real page; children of a grid lost their rules when its columns came from a theme; a change of `storage` that waited was lost when there was no room for a newer one; and with several windows in a test, one that wasn't in front lost its motion.
 
