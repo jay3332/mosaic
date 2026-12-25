@@ -56,5 +56,6 @@ export const parts = {
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
+  RESTART: '`view.restart()` in tests',
   DEV: 'development builds',
 };
