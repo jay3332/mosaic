@@ -6,6 +6,10 @@
 
 mod act;
 mod journal;
+mod notation;
+mod outside;
+mod running;
+mod state;
 mod views;
 
 use mosaic_base::{SourceMap, Span};
@@ -16,6 +20,10 @@ use mosaic_scene::{NodeId, ProblemKind};
 
 pub use act::{act, act_of, named};
 pub use journal::Journal;
+pub use notation::read_value;
+pub(crate) use outside::request_of;
+pub use outside::{Trace, Watched};
+pub use running::{App, Meant, Running, failure, open};
 use views::Views;
 
 use crate::position::{MARK, line_col};
@@ -118,6 +126,9 @@ pub fn tell(
     }
     let numbers = |found: Vec<NodeId>| found.into_iter().map(NodeId::to_u64).collect();
     moment.found = found.into_iter().map(numbers).collect();
+    if let Some(name) = &question.state {
+        (moment.state, moment.state_left_out) = state::tell(session, origin, name);
+    }
     if question.notes {
         moment.problems = problems(session, origin);
     }

@@ -38,6 +38,10 @@ pub(super) fn each_window(
     ask_each(program, question)
 }
 
+/// Said below the heading of a program that is older than its files.
+pub(super) const OLD: &str =
+    "The files have mistakes since they were changed, so this is the program before that. `mosaic check` says them.";
+
 /// Every view of a window, however many there are.
 pub(super) const ALL: Look = Look {
     inside: None,
@@ -82,6 +86,8 @@ pub struct Sight {
     pub notes: Notes,
     /// How many views were too far from the window to be told.
     pub left_out: u32,
+    /// The files have been changed since, but have mistakes now, so this is a program that runs on as it was before.
+    pub is_old: bool,
 }
 
 impl Seen {
@@ -160,6 +166,7 @@ impl Sight {
             around: around.cloned().unwrap_or_else(|| super::around(&moment)),
             tree: Tree::of(&moment.views),
             left_out: moment.left_out,
+            is_old: moment.is_old,
             notes: Notes::of(&mut moment),
         })
     }
@@ -201,6 +208,9 @@ impl Answer for Seen {
                 out.push('\n');
             }
             out.push_str(&style.bold(&heading(at)));
+            if sight.is_old {
+                out.push_str(&format!("\n{OLD}"));
+            }
             let same = trees[..at]
                 .iter()
                 .position(|tree| *tree == trees[at] && !tree.is_empty());
@@ -242,6 +252,9 @@ impl Answer for Seen {
             ];
             if sight.left_out > 0 {
                 fields.push(("views_left_out".into(), sight.left_out.into()));
+            }
+            if sight.is_old {
+                fields.push(("is_old".into(), true.into()));
             }
             fields.extend(sight.notes.json());
             Json::Obj(fields)

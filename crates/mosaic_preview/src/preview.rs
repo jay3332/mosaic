@@ -10,13 +10,16 @@ use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::tools::{Given, Session, Setup, Wrong};
 use mosaic_interp::{Look, Options, Value};
+use mosaic_live::{Act, Moment, Pixels, Question, Refused};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str, TextInputState};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
+use mosaic_tools::live::{self, Journal, Origin, Trace, Watched};
 use mosaic_tools::report::count;
 use mosaic_tools::run::system::{Desk, Wish};
 use mosaic_tools::run::watchdog::Watchdog;
+use mosaic_tools::stage::Surroundings;
 
 use crate::source::{self, Loaded};
 use crate::trouble::Trouble;
@@ -38,6 +41,8 @@ pub struct Around {
     pub dog: Option<Rc<Watchdog>>,
     /// How much of the stack of this thread the program may use.
     pub stack: usize,
+    /// Notes for tools what goes out of the program.
+    pub trace: Trace,
 }
 
 /// How long a program may be busy with one thing. Nothing else could stop it, and nobody could close its window.
@@ -69,6 +74,10 @@ pub struct Preview {
     is_clear: bool,
     /// When the scene wants its next frame.
     next: Option<f64>,
+    /// What was moved or changed in frames that nobody has painted.
+    unpainted: Vec<IRect>,
+    /// What the program calls its window, once it has another name than at the start.
+    title: Option<String>,
     /// The pointer and the field that has the focus, as the window was told last.
     cursor: Cursor,
     field: Option<TextInputState>,
@@ -105,6 +114,7 @@ impl Preview {
             ..Options::default()
         };
         let program = Rc::new(loaded.program);
+        let system = Watched::new(system, around.trace.clone());
         let begin = || Session::start(program, Box::new(system), setup, options);
         let session = during(around.dog.as_deref(), begin)?;
         let mut preview = Self {
@@ -122,6 +132,8 @@ impl Preview {
             has_more: false,
             is_clear: false,
             next: None,
+            unpainted: Vec::new(),
+            title: None,
             cursor: Cursor::Auto,
             field: None,
         };
@@ -283,6 +295,7 @@ impl Preview {
 
     /// What the program has asked for is there.
     pub fn answer(&mut self, id: OperationId, answer: Answer) {
+        self.around.trace.answered(id);
         self.run(|session| session.runtime().finished(id, answer));
         self.settle();
     }
@@ -348,8 +361,111 @@ impl Preview {
     }
 
     /// What the program wants from the window since the last call.
-    pub fn wishes(&self) -> Vec<Wish> {
-        self.desk.wishes()
+    pub fn wishes(&mut self) -> Vec<Wish> {
+        let wishes = self.desk.wishes();
+        for wish in &wishes {
+            if let Wish::Title(0, title) = wish {
+                self.title = Some(title.clone());
+            }
+        }
+        wishes
+    }
+
+    /// Does something for a tool as a person would, and says why if that can't be done.
+    pub fn act(&mut self, act: &Act) -> Option<Refused> {
+        let origin = origin(&self.session, &self.sources);
+        let dog = self.around.dog.as_deref();
+        let refused = during(dog, || live::act(&mut self.session, origin, act));
+        // The session has made frames that nobody has painted, and more can be due.
+        self.is_new = true;
+        self.next = Some(self.session.now());
+        self.settle();
+        refused
+    }
+
+    /// What a tool wants to know about the program as it is now.
+    pub fn tell(&mut self, journal: &Journal, question: &Question, now: f64) -> Moment {
+        // Everything has its place then.
+        let frame = self.frame(now);
+        let moved = frame.moves.iter().map(|moved| moved.area);
+        self.unpainted.extend(moved.chain(frame.damage));
+        if !self.unpainted.is_empty() {
+            self.next = Some(self.session.now());
+        }
+        let title = self.title.clone();
+        let title = title.unwrap_or_else(|| self.window().title);
+        let origin = origin(&self.session, &self.sources);
+        let is_elsewhere = question.window.is_some_and(|window| window != 0);
+        let nothing = Question::default();
+        let asked = if is_elsewhere { &nothing } else { question };
+        let mut moment = live::tell(&mut self.session, origin, journal, asked);
+        moment.name = self.name();
+        moment.around = self.around();
+        // The others are open for the program, but nobody sees them.
+        moment.windows.retain(|window| window.number == 0);
+        for window in &mut moment.windows {
+            window.title.clone_from(&title);
+        }
+        if let Some(stop) = &mut moment.stop {
+            let mut missing = self.missing.iter();
+            let hint = missing.find(|(service, _)| source::is_about(&stop.message, service));
+            stop.hint = hint.map(|(_, hint)| hint.clone());
+        }
+        if is_elsewhere {
+            moment.window = question.window.unwrap_or_default();
+            moment.found = vec![Vec::new(); question.find.len()];
+            return moment;
+        }
+        if let Some(paint) = &question.paint {
+            let whole = self.session.scene().window_size().height;
+            let height = paint.down_to.unwrap_or(whole);
+            let picture = self.session.picture_down_to(height);
+            moment.picture = Some(Pixels {
+                width: picture.width(),
+                height: picture.height(),
+                scale: self.session.scene().scale(),
+                data: picture.bytes().to_vec(),
+            });
+        }
+        moment
+    }
+
+    /// `InviteRow`, or `Mail /message/1` for an app and the place in it.
+    fn name(&self) -> String {
+        let program = self.session.program();
+        if let Some(path) = &self.session.setup().component {
+            let shown = program.comps.iter().find(|comp| comp.path == *path);
+            return shown.map_or(String::new(), |comp| comp.name.to_string());
+        }
+        let app = program.app.as_ref();
+        let name = app.map_or(String::new(), |app| app.name.to_string());
+        match self.session.place() {
+            Some(place) if place != "/" => format!("{name} {place}"),
+            _ => name,
+        }
+    }
+
+    /// What is around the program, as options of the tools.
+    fn around(&self) -> Vec<(String, String)> {
+        let Look {
+            dark,
+            reduced_motion,
+            rtl,
+        } = self.around.look;
+        let language = &self.around.place.language;
+        let usual = Surroundings {
+            language: language.clone(),
+            ..Surroundings::default()
+        };
+        let mut all = vec![("locale".to_owned(), language.clone())];
+        for (name, is_so) in [
+            ("dark", dark),
+            ("rtl", rtl && !usual.is_rtl()),
+            ("reduced-motion", reduced_motion),
+        ] {
+            all.extend(is_so.then(|| (name.to_owned(), String::new())));
+        }
+        all
     }
 
     /// What its scene wants from the window since the last call.
@@ -395,8 +511,15 @@ impl Preview {
         self.settle();
         self.next = frame.next;
         if std::mem::take(&mut self.is_new) {
+            self.unpainted.clear();
             frame.moves.clear();
             frame.damage = vec![self.bounds()];
+        }
+        if !self.unpainted.is_empty() {
+            // What is to be moved isn't on the screen yet as it was in the frame before.
+            let moved = frame.moves.drain(..).map(|moved| moved.area);
+            frame.damage.extend(moved);
+            frame.damage.append(&mut self.unpainted);
         }
         frame
     }
@@ -441,6 +564,21 @@ impl Preview {
         let Size { width, height } = self.session.scene().window_size();
         let side = |side: f32| (side * scale).round().max(0.0) as u32;
         (side(width), side(height))
+    }
+}
+
+/// Where a program comes from, for what tools hear about it.
+fn origin<'a>(session: &Session, sources: &'a SourceMap) -> Origin<'a> {
+    let path = session.setup().component.as_ref();
+    let shown = path.and_then(|path| {
+        let mut all = session.program().comps.iter();
+        all.find(|comp| comp.path == *path)
+    });
+    Origin {
+        sources,
+        looked_at: shown.map(|comp| sources.file(comp.span.file).path.as_str()),
+        fits: false,
+        touch: false,
     }
 }
 

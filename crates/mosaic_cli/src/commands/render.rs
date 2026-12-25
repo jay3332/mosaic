@@ -4,6 +4,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use mosaic_live::Hello;
+use mosaic_tools::live::{self, Meant};
 use mosaic_tools::stage::{File, Rendered, Shots};
 use mosaic_tools::{Exit, Failure, Workspace, files};
 use mosaic_tui::Inline;
@@ -49,14 +51,21 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     }
     let around = seeing::surroundings(call)?;
     let scale = call.has("scale").then(|| around[0].scale);
-    let (workspace, subject) = seeing::open(call)?;
-    let mut shots = match Shots::take(&workspace, &subject, &around) {
-        Ok(shots) => shots,
-        Err(refusal) => return seeing::refused(refusal, &workspace, output),
+    let (mut shots, usual) = match seeing::open(call)? {
+        Meant::Running(mut program) => {
+            seeing::has_its_own(call)?;
+            let folder = folder_of(program.hello());
+            let shots = Shots::running(&mut program, None).map_err(live::failure)?;
+            (shots, folder)
+        }
+        Meant::Stage(workspace, subject) => match Shots::take(&workspace, &subject, &around) {
+            Ok(shots) => (shots, usual_folder(&workspace)),
+            Err(refusal) => return seeing::refused(refusal, &workspace, output),
+        },
     };
     let name = file_name(shots.all.iter().map(|shot| &shot.name[..]).take(1));
     let is_named = out.is_some();
-    let out = out.unwrap_or_else(|| Out::File(usual_folder(&workspace).join(name + ".png")));
+    let out = out.unwrap_or_else(|| Out::File(usual.join(name + ".png")));
     let mut made = Vec::new();
     match out {
         Out::Standard => {
@@ -128,6 +137,15 @@ pub(super) fn usual_folder(workspace: &Workspace) -> PathBuf {
     match package.manifest {
         Some(_) => package.folder.join(".mosaic"),
         None => std::env::temp_dir().join("mosaic"),
+    }
+}
+
+/// The same for a program that is running.
+pub(super) fn folder_of(app: &Hello) -> PathBuf {
+    let folder = Path::new(&app.folder);
+    match folder.join("mosaic.toml").is_file() {
+        true => folder.join(".mosaic"),
+        false => std::env::temp_dir().join("mosaic"),
     }
 }
 

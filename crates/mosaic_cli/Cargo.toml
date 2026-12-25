@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 mosaic_base.workspace = true
+mosaic_live.workspace = true
 mosaic_lsp.workspace = true
 mosaic_mcp.workspace = true
 mosaic_preview = { path = "../mosaic_preview" }

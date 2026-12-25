@@ -114,6 +114,7 @@ fn questions_come_back() {
                 inside: Some(12),
                 most: u32::MAX,
             }),
+            state: Some("Row[2]".into()),
             notes: true,
             paint: Some(Paint {
                 scale: Some(1.1),
@@ -208,6 +209,7 @@ fn moments_come_back() {
         now: 12.25,
         next: Some(500.0),
         is_still: true,
+        is_old: true,
         refused: Some(Refused {
             why: "it is covered".into(),
             hit: vec![4, 1, 0],
@@ -217,6 +219,20 @@ fn moments_come_back() {
         views,
         left_out: 7,
         focus: vec![1, 0],
+        state: vec![Instance {
+            name: "Row[2]".into(),
+            path: "App/[2]/Row".into(),
+            cells: CellKind::ALL
+                .map(|kind| Cell {
+                    name: "drafts".into(),
+                    kind,
+                    ty: "[string]".into(),
+                    value: "[\"a\"]".into(),
+                    count: Some(1),
+                })
+                .into(),
+        }],
+        state_left_out: 3,
         problems: vec![Problem {
             kind: "too small".into(),
             message: "make it larger".into(),
@@ -318,6 +334,7 @@ fn why_there_is_no_answer_comes_back() {
             ms: 3000,
             has_begun: true,
         },
+        Lost::Mistakes("there is no name `Txt`".into()),
         Lost::Ended,
         Lost::ByPerson,
         Lost::NotYours,

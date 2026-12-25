@@ -45,6 +45,9 @@ pub struct Question {
     pub find: Vec<Named>,
     /// The views on the window.
     pub look: Option<Look>,
+    /// What components have: all that are called this, `Row` or `Row[2]`, or the one with this [path](Instance::path). Those of the program
+    /// itself that have a state for an empty text.
+    pub state: Option<String>,
     /// What people will have trouble with, and what isn't as it would be elsewhere. This paints the window, so it takes longer than all
     /// the rest.
     pub notes: bool,
@@ -97,7 +100,8 @@ pub enum Act {
     Back,
     /// Gives a state another value.
     Set {
-        /// Which one: `Board.filter`, or only `count` for a property of the component that is shown.
+        /// Which one: `Board.filter` or `Row[2].draft`, also with the whole [path](Instance::path) of its component, or only `count` for a
+        /// property of the component that is shown.
         cell: String,
         /// As `json.decode` reads it.
         value: Json,
@@ -197,6 +201,8 @@ pub struct Moment {
     pub next: Option<f64>,
     /// Time stands still until the next question.
     pub is_still: bool,
+    /// The files of the program have been changed since, but have mistakes now, so this is the program before that.
+    pub is_old: bool,
     /// Why [`act`](Question::act) wasn't done.
     pub refused: Option<Refused>,
     /// The views for each name of [`find`](Question::find), in the order of the screen.
@@ -207,6 +213,10 @@ pub struct Moment {
     pub left_out: u32,
     /// What has the focus, and all that is around it, from the inside out.
     pub focus: Vec<u64>,
+    /// What [`Question::state`] asked for: services first, then components in the order of the screen.
+    pub state: Vec<Instance>,
+    /// How many more of them there are.
+    pub state_left_out: u32,
     /// What people will have trouble with, if there were [notes](Question::notes) to be taken.
     pub problems: Vec<Problem>,
     /// Properties that nobody gave, with the values that were made up for them. With the notes.
@@ -368,6 +378,61 @@ pub struct Place {
 impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}:{}", self.file, self.from.0, self.from.1)
+    }
+}
+
+/// A component on the screen or a service, with what it has.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Instance {
+    /// What tools call it: `Row[2]`, or `todos` for a service.
+    pub name: String,
+    /// With all that is around it, which no other one has: `App/Page/[2]/Row`.
+    pub path: String,
+    /// In the order of the source.
+    pub cells: Vec<Cell>,
+}
+
+/// A state or a property.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Cell {
+    /// What it is called.
+    pub name: String,
+    /// What it is.
+    pub kind: CellKind,
+    /// Its type, as in the source.
+    pub ty: String,
+    /// Its value, as it would be written in the program. A long one ends with `…`.
+    pub value: String,
+    /// How many items the value has, if it is a list, a set or a map.
+    pub count: Option<usize>,
+}
+
+/// What a [`Cell`] is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CellKind {
+    /// `state`. Only these can be set, and properties of a component that is shown by itself.
+    #[default]
+    State,
+    /// `property`
+    Property,
+    /// `computed`
+    Computed,
+    /// `async computed`
+    Async,
+}
+
+impl CellKind {
+    /// Every one.
+    pub const ALL: [Self; 4] = [Self::State, Self::Property, Self::Computed, Self::Async];
+
+    /// As it is written in the source.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::State => "state",
+            Self::Property => "property",
+            Self::Computed => "computed",
+            Self::Async => "async computed",
+        }
     }
 }
 
@@ -537,6 +602,8 @@ pub enum Lost {
         /// It has begun with the question, so what was to be done may happen yet.
         has_begun: bool,
     },
+    /// Its files have mistakes, so it doesn't run yet. This is the first one.
+    Mistakes(String),
     /// The program has ended.
     Ended,
     /// The person doesn't want tools in this program any more.
@@ -568,6 +635,9 @@ impl fmt::Display for Lost {
                     true => "so this may happen yet",
                     false => "so nothing was done",
                 })
+            }
+            Self::Mistakes(why) => {
+                write!(f, "the program has mistakes, so it doesn't run yet: {why}")
             }
             Self::Ended => f.write_str("the program has ended"),
             Self::ByPerson => f.write_str("the person who uses the program has closed it to tools"),

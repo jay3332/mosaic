@@ -4,6 +4,8 @@ use mosaic_interp::tools::{Action, Given, Keys, Session, Target};
 use mosaic_live::{Act, Named, Refused};
 use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Size};
 
+use super::{Origin, state};
+
 /// The views that a name can mean, in the order of the screen.
 pub(super) fn find(session: &mut Session, named: &Named) -> Vec<NodeId> {
     match named {
@@ -135,12 +137,18 @@ fn action_of(act: &Act) -> Result<Action, String> {
 
 /// Does something with the window of a session, and says why if that can't be done. If the program stops because of it, that is said by
 /// itself.
-pub fn act(session: &mut Session, act: &Act) -> Option<Refused> {
+pub fn act(session: &mut Session, origin: Origin<'_>, act: &Act) -> Option<Refused> {
     let refused = |why: String| Refused {
         why,
         ..Refused::default()
     };
     let action = match action_of(act) {
+        Ok(Action::Set(name, value)) => {
+            state::find(session, origin, &name).map(|cell| Action::Set(cell, value))
+        }
+        other => other,
+    };
+    let action = match action {
         Ok(action) => action,
         Err(why) => return Some(refused(why)),
     };

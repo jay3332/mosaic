@@ -86,9 +86,10 @@ impl Screen {
             },
             dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
             stack: 1 << 20,
+            trace: Trace::default(),
         };
         let mut screen = Self {
-            shown: Shown::new(around, orders, false),
+            shown: Shown::new(around, orders, false, None),
             news,
             pixels: Pixmap::new(1200, 800),
             // The clocks of systems don't start at 0.

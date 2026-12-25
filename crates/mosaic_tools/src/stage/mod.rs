@@ -72,6 +72,7 @@ mod outside;
 mod render;
 mod script;
 mod seen;
+mod states;
 mod subject;
 mod surroundings;
 #[cfg(test)]
@@ -92,6 +93,7 @@ pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
 pub use script::Play;
 pub(crate) use script::Script;
 pub use seen::{Seen, Sight};
+pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
 pub use tree::{More, Tree, TreeLine};
@@ -450,7 +452,8 @@ impl Program for Stage {
                 ..self.answer(&Question::default())
             });
         }
-        let refused = act.and_then(|act| live::act(&mut self.session, act));
+        let origin = origin(&self.play);
+        let refused = act.and_then(|act| live::act(&mut self.session, origin, act));
         if let Some(wait) = &question.wait {
             self.wait(wait);
         }

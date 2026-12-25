@@ -6,6 +6,7 @@ use mosaic_live::{Difference, Differs, Happened, Problem};
 
 use super::super::Notes;
 use super::super::notes::{problems_json, stop_json, stop_text};
+use super::super::seen::OLD;
 use super::{Changes, Moved, Step, Tried, ViewChange};
 use crate::answer::{Answer, Exit};
 use crate::files::shown;
@@ -274,6 +275,9 @@ fn time(ms: f64) -> String {
 impl Answer for Tried {
     fn text(&self, style: Style) -> String {
         let mut out = format!("{}\n", style.bold(&printable(&self.heading())));
+        if self.is_old {
+            out.push_str(&format!("{OLD}\n"));
+        }
         let mut line = |text: &str| {
             out.push_str("  ");
             out.push_str(text);
@@ -442,6 +446,7 @@ impl Answer for Tried {
             }
         });
         fields.push(("pictures".into(), Json::Arr(pictures.collect())));
+        fields.extend(self.is_old.then(|| ("is_old".into(), true.into())));
         match (self.with_notes, &self.notes.stop) {
             (true, _) => fields.extend(self.notes.json()),
             (false, Some(stop)) => fields.push(("stopped".into(), stop_json(stop))),

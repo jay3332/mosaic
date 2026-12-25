@@ -17,7 +17,7 @@ pub use door::{Asked, Door};
 pub use place::{Places, VARIABLE};
 
 pub use words::{
-    Act, Changed, Difference, Differs, Happened, Hello, Item, Keys, Look, Lost, Moment, Named,
-    Paint, Pixels, Place, Problem, Program, Question, Refused, STATES, Scrolled, Sent, Spot, Stop,
-    Until, View, WORDS, Wait, Window,
+    Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys, Look,
+    Lost, Moment, Named, Paint, Pixels, Place, Problem, Program, Question, Refused, STATES,
+    Scrolled, Sent, Spot, Stop, Until, View, WORDS, Wait, Window,
 };

@@ -81,6 +81,8 @@ pub struct Tried {
     pub around: Surroundings,
     /// The size of the window at the start.
     pub size: Size,
+    /// The files have been changed since, but have mistakes now, so this is a program that runs on as it was before.
+    pub is_old: bool,
     /// What went out of the program when it started, and what it said then.
     pub start: Vec<Happened>,
     /// What people have trouble with before anything is done, and where the view is made.
@@ -188,6 +190,7 @@ impl<P: Program> Attempt<P> {
             name: super::heading(&moment),
             around: around.unwrap_or_else(|| super::around(&moment)),
             size: Size::new(width, height),
+            is_old: moment.is_old,
             start: std::mem::take(&mut moment.happened),
             start_problems: notes.problems.clone(),
             start_stop: notes.stop.clone(),

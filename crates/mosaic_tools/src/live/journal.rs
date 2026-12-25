@@ -81,6 +81,19 @@ impl Journal {
     }
 }
 
+/// Whether a component isn't the library's.
+fn is_own(program: &Program, origin: Origin<'_>, comp: CompId) -> bool {
+    let path = &origin.sources.file(program.comps[comp].span.file).path;
+    !path.starts_with("std/")
+}
+
+/// The names of the components that aren't the library's.
+pub(super) fn own_names<'a>(program: &'a Program, origin: Origin<'_>) -> HashSet<&'a str> {
+    let all = program.comps.iter_enumerated();
+    let own = all.filter(|(comp, _)| is_own(program, origin, *comp));
+    own.map(|(_, comp)| comp.name.as_str()).collect()
+}
+
 /// States and events of the program itself, out of all that happened.
 fn told(turns: &[&Turn], program: &Program, origin: Origin<'_>) -> (Vec<Changed>, Vec<Sent>) {
     struct State<'a> {
@@ -90,13 +103,8 @@ fn told(turns: &[&Turn], program: &Program, origin: Origin<'_>) -> (Vec<Changed>
         from: &'a Value,
         to: &'a Value,
     }
-    let is_own = |comp: CompId| {
-        let path = &origin.sources.file(program.comps[comp].span.file).path;
-        !path.starts_with("std/")
-    };
-    let own = program.comps.iter_enumerated();
-    let own = own.filter(|(id, _)| is_own(*id));
-    let own: HashSet<&str> = own.map(|(_, comp)| comp.name.as_str()).collect();
+    let is_own = |comp| is_own(program, origin, comp);
+    let own = own_names(program, origin);
     let mut changed: Vec<State<'_>> = Vec::new();
     for change in turns.iter().flat_map(|turn| &turn.changes) {
         if !is_own(change.comp) {
@@ -179,7 +187,7 @@ fn place_of(turns: &[&Turn]) -> Option<String> {
 
 /// The path of an instance without what the library puts around it: `Row[2]` for `App/Page/Column/[2]/Row`, and only the name for a
 /// service.
-fn short(path: &str, own: &HashSet<&str>) -> String {
+pub(super) fn short(path: &str, own: &HashSet<&str>) -> String {
     if let Some(service) = path.strip_prefix("service ") {
         return service.to_owned();
     }

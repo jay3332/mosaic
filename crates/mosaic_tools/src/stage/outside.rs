@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use mosaic_interp::platform::Request;
 use mosaic_live::Happened;
 
 use super::Offstage;
+use crate::live::request_of;
 
 /// What is known already.
 #[derive(Default)]
@@ -88,30 +88,5 @@ impl Known {
         }
         self.printed = memory.printed.len();
         all
-    }
-}
-
-/// What a request is for people.
-fn request_of(request: &Request) -> (&'static str, String) {
-    let asked = "asked for";
-    match request {
-        Request::Http { method, url, .. } => (asked, format!("{method} {url}")),
-        Request::ReadFile(path) => ("read", format!("the file {path:?}")),
-        Request::WriteFile { path, data, .. } => {
-            ("wrote", format!("the file {path:?}, {} bytes", data.len()))
-        }
-        Request::FileChanged(path) => ("waits for", format!("changes of the file {path:?}")),
-        Request::StoredChanged(key) => ("waits for", format!("changes of {key:?}")),
-        Request::RemoveFile(path) => ("removed", format!("the file {path:?}")),
-        Request::ListFolder(path) => (asked, format!("the files in {path:?}")),
-        Request::ChooseFiles { .. } => (asked, "files to open".to_owned()),
-        Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
-        Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
-        Request::Share { text, .. } => ("shared", format!("{text:?}")),
-        Request::ReadClipboard => ("read", "the clipboard".to_owned()),
-        Request::Foreign { function, .. } => (
-            "called",
-            format!("`{}` of {}", function.name, function.source),
-        ),
     }
 }

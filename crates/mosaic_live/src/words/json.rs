@@ -9,9 +9,9 @@ use mosaic_base::json::Json;
 use mosaic_base::obj;
 
 use super::{
-    Act, Changed, Difference, Differs, Happened, Hello, Item, Keys, Look, Lost, Moment, Named,
-    Paint, Pixels, Place, Problem, Question, Refused, STATES, Scrolled, Sent, Spot, Stop, Until,
-    View, WORDS, Wait, Window,
+    Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys, Look,
+    Lost, Moment, Named, Paint, Pixels, Place, Problem, Question, Refused, STATES, Scrolled, Sent,
+    Spot, Stop, Until, View, WORDS, Wait, Window,
 };
 
 /// The largest number that JSON is sure to keep.
@@ -201,6 +201,17 @@ macro_rules! named {
 }
 named!(EventId, NodeKind, Role);
 
+impl Word for CellKind {
+    fn json(&self) -> Json {
+        self.name().into()
+    }
+
+    fn read(json: &Json) -> Option<Self> {
+        let name = json.as_str()?;
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
 impl Word for &'static str {
     fn json(&self) -> Json {
         (*self).into()
@@ -249,6 +260,8 @@ objects! {
     Paint { scale, down_to }
     Window { number, name, title, size, scale, bottom }
     Refused { why, hit, is_gone }
+    Instance { name, path, cells }
+    Cell { name, kind, ty, value, count }
     Problem { kind, message, view, place }
     Changed { name, path, parts }
     Sent { name, path, event, before }
@@ -534,6 +547,7 @@ impl Question {
         add("wait", self.wait.as_ref().map(Word::json));
         add("find", (!self.find.is_empty()).then(|| self.find.json()));
         add("look", self.look.as_ref().map(Word::json));
+        add("state", self.state.as_ref().map(Word::json));
         add("notes", self.notes.then(|| true.into()));
         add("paint", self.paint.as_ref().map(Word::json));
         add("since", self.since.map(|entry| entry.json()));
@@ -553,6 +567,7 @@ impl Question {
                 "wait" => set(&mut out.wait, value),
                 "find" => set(&mut out.find, value),
                 "look" => set(&mut out.look, value),
+                "state" => set(&mut out.state, value),
                 "notes" => set(&mut out.notes, value),
                 "paint" => set(&mut out.paint, value),
                 "since" => set(&mut out.since, value),
@@ -728,6 +743,7 @@ impl Moment {
         add("around", some(&self.around));
         add("next", self.next.map(|next| next.json()));
         add("still", self.is_still.then(|| true.into()));
+        add("old", self.is_old.then(|| true.into()));
         add("refused", self.refused.as_ref().map(Word::json));
         add("found", some(&self.found));
         add(
@@ -740,6 +756,11 @@ impl Moment {
             (self.left_out > 0).then(|| self.left_out.json()),
         );
         add("focus", some(&self.focus));
+        add("state", some(&self.state));
+        add(
+            "state_left_out",
+            (self.state_left_out > 0).then(|| self.state_left_out.json()),
+        );
         add("problems", some(&self.problems));
         add("made_up", some(&self.made_up));
         add("waits_for", some(&self.waits_for));
@@ -786,6 +807,7 @@ impl Moment {
                 "around" => set(&mut out.around, value),
                 "next" => set(&mut out.next, value),
                 "still" => set(&mut out.is_still, value),
+                "old" => set(&mut out.is_old, value),
                 "refused" => set(&mut out.refused, value),
                 "found" => set(&mut out.found, value),
                 "places" => Some(()),
@@ -796,6 +818,8 @@ impl Moment {
                 }),
                 "left_out" => set(&mut out.left_out, value),
                 "focus" => set(&mut out.focus, value),
+                "state" => set(&mut out.state, value),
+                "state_left_out" => set(&mut out.state_left_out, value),
                 "problems" => set(&mut out.problems, value),
                 "made_up" => set(&mut out.made_up, value),
                 "waits_for" => set(&mut out.waits_for, value),
@@ -842,6 +866,7 @@ impl Lost {
             Self::Busy { ms, has_begun } => {
                 obj! { "lost" => "busy", "ms" => *ms, "has_begun" => *has_begun }
             }
+            Self::Mistakes(why) => obj! { "lost" => "mistakes", "why" => why.as_str() },
             Self::Ended => obj! { "lost" => "ended" },
             Self::ByPerson => obj! { "lost" => "by_person" },
             Self::NotYours => obj! { "lost" => "not_yours" },
@@ -860,6 +885,7 @@ impl Lost {
                 ms: Word::read(json.get("ms")?)?,
                 has_begun: Word::read(json.get("has_begun")?)?,
             },
+            "mistakes" => Self::Mistakes(Word::read(json.get("why")?)?),
             "ended" => Self::Ended,
             "by_person" => Self::ByPerson,
             "not_yours" => Self::NotYours,
