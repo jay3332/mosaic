@@ -1,6 +1,6 @@
 # Where a kernel runs, and what a wrong choice costs
 Status: working
-Updated: 2026-12-25 15:57 UTC
+Updated: 2026-12-25 16:13 UTC
 Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 
 These are findings 4, 5, 6, 10 and 13 of the review of the numbers of `local/nvidia`.
@@ -17,19 +17,22 @@ These are findings 4, 5, 6, 10 and 13 of the review of the numbers of `local/nvi
 7. `speed` compares the choice for a list that is only on the card with the processor after the same rest, and shows that as its own column.
 
 ## Numbers
-**In a model of both rules** (a port of `job.rs`, `pace.rs` and `costs.rs` to JavaScript with made-up times, not in the repository). It only has cards that say how long they worked. The tests in Rust also have cards without a clock, and found the error of point 5, which the model couldn't show:
+**In a model of both rules** (a port of `job.rs`, `pace.rs` and `costs.rs` to JavaScript with made-up times, not in the repository; it gives the same numbers as the tests with the pretended card):
 
-| | Old rule | New rule |
-| --- | ---: | ---: |
-| 21,312 programs: they lost more with the card than it could have saved | 9,612 | 0 (0.73 of it at most) |
-| One pause of 5 ms, at each of some 16,000 moments: cost besides the pause, at most | 13.7 s | 33 ms |
-| Pauses of 0.1 to 5 ms with a chance of 5 % at each step, 300 lists: more than the best place, on average | 134 ms | 12 ms |
-| The same, at most | 13.4 s | 173 ms |
+| | Old rule | New rule | New rule, if the card has no clock |
+| --- | ---: | ---: | ---: |
+| 21,312 programs: they lost more with the card than it could have saved | 9,612 | 0 (0.73 of it at most) | 0 (0.78) |
+| One pause of 5 ms, at each of some 15,000 moments: cost besides the pause, at most | 13.7 s | 30 ms | 34 ms |
+| Pauses of 0.1 to 5 ms with a chance of 5 % at each step, 300 lists: more than in the faster place from the beginning, average of 1,920 runs | 229 ms | 23 ms | 32 ms |
+| The same, at most | 13.3 s | 0.21 s | 0.58 s |
 
-The programs were combinations of four costs on the processor, cards of 64 to 100,000 lanes that are 5 to 50 times slower than a core, 2 to 30 ms for preparing, 100 to 5 million items, 1 to 300 lists, 1 and 12 threads, and lists here and on the card.
+The programs were combinations of four costs on the processor, cards of 64 to 100,000 lanes that are 5 to 50 times slower than a core, 2 to 30 ms for preparing, 100 to 5 million items, 1 to 300 lists, 1 and 12 threads, and lists here and on the card. If `remember` gets costs that are up to 1,000 times too high or too low, 5,000 lists take at most 0.3 s longer than with the right ones.
+
+**The new tests with the old rule** (the old `job.rs`, `costs.rs` and `pace.rs`, `cargo test -p mosaic_compute --lib`): six of them fail. The first list already lost 20.9 times what the card could have saved. After a pause at the first moment, 99 of 100 lists were in the slower place. Lists of 0.5 ms were never measured. llvmpipe was taken for a card.
 
 ## How it was tested
-- In the tests with the pretended card, the processor takes made-up time now, too, finding the card and preparing a kernel take time, and something else can keep the computer busy for 5 ms at any moment. `a_try_never_costs_more_than_it_could_have_won` and `a_pause_never_decides_for_long` test the two properties, and `short_lists_get_measured`, `a_card_made_of_software_is_only_for_tests` and `the_faster_place_is_found_and_remembered` the rest. Every list is compared with what the processor gives.
+- In the tests with the pretended card, the processor takes made-up time now, too, finding the card and preparing a kernel take time, and something else can keep the computer busy for 5 ms at any moment. `a_try_never_costs_more_than_it_could_have_won` and `a_pause_never_decides_for_long` test the two properties, with and without a clock. The limits are those of the rule: a try is paid for before, and a pause costs at most two tries (24 ms). Every list is compared with what the processor gives.
+- These tests found four errors of cards without a clock, which the model didn't have at first: the short end of a list made the pieces of the next one too small for good; a card that is done before anybody asks counted as not tried; the only measurement of the smallest piece could be the one with the pause; and a piece that can't get longer because it has the most items that are allowed was taken for a slow card.
 
 ## What isn't done
 - A cost that depends on a number for all items, or on the length of a whole list (`Arg::Whole`), is still one number for each kernel. It is measured again and again, so it follows, but by at most an eighth at each measurement.
