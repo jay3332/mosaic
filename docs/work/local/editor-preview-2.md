@@ -1,6 +1,6 @@
 # Hover, definitions and completion for the playground
 Status: working
-Updated: 2026-12-25 16:03 UTC
+Updated: 2026-12-25 16:14 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`).
@@ -38,9 +38,9 @@ Without the modules the page has 101 kB with brotli, 77 before.
 
 ## How the page was tested
 
-On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chromium of Playwright, with the module from 15:30. That module is older than the last changes of the server.
+On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chromium of Playwright. The tests ran with the module of 15:58, which has 1,611,561 bytes with brotli, and the times were measured with the one of 15:30.
 
-- `node --test playground/test/ask.test.mjs`: RESULT
+- `node --test playground/test/*.test.mjs`: of 146 tests, 143 passed, 1 was skipped, because there is no Prism here, and 2 failed: a file that was renamed during the run, and the list of files that the page loads at once. Both pass since then, run alone. The 21 tests in `ask.test.mjs` are about this task. 14 of them use the real module, and 7 made up answers, slow ones too.
 - **Key to letter with 5,000 lines**, `node typing.mjs 5000`, the page before and after in turns, twice each, both with the preview running: work per letter 13.0 and 16.6 ms before, 13.0 and 14.9 after. Median until the letter is there 83 and 124 ms before, 72 and 97 after. That is noise of the machine, and says only that it didn't get slower. Nobody has measured on a machine that is idle.
 - An open list costs about 4 ms more work per letter with 5,000 lines (median of 8: 27 against 23 ms).
 - From the first letter until the list is there: 70 to 180 ms with 200 lines, 180 to 330 ms with 5,000, and 510 and 880 ms the first time.
@@ -57,4 +57,4 @@ On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chr
 
 **The server**: `mosaic.wasm` with everything that is in *The interface* is in the scratchpad of this machine, in `editor-preview-2/`. The newest one is of 15:59: names are offered in texts without an end (`"${it`), in handlers and children of components that don't exist yet, and nothing offers itself for its own value. It is made with `node playground/build.mjs`, as always.
 
-**The page**: build `mosaic.wasm` from the newest state, run `node --test playground/test/ask.test.mjs` with it, and measure `typing.mjs 5000` once while nothing else compiles.
+**The page**: measure `node typing.mjs 5000` once while nothing else compiles.
