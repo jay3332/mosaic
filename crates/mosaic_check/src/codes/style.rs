@@ -303,6 +303,35 @@ app Mosaic {
 }
 "#,
     ),
+    warning(
+        "theme.not_dark",
+        "The theme for the dark is a light one",
+        "`dark_theme` and `terminal_dark_theme` are shown where dark colors are asked for. A theme is light unless it says `look { dark = true }`, or extends one that does. Without it, every color that the theme doesn't set itself has its light form. An app without a `dark_theme` gets the dark form of its own theme.",
+        r#"
+theme Night {
+  look { hue = 260.0 }
+}
+
+component Hello { Text("Hello") }
+
+app Greeter {
+  dark_theme = Night
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+        r#"
+theme Night {
+  look { hue = 260.0  dark = true }
+}
+
+component Hello { Text("Hello") }
+
+app Greeter {
+  dark_theme = Night
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+    ),
     error(
         "theme.pair",
         "There is no color for what this stands on",
