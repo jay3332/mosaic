@@ -22,6 +22,36 @@ More about the answers:
 - `completionItem/resolve` takes an entry of the last list as it came, and gives it back with `documentation`. Entries without `data` have nothing more to tell.
 - `signatureHelp` gives `{ signatures: [{ label, documentation, parameters: [{ label: [from, to], documentation }], activeParameter }], … }`, or `null`.
 
+## Done: the server
+
+- **`Answers`** in `mosaic_lsp` answers hover, definitions, completion and signatures without a thread, a clock or a disk, and `serve` uses the same code. `mosaic_play` has it with the feature `ask`, which `mosaic.wasm` is built with, and `show.wasm` isn't.
+- **After a letter, only the declaration around the cursor is checked**, and of all others what can be seen from outside: `Look::code` in `mosaic_check`. In a page, hover, definitions and signatures take what the last `check` has found out if the text is still the same. Completion keeps its check while more letters of the same word are typed. `mosaic lsp` does all of this, too.
+- **Code that isn't finished**: names are offered in texts without an end (`"${it`, `"$c` before more text). They are also known in handlers and children of components that don't exist yet, in handlers of events that nothing has, and in assignments among views, where the checker didn't look before. Its messages are the same as before. `state a = ` doesn't offer `a`.
+- **The library in `mosaic.wasm` has the documentation of what a program can use**, so hover and completion show it: `MOSAIC_STD_TEXT=docs` in place of `names`. Without it for private things, and without the words by which icons are found, which would be 22 kB.
+
+**Size** of `mosaic.wasm` with brotli: **1,677 kB, and 1,554 kB** when the same sources are built without `ask` and without documentation. That is 123 kB more: 59 of code, 64 of texts. The limit is 2 MB.
+
+## How the server was tested
+
+On a machine with 4 cores, with a load of 20 to 40 from other builds.
+
+RESULTS
+
+**Time in the module in Node**, right after a letter, with a text that it hasn't seen (`node playground/asking.mjs 20`, Node 22, load 29). It is the time of the processor in ms, median and 95 %. The clock said about three times as much, because so many programs waited for the same cores.
+
+| | 70 lines | 568 lines | 5,104 lines |
+| --- | --- | --- | --- |
+| Completion, first letter of a word | 17.9, 20.9 | 19.1, 20.9 | 35.5, 37.3 |
+| One more letter | 1.7, 4.0 | 2.8, 4.3 | 12.0, 14.7 |
+| Hover | 13.2, 17.0 | 13.5, 16.0 | 24.0, 28.5 |
+| Signature | 15.6, 18.6 | 16.0, 19.7 | 28.9, 31.6 |
+| Hover, after a check of the same text | 0.0, 4.2 | 4.0, 4.6 | 11.9, 14.6 |
+| For comparison: `check` | 21.5, 27.3 | 38.8, 44.3 | 83.5, 86.8 |
+
+- **The goal of 16 ms with 500 lines holds for hover, for signatures just so, and for the first letter of a completion it doesn't on this machine under this load**: 19.1. The best of 22 in an earlier run was 12.5. Nobody has measured on an idle machine.
+- What is left hardly depends on the program: two thirds of it are the names and types of the library, which every check makes again. `local/race-editor-2` makes them once: see *For others*.
+- All of this happens in the thread of the compiler, so the page's own thread doesn't wait for it.
+
 ## Done: the page
 
 `playground/README.md`, *What the page knows about a place*, says how it works and why. In short:
@@ -50,11 +80,15 @@ On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chr
 
 ## For others
 
-- **The server**: files of the library that are opened for reading have `path: ""` in `icons/lucide.mos`, which looks like a mistake to whoever reads it.
-- **The server**: every snippet has one place, `$0`. The page can do more, such as `if ${1:condition} {` and then the lines in it.
+- **`mosaic_check`** (not a path of this task): `Look::code`, `Project::is_same_but_for`, and `quietly` in `body/call.rs` also goes through handlers and children, without a message. `build.rs` has `MOSAIC_STD_TEXT=docs` in place of `names`.
+- **`mosaic_tools`** (not a path of this task): `Workspace::known` gives what `diagnostics` has found out.
+- **Whoever joins `local/race-editor-2`**: it changes the same places of `mosaic_lsp` (`analysis`, `packages`, `server`) and `Look`. What has to stay from here: no `Instant`, thread or folder below `Answers`, and `Look::code`. When the library is made once for the process, `ask` should have it, too, and each answer would take about a third of its time. Nobody has tried it.
+- **Whoever joins `local/seeing-2`**: its tests of the smaller icons name `MOSAIC_STD_TEXT=names`, which is `docs` here, and it changes the same function in `build.rs`.
+- **The jobs of GitHub** run the tests of `mosaic_play` without features. The test of `ask` needs `cargo test -p mosaic_play --features ask`.
+- **For later**: every snippet has one place, `$0`. The page can do more, such as `if ${1:condition} {` and then the lines in it, but other editors would get it as well.
 
 ## To go on
 
-**The server**: `mosaic.wasm` with everything that is in *The interface* is in the scratchpad of this machine, in `editor-preview-2/`. The newest one is of 15:59: names are offered in texts without an end (`"${it`), in handlers and children of components that don't exist yet, and nothing offers itself for its own value. It is made with `node playground/build.mjs`, as always.
+**The server**: measure `node playground/asking.mjs` once on an idle machine. The newest `mosaic.wasm` (16:44, everything above is in it) is in the scratchpad of this machine, in `editor-preview-2/`.
 
 **The page**: measure `node typing.mjs 5000` once while nothing else compiles.
