@@ -67,9 +67,11 @@
 
 mod notes;
 mod offstage;
+mod outside;
 mod render;
 mod script;
 mod seen;
+mod states;
 mod subject;
 mod surroundings;
 #[cfg(test)]
@@ -81,23 +83,24 @@ use mosaic_base::Span;
 use mosaic_interp::data::Data;
 use mosaic_interp::tools::{Action, Restored, Session, sample};
 use mosaic_interp::{Code, Options};
-use mosaic_scene::{Problem, ProblemKind, Size};
+use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Until, Wait};
+use mosaic_scene::Size;
 
-pub use notes::{Notes, Stop};
+pub use notes::Notes;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
 pub use script::Play;
 pub(crate) use script::Script;
 pub use seen::{Seen, Sight};
+pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
 pub use tree::{More, Tree, TreeLine};
-pub use trying::{
-    Attempt, Changes, Happened, Moved, Part, SentEvent, StateChange, Step, Steps, Told, Tried,
-    ViewChange,
-};
+pub use trying::{Attempt, Changes, Moved, Part, Step, Steps, Told, Tried, ViewChange};
 
+use self::outside::Known;
 use crate::answer::{Answer, Failure};
+use crate::live::{self, Journal, Origin};
 use crate::report::View;
 use crate::workspace::Workspace;
 
@@ -141,10 +144,16 @@ impl From<Failure> for Refusal {
 
 /// A program that runs without a window. The [module](self) says more.
 ///
-/// Its [session](Self::session) does the rest: it takes actions, lets time pass, and gives trees, pictures and problems.
+/// Its [session](Self::session) does the rest: it takes actions, lets time pass, and gives trees, pictures and problems. As a [`Program`]
+/// it answers the same questions as one that is running. Its time stands still until somebody waits.
 pub struct Stage {
     play: Play,
     session: Session,
+    /// The window gets higher when something in it needs that, because nobody said how high it is and somebody tries the program.
+    grows: bool,
+    /// What went out of the program, as far as it is in the journal already.
+    known: Known,
+    journal: Journal,
 }
 
 impl Stage {
@@ -164,7 +173,13 @@ impl Stage {
             play.setup.tokens = larger_text(&mut session, play.around.text_scale);
             session = start(&play)?;
         }
-        let mut stage = Self { play, session };
+        let mut stage = Self {
+            play,
+            session,
+            grows: false,
+            known: Known::default(),
+            journal: Journal::default(),
+        };
         stage.fit();
         stage.prepare()?;
         Ok(stage)
@@ -229,6 +244,7 @@ impl Stage {
         let play = Play::new(workspace, &self.play.subject, &self.play.around)?;
         let restored = self.session.reload(play.program.clone());
         let restored = restored.map_err(|wrong| Failure::usage(wrong.to_string()))?;
+        self.journal.clear();
         let tokens = std::mem::take(&mut self.play.setup.tokens);
         self.play = play;
         self.play.setup.tokens = tokens;
@@ -252,90 +268,133 @@ impl Stage {
 
     /// What is outside of the program: its files, what it has printed, and what it waits for.
     pub fn outside(&mut self) -> &mut Offstage {
-        let outside = self.session.platform();
-        outside.expect("a stage begins with it, and a session keeps its platform")
+        outside(&mut self.session)
     }
 
     /// What is shown, for a heading: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this
     /// one if the program gave it one, or its name in the program.
     pub fn name(&mut self) -> String {
-        let mut name = match (&self.play.subject, &self.play.program.app) {
+        heading(&self.answer(&Question::default()))
+    }
+
+    /// What is on the window of the session.
+    pub fn tree(&mut self) -> Tree {
+        let question = Question {
+            look: Some(seen::ALL),
+            ..Question::default()
+        };
+        Tree::of(&self.answer(&question).views)
+    }
+
+    /// What is wrong on that window, and what isn't as it would be outside.
+    pub fn notes(&mut self) -> Notes {
+        let question = Question {
+            notes: true,
+            ..Question::default()
+        };
+        Notes::of(&mut self.answer(&question))
+    }
+
+    /// Why the program has stopped, if it has.
+    pub fn stop(&self) -> Option<Stop> {
+        let trap = self.session.stopped()?;
+        let stop = origin(&self.play).stop(trap);
+        let hint = match trap.code() {
+            Code::Unsupported => self.play.missing(&stop.message),
+            _ => None,
+        };
+        Some(Stop { hint, ..stop })
+    }
+
+    /// What there is to say about the window of the session, without doing anything.
+    fn answer(&mut self, question: &Question) -> Moment {
+        let turns = self.session.take_turns();
+        let mut news = Vec::new();
+        if let Some(since) = question.since {
+            // Nobody else asks a stage.
+            self.journal.forget(since);
+            news = self.known.news(outside(&mut self.session));
+        }
+        self.journal.add(turns, news);
+        let origin = origin(&self.play);
+        let mut moment = live::tell(&mut self.session, origin, &self.journal, question);
+        moment.is_still = true;
+        moment.stop = self.stop();
+        moment.name = match (&self.play.subject, &self.play.program.app) {
             (Subject::App(place), Some(app)) => match place {
                 Some(place) => format!("{} {place}", app.name),
                 None => app.name.to_string(),
             },
             (subject, _) => subject.to_string(),
         };
-        if self.session.windows().len() > 1 {
-            let window = self.session.window();
-            let titles = &self.outside().memory.titles;
-            let title = titles.iter().rev().find(|(of, _)| *of == window);
-            if let Some((_, title)) = title {
-                name.push_str(&format!(" {title:?}"));
-            } else if let Some(app) = &self.play.program.app
-                && let Some(declared) = app.windows.get(window as usize)
-            {
-                name.push_str(&format!(" {}", declared.name));
+        let titles = &self.outside().memory.titles;
+        for window in &mut moment.windows {
+            let title = titles.iter().rev().find(|(of, _)| *of == window.number);
+            window.title = title.map_or(String::new(), |(_, title)| title.to_string());
+        }
+        if question.notes {
+            let made_up = self.samples().into_iter();
+            let made_up = made_up.map(|(name, value)| (name, value.to_string()));
+            moment.made_up = made_up.collect();
+            moment.waits_for = self.unanswered();
+            moment.printed.clone_from(&self.outside().memory.printed);
+            moment.left_out_files.clone_from(&self.play.left_out);
+        }
+        moment
+    }
+
+    /// Gets ready for somebody who does something with the program and wants to know what comes of it. If nobody said how high the window
+    /// is, it gets as high as a phone at least, because menus and dialogs need room.
+    fn begin_try(&mut self) {
+        self.grows = self.play.size().height.is_none();
+        self.grow(HIGH);
+        self.session.trace();
+    }
+
+    /// Makes the window as high as what is in it, but not lower than this, if it [grows](Self::grows).
+    fn grow(&mut self, least: f32) {
+        if !self.grows {
+            return;
+        }
+        let bottoms = self.tree().lines.into_iter().filter_map(|line| {
+            let is_first = line.view.depth == 1;
+            match line.view.place {
+                mosaic_scene::Place::At(at, size) if is_first => Some(at.y + size.height),
+                _ => None,
+            }
+        });
+        let most = (MOST / self.play.around.scale).floor();
+        let high = bottoms.fold(least, f32::max).ceil().min(most);
+        let size = self.session.scene().window_size();
+        if size.height != high {
+            self.session.resize(Size::new(size.width, high));
+        }
+    }
+
+    /// Lets time pass. If the program stops meanwhile, that is in [`stop`](Self::stop).
+    fn wait(&mut self, wait: &Wait) {
+        if wait.until == Until::Over {
+            let _ = self.session.advance(wait.within);
+            return;
+        }
+        let end = self.session.now() + wait.within;
+        while let Some(next) = self.session.next().filter(|next| *next < end) {
+            let now = self.session.now();
+            let step = (next - now).max(FRAME).min(end - now);
+            if step <= 0.0 || self.session.advance(step).is_err() {
+                break;
             }
         }
-        name
     }
 
-    /// What is on the window of the session.
-    pub fn tree(&self) -> Tree {
-        Tree::of(&self.session, &self.play)
-    }
-
-    /// What is wrong on that window, and what isn't as it would be outside.
-    pub fn notes(&mut self) -> Notes {
-        let window = self.session.scene().root();
-        let is_component = matches!(self.play.subject, Subject::Component { .. });
-        let problems = self.session.problems(self.play.around.touch).into_iter();
-        // The window is just as large as a component that is shown by itself, which leaves no room for a ring around it.
-        let is_cut = |problem: &Problem| {
-            problem.kind == ProblemKind::FocusRing && problem.other == Some(window)
-        };
-        let problems = problems.filter(|problem| !(is_component && is_cut(problem)));
-        let problems = problems.map(|problem| {
-            // Where it is written, or used if it is of the library, says most about what is wrong.
-            let places = self.session.sources_of(problem.node);
-            let is_own = |span: &&Span| self.play.is_own(**span);
-            let place = places.iter().find(is_own).or(places.last());
-            (problem, place.copied())
-        });
-        let problems = problems.collect();
-        let made_up = self.samples().into_iter();
-        Notes {
-            problems,
-            stop: self.stop(),
-            made_up: made_up
-                .map(|(name, value)| (name, value.to_string()))
-                .collect(),
-            unanswered: self.unanswered(),
-            printed: self.outside().memory.printed.clone(),
-            left_out: self.play.left_out.clone(),
-            sources: self.play.sources.clone(),
+    /// Closes the windows that the program asked to close, as a system does it.
+    fn close_windows(&mut self) {
+        let asked = self.outside().memory.closed.clone();
+        for window in asked {
+            if self.session.windows().contains(&window) {
+                self.session.runtime().close(window);
+            }
         }
-    }
-
-    /// Why the program has stopped, if it has.
-    pub fn stop(&self) -> Option<Stop> {
-        let trap = self.session.stopped()?;
-        let message = match trap.code() {
-            Code::Interrupted => "this doesn't end, or needs far too long".to_owned(),
-            _ => trap.message().to_owned(),
-        };
-        let hint = match trap.code() {
-            Code::Unsupported => self.play.missing(&message),
-            _ => None,
-        };
-        Some(Stop {
-            code: trap.code().name(),
-            message,
-            hint,
-            // Something without a place in the program has an empty one.
-            span: trap.span().filter(|span| *span != Span::default()),
-        })
     }
 
     /// Values that were made up because nobody gave them: properties by name.
@@ -373,6 +432,102 @@ impl Stage {
     }
 }
 
+impl Program for Stage {
+    fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
+        let act = question.act.as_ref();
+        let first = self.session.windows().first().copied();
+        if let Some(window) = question.window.or(first)
+            && !self.session.use_window(window)
+            && window != self.session.window()
+        {
+            // The numbers of views mean something else in another window.
+            let refused = act.map(|_| Refused {
+                why: "this window isn't open any more".to_owned(),
+                is_gone: true,
+                ..Refused::default()
+            });
+            return Ok(Moment {
+                window,
+                refused,
+                ..self.answer(&Question::default())
+            });
+        }
+        let origin = origin(&self.play);
+        let refused = act.and_then(|act| live::act(&mut self.session, origin, act));
+        if let Some(wait) = &question.wait {
+            self.wait(wait);
+        }
+        if act.is_some() || question.wait.is_some() {
+            // Somebody has said now how high it is.
+            self.grows &= !matches!(act, Some(Act::Resize(_)));
+            let size = self.session.scene().window_size();
+            self.grow(size.height);
+            self.close_windows();
+        }
+        let mut moment = self.answer(question);
+        moment.refused = refused;
+        if let Some(paint) = &question.paint {
+            let scale = paint.scale.unwrap_or(self.play.around.scale);
+            self.session.rescale(scale);
+            let whole = self.session.scene().window_size().height;
+            let height = paint.down_to.unwrap_or(whole);
+            let picture = self.session.picture_down_to(height);
+            moment.picture = Some(Pixels {
+                width: picture.width(),
+                height: picture.height(),
+                scale,
+                data: picture.bytes().to_vec(),
+            });
+        }
+        Ok(moment)
+    }
+}
+
+fn outside(session: &mut Session) -> &mut Offstage {
+    let outside = session.platform();
+    outside.expect("a stage begins with it, and a session keeps its platform")
+}
+
+/// Where the program of a stage comes from.
+fn origin(play: &Play) -> Origin<'_> {
+    let looked_at = match &play.subject {
+        Subject::Component { file, .. } => Some(file.as_str()),
+        Subject::App(_) => None,
+    };
+    Origin {
+        sources: &play.sources,
+        looked_at,
+        // The window is just as large as a component that is shown by itself.
+        fits: looked_at.is_some(),
+        touch: play.around.touch,
+    }
+}
+
+/// What a window is called: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this one if the program gave
+/// it one, or its name in the program.
+fn heading(moment: &Moment) -> String {
+    let mut windows = moment.windows.iter();
+    let window = windows.find(|one| one.number == moment.window);
+    let mut heading = moment.name.clone();
+    match window.filter(|_| moment.windows.len() > 1) {
+        Some(window) if !window.title.is_empty() => {
+            heading.push_str(&format!(" {:?}", window.title))
+        }
+        Some(window) if !window.name.is_empty() => heading.push_str(&format!(" {}", window.name)),
+        _ => {}
+    }
+    heading
+}
+
+/// What a program says about what is around it.
+fn around(moment: &Moment) -> Surroundings {
+    let given = moment.around.iter();
+    let given = given.map(|(name, value)| (name.as_str(), value.as_str()));
+    // A newer program can say more than what is known here.
+    let all = Surroundings::read(given).unwrap_or_default();
+    all.into_iter().next().unwrap_or_default()
+}
+
 fn start(play: &Play) -> Result<Session, Failure> {
     let mut platform = Box::new(Offstage::new(&play.around));
     platform.assets = play.places.clone();
@@ -386,21 +541,10 @@ fn start(play: &Play) -> Result<Session, Failure> {
 
 /// How high the window has to be for what is in it. In front of it can be anything, which gets the usual height.
 fn height(session: &mut Session) -> f32 {
-    match bottom(session) {
+    match live::bottom(session) {
         Some(lowest) if lowest >= 1.0 => lowest.ceil(),
         _ => HIGH,
     }
-}
-
-/// How far what is in the window reaches down. Nothing if something is in front of it.
-fn bottom(session: &mut Session) -> Option<f32> {
-    let scene = session.scene();
-    let bottom = |node| scene.rect(node).map(|(at, size)| at.y + size.height);
-    let lowest = scene
-        .children(scene.root())
-        .filter_map(bottom)
-        .fold(0.0, f32::max);
-    scene.open_layers().next().is_none().then_some(lowest)
 }
 
 /// The tokens for text and controls with larger sizes.

@@ -168,6 +168,8 @@ impl Pictures {
             return;
         }
         let step = ((area.width() * area.height() / ENOUGH) as f32).sqrt() as usize + 1;
+        // Most places in a text have the same two colors, and their contrast needs six powers.
+        let mut last: Option<((u32, u32), Sample)> = None;
         for y in (area.top..area.bottom).step_by(step) {
             for x in (area.left..area.right).step_by(step) {
                 let (front, mark) = (self.areas.get(x, y), self.marks.get(x, y));
@@ -175,12 +177,13 @@ impl Pictures {
                     // Something else is in front of it.
                     continue;
                 }
-                let (front, behind) = (flat(front), flat(self.without.get(x, y)));
-                out.push(Sample {
-                    contrast: contrast(front, behind),
-                    front,
-                    behind,
-                });
+                let pixels = (front, self.without.get(x, y));
+                let sample = match last {
+                    Some((same, sample)) if same == pixels => sample,
+                    _ => Sample::of(flat(pixels.0), flat(pixels.1)),
+                };
+                last = Some((pixels, sample));
+                out.push(sample);
             }
         }
     }
@@ -213,6 +216,16 @@ struct Sample {
     contrast: f32,
     front: u32,
     behind: u32,
+}
+
+impl Sample {
+    fn of(front: u32, behind: u32) -> Self {
+        Self {
+            contrast: contrast(front, behind),
+            front,
+            behind,
+        }
+    }
 }
 
 /// Whether two pixels are clearly not the same.
@@ -518,11 +531,7 @@ fn edge(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
             let [outside, border, inside] = places.map(|(x, y)| flat(pictures.without.get(x, y)));
             let pairs = [(border, outside), (inside, outside), (border, inside)];
             let best = pairs
-                .map(|(front, behind)| Sample {
-                    contrast: contrast(front, behind),
-                    front,
-                    behind,
-                })
+                .map(|(front, behind)| Sample::of(front, behind))
                 .into_iter()
                 .max_by(|a, b| a.contrast.total_cmp(&b.contrast));
             samples.extend(best);
