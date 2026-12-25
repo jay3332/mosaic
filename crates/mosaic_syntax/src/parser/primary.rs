@@ -303,6 +303,9 @@ impl Parser<'_> {
         } else {
             self.beside(|p| p.within(super::Ctx::PAREN, Self::expr))
         };
+        if self.at(T::Colon) && !self.prev.newline_before {
+            self.format_of_value(&expr);
+        }
         if !self.at(T::StrClose) && !self.at(T::Eof) {
             self.expected("`}` after the value");
             while !matches!(self.tok.kind, T::StrClose | T::Eof) {
@@ -473,6 +476,9 @@ impl Parser<'_> {
     fn block_value(&mut self) -> Expr {
         if let Some(fields) = self.object_pattern() {
             return fields;
+        }
+        if let Some(closure) = self.closure_value() {
+            return closure;
         }
         let open = self.tok.span;
         let first = self.nth(1);
@@ -731,6 +737,13 @@ impl Parser<'_> {
             self.pattern()
         } else if self.at(T::Else) && self.same_line() {
             self.arm_without_case(group)?
+        } else if self.same_line()
+            && matches!(
+                self.tok.kind,
+                T::Lt | T::Le | T::Gt | T::Ge | T::EqEq | T::NotEq
+            )
+        {
+            self.comparing_pattern()
         } else {
             self.expected("a pattern after `case`");
             self.missing_pattern()

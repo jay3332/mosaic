@@ -181,6 +181,9 @@ impl Parser<'_> {
             let name = p.ident();
             p.declare(name, Case::Upper, "type parameter");
             let mut bounds = Vec::new();
+            if p.at(T::Ident) && p.word_in(&["extends", "implements"]) {
+                p.bounds_word();
+            }
             if p.eat(T::Colon) {
                 bounds.push(p.ty_after("`:`"));
                 while p.eat(T::Plus) {

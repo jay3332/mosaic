@@ -53,7 +53,8 @@ impl Parser<'_> {
             // Words that stand before a value.
             T::Ident | T::Raw | T::Bind | T::Render | T::Forall | T::Exists | T::SelfWord => false,
             T::Test => matches!(next.kind, T::Str | T::StrStart),
-            T::App if next.kind == T::LBrace => true,
+            // `if` and in the next line `app {`
+            T::App if next.kind == T::LBrace => !self.ctx.head,
             // `state key a` is a list called `state`, and a key.
             _ => {
                 next.kind.is_name()
@@ -69,10 +70,11 @@ impl Parser<'_> {
             T::Async => return self.async_lambda(),
             T::Underscore if self.nth(1) == T::FatArrow => return self.lambda(false),
             T::Forall | T::Exists
-                if (self.nth(1).is_name() || self.nth(1) == T::Underscore)
-                    && !self.nth_token(1).newline_before
-                    // `for x in exists key x.id { … }`: a list called `exists`.
-                    && (self.nth(1) != T::Key || matches!(self.nth(2), T::In | T::Comma)) =>
+                if !self.nth_token(1).newline_before
+                    && (matches!(self.nth(1), T::Ident | T::Underscore)
+                        // `for x in exists key x.id { … }` and `computed a = exists computed b = 1`: something
+                        // called `exists`.
+                        || self.nth(1).is_name() && matches!(self.nth(2), T::In | T::Comma)) =>
             {
                 return self.quantifier();
             }
@@ -133,6 +135,12 @@ impl Parser<'_> {
             T::NotEq => binary(BinaryOp::Ne),
             // A tag on its own line or behind another one, whose `>` ends no other value.
             T::Lt if (self.tok.newline_before || self.prev.kind == T::Gt) && self.at_jsx() => None,
+            // `a <> b`, but not `List<>()`
+            T::Lt
+                if self.second_touches(T::Gt) && (!self.touching() || self.nth(2) != T::LParen) =>
+            {
+                Some((Op::Binary(BinaryOp::Ne), COMPARISON, 2))
+            }
             T::Lt => binary(BinaryOp::Lt),
             T::Gt if self.second_touches(T::Gt) => {
                 Some((Op::Binary(BinaryOp::Shr), BinaryOp::Shr.precedence(), 2))
@@ -162,6 +170,11 @@ impl Parser<'_> {
             T::Star => binary(BinaryOp::Mul),
             T::Slash => binary(BinaryOp::Div),
             T::Percent => binary(BinaryOp::Rem),
+            // `a !in b` and `a !is b`, from Kotlin
+            T::Not if self.same_line() && self.second_touches(T::In) => binary(BinaryOp::In),
+            T::Not if self.same_line() && self.second_touches(T::Is) => {
+                Some((Op::Is, COMPARISON, 1))
+            }
             T::Ident if self.same_line() => match self.word() {
                 // `a = 1  and = 2` are two tokens of a theme.
                 "and" | "or" if matches!(self.nth(1), T::Eq | T::Colon) => None,
@@ -210,9 +223,12 @@ impl Parser<'_> {
                 left.span = self.tok.span.at_start();
             }
             let mut negated = None;
-            if self.at(T::Ident) && self.word() == "not" {
+            if self.at(T::Not) || self.at(T::Ident) && self.word() == "not" {
                 negated = Some(self.tok.span);
                 self.bump();
+            }
+            if self.at(T::Lt) && len == 2 {
+                self.sign_of_unequal();
             }
             if self.at(T::Ident) {
                 self.word_operator(op);
@@ -327,7 +343,20 @@ impl Parser<'_> {
         });
     }
 
-    /// `a not in b` and `a is not b`, from Python, where `word` is the `not`.
+    /// `a <> b`, from SQL and Pascal, at the `<`.
+    #[cold]
+    fn sign_of_unequal(&mut self) {
+        let sign = self.tok.span.to(self.nth_token(1).span);
+        let message = "what isn't equal is compared with `!=`";
+        self.report(Diagnostic::error("syntax.operator", sign, message).fix(
+            FixStatus::Certain,
+            "write `!=`",
+            sign,
+            "!=",
+        ));
+    }
+
+    /// `a not in b` and `a is not b`, from Python, where `word` is the `not`, and `a !in b`, from Kotlin.
     #[cold]
     fn word_not_between(&mut self, word: mosaic_base::Span, expr: Expr) -> Expr {
         let span = expr.span;
@@ -339,13 +368,16 @@ impl Parser<'_> {
             self.edit(word.start, next.max(word.end), ""),
             self.edit(span.end, span.end, ")"),
         ];
+        let message = match self.slice(word) {
+            "!" => "`!` stands in front of the whole comparison",
+            _ => "`not` is written `!` in front of the whole comparison",
+        };
         self.report(
-            Diagnostic::error(
-                "syntax.operator",
-                word,
-                "`not` is written `!` in front of the whole comparison",
-            )
-            .fix_edits(FixStatus::Certain, "write `!(…)`", edits),
+            Diagnostic::error("syntax.operator", word, message).fix_edits(
+                FixStatus::Certain,
+                "write `!(…)`",
+                edits,
+            ),
         );
         if !self.wrap() {
             return expr;

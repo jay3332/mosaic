@@ -5,10 +5,11 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::expr::{COMPARISON, RANGE};
 use super::super::{Ctx, Parser};
 use crate::ast::{Expr, ExprKind, Ident, Pattern, PatternKind, Stmt, StmtKind};
+use crate::lexer::no_labels;
 use crate::token::TokenKind as T;
 
 /// How strongly names, calls and members hold together, beside [`crate::ast::BinaryOp::precedence`].
-const POSTFIX: u8 = 11;
+pub(super) const POSTFIX: u8 = 11;
 
 impl Parser<'_> {
     /// `for (…) {`, at `(`. `None` when the parentheses are a tuple pattern.
@@ -71,7 +72,10 @@ impl Parser<'_> {
         } else {
             self.expect(T::In);
         }
-        let iter = self.beside(|p| p.within(Ctx::PAREN, |p| p.expr_after("`in`")));
+        let mut iter = self.beside(|p| p.within(Ctx::PAREN, |p| p.expr_after("`in`")));
+        if self.at(T::Ident) {
+            iter = self.within(Ctx::PAREN, |p| p.words_of_ranges(iter));
+        }
         edits.push(self.edit(last.start, last.end, ""));
         self.expect(T::RParen);
         self.report(
@@ -269,8 +273,79 @@ impl Parser<'_> {
         self.bump();
     }
 
+    /// `rows: for …`, from Java, at the name.
+    #[cold]
+    pub(in super::super) fn loop_label(&mut self) {
+        let span = self.tok.span;
+        self.bump();
+        self.bump();
+        if !std::mem::replace(&mut self.recovery.labels, true) {
+            self.report(no_labels(span));
+        }
+    }
+
+    /// `break` or `continue`, at the word.
+    pub(in super::super) fn leaves_loop(&mut self) {
+        self.bump();
+        if self.recovery.labels && self.at(T::Ident) && self.same_line() {
+            self.bump();
+        }
+    }
+
+    /// `a until b`, `a downTo b` and `a..b step c`, from Kotlin, at the word.
+    #[cold]
+    pub(in super::super) fn words_of_ranges(&mut self, mut range: Expr) -> Expr {
+        while self.at(T::Ident) && self.same_line() {
+            let word = self.tok.span;
+            let is_down = self.word() == "downTo";
+            if self.word() == "step" {
+                self.bump();
+                self.beside(|p| p.binary(RANGE + 1));
+                let message = "a range takes every number, so it has no `step`";
+                self.report(
+                    Diagnostic::error("syntax.range", word, message)
+                        .note("Every second number is `(0..<5).map(i => i * 2)`. Other steps are written with `while`."),
+                );
+                continue;
+            }
+            if !(is_down || self.word() == "until") {
+                break;
+            }
+            self.bump();
+            let last = self.beside(|p| p.binary(RANGE + 1));
+            let [first, end] = [&range, &last].map(|e| self.operand(e, RANGE + 1));
+            let (text, message) = match is_down {
+                true => (
+                    format!("({end}..{first}).reversed()"),
+                    "a range that counts down is `(a..b).reversed()`",
+                ),
+                false => (
+                    format!("{first}..<{end}"),
+                    "a range is written `a..<b`, or `a..b` when it includes `b`",
+                ),
+            };
+            let span = range.span.to(last.span);
+            let title = format!("write `{text}`");
+            self.report(Diagnostic::error("syntax.range", span, message).fix(
+                FixStatus::Certain,
+                title,
+                span,
+                text,
+            ));
+            range = Expr {
+                span,
+                kind: ExprKind::Range {
+                    exclusive: !is_down,
+                    start: Box::new(range),
+                    end: Box::new(last),
+                },
+            };
+        }
+        range
+    }
+
     /// How a value is written beside an operator: in parentheses if what is in it binds less than `least`.
-    fn operand(&self, expr: &Expr, least: u8) -> String {
+    pub(super) fn operand(&self, expr: &Expr, least: u8) -> String {
         let text = self.slice(expr.span);
         let strength = match &expr.kind {
             ExprKind::Binary(op, ..) => op.precedence(),
@@ -293,6 +368,9 @@ impl Parser<'_> {
 
     /// `range(n)` and `enumerate(xs)` after `in`, from Python.
     pub(in super::super) fn foreign_range(&mut self, iter: Expr) -> Expr {
+        if self.at(T::Ident) {
+            return self.head(|p| p.words_of_ranges(iter));
+        }
         let ExprKind::Call(call) = &iter.kind else {
             return iter;
         };
