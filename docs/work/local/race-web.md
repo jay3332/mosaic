@@ -1,6 +1,6 @@
 # Builds for the web that grow with the size of the project
-Status: ready
-Updated: 2026-12-25 21:29 UTC
+Status: handed over
+Updated: 2026-12-25 21:36 UTC
 Paths: `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code`, `crates/mosaic_js/src/small`, `crates/mosaic_js/src/first`, `crates/mosaic_js/src/js`, `crates/mosaic_js/tests/growth.rs`, `crates/mosaic_ir/src/uses`, `crates/mosaic_check/src/comps/rules/sizes.rs`
 
 *Taken over by the fourth machine on 25 December, 18:05 UTC.*
