@@ -24,6 +24,13 @@ fn everything_with_other_words_exists() {
         words::WORDS.is_sorted(),
         "`WORDS` is searched by halves, so it has to be sorted"
     );
+    for (name, others) in words::WORDS {
+        let is_word = |word: &str| word.chars().all(|c| c.is_lowercase() || c.is_numeric());
+        assert!(
+            others.split(' ').all(is_word),
+            "{name}: `useState` is `usestate` in `WORDS`, and `v-if` is `vif`"
+        );
+    }
     let project = Project::new();
     let library = Library::new(&project);
     for (name, _) in words::WORDS {
@@ -101,6 +108,227 @@ fn questions_find_what_they_mean() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The names used most in other toolkits and in CSS, as they are written there. Where there is one place to go, it comes
+/// first. Where there are several, all of them are among the first three.
+const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
+    // React
+    ("useState", &["state"]),
+    ("useEffect", &["watch", "mount", "async computed"]),
+    ("useMemo", &["computed"]),
+    ("useCallback", &["func"]),
+    ("useRef", &["state", "focus"]),
+    ("useContext", &["context"]),
+    ("createContext", &["context"]),
+    ("useReducer", &["state"]),
+    ("memo", &["computed"]),
+    ("className", &["View", "template"]),
+    ("onClick", &["on"]),
+    ("onChange", &["on", "bind", "watch"]),
+    ("children", &["children"]),
+    ("key", &["for"]),
+    ("Suspense", &["async computed"]),
+    ("ErrorBoundary", &["Result", "ErrorNote"]),
+    ("createPortal", &["Layer"]),
+    ("Fragment", &["component"]),
+    ("useNavigate", &["router"]),
+    ("AnimatePresence", &["View.enter", "View.exit"]),
+    // SwiftUI
+    ("@State", &["state"]),
+    ("@Binding", &["bind"]),
+    ("@Observable", &["service", "state"]),
+    ("@StateObject", &["service"]),
+    ("@EnvironmentObject", &["service"]),
+    ("@Environment", &["context"]),
+    ("@AppStorage", &["storage"]),
+    ("@FocusState", &["focus"]),
+    ("@ViewBuilder", &["children"]),
+    ("VStack", &["Column"]),
+    ("HStack", &["Row"]),
+    ("ZStack", &["Box"]),
+    ("LazyVStack", &["Column"]),
+    ("LazyVGrid", &["Grid"]),
+    ("ForEach", &["for"]),
+    ("List", &["List", "RowList"]),
+    ("NavigationStack", &["app", "router"]),
+    ("NavigationLink", &["Link"]),
+    ("GeometryReader", &["self.width"]),
+    ("Toggle", &["Switch", "Checkbox"]),
+    ("Picker", &["Select", "DateField"]),
+    ("Stepper", &["NumberField", "Steps"]),
+    ("ScrollView", &["Scroll"]),
+    (".frame", &["View.width"]),
+    ("onAppear", &["mount"]),
+    ("withAnimation", &["View.animate"]),
+    ("matchedGeometryEffect", &["View.shared"]),
+    ("ViewModifier", &["template"]),
+    ("AsyncImage", &["Image"]),
+    ("ProgressView", &["Progress", "Spinner"]),
+    ("UIViewRepresentable", &["platform"]),
+    // Flutter
+    ("StatelessWidget", &["component"]),
+    ("StatefulWidget", &["component"]),
+    ("setState", &["state"]),
+    ("initState", &["mount"]),
+    ("dispose", &["defer"]),
+    ("BuildContext", &["context"]),
+    ("Container", &["Box", "Card"]),
+    ("Stack", &["Box", "Column"]),
+    ("Expanded", &["View.fill"]),
+    ("SizedBox", &["View.width", "pad"]),
+    ("Padding", &["pad"]),
+    ("Center", &["align"]),
+    ("Scaffold", &["Page", "SidebarLayout"]),
+    ("AppBar", &["SidebarLayout"]),
+    ("ListView", &["Column", "RowList"]),
+    ("GestureDetector", &["gesture"]),
+    ("ElevatedButton", &["Button"]),
+    ("MediaQuery", &["self.width"]),
+    ("LayoutBuilder", &["self.width"]),
+    ("FutureBuilder", &["async computed"]),
+    ("InheritedWidget", &["context"]),
+    ("Navigator", &["router"]),
+    ("ThemeData", &["theme"]),
+    ("AnimatedContainer", &["View.animate"]),
+    ("Hero", &["View.shared"]),
+    ("CustomPaint", &["draw"]),
+    ("SnackBar", &["toasts", "Toasts"]),
+    ("TextEditingController", &["TextField"]),
+    ("Wrap", &["Flow"]),
+    // Compose
+    ("@Composable", &["component"]),
+    ("remember", &["state"]),
+    ("mutableStateOf", &["state"]),
+    ("derivedStateOf", &["computed"]),
+    ("LaunchedEffect", &["mount", "watch"]),
+    ("DisposableEffect", &["mount", "defer"]),
+    ("Modifier", &["View"]),
+    ("Modifier.padding", &["pad"]),
+    ("LazyColumn", &["Column"]),
+    ("CompositionLocalProvider", &["context"]),
+    ("MaterialTheme", &["theme"]),
+    ("BoxWithConstraints", &["self.width"]),
+    ("AnimatedVisibility", &["View.enter", "View.exit"]),
+    ("animateFloatAsState", &["View.animate"]),
+    ("collectAsState", &["service"]),
+    ("ViewModel", &["service"]),
+    ("AndroidView", &["platform"]),
+    // Vue
+    ("ref", &["state"]),
+    ("reactive", &["state"]),
+    ("watchEffect", &["watch"]),
+    ("onMounted", &["mount"]),
+    ("onUnmounted", &["defer"]),
+    ("defineProps", &["property"]),
+    ("defineEmits", &["event"]),
+    ("defineModel", &["bind"]),
+    ("v-if", &["if"]),
+    ("v-for", &["for"]),
+    ("v-model", &["bind"]),
+    ("v-show", &["if"]),
+    ("v-on", &["on"]),
+    ("slot", &["children"]),
+    ("provide", &["context"]),
+    ("inject", &["context"]),
+    ("Teleport", &["Layer"]),
+    ("KeepAlive", &["service"]),
+    ("Pinia", &["service"]),
+    // Svelte
+    ("$state", &["state"]),
+    ("$derived", &["computed"]),
+    ("$effect", &["watch"]),
+    ("$props", &["property"]),
+    ("$bindable", &["bind"]),
+    ("{#each}", &["for"]),
+    ("{#await}", &["async", "async computed"]),
+    ("{#snippet}", &["Code", "children"]),
+    ("bind:value", &["bind"]),
+    ("bind:this", &["focus"]),
+    ("onDestroy", &["defer"]),
+    ("getContext", &["context"]),
+    ("writable", &["service"]),
+    ("crossfade", &["View.shared"]),
+    // CSS
+    ("display", &["Row", "Grid"]),
+    ("flex", &["Row", "Column"]),
+    ("grid-template-columns", &["Grid"]),
+    ("justify-content", &["align"]),
+    ("align-items", &["align"]),
+    ("flex-grow", &["View.fill"]),
+    ("flex-wrap", &["Flow"]),
+    ("padding", &["pad"]),
+    ("margin", &["pad"]),
+    ("gap", &["pad"]),
+    ("max-width", &["View.max_width"]),
+    ("border-radius", &["View.radius"]),
+    ("box-shadow", &["View.shadow"]),
+    ("background-color", &["View.background"]),
+    ("font-size", &["Font.size"]),
+    ("opacity", &["View.opacity"]),
+    ("z-index", &["View.z"]),
+    ("position", &["View.align_self", "View.offset_x"]),
+    ("overflow", &["Scroll", "Overflow"]),
+    ("text-overflow", &["Text.overflow"]),
+    ("transition", &["View.animate", "Transition"]),
+    ("transform", &["View.scale", "View.rotate"]),
+    ("@keyframes", &["View.enter"]),
+    ("@media", &["self.width"]),
+    (":hover", &["when", "View.hover"]),
+    ("linear-gradient", &["gradient"]),
+    ("aspect-ratio", &["View.aspect"]),
+    ("visibility", &["if"]),
+    ("outline", &["Tree", "View.focus_ring"]),
+    ("rem", &["px"]),
+];
+
+#[test]
+fn names_from_elsewhere_lead_to_what_they_are_here() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let mut wrong = Vec::new();
+    for (name, expected) in NAMES_FROM_ELSEWHERE {
+        let found = library.answer(name).map(|_| names(&library, name));
+        let found = found.unwrap_or_default();
+        let first = &found[..found.len().min(if expected.len() == 1 { 1 } else { 3 })];
+        if !expected.iter().all(|name| first.iter().any(|f| f == name)) {
+            wrong.push(format!(
+                "{name} should lead to {expected:?}, but leads to {found:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn what_every_view_takes_is_found_by_its_name() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    // `Child.width` comes after it.
+    assert_eq!(names(&library, "width")[..2], ["View.width", "Child.width"]);
+    assert_eq!(names(&library, "hover")[0], "View.hover");
+    let page = text(&library, "radius");
+    assert!(
+        page.starts_with("radius: Corners = Corners() in component View\n"),
+        "{page}"
+    );
+    // An example shows a view with it, not the constant in `size: .fill`.
+    for name in ["radius", "fill", "z", "animate", "click"] {
+        let topic = library.named(name)[0];
+        let example = library.example(topic).unwrap().text;
+        let view = example.split('(').next().unwrap();
+        let is_component = |topic: &Topic| {
+            let page = library.page(*topic);
+            page.is_some_and(|page| page.declarations[0].kind == Kind::Component)
+        };
+        assert!(
+            library.named(view).iter().any(is_component),
+            "{name}: {example}"
+        );
+    }
+    // Without a description, it says what type it has.
+    let page = text(&library, "AnimatePresence");
+    assert!(page.contains("enter: Transition = Transition()"), "{page}");
 }
 
 #[test]
@@ -213,7 +441,7 @@ fn every_word_of_the_language_is_explained() {
 fn examples_of_the_language_are_right() {
     for entry in language::ENTRIES.iter() {
         let name = entry.names[0];
-        assert!(["word", "type", "trait", "member"].contains(&entry.kind));
+        assert!(["word", "type", "trait", "member", "argument"].contains(&entry.kind));
         // Somebody who asks for a word wants an answer, not a chapter.
         let length = entry.docs.chars().count();
         assert!((20..=360).contains(&length), "{name} has {length}");
@@ -376,7 +604,7 @@ fn a_package_comes_before_the_library() {
         ),
         (
             "src/main.mos",
-            "/// Our own button.\ncomponent Button { property size_of_whale: int = 1 }\n\ncomponent Main { Button(size_of_whale: 3) }\n",
+            "/// Our own button.\ncomponent Button { property size_of_whale: int = 1 }\n\ncomponent Main { Button(size_of_whale: 3) }\n\nservice sea { state depth = 0 func set_state(depth: int) { self.depth = depth } }\n",
         ),
     ]);
     let workspace = Workspace::open(folder.path()).unwrap();
@@ -390,6 +618,9 @@ fn a_package_comes_before_the_library() {
     assert_eq!(names(&library, "whale")[0], "Whale");
     assert_eq!(names(&library, "size of a whale")[0], "Button");
     assert!(library.named("Hidden").is_empty());
+    // Only `setState` is a name from elsewhere.
+    assert_eq!(names(&library, "set_state")[0], "sea.set_state");
+    assert_eq!(names(&library, "setState")[0], "state");
 
     let json = library.answer("Whale").unwrap().json();
     let get = |path: &str| json.at(path).and_then(Json::as_str);
