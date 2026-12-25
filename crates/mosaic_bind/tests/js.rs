@@ -212,7 +212,13 @@ fn whole_packages() {
                 if has_page
                     && (!matches!(verdict, Verdict::Right(_)) || bound.text.contains("\"Element\""))
                 {
-                    verdict = node::compare(&bound.library, &project, true);
+                    let in_page = node::compare(&bound.library, &project, true);
+                    // What Node has found is still true if a page can't load it.
+                    if matches!(verdict, Verdict::NotHere(_))
+                        || !matches!(in_page, Verdict::NotHere(_))
+                    {
+                        verdict = in_page;
+                    }
                 }
                 let says = match verdict {
                     Verdict::NotHere(why) => format!("can't be loaded: {why}"),
@@ -240,7 +246,7 @@ fn whole_packages() {
 }
 
 /// Programs that use real packages, by their names: `tests/programs`. What each function gives stands in
-/// comments at their end.
+/// comments at their end, and options of the tool in one at the beginning.
 #[test]
 fn programs() {
     let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
@@ -270,7 +276,8 @@ fn programs() {
             .bind()
             .unwrap_or_else(|problem| panic!("{name}: {problem}"));
         let (code, wanted): (Vec<&str>, Vec<&str>) =
-            text.lines().partition(|line| !line.starts_with("// "));
+            (text.lines().filter(|line| !line.starts_with("// bind:")))
+                .partition(|line| !line.starts_with("// "));
         let found = web::run(
             &bound,
             &project,

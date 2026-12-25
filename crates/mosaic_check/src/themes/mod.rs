@@ -9,7 +9,7 @@
 
 mod app;
 mod check;
-mod contrast;
+pub(crate) mod contrast;
 mod cycle;
 pub(crate) mod list;
 pub(crate) mod literals;

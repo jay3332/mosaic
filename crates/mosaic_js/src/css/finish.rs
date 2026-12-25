@@ -431,9 +431,9 @@ impl Page<'_, '_, '_> {
         text
     }
 
-    /// Whether there can be an icon that follows the line, in a page that can be mirrored.
+    /// Whether there can be an icon that follows the line. The page around the program can turn it, whatever the program itself knows of directions.
     fn has_mirrors(&self) -> bool {
-        self.css.options.can_mirror && self.css.elements.contains("mirrored")
+        self.css.elements.contains("mirrored")
     }
 
     /// The rules for elements that there are.
@@ -656,7 +656,7 @@ impl Page<'_, '_, '_> {
             }
         }
         out.rule("body", &named(&defaults.body));
-        if self.css.options.can_mirror && has(DIRECTION) {
+        if (self.css.options.can_mirror || self.has_mirrors()) && has(DIRECTION) {
             out.rule("[dir=rtl]", &[("--dir".into(), "-1".into())]);
             out.rule("[dir=rtl] [dir=ltr]", &[("--dir".into(), "1".into())]);
         }

@@ -542,6 +542,8 @@ mod tests {
             ("share", "share"),
             ("download", "download"),
             ("money", "banknote"),
+            ("back", "arrow_back"),
+            ("next", "arrow_forward"),
         ] {
             let found = icons(&project, question).unwrap().found;
             let names: Vec<_> = found.iter().map(|icon| icon.name.as_str()).collect();

@@ -11,7 +11,14 @@ use std::{env, fs, io};
 fn main() -> io::Result<()> {
     let root = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../../std");
     let mut files = Vec::new();
-    collect(&root, &root, &mut files)?;
+    // Blaze lets a build script read only its own package. It checks the code without the library: see
+    // `docs/work/fast-builds.md`.
+    match collect(&root, &root, &mut files) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            println!("cargo::warning=`std` can't be read: this compiler has no standard library");
+        }
+        done => done?,
+    }
     files.sort();
 
     println!("cargo::rerun-if-env-changed=MOSAIC_STD_TEXT");

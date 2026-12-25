@@ -22,7 +22,8 @@ use crate::names;
 pub(super) type Why = &'static str;
 
 pub(super) const COMPUTED: Why = "has a type that TypeScript computes, which this tool can't";
-pub(super) const ELSEWHERE: Why = "has a type from a package that isn't installed";
+pub(super) const ELSEWHERE: Why =
+    "has a type that isn't found, such as one of a package that isn't installed";
 pub(super) const SEVERAL: Why = "takes or gives one of several types";
 pub(super) const EMPTY: Why = "has only options that can't be given here";
 pub(super) const MIXED: Why = "takes or gives a value that Mosaic has no type for";
@@ -561,6 +562,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if is_generic && inside(0) > 5 && inside(structs) <= 3 {
             let object = self.types.object(seen);
             return match at.way {
+                _ if self.types.is_function(seen) => Err(FUNCTION),
                 Way::In => self.json(name.name, object.as_deref(), at),
                 Way::Out => Err(DEEP),
             };
@@ -572,12 +574,25 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             }
             return Err(DEEP);
         }
-        // `type Names = string | Names[]` can just be a text.
+        // `type Names = string | Names[]` can just be a text, but `string | { [key: string]: Json }` is meant to be more.
         let has_text = || {
             let parts = self.types.parts(seen);
-            at.way == Way::In && parts.iter().any(|it| matches!(it.head, Head::String))
+            let has_index = |it: &Seen<'a>| match it.head {
+                Head::Object(_) | Head::Named(..) => {
+                    let object = self.types.object(it);
+                    object.is_some_and(|object| object.index.is_some())
+                }
+                _ => false,
+            };
+            at.way == Way::In
+                && parts.iter().any(|it| matches!(it.head, Head::String))
+                && !parts.iter().any(has_index)
         };
         let is_known = self.facts.json.contains(&name) || self.json.contains(&name);
+        if is_known && self.types.is_function(seen) {
+            // `type Step = (step: Step) => Step`
+            return Err(FUNCTION);
+        }
         if is_known && !has_text() {
             let object = self.types.object(seen);
             return self.json(name.name, object.as_deref(), at);
@@ -833,6 +848,18 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if is_false_none {
             parts.retain(|it| !is_false(it));
         }
+        // `T | null | false | "" | 0`, where all but the first are what counts as nothing.
+        let is_nothing = |it: &Seen<'a>| match &it.head {
+            Head::IsText(text) => text.is_empty(),
+            Head::IsNumber(text) => text == "0",
+            Head::IsBool(false) => true,
+            _ => false,
+        };
+        let nothing = parts.iter().filter(|it| is_nothing(it)).count();
+        if at.way == Way::In && nothing > 2 && parts.len() > nothing {
+            // `0n` is among them too.
+            parts.retain(|it| !is_nothing(it) && !matches!(it.head, Head::BigInt));
+        }
         let mut out = match parts.as_slice() {
             [] => return Err(MIXED),
             // `Side | undefined` has the name of `Side`, but isn't a part of itself.
@@ -995,6 +1022,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         // Each of them is right, so the one that says most.
         let has = |ty: &Type| found.iter().any(|it| it.ty == *ty);
+        // `boolean | "auto"` is mostly yes or no.
+        let is_word = has(&Type::Bool) && texts.len() == 1 && !has_text;
         let is_text = has(&Type::String) && (texts.is_empty() || has_text);
         let this = self.this.map(Holds::Symbol);
         let result = self.result.map(Holds::Symbol);
@@ -1051,6 +1080,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             Type::Tuple(_) => 62,
             Type::Map(..) | Type::Set(_) if is_text => 39,
             Type::Map(..) | Type::Set(_) => 42,
+            Type::String if is_word => 9,
             Type::String => 40,
             Type::Bytes => 38,
             // `number | string | boolean | Date` is whatever can be compared.
@@ -1296,7 +1326,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             .own_base(symbol)
             .filter(|_| !is_class || at.way == Way::Out)
             // But a function that takes its own error looks for more in it than a text.
-            .filter(|(name, _)| at.way == Way::Out || !name.ends_with("Error"))
+            .filter(|(name, _)| {
+                !name.ends_with("Error") || at.way == Way::Out && !self.says_more(seen, symbol)
+            })
         {
             return self.own(name, &args, at);
         }
@@ -1385,6 +1417,18 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     pub fn is_error(&self, symbol: Symbol<'a>) -> bool {
         let base = self.own_base(symbol);
         base.is_some_and(|(name, _)| name.ends_with("Error"))
+    }
+
+    /// Whether an error of the package is one of its classes, and has more to say than its message.
+    fn says_more(&self, seen: &Seen<'a>, symbol: Symbol<'a>) -> bool {
+        let is_own = |prop: &Prop<'a>| {
+            !prop.name.starts_with('_')
+                && !["name", "message", "stack", "cause"].contains(&&*prop.name)
+                && !self.is_function(prop)
+        };
+        self.is_class(symbol)
+            && self.exported.get(symbol.name) == Some(&symbol)
+            && (self.types.object(seen)).is_some_and(|object| object.props.iter().any(is_own))
     }
 
     /// What a class or an interface extends that JavaScript has, if that is something that crosses.
@@ -1600,7 +1644,14 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             return Err(FUNCTION);
         }
         let how = (!fixes.is_empty()).then(|| match at.way {
-            Way::In => format!("{{ ...$, {} }}", fixes.join(", ")),
+            Way::In => {
+                let fixes: Vec<String> = data
+                    .fixes
+                    .iter()
+                    .map(|(name, how)| fix(name, how))
+                    .collect();
+                format!("{{ ...$, {} }}", fixes.join(", "))
+            }
             // What comes from JavaScript can be of a class, whose getters `...` would lose.
             Way::Out => {
                 let fields = data.fields.iter().map(|field| {
@@ -1629,6 +1680,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         key: &str,
     ) -> Result<(), Why> {
         let is_both = self.facts.both.contains(key);
+        let mut last = EMPTY;
         for prop in &object.props {
             let comment = Comment::new(prop.docs);
             let is_needed = way == Way::In && !prop.is_optional;
@@ -1672,6 +1724,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             if let Thing::Struct(data) = &mut self.things[index]
                 && why != USELESS
             {
+                last = why;
                 data.left_out.push(LeftOut {
                     name: full,
                     reason: why.into(),
@@ -1684,7 +1737,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         };
         let is_empty = data.fields.is_empty() && data.functions.is_empty() && data.fixes.is_empty();
         if is_empty {
-            return Err(EMPTY);
+            // A result isn't about options.
+            return Err(if way == Way::Out { last } else { EMPTY });
         }
         Ok(())
     }
@@ -2506,7 +2560,7 @@ pub(super) fn number_called(name: &str) -> Type {
             | "millisecond"
     );
     // `closestIndexTo`, `lastIndexOf`
-    let is_place = ["IndexOf", "IndexTo"].iter().any(|end| name.ends_with(end));
+    let is_place = ["ndexOf", "ndexTo"].iter().any(|end| name.ends_with(end));
     // `liveMaxLatencyDurationCount` is infinite if nobody sets it.
     let is_time = name.ends_with("DurationCount");
     if is_date || is_place || !is_time && ends.iter().any(|end| name.ends_with(end)) {
@@ -2562,6 +2616,21 @@ fn singular(name: &str) -> String {
             Some(rest) if rest.len() > 2 && !rest.ends_with(['s', 'u', 'i']) => rest.to_owned(),
             _ => name.to_owned(),
         },
+    }
+}
+
+/// A field that is given in another way. If the program has left it out, it isn't there: with `undefined` it would replace
+/// the default in `{ ...defaults, ...options }`.
+fn fix(name: &str, how: &str) -> String {
+    let field = field_name(name);
+    let value = format!("${}", access(name));
+    let rest = how.strip_prefix(&value).unwrap_or_default();
+    if let Some(how) = rest.strip_prefix(" == null ? undefined : ") {
+        format!("...({value} != null && {{ {field}: {how} }})")
+    } else if let Some(how) = rest.strip_prefix(" && ") {
+        format!("...({value} && {{ {field}: {how} }})")
+    } else {
+        format!("{field}: {how}")
     }
 }
 

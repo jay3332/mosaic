@@ -168,7 +168,7 @@ def main():
     for name in sorted([*nodes, *FOLLOWING]):
         if name in FOLLOWING:
             drawing, about = FOLLOWING[name]
-            lines.append(f"  /// {about}; points as `.{ident(drawing)}`, and to the other side where lines begin on the right")
+            lines.append(f"  /// {about}; points as `.{ident(drawing)}` and to the other side where lines begin on the right")
             lines.append(f'  const {ident(name)}: IconData = IconData("{name}", path: "{paths[drawing]}", mirrors: true)')
             continue
         own = ident(name)

@@ -154,6 +154,24 @@ fn lists_of_several() {
     assert!(!list(&[]));
     assert!(several(Role::Tree, KitRole::Tree, Role::TreeItem, &[Mixed]));
     assert!(several(Role::Table, KitRole::Table, Role::TableRow, &[Off]));
+    // A list in one of the entries has its own.
+    let inner = lists(Role::ListBox, Role::Option, &[On]);
+    let entry = |inner: Option<Spec>| {
+        view(NodeKind::Row)
+            .p(PropId::Role, Value::Enum(Role::TreeItem as u8))
+            .p(PropId::Label, string("Entry"))
+            .p(PropId::Checked, Value::Enum(On as u8))
+            .with(inner)
+    };
+    let tree = |entries: Vec<Spec>| {
+        let tree = column().p(PropId::Role, Value::Enum(Role::Tree as u8));
+        let mut world = shown(&tree.p(PropId::Label, string("Tree")).with(entries));
+        let tree = Tree::new(world.scene.accesskit_tree(), true);
+        [(KitRole::Tree, "Tree"), (KitRole::ListBox, "Entries")]
+            .map(|(role, label)| find(&tree, role, label).is_multiselectable())
+    };
+    assert_eq!(tree(vec![entry(Some(inner.clone()))]), [false, false]);
+    assert_eq!(tree(vec![entry(Some(inner)), entry(None)]), [true, false]);
     // Checkboxes in a list say nothing about its entries.
     assert!(!several(
         Role::ListBox,
