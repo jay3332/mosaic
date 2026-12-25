@@ -452,7 +452,7 @@ const people: int = 1_000
     error(
         "syntax.pattern",
         "This isn't a pattern",
-        "Patterns are literals, ranges, `_`, `none`, names, `.case(a, b)`, `(a, b)`, and several of these with `|` between them. Anything else is asked after an `if`: `case n if n > limit => …`.",
+        "Patterns are literals, ranges, `_`, `none`, names, `.case(a, b)`, `(a, b)`, and several of these with `|` between them. Anything else is asked after an `if`: `case n if n > limit => …`. There are none for lists: `items.get(0)` gives an item or `none`.",
         r#"
 func is_title(text: string, title: string) -> bool = match text {
   case "The $title" => true

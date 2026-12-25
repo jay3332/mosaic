@@ -250,26 +250,65 @@ impl Parser<'_> {
         }
     }
 
-    /// `[a, b]`, from JavaScript.
+    /// `[a, b]`: a tuple in JavaScript, and a list in many languages.
     #[cold]
     fn list_pattern(&mut self) -> Pattern {
         let start = self.tok.span;
-        let parts = self.list("a pattern", |p| p.starts_pattern().then(|| p.pattern()));
+        // A `let` or `for` takes a pair apart. What is tested is a list.
+        let before = self.pos.checked_sub(2).map(|i| self.tokens[i].kind);
+        let is_tested = match self.prev.kind {
+            T::Case | T::Pipe | T::Is => true,
+            T::Let => matches!(before, Some(T::If | T::While | T::Comma)),
+            _ => false,
+        };
+        let known = self.diagnostics.len();
+        let mut rest = None;
+        let mut count = 0;
+        let parts = self.list("a pattern", |p| {
+            // The lexer has said something about `...` and left it out.
+            let is_rest = p.eat(T::DotDot)
+                || p.text[..p.tok.span.start as usize]
+                    .trim_end()
+                    .ends_with("...");
+            if is_rest {
+                rest.get_or_insert(count);
+                if !p.starts_pattern() {
+                    return Some(p.missing_pattern());
+                }
+            }
+            count += 1;
+            p.starts_pattern().then(|| p.pattern())
+        });
         let end = self.prev.span;
+        let span = start.to(end);
         let mut diagnostic = Diagnostic::error(
             "syntax.pattern",
-            start.to(end),
-            "a list can't be taken apart by a pattern; tuples are written with parentheses",
+            span,
+            "a list can't be taken apart by a pattern",
         );
-        if parts.len() > 1 && end.len() == 1 {
-            diagnostic = diagnostic.fix_edits(
-                FixStatus::Likely,
-                "use parentheses",
-                vec![
-                    self.edit(start.start, start.end, "("),
-                    self.edit(end.start, end.end, ")"),
-                ],
-            );
+        if is_tested || rest.is_some() {
+            let shown = self.items_by_get(&parts, rest);
+            // What is written in it has no other form that would help.
+            let mut i = 0;
+            self.diagnostics.retain(|d| {
+                i += 1;
+                let is_inside = d.span.start >= span.start && d.span.end <= span.end;
+                !(is_inside && (i > known || d.code == "syntax.spread"))
+            });
+            diagnostic = diagnostic.note(shown);
+        } else {
+            diagnostic = diagnostic
+                .note("A tuple is written with parentheses. An item of a list is `items.get(0)`, which is `none` if there is no such place.");
+            if parts.len() > 1 && end.len() == 1 {
+                diagnostic = diagnostic.fix_edits(
+                    FixStatus::Likely,
+                    "use parentheses",
+                    vec![
+                        self.edit(start.start, start.end, "("),
+                        self.edit(end.start, end.end, ")"),
+                    ],
+                );
+            }
         }
         self.report(diagnostic);
         Pattern {
@@ -280,6 +319,40 @@ impl Parser<'_> {
                 PatternKind::Error
             },
         }
+    }
+
+    /// How a program asks for what a pattern of a list says. `rest` is the number of parts before `..`.
+    fn items_by_get(&self, parts: &[Pattern], rest: Option<usize>) -> String {
+        let mut conditions = Vec::new();
+        match (parts.len(), rest) {
+            (0, _) => return "An empty list is `items.is_empty`.".into(),
+            (count, None) => conditions.push(format!("items.count == {count}")),
+            _ => {}
+        }
+        let mut is_whole = true;
+        for (i, part) in parts.iter().enumerate().take(rest.unwrap_or(parts.len())) {
+            match &part.kind {
+                PatternKind::Any => {}
+                PatternKind::Name(name) => {
+                    conditions.push(format!("let {name} = items.get({i})"));
+                }
+                PatternKind::Literal(_) if part.span.len() < 20 => {
+                    conditions.push(format!("items.get({i}) == {}", self.slice(part.span)));
+                }
+                _ => is_whole = false,
+            }
+        }
+        if !is_whole || conditions.is_empty() || conditions.len() > 4 {
+            conditions = vec!["let first = items.get(0)".into()];
+        }
+        let mut note = format!(
+            "`get` gives an item, or `none` if there is no such place: `if {} {{ … }}`.",
+            conditions.join(", ")
+        );
+        if let Some(rest) = rest {
+            note.push_str(&format!(" The others are `items.drop({rest})`."));
+        }
+        note
     }
 
     /// `5`, `-5`, `"a"`, `1..5` or `'a'..'z'`
