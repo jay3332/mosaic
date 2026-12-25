@@ -173,6 +173,8 @@ export component Menu {
         label: label,
         pad: space.xs,
         min_width: 200px,
+        // As in a `Popover`: the text of a button is in the middle.
+        text_align: .start,
         // It has the keyboard until somebody goes to an entry, and shows that by being there.
         focusable: true,
         autofocus: true,

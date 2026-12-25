@@ -49,7 +49,7 @@ Only what the library shows or could correct. What isn't here is about the check
 | L 3 `focus.to` | With the cloud |
 | L 4 What is marked, scrolled into view | `Scroll` has no `position` yet, so the repairs in `EntryPanel` and `Combobox` stay |
 | L 5 Layers at the edge | A layer still touches the edge, so the repairs in `Menu`, `Popover`, `Tooltip` and `MenuButton` stay. Corrected here: a wide `Menu` or `Popover` in a narrow window touched the edge at its start, and a high menu the one below |
-| L 6 How texts look in a layer | A layer in a `Primary` button is still white on white, so the panels go on to set color, font and alignment |
+| L 6 How texts look in a layer | A layer in a `Primary` button is still white on white, so the panels go on to set color, font and alignment. Corrected here: `Menu` didn't, and a long entry of a `MenuButton` stood a little further in than the others |
 | L 7 Whether an event is handled | `back != none` is still refused. With `language-3`. Then `Page(back:)` can be an event, and rows can tell by themselves whether they can be pressed |
 | L 8, L 9, L 11 Keys and the focus | The arrow keys still stop at a view with `focusable: false`. With the cloud |
 | L 12 Halves of a row that hugs | As it was: "Longer" is cut beside "2025". With the cloud |
