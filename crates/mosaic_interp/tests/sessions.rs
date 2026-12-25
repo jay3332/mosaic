@@ -729,7 +729,11 @@ fn states_get_other_values_by_their_paths() {
         ("App/Other", "clicks", Json::from(1)),
     ] {
         let (result, after, _) = set(path, name, value);
-        assert_eq!(result.unwrap_err().code(), Code::TestNotFound, "{path}.{name}");
+        assert_eq!(
+            result.unwrap_err().code(),
+            Code::TestNotFound,
+            "{path}.{name}"
+        );
         assert_eq!(after, shown);
     }
 }
@@ -739,10 +743,16 @@ fn values_are_set_as_a_program_writes_them() {
     let mut session = start(DOOR, setup("App"));
     act(&mut session, "set filter .mine; set chosen none");
     let shown = spoken(&mut session);
-    assert!(shown.contains("only mine") && shown.contains("0 0 0"), "{shown}");
+    assert!(
+        shown.contains("only mine") && shown.contains("0 0 0"),
+        "{shown}"
+    );
     act(&mut session, "set filter all; set chosen 5");
     let shown = spoken(&mut session);
-    assert!(!shown.contains("only mine") && shown.contains("5 0 0"), "{shown}");
+    assert!(
+        !shown.contains("only mine") && shown.contains("5 0 0"),
+        "{shown}"
+    );
 }
 
 #[test]

@@ -105,8 +105,8 @@ impl Open {
 
     /// What `mosaic try` says about these actions.
     fn tried(&mut self, actions: &str) -> String {
-        let steps = Steps::read(actions).expect("they are actions");
-        self.with_tool(move |program| {
+        self.with_tool(|program| {
+            let steps = Steps::read(actions).expect("they are actions");
             let mut attempt = Attempt::running(program, None).expect("it answers");
             attempt.act_all(&steps, true);
             text(&attempt.end())

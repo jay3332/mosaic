@@ -116,9 +116,7 @@ fn action_of(act: &Act) -> Result<Action, String> {
         Act::Click { times, .. } => return Err(format!("nobody clicks {times} times")),
         Act::Hover(view) => Action::Hover(on(view)?),
         Act::Focus(view) => Action::Focus(on(view)?),
-        Act::Type { view, text } => {
-            Action::Type(view.as_ref().map(on).transpose()?, text.clone())
-        }
+        Act::Type { view, text } => Action::Type(view.as_ref().map(on).transpose()?, text.clone()),
         Act::Press(keys) if keys.command => Action::Shortcut(keys.key.clone()),
         Act::Press(keys) => {
             let plain = Keys::parse(&keys.key).map_err(|wrong| wrong.0)?;

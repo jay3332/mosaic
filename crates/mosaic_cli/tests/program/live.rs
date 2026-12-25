@@ -244,7 +244,8 @@ fn what_makes_no_sense_for_a_running_program() {
     let ran = run(&folder, &["try", "1", "click button \"Remove\""]);
     assert_eq!(ran.code, Some(1), "{ran:?}");
     assert!(
-        ran.out.contains("can't be done: there is no button \"Remove\""),
+        ran.out
+            .contains("can't be done: there is no button \"Remove\""),
         "{ran:?}"
     );
 }

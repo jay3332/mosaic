@@ -434,7 +434,7 @@ impl Preview {
     fn name(&self) -> String {
         let program = self.session.program();
         if let Some(path) = &self.session.setup().component {
-            let shown = program.comps.iter().find(|comp| comp.path == *path);
+            let shown = program.comps.iter().find(|comp| comp.path.as_str() == path);
             return shown.map_or(String::new(), |comp| comp.name.to_string());
         }
         let app = program.app.as_ref();
@@ -572,7 +572,7 @@ fn origin<'a>(session: &Session, sources: &'a SourceMap) -> Origin<'a> {
     let path = session.setup().component.as_ref();
     let shown = path.and_then(|path| {
         let mut all = session.program().comps.iter();
-        all.find(|comp| comp.path == *path)
+        all.find(|comp| comp.path.as_str() == path)
     });
     Origin {
         sources,
