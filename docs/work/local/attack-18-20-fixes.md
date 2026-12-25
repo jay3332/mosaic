@@ -37,7 +37,7 @@ The shared branch at `f71a7a58f` can't build its specification: chapter 15 defin
 
 **The router.** Only a text that begins with `/` is taken as it is. Everything else is relative, also `https://…`, so `router.path` always begins with `/`. 540 pairs of places and texts give the same as `URL` in Node.
 
-**`expanded`.** Whoever wrote `.on` and `.off` writes `true` and `false` now, and `none` for `.unset`. Changed for this: `Tree` in `std/ui/lists.mos`, `examples/ports/glow`, `examples/ports/jless` and the programs of `mosaic_fuzz`.
+**`expanded`.** Whoever wrote `.on` and `.off` writes `true` and `false` now, and `none` for `.unset`. Changed for this: `Tree` in `std/ui/lists.mos`, `examples/ports/glow`, `examples/ports/jless`, `examples/ports/uptime` and the programs of `mosaic_fuzz`.
 
 **A part of a finding was wrong.** 18-20.51 also wanted a stop rule for `service.cycle`. Chapter 15 makes such a program an error, so it can't be a stop. That `check` doesn't find all of them is 7-8.23.
 

@@ -113,7 +113,7 @@ export component MonitorRow {
       label: monitor.name,
       checked: tristate(is_chosen),
       selected: is_here,
-      expanded: tristate(line.is_open),
+      expanded: line.is_open,
       height: row_height(monitor, bar_place),
       pad_start: space.sm + 20px * line.depth,
       pad_end: space.sm,
