@@ -12,7 +12,7 @@ use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Memory, Platform};
 use mosaic_interp::tools::{
     Changes, Dimension, Exploration, Explored, Limits, Outcome, Report, Setup, TestOptions,
-    explore, run_tests, variants,
+    explore, give_up, run_tests, variants,
 };
 use mosaic_ir::Program;
 use mosaic_scene::Size;
@@ -168,6 +168,43 @@ fn many_tests_run_at_the_same_time() {
     let names: Vec<_> = report.results.iter().map(|r| r.name.clone()).collect();
     let wanted: Vec<_> = (0..40).map(|i| format!("number {i}")).collect();
     assert_eq!(names, wanted);
+}
+
+/// Without unwinding, a panic can't be caught. Only the test that made it has failed.
+#[test]
+fn a_mistake_in_the_interpreter_ends_one_test() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |problem| {
+        let why = problem.payload().downcast_ref::<&str>();
+        give_up(why.copied().unwrap_or_default());
+        before(problem);
+    }));
+    let source = r#"
+component App { Text("a") }
+test "first" { expect 1 + 1 == 2 }
+test "breaks" { let view = render App(); expect view.text() == "a" }
+test "breaks too" { let view = render App(); expect view.text() == "a" }
+test "last" { expect 1 + 2 == 3 }
+"#;
+    for threads in [1, 3] {
+        let options = TestOptions {
+            threads,
+            fonts: || panic!("no fonts"),
+            ..TestOptions::default()
+        };
+        let report = run(source, &options);
+        assert_eq!(report.failed(), 2, "{}", report.to_text());
+        for (at, name) in [(1, "breaks"), (2, "breaks too")] {
+            let result = &report.results[at];
+            assert_eq!(result.name, name);
+            let Outcome::Failed(failure) = &result.outcome else {
+                panic!("{name} passed")
+            };
+            assert_eq!(failure.trap.code(), Code::Unsupported);
+            let message = "this is a mistake in the interpreter, not in the program: no fonts";
+            assert_eq!(failure.trap.message(), message);
+        }
+    }
 }
 
 const DIALOG: &str = r#"
