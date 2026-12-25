@@ -742,8 +742,9 @@ mod tests {
                 if modules.len() <= i {
                     modules.resize_with(i + 1, Default::default);
                 }
-                modules[i].1.push((modules[i].0.len() as u32, name));
-                modules[i].0.push_str(&text);
+                let (whole, of) = &mut modules[i];
+                of.push((whole.len() as u32, name));
+                whole.push_str(&text);
             }
         }
         let mut project = Project::new();
