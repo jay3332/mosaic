@@ -1,8 +1,8 @@
 # Hunting with random tests
 
 Status: working
-Updated: 2026-12-25 04:58 UTC
-Paths: this report, `crates/mosaic_fuzz`, `crates/mosaic_syntax`, `examples/apps` and `examples/ports` (only the order in `render`), chapters 5 and 7 (the two answers), and single corrections in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_c` and `std/core/numbers.mos`
+Updated: 2026-12-25 05:39 UTC
+Paths: this report, `crates/mosaic_fuzz`, `crates/mosaic_syntax`, `examples/apps` and `examples/ports` (the order in `render`, and what nothing used in `compass`, `uptime`, `drawing_board` and `piano_roll`), chapters 5 and 7 (the two answers), and single corrections in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_c` and `std/core/numbers.mos`
 
 On [the third machine](machine-3.md). It uses numbers from 1,000,000 on.
 
@@ -15,11 +15,12 @@ Eleven rounds took their numbers from between 1,000,000 and 2,140,000. Each used
 | `mistakes`, 5,000 programs | 46 kinds | 32 kinds | 30 were the minus of question 2, which is answered. One is an optional of an optional, one a second message about a missing `else` |
 | `grammar`, 40,000 texts | 3 kinds | none | |
 | `ui`, 8,000 programs | 5 kinds | 2 kinds | The same minus, and one because of a rule that the shared branch has taken back since |
-| `pure`, 40,000 programs | 7 kinds | not finished | Before: the minus, a digit of `float32` (corrected), and 5 that are all about optionals of optionals |
+| `pure`, 40,000 programs | 7 kinds | 6 kinds | The same minus. The other 5 kinds, 8 programs, are all about optionals of optionals |
+| `changed`, 4,000 programs | 9 kinds | 7 kinds | Six are the same minus, one is an optional of an optional |
 
 Round 9 still had 430 kinds in 10,000 programs of `mistakes`. After taking in `145ef2eb`: 400 programs of each kind with new numbers have two kinds of findings, one more optional of an optional (`pure` 2100047) and `mistakes` 2100028, where `type.missing_else` comes with a `type.mismatch`.
 
-The tables of mistakes hold 473 rules for the checker. It finds 464 of them as the chapters say, and 9 are marked `open` (question 3).
+The tables of mistakes hold 467 rules for the checker. It finds 458 of them as the chapters say, and 9 are marked `open` (question 3).
 
 ### The two answers
 
@@ -28,6 +29,10 @@ The tables of mistakes hold 473 rules for the checker. It finds 464 of them as t
 
 ### New
 
+- **A component with a theme of its own kept the old values.** With `Card(theme: if on { Wide } else { none })`, what `Card` reads from the theme directly in a view (`width: space.md`) stayed as it was when `on` changed, and what it showed only later had the theme of the window. A `computed` was right, and so were optimized programs. In `mosaic_interp` (`runtime/update.rs`: the place of an instance has the level of the instance), with `corpus/theme_of_a_call.mos`.
+- **What needs a size inside a view that is a value** didn't wait for the size. The recorder in `mosaic_ir/src/text.rs` goes into such views now. Two tests of `mosaic_interp` (`tests/incremental`) failed because of it, also on the shared branch.
+- **`hovered == true`** in a rule was read as `hovered or true`. In `mosaic_check` (`body/view/style.rs`).
+- **Ports**: tests use `Online` in `compass` and `StoredArchive` in `uptime` now. `renumbered` in `piano_roll`, `text_up` in `uptime` and the property `size` of `Words` in `drawing_board` are gone, because nothing used them.
 - **An invalid program**: `if let a = …, let b = none` as a condition of a view. The first pattern still sets its name, but the empty block that the optimizer makes didn't list it. In `mosaic_ir`.
 - **C read a variable without a value**: `(void)x;`, which marks it as unread, is a read for the sanitizer. It is `(void)&x;` now. One of 4,000 programs showed it.
 - **`p? .0`**: behind a `?` that touches its value, `.0` is a step also after a space or a new line, as the grammar has it. The formatter writes such lines, and the lexer refused them.
@@ -37,7 +42,7 @@ The tables of mistakes hold 473 rules for the checker. It finds 464 of them as t
 - **"`Point` isn't `Point`"** isn't said any more when two types of a module have the same name, which is reported already.
 - **`statement.lost_change`** also in code after a `defer`.
 - **A note named the wrong word**: for `computed label: string` in a trait it proposed `func computed()`, and now `func label()`.
-- **The fuzzer**: it knows that `watch.never_starts` can be right, writes `float32` with the even digit, looks only for numbers of the right type in a list, skips constants that print, and compares no click while a view is on its way to its place.
+- **The fuzzer**: it doesn't take a function that assigns to a state for a constant, its tests show what fails also beside a test that tries panics, it knows that `watch.never_starts` can be right, writes `float32` with the even digit, looks only for numbers of the right type in a list, skips constants that print, and compares no click while a view is on its way to its place.
 
 ### Corrected before, and in the shared branch
 
@@ -116,9 +121,21 @@ Linux with x86-64, 4 cores, other work running at the same time.
    | `syntax.reserved` | `intrinsic type A` in a program | nothing | the checker |
 ## For others
 
+- **For whoever writes `mosaic_c`: a block that is not freed.** This gives "1 blocks were not freed". It is right without the `defer`, without `a = b`, with the assignment in place of the `defer`, and with lists in place of maps. I changed nothing there.
+
+  ```mosaic
+  func willow() {
+    var a: Map<int, string> = [1: " x=1".trim()]
+    var b: Map<int, string> = [2: "b".upper()]
+    defer { b = [3: "c"] }
+    b = a
+    a = b
+  }
+  ```
+- **`examples/ports/fluid`** has 11 kernels that nothing calls. Its README says why: a program that calls a kernel stops today. The rule for `name.unused` that `whole` builds doesn't cover them.
 - **Commits outside of my paths**, one correction each, with tests:
   - `crates/mosaic_ir/src/opt`: *Keep the names in the empty block of a view that its condition still sets*, *End a function that a mount calls where it ends*, *Keep what could stop the program also when a service or the default of a context computes it*, *Give a view a new empty block where nothing sets the names of the old one*.
-  - `crates/mosaic_interp`: *Go through a range of uint64 in a view*, *Read an entry of a map that is null in JSON as none*.
+  - `crates/mosaic_interp`: *Update what a component with a theme shows with its own theme, not with the one around it*, *Go through a range of uint64 in a view*, *Read an entry of a map that is null in JSON as none*.
   - `crates/mosaic_c`: *Don't read variables without a value in C code that marks them as unread* (`code/tidy.rs`).
   - `crates/mosaic_check`: *Find what an extend of another module gives only behind self., …* (`members.rs`, `signatures.rs`, `body/names.rs`), *Give optionals of optionals their types* (`infer.rs`, `place.rs`), *Give a ?? b the type of a and b themselves* (`optional.rs`), *Prove the value of a block where it stands* (`control.rs`), *Let an implementation consume what its service consumes* (`comps/signature.rs`, `comps/rules/mod.rs`).
 - **For `corrections`: what [the other report](hunt-arm64.md) says about `mosaic_fuzz` is done here**, that is the functions of services with effects and the "dead" code in constants and behind code that always leaves. Maps with keys like `float` are not.
@@ -126,9 +143,9 @@ Linux with x86-64, 4 cores, other work running at the same time.
 
 ## To go on
 
-Nothing is half done. Every commit compiles and has its test.
+Nothing is half done. Every commit compiles, and what it corrects has a test. What is missing is the result of round 12 (numbers from 2,200,000 on, with the shared branch of 05:09 UTC taken in) and of the last run of all tests. Then this is `ready`.
 
-- **How to run it**: `CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --release -p mosaic_fuzz`, then `mosaic-fuzz run <kind> --from N --count M`, with `ulimit -v 5000000` around it, because some programs grow without end. `mosaic-fuzz shrink <kind> <seed>` makes a finding small, `mosaic-fuzz try <file>` shows what all parts say about a file, and `mosaic-fuzz corpus crates/mosaic_fuzz/corpus` runs what was corrected once. Numbers from 2,200,000 on are free.
+- **How to run it**: `CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --release -p mosaic_fuzz`, then `mosaic-fuzz run <kind> --from N --count M`, with `ulimit -v 5000000` around it, because some programs grow without end. `mosaic-fuzz shrink <kind> <seed>` makes a finding small, `mosaic-fuzz try <file>` shows what all parts say about a file, and `mosaic-fuzz corpus crates/mosaic_fuzz/corpus` runs what was corrected once. Numbers from 2,300,000 on are free.
 - **Next**, by what it brings:
   1. Optionals of optionals. All findings of `pure` that are left are about them. [Additions 20](../../design/additions.md#20-what-four-more-programs-asked-for) say that `map` with a function that gives an optional gives no `int??`, "there is no type `int??` that it could be". If that holds for the whole language, let the random programs make none (`nested_none` in `make::Features`, and `Type::Opt` in an `Opt` in `make`), and the findings are gone.
   2. The 9 rules that are `open`, by the answers to question 3.
