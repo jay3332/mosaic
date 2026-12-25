@@ -110,8 +110,6 @@ template A for Button {
     fix (Certain): write `hovered`
 2:17 error syntax.set at `background`: a style sets a property with `set background = …`
     fix (Certain): add `set`
-2:27 error syntax.colon_equals at `:`: styles are written `set name = value`
-    fix (Certain): write `=`
 3:7 error syntax.unexpected at `:`: a state has no `:` in front of it: `when hovered { … }`
     fix (Certain): remove it
 4:8 error syntax.unexpected at `:`: a state has no `:` in front of it: `when hovered { … }`

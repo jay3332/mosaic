@@ -821,3 +821,13 @@ component A {
 2:32 error syntax.separator at `,`: each `given` names one condition
     fix (Certain): write `given` before each
 2:34 error syntax.expected at `in`: expected an expression after `,`, but found `in`
+
+=== a closure that isn't closed, after a block
+func f() {
+  a.b {
+    if c { d }
+---
+(module (func f (block (call (. a b) (() (arg (=> params (block (if c (block d))))))))))
+2:7 error syntax.unclosed at `{`: this `{` is never closed
+    fix (Likely): add the missing `}`
+2:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`

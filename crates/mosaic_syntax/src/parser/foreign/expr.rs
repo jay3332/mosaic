@@ -800,7 +800,9 @@ impl Parser<'_> {
             .beside(|p| p.deeper(|p| p.stmts(open)))
             .unwrap_or_default();
         self.ctx = outer;
-        let end = if self.prev.kind == T::RBrace {
+        // Without its own `}` the last one can belong to a statement.
+        let last = stmts.last().map_or(0, |s| s.span.end);
+        let end = if self.prev.kind == T::RBrace && self.prev.span.start >= last {
             self.prev.span.start
         } else {
             self.prev.span.end
