@@ -31,6 +31,7 @@ export class Stage {
   #heard;
   #options;
   /** @type {Compiler} */ #player;
+  /** Makes pages. @type {Compiler | undefined} */ #maker;
   /** @type {Worker | undefined} */ #thread;
   /** @type {HTMLCanvasElement | undefined} */ #canvas;
   /** What the keyboard writes to. The program has the text; browsers and phones only need to see it. */
@@ -92,11 +93,22 @@ export class Stage {
 
   /**
    * Makes a page of the program, as `compile` of a `Compiler` does. `show.wasm` has the generator, and `mosaic.wasm` doesn't.
+   *
+   * It has a thread of its own: it can take a second, and the generator can't do every program yet and sometimes stops. The program that runs notices neither.
    * @param {import('./index.js').Files} files
-   * @param {{ dev?: boolean, run?: string }} [options]
+   * @param {Parameters<Compiler['compile']>[1]} [options]
+   * @returns {ReturnType<Compiler['compile']>}
    */
-  compile(files, options) {
-    return this.#player.compile(files, options);
+  async compile(files, options) {
+    await this.#player.ready;
+    this.#maker ??= new Compiler({ address: this.#options.address, module: this.#player.module });
+    try {
+      return await this.#maker.compile(files, options);
+    } catch (/** @type {any} */ error) {
+      if (error.kind !== 'stopped' && error.kind !== 'time') throw error;
+      console.warn(error.message);
+      return { ok: false, reason: 'the part of the compiler that makes web pages has a mistake that this program finds', missing: [] };
+    }
   }
 
   /** Takes the program away. */
@@ -104,6 +116,7 @@ export class Stage {
     clearInterval(this.#clock);
     this.#sizes.disconnect();
     this.#player.close();
+    this.#maker?.close();
     this.#canvas?.remove();
     this.#field.remove();
   }
