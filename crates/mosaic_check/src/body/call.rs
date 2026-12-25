@@ -345,6 +345,9 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         }
         self.called(func, given);
+        if callee.sig.name == "types" {
+            self.shortcut_given(called.ret, given);
+        }
         self.finish_call(func, this, called, &callee.sig, given)
     }
 
@@ -654,6 +657,7 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);
+        self.shortcut_given(called.ret, given);
         let expr = Expr::new(ExprKind::Struct(called.values), called.ret, given.span);
         after(called.before, expr)
     }

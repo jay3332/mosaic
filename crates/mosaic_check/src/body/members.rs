@@ -10,8 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
-use super::better::ICON;
-use super::meant::{COLORS, WEIGHT, is_color_name};
+use super::meant::{COLORS, ICON, WEIGHT, is_color_name};
 use super::names::Prefix;
 use super::target::known_types;
 use super::{Body, Want};

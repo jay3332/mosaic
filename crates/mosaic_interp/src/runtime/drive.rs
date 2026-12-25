@@ -74,10 +74,7 @@ impl Runtime {
                 return Ok(());
             }
         }
-        let trap = Trap::new(
-            Code::TurnEndless,
-            "the program goes on and on without any time passing",
-        );
+        let trap = self.endless("the program goes on and on without any time passing");
         self.stop(trap.clone());
         Err(trap)
     }
