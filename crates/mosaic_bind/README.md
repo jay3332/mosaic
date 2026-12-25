@@ -11,12 +11,13 @@ std::fs::write(format!("{}.mos", bound.module), &bound.text)?;    // also: `warn
 ```
 
 ```sh
-cargo run -p mosaic_bind --example bind -- zlib.h --link z --only 'gz*' --needs 'gzopen=files'
-cargo run -p mosaic_bind --example bind -- marked --project some/folder -o src/marked.mos
+mosaic bind zlib.h --link z --only 'gz*' --needs 'gzopen=files'
+mosaic bind marked --out src/marked.mos
+cargo run -p mosaic_bind --example bind -- marked --project some/folder -o src/marked.mos    # the same without the rest of Mosaic
 ```
 
-The example takes the options that `mosaic bind` will have. They are read by `Args`, so that the command, the example and the tests have the
-same ones.
+`Args` reads the options, so that the command, the example and the tests have the same ones. What only the command does is in
+`mosaic_tools::bind`: it writes the place of a header of your own relative to the module, and never writes over a file with something else in it.
 
 ## How it is divided
 
@@ -29,7 +30,7 @@ same ones.
 | `write.rs` | A library as text. The formatter leaves it as it is, and the same library always gives the same bytes |
 | `options.rs`, `args.rs`, `problem.rs` | What somebody asks for, the same as words, and what is said when it doesn't work |
 | `c/` | `compiler`: the preprocessor. `lexer`, `words`, `parse`, `value`, `tree`, `spell`: declarations. `family`: which files belong to the library. `comments`, `said`, `known`: what the documentation says about each function. `decide/`: the library |
-| `js/` | `package`: finds the file with the types. `lexer`, `parse`, `tree`: declarations. `decide`: the library |
+| `js/` | `package`: finds packages and files. `lexer`, `parse`, `tree`: declarations. `world`: what names mean in all files of a package. `types`: what TypeScript computes. `code`: what the code really exports. `cross`: from a type to one of Mosaic, and how a value gets there. `decide`: the library. `held`: functions that are given |
 
 A side reads first and decides then. `tree.rs` has what the library says, in its own words, with nothing left out. All rules below are in
 `decide`. If a declaration is missing, look at which of the two it is.
@@ -55,6 +56,17 @@ macro before it:
 
 **TypeScript** is read by a parser of our own, without npm or Node. A package has to be in `node_modules` already. Nothing is downloaded, and
 nothing in a package is run.
+
+- The file is found as TypeScript finds it: `exports` with its conditions, `typesVersions`, `types`, `main` with a `.d.ts` next to it, `@types/x`,
+  and entries such as `date-fns/format`. For a package without any, the message names what to install or to write.
+- All of the language is read, also what isn't used then. A file is only read when a name leads there: three.js has hundreds.
+- `types` looks at a type from the outside, one level at a time, so types that hold themselves are no problem. What it can't compute
+  is `Head::Computed`, never a guess. There is a limit for the depth, and one for the work.
+- **A package can come from anybody.** A file is only read if it is inside of the folder of its package after all links are followed. There are
+  limits for the size of a file, for all files together, and for how deep something nests. Texts of a package can't end a comment or a string of the
+  block.
+- **Declarations can say more than there is.** `code` looks for the exports in the code itself, as text. What isn't there is left out, and what
+  only the default export has, is taken from there. If the declarations have two names for one thing, the one that the code surely has is taken.
 
 ## The rules
 
@@ -146,7 +158,8 @@ right and that somebody can decide in a minute.
   that begins with `_`, or one that says how the library was built (`HAVE_…`).
 - **A macro that takes arguments is never declared**, although C could call it: the header has no signature that `extern.mismatch` could
   compare. The function behind it is there. What the macro gives as `NULL` can be `none`.
-- `number` is always `float`. JavaScript has no other, and `int` would stop the program at the first fraction. `bigint` is `int64` with a doubt.
+- **`number` is `float`**, because `int` would stop the program at the first fraction. It is `int` if the name says that something is counted:
+  `count`, `index`, `indexOf`, `daysInMonth`. `bigint` is `int64` with a doubt.
 
 ### Functions that are given to others
 
@@ -154,8 +167,15 @@ right and that somebody can decide in a minute.
   `none` can be given.
 - **Functions with any number of arguments** are left out, except for one kind: if the last known parameter is an option of an enum, as for
   `curl_easy_setopt`, there is one declaration for each type that the next argument can have. Strictly read, `extern.mismatch` forbids them.
-- In JavaScript they are just parameters. If a later argument of the callback can't be said, it is left out, which JavaScript doesn't mind. A
-  function as a result can't be said.
+- **In JavaScript they are just parameters.** If a later argument of the callback can't be said, it is left out, which JavaScript doesn't mind.
+- **A function with a result can only be called during the call that it is given to** (`extern.callback`). So `sortBy(list, key)` is there, and
+  `memoize(load)` or `customRandom(alphabet, size, random)` is not. The name, the result and the class say whether a function is kept.
+- **A function in an object of options** becomes a parameter next to it, because a struct can't hold one: `on_click: (() -> void)? = none`. If there are
+  more than eight, those that nobody has to give are left out.
+- **A function that is given** is a handle with a function that calls it, because the checker refuses functions as results. All that take and give the
+  same share one: `type FloatToString = "Function"` and `float_to_string_call(it, value)`. See question 3 of the report.
+- **Events have a function each** if the declarations have their names: `map.on("click", …)` is `map_on_click(map, listener)`. `once` and `off` are left
+  out: a function of Mosaic is another one for JavaScript each time, so nothing could be taken away.
 
 ### Structs
 
@@ -165,21 +185,44 @@ right and that somebody can decide in a minute.
 - **For JavaScript, an interface that has only data is a struct.** One with methods is a handle, because the program can't make one.
 - `field?: T` is `field: T? = none`. A field that can be left out and can't be said is left out, and one that is needed takes the whole
   struct with it, and all functions that need it.
+- **A field that is `none` isn't there.** `undefined` would replace the default in `{ ...defaults, ...options }`. The generator does this for a
+  struct, and expressions that change a field do it too: `{ ...it, ...(it.scales && { scales: … }) }`.
+- What is an option in one place and a thing of the package in another is there twice: a struct with what a program can say, and a handle with
+  functions that read the rest.
 
 ### Types of TypeScript
 
-- `T | undefined` and `T | null` are `T?`.
-- **`"left" | "right"` is an `enum`** if it has a name and all values can be names of cases, and otherwise `string`. The text is the name of the
-  case, so there is no way to rename one.
+- `T | undefined` and `T | null` are `T?`. A function that only knows `null` gets `null`.
+- **`"left" | "right"` is an `enum`** if it has a name and all values can be names of cases, and otherwise `string`, with the values in the
+  documentation. The text is the name of the case, so there is no way to rename one.
 - **Of a union, a parameter takes the member that says most**, since each one is right: a type of the library before `string`, and `string` before a
-  class of the browser and a number. A result is left out, since any can come.
-- `Promise<T>` is `async … -> Result<T, string>`, because each promise can fail. A function that isn't async gets no `Result`, although it could
-  throw.
-- Generics are their limits: `T extends Point` is `Point`, and `T` alone is any type, which can't be said.
-- Of several forms of a function, the first one that can be said is taken.
-- A class is a handle and functions. A method that gives `this` gives nothing, as the program has it already. `Date` and other classes of the
-  browser are handles too: `type JsDate = "Date"`.
+  class of the browser and a number. A result has to be all of them. If it can't, it is a `JsValue`, or left out.
+- **`JsValue` is any value**: `type JsValue = "any"`, with `js_value(json)` and `js_json(value)`. `any`, `unknown`, objects without a shape, and
+  options that only JSON can say are one. This way `chart.js` gets its options, and `lodash` its lists.
+- `Date`, elements of the page and the like are handles too: `JsDate` with `js_date(ms)`, `JsElement` with `js_element(id)`. A `URL`, a `RegExp` and an
+  `Error` are texts, and the expression makes one of the other.
+- `Promise<T>` is `async … -> Result<T, string>`, because each promise can fail. Another function gets a `Result` only if its documentation has
+  `@throws`, or if it says `asserts`.
+- `Record<string, T>` is a `Map`, and the expression changes it. What is like a list (`Iterable`, `Float32Array`, a class that extends `Array`) is a `List`.
+- **Generics are their limits**: `T extends Point` is `Point`, and `T` alone is a `JsValue`. If all functions that make a class agree about its
+  generics, it has these: `scaleLinear()` gives numbers.
+- **Of several forms of a function**, the one that says most is taken, with the last parameters of longer forms as optional ones. A function that
+  reads without an argument and changes with one becomes two: `scale_domain` and `scale_set_domain`.
+
+### Classes
+
+- **A class is a handle and functions**: `new_map(options)`, `map_zoom(map)`, `map_set_zoom(map, zoom)`, and `counter_from(text)` for a static one. A property is
+  a function that reads it, and one that sets it if it can be set.
+- **A class that nothing makes isn't there**, and neither is a function that needs it. What the package only makes itself, such as an event, has
+  functions that read it, and no constructor.
+- **What extends a class is one too**, if a function takes the base: `new_mesh` gives an `Object3D` of three.js. Mosaic has no types that extend others, so
+  one handle for the whole family is the only way to give a mesh to `scene.add`.
+- A class that extends one of another package has the functions of it as well, if that package is installed.
+- An error of the package is a text, unless it has more to say. Then it is a handle.
+- **Left out on purpose**: what is deprecated, `@internal`, begins with `_`, is another name for something that is there, or is called by the package
+  itself.
 - **`version` is the first number**, or the first two if it is 0: `4`, `0.3`. Changes that break something change these.
+- An expression that would be too long to read is left out, with that as the reason.
 
 ### `needs` and `pure`
 
@@ -188,6 +231,8 @@ right and that somebody can decide in a minute.
 - **`pure` is a promise, and this tool makes none of its own.** With it, calls are moved, repeated and dropped. The one exception is
   `__attribute__((const))`, which is the same promise by the library itself. `--pure crc32` is the person's. Without it, everything works, only
   slower and not in `derived`.
+- **A callback with a result has to be pure** (`effect.hidden`), so `sumBy(values, it => float.parse(js_json(it) ?? "") ?? 0.0)` is refused as it is.
+  `js_json` and what reads a handle aren't pure, because JavaScript can change every object. If nobody changes these, `--pure js_json` says so.
 
 ### Doubts
 
@@ -199,7 +244,8 @@ right and that somebody can decide in a minute.
 
 - One form, right above the declaration: `// Check:`, a question that can be answered with a look into the documentation, and why it
   matters. What is about the whole library stands at the top of the file.
-- They have to be rare, or nobody reads them. For sqlite3.h there is none among 636 declarations, for SDL.h there are 11 among 1976. If a rule
+- They have to be rare, or nobody reads them. For sqlite3.h there is none among 636 declarations, for SDL.h there are 11 among 1976, and in packages
+  from npm only numbers of 64 bits have one. If a rule
   makes many, leave out instead, or find a better rule.
 - Several of the same kind in one function are one doubt.
 
@@ -227,24 +273,35 @@ right and that somebody can decide in a minute.
 - `tests/c/*.h` and `tests/js/*/` are the cases. The options stand on the first line: `// bind: --link shapes`. What comes out is next to
   them, as `.mos`. `UPDATE=1 cargo test -p mosaic_bind` writes these files.
 - `common::sound` is for each output: chapter 18 allows it, the formatter leaves it as it is, and `mosaic_check` says nothing, no warnings
-  either. The checker doesn't look into `extern` blocks much yet, so most of the work is done by `rules.rs`.
+  either.
 - `common::cc` writes a call of each function as `mosaic_c` does it, and gives it to gcc and clang, whichever are there.
 - `tests/c/run/*.c` are programs that use these calls as a program in Mosaic would. They run with the real SQLite, zlib, curl, Lua and SDL, with
-  the sanitizers for addresses and undefined behavior. `people.mos` uses the declarations of SQLite in Mosaic, and goes through the checker
-  twice: with the real block, and with ordinary functions of the same types in its place, because the checker doesn't know the types in a block
-  yet.
-- `common::node` lets Node look at each expression, if it is there. It runs the package, so it is only for those in `tests/js`.
+  the sanitizers for addresses and undefined behavior. `people.mos` uses the declarations of SQLite in Mosaic, and goes
+  through the checker.
+- `tests/js/rules.txt` has small declarations, with what becomes of them behind `=>`: one case for each rule above.
+- **`common::node` compares declarations with the package itself**, in Node or in a page. Each expression is called with a module around the real one, so
+  that each path is looked at and nothing happens. Then what makes a handle without needing one is really called, and what is read from it is
+  compared with its type. It runs the package, but Node may only read the project.
+- `tests/programs/*.mos` are programs that use real packages. They go through the checker and `mosaic_js`, and run in Node, or in a page for those in
+  `page/`. What each function gives stands at the end.
+- `tests/hostile.rs`: types without an end, circles, links that lead out, enormous files, texts that try to end the block, and declarations with random
+  mistakes.
+- Real packages aren't in the repository. `MOSAIC_BIND_PROJECT=some/folder cargo test -p mosaic_bind` takes all that `some/folder/node_modules` has,
+  and `MOSAIC_BIND_ONLY=leaflet,three` some of them. A page needs `NODE_PATH="$(npm root -g)"` with `playwright`. With
+  `MOSAIC_BIND_TYPESCRIPT=path/of/typescript`, before version 7, the reader is compared with TypeScript's own for each file.
 - `whole_headers` lets the compilers judge everything in the headers that the system has. `real_headers` in `src/c/tests.rs` compares what was
   read with what they know: sizes, offsets, values. Both take only a few of the lines in `tests/c/headers.txt`, and `other_systems` a few
   headers with the compilers for ARM and Windows. `MOSAIC_BIND_HEADER=all` takes all of them, which needs minutes, and `=openssl` those
   with this in their line.
 - `broken_headers` changes headers at random places and wants no panic, no endless loop, and the rest of the declarations.
   `MOSAIC_BIND_ROUNDS=3000` tries more of them.
-- `MOSAIC_BIND_PROJECT=some/folder` takes all packages in a project.
 - `tests/names.rs` tries every word that could be one of Mosaic's, in each place, through the checker.
 
 ## Not built yet
 
 C: `async`, for functions that take long. Memory that the library fills, macros as functions, pointers to structs: chapter 18 has no words for
-them. JavaScript: other files (`export * from`, `import`), `export =`, `declare module`, namespaces, properties and static methods, interfaces
-that extend others, types that TypeScript computes, objects as JSON.
+them.
+
+JavaScript: a function that is given and has fields of its own, without a name for that type: only the function is there. Streams, and iterators that
+give one value after the other. Modules that change the types of others (`declare module "dayjs" { interface Dayjs … }`) are only read if the package
+itself names them, so plugins are missing.
