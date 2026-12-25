@@ -708,8 +708,10 @@ struct Reader {
     if chars[sign] != '{' { at += 1 }
     let is_greedy = !takes('?')
     if let next = chars.get(at), "*+?{".contains("$next") {
-      let all = "(?:${written(start)})$next"
-      return wrong(at, "This is repeated already. To repeat all of it once more, write “$all”.")
+      return wrong(
+        at,
+        "This is repeated already. To repeat all of it once more, write “(?:${written(start)})” in front of the “$next”.",
+      )
     }
     if part.what is .place && chars[start] != '(' {
       return wrong(
@@ -808,7 +810,7 @@ struct Reader {
       match c {
         case ')' if at > start + 3 => return .ok(true)
         case ':' => return .ok(false)
-        case '-' if is_on { is_on = false }
+        case '-' if is_on && "ims".contains("${chars.get(at) ?? ' '}") { is_on = false }
         case 'i' { flags.ignore_case = is_on }
         case 'm' { flags.by_line = is_on }
         case 's' { flags.dot_all = is_on }
