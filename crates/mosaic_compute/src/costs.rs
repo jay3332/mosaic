@@ -27,7 +27,7 @@ pub(crate) struct Time {
     /// What is known, or 0 after fewer than two measurements.
     pub known: f64,
     /// The last measurement.
-    last: f64,
+    pub last: f64,
 }
 
 impl Time {
