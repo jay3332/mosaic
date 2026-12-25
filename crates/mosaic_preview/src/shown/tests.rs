@@ -9,6 +9,7 @@ use std::time::Duration;
 use mosaic_abi::Role;
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::Ask;
+use mosaic_shell::accesskit::{Action, ActionRequest, Node, NodeId, TreeUpdate};
 use mosaic_shell::{Button, Key, Metrics, NamedKey, Point, Pointer, Size, Wheel, WheelUnit};
 use mosaic_text::FontDb;
 use mosaic_tools::Workspace;
@@ -16,6 +17,7 @@ use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::stage::{self, Surroundings};
 
 use super::*;
+use crate::access::Told;
 use crate::preview::PATIENCE;
 use crate::source::{Bell, Source, load};
 use crate::world::Place;
@@ -309,6 +311,58 @@ fn mistakes_lie_over_the_program_until_they_are_corrected() {
     screen.read();
     assert!(!screen.is_covered());
     assert!(screen.has("It is 2"));
+}
+
+/// The names that a screen reader hears of, with a new title only where the tree begins.
+fn names(update: &TreeUpdate) -> Vec<String> {
+    let label = |(_, node): &(NodeId, Node)| node.label().or(node.value()).map(str::to_owned);
+    update.nodes.iter().filter_map(label).collect()
+}
+
+#[test]
+fn screen_readers_hear_of_what_lies_on_top() {
+    let folder = Folder::new("access", LIST);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    let mut told = Told::default();
+    let all = told.all(&mut screen.shown, "Tried").unwrap();
+    assert!(
+        names(&all).contains(&"Tried".to_owned()),
+        "the window has a name"
+    );
+    assert!(names(&all).contains(&"Add".to_owned()));
+    let add = all
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("Add"));
+    let press = ActionRequest {
+        action: Action::Click,
+        target_tree: all.tree_id,
+        target_node: add.unwrap().0,
+        data: None,
+    };
+    screen.event(Event::Accessibility(Box::new(press)));
+    assert!(screen.has("It is 1"));
+    // After that, only what is new.
+    let new = told.changes(&mut screen.shown, "Tried").unwrap();
+    assert!(names(&new).contains(&"It is 1".to_owned()));
+    assert!(new.nodes.len() < all.nodes.len() / 2);
+    assert!(told.changes(&mut screen.shown, "Tried").is_none());
+
+    folder.write(&LIST.replace("height: 200px", "hight: 200px"));
+    screen.read();
+    let wrong = names(&told.changes(&mut screen.shown, "Tried").unwrap());
+    assert!(
+        wrong.contains(&"There is a mistake".to_owned()),
+        "{wrong:?}"
+    );
+    assert!(
+        !wrong.contains(&"Add".to_owned()),
+        "the program is behind it"
+    );
+    screen.key(NamedKey::Escape, "");
+    screen.pass(1000.0);
+    let again = names(&told.changes(&mut screen.shown, "Tried").unwrap());
+    assert!(again.contains(&"Add".to_owned()) && again.contains(&"It is 1".to_owned()));
 }
 
 #[test]

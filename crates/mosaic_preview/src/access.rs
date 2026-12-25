@@ -15,7 +15,8 @@ pub struct Told {
 impl Told {
     /// Everything, for when somebody asks the first time, or when something else lies on top than before.
     pub fn all(&mut self, shown: &mut Shown, title: &str) -> Option<TreeUpdate> {
-        self.title = shown.window(title).title;
+        // After this only what changes is new.
+        shown.is_another();
         let update = shown.top()?.scene().accesskit_tree();
         self.title = shown.window(title).title;
         Some(self.name(update))
