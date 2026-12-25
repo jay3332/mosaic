@@ -328,7 +328,7 @@ component Words {
   }
 }
 
-/// Something that is on or off, in a form.
+/// Something that is on or off, in a form. In a `RowGroup` it is a row by itself, pressed anywhere, for several out of a few things.
 export component Checkbox {
   property label: string
   property value: bool
@@ -340,40 +340,63 @@ export component Checkbox {
   /// Keeps the label, the hint and what is wrong for assistive technology only, for where they can be read already, such as in a table.
   property hide_label: bool = false
   event change(value: bool)
+  consume in_row_group
   state over = false
 
-  Row(
-    role: .checkbox,
-    label: label,
-    hint: if error == "" { hint } else { error },
-    checked: if mixed { .mixed } else { value },
-    width: .hug,
-    min_width: control.target,
-    justify: if hide_label { .center } else { .start },
-    align: .start,
-    gap: space.sm,
-    pad_y: space.xxs,
-    pad_end: if hide_label { 0px } else { space.xs },
-    radius: radius.xs,
-    color: color.text,
-    cursor: .pointer,
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
-    on hover(inside) => over = inside,
-    on click => change(!value),
-  ) {
-    Mark(on: value || mixed, over: over, wrong: error != "") {
-      if mixed {
-        Icon(.minus, size: 14px, stroke_width: 3.0)
-      } else if value {
-        Icon(
-          .check,
-          size: 14px,
-          stroke_width: 3.0,
-          enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
-        )
-      }
+  if in_row_group && !hide_label {
+    ListRow(
+      title: label,
+      text: if error == "" { hint } else { error },
+      lead: mark(),
+      // What somebody agrees to is never cut.
+      max_lines: 0,
+      role: .checkbox,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      checked: if mixed { .mixed } else { value },
+      cursor: .pointer,
+      when hovered && !disabled { set background = color.hover },
+      when pressed && !disabled { set background = color.press },
+      when disabled { set cursor = .not_allowed },
+      on hover(inside) => over = inside,
+      on click => change(!value),
+    )
+  } else {
+    Row(
+      role: .checkbox,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      checked: if mixed { .mixed } else { value },
+      width: .hug,
+      min_width: control.target,
+      justify: if hide_label { .center } else { .start },
+      align: .start,
+      gap: space.sm,
+      pad_y: space.xxs,
+      pad_end: if hide_label { 0px } else { space.xs },
+      radius: radius.xs,
+      color: color.text,
+      cursor: .pointer,
+      when disabled { set opacity = 50%  set cursor = .not_allowed },
+      on hover(inside) => over = inside,
+      on click => change(!value),
+    ) {
+      mark()
+      if !hide_label { Words(label, hint: hint, error: error, face: font.small) }
     }
-    if !hide_label { Words(label, hint: hint, error: error, face: font.small) }
+  }
+
+  func mark() -> View = Mark(on: value || mixed, over: over, wrong: error != "") {
+    if mixed {
+      Icon(.minus, size: 14px, stroke_width: 3.0)
+    } else if value {
+      Icon(
+        .check,
+        size: 14px,
+        stroke_width: 3.0,
+        enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
+      )
+    }
   }
 }
 

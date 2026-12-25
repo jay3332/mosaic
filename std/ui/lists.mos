@@ -110,7 +110,7 @@ export component RowList<T> {
 /// }
 /// ```
 export component RowGroup {
-  /// `ListRow`s, and each `Switch` as it is, with its label and its hint. A row of your own brings its padding and the line
+  /// `ListRow`s, and each `Switch` and `Checkbox` as it is, with its label and its hint. A row of your own brings its padding and the line
   /// above it: `Row(pad_x: space.lg, pad_y: space.row, border_top: Border(color.line)) { … }`.
   property children: View
   ListSurface(role: .group) {

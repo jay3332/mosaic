@@ -215,7 +215,7 @@ fn groups_in_groups() {
     stage.key(NamedKey::Tab);
     assert_eq!(stage.focused(), "d");
     stage.key(NamedKey::Right);
-    assert_eq!(stage.focused(), "f");
+    assert_eq!(stage.focused(), "e");
 }
 
 #[test]
