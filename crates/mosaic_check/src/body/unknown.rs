@@ -2,6 +2,7 @@
 
 use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::ServiceId;
 use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;
@@ -12,6 +13,35 @@ use crate::members::{Candidate, TypeOrName, Written};
 use crate::types::Wanted;
 
 impl<'a> Body<'_, 'a> {
+    /// Reports the name of a service in the code of this service, which can't have itself.
+    pub(super) fn names_itself(&mut self, id: ServiceId, name: Ident, has_member: bool) -> bool {
+        let is_own = self.of_service == Some(id)
+            || (self.comp()).is_some_and(|comp| self.c.is_made_of(comp, id));
+        if !is_own || self.role == Some(CodeRole::Default) {
+            return false;
+        }
+        if self.unknown.insert(name.name) {
+            let mut diagnostic = Diagnostic::error(
+                "context.not_consumed",
+                name.span,
+                format!(
+                    "this is the code of `{}` itself, which uses its members by their names",
+                    name.name
+                ),
+            );
+            if has_member {
+                // It is right behind a parameter with the name of the member too.
+                let title = "write `self`".to_string();
+                diagnostic =
+                    diagnostic.fix(FixStatus::Certain, title, name.span, "self".to_string());
+            }
+            self.report(diagnostic);
+        } else if has_member {
+            self.c.fix_again(name);
+        }
+        true
+    }
+
     /// A service or context that is used without saying so.
     pub(super) fn not_consumed(&mut self, name: Ident, what: &str) {
         if !self.unknown.insert(name.name) {

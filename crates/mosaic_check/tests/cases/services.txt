@@ -722,6 +722,22 @@ test "through a default one" with { a: A3() } { let _ = render App() }
 test "on two levels" with { a: A4() } { let _ = render App() with { a: A2(), b: B2() } }
 test "one inside of the other" with { b: B2(), a: A4() } { let _ = render App() with { a: A2() } }
 
+## a service names itself in its own code
+service store {
+  state n = 0
+  state all: List<int> = []
+  computed twice = store.n * 2
+  func get() -> int = store.n + store.all.count
+  func set(n: int) { store.n = n }
+  func add() { store.n += 1; print("${store.n}") }
+  func told(text: string) -> string { return "$store $text" }
+}
+service Loud for store {
+  func add() { n += 1; print("$n") }
+}
+component Shown { consume store
+  Text("${store.get()} ${store.twice} ${store.told("!")}", on click { store.add(); store.set(5) }) }
+
 ## a service that uses itself
 service store { consume store; state n = 1; func get() -> int = store.n }
 service open { consume open; func get() -> int; func twice() -> int = open.get() * 2 }

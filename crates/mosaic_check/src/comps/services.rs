@@ -200,17 +200,25 @@ impl<'a> Checker<'a> {
         self.views.insert(other, Arc::new(sig));
     }
 
+    /// Whether something was made of the text of a service alone: its default implementation, or what checks its code.
+    pub fn is_made_of(&self, comp: CompId, service: ServiceId) -> bool {
+        let own = [
+            self.services[service].shape,
+            self.program.services[service].default,
+        ];
+        own.contains(&Some(comp))
+    }
+
     /// The service in whose text some code stands that an implementation has taken over. A service whose own code is its
     /// implementation has nothing else.
     pub fn taken_from(&self, comp: CompId, code: Span) -> Option<ServiceId> {
         let Sort::Service(service) = self.comps[comp].sort else {
             return None;
         };
-        let info = &self.services[service];
-        if info.shape == Some(comp) || self.program.services[service].default == Some(comp) {
+        if self.is_made_of(comp, service) {
             return None;
         }
-        let members = &info.place.ast.members;
+        let members = &self.services[service].place.ast.members;
         let whole = members.first()?.span.to(members.last()?.span);
         is_inside(code, whole).then_some(service)
     }

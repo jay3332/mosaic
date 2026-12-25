@@ -524,8 +524,10 @@ impl<'a> Body<'_, 'a> {
                 None => Target::Other(id),
             },
             Def::Service(_) if self.test.is_some() => Target::NotAValue(entry.def),
-            Def::Service(_) => {
-                self.not_consumed(name, "service");
+            Def::Service(id) => {
+                if !self.names_itself(id, name, false) {
+                    self.not_consumed(name, "service");
+                }
                 Target::Error
             }
             Def::Context(id) => {
@@ -660,6 +662,7 @@ impl<'a> Body<'_, 'a> {
             Def::Type(def) => Prefix::Type(self.type_named(def)),
             Def::Error => Prefix::Error,
             Def::Service(id) if self.test.is_some() => Prefix::Service(id),
+            Def::Service(id) if self.names_itself(id, name, true) => Prefix::Error,
             Def::Service(id) => {
                 self.not_consumed(name, "service");
                 // Then other mistakes in what the code does with it are found at once.

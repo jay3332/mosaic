@@ -388,6 +388,8 @@ A service can have properties, `state`, `computed`, `async computed`, `consume`,
 - by `consume` in the component or service, for all of its code;
 - or by `needs { payments }` at a function, `watch` or `mount`, for this code only. A handler uses what its component consumes.
 
+In the code of a service, its own members are used by their names, as in a component.
+
 Code that calls a function must declare everything that this function declares in `needs`. A component or service has the needs of its members in addition to what it consumes. For the instance there is no difference: it gets each of its services when it is made (#sec("async-provide")).
 
 Only code of the service writes its states. Everyone else reads them, and what has read them follows, as for the cells of a component. This includes `watch`.
