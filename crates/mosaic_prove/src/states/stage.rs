@@ -374,7 +374,7 @@ impl<'a> Run<'a> {
             look: Look {
                 dark: given.dark,
                 reduced_motion: given.reduced_motion,
-                rtl: given.rtl,
+                rtl: Some(given.rtl),
                 can_hover: given.can_hover,
             },
             ..Options::default()

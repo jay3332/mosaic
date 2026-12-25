@@ -219,6 +219,8 @@ pub(crate) struct Load {
 pub(crate) struct ThemeAt {
     /// Without one, that around it.
     pub theme: Cell<Option<crate::value::Theme>>,
+    /// The next one around it.
+    pub around: Option<Rc<ThemeAt>>,
 }
 
 /// What has to be looked at.
@@ -614,7 +616,7 @@ impl Level {
     pub(crate) fn theme_here(&self) -> Option<Rc<ThemeAt>> {
         let mut at = Some(self);
         while let Some(level) = at {
-            if let Some(theme) = level.theme.as_ref().filter(|at| at.theme.get().is_some()) {
+            if let Some(theme) = &level.theme {
                 return Some(theme.clone());
             }
             at = level.around.as_deref();

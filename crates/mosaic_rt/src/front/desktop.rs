@@ -76,7 +76,7 @@ fn appearance_of(cx: &Shell) -> Appearance {
     Appearance {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
-        right_to_left: turns::is_rtl(&now.language),
+        right_to_left: turns::is_rtl(),
         can_hover: now.can_hover,
     }
 }
@@ -150,6 +150,7 @@ impl Program {
             view.place = Some(place);
             cx.request_frame(view.window);
         }
+        super::places::show();
     }
 
     /// Opens a window, which has no content yet.
@@ -564,9 +565,8 @@ impl App for Program {
                 let field = self
                     .view(window)
                     .map_or(String::new(), |view| view.field.clone());
-                for input in keys::ime(&event, &field) {
-                    self.input(cx, window, place, input);
-                }
+                let input = keys::ime(&event, &field);
+                self.input(cx, window, place, input);
             }
             Event::Drop(drop) => {
                 let point = |p: mosaic_shell::Point| Point::new(p.x, p.y);
@@ -643,6 +643,9 @@ impl App for Program {
     }
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        if let Notice::Open(addresses) = &notice {
+            super::places::arrived(addresses);
+        }
         if !self.is_open {
             return;
         }
@@ -657,7 +660,8 @@ impl App for Program {
                 #[cfg(feature = "gpu")]
                 self.graphics.trim();
             }
-            Notice::Open(_) | Notice::Resumed => {}
+            Notice::Open(_) => super::places::show(),
+            Notice::Resumed => {}
         }
         self.views
             .iter()

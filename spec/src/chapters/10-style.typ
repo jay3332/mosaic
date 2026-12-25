@@ -106,7 +106,7 @@ A theme that the program uses must have readable colors. The following pairs are
   table.header[Color in front][Color behind][At least],
   [`on_`$x$], [$x$], [4.5],
   [`text`, and each `text_`$x$], [`surface`, and each `surface_`$x$], [4.5],
-  [`line_strong`], [`surface`, and each `surface_`$x$], [3],
+  [`line_strong` and `focus`], [`surface`, and each `surface_`$x$], [3],
 )
 
 The contrast of two colors is defined as in WCAG 2.2. For a color with the channels $r$, $g$ and $b$ from 0 to 255, the luminance is
@@ -157,7 +157,7 @@ $c$ is a pure expression of the type `bool`. These names mean something in it th
 All of these are about the built-in view that the rule ends up on. For something in a `Layer`, "in it" ends at the layer.
 They can be combined with `&&`, `||`, `!` and parentheses, among themselves and with other expressions of the type `bool`, but not used in any other way.
 
-`dark`, `reduced_motion`, `can_hover`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction of the window. `can_hover` is `false` where the main pointer is a finger, and in a terminal; a finger is never over a view, so `hovered` is `false` for it. They can be used in conditions and in every other expression of a component.
+`dark`, `reduced_motion`, `can_hover`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction of the window (#sec("layout-extents")). `can_hover` is `false` where the main pointer is a finger, and in a terminal; a finger is never over a view, so `hovered` is `false` for it. They can be used in conditions and in every other expression of a component.
 
 `self.hovered`, `self.pressed` and `self.focused` are ordinary values too, of the type `bool`. They say what `hovered`, `pressed` and `focused` are for the root view of the component, so they ask whether the pointer, a press or the focus is somewhere in it. While the component has no root view, they are `false`. A text can change with the card that it stands in:
 

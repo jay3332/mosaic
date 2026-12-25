@@ -70,6 +70,7 @@ impl Group {
             P::Color | P::Font | P::TextAlign | P::FocusRing | P::Theme => Self::Inherited,
             P::Lazy | P::StickToEnd | P::Anchor | P::HoverOnly | P::Modal => Self::Content,
             P::Text | P::Overflow | P::MaxLines | P::Underline | P::Strikethrough => Self::Content,
+            P::TextDirection | P::Wrap | P::Raise | P::Mirror => Self::Content,
             P::Value | P::Placeholder | P::Multiline | P::Secure => Self::Content,
             P::CaretColor | P::SelectionColor | P::PlaceholderColor => Self::Content,
             P::Source | P::Fit | P::Data | P::StrokeWidth => Self::Content,

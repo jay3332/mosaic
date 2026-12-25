@@ -152,7 +152,7 @@ component Order {
 The first statement of `mount` prints `first` once, reads 10, takes out 20, and stores 15 in what is left: `[15, 30]`. The second one stops the program, because position 2 doesn't exist any more.]
 
 #error-rule("assign.target")[Something is assigned to that isn't a place: a name bound by `let`, `for` or a pattern, a parameter, a property, a constant, a computed value, a part of a text or a payload, or the result of a call.]
-#error-rule("assign.map_entry")[An entry of a map is followed by another step without `?.`, or used with an operator such as `+=`. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`, or `m[k]?.n += 1`.]
+#error-rule("assign.map_entry")[Another step or a call of a mutating function follows an entry of a map without `?.`, or an operator such as `+=` is used on it. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`, or `m[k]?.n += 1`.]
 #error-rule("assign.refined")[A part of a value with a refinement type is assigned to. The condition is about the whole value, so the whole is replaced: `range = range.with(end: 5)`, with a proof or `from`.]
 #error-rule("statement.lost_change", severity: "warning")[A variable of a function or lambda is changed by an assignment, or by a call of a mutating function whose result is `void` or dropped, and on no way from there is the variable read before it gets another value or its block ends. `t += e` doesn't count as reading `t`. Only the last change of each variable is reported.]
 
@@ -253,10 +253,13 @@ A body with `=` is one expression, which must fit the result type. If the result
   table.header[Modifier][Allowed for functions of][Not together with],
   [`async`], [modules, types, traits, components, services], [`mutating`],
   [`static`], [types, `extend`s, traits], [`mutating`],
-  [`mutating`], [types, `extend`s, traits], [`async`, `static`, and `needs`],
+  [`const`], [modules, themes, types, `extend`s], [`async`, `mutating`, and `needs`],
+  [`mutating`], [types, `extend`s, traits], [`async`, `static`, `const`, and `needs`],
   [`pure`], [`extern` blocks], [`async` and `needs`],
   [`intrinsic`], [the standard library], [a body],
 )
+
+#Sec("expressions-const-calls") says what `const` does.
 
 A function has a body, except in a trait, a service or an `extern` block, and with `intrinsic`. A function without a body in a service must be given by every implementation (#sec("async-services")).
 
@@ -314,11 +317,13 @@ A service that is used without any declaration is the error #code-ref("context.n
 Whoever calls a function value doesn't know which function it is. So the type says whether it can have effects: calling an #t("action")[action] always counts as an effect, and calling any other function value never does. For this to be true, a value of any other function type must be pure:
 
 - A lambda or a named function with effects fits only a type of actions. If the type is that of a parameter or field, its form in the declaration counts, before type arguments are put in: `() -> T` isn't a type of actions, also if `T` is `void` in a call. If a type argument makes a type of functions with a `Canvas` out of a type of actions in the result of a call, as `Canvas` does with `() -> (T) -> void`, the call is wrong.
-- There is one exception. A lambda with effects may be written directly as an argument for a parameter with any function type, if the function that is called is pure, and its result type, with the type arguments put in, contains neither a function type nor `View`. Such a call has the effects of the lambda.
+- There are two exceptions, for a lambda that is written directly as an argument for a parameter with any function type, if the result type of the function that is called, with the type arguments put in, contains neither a function type nor `View`:
+  - If that function is pure, the lambda may have effects. Such a call has the effects of the lambda.
+  - If that function is foreign and not pure, the lambda may call foreign functions without `needs`, also through other functions, and have no other effects. This is how it reads what a library passes to it: `sum_by(rows, row => size(row))`.
 
-The exception is safe because a pure function can use the lambda only while it runs.
+The first is safe because a pure function can use the lambda only while it runs. The second is, because the call is an effect itself, and foreign code that calls the lambda later is stopped (#sec("interop-functions")).
 
-#error-rule("effect.hidden")[A function with effects is used where neither of the two rules allows it.]
+#error-rule("effect.hidden")[A function with effects is used where none of these rules allows it.]
 
 Making an action in pure code is allowed. This is how a view says what happens later: `Command(title: "Reply", run: () => reply(letter))`.
 

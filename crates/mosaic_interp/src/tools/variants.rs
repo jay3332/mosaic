@@ -192,7 +192,7 @@ impl Changes {
             (Self::ReducedMotion, Data::Bool(reduced)) => setup.look.reduced_motion = *reduced,
             (Self::CanHover, Data::Bool(can)) => setup.look.can_hover = *can,
             (Self::Direction, Data::Enum(_, case, _)) => {
-                setup.look.rtl = case.as_str() == "right_to_left" || case.as_str() == "rtl";
+                setup.look.rtl = Some(matches!(case.as_str(), "right_to_left" | "rtl"));
             }
             (Self::Theme, _) => return wrong("a theme"),
             (Self::Width | Self::Height, _) => return wrong("a length"),

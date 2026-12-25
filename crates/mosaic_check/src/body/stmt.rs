@@ -116,6 +116,9 @@ impl<'a> Body<'_, 'a> {
                 or_else,
             } => {
                 let kind = if *mutable { VarKind::Var } else { VarKind::Let };
+                if let Some(ty) = ty {
+                    self.c.typed_lets.push((pattern.span, ty.span, value));
+                }
                 let ty = ty.as_ref().map(|t| {
                     let written = self.written(t);
                     if matches!(written, TypeTable::VOID | TypeTable::NEVER) {
@@ -307,16 +310,16 @@ impl<'a> Body<'_, 'a> {
             self.pattern(pattern, TypeTable::ERROR, false, Role::Bind(kind));
             return (stmt(StmtKind::Expr(value)), false);
         }
-        let Lowered { ir, pat } = self.pattern(pattern, found, false, Role::Bind(kind));
+        let lowered = self.pattern(pattern, found, false, Role::Bind(kind));
         if found == TypeTable::NEVER {
             return (stmt(StmtKind::Expr(value)), true);
         }
         if matches!(pattern.kind, PatternKind::Any | PatternKind::Error) {
             return (stmt(StmtKind::Expr(value)), false);
         }
-        self.must_always_match(pattern, &pat, found, true);
-        self.matched(&value, &ir, false);
-        (stmt(StmtKind::LetPattern(ir, value, None)), false)
+        self.must_always_match(pattern, &lowered, found, true);
+        self.matched(&value, &lowered.ir, false);
+        (stmt(StmtKind::LetPattern(lowered.ir, value, None)), false)
     }
 
     /// `let p = e else { … }`
@@ -347,7 +350,7 @@ impl<'a> Body<'_, 'a> {
             self.else_continues(block, &otherwise, found, value_span);
         }
         let errors = self.c.diagnostics.len();
-        let Lowered { ir, pat } = self.pattern(pattern, found, true, Role::Bind(kind));
+        let Lowered { ir, pat, .. } = self.pattern(pattern, found, true, Role::Bind(kind));
         if found == TypeTable::NEVER {
             let kind = StmtKind::Expr(value);
             return (Stmt { kind, span }, true);
@@ -777,8 +780,8 @@ impl<'a> Body<'_, 'a> {
         }
         let before = self.flow.fork();
         let (pattern, body) = self.scoped(|b| {
-            let Lowered { ir, pat } = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
-            b.must_always_match(pattern, &pat, item, false);
+            let lowered = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
+            b.must_always_match(pattern, &lowered, item, false);
             b.name_item(pattern, iter_ast);
             if let Some(key) = key {
                 b.report(
@@ -797,12 +800,12 @@ impl<'a> Body<'_, 'a> {
                 b.run(key);
             }
             if let Some(iter) = &iter {
-                b.going_through(iter, &ir);
+                b.going_through(iter, &lowered.ir);
             }
             b.frame().loops.push(false);
             let body = b.steps(body);
             b.frame().loops.pop();
-            (ir, body)
+            (lowered.ir, body)
         });
         self.flow.back(before);
         let Some(iter) = iter else {

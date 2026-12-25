@@ -71,7 +71,7 @@ fn cases_get_the_expected_answers() {
             if !format!("{file}.{name}").contains(&only) {
                 continue;
             }
-            for index in 0..program.comps[comp].specs.len() {
+            for (index, spec) in program.comps[comp].specs.iter().enumerate() {
                 if std::env::var_os("MOSAIC_PROVE_EACH").is_some() {
                     each(source, &prover, comp, index);
                     continue;
@@ -103,7 +103,7 @@ fn cases_get_the_expected_answers() {
                     }
                     other => {
                         all += 1;
-                        let span = program.comps[comp].specs[index].asserts[0].expr.span;
+                        let span = spec.asserts[0].expr.span;
                         let (statement, expected) = line_at(source, span.start as usize);
                         if expected == "contradiction" && matches!(other, SpecAnswer::Contradiction)
                         {

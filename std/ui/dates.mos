@@ -52,9 +52,6 @@ component MonthView {
   /// Tab goes on to what comes after the calendar.
   event leave?()
   consume clock, focus
-  /// Where lines begin on the right, what comes before is there, too.
-  computed behind: IconData = if direction == .right_to_left { .chevron_right } else { .chevron_left }
-  computed ahead: IconData = if direction == .right_to_left { .chevron_left } else { .chevron_right }
 
   state today: Date = Date.at(clock.now(), clock.utc_offset(clock.now()))
   state place: Date = value ?? today
@@ -263,26 +260,26 @@ component MonthView {
       Spacer()
       if !shows_years {
         IconButton(
-          icon: behind,
+          icon: .chevron_back,
           label: "Previous month",
           disabled: month <= (earliest ?? month.plus_days(-1)),
           on click => turn(-1),
         )
         IconButton(
-          icon: ahead,
+          icon: .chevron_forward,
           label: "Next month",
           disabled: month.plus_months(1) > (latest ?? month.plus_months(1)),
           on click => turn(1),
         )
       } else if most_year - least_year >= page {
         IconButton(
-          icon: behind,
+          icon: .chevron_back,
           label: "Earlier years",
           disabled: first_year == least_year,
           on click => turn_page(-page),
         )
         IconButton(
-          icon: ahead,
+          icon: .chevron_forward,
           label: "Later years",
           disabled: first_year + page > most_year,
           on click => turn_page(page),
@@ -802,7 +799,7 @@ component TimeCell {
     when pressed && !disabled { set background = if chosen { color.accent_strong } else { color.press } },
     when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => choose(),
-  ) { text }
+  ) { Text(text, overflow: .ellipsis) }
 }
 
 test "keys and buttons move through the calendar" {

@@ -187,7 +187,8 @@ impl Cx<'_> {
         match &e.kind {
             ExprKind::Const(value) => self.literal(needs, e.ty, value).0,
             ExprKind::None => match layout.repr {
-                Repr::Opt(_) | Repr::OptView => "{0}".into(),
+                Repr::Opt(_) => "{.has = false}".into(),
+                Repr::OptView => "{0}".into(),
                 _ => self.none(e.ty),
             },
             ExprKind::Struct(parts) if parts.is_empty() => "{0}".into(),

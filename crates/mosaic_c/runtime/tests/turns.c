@@ -142,6 +142,7 @@ typedef struct { mos_task task; Counter *self; } Counter_mount;
 static void Counter_mount_cancel(mos_task *task) {
   Counter *self = ((Counter_mount *)task)->self;
   say("service ends", self->number);
+  CHECK(counters[self->number] == self, "what a service does last finds another one in its place");
   if (self->next) Counter_add(self->next, 1000); // from a `defer`
 }
 static void Counter_drop(mos_frame *f) { if (((Counter *)f)->next) mos_frame_drop(&((Counter *)f)->next->inst.frame); }
@@ -150,10 +151,11 @@ static Counter *counter_use(int32_t number) {
   if (!counters[number]) {
     static const mos_task_kind kind = {sizeof(Counter_mount), 0, 0, Counter_mount_run, Counter_mount_cancel, NULL};
     Counter *next = number ? counter_use(number - 1) : NULL, *self = mos_frame_new(&Counter_kind, MOS_FRAME_INST, NULL, 0, 0);
-    self->number = number, self->next = next, counters[number] = self;
-    mos_global_add(&self->inst, &counters[number]);
+    self->number = number, self->next = next;
     Counter_mount m = {.task = {.kind = &kind}, .self = self};
     mos_task_own(&self->inst, mos_task_go(&m.task));
+    mos_global_add(&self->inst, &counters[number]);
+    counters[number] = self;
   }
   return mos_frame_keep(&counters[number]->inst.frame);
 }
@@ -185,6 +187,59 @@ static void the_end(void) {
   say("end", 0);
   finish();
   CHECK(!counters[0] && !counters[1], "services are still there");
+}
+
+// A service that changes while it is made ------------------------------------------------------------------------------
+//
+//   component App { state open = false  if open { Reading() } }
+//   component Reading { consume ledger }
+//   service ledger {
+//     consume notes  state n = 0  state made = begin()
+//     func begin() -> int { n += 1  notes.add()  return 0 }
+//     watch n { print("ledger $n") }
+//   }
+//   service notes { state n = 0  func add() { n += 1 }  watch n { print("notes $n") } }
+//
+// `ledger` waits for its watches before it has a place in the tree. When it is complete it stands after `notes`, so its watch is the second one.
+
+typedef struct Book { mos_inst inst; const char *name; int32_t n, watched; } Book;
+static Book *notes, *ledger;
+static bool Book_watch(mos_inst *i) {
+  Book *self = (Book *)i;
+  if (self->n == self->watched) return false;
+  mos_due(0);
+  self->watched = self->n;
+  say(self->name, self->n);
+  return true;
+}
+static const mos_kind Book_kind = {.size = sizeof(Book), .watch = Book_watch};
+static Book *Book_new(const char *name) {
+  Book *self = mos_frame_new(&Book_kind, MOS_FRAME_INST, NULL, 0, 0);
+  self->name = name;
+  return self;
+}
+static Book *notes_use(void) {
+  if (notes) return notes;
+  Book *self = Book_new("notes");
+  mos_global_add(&self->inst, &notes);
+  return notes = self;
+}
+static Book *ledger_use(void) {
+  if (ledger) return ledger;
+  Book *other = notes_use(), *self = Book_new("ledger");
+  self->n++, mos_changed(&self->inst, 0, 0);
+  other->n++, mos_changed(&other->inst, 0, 0);
+  mos_global_add(&self->inst, &ledger);
+  return ledger = self;
+}
+static void Reading_update(mos_frame *f, uint32_t dirty) { MOS_UNUSED(dirty), mos_walk(f, 1), ledger_use(); }
+static const mos_kind Reading_kind = {.size = sizeof(mos_inst), .update = Reading_update};
+static mos_frame *Reading_open(mos_node parent) { return mos_frame_new(&Reading_kind, MOS_FRAME_INST, NULL, 0, parent); }
+static void a_service_that_changes_while_it_is_made(void) {
+  begin("a service that changes while it is made", Reading_open);
+  mos_changed((mos_inst *)open_window(), 1, 0), mos_settle();
+  finish();
+  CHECK(!notes && !ledger, "services are still there");
 }
 
 // The last round ------------------------------------------------------------------------------------------------------
@@ -555,14 +610,58 @@ static void behind_the_pass(void) {
   finish();
 }
 
+// A change of something that is still being made ---------------------------------------------------------------------
+//
+//   component App { state shown = false  Column { if shown { Quick() } } }
+//   component Quick { async computed answer = known()  Column { for part in answer?.parts ?? [] { Text(part) }  Loud(3) } }
+//
+// `answer` is there at once, which changes Quick before it has its views. The list asks for all that comes before it in the tree, and Quick itself
+// must not be updated then: it has only half of its views. It is updated in the next pass.
+
+typedef struct Quick { mos_inst inst; Loud *loud; } Quick;
+typedef struct Shows { mos_inst inst; Quick *quick; bool shown; } Shows;
+static void Quick_update(mos_frame *f, uint32_t dirty) { say(((Quick *)f)->loud ? "update, complete" : "update of a half", (int32_t)dirty); }
+static void Quick_remove(mos_frame *f) { mos_frame_remove(&((Quick *)f)->loud->inst.frame, false); }
+static const mos_kind Quick_kind = {.size = sizeof(Quick), .update = Quick_update, .remove = Quick_remove};
+static Quick *Quick_new(mos_frame *up, uint32_t pos, mos_node parent) {
+  Quick *self = mos_frame_new(&Quick_kind, MOS_FRAME_INST, up, pos, parent);
+  mos_frame *f = &self->inst.frame;
+  mos_changed(&self->inst, 1, 0);
+  f->root = box_new(parent, 0);
+  mos_walk(f, 1);
+  self->loud = Loud_new(f, 3, f->root, 0, 3);
+  return self;
+}
+static void Shows_update(mos_frame *f, uint32_t dirty) {
+  Shows *self = (Shows *)f;
+  MOS_UNUSED(dirty);
+  mos_walk(f, 1);
+  if (self->shown && !self->quick) self->quick = Quick_new(f, 2, f->root);
+}
+static void Shows_remove(mos_frame *f) { mos_frame_remove(&((Shows *)f)->quick->inst.frame, false); }
+static const mos_kind Shows_kind = {.size = sizeof(Shows), .update = Shows_update, .remove = Shows_remove};
+static mos_frame *Shows_open(mos_node parent) {
+  Shows *self = mos_frame_new(&Shows_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->inst.frame.root = box_new(parent, 0);
+  return &self->inst.frame;
+}
+static void changed_while_it_is_made(void) {
+  begin("a change of something that is still being made", Shows_open);
+  Shows *app = (Shows *)open_window();
+  app->shown = true, mos_changed(&app->inst, 1, 0), mos_settle(), fake_layout();
+  finish();
+}
+
 int main(int argc, char **argv) {
   MOS_UNUSED(argc), MOS_UNUSED(argv);
   removed_before_the_first_layout();
   the_end();
+  a_service_that_changes_while_it_is_made();
   rounds(99, true);
   rounds(100, false); // what comes after is in stops.c
   removing_oneself();
   after_removing();
   behind_the_pass();
+  changed_while_it_is_made();
   return 0;
 }

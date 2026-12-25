@@ -66,6 +66,24 @@ impl<'c, 'p> Views<'c, 'p> {
         }
     }
 
+    /// What gives back what the struct `X_list` at this place keeps.
+    fn list_ends(&self, needs: &mut Needs, each: &ForPiece<'p>, at: &str) -> Vec<String> {
+        let count = match self.list_of(each) {
+            Of::Range(_) | Of::List(_) => None,
+            Of::Set(_) | Of::Map(..) => Some("head.count"),
+            Of::Str => Some("bytes"),
+        };
+        let numbers = count
+            .map(|count| format!("mos_free({at}.at, ({at}.items->{count} + 1) * sizeof *{at}.at)"));
+        let items = match self.list_of(each) {
+            Of::Range(_) => None,
+            _ => self
+                .cx
+                .drop(needs, each.iter.expr.ty, &format!("{at}.items")),
+        };
+        numbers.into_iter().chain(items).collect()
+    }
+
     /// `struct App_65_list {…};`
     pub(super) fn list_struct(&self, needs: &mut Needs, plan: &Plan<'p>, at: usize) -> String {
         let Some(each) = piece_of(plan, at) else {
@@ -167,10 +185,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         parent: &str,
         dirty: &str,
     ) -> Vec<String> {
-        let (views, cx) = (self.views, self.views.cx);
+        let views = self.views;
         let (var, name) = (self.frame().var(), &self.plan.frames[each.frame].name);
         let ty = each.iter.expr.ty;
-        let mut ends = Vec::new();
         let head = format!("struct {name}_list c = {{{var}, {parent}");
         let of = views.list_of(each);
         let value = t.value(site, each.iter, "items");
@@ -199,25 +216,20 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             Of::List(_) => {
                 t.line(&format!("{head}, {}, 0, {dirty}}};", value.text));
                 t.line("c.count = c.items->head.count;");
-                ends.extend(cx.drop(&mut t.needs, ty, "c.items"));
             }
             Of::Set(_) | Of::Map(..) => {
                 t.line(&format!("{head}, {}, NULL, 0, {dirty}}};", value.text));
                 t.line("c.at = mos_alloc((c.items->head.count + 1) * sizeof *c.at);");
                 t.line("for (uint32_t i = 0; i < c.items->head.used; i++)");
                 t.line("  if (c.items->at[i].hash) c.at[c.count++] = i;");
-                ends.push("mos_free(c.at, (c.items->head.count + 1) * sizeof *c.at)".into());
-                ends.extend(cx.drop(&mut t.needs, ty, "c.items"));
             }
             Of::Str => {
                 t.line(&format!("{head}, {}, NULL, 0, {dirty}}};", value.text));
                 t.line("c.at = mos_alloc((c.items->bytes + 1) * sizeof *c.at);");
                 t.line("for (const char *at = c.items->text, *end = at + c.items->bytes; at < end;) c.at[c.count++] = mos_char_next(&at);");
-                ends.push("mos_free(c.at, (c.items->bytes + 1) * sizeof *c.at)".into());
-                ends.extend(cx.drop(&mut t.needs, ty, "c.items"));
             }
         }
-        ends
+        self.views.list_ends(&mut t.needs, each, "c")
     }
 
     pub(super) fn show_for(
@@ -261,9 +273,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         t.line(&format!("struct {}_list old = {kept};", inner.name));
                     }
                     t.line(&format!("{kept} = c, {kept}.dirty = 0;"));
-                    for end in ends {
-                        let end = end.replace("c.", "old.");
-                        t.line(&format!("if (old.self) {end};"));
+                    let ends = self.views.list_ends(&mut t.needs, each, "old");
+                    let text = t.aside(1, |t| {
+                        ends.iter().for_each(|end| t.line(&format!("{end};")))
+                    });
+                    if !text.is_empty() {
+                        t.braces("if (old.self)", &text);
                     }
                 } else {
                     t.line(&format!(
@@ -316,13 +331,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         body.need(Item::Frame(self.plan.id, each.frame as u32));
         let kept = format!("{var}->{}_in", each.name);
         body.line(&format!(
-            "if ({kept}.self) mos_lazy_ask(&{var}->{}, &{inner}_each, &{kept}, from, to, f, {});",
+            "if ({kept}.self) mos_lazy_ask(&{var}->{}, &{inner}_each, &{kept}, ranges, count, f, {});",
             each.name, each.pos
         ));
-        let start = self.start(&mut body, "cx", &["from", "to"]);
+        let start = self.start(&mut body, "cx", &["ranges", "count"]);
         let name = format!("{inner}_ask");
         self.add(
-            &format!("static void {name}(void *cx, uint32_t from, uint32_t to)"),
+            &format!("static void {name}(void *cx, const mos_range *ranges, uint32_t count)"),
             &start,
             body,
         );
@@ -332,14 +347,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     /// Ends what a lazy list keeps.
     pub(super) fn end_list(&mut self, t: &mut Text<'v, 'c, 'p>, each: &ForPiece<'p>) {
         let kept = format!("{}->{}_in", self.frame().var(), each.name);
-        if let Of::List(_) = self.views.list_of(each) {
-            let ty = each.iter.expr.ty;
-            let drop = self
-                .views
-                .cx
-                .drop(&mut t.needs, ty, &format!("{kept}.items"));
+        let ends = self.views.list_ends(&mut t.needs, each, &kept);
+        if !ends.is_empty() {
             let text = t.aside(1, |t| {
-                t.line(&format!("{};", drop.unwrap_or_default()));
+                ends.iter().for_each(|end| t.line(&format!("{end};")));
                 t.line(&format!("{kept}.self = NULL;"));
             });
             t.braces(&format!("if ({kept}.self)"), &text);
@@ -374,6 +385,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
         });
         let made = make.out.replace("(parent, ", "(c->parent, ");
+        // A node with an `id` is told which component it belongs to.
+        let around = plan.frames_around(&mut t.needs, self.at, &made);
+        t.out.push_str(&around);
         self.fill(&mut t, &made, has_show);
         t.line("return f;");
         t.needs.extend(&make.needs);

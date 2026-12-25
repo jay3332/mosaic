@@ -52,7 +52,7 @@ typedef struct Rows_item {
 } Rows_item;
 enum { ITEM_ROW = 4 };
 static bool is_lazy;
-static uint32_t last_id, removed[2000], removed_count;
+static uint32_t last_id, removed[2000], removed_count, left[2000], left_count;
 
 static void item_show(Rows_item *b, uint32_t dirty) {
   Rows *self = b->block.self;
@@ -94,7 +94,11 @@ static void item_nodes(mos_frame *f, void (*visit)(mos_node)) {
   if (b->n_wide) visit(b->n_wide);
 }
 static void item_remove(mos_frame *f) { removed[removed_count++] = ((Rows_item *)f)->id; }
-static const mos_kind item_kind = {.name = "Rows.for", .size = sizeof(Rows_item), .at = item_at, .nodes = item_nodes, .remove = item_remove};
+static void item_leave(mos_frame *f) {
+  CHECK(!removed_count, "an item was removed before all had been asked how they leave");
+  left[left_count++] = ((Rows_item *)f)->id;
+}
+static const mos_kind item_kind = {.name = "Rows.for", .size = sizeof(Rows_item), .at = item_at, .nodes = item_nodes, .leave = item_leave, .remove = item_remove};
 
 typedef struct {
   Rows *self;
@@ -165,10 +169,10 @@ static void Rows_remove(mos_frame *f) {
   mos_lazy_remove(&((Rows *)f)->lazy, false);
   mos_each_remove(&((Rows *)f)->each, false);
 }
-static void Rows_items(void *cx, uint32_t from, uint32_t to) {
+static void Rows_items(void *cx, const mos_range *ranges, uint32_t count) {
   Rows *self = cx;
   Rows_each each = {self, self->rows, 0};
-  mos_lazy_ask(&self->lazy, &each_kind, &each, from, to, &self->inst.frame, 2);
+  mos_lazy_ask(&self->lazy, &each_kind, &each, ranges, count, &self->inst.frame, 2);
 }
 static void Rows_drop(mos_frame *f) { RowList_drop(((Rows *)f)->rows); }
 static const mos_kind Rows_kind = {.name = "Rows", .size = sizeof(Rows), .update = Rows_update, .remove = Rows_remove, .drop = Rows_drop, .at = Rows_at};
@@ -226,7 +230,7 @@ static void round_with(Rows *self, const Row *rows, uint32_t count, bool wide, b
   bool wide_before = self->wide;
   if (self->wide != wide) self->wide = wide, changes |= ROWS_WIDE;
   uint64_t moved = fake_moved;
-  removed_count = 0;
+  removed_count = left_count = 0;
   mos_changed(&self->inst, changes, 0);
   mos_settle();
 
@@ -251,6 +255,9 @@ static void round_with(Rows *self, const Row *rows, uint32_t count, bool wide, b
   for (uint32_t j = now_count; j-- > 0;)
     if (!taken[j]) CHECK(r < removed_count && removed[r++] == now[j].id, "removed in another order");
   CHECK(r == removed_count, "removed too many");
+  // Before that they are asked how they leave, first to last.
+  CHECK(left_count == removed_count, "%u of %u have been asked", left_count, removed_count);
+  for (uint32_t i = 0; i < left_count; i++) CHECK(left[i] == removed[removed_count - 1 - i], "asked in another order");
   if (keys) {
     // As few moves as possible, when each item is one node.
     bool single = true;
@@ -327,14 +334,15 @@ static void run(const char *name, bool repeats, bool keys, int rounds) {
   report(name);
 }
 
-// Lists of up to MOST rows of which only some exist. An item that existed before and is still wanted is kept.
+// Lists of up to MOST rows of which only some exist: several in a row, and up to two that are held anywhere. An item that existed before and is still
+// wanted is kept, wherever it is.
 static void run_lazy(const char *name, bool keys, int rounds) {
   is_lazy = true;
   for (int round = 0; round < rounds; round++) {
     mos_surroundings around = {800, 600, false, false, false, 0, true};
     Rows *self = (Rows *)mos_window_open(0, fake_window(), &around);
     mos_node column = self->inst.frame.root;
-    uint32_t count = 0, from = 0, to = 20, old_from = 0;
+    uint32_t count = 0, from = 0, to = 20;
     now_count = 0;
     for (int n = 0; n < 40; n++) {
       Row rows[MOST];
@@ -360,32 +368,50 @@ static void run_lazy(const char *name, bool keys, int rounds) {
       for (uint32_t i = 0; i < count; i++) RowList_push(&list, rows[i]);
       RowList_set(&self->rows, list);
       if (what > 2) from = below(count + 10), to = from + below(25);
-      fake_scroll(column, from, to + (to == 0));
+      mos_range ranges[3] = {{from, to}};
+      uint32_t range_count = 1;
+      for (uint32_t held = below(3); held > 0; held--) {
+        // More often one that is there.
+        uint32_t item = now_count && below(4) ? (uint32_t)now[below(now_count)].value : below(count + 1), i = range_count;
+        bool is_there = false;
+        for (uint32_t r = 0; r < range_count; r++) is_there |= ranges[r].from <= item && item < ranges[r].to;
+        if (is_there) continue;
+        for (; i > 0 && ranges[i - 1].from > item; i--) ranges[i] = ranges[i - 1];
+        ranges[i] = (mos_range){item, item + 1}, range_count++;
+      }
+      fake_ranges(column, ranges, range_count);
       uint32_t before_id = last_id;
+      removed_count = left_count = 0;
       mos_changed(&self->inst, ROWS_ROWS, 0);
       mos_settle();
+      // Those that are only out of sight later haven't changed since they were last up to date, so nobody asks them.
+      CHECK(left_count == removed_count, "%u of %u have been asked", left_count, removed_count);
+      for (uint32_t i = 0; i < left_count; i++) CHECK(left[i] == removed[removed_count - 1 - i], "asked in another order");
       fake_layout();
 
-      uint32_t first = from < count ? from : count, last = to + (to == 0) < count ? to + (to == 0) : count, node = 0;
+      uint32_t node = 0, there = 0;
       const mos_each *each = &self->lazy.each;
+      known next[MOST];
       CHECK(fake_total(column) == count, "the library knows of %u items, and there are %u", fake_total(column), count);
-      CHECK(each->from == first && each->count == last - first, "%u items from %u on, and not %u from %u on", each->count, each->from, last - first, first);
-      for (uint32_t i = first; i < last; i++) {
-        Rows_item *b = (Rows_item *)each->items[i - first];
+      for (uint32_t i = 0; i < count; i++) {
+        bool wanted = false;
+        for (uint32_t r = 0; r < range_count; r++) wanted |= ranges[r].from <= i && i < ranges[r].to;
+        if (!wanted) continue;
+        CHECK(there < each->count, "item %u isn't there", i);
+        Rows_item *b = (Rows_item *)each->items[there];
         uint32_t id = 0;
         for (uint32_t j = 0; j < now_count; j++)
-          if (keys ? now[j].key == rows[i].key : old_from + j == i) id = now[j].id;
+          if (keys ? now[j].key == rows[i].key : now[j].value == (int32_t)i) id = now[j].id;
         CHECK(b->block.frame.index == i, "an item has the wrong place");
         CHECK(id ? b->id == id : b->id > before_id, "item %u was not kept, or is not new", i);
         char want[40];
         snprintf(want, sizeof want, "%d/%d", rows[i].key, rows[i].value);
         if (rows[i].key % 4 != 0) expect_text(self, &node, want);
         if (rows[i].key % 3 == 0) expect_text(self, &node, "more");
+        next[there++] = (known){rows[i].key, (int32_t)i, b->id};
       }
-      CHECK(!fake_child(column, node), "there are more nodes");
-      now_count = last - first, old_from = first;
-      for (uint32_t i = 0; i < now_count; i++) now[i] = (known){rows[first + i].key, 0, ((Rows_item *)each->items[i])->id};
-      removed_count = 0;
+      CHECK(each->count == there && !fake_child(column, node), "there are more items, or more nodes");
+      memcpy(now, next, there * sizeof *next), now_count = there;
     }
     mos_window_closed(&self->inst.frame);
     mos_end();

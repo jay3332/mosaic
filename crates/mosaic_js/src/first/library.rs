@@ -1,15 +1,16 @@
 //! What JavaScript has for lists, texts, numbers and objects.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use mosaic_base::Symbol;
 use mosaic_base::json::Json;
 
-use super::run::{Browser, Result, asks, type_error};
-use super::value::{Kind, Slot, Table, V, fixed, int32, number_text};
+use super::run::{Browser, Result, Stop, asks, error, type_error};
+use super::value::{Kind, Slot, Table, V, int32};
+use crate::js::tree::Binary;
 
 /// Where a list or text of a length begins or ends for `slice`: from the end if it is negative.
-fn place(x: f64, count: usize) -> usize {
+pub(super) fn place(x: f64, count: usize) -> usize {
     let at = if x < 0.0 { count as f64 + x } else { x };
     at.clamp(0.0, count as f64) as usize
 }
@@ -27,7 +28,8 @@ impl<'a> Browser<'a> {
                     let entries = table.borrow().entries();
                     Ok(entries.into_iter().map(|(item, _)| item).collect())
                 }
-                _ => asks(of.secret().unwrap_or("an object as a list")),
+                Kind::Either(..) => self.items(&self.seen(of)?),
+                _ => asks("an object as a list"),
             },
             _ => type_error("this is no list"),
         }
@@ -43,7 +45,7 @@ impl<'a> Browser<'a> {
                         let count = list.borrow().len();
                         names.extend((0..count).map(|i| Symbol::new(&i.to_string())));
                     }
-                    Kind::Plain | Kind::Error | Kind::Func(..) => {}
+                    Kind::Plain | Kind::Error(_) | Kind::Func(..) => {}
                     _ => return asks("the properties of something of the browser"),
                 }
                 names.extend(o.props.borrow().names());
@@ -61,18 +63,18 @@ impl<'a> Browser<'a> {
         if let Some(Kind::Either(light, dark)) = of.kind() {
             return Ok(V::either(self.get(light, name)?, self.get(dark, name)?));
         }
-        self.see(of)?;
+        let of = &self.seen(of)?;
         let text = name.as_str();
         let method = || Ok(V::object(Kind::Method(of.clone(), name)));
         match of {
             V::Undefined | V::Null => type_error(&format!("nothing has no `{text}`")),
             V::Str(own) if text == "length" => Ok(V::int(own.encode_utf16().count())),
-            V::Str(_) | V::Num(_) | V::Bool(_) => match text.parse::<usize>() {
+            V::Str(_) | V::Num(_) | V::Big(_) | V::Bool(_) => match text.parse::<usize>() {
                 Ok(i) => self.get_at(of, &V::int(i)),
                 Err(_) => method(),
             },
             V::Obj(o) => match &o.kind {
-                Kind::Plain | Kind::Error => Ok(V::Undefined),
+                Kind::Plain | Kind::Error(_) => Ok(V::Undefined),
                 Kind::List(list) => match text.parse::<usize>() {
                     _ if text == "length" => Ok(V::int(list.borrow().len())),
                     Ok(i) => Ok(list.borrow().get(i).cloned().unwrap_or(V::Undefined)),
@@ -90,7 +92,6 @@ impl<'a> Browser<'a> {
                 Kind::Node(id) => self.node_get(*id, of, name),
                 Kind::Style(_) | Kind::Classes(_) | Kind::Data(_) => self.part_get(of, name),
                 Kind::Global(global) => self.global_get(*global, of, name),
-                Kind::Task => asks("something that takes time"),
                 _ if text.starts_with(['_', '$']) => Ok(V::Undefined),
                 _ => method(),
             },
@@ -176,7 +177,7 @@ impl<'a> Browser<'a> {
     }
 
     /// Text from units of UTF-16. Half of a character can't be written here.
-    fn units(&self, units: &[u16]) -> Result<'a> {
+    pub fn units(&self, units: &[u16]) -> Result<'a> {
         match String::from_utf16(units) {
             Ok(text) => Ok(V::str(text)),
             Err(_) => asks("half of a character"),
@@ -186,9 +187,14 @@ impl<'a> Browser<'a> {
     /// A method of something that isn't our own property.
     pub fn method(&self, of: &V<'a>, name: Symbol, args: Vec<V<'a>>) -> Result<'a> {
         let text = name.as_str();
-        self.see(of)?;
+        let of = &self.seen(of)?;
         match of {
             V::Undefined | V::Null => type_error(&format!("nothing has no `{text}`")),
+            V::Big(n) => match (text, args.first()) {
+                ("toString", None | Some(V::Undefined)) => Ok(V::str(n.to_string())),
+                ("toString", Some(V::Num(2.0))) if *n >= 0 => Ok(V::str(format!("{n:b}"))),
+                _ => asks(format!("`{text}` of a BigInt")),
+            },
             V::Str(own) => self.text_method(own, text, &args),
             V::Num(x) => self.number_method(*x, text, &args),
             V::Bool(b) if text == "toString" => Ok(V::str(b.to_string())),
@@ -211,12 +217,27 @@ impl<'a> Browser<'a> {
                     let this = args.next().unwrap_or(V::Undefined);
                     self.call_on(of, this, args.collect())
                 }
-                Kind::Regex(regex) if text == "test" => {
-                    let tested = args.first().map(|text| self.text(text)).transpose()?;
-                    test(regex.as_str(), &tested.unwrap_or_default()).map(V::Bool)
+                Kind::Regex(regex) => self.regex_method(*regex, text, &args),
+                Kind::Steps(steps) if text == "return" => {
+                    // One that waits would have to stop.
+                    self.go_on(&Cell::new(steps.take()))
+                        .and(asks("a task that is stopped"))
                 }
-                Kind::Task => asks("something that takes time"),
-                Kind::Plain | Kind::Error => type_error(&format!("there is no method `{text}`")),
+                Kind::Steps(steps) => {
+                    let (is_done, value) = match self.go_on(steps) {
+                        Err(Stop::Waits(value)) => (false, value),
+                        other => (true, other?),
+                    };
+                    let result = V::object(Kind::Plain);
+                    self.set_at(&result, &V::str("done"), V::Bool(is_done))?;
+                    self.set_at(&result, &V::str("value"), value)?;
+                    Ok(result)
+                }
+                Kind::Promise => {
+                    self.waits.set(true);
+                    Ok(of.clone())
+                }
+                Kind::Plain | Kind::Error(_) => type_error(&format!("there is no method `{text}`")),
                 _ => asks(format!("the method `{text}`")),
             },
         }
@@ -292,9 +313,11 @@ impl<'a> Browser<'a> {
                 let i = number(0, 0.0)?;
                 let i = if i < 0.0 { i + count as f64 } else { i };
                 let is_there = i >= 0.0 && i < count as f64;
-                is_there
-                    .then(|| list.borrow()[i as usize].clone())
-                    .unwrap_or(V::Undefined)
+                if is_there {
+                    list.borrow()[i as usize].clone()
+                } else {
+                    V::Undefined
+                }
             }
             "forEach" => {
                 each(&mut |_, _, _| None)?;
@@ -353,8 +376,8 @@ impl<'a> Browser<'a> {
             }
             "indexOf" | "includes" | "lastIndexOf" => {
                 let list = list.borrow();
-                for item in list.iter().chain([&first]) {
-                    self.see(item)?;
+                if list.iter().chain([&first]).any(V::is_secret) {
+                    return asks("where something about the visitor is");
                 }
                 let is =
                     |item: &V<'a>| item.is(&first) || name == "includes" && item.is_same(&first);
@@ -488,7 +511,7 @@ impl<'a> Browser<'a> {
     ) -> Result<'a> {
         let mut args = args.into_iter();
         let key = args.next().unwrap_or(V::Undefined);
-        self.see(&key)?;
+        let key = self.seen(&key)?;
         let nothing = V::Undefined;
         Ok(match name {
             "get" => table.borrow().get(&key).cloned().unwrap_or(nothing),
@@ -524,152 +547,11 @@ impl<'a> Browser<'a> {
         })
     }
 
-    fn text_method(&self, own: &str, name: &str, args: &[V<'a>]) -> Result<'a> {
-        let text = |i: usize| match args.get(i) {
-            Some(v) => self.text(v),
-            None => Ok("undefined".into()),
-        };
-        let number = |i: usize, or: f64| match args.get(i) {
-            None | Some(V::Undefined) => Ok(or),
-            Some(v) => self
-                .number(v)
-                .map(|x| if x.is_nan() { 0.0 } else { x.trunc() }),
-        };
-        let units = || own.encode_utf16().collect::<Vec<u16>>();
-        let regex = |i: usize| match args.get(i).and_then(V::kind) {
-            Some(Kind::Regex(regex)) => Some(*regex),
-            _ => None,
-        };
-        let place_of = |at: Option<usize>| {
-            at.map_or(V::Num(-1.0), |at| V::int(own[..at].encode_utf16().count()))
-        };
-        Ok(match name {
-            "toString" => V::str(own),
-            "trim" => V::str(own.trim()),
-            "trimStart" => V::str(own.trim_start()),
-            "trimEnd" => V::str(own.trim_end()),
-            "toUpperCase" => V::str(own.to_uppercase()),
-            "toLowerCase" => V::str(own.to_lowercase()),
-            "startsWith" if args.len() < 2 => V::Bool(own.starts_with(&*text(0)?)),
-            "endsWith" if args.len() < 2 => V::Bool(own.ends_with(&*text(0)?)),
-            "includes" if args.len() < 2 => V::Bool(own.contains(&*text(0)?)),
-            "indexOf" if args.len() < 2 => place_of(own.find(&*text(0)?)),
-            "lastIndexOf" if args.len() < 2 => place_of(own.rfind(&*text(0)?)),
-            "slice" | "substring" => {
-                let units = units();
-                let limit = |x: f64| match name {
-                    "slice" => place(x, units.len()),
-                    _ => x.clamp(0.0, units.len() as f64) as usize,
-                };
-                let mut start = limit(number(0, 0.0)?);
-                let mut end = limit(number(1, f64::INFINITY)?);
-                if name == "substring" && end < start {
-                    std::mem::swap(&mut start, &mut end);
-                }
-                return self.units(&units[start..end.max(start)]);
-            }
-            "at" => {
-                let units = units();
-                let i = number(0, 0.0)?;
-                let i = if i < 0.0 { i + units.len() as f64 } else { i };
-                if i < 0.0 || i >= units.len() as f64 {
-                    return Ok(V::Undefined);
-                }
-                return self.units(&[units[i as usize]]);
-            }
-            "charCodeAt" => {
-                let unit = units().get(number(0, 0.0)? as usize).copied();
-                V::Num(unit.map_or(f64::NAN, f64::from))
-            }
-            "codePointAt" => {
-                let units = units();
-                let i = number(0, 0.0)?.max(0.0) as usize;
-                let rest = units.get(i..).unwrap_or_default().iter().copied();
-                match char::decode_utf16(rest).next() {
-                    None => V::Undefined,
-                    Some(Ok(c)) => V::Num(f64::from(c as u32)),
-                    Some(Err(half)) => V::Num(f64::from(half.unpaired_surrogate())),
-                }
-            }
-            "padStart" | "padEnd" => {
-                let fill = if args.len() > 1 { text(1)? } else { " ".into() };
-                let missing = number(0, 0.0)? - own.encode_utf16().count() as f64;
-                if !fill.is_ascii() || missing > 10_000.0 {
-                    return asks("filling a text with something unusual");
-                }
-                let missing = missing.max(0.0) as usize;
-                let fill: String = fill.chars().cycle().take(missing).collect();
-                V::str(match name {
-                    "padStart" => fill + own,
-                    _ => own.to_owned() + &fill,
-                })
-            }
-            "repeat" => {
-                let count = number(0, 0.0)?;
-                if !(0.0..1e6).contains(&count) {
-                    return asks("a very long text");
-                }
-                V::str(own.repeat(count as usize))
-            }
-            "split" => {
-                let between = text(0)?;
-                let parts: Vec<V<'a>> = if args.len() != 1 || regex(0).is_some() {
-                    return asks("splitting a text in another way");
-                } else if between.is_empty() {
-                    let units = units();
-                    let each = units.iter().map(|unit| self.units(&[*unit]));
-                    each.collect::<Result<'a, _>>()?
-                } else {
-                    own.split(&*between).map(V::str).collect()
-                };
-                V::list(parts)
-            }
-            "replace" | "replaceAll" => {
-                let is_function = args.get(1).is_some_and(V::is_function);
-                let new = if is_function { "".into() } else { text(1)? };
-                if is_function || new.contains('$') && regex(0).is_none() {
-                    return asks("replacing in a text in another way");
-                }
-                match regex(0) {
-                    Some(regex) => V::str(replace(regex.as_str(), own, &new)?),
-                    None if name == "replace" => V::str(own.replacen(&*text(0)?, &new, 1)),
-                    None => V::str(own.replace(&*text(0)?, &new)),
-                }
-            }
-            _ => return asks(format!("`{name}` of a text")),
-        })
-    }
-
-    fn number_method(&self, x: f64, name: &str, args: &[V<'a>]) -> Result<'a> {
-        let first = args.first().map(|v| self.number(v)).transpose()?;
-        Ok(match (name, first) {
-            ("toString", None | Some(10.0)) => V::str(number_text(x)),
-            ("toString", Some(base)) => {
-                if x.fract() != 0.0 || x.abs() > 9_007_199_254_740_992.0 {
-                    return asks("a number in another base");
-                }
-                let mut digits = Vec::new();
-                let (mut rest, base) = (x.abs() as u64, base as u64);
-                loop {
-                    let digit = char::from_digit((rest % base) as u32, base as u32);
-                    digits.push(digit.expect("a base up to 36"));
-                    rest /= base;
-                    if rest == 0 {
-                        break;
-                    }
-                }
-                digits.extend((x < 0.0).then_some('-'));
-                V::str(digits.iter().rev().collect::<String>())
-            }
-            ("toFixed", places) => V::str(fixed(x, places.unwrap_or(0.0) as usize)),
-            _ => return asks(format!("`{name}` of a number")),
-        })
-    }
-
     /// Methods and functions that the language has under a name.
     pub fn standard(&self, of: &str, name: &str, args: &[V<'a>]) -> Result<'a> {
         let first = args.first().cloned().unwrap_or(V::Undefined);
         Ok(match (of, name) {
+            ("Math", _) if args.iter().any(V::is_secret) => return self.math_secret(name, args),
             ("Math", _) => {
                 let mut numbers = Vec::with_capacity(args.len());
                 for arg in args {
@@ -703,9 +585,14 @@ impl<'a> Browser<'a> {
                 }
                 first
             }
-            ("Object", "is") if args.iter().any(|v| v.secret().is_some()) => {
-                return asks("something about the visitor");
+            ("Object", "is") if args.iter().any(V::is_secret) => {
+                return self.binary(Binary::Eq, &first, args.get(1).unwrap_or(&V::Undefined));
             }
+            ("BigInt", "asIntN" | "asUintN") => match args {
+                [V::Num(64.0), V::Big(n)] if name == "asIntN" => V::Big(i128::from(*n as i64)),
+                [V::Num(64.0), V::Big(n)] => V::Big(i128::from(*n as u64)),
+                _ => return asks("BigInts of another size"),
+            },
             ("Object", "is") => V::Bool(first.is_same(args.get(1).unwrap_or(&V::Undefined))),
             ("Object", "hasOwn") => {
                 let name = self.key(args.get(1).unwrap_or(&V::Undefined))?;
@@ -760,7 +647,31 @@ impl<'a> Browser<'a> {
                 (V::Str(text), 1) => V::str(Json::Str(text.to_string()).to_string()),
                 _ => return asks("JSON"),
             },
+            ("JSON", "parse") => match Json::parse(&self.text(&first)?) {
+                Ok(json) => self.parsed(json)?,
+                Err(_) => return Err(Stop::Throws(error("SyntaxError", "this is no JSON"))),
+            },
             _ => return asks(format!("`{of}.{name}`")),
+        })
+    }
+
+    fn parsed(&self, json: Json) -> Result<'a> {
+        Ok(match json {
+            Json::Null => V::Null,
+            Json::Bool(b) => V::Bool(b),
+            Json::Str(text) => V::str(text),
+            Json::Arr(items) => {
+                let items = items.into_iter().map(|item| self.parsed(item));
+                V::list(items.collect::<Result<'a, _>>()?)
+            }
+            Json::Obj(fields) => {
+                let object = V::object(Kind::Plain);
+                for (name, value) in fields {
+                    self.set_at(&object, &V::str(name), self.parsed(value)?)?;
+                }
+                object
+            }
+            Json::Num(x) => V::Num(x),
         })
     }
 
@@ -773,7 +684,19 @@ impl<'a> Browser<'a> {
                 Some(v) => self.text(v)?,
                 None => "".into(),
             }),
-            "Number" => V::Num(number(0.0)?),
+            "Number" => V::Num(match first {
+                Some(V::Big(n)) => *n as f64,
+                _ => number(0.0)?,
+            }),
+            "BigInt" => match first {
+                Some(V::Big(n)) => V::Big(*n),
+                Some(V::Num(x)) if x.fract() == 0.0 && x.abs() < 1e38 => V::Big(*x as i128),
+                Some(V::Str(text)) => match text.parse() {
+                    Ok(n) => V::Big(n),
+                    Err(_) => return asks("a BigInt from this text"),
+                },
+                _ => return type_error("this is no whole number"),
+            },
             "Boolean" => V::Bool(match first {
                 Some(v) => self.is_true(v)?,
                 None => false,
@@ -824,9 +747,11 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
     let y = args.get(1).copied().unwrap_or(f64::NAN);
     let all = |start: f64, f: fn(f64, f64) -> f64| {
         let any_nan = args.iter().any(|x| x.is_nan());
-        (!any_nan)
-            .then(|| args.iter().copied().fold(start, f))
-            .unwrap_or(f64::NAN)
+        if any_nan {
+            f64::NAN
+        } else {
+            args.iter().copied().fold(start, f)
+        }
     };
     Some(match name {
         "abs" => x.abs(),
@@ -863,42 +788,4 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
         "clz32" => f64::from((int32(x) as u32).leading_zeros()),
         _ => return None,
     })
-}
-
-/// The regular expressions of the runtime that a first screen needs, by their text.
-fn test<'a>(regex: &str, text: &str) -> Result<'a, bool> {
-    let trimmed = text.trim_start_matches(' ');
-    let has_control = text.chars().any(char::is_control);
-    match regex {
-        r"/^ *\/(?![/\\])[^\0-\x1f\x7f-\x9f]*$/" => {
-            let rest = trimmed.strip_prefix('/');
-            Ok(!has_control && rest.is_some_and(|rest| !rest.starts_with(['/', '\\'])))
-        }
-        r"/^ *(https?|mailto|tel|sms):(?! *$| )[^\0-\x1f\x7f-\x9f]*$/i" => {
-            let Some((scheme, rest)) = trimmed.split_once(':') else {
-                return Ok(false);
-            };
-            let schemes = ["http", "https", "mailto", "tel", "sms"];
-            let is_known = schemes
-                .iter()
-                .any(|known| scheme.eq_ignore_ascii_case(known));
-            Ok(is_known && !has_control && !rest.is_empty() && !rest.starts_with(' '))
-        }
-        _ => asks(format!("the regular expression `{regex}`")),
-    }
-}
-
-fn replace<'a>(regex: &str, text: &str, new: &str) -> Result<'a, String> {
-    match regex {
-        r"/[?#].*/s" => {
-            let end = text.find(['?', '#']);
-            Ok(end.map_or(text.to_owned(), |end| text[..end].to_owned() + new))
-        }
-        r"/(.)\/$/" if new == "$1" => {
-            let is_longer = text.chars().count() > 1;
-            let rest = text.strip_suffix('/').filter(|_| is_longer);
-            Ok(rest.unwrap_or(text).to_owned())
-        }
-        _ => asks(format!("the regular expression `{regex}`")),
-    }
 }

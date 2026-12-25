@@ -75,6 +75,7 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
+    "crates/mosaic_js/tests/programs/views.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -109,7 +110,7 @@ const TESTED_TOO: &[&str] = &[
     "std/ui/dates.mos",
 ];
 
-/// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not.
+/// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not, in both kinds of builds.
 #[test]
 fn test_blocks() {
     if !common::has_browser() {
@@ -117,8 +118,12 @@ fn test_blocks() {
     }
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
-    for path in TESTED.iter().chain(more) {
-        let app = build(path, &Entry::Tests, true);
+    let builds = TESTED
+        .iter()
+        .chain(more)
+        .flat_map(|path| [(path, true), (path, false)]);
+    for (path, is_dev) in builds {
+        let app = build(path, &Entry::Tests, is_dev);
         let program = Rc::clone(&app.program);
         let found = run_tests(&[app]).remove(0);
         assert_eq!(
@@ -139,7 +144,7 @@ fn test_blocks() {
             {
                 let error = found.error.as_deref().unwrap_or("it is right");
                 wrong.push(format!(
-                    "{path}, {:?}: {error}\nwanted: {end:?}\n",
+                    "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\n",
                     found.name
                 ));
             }
@@ -206,13 +211,18 @@ impl Item {
             && top + height <= y + h + 3.0
     }
 
+    /// `other` is what the interpreter shows.
     fn is_at(&self, other: &Self) -> bool {
         // Glyphs are a little wider in one of them.
         let is_text = matches!(self.role.as_str(), "text" | "heading");
         let near = |i: usize| {
             (self.at[i] - other.at[i]).abs() <= if i == 2 && is_text { 12.0 } else { 6.0 }
         };
-        (0..4).all(near) || self.role == "text" && near(0)
+        // The interpreter gives the whole view for a text, and the browser only its letters: inside of it, and at its start or at its end if they stick out.
+        let start = self.at[0] - other.at[0];
+        let end = other.at[0] + other.at[2] - self.at[0] - self.at[2];
+        let is_at_a_side = start.abs().min(end.abs()) <= 12.0;
+        (0..4).all(near) || self.role == "text" && (is_at_a_side || other.has_inside(self))
     }
 }
 
@@ -290,11 +300,19 @@ fn shown(session: &mut Session) -> Vec<Item> {
             (item.level != 0 && item.role.name() == "heading")
                 .then(|| format!("level: {}", item.level)),
         );
-        states.extend(item.selected.then(|| "selected: true".to_owned()));
+        // Chromium lists `aria-selected`, but neither `aria-current`, which links and buttons have for it, nor `aria-sort`.
+        let role = item.role.name();
+        let is_current = matches!(role, "link" | "button" | "list_item");
+        states.extend((item.selected && !is_current).then(|| "selected: true".to_owned()));
+        let is_sort = role == "column_header";
         out.push(Item {
             role: item.role.name().to_owned(),
             label: words(&item.label),
-            value: words(&item.value),
+            value: if is_sort {
+                String::new()
+            } else {
+                words(&item.value)
+            },
             states,
             at: [point.x, point.y, size.width, size.height].map(f64::from),
         });
@@ -317,7 +335,16 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
-    ("examples/apps/stack", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/from_the_right",
+        [900, 700],
+        r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
+    (
+        "examples/settings.mos",
+        [900, 700],
+        r#"click radio "Dark"; press tab; press tab"#,
+    ),
 ];
 
 /// Assistive technology hears the same from Chromium as from the interpreter, and everything is at the same place, at first and after real clicks and keys.
@@ -394,6 +421,33 @@ fn platform_views() {
     }
 }
 
+/// What visitors of several kinds see before the script runs, and how much of it the script keeps.
+const PAGES: &str = include_str!("golden/pages.txt");
+
+#[test]
+fn first_screens() {
+    let app = build(
+        "crates/mosaic_js/tests/programs/pages.mos",
+        &Entry::App,
+        false,
+    );
+    // Nothing can ever happen in this one.
+    let hello = build("examples/hello.mos", &Entry::App, false);
+    let read = |app: &App| std::fs::read_to_string(app.folder.join("index.html")).expect("a page");
+    assert!(read(&hello).contains("Hello, world</p>"));
+    assert!(!read(&hello).contains("<script") && !hello.folder.join("app.js").exists());
+    if !common::has_browser() {
+        return;
+    }
+    let folder = app.folder.to_str().expect("a path that is text");
+    let found = browser("first.mjs", &[folder, "/", "/about", "/bird/Wren"]);
+    let wanted: Vec<_> = PAGES
+        .lines()
+        .map(|line| Json::parse(line).expect("a line of JSON"))
+        .collect();
+    assert_eq!(found, wanted, "{folder}");
+}
+
 /// The files in a folder, given from the folder of the project.
 fn files_in(folder: &str) -> Vec<String> {
     let files = std::fs::read_dir(repository().join(folder)).expect("a folder");
@@ -401,6 +455,21 @@ fn files_in(folder: &str) -> Vec<String> {
     files
         .map(|file| format!("{folder}/{}", name(file).to_string_lossy()))
         .collect()
+}
+
+/// The same function gives views in several places.
+#[test]
+fn views_from_a_function_start() {
+    if !common::has_browser() {
+        return;
+    }
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser");
+    let path = "crates/mosaic_js/tests/programs/again.mos";
+    for is_dev in [true, false] {
+        let app = build(path, &Entry::App, is_dev);
+        let page = app.folder.to_str().expect("a path that is text");
+        common::node(&folder, "run.mjs", &["open", page]);
+    }
 }
 
 /// Every example starts without a message in the console, in the builds that people get.

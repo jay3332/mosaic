@@ -2,7 +2,7 @@
 //!
 //! They are types of the standard library, found by [`Lang`](crate::Lang).
 
-use crate::{EnumId, Program, StructId, Ty};
+use crate::{EnumId, Field, Program, StructId, Ty, TyId};
 
 /// How values of a type stand in JSON.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -71,6 +71,21 @@ impl JsonForms {
             date: find("Date"),
             time: find("Time"),
         }
+    }
+
+    /// Whether a field of a struct is left out when it is `none`. If it has another default, reading would give that, so `null` is written.
+    /// For a `Json?` this would be a `.null`.
+    pub fn leaves_out_none(&self, program: &Program, field: &Field) -> bool {
+        let base = |mut ty: TyId| loop {
+            match program.types.get(ty) {
+                Ty::Refined(id) => ty = program.refined[*id].base,
+                ty => return ty,
+            }
+        };
+        let Ty::Optional(inner) = base(field.ty) else {
+            return false;
+        };
+        !field.has_other_default || self.form(base(*inner)) == JsonForm::Any
     }
 
     /// How values of a type stand in JSON.

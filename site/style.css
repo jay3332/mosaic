@@ -98,7 +98,7 @@ h2:hover .anchor,h3:hover .anchor,.anchor:focus-visible{opacity:1}
 .text li{padding-inline-start:.35em}
 .text li>ul,.text li>ol{margin-top:8px}
 .text p a,.text li a,.text td a,.text dd a,.text figcaption a,.text h2 a:not(.anchor){color:var(--act);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
-.text :not(pre)>code{--ck:var(--ink);--cs:var(--ink);--cn:var(--ink);color:var(--ink)}.text a code{color:inherit!important}.text a a,.text code a.h{color:inherit}
+.whole{white-space:nowrap}.text :not(pre)>code{--ck:var(--ink);--cs:var(--ink);--cn:var(--ink);color:var(--ink)}.text a code{color:inherit!important}.text a a,.text code a.h{color:inherit}
 .text p{text-wrap:pretty}
 [id=works],[id=done],[id=being-tested],[id=being-written]{display:flex;align-items:center;gap:.45em}[id=works]::before,[id=done]::before,[id=being-tested]::before,[id=being-written]::before{content:"";width:.75em;height:.75em;background:var(--green)}[id=being-tested]::before{background:linear-gradient(90deg,var(--orchid) 50%,transparent 0);box-shadow:inset 0 0 0 2px var(--orchid)}[id=being-written]::before{background:none;box-shadow:inset 0 0 0 2px var(--mute)}
 hr{border:0;height:var(--g);background:var(--j);margin:10px 0}
@@ -110,6 +110,8 @@ pre{padding:20px var(--pad);font-size:var(--pre);line-height:1.62;overflow-x:aut
 /* What goes on beyond the edge has a light there, until one has moved to its end. */
 .text pre,.table,.scroll{--edge:var(--night);--glow:#5CCDE6;background:linear-gradient(90deg,var(--edge) 40%,transparent) 0 0/44px 100% no-repeat local,linear-gradient(270deg,var(--edge) 40%,transparent) 100% 0/44px 100% no-repeat local,linear-gradient(90deg,var(--glow),transparent) 0 0/12px 100% no-repeat scroll,linear-gradient(270deg,var(--glow),transparent) 100% 0/12px 100% no-repeat scroll,var(--edge)}
 .table,.scroll{--edge:var(--t);--glow:light-dark(#B9BEDA,#5D628A)}
+[class^=l]:is(span){display:block}.l0{padding-left:2ch;text-indent:-2ch}.l2{padding-left:6ch;text-indent:-6ch}.l4{padding-left:8ch;text-indent:-8ch}.l6{padding-left:10ch;text-indent:-10ch}.l8{padding-left:12ch;text-indent:-12ch}.l10{padding-left:14ch;text-indent:-14ch}.l12{padding-left:16ch;text-indent:-16ch}
+.text .on{white-space:pre-wrap;overflow-wrap:anywhere}
 pre code{font-size:inherit}
 .text pre code{color:inherit}
 figcaption{padding:12px var(--pad) 0;color:var(--mute);font-size:15px}
@@ -227,7 +229,6 @@ dialog.search::backdrop{background:#05060C99}
 .text .gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px;padding:0 var(--pad) 26px}
 .gallery a{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr;height:100%;padding:0}
 .gallery :is(img,svg){outline:1px solid var(--line);outline-offset:-1px;margin-bottom:6px}.gallery .peek{display:block;overflow:hidden;aspect-ratio:8/5;padding:12px;margin-bottom:6px;white-space:pre;font-size:9px;line-height:1.5;color:#D9DBEE!important;background:var(--night);--mute:#A9ADCA;--ck:#5CCDE6!important;--ct:#fff;--cs:#74CB8D!important;--cn:#CB97D3!important}
-.gallery b::after{content:"";display:inline-block;width:.42em;height:.42em;border:solid var(--act);border-width:2px 2px 0 0;transform:rotate(45deg);margin-inline-start:.4em;vertical-align:.14em}
 @media(max-width:599px){.gallery span{display:none}.gallery b{font-size:16px}}
 @media(min-width:600px){.text .gallery{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:28px 20px}}
 @media(hover:hover){.gallery a:hover{background:none}.gallery a:hover b{color:var(--act)}}

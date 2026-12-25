@@ -2,14 +2,13 @@
   { "name": "Language", "says": "Designed and specified", "done": true },
   { "name": "Checking", "says": "Mistakes come with their fix", "done": true },
   { "name": "Formatting, tests", "says": "One form for all, and tests with a clock of their own", "done": true },
-  { "name": "Terminal", "says": "Programs run, and change while they do", "done": true },
+  { "name": "Running", "says": "In a window or a terminal, and programs change while they run", "done": true },
   { "name": "Layout", "says": "As Chromium does it, for 60,000 random trees", "done": true },
   { "name": "Text, painting", "says": "On the processor and with Metal", "done": true },
   { "name": "Packages", "says": "They come from Git", "done": true },
   { "name": "Editors", "says": "Colors for five, and a language server", "done": true },
-  { "name": "Coding agents", "says": "A server and three skills", "done": true },
-  { "name": "Windows", "says": "Being tested on three systems" },
-  { "name": "Web", "says": "Being compared with the interpreter" },
-  { "name": "Native programs", "says": "The same by way of C" },
+  { "name": "Coding agents", "says": "They see what they make: a server and three skills", "done": true },
+  { "name": "Web", "says": "Most examples can be built, and are being tested" },
+  { "name": "Native programs", "says": "Most examples can be built, and are being tested" },
   { "name": "Proofs", "says": "Being tested" }
 ]

@@ -189,10 +189,10 @@ impl Sheet {
         }
     }
 
-    /// The tables of a style. `giver` is the number of the component that its ids belong to, or 0.
-    pub fn define_style(&self, name: &str, style: &Style, giver: u32) -> String {
+    /// The tables of a style.
+    pub fn define_style(&self, name: &str, style: &Style) -> String {
         let mut text = String::new();
-        let props = self.props(&mut text, &format!("{name}_props"), &style.base, giver);
+        let props = self.props(&mut text, &format!("{name}_props"), &style.base);
         let mut rules = Vec::new();
         for (i, rule) in style.rules.iter().enumerate() {
             let mut parts = Vec::new();
@@ -202,7 +202,7 @@ impl Sheet {
                 "static const mos_cond {name}_when_{i}[] = {{{}}};",
                 parts.join(", ")
             );
-            let values = self.props(&mut text, &format!("{name}_if_{i}"), &rule.values, giver);
+            let values = self.props(&mut text, &format!("{name}_if_{i}"), &rule.values);
             rules.push(format!(
                 "{{{name}_when_{i}, {values}, {}}}",
                 rule.values.len()
@@ -228,27 +228,13 @@ impl Sheet {
         text
     }
 
-    fn props(
-        &self,
-        text: &mut String,
-        name: &str,
-        values: &[(PropId, StyleValue)],
-        giver: u32,
-    ) -> String {
+    fn props(&self, text: &mut String, name: &str, values: &[(PropId, StyleValue)]) -> String {
         if values.is_empty() {
             return "NULL".into();
         }
         let all: Vec<String> = values
             .iter()
-            .map(|(prop, value)| match value {
-                StyleValue::Slot(slot) if *prop == PropId::Id && giver != 0 => {
-                    format!("MOS_PROP_ID_SLOT({slot}, {giver})")
-                }
-                StyleValue::Const(id) if *prop == PropId::Id && giver != 0 => {
-                    format!("MOS_PROP_ID({}, {giver})", self.constant(id.expr()))
-                }
-                _ => self.prop(&prop_name(*prop), prop.kind(), value),
-            })
+            .map(|(prop, value)| self.prop(&prop_name(*prop), prop.kind(), value))
             .collect();
         _ = writeln!(
             text,
@@ -396,14 +382,12 @@ pub(crate) fn wrapped(all: &[String]) -> String {
 
 /// The parts of a condition, each before what it consists of.
 fn cond(of: &Cond, out: &mut Vec<String>) {
-    const MOST: &str = "INFINITY";
     let widths = |w: &mosaic_ir::style::Widths| {
-        let below = if w.below.is_finite() {
+        format!(
+            "{}, {}",
+            float32(f64::from(w.from)),
             float32(f64::from(w.below))
-        } else {
-            MOST.into()
-        };
-        format!("{}, {below}", float32(f64::from(w.from)))
+        )
     };
     match of {
         Cond::Interaction(which) => out.push(format!(

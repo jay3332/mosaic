@@ -465,7 +465,7 @@ test "a" {
 >> type.unknown_member 9:12 `children`: `TestView<P.Event>` has no member `children`
 >>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
 >> type.unknown_member 10:5 `getByText`: `TestView<P.Event>` has no member `getByText`
->>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
+>>   note: A test looks for a view by its role, and by its label if there are several: `view.find(.button, "Save")`. `view.by_id("save")` goes by an `id`.
 
 ## a draw without a size
 draw Dot(tint: Color) { func paint(canvas: Canvas) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
@@ -510,7 +510,7 @@ component P { state n = 0; Button("a", on click => { n == 3 }) }
 
 ## settings that are something else
 app Y { id = com.example.notes; window Main { "a" } }
->> type.mismatch 1:14 `com.example.notes`: the `id` is a text
+>> app.setting 1:14 `com.example.notes`: the `id` is a text
 >>   fix (certain): put it in quotes: 1:14 `com.example.notes` -> `"com.example.notes"`
 
 ## a function of a library in a view
@@ -620,3 +620,231 @@ component More { state name = ""; TextField(value: bind name, label: "Name", on 
 >>   note: `on hover(inside) => …` runs when the pointer comes, with `true`, and when it leaves, with `false`.
 >> event.unknown 3:81 `enter`: neither `TextField` nor views in general have an event `enter`
 >>   fix (likely): use `submit`: 3:81 `enter` -> `submit`
+
+## tokens like members
+component Page { Column(gap: .md, pad: .lg, radius: .lg, shadow: .md, background: .accent) { Text("a", font: .title, color: .muted); Text("b", color: .primary, font: .headline); Box(animate: .spring, border: .accent) { "a" } } }
+>> type.unknown_implied 1:31 `md`: `px` has nothing named `.md`
+>>   fix (likely): use `space.md`: 1:30 `.md` -> `space.md`
+>> type.unknown_implied 1:41 `lg`: `Insets` has nothing named `.lg`
+>>   fix (certain): use `space.lg`: 1:40 `.lg` -> `space.lg`
+>> type.unknown_implied 1:54 `lg`: `Corners` has nothing named `.lg`
+>>   fix (certain): use `radius.lg`: 1:53 `.lg` -> `radius.lg`
+>> type.unknown_implied 1:67 `md`: `Shadow` has nothing named `.md`
+>>   fix (certain): use `shadow.md`: 1:66 `.md` -> `shadow.md`
+>> type.unknown_implied 1:84 `accent`: `Paint` has nothing named `.accent`
+>>   fix (certain): use `color.accent`: 1:83 `.accent` -> `color.accent`
+>> type.unknown_implied 1:111 `title`: `Font` has nothing named `.title`
+>>   fix (certain): use `font.title`: 1:110 `.title` -> `font.title`
+>> type.unknown_implied 1:126 `muted`: `Color` has nothing named `.muted`
+>>   fix (likely): use `color.text_muted`: 1:125 `.muted` -> `color.text_muted`
+>> type.unknown_implied 1:152 `primary`: `Color` has nothing named `.primary`
+>>   fix (likely): use `color.accent`: 1:151 `.primary` -> `color.accent`
+>> type.unknown_implied 1:168 `headline`: `Font` has nothing named `.headline`
+>>   fix (likely): use `font.heading`: 1:167 `.headline` -> `font.heading`
+>> name.not_a_value 1:192 `.spring`: the case `spring` of `Motion` has a payload, so it needs one here
+>>   style.mos `stiffness`: declared here
+>>   note: it takes `stiffness: float`, `damping: float`, `mass: float`, `delay: Duration`
+>> type.unknown_implied 1:210 `accent`: `Border` has nothing named `.accent`
+>>   fix (certain): use `color.accent`: 1:209 `.accent` -> `color.accent`
+
+## tokens as texts
+component Page { Column(gap: "md", pad: "lg", radius: "lg", shadow: "md", background: "accent") { Text("a", font: "title", color: "muted"); Box(animate: "spring", border: "1px solid red") { "a" } } }
+>> type.mismatch 1:30 `"md"`: this is a `string`, and a `px` is expected
+>>   fix (likely): use `space.md`: 1:30 `"md"` -> `space.md`
+>> type.mismatch 1:41 `"lg"`: this is a `string`, and an `Insets` is expected
+>>   fix (certain): use `space.lg`: 1:41 `"lg"` -> `space.lg`
+>> type.mismatch 1:55 `"lg"`: this is a `string`, and a `Corners` is expected
+>>   fix (certain): use `radius.lg`: 1:55 `"lg"` -> `radius.lg`
+>> type.mismatch 1:69 `"md"`: this is a `string`, and a `Shadow` is expected
+>>   fix (certain): use `shadow.md`: 1:69 `"md"` -> `shadow.md`
+>> type.mismatch 1:87 `"accent"`: this is a `string`, and a `Paint` is expected
+>>   fix (certain): use `color.accent`: 1:87 `"accent"` -> `color.accent`
+>> type.mismatch 1:115 `"title"`: this is a `string`, and a `Font` is expected
+>>   fix (certain): use `font.title`: 1:115 `"title"` -> `font.title`
+>> type.mismatch 1:131 `"muted"`: this is a `string`, and a `Color` is expected
+>>   fix (likely): use `color.text_muted`: 1:131 `"muted"` -> `color.text_muted`
+>> type.mismatch 1:154 `"spring"`: this is a `string`, and a `Motion` is expected
+>>   fix (likely): use `motion.settle`: 1:154 `"spring"` -> `motion.settle`
+>> type.mismatch 1:172 `"1px solid red"`: this is a `string`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+
+## tokens without their group
+component Page { Column(gap: md, pad: lg, radius: full, background: accent) { Text("a", font: title, color: muted) } }
+>> name.unknown 1:30 `md`: there is no name `md` here
+>>   fix (likely): use `space.md`: 1:30 `md` -> `space.md`
+>> name.unknown 1:39 `lg`: there is no name `lg` here
+>>   fix (certain): use `space.lg`: 1:39 `lg` -> `space.lg`
+>> name.unknown 1:51 `full`: there is no name `full` here
+>>   fix (certain): use `radius.full`: 1:51 `full` -> `radius.full`
+>> name.unknown 1:69 `accent`: there is no name `accent` here
+>>   fix (certain): use `color.accent`: 1:69 `accent` -> `color.accent`
+>> name.unknown 1:95 `title`: there is no name `title` here
+>>   fix (certain): use `font.title`: 1:95 `title` -> `font.title`
+>> name.unknown 1:109 `muted`: there is no name `muted` here
+>>   fix (likely): use `color.text_muted`: 1:109 `muted` -> `color.text_muted`
+
+## tokens without their group outside of views
+const line = .accent
+const main: Color = .accent
+struct S { tint: Color = .accent }
+service store { state c: Color = .accent }
+func f() -> Color = .accent
+theme Sea { color { line = .accent; mine = accent; other: Color = "accent" } }
+component Page { Box(background: f()) { "a" } }
+>> type.unknown 1:15 `accent`: nothing here says which type `.accent` belongs to
+>>   fix (likely): write `Tone.accent`: 1:14 `` -> `Tone`
+>> type.unknown_implied 2:22 `accent`: `Color` has nothing named `.accent`
+>>   note: it has `.black`, `.clear`, `.from_channels`, `.parse` and `.white`
+>> type.unknown_implied 3:27 `accent`: `Color` has nothing named `.accent`
+>>   fix (certain): use `color.accent`: 3:26 `.accent` -> `color.accent`
+>> type.unknown_implied 4:35 `accent`: `Color` has nothing named `.accent`
+>>   note: it has `.black`, `.clear`, `.from_channels`, `.parse` and `.white`
+>> type.unknown_implied 5:22 `accent`: `Color` has nothing named `.accent`
+>>   fix (certain): use `color.accent`: 5:21 `.accent` -> `color.accent`
+>> type.unknown_implied 6:29 `accent`: `Color` has nothing named `.accent`
+>>   fix (certain): use `color.accent`: 6:28 `.accent` -> `color.accent`
+>> name.unknown 6:44 `accent`: there is no name `accent` here
+>> type.mismatch 6:67 `"accent"`: this is a `string`, and a `Color` is expected
+>>   fix (certain): use `color.accent`: 6:67 `"accent"` -> `color.accent`
+
+## the weight of a font by name
+component Page { Column { Text("a", font: font.body.with(weight: .bold)); Text("a", font: font.body.with(weight: "bold")); Text("a", font: font.body.with(weight: bold)) } }
+>> type.unknown_implied 1:67 `bold`: `int` has nothing named `.bold`
+>>   note: how strong letters are is a number from 100 to 900
+>>   fix (likely): write `700`: 1:66 `.bold` -> `700`
+>> type.mismatch 1:114 `"bold"`: this is a `string`, and an `int` is expected
+>>   note: how strong letters are is a number from 100 to 900
+>>   fix (likely): write `700`: 1:114 `"bold"` -> `700`
+>> name.unknown 1:163 `bold`: there is no name `bold` here
+
+## shadows and borders with other values
+component Page { Column { Box(shadow: Shadow(0px, 1px, 2px, #00000033)) { "a" }; Box(border: Border(1px, .solid, color.line)) { "a" }; Box(border: Border(color.line, "solid", 3, 4)) { "a" } } }
+>> type.mismatch 1:46 `0px`: this is a `px`, and a `List<ShadowLayer>` is expected
+>> call.arguments 1:51 `1px, 2px, #00000033`: `Shadow` takes 1 argument, and is given 4
+>>   note: its parameters: `layers: List<ShadowLayer>`
+>> call.arguments 1:94 `Border`: none of these values fits what `Border` takes
+>>   note: it takes `color: Color`, `width: px` and `style: LineStyle`
+>> type.mismatch 1:167 `"solid"`: this is a `string`, and a `px` is expected
+>> type.mismatch 1:176 `3`: this is an `int`, and a `LineStyle` is expected
+>> call.arguments 1:179 `4`: `Border` takes 3 arguments, and is given 4
+>>   note: its parameters: `color: Color`, `width: px`, `style: LineStyle`
+
+## two apps with one name
+app A { window Main { "a" } }
+app A { window Main { "b" } }
+>> app.duplicate 2:5 `A`: a package has one `app`, and this is another one
+>>   1:5 `A`: the first one is here
+
+## colors as numbers
+component Page { Column { Text("a", color: 0xff0000); Text("b", color: 0x80FF0000); Box(background: 0xFF42A5F5) { "a" }; Text("c", color: 0xfff) } }
+>> type.mismatch 1:44 `0xff0000`: this is an `int`, and a `Color` is expected
+>>   fix (certain): write `#ff0000`: 1:44 `0xff0000` -> `#ff0000`
+>> type.mismatch 1:72 `0x80FF0000`: this is an `int`, and a `Color` is expected
+>>   fix (likely): write `#ff000080`: 1:72 `0x80FF0000` -> `#ff000080`
+>> type.mismatch 1:101 `0xFF42A5F5`: this is an `int`, and a `Paint` is expected
+>>   fix (likely): write `#42a5f5`: 1:101 `0xFF42A5F5` -> `#42a5f5`
+>> type.mismatch 1:139 `0xfff`: this is an `int`, and a `Color` is expected
+
+## gradients as in CSS
+component Page { Column { Box(background: linearGradient(90deg, #001122, #112233)) { "a" }; Box(background: .linear(90deg, [#001122, #112233])) { "a" } } }
+>> name.unknown 1:43 `linearGradient`: there is no name `linearGradient` here
+>>   note: `gradient([color.accent, color.danger], angle: 90deg)` spreads colors along a line, and `.linear`, `.radial` and `.conic` take the place of each one: `Stop(color.accent, at: 0%)`.
+>> type.mismatch 1:125 `#001122`: this is a `Color`, and a `Stop` is expected
+>>   1:134 `#112233`: here too
+>>   note: `gradient([…], angle: 90deg)` spreads colors evenly, and a `Stop` says where one of them is
+
+## settings and routes that nearly fit
+app Notes {
+  theme = Base
+  themes = [Base.light, Base.dark]
+  name = "Notes"
+  route "/" => Home()
+  route "*" => Home()
+}
+component Home { Button("a", on click => navigate("/")) }
+>> app.setting 3:3 `themes`: an app has no setting `themes`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
+>> app.setting 4:3 `name`: an app has no setting `name`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
+>>   fix (likely): use `title`: 4:3 `name` -> `title`
+>> route.pattern 6:9 `"*"`: a pattern starts with `/`, and what `*` takes needs a name
+>>   fix (likely): write `/*rest`: 6:9 `"*"` -> `"/*rest"`
+>> name.unknown 8:42 `navigate`: there is no name `navigate` here
+>>   note: `router.path` is the current page, `router.push("/path")` opens another, and `router.back()` goes back.
+
+## functions that belong to a value
+struct Item { name: string, price: float }
+func a(x: float, n: int, xs: List<int>, items: List<Item>, s: string) -> float {
+  let a = [sin(x * 10), Math.abs(n - 3), math.pow(x, 2.0), sqrt(n), floor(x), tan(x)]
+  let b = [len(xs), sum(xs), map(items, i => i.price).count, filter(items, i => i.price > 2.0).count]
+  let c = [reversed(xs), sorted(xs)]
+  let d = [trim(s), uppercased(s)]
+  return x + float(a.count + b.count + c.count + d.count)
+}
+>> name.unknown 3:12 `sin`: there is no name `sin` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `float`: 3:12 `sin(x * 10)` -> `(x * 10).sin()`
+>> name.unknown 3:25 `Math`: there is no name `Math` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `int`: 3:25 `Math.abs(n - 3)` -> `(n - 3).abs()`
+>> name.unknown 3:42 `math`: there is no name `math` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `float`: 3:42 `math.pow(x, 2.0)` -> `x.pow(2.0)`
+>> name.unknown 3:60 `sqrt`: there is no name `sqrt` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `int`: 3:60 `sqrt(n)` -> `float(n).sqrt()`
+>> name.unknown 3:69 `floor`: there is no name `floor` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `float`: 3:69 `floor(x)` -> `x.floor()`
+>> name.unknown 3:79 `tan`: there is no name `tan` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `float`: 3:79 `tan(x)` -> `x.tan()`
+>> name.unknown 4:12 `len`: there is no name `len` here
+>>   note: it is `items.count` in Mosaic
+>>   fix (likely): call it on the `List<int>`: 4:12 `len(xs)` -> `xs.count`
+>> name.unknown 4:21 `sum`: there is no name `sum` here
+>>   fix (likely): call it on the `List<int>`: 4:21 `sum(xs)` -> `xs.sum()`
+>> name.unknown 4:30 `map`: there is no name `map` here
+>>   fix (likely): call it on the `List<Item>`: 4:30 `map(items, i => i.price)` -> `items.map(i => i.price)`
+>> name.unknown 4:62 `filter`: there is no name `filter` here
+>>   fix (likely): call it on the `List<Item>`: 4:62 `filter(items, i => i.price > 2.0)` -> `items.filter(i => i.price > 2.0)`
+>> name.unknown 5:12 `reversed`: there is no name `reversed` here
+>>   fix (likely): call it on the `List<int>`: 5:12 `reversed(xs)` -> `xs.reversed()`
+>> name.unknown 5:26 `sorted`: there is no name `sorted` here
+>>   note: it is `items.sorted()` in Mosaic
+>>   fix (likely): call it on the `List<int>`: 5:26 `sorted(xs)` -> `xs.sorted()`
+>> name.unknown 6:12 `trim`: there is no name `trim` here
+>>   fix (likely): call it on the `string`: 6:12 `trim(s)` -> `s.trim()`
+>> name.unknown 6:21 `uppercased`: there is no name `uppercased` here
+>>   fix (likely): call it on the `string`: 6:21 `uppercased(s)` -> `s.upper()`
+
+## platforms under other names
+component Page {
+  consume system
+  Column {
+    if platform == .ios { "a" }
+    if Platform.OS == "ios" { "b" }
+    if system.platform == .web { "c" }
+    if system.platform == "web" { "c" }
+    if system.platform() == .web { "d" }
+    if isWeb { "e" }
+  }
+}
+>> name.unknown 4:8 `platform`: there is no name `platform` here
+>>   note: `system.platform()` is a text such as `"web"`, `"ios"` or `"macos"`.
+>> name.unknown 5:8 `Platform`: there is no name `Platform` here
+>>   note: `system.platform()` is a text such as `"web"`, `"ios"` or `"macos"`.
+>> type.unknown_implied 6:28 `web`: `() -> string` has nothing named `.web`
+>>   note: a function without `()` after it isn't called
+>> type.operator 7:8 `system.platform == "web"`: `==` can't compare a `() -> string` with a `string`
+>>   fix (likely): call it: 7:23 `` -> `()`
+>> type.unknown_implied 8:30 `web`: `string` has nothing named `.web`
+>>   fix (likely): texts stand in quotes: 8:29 `.web` -> `"web"`
+>> name.unknown 9:8 `isWeb`: there is no name `isWeb` here
+>>   note: it is `system.platform() == "web"` in Mosaic
+
+## a drawing as a background
+draw Waves() { func pixel(at: Point, size: Size) -> Color { return #ffffff } }
+component Card { Box(background: Waves(), width: 100px, height: 100px) }
+>> type.mismatch 2:34 `Waves()`: this is a `View`, and a `Paint` is expected
+>>   note: a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`

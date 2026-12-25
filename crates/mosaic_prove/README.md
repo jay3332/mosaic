@@ -73,7 +73,7 @@ first:   30 > 30                  they can't. Proved, and the proof is checked
 second:  max(0, W - 42) < n       they can, for example with W = 100 and n = 1000
 ```
 
-A page has thousands of facts, and a question needs few of them. So the solver first only gets those from which the sizes in the question were made (`Solver::prove_near`), and all of them if that isn't enough.
+A page has thousands of facts, and a question needs few of them. So the solver first only gets those from which the sizes in the question were made (`Solver::prove_near`), then also those that compare these sizes with others (`Solver::prove_beside`), and all of them if that isn't enough.
 
 ### 5. An example that a person understands (`prove::search`, `replay`)
 
@@ -154,10 +154,21 @@ s3 --> s1 : click button "Try again", calls payments.charge
 A person doesn't want the list above but a sentence. `check::Checker` makes it from the same data:
 
 ```text
-MESSAGE
+error[spec.refuted]: `Text` is cut: it is 278px wide and needs 294.5px when `self.width` is 320px and `label` is 294.5px wide
+  --> app.mos:14:37
+14 |     assert forall t in self.texts { t.width >= t.natural_width }
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+ --> app.mos:8:5
+8 |     Text(label, fill: true, overflow: .ellipsis)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is 278px wide and 24px high, at 30px from the start and 0px from the top
+  --> app.mos:14:37
+14 |     assert forall t in self.texts { t.width >= t.natural_width }
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ `t.width` is 278px and `t.natural_width` is 294.5px
+  note: in this example, `label` is "The meeting moves to Thursday because"
+  fix (proved): let the `Row` scroll sideways
 ```
 
-The change was found by trying: a copy of the program with `overflow: .ellipsis` at the text of the example goes through all steps from the start, and is only offered if the assertion is *proved* there, along with everything that was proved before.
+The change was found by trying: a copy of the program with a `Scroll` around the `Row` goes through all steps from the start, and is only offered if the assertion is *proved* there, along with everything that was proved before. The test `messages` compares these words with files in `tests/messages`.
 
 ## Kernels
 
@@ -206,7 +217,7 @@ Time on one core with optimizations, measured on a machine that was busy with ot
 | `replay` | Runs an example |
 | `kernel` | Whether the versions of a kernel match its `reference`, and whether a value fits into a refinement type |
 | `key` | Under which key an answer can be stored |
-| `check` | `mosaic check`: answers in words, `--strict`, lines that overflow, targets that are too small |
+| `check` | `mosaic check`: answers in words, `--strict`, lines that overflow |
 | `fix` | Changes that make an assertion right: the views to change, the change in a copy of the program and in the source |
 | `weaken` | Specs that say less than in an older version, and the approvals in `mosaic.lock` |
 
@@ -234,7 +245,7 @@ How to build on this (states, kernels, wording) is in the documentation of `lib.
 | `key` | Which changes of a program change the key |
 | `kernel::tests` | The graph of a kernel, its columns, its normal form, circuits, the search and its proofs, each against trying all inputs of random calculations. Runs of random functions against the reference evaluator |
 | `kernels` | The kernels of the examples as the checker makes them, others with the answers that they should get, every function of `Lanes` against its rule in the specification, mistakes in the kernels of the examples, and what the checker hands over: needs `--features check` |
-| `library` | `mosaic check --strict` for every component of the library, of which none may be refuted, and `mosaic check` for the examples, whose `spec`s have to hold. `MOSAIC_PROVE_SHOW=1` prints every word, `MOSAIC_PROVE_IN=std` and `MOSAIC_PROVE_ONLY=Dialog` choose a program and a component, and `MOSAIC_PROVE_STD` a folder with another version of the library: needs `--features check` |
+| `library` | `mosaic check --strict` for every component of the library, of which none may be refuted, and `mosaic check` for the examples, none of whose `spec`s may be refuted. The test names those that aren't decided, and why. `MOSAIC_PROVE_SHOW=1` prints every word, `MOSAIC_PROVE_IN=std` and `MOSAIC_PROVE_ONLY=Dialog` choose a program and a component, and `MOSAIC_PROVE_STD` a folder with another version of the library: needs `--features check` |
 | `programs` | Functions of the library, compiled by `mosaic_check`: `cargo test -p mosaic_prove --features check` |
 
 `MOSAIC_PROVE_SEEDS` and `MOSAIC_PROVE_FROM` choose the random programs of `layout` and `exec`, and `MOSAIC_PROVE_RUNS` the number of runs in `agree`. `MOSAIC_PROVE_ONLY=lists.Groups` prints the answers of one component of `spec`. Whoever changes the layout engine or adds to the language changes the model too: `layout` and `exec` say what is missing.

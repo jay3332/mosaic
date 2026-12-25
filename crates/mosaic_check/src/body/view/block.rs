@@ -11,7 +11,7 @@ use mosaic_syntax::ast::{self, Ident, PatternKind, StmtKind};
 use super::super::control::{Branch, End};
 use super::super::infer::Given;
 use super::super::ops::Test;
-use super::super::pattern::{Lowered, Role};
+use super::super::pattern::Role;
 use super::super::{Body, LocalName, Ret, VarKind};
 use crate::comps::{Loop, no_code};
 use crate::decl::Def;
@@ -388,10 +388,9 @@ impl<'a> Body<'_, 'a> {
         self.enter(Ret::Nothing, false);
         let from = self.names.len();
         let reported = self.c.diagnostics.len();
-        let Lowered { ir, pat } =
-            self.apart(|b| b.pattern(pattern, found, has_else, Role::Bind(VarKind::Let)));
+        let lowered = self.apart(|b| b.pattern(pattern, found, has_else, Role::Bind(VarKind::Let)));
         if !has_else {
-            self.must_always_match(pattern, &pat, found, true);
+            self.must_always_match(pattern, &lowered, found, true);
         }
         let is_wrong = has_else || self.c.diagnostics.len() > reported;
         let names: Vec<LocalName> = self.names[from..].iter().map(|(_, n)| *n).collect();
@@ -411,7 +410,7 @@ impl<'a> Body<'_, 'a> {
             } else {
                 let whole = Expr::new(ExprKind::Cell(cell), found, pattern.span);
                 let arm = Arm {
-                    pattern: ir.clone(),
+                    pattern: lowered.ir.clone(),
                     guard: None,
                     body: Expr::new(ExprKind::Local(local), ty, span),
                 };
@@ -601,13 +600,14 @@ impl<'a> Body<'_, 'a> {
         let (items, item) = self.apart(|b| b.items(iter));
         let before = self.flow.fork();
         self.scoped(|b| {
-            let Lowered { ir, pat } = b.apart(|b| {
+            let lowered = b.apart(|b| {
                 b.binding = Some(body);
                 b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern))
             });
             b.are_items(body);
             b.name_item(pattern, iter);
-            b.must_always_match(pattern, &pat, item, false);
+            b.must_always_match(pattern, &lowered, item, false);
+            let ir = lowered.ir;
             if let Some(items) = &items {
                 b.going_through(items, &ir);
             }

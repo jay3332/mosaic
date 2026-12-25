@@ -539,3 +539,11 @@ func main() {
 >> call.arguments 4:26 `0.5, 4.5`: `max` takes 2 arguments, and is given 4
 >>   note: its parameters: `a: T`, `b: T`
 >>   fix (certain): ask a list of them: 4:12 `max(` -> `[`, 4:34 `)` -> `].max()`
+
+## two parameters of a lambda with the same name
+func main() {
+  let add = (a: int, a: int) => a
+  print("${add(1, 2)}")
+}
+>> function.duplicate_parameter 2:22 `a`: there are two parameters with the name `a`
+>>   2:14 `a`: the first one is here

@@ -183,7 +183,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if is_outer {
                 cases.push_str("    case 0:\n");
             }
-            if !self.cases(views, var, &mut cases) {
+            if !self.cases(views, var, !is_outer, &mut cases) {
                 jump(&mut cases, end);
             }
             // Branches are lists too, which go on behind their `if`.
@@ -213,8 +213,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// The cases for the views in a list, each falling through to the next. Ends after the first node, behind which nobody asks.
-    fn cases(&self, views: &[Piece<'p>], var: &str, out: &mut String) -> bool {
-        let mut is_ended = false;
+    /// `is_ended` is whether something ended before the list, so that only a `case` gets into it.
+    fn cases(&self, views: &[Piece<'p>], var: &str, mut is_ended: bool, out: &mut String) -> bool {
         for piece in views {
             match piece {
                 Piece::Node(node) => {
@@ -264,7 +264,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 Piece::Provide(provide) => {
                     if is_ended && has_places(&provide.views) || !is_ended {
-                        is_ended = self.cases(&provide.views, var, out);
+                        is_ended = self.cases(&provide.views, var, is_ended, out);
                     }
                 }
             }
@@ -289,7 +289,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Where a node is kept.
-    fn node_text(&self, node: &NodePiece<'p>) -> String {
+    pub(super) fn node_text(&self, node: &NodePiece<'p>) -> String {
         if self.has_root() && self.is_top(node) {
             ROOT.to_owned()
         } else {
@@ -305,7 +305,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     for branch in &choice.branches {
                         if has_places(&branch.views) {
                             *goes_on = true;
-                            if !self.cases(&branch.views, var, out) {
+                            if !self.cases(&branch.views, var, true, out) {
                                 jump(out, &format!("pos = {}; continue;", choice.pos + 1));
                             }
                         }

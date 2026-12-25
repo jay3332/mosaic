@@ -17,7 +17,8 @@ export function surroundings(folder: string | undefined): Surroundings {
 
 /**
  * The file that `mosaic.path` stands for: a path, or a name that is looked up like in a terminal. Editors that aren't
- * started from a terminal may not know its `PATH`, so the folder where Cargo installs programs is tried as well.
+ * started from a terminal may not know its `PATH`, so the folders into which `tools/install.sh`, `install.ps1` and Cargo
+ * put programs are tried as well.
  */
 export function findProgram(setting: string, around: Surroundings): string | undefined {
   const name = setting.trim()
@@ -25,9 +26,14 @@ export function findProgram(setting: string, around: Surroundings): string | und
     .replaceAll('${workspaceFolder}', () => around.folder ?? '')
     || 'mosaic';
   const isPath = around.windows ? /[/\\]/.test(name) : name.includes('/');
+  const installed = around.windows ? ['AppData', 'Local', 'Programs', 'mosaic'] : ['.local', 'bin'];
   const places = isPath
     ? [isAbsolute(name) ? name : resolve(around.folder ?? around.home, name)]
-    : [...around.path.split(delimiter).filter(isAbsolute), join(around.home, '.cargo', 'bin')].map(p => join(p, name));
+    : [
+        ...around.path.split(delimiter).filter(isAbsolute),
+        join(around.home, ...installed),
+        join(around.home, '.cargo', 'bin'),
+      ].map(p => join(p, name));
   return places
     .flatMap(p => (around.windows && !/\.exe$/i.test(p) ? [`${p}.exe`] : [p]))
     .find(isProgram);

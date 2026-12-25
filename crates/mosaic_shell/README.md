@@ -77,7 +77,7 @@ little about Windows.
 Why not winit: on Linux it is most of the size of a small program, and everywhere we would still have to add dialogs, file drops in Wayland, content
 age, frame times, text fields for phones, and accessibility. What this costs is ours to maintain: about 36,000 lines of Rust with tests, and 1,300 of Java.
 
-- **Linux, FreeBSD**: one thread that waits in `poll`. libX11, libwayland-client, libxkbcommon and the others are loaded when the program runs, so it
+- **Linux, FreeBSD**: one thread that waits in `ppoll`. libX11, libwayland-client, libxkbcommon and the others are loaded when the program runs, so it
   starts everywhere, and falls back from Wayland to X11. Pixels go through shared memory, on X11 with Present for the rhythm. D-Bus for preferences,
   dialogs (portal, else zenity or kdialog) and accessibility is a small client of our own in `src/unix/bus.rs`, and `src/unix/access` is an adapter from
   accesskit_consumer to AT-SPI. Preferences come from the portal, and without one from `gsettings` in GNOME and `kdeglobals` in KDE, and change while

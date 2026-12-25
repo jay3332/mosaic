@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod again;
+mod ahead;
 mod apps;
 mod assets;
 mod body;
@@ -33,6 +34,7 @@ mod look;
 mod lost;
 mod member_hints;
 mod members;
+mod misfits;
 mod names;
 mod needed;
 pub mod package;

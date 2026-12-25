@@ -1,0 +1,65 @@
+/// Keys that nobody uses scroll, in `test` blocks as in a window.
+func shown(name: string, p: ScrollPosition) {
+  print("$name ${(p.offset.x / 1px).round()} ${(p.offset.y / 1px).round()}")
+}
+
+component App {
+  state text = "words"
+  Column(width: 300px, height: 500px) {
+    Column(focusable: true, id: "around", on key(k) {
+      if k.is(.insert) {
+        print("insert")
+        return true
+      }
+    }) {
+      Scroll(height: 100px, on scroll(p) => shown("first", p)) { Box(height: 300px) }
+      Scroll(height: 100px, on scroll(p) => shown("second", p)) {
+        Column {
+          Box(id: "inside", focusable: true, height: 20px)
+          Box(height: 480px)
+        }
+      }
+    }
+    Scroll(axis: .horizontal, height: 40px, on scroll(p) => shown("wide", p)) {
+      Row {
+        Box(id: "far", focusable: true, width: 100px, height: 20px)
+        Box(width: 900px)
+      }
+    }
+    TextInput(label: "Text", value: text, on change(v) => text = v)
+  }
+}
+
+test "keys that nobody uses" {
+  let view = render App()
+  print("without a focus")
+  view.press(.page_down)
+  view.press(.space, Modifiers(shift: true))
+  view.press(.right)
+  view.press(.left)
+  print("inside")
+  view.by_id("inside").focus()
+  view.press(.down)
+  view.press(.page_up)
+  view.press(.up)
+  view.press(.right)
+  print("far")
+  view.by_id("far").focus()
+  view.press(.page_down)
+  view.press(.left)
+  view.press(.end)
+  view.press(.home)
+  print("around")
+  view.by_id("around").focus()
+  view.press(.down)
+  view.press(.down, Modifiers(alt: true))
+  view.press(.insert)
+  view.press(.end)
+  view.press(.end)
+  view.press(.end)
+  view.press(.right)
+  print("in a field")
+  view.find(.text_field, "Text").focus()
+  view.press(.down)
+  view.press(.home)
+}

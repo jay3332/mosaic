@@ -225,7 +225,7 @@ component App {
     shown.rt.set_look(Look {
         dark: true,
         reduced_motion: false,
-        rtl: false,
+        rtl: None,
         ..Look::default()
     });
     shown.frame(16.0);
@@ -236,7 +236,7 @@ component App {
     shown.rt.set_look(Look {
         dark: true,
         reduced_motion: true,
-        rtl: false,
+        rtl: None,
         ..Look::default()
     });
     shown.frame(16.0);
@@ -270,7 +270,7 @@ component App { Text(if dark { "night" } else { "day" }) }
         shown.rt.set_look(Look {
             dark: true,
             reduced_motion: false,
-            rtl: false,
+            rtl: None,
             ..Look::default()
         });
         shown.frame(16.0);

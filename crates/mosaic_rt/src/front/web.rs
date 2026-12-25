@@ -226,7 +226,7 @@ fn around() -> (Input, Appearance) {
     let appearance = Appearance {
         dark: dark != 0.0,
         reduced_motion: less_motion != 0.0,
-        right_to_left: with(|rt| turns::is_rtl(&rt.language)),
+        right_to_left: turns::is_rtl(),
         can_hover: can_hover != 0.0,
     };
     (size, appearance)
@@ -621,6 +621,7 @@ extern "C" fn mos_page_text(text: *mut u8, length: usize) -> bool {
 extern "C" fn mos_page_compose(text: *mut u8, length: usize, from: u32, to: u32) -> bool {
     input(Input::Compose {
         text: Str::new(&taken_text(text, length)),
+        over: None,
         selection: Some((from, to)),
     })
 }

@@ -25,7 +25,7 @@ use crate::answer::{Answer, Exit, Failure};
 use crate::report::{self, View, count};
 use crate::stage::Refusal;
 use crate::style::{Style, printable};
-use crate::workspace::{Workspace, one_path};
+use crate::workspace::Workspace;
 
 /// Steps after which a test counts as endless. That is some seconds, and doesn't depend on the machine.
 const STEPS: u64 = 500_000_000;
@@ -80,7 +80,7 @@ pub fn run(
     place: Option<&Path>,
     filter: Option<&str>,
 ) -> Result<Tested, Refusal> {
-    let files = files(workspace, place);
+    let files = workspace.files_in(place);
     let program = program(workspace, &files)?;
     let own: Vec<&str> = program
         .tests
@@ -134,25 +134,6 @@ pub fn run(
             || !result.new_pictures.is_empty()
     });
     Ok(tested)
-}
-
-/// The modules of the package that are meant.
-fn files(workspace: &Workspace, place: Option<&Path>) -> Vec<FileId> {
-    let all: Vec<FileId> = workspace.files().collect();
-    let Some(place) = place.map(one_path) else {
-        return all;
-    };
-    let is_meant = |file: &FileId| {
-        let found = workspace.place(*file);
-        found.is_some_and(|found| found.starts_with(&place))
-    };
-    let some: Vec<FileId> = all.iter().copied().filter(is_meant).collect();
-    // `mosaic.toml` stands for the whole package.
-    if some.is_empty() && place.ends_with("mosaic.toml") {
-        all
-    } else {
-        some
-    }
 }
 
 /// All `test` blocks of some files.

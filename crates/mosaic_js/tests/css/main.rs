@@ -10,5 +10,6 @@ mod shown;
 mod source;
 mod states;
 mod style;
+mod texts;
 #[path = "../../../mosaic_layout/tests/common/mod.rs"]
 mod trees;

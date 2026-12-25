@@ -1,11 +1,15 @@
 //! Services that the app and the tests need, and that nobody gives them: only one with a body for everything is there by
 //! itself.
 
+use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read::walk_expr};
 use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, ServiceId};
 
+use mosaic_syntax::ast::ItemKind;
+
 use crate::checker::Checker;
+use crate::comps::{CompInfo, Sort};
 use crate::decl::Needed;
 use crate::hash::Set;
 use crate::services::missing_services;
@@ -35,11 +39,12 @@ impl Checker<'_> {
             let implementations = app.provides.iter().map(|(_, provided)| provided.comp);
             let windows = app.windows.iter().map(|w| w.comp);
             let routes = app.routes.iter().map(|(_, comp)| *comp);
+            let given = app.provides.iter().map(|(service, _)| *service);
             starts.push(Start {
                 span: app.span,
                 of: app.span,
                 is_app: true,
-                given: app.provides.iter().map(|(service, _)| *service).collect(),
+                given: given.chain(self.apps.unclear.iter().copied()).collect(),
                 comps: windows.chain(routes).chain(implementations).collect(),
             });
         }
@@ -134,21 +139,15 @@ impl Checker<'_> {
             .map(|comp| comp.name)
             .collect();
         match (&ready[..], is_app) {
-            ([only], true) => {
-                let line = format!("provide {name} = {only}()");
-                match self.start_of_app() {
-                    Some((at, is_alone)) => {
-                        let text = if is_alone {
-                            format!("\n  {line}")
-                        } else {
-                            format!("\n  {line}\n ")
-                        };
-                        let title = format!("provide `{only}` in the app");
-                        diagnostic.fix(FixStatus::Likely, title, at, text)
-                    }
-                    None => diagnostic.note(format!("write `{line}` in the app")),
+            ([only], true) => match self.provided_in_app(service, *only) {
+                Some(edits) => {
+                    let title = format!("provide `{only}` in the app");
+                    diagnostic.fix_edits(FixStatus::Likely, title, edits)
                 }
-            }
+                None => diagnostic.note(format!(
+                    "`{only}` implements it, which the app could `provide` if its module exported both"
+                )),
+            },
             (_, true) if known.is_empty() => diagnostic.note(format!(
                 "write an implementation, `service My{} for {name} {{ … }}`, and provide it in the app",
                 capital(name.as_str())
@@ -165,6 +164,27 @@ impl Checker<'_> {
                 diagnostic.note(format!("give it one: `with {{ {name}: {example}() }}`"))
             }
         }
+    }
+
+    /// The changes that make the app provide an implementation of a service.
+    fn provided_in_app(&self, service: ServiceId, implementation: Symbol) -> Option<Vec<Edit>> {
+        let app = self.others.iter().find(|other| {
+            matches!(other.item.kind, ItemKind::App(_)) && !self.modules[other.module].is_std
+        })?;
+        let name = self.program.services[service].name;
+        let is_it = |c: &&CompInfo<'_>| {
+            c.name == implementation && matches!(c.sort, Sort::Service(of) if of == service)
+        };
+        let by = self.comps.iter().find(is_it)?.def?;
+        let mut edits = self.reach(app.module, name, self.services[service].place.def)?;
+        edits.extend(self.reach(app.module, implementation, by)?);
+        let (at, is_alone) = self.start_of_app()?;
+        let line = format!("\n  provide {name} = {implementation}()");
+        edits.push(Edit {
+            span: at,
+            text: if is_alone { line } else { format!("{line}\n ") },
+        });
+        Some(edits)
     }
 
     /// Where the first line of the app goes, and whether nothing else follows on the line.
