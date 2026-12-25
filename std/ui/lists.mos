@@ -1,7 +1,7 @@
 //! Lists and tables.
 
 /// Whether something stands straight in a `RowGroup`, and so is one of its rows: from edge to edge, with the room that a `ListRow` has, and
-/// with a line above it, which the group hides for the first. `Switch` asks for it, and components of your own can, too.
+/// with a line above it, which the group hides for the first. `Switch` and `Disclosure` ask for it, and components of your own can, too.
 export context in_row_group: bool = false
 
 /// What a list or a table is on: a surface of its own, or the one of the `Card` around it.
@@ -110,8 +110,8 @@ export component RowList<T> {
 /// }
 /// ```
 export component RowGroup {
-  /// `ListRow`s, and each `Switch` and `Checkbox` as it is, with its label and its hint. A row of your own brings its padding and the line
-  /// above it: `Row(pad_x: space.lg, pad_y: space.row, border_top: Border(color.line)) { … }`.
+  /// `ListRow`s, and each `Switch`, `Checkbox` and `Disclosure` as it is. A row of your own brings its padding and the line above it:
+  /// `Row(pad_x: space.lg, pad_y: space.row, border_top: Border(color.line)) { … }`.
   property children: View
   ListSurface(role: .group) {
     provide in_row_group = true {
@@ -307,10 +307,145 @@ layout SideBySide(gap: px) {
   }
 }
 
+/// One thing in a `Timeline`.
+export struct TimelineItem {
+  title: string
+  text: string = ""
+  /// Before the title, as short as it can be: `08:12`, or `12 March`.
+  time: string = ""
+  /// `.accent` for where it is now, and the others for what went well or badly. Say it in the words, too.
+  tone: Tone = .neutral
+  /// Instead of the dot. If one has it, give all of them one.
+  icon: IconData? = none
+  /// It hasn't happened yet: a stop still to come, or a step that isn't done.
+  to_come: bool = false
+}
+
+/// What happened one after the other, or will: the stops of a journey, where a parcel is, what was done about a failure.
+///
+/// ```mosaic
+/// Timeline(label: "Your parcel", items: [
+///   TimelineItem("Handed over", time: "Mon 16:20"),
+///   TimelineItem("On its way", text: "It left the sorting center in Lyon.", time: "Tue 07:45", tone: .accent),
+///   TimelineItem("At your door", time: "Wed", to_come: true),
+/// ])
+/// ```
+///
+/// Newest first or oldest first is up to you. For the steps of a task that somebody is doing here, use `Steps`.
+export component Timeline {
+  /// What it is about, for assistive technology.
+  property label: string
+  property items: List<TimelineItem>
+  computed has_icons = items.any(i => i.icon != none)
+  /// The marks are as wide as they are high, and stand in the middle of the first line.
+  computed mark = if has_icons { min(24px, control.height) } else { 12px }
+
+  TimelineParts(role: .list, label: label, gap: space.md, line_gap: space.lg) {
+    for (i, item) in items.enumerated() key i {
+      Text(
+        item.time,
+        hidden: true,
+        text_align: .end,
+        font: font.small.numeric,
+        pad_top: if has_icons { max((mark - font.label.line) / 2, 0px) } else { 0px },
+        color: color.text_muted,
+      )
+      Column(width: mark, align: .center, gap: space.xs, pad_top: max((font.label.line - mark) / 2, 0px)) {
+        TimelineMark(item: item, place: mark)
+        if i < items.count - 1 {
+          Box(
+            fill: true,
+            width: 1px,
+            background: if items[i + 1].to_come { color.line } else { color.line_strong },
+          )
+        }
+      }
+      Column(
+        role: .list_item,
+        value_text: item.time,
+        gap: space.xxs,
+        pad_top: if has_icons { max((mark - font.label.line) / 2, 0px) } else { 0px },
+        color: if item.to_come { color.text_muted } else { color.text },
+      ) {
+        Text(item.title, font: font.label)
+        if item.text != "" { Text(item.text, font: font.small, color: color.text_muted) }
+      }
+    }
+  }
+}
+
+component TimelineMark {
+  property item: TimelineItem
+  property place: px
+  computed tint = match item.tone {
+    case neutral => color.text_muted
+    case accent => color.accent
+    case success => color.success
+    case warning => color.warning
+    case danger => color.danger
+  }
+  if let icon = item.icon {
+    Box(
+      size: place,
+      radius: radius.full,
+      align: .center,
+      background: if item.to_come { color.fill } else { tint.faded(16%) },
+      color: match item.tone {
+        case neutral => color.text_muted
+        case accent => color.on_accent_soft
+        case success => color.on_success_soft
+        case warning => color.on_warning_soft
+        case danger => color.on_danger_soft
+      },
+    ) { Icon(icon, size: 14px) }
+  } else {
+    Box(size: place, align: .center) {
+      Box(
+        size: 10px,
+        radius: radius.full,
+        background: if item.to_come { .clear } else { tint },
+        border: if item.to_come { Border(color.line_strong, 2px) } else { .off },
+      )
+    }
+  }
+}
+
+/// Three views for each thing: its time, its mark and its words. The times are as wide as the widest, but leave most of the room.
+layout TimelineParts(gap: px, line_gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var times = 0px
+    var words = 0px
+    for i in 0..<children.count / 3 {
+      times = max(times, children[i * 3].natural_width)
+      words = max(words, children[i * 3 + 2].natural_width)
+    }
+    if limits.width != px.unlimited { times = min(times, limits.width / 3) }
+    let at_mark = if times > 0px { times + gap } else { 0px }
+    let mark = if children.count > 0 { children[1].natural_width } else { 0px }
+    let at_words = at_mark + mark + gap
+    let room = if limits.width == px.unlimited { words } else { max(limits.width - at_words, 0px) }
+    var y = 0px
+    for i in 0..<children.count / 3 {
+      let height = max(
+        max(children[i * 3].measure(width: times).height, children[i * 3 + 1].measure(width: mark).height),
+        children[i * 3 + 2].measure(width: room).height,
+      )
+      let end = if i < children.count / 3 - 1 { line_gap } else { 0px }
+      children[i * 3].place(x: 0px, y: y, width: times)
+      children[i * 3 + 1].place(x: at_mark, y: y, width: mark, height: height + end)
+      children[i * 3 + 2].place(x: at_words, y: y, width: room)
+      y += height + end
+    }
+    return Size(at_words + room, y)
+  }
+}
+
 /// A column of a `Table`.
 export struct TableColumn<T> {
   /// Above the column. `sorted_by` and `sort` of the `Table` call it by this name.
   title: string
+  /// Keeps the title for assistive technology only, such as "Actions" above the buttons at the end.
+  hide_title: bool = false
   /// `.fill` or `2fr` for a share of the width, or a fixed size.
   width: Extent = .fill
   /// `.end` for numbers: their digits are equally wide then and stand below each other, so that they can be compared.
@@ -322,6 +457,8 @@ export struct TableColumn<T> {
   view: ((T) -> View)? = none
   /// Lets people sort by this column, with a press on its title: `(a, b) => a.name.compare(b.name)`.
   order: ((T, T) -> Order)? = none
+  /// The first press begins with the greatest, as people expect it for amounts and dates. The next one turns it around.
+  descending: bool = false
 }
 
 /// Things with the same facts, compared line by line. Its cells have their padding, and all rows are made at once.
@@ -347,7 +484,7 @@ export component Table<T> {
   /// Where there is less room than this, it scrolls sideways, or becomes a list if there is a `row`.
   property least_width: px = 112px * columns.count
   /// How one of the rows looks where there is less room than `least_width`, as on a phone: usually a `ListRow`. The table is a `RowList` of
-  /// these then, in the same order. There are no titles to press in it, so if the order matters, offer a `Select` that sets `sorted_by`.
+  /// these then, in the same order. If it can be sorted, there is a button for it above the list.
   property row: ((T) -> View)? = none
   /// Shown when there are no rows, usually an `EmptyState`.
   property empty: View? = none
@@ -383,7 +520,7 @@ export component Table<T> {
   }
 
   func direction(column: string) -> Direction? {
-    if orders.last?.column != column { return none }
+    if column == "" || orders.last?.column != column { return none }
     return if orders.last?.descending == true { .descending } else { .ascending }
   }
 
@@ -394,7 +531,8 @@ export component Table<T> {
   }
 
   func press(column: string) {
-    let by = Sorting(column, descending: orders.last == Sorting(column, descending: false))
+    let at_first = columns.find(c => c.title == column)?.descending ?? false
+    let by = Sorting(column, descending: direction(column).map(way => way == .ascending) ?? at_first)
     let order = order_of(by) else { return }
     put(by)
     sort(column, by.descending, order)
@@ -404,16 +542,27 @@ export component Table<T> {
     ByWidth(
       // The surface has an edge, or reaches out of a card.
       least: if let pad = card_pad { least_width - min(pad, space.lg) * 2 } else { least_width + 2px },
-      narrow: RowList(
-        label: label,
-        items: shown,
-        key: key,
-        row: row,
-        empty: empty,
-        selectable: selectable,
-        selected: selected,
-        on select(item) => select(item),
-      ),
+      narrow: Column(gap: space.xs) {
+        if rows.count > 1 && columns.any(c => c.order != none) {
+          SortButton(
+            columns: columns.filter(c => c.order != none).map(c => c.title),
+            sorted: orders.last?.column ?? "",
+            direction: direction(orders.last?.column ?? ""),
+            align_self: .end,
+            on sort(column) => press(column),
+          )
+        }
+        RowList(
+          label: label,
+          items: shown,
+          key: key,
+          row: row,
+          empty: empty,
+          selectable: selectable,
+          selected: selected,
+          on select(item) => select(item),
+        )
+      },
     ) { table() }
   } else {
     table()
@@ -433,6 +582,7 @@ export component Table<T> {
           for (i, column) in columns.enumerated() key i {
             TableHead(
               title: column.title,
+              hidden_title: column.hide_title,
               width: column.width,
               align: column.align,
               sortable: column.order != none,
@@ -468,6 +618,30 @@ func more_room<T>(columns: List<TableColumn<T>>, at: int) -> px {
 
 struct Sorting { column: string, descending: bool }
 
+/// What the titles of the columns do, where there are none.
+component SortButton {
+  property columns: List<string>
+  property sorted: string
+  property direction: Direction?
+  event sort(column: string)
+  MenuButton(
+    use Quiet,
+    use Small,
+    icon: match direction {
+      case none => .arrow_up_down
+      case ascending => .arrow_up
+      case descending => .arrow_down
+    },
+    label: if direction == none { "Sort" } else { sorted },
+    hint: "Sorts the list",
+  ) {
+    for column in columns key column {
+      // Choosing the same one again turns the order around.
+      MenuItem(column, checked: direction != none && column == sorted, on click => sort(column))
+    }
+  }
+}
+
 /// Asks for its own width, which is that of what is around it, so that neither of the two can change the answer.
 component ByWidth {
   property least: px
@@ -482,6 +656,7 @@ enum Direction { case ascending  case descending }
 
 component TableHead {
   property title: string
+  property hidden_title: bool
   property align: TextAlign
   property sortable: bool
   property sorted: Direction?
@@ -492,12 +667,15 @@ component TableHead {
   if !sortable {
     Row(
       role: .column_header,
+      label: title,
       min_width: 0px,
       justify: end_of(align),
       font: font.caption.medium,
       color: color.text_muted,
       when disabled { set opacity = 50% },
-    ) { Text(title, overflow: .ellipsis) }
+    ) {
+      if !hidden_title { Text(title, overflow: .ellipsis) }
+    }
   } else {
     Row(
       role: .column_header,
@@ -605,4 +783,44 @@ template TableLineLook(line: bool) for Row {
   set pad_y = space.sm
   set gap = space.lg
   set border_top = if line && look.ruled { Border(color.line) } else { .off }
+}
+
+struct Fruit { name: string, price: int }
+
+func fruits() -> View = Table(
+  label: "Fruits",
+  rows: [Fruit("Fig", 3), Fruit("Apple", 2), Fruit("Lime", 1)],
+  key: f => f.name,
+  columns: [
+    TableColumn("Name", text: f => f.name, order: (a, b) => a.name.compare(b.name)),
+    TableColumn(
+      "Price",
+      text: f => "${f.price}",
+      order: (a, b) => a.price.compare(b.price),
+      descending: true,
+    ),
+  ],
+  row: f => ListRow(title: f.name),
+)
+
+test "a column can begin with the greatest" {
+  let view = render fruits() at (800px, 600px)
+  view.find(.column_header, "Price").click()
+  expect view.find(.column_header, "Price").value == "descending"
+  view.find(.column_header, "Price").click()
+  expect view.find(.column_header, "Price").value == "ascending"
+  view.find(.column_header, "Name").click()
+  expect view.find(.column_header, "Name").value == "ascending"
+}
+
+test "a table that is a list can still be sorted" {
+  let view = render fruits() at (200px, 600px)
+  let names = () => view.text.lines().filter(l => ["Fig", "Apple", "Lime"].contains(l))
+  expect names() == ["Fig", "Apple", "Lime"]
+  view.find(.button, "Sort").click()
+  view.find(.menu_item, "Name").click()
+  expect names() == ["Apple", "Fig", "Lime"]
+  view.find(.button, "Name").click()
+  view.find(.menu_item, "Name").click()
+  expect names() == ["Lime", "Fig", "Apple"]
 }

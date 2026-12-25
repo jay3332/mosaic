@@ -1,0 +1,237 @@
+//! The selection tool: selecting with clicks and with a box, moving, copying, resizing and turning.
+
+import editor.camera.{on_grid}
+import editor.editor.{Editor, Touch}
+import editor.locks.{straightened}
+import elements.board.{Board}
+import elements.element.{Element}
+import elements.handles.{Frame, Handle, handle_at}
+import elements.hits.{outer_group}
+import elements.selection.{Selection}
+import elements.transform.{Stretch}
+import vec.{Bounds, Vec}
+
+export extend Editor {
+  /// The box with handles around what is selected, if it can be resized now.
+  func handle_frame(is_touched: bool) -> Frame? {
+    let some = selected
+    if some.is_empty || is_editing_line || writing != none || some.all(e => e.is_locked) { return none }
+    if let one = single {
+      if one.is_elbow || (one.kind.is_linear && (one.points.count == 2 || is_touched)) { return none }
+    }
+    return board.frame_of(some)
+  }
+
+  /// Inside of the box around several elements.
+  func is_in_common_box(place: Vec) -> bool {
+    if selected.count < 2 { return false }
+    let reach = 4.0 / camera.zoom + max(8.0 / camera.zoom, 1.0)
+    let box = board.bounds_of(selected).grown(reach)
+    return place.x > box.left && place.x < box.right && place.y > box.top && place.y < box.bottom
+  }
+
+  /// Everything under a place, the highest first.
+  func under(place: Vec, locked: bool = false) -> List<Element> =
+    board.at(place, camera.zoom, boxes: selection.ids, locked: locked)
+
+  mutating func press_to_select(touch: Touch) {
+    let place = camera.on_board(touch.place)
+    let is_on_point = if let element = line_element() { point_at(element, place) != none } else { false }
+    if let frame = handle_frame(is_touched: touch.hold == .touch) {
+      if let handle = handle_at(frame, place, camera.zoom, touch.hold) {
+        if !is_on_point {
+          grab.next = next_under(touch, under(place))
+          act =
+            if handle == .rotation { .turning } else { .stretching(handle, place.minus(grip(frame, handle))) }
+          return
+        }
+      }
+    }
+    grab.in_box = is_in_common_box(place)
+    if press_line(touch) { return }
+
+    let all = under(place, locked: true)
+    let free = all.filter(e => !e.is_locked)
+    let is_on_selected = free.any(e => selection.ids.contains(e.id))
+    let hit = if all.first?.is_locked == true && !is_on_selected { none } else { free.first }
+    grab.hit = hit?.id
+    act = .pressing
+    unlockable = if hit == none && all.first?.is_locked == true { all.first?.id } else { none }
+    grab.next = next_under(touch, free)
+    if grab.next != none {
+      grab.is_on_selected = true
+      return
+    }
+
+    let is_line = hit != none && hit?.id == line?.id
+    if !is_on_selected && !touch.held.shift && !grab.in_box && (!is_editing_line || !is_line) {
+      let open = selection.open
+      let keeps = open != none && hit?.groups.contains(open ?? "") == true
+      if !is_editing_line || hit != none {
+        select(Selection(open: if keeps { open } else { none }))
+      }
+    }
+    if is_editing_line {
+      if !is_line { line = line?.with(is_open: false, points: []) }
+    } else if let element = hit {
+      if touch.held.control {
+        grab.is_added = !selection.ids.contains(element.id)
+        select(board.opened(element))
+      } else if !selection.ids.contains(element.id) {
+        if selection.open != none && !element.groups.contains(selection.open ?? "") { select_none() }
+        if !is_on_selected && !grab.in_box {
+          add(element.id)
+          grab.is_added = true
+        }
+      }
+    }
+    grab.is_on_selected = free.any(e => selection.ids.contains(e.id))
+  }
+
+  /// With Alt, a click goes through what lies on top of each other, down and then up again.
+  func next_under(touch: Touch, free: List<Element>) -> string? {
+    if !touch.held.alt || touch.held.control || touch.held.shift || is_editing_line { return none }
+    let unit = (e: Element) => outer_group(e, selection.open) ?? e.id
+    let own = selected.map(unit).unique()
+    if own.count != 1 { return none }
+    let open = selection.open
+    let seen = if let group = open { free.filter(e => e.groups.contains(group)) } else { free }
+    let units = seen.map(unit).unique()
+    let at = units.index_of(own[0]) else { return none }
+    let next = units[(at + 1) % units.count]
+    return seen.find(e => unit(e) == next)?.id
+  }
+
+  /// Decides what a pull does: it moves what is selected, or it draws a box.
+  mutating func pull_selection(touch: Touch) {
+    let points_are_boxed = is_editing_line && touch.held.shift && grab.hit == line?.id
+    if (!grab.is_on_selected && !grab.in_box) || points_are_boxed || grab.touch.held.control {
+      grab.has_moved = true
+      return box(touch)
+    }
+    if selected.all(e => e.is_locked) { return }
+    let least = if touch.held.alt {
+      10.0
+    } else {
+      if touch.time - grab.touch.time > 100.0 { 1.0 } else { 2.0 }
+    }
+    if touch.place.distance(grab.touch.place) < least { return }
+    grab.has_moved = true
+    act = .moving
+    move_selection(touch)
+  }
+
+  mutating func move_selection(touch: Touch) {
+    if touch.held.alt && !grab.is_copied {
+      grab.is_copied = true
+      let (next, copies) = grab.board.duplicated(selection, dice)
+      dice = copies.dice
+      grab.board = next
+      let names = selection.ids.to_list().compact_map(i => copies.names[i])
+      let open = selection.open
+      select_in(
+        next,
+        Selection.of(names).with(open: if let group = open { copies.names[group] ?? group } else { none }),
+      )
+    }
+    let way = camera.on_board(touch.place).minus(camera.on_board(grab.touch.place))
+    let ids = chosen
+    let corner = corner_of(grab.board.bounds_of(grab.board.some(Set.from(ids))))
+    let free = if touch.held.shift { straightened(way) } else { way }
+    var by = free
+    if let grid = grid_for(touch.held) {
+      let near = on_grid(corner.plus(free), grid).minus(corner)
+      by = Vec(if free.x == 0.0 { 0.0 } else { near.x }, if free.y == 0.0 { 0.0 } else { near.y })
+    }
+    board = grab.board.moved(ids, by: by)
+  }
+
+  /// Selects in a board that was just changed.
+  mutating func select_in(next: Board, selection: Selection) {
+    board = next
+    select(selection)
+  }
+
+  func grab_box(touch: Touch) -> Bounds =
+    Bounds.around([camera.on_board(grab.touch.place), camera.on_board(touch.place)])
+
+  /// Selects what is in a box. What was pressed on counts only if the box is empty.
+  mutating func box(touch: Touch) {
+    if is_editing_line { return box_points(touch) }
+    let area = grab_box(touch)
+    act = .boxing(area)
+    let open = grab.selection.open
+    let inside = board.in_area(area, boxing, scope: open)
+    var ids: Set<string> = if touch.held.shift { grab.selection.ids } else { [] }
+    ids = ids.union(inside)
+    if let hit = grab.hit {
+      if inside.is_empty { ids.insert(hit) } else { ids.remove(hit) }
+    }
+    if touch.held.shift {
+      select(grab.selection.with(ids: ids))
+    } else {
+      select(Selection(ids: ids, open: if ids.is_empty { none } else { open }))
+    }
+  }
+
+  // Resizing and turning
+
+  mutating func stretch(touch: Touch, handle: Handle, offset: Vec) {
+    let is_far = touch.place.distance(grab.touch.place) >= 10.0
+    if touch.held.alt && !grab.has_moved && !is_far { return }
+    grab.has_moved = true
+    let place = near(camera.on_board(touch.place).minus(offset), touch.held)
+    let by = Stretch(handle, keeps_ratio: touch.held.shift, is_centered: touch.held.alt)
+    if let next = grab.board.stretched(chosen, place, by) { board = next }
+  }
+
+  mutating func turn(touch: Touch) {
+    grab.has_moved = true
+    let ids = chosen
+    let frame = grab.board.frame_of(grab.board.some(Set.from(ids))) else { return }
+    let place = near(camera.on_board(touch.place), touch.held)
+    board = grab.board.turned_to(ids, place, center: frame.box.center, steps: touch.held.shift)
+  }
+
+  // Releasing
+
+  mutating func release_selection(touch: Touch) {
+    if let next = grab.next {
+      if !grab.has_moved { return select_one(next) }
+    }
+    if grab.has_moved { return }
+    let place = camera.on_board(grab.touch.place)
+    if let hit = board.get(grab.hit) {
+      if !grab.is_added {
+        if touch.held.shift && !is_editing_line {
+          if selection.ids.contains(hit.id) { deselect(hit.id) } else { add(hit.id) }
+        } else if touch.held.control {
+          // The press has already opened the group.
+        } else if !is_editing_line {
+          select_one(hit.id)
+        }
+      }
+      if !touch.held.shift && is_only_box(hit, place) {
+        if is_editing_line { toggle_line() } else { select_none() }
+      }
+    } else if grab.in_box {
+      select_none()
+    }
+  }
+
+  /// A click that is in the box of an element, but not on what is drawn.
+  func is_only_box(element: Element, place: Vec) -> bool =
+    !board.hits(element, place, reach: max(8.0 / camera.zoom, 1.0)) && !board.hits_label(element, place)
+}
+
+func corner_of(box: Bounds) -> Vec = Vec(box.left, box.top)
+
+/// Where a handle would be if it had no size: at a corner, or at the middle of a side.
+func grip(frame: Frame, handle: Handle) -> Vec {
+  let (x, y) = handle.side
+  let box = frame.box
+  return Vec(box.center.x + x * box.width / 2.0, box.center.y + y * box.height / 2.0).turned(
+    box.center,
+    frame.angle,
+  )
+}

@@ -1,0 +1,207 @@
+//! What the people of a ferry line that doesn't exist have set up. The numbers of the monitors are those in `demo_world.mos`.
+
+import maintenance.{Maintenance, Moment}
+import monitor.{Monitor, Pace, Question, TagUse}
+import public_page.{Entry, Group, Incident, PublicPage}
+import setup.{Settings, Setup}
+import tags.{Tag}
+
+/// The backup calls with this.
+export const backup_token: string = "kT4mZq81WcYb7RnE0uXsJd2LfVhGp6Ao"
+
+/// And the ticket scanners with this.
+export const scanner_token: string = "w9HcTg2ZrQ5vNxE8aKsYj3PmUd6LbF1o"
+
+const everybody: int = 1
+const team: int = 2
+const critical: int = 3
+const vendor: int = 4
+
+export func demo_setup(now: Instant, offset: Duration) -> Setup = Setup(
+  last_id: 1000,
+  monitors: monitors(),
+  tags: [
+    Tag(everybody, name: "Public", color: #2563eb),
+    Tag(team, name: "Team", color: #7c3aed),
+    Tag(critical, name: "Critical", color: #dc2626),
+    Tag(vendor, name: "Vendor", color: #4b5563),
+  ],
+  maintenances: maintenances(now, offset),
+  pages: pages(now),
+  settings: Settings(open_groups: [10], base_url: "https://watch.harborline.example"),
+)
+
+func web(id: int, name: string, address: string, group: int?, interval: int = 60) -> Monitor = Monitor(
+  id,
+  name: name,
+  parent: group,
+  question: Question(url: "https://$address"),
+  pace: Pace(interval: interval, retry_interval: interval, timeout: float(interval) * 0.8),
+)
+
+func monitors() -> List<Monitor> = [
+  Monitor(10, name: "Website", kind: .group, tags: [TagUse(team, value: "Web")]),
+  web(11, "Home page", "www.harborline.example", 10, interval: 30).with(tags: [TagUse(everybody)]),
+  web(12, "Booking", "booking.harborline.example/today", 10, interval: 30).with(
+    kind: .keyword,
+    keyword: "Departures",
+    description: "Where people buy their tickets. Call Ines when it is down for longer than ten minutes.",
+    tags: [TagUse(everybody), TagUse(critical)],
+  ),
+  web(13, "Booking queue", "api.harborline.example/status", 10).with(
+    kind: .json_query,
+    json_path: "queue.waiting",
+    comparison: .less,
+    expected: "100",
+    retries_only_requests: true,
+    tags: [TagUse(critical)],
+  ),
+  web(14, "Pictures", "images.harborline.example/health", 10),
+  Monitor(20, name: "Ships", kind: .group, tags: [TagUse(team, value: "Ships")]),
+  web(21, "Aurora", "aurora.ships.example/ping", 20).with(
+    description: "Over the satellite, so it is slow, and sometimes gone for a while.",
+    pace: Pace(interval: 60, max_retries: 5, retry_interval: 60, timeout: 30),
+  ),
+  web(22, "Meridian", "meridian.ships.example/ping", 20).with(pace: Pace(
+    interval: 60,
+    max_retries: 5,
+    retry_interval: 60,
+    timeout: 30,
+  )),
+  Monitor(23, name: "Ticket scanners", kind: .push, parent: 20, push_token: scanner_token),
+  Monitor(30, name: "Office", kind: .group, tags: [TagUse(team, value: "Office")]),
+  web(31, "Mail", "mail.harborline.example", 30).with(tags: [TagUse(vendor, value: "Postbox")]),
+  web(32, "Files", "files.harborline.example", 30),
+  web(33, "Payroll", "payroll.harborline.example", 30).with(
+    is_active: false,
+    tags: [TagUse(vendor, value: "Abacus")],
+  ),
+  web(41, "Tide tables", "tides.weather.example/today.json", none).with(tags: [TagUse(vendor)]),
+  Monitor(
+    42,
+    name: "Nightly backup",
+    kind: .push,
+    description: "The backup calls this address when it is done with a part.",
+    pace: Pace(interval: 300, retry_interval: 300),
+    push_token: backup_token,
+  ),
+  web(
+    43,
+    "Old shop is closed",
+    "old.harborline.example",
+    none,
+  ).with(is_upside_down: true, description: "Nothing should answer here any more."),
+]
+
+func maintenances(now: Instant, offset: Duration) -> List<Maintenance> {
+  let around =
+    (from: Duration, to: Duration) => (Moment.at(now.plus(from), offset), Moment.at(now.plus(to), offset))
+  let dock = around(-5h, 19h)
+  let move = around(6 * 24h, 6 * 24h + 3h)
+  let past = around(-33 * 24h, -33 * 24h + 2h)
+  return [
+    Maintenance(
+      101,
+      title: "Meridian is in the dock",
+      description: "She gets a new coat of paint and is back tomorrow. Aurora sails all routes until then.",
+      first: whole(dock.0),
+      last: whole(dock.1),
+      monitors: [22],
+      pages: [201],
+    ),
+    Maintenance(
+      102,
+      title: "Moving the booking to a new server",
+      description: "Tickets can't be bought for about an hour.",
+      first: whole(move.0),
+      last: whole(move.1),
+      monitors: [12, 13],
+      pages: [201],
+    ),
+    Maintenance(
+      103,
+      title: "Updates of the office",
+      strategy: .weekly,
+      weekdays: [.tuesday, .friday],
+      from: Time(1, 30),
+      to: Time(3, 0),
+      monitors: [30],
+    ),
+    Maintenance(
+      104,
+      title: "New cable in the harbor",
+      first: whole(past.0),
+      last: whole(past.1),
+      monitors: [20],
+      pages: [201],
+    ),
+    Maintenance(
+      105,
+      title: "Storm",
+      description: "Switch this on when no ship sails.",
+      strategy: .manual,
+      is_active: false,
+      monitors: [20],
+      pages: [201],
+    ),
+  ]
+}
+
+/// People write whole minutes.
+func whole(moment: Moment) -> Moment =
+  moment.with(time: moment.time.with(minute: moment.time.minute / 5 * 5, second: 0))
+
+func pages(now: Instant) -> List<PublicPage> = [
+  PublicPage(
+    201,
+    slug: "ferries",
+    title: "Harbor Line",
+    description: "Whether our pages and our ships can be reached. For delays at sea, ask at the pier.",
+    footer: "Questions? Call us between 7:00 and 19:00.",
+    shows_tags: true,
+    groups: [
+      Group(
+        301,
+        name: "Tickets",
+        entries: [Entry(11, is_linked: true), Entry(12, is_linked: true), Entry(13)],
+      ),
+      Group(302, name: "On board", entries: [Entry(21), Entry(22)]),
+      Group(303, name: "Tides", entries: [Entry(41)]),
+    ],
+    incidents: incidents(now),
+  ),
+  PublicPage(
+    202,
+    slug: "office",
+    title: "Office",
+    groups: [Group(304, name: "Services", entries: [Entry(31), Entry(32), Entry(42)])],
+  ),
+]
+
+func incidents(now: Instant) -> List<Incident> = [
+  Incident(
+    401,
+    title: "Slow connection on board Aurora",
+    content: "The satellite dish loses its aim now and then. Tickets on paper are always valid.",
+    created: now.plus(-3h - 5min),
+    updated: now.plus(-40min),
+  ),
+  Incident(
+    402,
+    title: "Tickets couldn't be bought",
+    content: "The booking was down for half an hour because a disk was full. Everybody who paid has a ticket.",
+    style: .danger,
+    created: now.plus(-26h),
+    updated: now.plus(-25h),
+    is_active: false,
+  ),
+  Incident(
+    403,
+    title: "Office without files",
+    content: "Lost and found could only be asked by phone.",
+    style: .info,
+    created: now.plus(-9 * 24h),
+    updated: now.plus(-9 * 24h + 3h),
+    is_active: false,
+  ),
+]

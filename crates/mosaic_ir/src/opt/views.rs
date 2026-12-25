@@ -155,8 +155,11 @@ impl Views<'_> {
         self.blocks.push(empty);
     }
 
-    /// What a view with a constant condition always shows.
+    /// What a view with a constant condition always shows. One that waits for a size shows nothing at first.
     fn chosen(&self, view: &View) -> Chosen {
+        if view.waits() {
+            return Chosen::Itself;
+        }
         match view {
             View::If {
                 cond,

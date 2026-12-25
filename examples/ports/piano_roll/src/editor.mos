@@ -1,0 +1,202 @@
+//! The song that is open, what is chosen in it, and what can be undone.
+
+import controllers.{PaneMode, first_modes}
+import history.{History}
+import prelude.{prelude}
+import region.{Region}
+import song.{Song}
+import track.{Note, Track}
+
+/// The values of one lane of one track.
+export struct LanePlace {
+  track: int
+  mode: PaneMode
+}
+
+/// What is chosen in a lane.
+export struct Picked {
+  ids: Set<int> = []
+  /// The part of the song that was marked, in ticks.
+  from: int? = none
+  to: int = 0
+
+  computed is_empty: bool = ids.is_empty && from == none
+}
+
+/// Everything that comes back when something is undone.
+export struct Work {
+  song: Song
+  track_id: int
+  picked: Set<int> = []
+  region: Region? = none
+  lanes: Map<LanePlace, Picked> = [:]
+  modes: List<PaneMode> = first_modes
+}
+
+func first_track(song: Song) -> int = song.tracks.find(t => !t.is_conductor)?.id ?? 0
+
+const modes_key: string = "piano_roll.lanes"
+
+export service editor {
+  consume storage
+
+  state song: Song = prelude()
+  state track_id: int = first_track(song)
+  /// The chosen notes of the track.
+  state picked: Set<int> = []
+  /// The rectangle that was drawn around notes.
+  state region: Region? = none
+  state lanes: Map<LanePlace, Picked> = [:]
+  /// The tabs below the notes. They are the same at the next start.
+  state modes: List<PaneMode> = json.decode<List<PaneMode>>(storage.get(modes_key) ?? "").value ?? first_modes
+  state history: History<Work> = History()
+  /// The file that the song came from.
+  state file: string? = none
+  /// One more for each song that is opened.
+  state opened: int = 0
+
+  computed track: Track = song.track(track_id) ?? Track()
+  computed track_ids: List<int> = song.tracks.map(t => t.id)
+  computed is_rhythm: bool = track.is_rhythm
+  computed can_undo: bool = history.can_undo
+  computed can_redo: bool = history.can_redo
+  computed is_saved: bool = history.is_saved
+
+  watch modes { storage.set(modes_key, json.encode(modes)) }
+
+  // What can be undone
+
+  func work() -> Work =
+    Work(song: song, track_id: track_id, picked: picked, region: region, lanes: lanes, modes: modes)
+
+  /// To be called before an edit. Everything up to the next call is undone at once.
+  func begin() { history.begin(work()) }
+
+  func undo() {
+    if let before = history.undo(work()) { restore(before) }
+  }
+
+  func redo() {
+    if let after = history.redo(work()) { restore(after) }
+  }
+
+  func restore(to: Work) {
+    song = to.song
+    track_id = to.track_id
+    picked = to.picked
+    region = to.region
+    lanes = to.lanes
+    modes = to.modes
+  }
+
+  // The song
+
+  /// Changes the song. Nothing happens when it stays as it was.
+  func set_song(to: Song) {
+    if to != song {
+      song = to
+      history.changed()
+    }
+  }
+
+  func open(to: Song, from_file: string? = none) {
+    song = to
+    file = from_file
+    history = History()
+    opened += 1
+    picked = []
+    region = none
+    lanes = [:]
+    track_id = first_track(to)
+  }
+
+  func mark_saved(as_file: string) {
+    file = as_file
+    history.save()
+  }
+
+  /// A song that was only kept by the window isn't saved anywhere.
+  func mark_unsaved() { history.changed() }
+
+  // Tracks
+
+  func edit(id: int, change: (Track) -> Track) {
+    let before = song.track(id) else { return }
+    let after = change(before)
+    if after != before {
+      song.update(after)
+      history.changed()
+    }
+  }
+
+  /// Changes the track that is seen.
+  func edit_track(change: (Track) -> Track) { edit(track_id, change) }
+  func edit_conductor(change: (Track) -> Track) { edit(song.conductor?.id ?? 0, change) }
+
+  func select_track(id: int) {
+    if id != track_id {
+      track_id = id
+      clear_notes()
+    }
+  }
+
+  /// Goes to another track in the list, but not to the conductor.
+  func select_neighbor_track(by: int) {
+    let index = song.index_of(track_id) ?? 1
+    let next = (index + by).clamp(1, max(song.tracks.count - 1, 1))
+    if let track = song.tracks.get(next) { select_track(track.id) }
+  }
+
+  func add_track() {
+    begin()
+    let id = song.add_new()
+    history.changed()
+    select_track(id)
+  }
+
+  /// Gives whether the track is gone. The last one stays.
+  func remove_track(id: int) -> bool {
+    let index = song.index_of(id) ?? 0
+    if !song.can_remove(id) { return false }
+    begin()
+    song.remove(id)
+    history.changed()
+    if id == track_id {
+      select_track(song.tracks[min(index, song.tracks.count - 1)].id)
+    }
+    return true
+  }
+
+  func move_track(id: int, over: int) {
+    begin()
+    var changed = song
+    changed.move(id, over)
+    set_song(changed)
+  }
+
+  // What is chosen
+
+  func pick(ids: Set<int>) { picked = ids }
+  func set_region(to: Region?) { region = to }
+
+  func clear_notes() {
+    picked = []
+    region = none
+  }
+
+  func toggle_note(id: int) { picked.toggle(id) }
+
+  /// Notes at other places, with the numbers that they had.
+  func put_notes(notes: List<Note>) {
+    edit_track(track => {
+      var changed = track
+      changed.update_notes(notes)
+      return changed
+    })
+  }
+
+  func picked_in(mode: PaneMode) -> Picked = lanes[LanePlace(track: track_id, mode: mode)] ?? Picked()
+  func pick_in(mode: PaneMode, to: Picked) { lanes[LanePlace(track: track_id, mode: mode)] = to }
+  func clear_lanes() { lanes = [:] }
+  func set_modes(to: List<PaneMode>) { modes = to }
+}

@@ -55,6 +55,11 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("this is a `{from}`, and a `{wanted}` is expected"),
         );
+        if let Some(name) = self.type_name_called(span) {
+            let diagnostic = self.with_member_of_type_name(diagnostic, name);
+            self.report(diagnostic);
+            return;
+        }
         let is_share = self.c.below_optionals(to) == TypeTable::RATIO;
         let diagnostic = match self.whole_division(value) {
             Some([a, _, _]) if is_share && self.is_percent(a) => {
@@ -288,7 +293,7 @@ impl<'a> Body<'_, 'a> {
             }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Str) if is_literal => replace(
                 diagnostic,
-                FixStatus::Certain,
+                self.status_of_text(target, span),
                 "write it as a text".into(),
                 format!("\"{text}\""),
             ),
@@ -302,7 +307,7 @@ impl<'a> Body<'_, 'a> {
             ),
             (Ty::Int(IntTy::U32), Ty::Float) => replace(
                 diagnostic,
-                FixStatus::Certain,
+                FixStatus::Likely,
                 "convert it".into(),
                 format!("float({text})"),
             ),
@@ -387,12 +392,8 @@ impl<'a> Body<'_, 'a> {
                 if text.contains(['"', '\n']) {
                     return diagnostic.note("a value becomes a text inside of one: `\"${…}\"`");
                 }
-                replace(
-                    diagnostic,
-                    FixStatus::Certain,
-                    "put it into a text".into(),
-                    new,
-                )
+                let status = self.status_of_text(target, span);
+                replace(diagnostic, status, "put it into a text".into(), new)
             }
             (Ty::Enum(id, _), _) if self.c.is_load(id) => {
                 let diagnostic = diagnostic.note(self.how_to_read(span));
@@ -468,6 +469,21 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// How sure it is that a value of another type at `span` is meant as a text: where a text is only shown, it is.
+    fn status_of_text(&self, target: TyId, span: Span) -> FixStatus {
+        let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
+        let is_shown = ["print(", "Text("].iter().any(|call| {
+            let before = before.strip_suffix(call);
+            before.is_some_and(|b| !b.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+        });
+        // `'a'` is a text in other languages.
+        if is_shown || target == TypeTable::VIEW || self.c.text(span).starts_with('\'') {
+            FixStatus::Certain
+        } else {
+            FixStatus::Likely
+        }
+    }
+
     /// The literal in a text such as `"10px"` or `"#ff0000"`, if one of its type fits.
     fn without_quotes(&mut self, text: &str, to: TyId) -> Option<String> {
         let bare = text.strip_prefix('"')?.strip_suffix('"')?;
@@ -505,23 +521,19 @@ impl<'a> Body<'_, 'a> {
                 .all(|c| c.is_ascii_digit() || matches!(c, '.' | '_'));
         let unit = unit_word(target).trim_start_matches('1');
         if is_literal {
-            let status = if unit == "px" {
-                FixStatus::Certain
-            } else {
-                FixStatus::Likely
-            };
             return diagnostic.fix(
-                status,
+                FixStatus::Likely,
                 format!("give it the unit `{unit}`"),
                 span.at_end(),
                 unit,
             );
         }
         match dim {
-            Dim::Px | Dim::Fr | Dim::Deg => {
+            Dim::Deg => as_angle(diagnostic, span, text),
+            Dim::Px | Dim::Fr => {
                 let name = self.show(target);
                 diagnostic.fix(
-                    FixStatus::Certain,
+                    FixStatus::Likely,
                     format!("make it a `{name}`"),
                     span,
                     format!("{name}({text})"),
@@ -532,6 +544,32 @@ impl<'a> Body<'_, 'a> {
             )),
         }
     }
+}
+
+/// A number at `span` where an angle is wanted: it counts radians or degrees, and with `pi` in it nobody means degrees.
+pub(super) fn as_angle(diagnostic: Diagnostic, span: Span, text: &str) -> Diagnostic {
+    let radians = format!("deg.radians({text})");
+    if text.contains(".pi") {
+        return diagnostic.fix(
+            FixStatus::Likely,
+            "make an angle of the radians",
+            span,
+            radians,
+        );
+    }
+    diagnostic
+        .fix(
+            FixStatus::Likely,
+            "make an angle of the degrees",
+            span,
+            format!("deg({text})"),
+        )
+        .fix(
+            FixStatus::Likely,
+            "make an angle of the radians",
+            span,
+            radians,
+        )
 }
 
 /// Says how to get the radians of an angle where a number is wanted.

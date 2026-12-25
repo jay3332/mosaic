@@ -142,6 +142,7 @@ pub(in crate::body) fn alone(locals: &IndexVec<LocalId, Local>, expr: Expr) -> C
         locals: own,
         expr,
         deps: Default::default(),
+        needs_size: false,
     }
 }
 

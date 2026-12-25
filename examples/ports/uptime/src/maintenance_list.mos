@@ -1,0 +1,143 @@
+//! All maintenance, with what goes on now at the top.
+
+import config.{config}
+import maintenance.{Maintenance, Moment, Stage, in_order}
+import pieces.{Commands, Confirm}
+import places.{go}
+import texts
+import wall.{wall}
+import wording.{offset_text, plural}
+
+export component MaintenanceList {
+  consume config, router, wall
+  computed offset = wall.offset(wall.now)
+  computed shown = in_order(config.maintenances, wall.now, offset)
+
+  Page(
+    title: texts.maintenance,
+    actions: Button(use Primary, icon: .plus, on click => go(.add_maintenance)) {
+      texts.schedule_maintenance
+    },
+  ) {
+    RowList(
+      items: shown,
+      key: m => "${m.id}",
+      row: m => MaintenanceRow(m),
+      empty: EmptyState(title: texts.no_maintenance, text: texts.no_maintenance_text, icon: .wrench),
+    )
+  }
+}
+
+func stage_color(stage: Stage) -> Color = match stage {
+  case under_maintenance => color.maintained
+  case scheduled => color.up
+  case _ => color.nothing
+}
+
+/// When it goes on next, in the words of a clock here.
+export func times_of(m: Maintenance, now: Instant, offset: Duration) -> string {
+  if m.strategy is .manual { return texts.manual }
+  let slot = m.running(now, offset) ?? m.upcoming(now, offset) ?? m.slots(now, offset).last else { return "" }
+  return "${Moment.at(slot.start, offset).text} - ${Moment.at(slot.end, offset).text}"
+}
+
+component MaintenanceRow {
+  property maintenance: Maintenance
+  consume config, router, toasts, wall
+  state is_pausing = false
+  state is_deleting = false
+
+  computed offset = wall.offset(wall.now)
+  computed stage = maintenance.stage(wall.now, offset)
+  computed times = times_of(maintenance, wall.now, offset)
+
+  func set_active(is_active: bool) {
+    config.set_maintenance_active(maintenance.id, is_active)
+    toasts.show(if is_active { texts.resumed_done } else { texts.paused_done }, tone: .success)
+  }
+
+  Box(width: .fill, pad: space.lg) {
+    if self.width >= 600px {
+      Row(gap: space.lg) {
+        what()
+        buttons()
+      }
+    } else {
+      Column(gap: space.md) {
+        what()
+        Row(justify: .end) { buttons() }
+      }
+    }
+    if is_pausing {
+      Confirm(
+        title: texts.pause,
+        text: texts.ask_pause_maintenance,
+        danger: false,
+        on answer => set_active(false),
+        on close => is_pausing = false,
+      )
+    }
+    if is_deleting {
+      Confirm(
+        title: texts.ask_delete_maintenance,
+        text: maintenance.title,
+        action: texts.delete,
+        on answer {
+          config.delete_maintenance(maintenance.id)
+          toasts.show(texts.deleted_done, tone: .success)
+        },
+        on close => is_deleting = false,
+      )
+    }
+  }
+  func what() -> View = Row(gap: space.lg, fill: true) {
+    Box(
+      size: 28px,
+      radius: radius.full,
+      background: stage_color(stage),
+      color: stage_color(stage).readable(),
+      align: .center,
+    ) {
+      Icon(
+        match stage {
+          case under_maintenance => .wrench
+          case scheduled => .calendar_clock
+          case inactive => .pause
+          case ended => .check
+          case unknown => .circle_question_mark
+        },
+        size: 16px,
+      )
+    }
+    Column(fill: true, min_width: 0px, gap: space.xxs) {
+      Text(maintenance.title, font: font.label, overflow: .ellipsis)
+      Text(texts.stage_name(stage), font: font.small, color: color.text_muted)
+      if times != "" {
+        Text(
+          if maintenance.strategy is .manual { times } else { "$times (${offset_text(offset)})" },
+          font: font.small.numeric,
+          color: color.text_muted,
+        )
+      }
+      Text(
+        "${plural(maintenance.monitors.count, "monitor")}, ${plural(maintenance.pages.count, "status page")}",
+        font: font.caption,
+        color: color.text_muted,
+      )
+    }
+  }
+
+  func buttons() -> View = Row(gap: space.sm) {
+    if maintenance.is_active {
+      Button(use Small, icon: .pause, on click => is_pausing = true) { texts.pause }
+    } else {
+      Button(use Small, use Primary, icon: .play, on click => set_active(true)) { texts.resume }
+    }
+    Commands {
+      MenuItem(text: texts.edit, icon: .square_pen, on click => go(.edit_maintenance(maintenance.id)))
+      MenuItem(text: texts.clone, icon: .copy, on click => go(.clone_maintenance(maintenance.id)))
+      MenuLine()
+      MenuItem(text: texts.delete, icon: .trash, danger: true, on click => is_deleting = true)
+    }
+  }
+}

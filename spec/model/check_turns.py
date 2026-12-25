@@ -746,6 +746,55 @@ def branches_that_depend_on_the_width():
 
 
 @scenario
+def a_height_that_nobody_uses():
+    """The panel uses only its width, so it hears of the new one in the frame in which its height has changed too."""
+    panel = Comp(
+        "Panel",
+        props={"children": []},
+        view=[Node("box", children=[Slot(lambda x: x.children)])],
+        watches=[(lambda x: x.width, lambda x: x.log(f"panel is {x.width} wide"))],
+    )
+
+    def lower(x):
+        x.log(f"low is {x.height} high")
+        x.emit("told")
+
+    low = Comp("Low", props={"high": 0}, view=[Node("box", {"height": lambda x: x.high})], watches=[(lambda x: x.height, lower)])
+    new = Comp("New", view=[text("new")], mounts=[logs("new is mounted")])
+    inside = [Use(low, {"high": lambda x: x.high}, {"told": lambda x: x.set(wide=300)})]
+    grow = text("grow", click=lambda x: x.set(high=150))
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"high": 100, "wide": 200},
+            view=[Node("column", children=[grow, Node("box", {"width": lambda x: x.wide}, [Use(panel, {"children": inside})]), If(lambda x: x.high > 100, [Use(new)])])],
+        )
+    )
+    m.run()
+    m.click("grow")
+    assert len(m.frames) == 2
+    return m
+
+
+@scenario
+def a_root_that_is_replaced():
+    """The instance stays the same when its root view is another one, so it hears of one other size in each frame."""
+
+    def mounted(x):
+        x.log(f"the {x.name} page is mounted")
+        x.defer_in_mount(lambda: x.log(f"the {x.name} page goes"))
+
+    one = Comp("Page", props={"name": ""}, view=[text(lambda x: x.name)], mounts=[mounted])
+    wide, middle, narrow = ([Node("box", {"width": width}, [Use(one, {"name": name})])] for name, width in (("wide", 500), ("middle", 300), ("narrow", 200)))
+    m = Machine()
+    m.open(Comp("App", view=[If(lambda x: x.width >= 800, wide, [If(lambda x: x.width >= 400, middle, narrow)])]))
+    m.run()
+    assert len(m.frames) == 3
+    return m
+
+
+@scenario
 def things_that_wait_for_a_size():
     cell = Comp("Cell", props={"number": 0}, loads={"content": Load((), lambda x: x.log(f"make cell {x.number}"))}, view=[text(lambda x: x.number)])
 

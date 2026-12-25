@@ -1,0 +1,69 @@
+//! Changing the time signatures of a song.
+
+import measures.{measure_around}
+import midi.{TimeSignature}
+import song.{Song, empty_song}
+
+/// The lower numbers a time signature can have.
+export const denominators: List<int> = [1, 2, 4, 8, 16, 32]
+
+export extend Song {
+  /// Adds one at the start of the measure around the tick. Gives nothing when there is one already.
+  mutating func add_signature(tick: int, numerator: int, denominator: int) -> int? {
+    let start = measure_around(measures, tick, timebase).tick
+    var track = conductor else { return none }
+    if track.time_signatures.any(e => e.tick == start) { return none }
+    let id = track.add_event(
+      start,
+      .meta(.time_signature(TimeSignature(numerator: numerator, denominator: denominator))),
+    )
+    update(track)
+    return id
+  }
+
+  mutating func change_signature(id: int, numerator: int, denominator: int) {
+    var track = conductor else { return }
+    let event = track.event(id) else { return }
+    if let signature = event.time_signature {
+      let changed = signature.with(numerator: numerator, denominator: denominator)
+      track.update_event(event.with(message: .meta(.time_signature(changed))))
+      update(track)
+    }
+  }
+
+  /// The one with this number. For a new one, it is 4/4.
+  func signature(id: int?) -> TimeSignature =
+    id.map(i => conductor?.event(i)?.time_signature ?? TimeSignature()) ?? TimeSignature()
+
+  mutating func remove_signatures(ids: Set<int>) {
+    var track = conductor else { return }
+    track.remove(ids)
+    update(track)
+  }
+}
+
+func signatures(song: Song) -> List<(int, int, int)> = (song.conductor?.time_signatures ?? []).compact_map(
+  e => e.time_signature.map(s => (e.tick, s.numerator, s.denominator)),
+)
+
+test "addTimeSignature snaps to the start of the measure" {
+  var song = empty_song()
+  expect song.add_signature(1920 * 2 + 500, 3, 4) != none
+  expect signatures(song) == [(0, 4, 4), (3840, 3, 4)]
+}
+
+test "addTimeSignature skips a measure that already has one" {
+  var song = empty_song()
+  let _ = song.add_signature(1920, 3, 4)
+  expect song.add_signature(2000, 5, 8) == none
+  expect signatures(song) == [(0, 4, 4), (1920, 3, 4)]
+}
+
+test "updateTimeSignature and removeTimeSignatures edit existing ones" {
+  var song = empty_song()
+  let id = song.add_signature(1920, 3, 4) ?? 0
+  song.change_signature(id, 7, 8)
+  expect signatures(song) == [(0, 4, 4), (1920, 7, 8)]
+  song.remove_signatures([id])
+  expect signatures(song) == [(0, 4, 4)]
+}

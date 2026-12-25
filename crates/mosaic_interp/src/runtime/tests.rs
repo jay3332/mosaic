@@ -6,7 +6,6 @@ use mosaic_ir::{CompId, FuncId, ServiceId};
 use mosaic_scene::Size;
 
 use super::time::TestTime;
-use super::time::Timer;
 use super::windows::Look;
 use super::{Runtime, turns::ROUNDS};
 use crate::code::Render;
@@ -158,21 +157,13 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let open: Vec<u32> = self
-                .windows()
-                .filter(|window| self.needs_frame(*window))
-                .collect();
-            let is_idle = open.is_empty() && !self.has_fresh();
-            let answered = self.go_on_with_known()
-                || {
-                    let finished = self.platform.finished();
-                    finished.is_some_and(|(id, answer)| {
-                        self.finished(id, answer);
-                        true
-                    })
-                }
-                // As in a window, what waits for no time goes on after the frame, and so after each `mount`.
-                || is_idle && self.fire_due_timers();
+            let answered = self.go_on_with_known() || {
+                let finished = self.platform.finished();
+                finished.is_some_and(|(id, answer)| {
+                    self.finished(id, answer);
+                    true
+                })
+            };
             if answered {
                 answers += 1;
                 frames = 0;
@@ -183,7 +174,11 @@ impl Runtime {
                 }
                 continue;
             }
-            if is_idle {
+            let open: Vec<u32> = self
+                .windows()
+                .filter(|window| self.needs_frame(*window))
+                .collect();
+            if open.is_empty() && !self.has_fresh() {
                 return Ok(frames + answers > 0);
             }
             frames += 1;
@@ -204,21 +199,6 @@ impl Runtime {
         }
     }
 
-    /// Lets those timers go on that wait for no time, such as `clock.sleep(0ms)`, whatever clock they go by. True if there was one.
-    fn fire_due_timers(&mut self) -> bool {
-        let is_due = |timer: &&Timer| timer.due <= self.time_of(timer.clock.as_ref());
-        let clock = self
-            .timers
-            .all()
-            .find(is_due)
-            .map(|timer| timer.clock.clone());
-        let Some(clock) = clock else {
-            return false;
-        };
-        self.fire_timers(clock.as_ref());
-        true
-    }
-
     fn endless<T>(&mut self, message: &str) -> Result<T, Trap> {
         let trap = Trap::new(Code::TurnEndless, message);
         self.stop(trap.clone());
@@ -236,6 +216,14 @@ impl Runtime {
     /// Lets the program run until it is idle, as it does after everything that a test does.
     pub(super) fn run_until_idle(&mut self) -> Result<(), Trap> {
         self.do_what_is_left().map(drop)
+    }
+
+    /// A test looks at the program, which first follows what the test has changed itself, such as the state of a service.
+    pub(super) fn follow_test(&mut self) -> Result<(), Trap> {
+        if self.is_in_turn || !self.is_unsettled() {
+            return Ok(());
+        }
+        self.run_until_idle()
     }
 
     /// The time of the clock that a window of a test has.

@@ -1,0 +1,120 @@
+//! Curves as lists of places, from points-on-curve.
+
+import vec.{Vec}
+
+/// How far a place is from the line between two others, squared.
+func distance_squared(place: Vec, from: Vec, to: Vec) -> float {
+  let squared = from.distance_squared(to)
+  if squared == 0.0 { return place.distance_squared(from) }
+  let t = ((place.x - from.x) * (to.x - from.x) + (place.y - from.y) * (to.y - from.y)) / squared
+  return place.distance_squared(from.toward(to, t.clamp(0.0, 1.0)))
+}
+
+/// Four places of a cubic curve: where it starts, its two handles, and where it ends.
+export struct Cubic {
+  from: Vec
+  out: Vec
+  into: Vec
+  to: Vec
+
+  /// The place at `t`, from 0 to 1.
+  func at(t: float) -> Vec {
+    let u = 1.0 - t
+    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+    return Vec(a * from.x + b * out.x + c * into.x + d * to.x, a * from.y + b * out.y + c * into.y + d * to.y)
+  }
+
+  /// How much it differs from a straight line, after "Offset Bézier curves" by Seant.
+  func bend() -> float {
+    let ux = 3.0 * out.x - 2.0 * from.x - to.x
+    let uy = 3.0 * out.y - 2.0 * from.y - to.y
+    let vx = 3.0 * into.x - 2.0 * to.x - from.x
+    let vy = 3.0 * into.y - 2.0 * to.y - from.y
+    return max(ux * ux, vx * vx) + max(uy * uy, vy * vy)
+  }
+
+  func halves() -> (Cubic, Cubic) {
+    let (q1, q2, q3) = (from.toward(out, 0.5), out.toward(into, 0.5), into.toward(to, 0.5))
+    let (r1, r2) = (q1.toward(q2, 0.5), q2.toward(q3, 0.5))
+    let middle = r1.toward(r2, 0.5)
+    return (Cubic(from, q1, r1, middle), Cubic(middle, r2, q3, to))
+  }
+
+  /// `places`, and the places on this curve, as many as it needs to look like one.
+  func added(places: List<Vec>, tolerance: float) -> List<Vec> {
+    if bend() >= tolerance {
+      let (first, second) = halves()
+      return second.added(first.added(places, tolerance), tolerance)
+    }
+    var out = places
+    // Two curves share a place, and that is enough.
+    if (out.last?.distance(from) ?? 2.0) > 1.0 { out.push(from) }
+    out.push(to)
+    return out
+  }
+}
+
+/// Places on curves that follow each other: a start, and then two handles and an end for each curve.
+export func points_on_curves(points: List<Vec>, tolerance: float = 0.15, distance: float = 0.0) -> List<Vec> {
+  var places: List<Vec> = []
+  var i = 0
+  while i + 3 < points.count {
+    places = Cubic(points[i], points[i + 1], points[i + 2], points[i + 3]).added(places, tolerance)
+    i += 3
+  }
+  return if distance > 0.0 { simplified(places, distance) } else { places }
+}
+
+/// Fewer places along the same way, none further off than `distance`. The Ramer–Douglas–Peucker algorithm.
+export func simplified(places: List<Vec>, distance: float) -> List<Vec> {
+  if places.is_empty { return places }
+  return [places[0]].concat(kept(places, 0, places.count - 1, distance))
+}
+
+/// What to keep of the places after `first` up to `last`.
+func kept(places: List<Vec>, first: int, last: int, distance: float) -> List<Vec> {
+  var furthest = 0.0
+  var at = first + 1
+  for i in first + 1..<last {
+    let away = distance_squared(places[i], places[first], places[last])
+    if away > furthest {
+      furthest = away
+      at = i
+    }
+  }
+  if furthest.sqrt() <= distance { return [places[last]] }
+  return kept(places, first, at, distance).concat(kept(places, at, last, distance))
+}
+
+/// Cubic curves through all of the points, after Catmull and Rom.
+export func curves_through(points: List<Vec>) -> List<Vec> {
+  if points.count == 3 { return [points[0], points[1], points[2], points[2]] }
+  let all = [points[0]].concat(points).concat([points[points.count - 1]])
+  var out = [all[0]]
+  for i in 1..<all.count - 2 {
+    let (before, from, to, after) = (all[i - 1], all[i], all[i + 1], all[i + 2])
+    out.push(Vec(from.x + (to.x - before.x) / 6.0, from.y + (to.y - before.y) / 6.0))
+    out.push(Vec(to.x + (from.x - after.x) / 6.0, to.y + (from.y - after.y) / 6.0))
+    out.push(to)
+  }
+  return out
+}
+
+test "a straight line stays two places" {
+  let line = [0, 1, 2, 3, 4].map(i => Vec(float(i) * 10.0, 0.0))
+  expect simplified(line, 0.5) == [Vec(0.0, 0.0), Vec(40.0, 0.0)]
+  expect points_on_curves([Vec(0.0, 0.0), Vec(10.0, 0.0), Vec(20.0, 0.0), Vec(30.0, 0.0)])
+    == [Vec(0.0, 0.0), Vec(30.0, 0.0)]
+}
+
+test "a corner is kept" {
+  let way = [Vec(0.0, 0.0), Vec(5.0, 0.2), Vec(10.0, 0.0), Vec(10.0, 10.0)]
+  expect simplified(way, 0.75) == [Vec(0.0, 0.0), Vec(10.0, 0.0), Vec(10.0, 10.0)]
+}
+
+test "a curve gets more places when it has to be exact" {
+  let arc = [Vec(0.0, 0.0), Vec(0.0, 50.0), Vec(100.0, 50.0), Vec(100.0, 0.0)]
+  expect points_on_curves(arc, tolerance: 10.0).count < points_on_curves(arc, tolerance: 0.15).count
+  let middle = Cubic(arc[0], arc[1], arc[2], arc[3]).at(0.5)
+  expect middle == Vec(50.0, 37.5)
+}

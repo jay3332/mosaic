@@ -1,0 +1,200 @@
+//! Words inside of shapes and on arrows: how much room they have, and how shapes grow with them.
+
+import elements.board.{Board}
+import elements.element.{Element, Kind, Side, Words}
+import elements.text.{Letters}
+import vec.{Vec}
+
+/// Between a shape and its text.
+const padding = 5.0
+
+/// How much smaller than an ellipse the box is that fits inside.
+const inscribed = 0.7071067811865476
+
+/// How large a text inside of a shape can be.
+export func room(container: Element, label: Element) -> Vec {
+  let (w, h) = (container.width, container.height)
+  return match container.kind {
+    case arrow =>
+      Vec(max(0.7 * w, label.words.size * 11.0), if h > padding * 16.0 { h } else { label.height })
+    case ellipse => Vec(
+      (w / 2.0 * 2.0.sqrt() + 0.5).floored() - padding * 2.0,
+      (h / 2.0 * 2.0.sqrt() + 0.5).floored() - padding * 2.0,
+    )
+    case diamond => Vec((w / 2.0 + 0.5).floored() - padding * 2.0, (h / 2.0 + 0.5).floored() - padding * 2.0)
+    case _ => Vec(w - padding * 2.0, h - padding * 2.0)
+  }
+}
+
+/// How large a shape has to be for a text of this size.
+export func size_for_label(size: float, kind: Kind) -> float {
+  let whole = -(-size).floored()
+  return match kind {
+    case ellipse => ((whole + padding * 2.0) / 2.0.sqrt() * 2.0 + 0.5).floored()
+    case arrow => whole + padding * 16.0
+    case diamond => 2.0 * (whole + padding * 2.0)
+    case _ => whole + padding * 2.0
+  }
+}
+
+/// A text at its place in a shape.
+export func placed_in(container: Element, label: Element) -> Element {
+  let space = room(container, label)
+  let share = match container.kind {
+    case ellipse => (1.0 - inscribed) / 2.0
+    case diamond => 0.25
+    case _ => 0.0
+  }
+  let corner =
+    Vec(container.x + padding + container.width * share, container.y + padding + container.height * share)
+  let shift = (side: Side, free: float) => match side {
+    case start => 0.0
+    case center => free / 2.0
+    case end => free
+  }
+  let x = corner.x + shift(label.words.across, space.x - label.width)
+  let y = corner.y + shift(label.words.down, space.y - label.height)
+  let half = Vec(label.width / 2.0, label.height / 2.0)
+  let middle = Vec(x, y).plus(half).turned(corner.plus(space.times(0.5)), container.angle).minus(half)
+  return label.with(x: middle.x, y: middle.y, angle: container.angle)
+}
+
+export extend Letters {
+  /// A text with its lines and its size. One with a fixed width breaks, and keeps the width.
+  func fitted(text: Element, width: float? = none) -> Element {
+    let words = text.words
+    let most = width ?? (if words.is_loose { float.infinity } else { text.width })
+    let lines = wrapped(words.original, words, most)
+    let size = size(lines, words)
+    return text.with(
+      width: if words.is_loose { size.x } else { text.width },
+      height: size.y,
+      words: words.with(text: lines),
+    )
+  }
+}
+
+export extend Board {
+  /// Breaks the lines of a text again, and makes its shape large enough. `height` is the height of the shape
+  /// without the text, so that it can also shrink again.
+  mutating func relabel(id: string, height: float? = none) {
+    let text = get(id) else { return }
+    let container = container_of(text) else { return change(id, e => letters.fitted(e)) }
+    let label = letters.fitted(text.with(width: 0.0), width: room(container, text).x)
+    let space = room(container, label)
+    if container.kind != .arrow {
+      let base = height ?? container.height
+      let needed = if label.height > room(container.with(height: base), label).y {
+        size_for_label(label.height, container.kind)
+      } else {
+        base
+      }
+      let wide =
+        if label.width > space.x { size_for_label(label.width, container.kind) } else { container.width }
+      change(container.id, e => e.sized(wide, needed, keeps: .zero))
+    }
+    let shape = get(container.id) ?? container
+    change(id, _ => if shape.kind == .arrow { label.with(angle: 0.0) } else { placed_in(shape, label) })
+  }
+
+  /// Works out the size of a text in a font that its breaks weren't made for. In a shape, they stay as long as the
+  /// lines are only a little too wide: a broken word would look worse than a line that comes near the edge.
+  mutating func remeasure(id: string) {
+    let text = get(id) else { return }
+    let container = container_of(text) else { return relabel(id) }
+    let size = letters.size(text.words.text, text.words)
+    let space = room(container, text)
+    if container.kind == .arrow || size.x > space.x * 1.25 || size.y > space.y { return relabel(id) }
+    change(id, e => placed_in(container, e.with(width: size.x, height: size.y)))
+  }
+
+  /// Fits the text into a shape that has another size now. If the shape has to grow for it, `keeps` stays.
+  mutating func refit(id: string, keeps: Vec = .zero, wraps: bool = true) {
+    let shape = get(id) else { return }
+    let old = label_of(shape) else { return }
+    let label = if wraps { letters.fitted(old, width: room(shape, old).x) } else { old }
+    if shape.kind == .arrow { return change(old.id, _ => label) }
+    if label.height > room(shape, label).y {
+      let height = size_for_label(label.height, shape.kind)
+      change(id, e => e.sized(e.width, height, keeps: keeps))
+    }
+    let now = get(id) ?? shape
+    change(old.id, _ => placed_in(now, label))
+  }
+}
+
+const card = Element(id: "card", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 50.0, label: "text")
+const words = Words(original: "Hello", container: "card", across: .center, down: .center)
+const text = Element(id: "text", kind: .text, x: 0.0, y: 0.0, words: words)
+
+func with_text(shape: Element, words: Words) -> Board {
+  var board = Board.of([shape, text.with(words: words)])
+  board.relabel("text")
+  return board
+}
+
+test "a text lies in the middle of its shape" {
+  for kind in [Kind.rectangle, Kind.ellipse, Kind.diamond] {
+    let board = with_text(card.with(kind: kind, width: 200.0, height: 120.0), words)
+    let label = board.get("text") ?? text
+    expect label.box.center.distance(Vec(100.0, 60.0)) < 0.6
+    expect label.words.text == "Hello"
+  }
+}
+
+test "a shape grows with its text, and shrinks again" {
+  let long = words.with(original: "Hello whats up with all of these words")
+  var board = with_text(card, long)
+  let lines = board.get("text")?.words.lines.count ?? 0
+  expect lines > 2
+  expect board.get("card")?.height == float(lines) * 25.0 + 10.0
+  board.change("text", e => e.with(words: words))
+  board.relabel("text", height: 50.0)
+  expect board.get("card")?.height == 50.0
+}
+
+test "a text from a file keeps its breaks if its font is only a little wider" {
+  let narrow = Board.of([
+    card.with(width: 60.0, height: 80.0),
+    text.with(words: words.with(original: "Signed in?", text: "Signed\nin?")),
+  ])
+  let letters = narrow.letters
+  let wide = letters.size("Signed", words).x
+  var board = narrow
+  board.change("card", e => e.with(width: wide * 0.9 + 10.0))
+  board.remeasure("text")
+  expect board.get("text")?.words.text == "Signed\nin?" && board.get("card")?.height == 80.0
+  board.change("card", e => e.with(width: wide * 0.7 + 10.0))
+  board.remeasure("text")
+  expect board.get("text")?.words.text != "Signed\nin?"
+}
+
+test "a text turns with its shape" {
+  let board = with_text(card.with(angle: 1.0, width: 200.0), words.with(across: .start))
+  let label = board.get("text") ?? text
+  expect label.angle == 1.0
+  let straight = placed_in(card.with(width: 200.0), label)
+  expect label.box.center.distance(straight.box.center.turned(Vec(100.0, 25.0), 1.0)) < 0.001
+}
+
+test "should compute container height for different shapes" {
+  expect size_for_label(150.0, .rectangle) == 160.0
+  expect size_for_label(150.0, .ellipse) == 226.0
+  expect size_for_label(150.0, .diamond) == 320.0
+}
+
+test "should return the room of different shapes" {
+  let wide = card.with(width: 178.0, height: 194.0)
+  expect room(wide, text) == Vec(168.0, 184.0)
+  expect room(wide.with(kind: .ellipse), text) == Vec(116.0, 127.0)
+  expect room(wide.with(kind: .diamond), text) == Vec(79.0, 87.0)
+  expect room(wide.with(kind: .arrow), text).x == 220.0
+}
+
+test "a loose text is as wide as its longest line" {
+  let loose = Letters().fitted(text.with(words: words.with(original: "one\nand more", container: none)))
+  expect loose.width == Letters().line_width("and more", words)
+  expect loose.height == 50.0
+  let narrow = loose.with(width: 50.0, words: loose.words.with(is_loose: false))
+  expect Letters().fitted(narrow).words.lines == ["one", "and", "more"]
+}

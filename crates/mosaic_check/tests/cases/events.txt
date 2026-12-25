@@ -340,7 +340,7 @@ component Field {
 >> call.arguments 4:28 `)`: `change` also needs `at: int`
 >>   2:31 `at`: declared here
 >> type.mismatch 4:38 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 4:38 `1` -> `"1"`
+>>   fix (likely): write it as a text: 4:38 `1` -> `"1"`
 >> call.order 4:84 `1`: an argument without a name can't follow one with a name
 >>   fix (likely): name it `at`: 4:84 `` -> `at: `
 >> type.void 4:92 `change("b")`: `change` doesn't give a value
@@ -625,3 +625,36 @@ component Page {
 >>   fix (certain): remove `() =>`: 4:24 `() => ` -> ``
 >> syntax.handler 5:24 `() => `: what follows `=>` runs when the event happens; it is not a function
 >>   fix (certain): remove `() =>`: 5:24 `() => ` -> ``
+
+## a task that may fail, where nothing can wait
+component Press { property press: () -> void = () => {}  Button(on click => press()) { "Go" } }
+service store {
+  consume files
+  async func save() -> Result<void, FileError> { return await files.write("a", "b") }
+  func go() { save() }
+  func short() = save()
+  func fine() { let _ = save() }
+  async func waits() {
+    let _ = save()
+    let _ = await save()
+    let _ = spawn save()
+  }
+}
+component Main {
+  consume store
+  Column {
+    Press(press: () => store.save())
+    Press(press: () => { let _ = store.save() })
+    Button(on click { let _ = store.save() }) { "a" }
+    Button(on click { let _ = await store.save() }) { "b" }
+  }
+}
+>> warning statement.lost_error 5:15 `save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
+>> warning statement.lost_error 6:18 `save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
+>> async.forgotten 9:13 `save()`: `save` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait until it has ended: 9:13 `` -> `await `
+>>   fix (likely): let it run on its own: 9:13 `` -> `spawn `
+>> warning statement.lost_error 17:24 `store.save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look

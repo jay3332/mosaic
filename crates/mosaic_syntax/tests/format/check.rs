@@ -213,6 +213,12 @@ pub fn long_lines(text: &str) -> Vec<String> {
         let mut has_last_text = false;
         let mut code_ends = start;
         while let Some(token) = tokens.next_if(|t| (t.span.start as usize) < end) {
+            // The name in `Reply(200, body: "a long text")` belongs to the text.
+            let is_name = tokens.peek().is_some_and(|t| t.kind == TokenKind::Colon);
+            if after_comma && (is_name || token.kind == TokenKind::Colon) {
+                code_ends = token.span.end as usize;
+                continue;
+            }
             let closes = matches!(
                 token.kind,
                 TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace | TokenKind::Comma
@@ -229,7 +235,8 @@ pub fn long_lines(text: &str) -> Vec<String> {
                 TokenKind::AmpAmp
                 | TokenKind::PipePipe
                 | TokenKind::Plus
-                | TokenKind::QuestionQuestion => breaks |= in_string == 0,
+                // At the beginning of a line it is broken there already.
+                | TokenKind::QuestionQuestion => breaks |= in_string == 0 && code_ends > start,
                 _ => {}
             }
             code_ends = token.span.end as usize;

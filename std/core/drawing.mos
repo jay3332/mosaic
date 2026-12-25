@@ -63,7 +63,7 @@ struct PathReader {
         let base = if is_relative { from } else { Point.zero }
         var kind = letter
         match letter {
-          case 'M' | 'm' => {
+          case 'M' | 'm' {
             kind = 'M'
             from = point(base)?
             start = from
@@ -71,19 +71,19 @@ struct PathReader {
             // More points after it are lines.
             letter = if is_relative { 'l' } else { 'L' }
           }
-          case 'L' | 'l' => {
+          case 'L' | 'l' {
             from = point(base)?
             path.line_to(from)
           }
-          case 'H' | 'h' => {
+          case 'H' | 'h' {
             from = Point(base.x + number()? * 1px, from.y)
             path.line_to(from)
           }
-          case 'V' | 'v' => {
+          case 'V' | 'v' {
             from = Point(from.x, base.y + number()? * 1px)
             path.line_to(from)
           }
-          case 'C' | 'c' | 'S' | 's' => {
+          case 'C' | 'c' | 'S' | 's' {
             kind = 'C'
             let first = if letter == 'C' || letter == 'c' {
               point(base)?
@@ -96,7 +96,7 @@ struct PathReader {
             from = point(base)?
             path.cubic_to(first, control, from)
           }
-          case 'Q' | 'q' | 'T' | 't' => {
+          case 'Q' | 'q' | 'T' | 't' {
             kind = 'Q'
             control = if letter == 'Q' || letter == 'q' {
               point(base)?
@@ -108,21 +108,22 @@ struct PathReader {
             from = point(base)?
             path.quad_to(control, from)
           }
-          case 'A' | 'a' => {
+          case 'A' | 'a' {
             let rx = number()?
             let ry = number()?
             let turn = number()? * 1deg
             let is_large = flag()?
             let is_clockwise = flag()?
             let end = point(base)?
-            path.commands = path.commands.concat(arc_curves(from, end, rx.abs(), ry.abs(), turn, is_large, is_clockwise))
+            path.commands =
+              path.commands.concat(arc_curves(from, end, rx.abs(), ry.abs(), turn, is_large, is_clockwise))
             from = end
           }
-          case 'Z' | 'z' => {
+          case 'Z' | 'z' {
             path.close()
             from = start
           }
-          case _ => { return none }
+          case _ { return none }
         }
         last = kind
         if letter == 'Z' || letter == 'z' || !has_number() { break }
@@ -134,8 +135,8 @@ struct PathReader {
   mutating func skip() {
     while at < chars.count {
       match chars[at] {
-        case ' ' | ',' | '\n' | '\r' | '\t' | '\u{c}' => { at += 1 }
-        case _ => { return }
+        case ' ' | ',' | '\n' | '\r' | '\t' | '\u{c}' { at += 1 }
+        case _ { return }
       }
     }
   }
@@ -234,9 +235,11 @@ func arc_curves(
     let (next_s, next_c) = (angle.sin(), angle.cos())
     // The end is given, so it is reached exactly.
     let to = if i == count { end } else { place(next_c, next_s) }
-    curves.push(
-      .cubic(place(c - handle * s, s + handle * c), place(next_c + handle * next_s, next_s - handle * next_c), to),
-    )
+    curves.push(.cubic(
+      place(c - handle * s, s + handle * c),
+      place(next_c + handle * next_s, next_s - handle * next_c),
+      to,
+    ))
     s = next_s
     c = next_c
   }

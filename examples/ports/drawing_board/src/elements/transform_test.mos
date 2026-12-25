@@ -1,0 +1,164 @@
+//! What pulling handles does, with the numbers of the original's tests.
+
+import elements.board.{Board}
+import elements.element.{Element, Kind, Words}
+import elements.handles.{Handle}
+import elements.transform.{Stretch}
+import vec.{Bounds, Vec}
+
+const card = Element(id: "card", kind: .rectangle, x: 0.0, y: 0.0, width: 200.0, height: 100.0)
+
+/// Pulls a handle by a distance, from where it is.
+func pull(board: Board, ids: List<string>, by: Stretch, x: float, y: float) -> Board {
+  let box = board.bounds_of(ids.compact_map(id => board.get(id)))
+  let side = by.handle.side
+  let from = Vec(box.center.x + side.0 * box.width / 2.0, box.center.y + side.1 * box.height / 2.0)
+  return board.stretched(ids, from.plus(Vec(x, y)), by) ?? board
+}
+
+func box_after(by: Stretch, x: float, y: float) -> Bounds {
+  let box = pull(Board.of([card]), ["card"], by, x, y).get("card")?.box ?? card.box
+  let whole = (n: float) => (n * 1000.0).round()
+  return Bounds(
+    float(whole(box.left)) / 1000.0,
+    float(whole(box.top)) / 1000.0,
+    float(whole(box.width)) / 1000.0,
+    float(whole(box.height)) / 1000.0,
+  )
+}
+
+func with_label(shape: Element, text: string) -> Board {
+  let words = Words(original: text, container: shape.id, across: .center, down: .center)
+  let label = Element(id: "label", kind: .text, x: 0.0, y: 0.0, words: words)
+  var board = Board.of([shape.with(label: "label"), label])
+  board.relabel("label")
+  return board
+}
+
+func center_of(board: Board, id: string) -> Vec = board.get(id)?.box.center ?? .zero
+
+/// Here a box is written as left, top, width and height.
+test "resizes" {
+  expect box_after(Stretch(.top), 10.0, -27.0) == Bounds(0.0, -27.0, 200.0, 127.0)
+  expect box_after(Stretch(.right), 67.0, -45.0) == Bounds(0.0, 0.0, 267.0, 100.0)
+  expect box_after(Stretch(.bottom), -50.0, -39.0) == Bounds(0.0, 0.0, 200.0, 61.0)
+  expect box_after(Stretch(.left), 20.0, 90.0) == Bounds(20.0, 0.0, 180.0, 100.0)
+  expect box_after(Stretch(.top_right), 5.0, -33.0) == Bounds(0.0, -33.0, 205.0, 133.0)
+  expect box_after(Stretch(.bottom_right), -30.0, -81.0) == Bounds(0.0, 0.0, 170.0, 19.0)
+  expect box_after(Stretch(.bottom_left), 37.0, 25.0) == Bounds(37.0, 0.0, 163.0, 125.0)
+  expect box_after(Stretch(.top_left), -34.0, 42.0) == Bounds(-34.0, 42.0, 234.0, 58.0)
+}
+
+test "flips while resizing" {
+  expect box_after(Stretch(.top_right), -250.0, 125.0) == Bounds(-50.0, 100.0, 50.0, 25.0)
+  expect box_after(Stretch(.bottom_right), -283.0, -58.0) == Bounds(-83.0, 0.0, 83.0, 42.0)
+  expect box_after(Stretch(.bottom_left), 40.0, -123.0) == Bounds(40.0, -23.0, 160.0, 23.0)
+  expect box_after(Stretch(.top_left), 270.0, 133.0) == Bounds(200.0, 100.0, 70.0, 33.0)
+}
+
+test "resizes with locked aspect ratio" {
+  expect box_after(Stretch(.bottom_right, keeps_ratio: true), 100.0, 10.0) == Bounds(0.0, 0.0, 300.0, 150.0)
+  expect box_after(Stretch(.top, keeps_ratio: true), 30.0, 50.0) == Bounds(50.0, 50.0, 100.0, 50.0)
+}
+
+test "resizes from center" {
+  expect box_after(Stretch(.top_left, is_centered: true), 20.0, 10.0) == Bounds(20.0, 10.0, 160.0, 80.0)
+  expect box_after(Stretch(.right, is_centered: true), 15.0, 43.0) == Bounds(-15.0, 0.0, 230.0, 100.0)
+}
+
+test "resizes with a label" {
+  for kind in [Kind.rectangle, Kind.ellipse, Kind.diamond] {
+    let board = with_label(card.with(kind: kind), "Hello")
+    let wide = pull(board, ["card"], Stretch(.bottom_right), 50.0, 50.0)
+    expect center_of(wide, "label").distance(center_of(wide, "card")) < 0.8
+    expect wide.get("label")?.words.size == 20.0
+    let turned = pull(board, ["card"], Stretch(.right), -500.0, 0.0)
+    expect turned.get("card")?.box == Bounds(-300.0, 0.0, 0.0, 100.0)
+    expect center_of(turned, "label").distance(center_of(turned, "card")) < 0.8
+    let even = pull(board, ["card"], Stretch(.bottom_right, keeps_ratio: true), -500.0, 0.0)
+    expect even.get("card")?.height == 150.0
+    expect (even.get("label")?.words.size ?? 0.0) > 20.0
+  }
+}
+
+test "resizes from center with a label of several lines, with respect to the least height" {
+  let board = with_label(card, "hello\nhello\nhello\nhello\nhello")
+  let middle = center_of(board, "card").y
+  for (handle, by) in [(Handle.top, 100.0), (Handle.bottom, -100.0)] {
+    let small = pull(board, ["card"], Stretch(handle, is_centered: true), 0.0, by)
+    expect (center_of(small, "card").y - middle).abs() < 0.001
+    expect small.get("card")?.height == 135.0
+  }
+}
+
+test "a corner makes a text larger, and a side breaks its lines" {
+  let words = Words(original: "hello world", text: "hello world")
+  var board = Board.of([Element(id: "t", kind: .text, x: 0.0, y: 0.0, words: words)])
+  board.relabel("t")
+  let old = board.get("t") ?? card
+  let large = pull(board, ["t"], Stretch(.bottom_right), 30.0, 25.0).get("t") ?? card
+  expect large.words.size == 40.0 && (large.width - old.width * 2.0).abs() < 0.001
+  let narrow = pull(board, ["t"], Stretch(.right), 60.0 - old.width, 0.0).get("t") ?? card
+  expect narrow.words.lines == ["hello", "world"] && narrow.width == 60.0 && narrow.height == 50.0
+  expect !narrow.words.is_loose
+}
+
+test "a line keeps the corner that isn't pulled" {
+  let points = [Vec.zero, Vec(-40.0, 40.0), Vec(20.0, 20.0), Vec(-20.0, 100.0)]
+  let line = Element(id: "l", kind: .line, x: 60.0, y: 0.0, width: 60.0, height: 100.0, points: points)
+  for angle in [0.0, 0.7] {
+    let turned = line.with(angle: angle)
+    let board = Board.of([turned])
+    let box = board.frame(turned)
+    let corner = Vec(box.right, box.bottom).turned(box.center, angle)
+    let next = board.stretched(["l"], corner.plus(Vec(35.0, 20.0)), Stretch(.bottom_right)) ?? board
+    let after = next.get("l") ?? line
+    let now = next.frame(after)
+    expect now.width > box.width
+    let old = Vec(box.left, box.top).turned(box.center, angle)
+    expect Vec(now.left, now.top).turned(now.center, angle).distance(old) < 0.001
+    expect Vec(now.right, now.bottom).turned(now.center, angle).distance(corner.plus(Vec(35.0, 20.0))) < 0.001
+  }
+}
+
+test "several elements grow together" {
+  let diamond = card.with(id: "diamond", kind: .diamond, x: 140.0, y: 40.0, width: 80.0, height: 80.0)
+  let ellipse = card.with(id: "ellipse", kind: .ellipse, x: 40.0, y: 100.0, width: 80.0, height: 60.0)
+  let board = Board.of([card.with(width: 100.0, height: 80.0), diamond, ellipse])
+  let scale = 1.0 + 50.0 / 220.0
+  let all = ["card", "diamond", "ellipse"]
+  let next = pull(board, all, Stretch(.bottom_right, keeps_ratio: true), 50.0, 30.0)
+  let near = (id: string, x: float, y: float, width: float) => {
+    let box = next.get(id)?.box ?? card.box
+    return (box.left - x * scale).abs() < 0.001
+      && (box.top - y * scale).abs() < 0.001
+      && (box.width - width * scale).abs() < 0.001
+  }
+  expect near("card", 0.0, 0.0, 100.0)
+  expect near("diamond", 140.0, 40.0, 80.0)
+  expect near("ellipse", 40.0, 100.0, 80.0)
+}
+
+test "turning over changes the angle" {
+  let board = Board.of([card.with(angle: float.pi / 6.0), card.with(id: "b", x: 300.0, y: 50.0)])
+  let next = board.flipped(["card", "b"], is_level: true)
+  expect ((next.get("card")?.angle ?? 0.0) - float.pi * 11.0 / 6.0).abs() < 0.0001
+  expect center_of(next, "card").x > center_of(next, "b").x
+  let twice = next.flipped(["card", "b"], is_level: true)
+  expect (twice.get("card")?.at ?? .zero).distance(.zero) < 0.001
+}
+
+test "a pull turns an element, in steps with Shift" {
+  let board = Board.of([card])
+  let half = board.turned_to(["card"], Vec(300.0, 50.0), .zero, steps: false).get("card")?.angle ?? 0.0
+  expect (half - float.pi / 2.0).abs() < 0.0001
+  let stepped = board.turned_to(["card"], Vec(300.0, 40.0), .zero, steps: true).get("card")?.angle ?? 0.0
+  expect (stepped - float.pi / 2.0).abs() < 0.0001
+}
+
+test "several elements turn around their common center" {
+  let board = Board.of([card, card.with(id: "b", x: 200.0)])
+  let next = board.turned_to(["card", "b"], Vec(500.0, 50.0), Vec(200.0, 50.0), steps: false)
+  expect center_of(next, "card").distance(Vec(200.0, -50.0)) < 0.001
+  expect center_of(next, "b").distance(Vec(200.0, 150.0)) < 0.001
+}

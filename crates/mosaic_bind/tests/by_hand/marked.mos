@@ -1,0 +1,15 @@
+//! Markdown to HTML.
+
+export extern js "marked" version "18" {
+  struct MarkedOptions {
+    /// Turns single line breaks into `<br>`.
+    breaks: bool? = none
+    gfm: bool? = none
+    pedantic: bool? = none
+    silent: bool? = none
+  }
+
+  func parse(markdown: string, options: MarkedOptions? = none) -> string
+  func parseInline(markdown: string, options: MarkedOptions? = none) -> string
+  func setOptions(options: MarkedOptions)
+}

@@ -1,0 +1,55 @@
+//! What people decided, for all screens. Every change is kept at once.
+
+import archive.{archive}
+import maintenance.{Maintenance}
+import monitor.{Monitor}
+import public_page.{Incident, PublicPage}
+import setup.{Settings, Setup}
+import tags.{Label, Tag}
+import tree.{Tree}
+
+export service config {
+  consume archive
+  consume clock
+  state all: Setup = archive.load_setup(clock.now())
+
+  computed monitors: List<Monitor> = all.monitors
+  computed tree: Tree = all.tree
+  computed tags: List<Tag> = all.tags
+  computed maintenances: List<Maintenance> = all.maintenances
+  computed pages: List<PublicPage> = all.pages
+  computed settings: Settings = all.settings
+
+  watch all { archive.save_setup(all) }
+
+  func save_monitor(monitor: Monitor, labels: List<Label>) -> int = all.save_monitor(monitor, labels)
+  func set_active(ids: List<int>, is_active: bool) { all.set_active(ids, is_active) }
+  func move_monitor(id: int, into: int?) -> bool = all.move_monitor(id, into)
+  func delete_monitor(id: int, with_children: bool) -> int = all.delete_monitor(id, with_children).count
+
+  func add_tag(name: string, color: Color) -> int = all.add_tag(name, color)
+  func save_tag(tag: Tag, on: List<int>) { all.save_tag(tag, on) }
+  func delete_tag(id: int) { all.delete_tag(id) }
+
+  func save_maintenance(maintenance: Maintenance) { all.save_maintenance(maintenance) }
+  func set_maintenance_active(id: int, is_active: bool) { all.set_maintenance_active(id, is_active) }
+  func delete_maintenance(id: int) { all.delete_maintenance(id) }
+
+  func add_page(title: string, slug: string) -> Result<string, string> = all.add_page(title, slug)
+  func save_page(page: PublicPage) -> Result<string, string> = all.save_page(page)
+  func delete_page(id: int) { all.delete_page(id) }
+
+  func save_incident(page: int, incident: Incident) -> Result<void, string> =
+    all.save_incident(page, incident, clock.now())
+  func resolve_incident(page: int, id: int) { all.resolve_incident(page, id, clock.now()) }
+  func delete_incident(page: int, id: int) { all.delete_incident(page, id) }
+
+  func set_settings(settings: Settings) { all.settings = settings }
+  func new_id() -> int = all.new_id()
+
+  /// Opens a group in the list, or closes it.
+  func open_groups(ids: List<int>, is_open: bool) {
+    let others = all.settings.open_groups.filter(g => !ids.contains(g))
+    all.settings.open_groups = if is_open { others.concat(ids) } else { others }
+  }
+}

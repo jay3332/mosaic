@@ -1,0 +1,125 @@
+//! The small pictures in the panel. They are drawn by the same code as the board, so they show what will come.
+
+import elements.element.{Arrowhead, Dash, Element, Look}
+import elements.marks.{marks_of}
+import sloppy.sketcher.{Fill}
+import ui.picture.{Strokes}
+import vec.{Vec}
+
+component Sample {
+  property element: Element
+  property tint: Color
+  Strokes(
+    width: 1px * max(element.width, 1.0),
+    height: 1px * max(element.height, 1.0),
+    marks: marks_of(element),
+    corner: .zero,
+    pivot: .zero,
+    angle: 0.0,
+    stroke: tint,
+    background: tint,
+    paper: .clear,
+    hole: none,
+  )
+}
+
+const calm = Look(stroke: "#000000", width: 1.5, roughness: 0.0)
+const box = Element(id: "", kind: .rectangle, x: 0.0, y: 0.0, width: 18.0, height: 18.0, look: calm, seed: 3)
+const line = box.with(kind: .line, height: 0.0, points: [.zero, Vec(18.0, 0.0)])
+
+export component FillSample {
+  property fill: Fill
+  property tint: Color
+  Sample(
+    element: box.with(
+      look: calm.with(background: "#000000", fill: fill, width: 1.0),
+      roundness: .adaptive(4.0),
+    ),
+    tint: tint,
+  )
+}
+
+export component WidthSample {
+  property width: float
+  property tint: Color
+  Sample(element: line.with(look: calm.with(width: width)), tint: tint)
+}
+
+draw Dashes(dash: Dash, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let y = size.height / 2
+    let pattern: List<px> = match dash {
+      case solid => []
+      case dashed => [4px, 3px]
+      case dotted => [0.5px, 3.5px]
+    }
+    canvas.line(Point(1px, y), Point(size.width - 1px, y), Stroke(1.8px, tint, cap: .round, dash: pattern))
+  }
+}
+
+/// Dashes as they are would be too long for so small a picture.
+export component DashSample {
+  property dash: Dash
+  property tint: Color
+  Dashes(width: 20px, height: 10px, dash: dash, tint: tint)
+}
+
+/// A wave, drawn by a calm, a normal and a wild hand. So small a line would hardly tremble, so it does twice as much.
+export component RoughnessSample {
+  property roughness: float
+  property tint: Color
+  Sample(
+    element: line.with(
+      width: 20.0,
+      height: 10.0,
+      points: [Vec(0.0, 8.0), Vec(6.0, 1.0), Vec(12.0, 9.0), Vec(20.0, 2.0)],
+      roundness: .proportional,
+      look: calm.with(roughness: roughness * 2.0),
+      seed: 7,
+    ),
+    tint: tint,
+  )
+}
+
+/// The corner of a shape.
+export component EdgeSample {
+  property is_round: bool
+  property tint: Color
+  Sample(
+    element: box.with(width: 16.0, height: 16.0, roundness: if is_round { .adaptive(6.0) } else { none }),
+    tint: tint,
+  )
+}
+
+export component ArrowSample {
+  property is_round: bool
+  property tint: Color
+  Sample(
+    element: line.with(
+      kind: .arrow,
+      height: 12.0,
+      points: [Vec(0.0, 13.0), Vec(5.0, 3.0), Vec(18.0, 3.0)],
+      roundness: if is_round { .proportional } else { none },
+      end_head: .arrow,
+    ),
+    tint: tint,
+  )
+}
+
+export component HeadSample {
+  property head: Arrowhead?
+  property at_start: bool
+  property tint: Color
+  /// The middle of a circle is where the line ends, so it needs room there.
+  computed room: float = if head == .circle || head == .circle_outline { 5.0 } else { 0.0 }
+  Sample(
+    element: line.with(
+      kind: .arrow,
+      width: 22.0,
+      points: if at_start { [Vec(room, 0.0), Vec(22.0, 0.0)] } else { [.zero, Vec(22.0 - room, 0.0)] },
+      start_head: if at_start { head } else { none },
+      end_head: if at_start { none } else { head },
+    ),
+    tint: tint,
+  )
+}

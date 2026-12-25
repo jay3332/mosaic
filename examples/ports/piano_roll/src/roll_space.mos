@@ -1,0 +1,91 @@
+//! Where ticks and keys are in the picture of the roll, and which notes are seen.
+
+import axes.{KeyAxis, TimeAxis}
+import measures.{Measure, beats_in}
+import track.{Note}
+
+export struct RollSpace {
+  /// Pixels of a tick, and of a key.
+  per_tick: float
+  per_key: float
+  left: int
+  top: int
+
+  static func of(time: TimeAxis, keys: KeyAxis) -> RollSpace =
+    RollSpace(per_tick: time.scale, per_key: keys.scale, left: time.offset, top: keys.offset)
+
+  func x(tick: int) -> px = 1px * (float(tick) * per_tick - float(left))
+  func y(key: int) -> px = 1px * (float(127 - key) * per_key - float(top))
+
+  func note_rect(note: Note) -> Rect = Rect(
+    x: x(note.tick),
+    y: y(note.number),
+    width: 1px * (float(note.duration) * per_tick),
+    height: 1px * per_key,
+  )
+
+  /// Drums have no length: they are circles around their start.
+  func drum_rect(note: Note) -> Rect =
+    Rect(x: x(note.tick) - 1px * per_key / 2, y: y(note.number), width: 1px * per_key, height: 1px * per_key)
+
+  func rect(note: Note, is_drum: bool) -> Rect = if is_drum { drum_rect(note) } else { note_rect(note) }
+}
+
+/// A line in the roll and in everything below it.
+export struct BeatLine {
+  x: px
+  is_measure: bool
+  /// The number of the measure in the song, from 1 on.
+  label: string? = none
+}
+
+/// Lines for all beats in the view. When they would be too close, only those of measures are left, and every second
+/// one has a number.
+export func beat_lines(measures: List<Measure>, timebase: int, time: TimeAxis) -> List<BeatLine> {
+  let beats = beats_in(measures, timebase, time.from.floor(), time.to.ceil())
+  let places = beats.map(b => 1px * time.x_of(float(b.tick)).round())
+  let is_tight = places.count > 1 && places[1] - places[0] <= 5px
+  return beats
+    .zip(places)
+    .filter(p => !is_tight || p.0.beat == 0)
+    .map(
+      p => BeatLine(
+        x: p.1,
+        is_measure: p.0.beat == 0,
+        label: if p.0.beat == 0 && (!is_tight || p.0.measure % 2 == 0) { "${p.0.measure + 1}" } else { none },
+      ),
+    )
+}
+
+/// The note at a point, the last one when several lie on each other.
+export func note_at(notes: List<Note>, point: Point, space: RollSpace, is_drum: bool) -> Note? =
+  notes.filter(n => space.rect(n, is_drum).contains(point)).last
+
+const sample: Note = Note(id: 1, tick: 960, duration: 480, number: 60, velocity: 100)
+const usual: RollSpace = RollSpace.of(TimeAxis(), KeyAxis())
+
+test "a note is where its tick and its key are" {
+  expect usual.note_rect(sample) == Rect(x: 96px, y: 160px, width: 48px, height: 16px)
+  expect usual.drum_rect(sample) == Rect(x: 88px, y: 160px, width: 16px, height: 16px)
+}
+
+test "the upper one of two notes is pressed" {
+  let over = sample.with(id: 2, tick: 1200)
+  expect note_at([sample, over], Point(130px, 165px), usual, false)?.id == 2
+  expect note_at([sample, over], Point(100px, 165px), usual, false)?.id == 1
+  expect note_at([sample, over], Point(100px, 180px), usual, false) == none
+}
+
+test "a line for each beat" {
+  let lines = beat_lines([Measure()], 480, TimeAxis(width: 250.0, end: 48000))
+  expect lines.map(l => l.x) == [0px, 48px, 96px, 144px, 192px, 240px]
+  expect lines.map(l => l.is_measure) == [true, false, false, false, true, false]
+  expect lines.compact_map(l => l.label) == ["1", "2"]
+}
+
+test "only measures when beats are too close" {
+  let measures = [Measure(numerator: 6, denominator: 8)]
+  let lines = beat_lines(measures, 480, TimeAxis(zoom: 0.15, width: 100.0, end: 48000))
+  expect lines.map(l => l.x) == [0px, 22px, 43px, 65px, 86px]
+  expect lines.map(l => l.label) == ["1", none, "3", none, "5"]
+}

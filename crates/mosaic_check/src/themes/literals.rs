@@ -37,6 +37,7 @@ enum Known {
 /// How far something may be away to be proposed.
 const FAR_LENGTH: f64 = 0.5;
 const FAR_COLOR: f64 = 0.2;
+const FAR_ALPHA: u32 = 64;
 const FAR_FONT: f64 = 0.35;
 const FAR_MOTION: f64 = 1.0;
 
@@ -45,8 +46,13 @@ impl Known {
     fn distance(self, token: Self) -> Option<f64> {
         let near = |distance: f64, far: f64| (distance <= far).then_some(distance);
         let part = |a: f64, b: f64| (a - b).abs() / a.abs().max(1.0);
+        let alpha = |color: u32| color & 255;
         match (self, token) {
             (Self::Length(a), Self::Length(b)) => near(part(a, b), FAR_LENGTH),
+            // `#000000` isn't close to `.clear`, although that is black, too.
+            (Self::Color(a, _), Self::Color(b, _)) if alpha(a).abs_diff(alpha(b)) > FAR_ALPHA => {
+                None
+            }
             (Self::Color(_, a), Self::Color(_, b)) => {
                 let parts = a.iter().zip(b).map(|(a, b)| (a - b) * (a - b));
                 near(parts.sum::<f64>().sqrt(), FAR_COLOR)
