@@ -49,7 +49,7 @@ draw Aurora(time: Duration, low: Color, high: Color) {
 - Without a GPU the same function runs on the CPU: in parallel bands once it is compiled, and on one thread while it is interpreted. Only a card counts the rounds.
 - An effect sees what is in the same group: what is behind it since the nearest view around it that has `opacity`, `blur` or `blend`. Terminals leave effects out.
 - In browsers all shaders share one WebGL 2 context, because a page can only have about 16. Where there is none, the function runs as JavaScript for each pixel, with the same colors. No browser tells a page what is behind an element, so for an effect
-  the runtime paints that once more into a canvas, from what the page says about itself, whenever something there may have changed. This leaves out what is typed into a field, lines under texts, what is selected, and pictures from other servers. A
+  the runtime paints that once more into a canvas, from what the page says about itself, whenever something there may have changed. This leaves out what is typed into a field, lines under texts, the … of a text that is cut off, what is selected, and pictures from other servers. A
   picture from another server can only be read by `pixel` if that server allows it (CORS), and is clear otherwise.
 
 ## 3 3D

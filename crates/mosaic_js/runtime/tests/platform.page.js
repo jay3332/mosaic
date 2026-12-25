@@ -342,6 +342,15 @@ test('pictures from numbers', async () => {
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
 });
+test('pictures from one number for each pixel', () => {
+  const make = (...values) => m.valuesOf(values, 3), p = make(0, .5, 1, -1, 2, NaN), grays = [0, 128, 255, 0, 255, 0].flatMap(x => [x, x, x, 255]);
+  same([...m.canvasOf(p).getContext('2d').getImageData(0, 0, 3, 2).data], grays), same([p._width, p._height, make(1, 2)._height], [3, 2, 0]);
+  // Not a number is the same as itself, and the two zeros are two values.
+  same([m.samePicture(p, make(0, .5, 1, -1, 2, NaN)), m.samePicture(make(0, 0, 0), make(0, -0, 0)), m.samePicture(m.valuesOf([0, 0, 0, 0], 1), m.pixelsOf([0, 0, 0, 0], 1))], [true, false, false]);
+  same(new Set([p, make(0, 0, 0), make(0, -0, 0), make(0, .5, 1), m.pixelsOf([0, 0, 0], 3)].map(m.keyOfPicture)).size, 5);
+  // Where a text is wanted it is an address.
+  same([String(p).slice(0, 22), String(make(1)), `${m.valuesOf([1], 1)}` === String(m.pixelsOf([255, 255, 255, 255], 1))], ['data:image/png;base64,', 'data:,', true]);
+});
 test('another time zone', () => {
   const { getTimezoneOffset } = Date.prototype;
   let summer = 0, heard = 0;
