@@ -78,7 +78,10 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
         has_stopped = shown.has_stopped();
     }
     tell::release();
-    result.map_err(|why| Failure::tool(format!("the terminal can't be used: {why}")))?;
+    result.map_err(|why| {
+        let why = mosaic_tools::files::describe(&why);
+        Failure::tool(format!("the terminal can't be used: {why}"))
+    })?;
     if let Some(why) = terminal.show.why {
         tell::note(why);
     }
