@@ -25,6 +25,9 @@ use mosaic_locale::data;
 
 use super::{Font, is_same};
 
+#[cfg(test)]
+mod truth;
+
 /// What a program shows with its fonts.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Shown {
@@ -44,28 +47,7 @@ pub fn letters(program: &Program) -> Option<Letters> {
 impl Shown {
     /// Looks at a program after `mono` and `opt`.
     pub fn of(program: &Program) -> Self {
-        let lang = &program.lang.structs;
-        let font = lang.iter().find(|(name, _)| name == "Font").map(|f| f.1);
-        let services = program.services.iter().flat_map(|s| &s.methods);
-        let members = program.comps.iter().flat_map(|comp| {
-            let of_service = comp.implements.iter().flat_map(|i| &i.methods);
-            of_service.chain(comp.funcs.iter().map(|(_, func)| func))
-        });
-        let mut look = Look {
-            program,
-            shown: Self {
-                families: Some(BTreeSet::new()),
-                ..Self::default()
-            },
-            font: font.and_then(|id| {
-                let mut fields = program.structs[id].fields.iter();
-                Some((id, fields.position(|field| field.name == "family")? as u32))
-            }),
-            listed: services.chain(members).copied().collect(),
-            called: HashSet::new(),
-            asked: HashSet::new(),
-            in_code: false,
-        };
+        let mut look = Look::new(program);
         // `on stop(problem)` gets a text too, but nothing is shown after it.
         walk_program(&mut look, program);
         look.functions();
@@ -78,13 +60,20 @@ impl Shown {
         self.others.is_none().then_some(&self.letters)
     }
 
-    /// Whether a font can be asked for.
+    /// The names that the program asks for, each by itself: a family can be several with commas between them, of which the first that is there
+    /// is used. `None` if they aren't known.
+    pub fn asked(&self) -> Option<Vec<&str>> {
+        let families = self.families.as_ref()?;
+        let names = families.iter().flat_map(|names| names.split(','));
+        Some(names.map(str::trim).collect())
+    }
+
+    /// Whether a font is asked for by one of its names.
     pub fn uses(&self, font: &Font) -> bool {
-        let Some(families) = &self.families else {
-            return true;
-        };
-        let mut names = font.face.families.iter();
-        names.any(|name| families.iter().any(|family| is_same(family, name)))
+        self.asked().is_none_or(|asked| {
+            let mut names = font.face.families.iter();
+            names.any(|name| asked.iter().any(|family| is_same(family, name)))
+        })
     }
 
     fn outside(&mut self, why: impl Into<String>) {
@@ -221,7 +210,32 @@ struct Look<'p> {
     in_code: bool,
 }
 
-impl Look<'_> {
+impl<'p> Look<'p> {
+    fn new(program: &'p Program) -> Self {
+        let lang = &program.lang.structs;
+        let font = lang.iter().find(|(name, _)| name == "Font").map(|f| f.1);
+        let services = program.services.iter().flat_map(|s| &s.methods);
+        let members = program.comps.iter().flat_map(|comp| {
+            let of_service = comp.implements.iter().flat_map(|i| &i.methods);
+            of_service.chain(comp.funcs.iter().map(|(_, func)| func))
+        });
+        Self {
+            program,
+            shown: Shown {
+                families: Some(BTreeSet::new()),
+                ..Shown::default()
+            },
+            font: font.and_then(|id| {
+                let mut fields = program.structs[id].fields.iter();
+                Some((id, fields.position(|field| field.name == "family")? as u32))
+            }),
+            listed: services.chain(members).copied().collect(),
+            called: HashSet::new(),
+            asked: HashSet::new(),
+            in_code: false,
+        }
+    }
+
     /// Whether something in a value of this type is what somebody looks for, or in what its functions give. A type can have itself in it.
     fn has(&self, ty: TyId, is_it: &mut dyn FnMut(&Ty) -> bool) -> bool {
         let program = self.program;
@@ -276,6 +290,12 @@ impl Look<'_> {
         })
     }
 
+    /// Nobody knows what a view of the system shows, and in which font.
+    fn of_system(&mut self) {
+        self.shown.outside("there is a view of the system in it");
+        self.shown.families = None;
+    }
+
     fn has_font(&self, ty: TyId) -> bool {
         self.has(
             ty,
@@ -320,6 +340,8 @@ impl Look<'_> {
                 .take((func.captures + func.params) as usize);
             match &func.body {
                 FuncBody::Extern(..) => {
+                    // It can write something itself, in any font.
+                    self.shown.families = None;
                     let why = format!("`{}` is written in another language", func.name);
                     if locals.any(|local| self.takes_text(local.ty)) {
                         self.shown.outside(&*why);
@@ -638,7 +660,7 @@ impl Visitor for Look<'_> {
     fn node(&mut self, block: BlockId, node: &Node) {
         match node.kind {
             NodeKind::TextInput => self.shown.outside("people can type text"),
-            NodeKind::Platform => self.shown.outside("there is a view of the system in it"),
+            NodeKind::Platform => self.of_system(),
             NodeKind::Row
             | NodeKind::Column
             | NodeKind::Box
@@ -695,7 +717,7 @@ impl Visitor for Look<'_> {
 
     fn component(&mut self, comp: &Component) {
         match comp.kind {
-            CompKind::Platform(_) => self.shown.outside("there is a view of the system in it"),
+            CompKind::Platform(_) => self.of_system(),
             CompKind::View
             | CompKind::Service
             | CompKind::Gesture { .. }

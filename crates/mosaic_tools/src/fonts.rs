@@ -159,7 +159,7 @@ impl Fonts {
 }
 
 /// As [`FontDb::family`] compares names.
-fn is_same(a: &str, b: &str) -> bool {
+pub fn is_same(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
 

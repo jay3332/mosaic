@@ -58,12 +58,9 @@ pub(super) fn native_files(
         return Ok(out);
     }
     let mut fonts = Fonts::of(workspace);
-    let problems = fonts.problems.iter();
-    out.notes.extend(problems.map(|problem| {
-        let (what, hint) = (&problem.message, &problem.hint);
-        format!("{what}, so it isn't in the program. {hint}")
-    }));
-    out.notes.extend(leave_out(&mut fonts.all, how));
+    out.notes.extend(unreadable(&fonts));
+    // Fonts that the program doesn't name stay: where a letter is missing in another one, they are asked first.
+    out.notes.extend(leave_out(&mut fonts.all, how.letters));
     if fonts.all.is_empty() {
         return Ok(out);
     }
@@ -74,11 +71,7 @@ pub(super) fn native_files(
         .chunk_by(|a, b| std::sync::Arc::ptr_eq(&a.file, &b.file))
     {
         let name = &of_file[0].name;
-        if !of_file[0].file.rights.embed {
-            out.notes.push(format!(
-                "`{name}` is in the program, but says of itself that it may not be given away. Look whether its license allows it."
-            ));
-        }
+        out.notes.extend(warning(&of_file[0]));
         for (faces, path) in pieces(of_file, how, cache, &mut out.notes)? {
             let ending = path.extension().unwrap_or_default().to_string_lossy();
             let name = free_name(name, &ending.to_ascii_lowercase(), &mut taken);
@@ -102,8 +95,26 @@ pub(super) fn native_files(
     Ok(out)
 }
 
-/// Takes out fonts that nothing would be seen of, and says which.
-fn leave_out(fonts: &mut Vec<Font>, how: How<'_>) -> Vec<String> {
+/// What to say about files that can't be used.
+pub(super) fn unreadable(fonts: &Fonts) -> Vec<String> {
+    let problems = fonts.problems.iter();
+    let notes = problems.map(|problem| {
+        let (what, hint) = (&problem.message, &problem.hint);
+        format!("{what}, so it isn't in the program. {hint}")
+    });
+    notes.collect()
+}
+
+/// What to say about a font that doesn't want to be given away.
+pub(super) fn warning(font: &Font) -> Option<String> {
+    let name = &font.name;
+    (!font.file.rights.embed).then(|| {
+        format!("`{name}` is in the program, but says of itself that it may not be given away. Look whether its license allows it.")
+    })
+}
+
+/// Takes out fonts that nothing would be seen of, and says which. `shown` are the letters that the program can show, if that is known.
+pub(super) fn leave_out(fonts: &mut Vec<Font>, shown: Option<&Letters>) -> Vec<String> {
     let mut notes = Vec::new();
     let mut before: Vec<(Font, Letters)> = Vec::new();
     fonts.retain(|font| {
@@ -114,7 +125,7 @@ fn leave_out(fonts: &mut Vec<Font>, how: How<'_>) -> Vec<String> {
             return true;
         };
         let name = &font.name;
-        if let Some(shown) = how.letters {
+        if let Some(shown) = shown {
             letters.keep_only(shown);
             if letters.is_empty() {
                 notes.push(format!(
@@ -218,7 +229,7 @@ fn write(cache: &Path, font: &[u8]) -> Result<PathBuf, Failure> {
 }
 
 /// Whether a file is WOFF2, whatever it is called. `mosaic_rt` can't read that.
-fn is_packed(place: &Path) -> bool {
+pub(super) fn is_packed(place: &Path) -> bool {
     let mut start = [0; 4];
     let read = fs::File::open(place).and_then(|mut file| file.read_exact(&mut start));
     read.is_ok() && start == *b"wOF2"
@@ -238,7 +249,7 @@ fn free_name(name: &str, ending: &str, taken: &mut HashSet<String>) -> String {
 }
 
 /// What is before the ending of a name.
-fn stem(name: &str) -> &str {
+pub(super) fn stem(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 

@@ -1,30 +1,32 @@
 //! The fonts in the folder `fonts` of a package on pages.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use mosaic_check::{Asset, Checked};
-use mosaic_text::FontFace;
+use mosaic_font::{FaceInfo, Keep, Letters, to_woff2};
+use mosaic_ir::Program;
+use mosaic_rt::notices::{Notice, as_text};
 
+use super::native_fonts::{is_packed, leave_out, stem, unreadable, warning};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
+use crate::fonts::{Font, Fonts, Shown, ending, is_same, kept, kept_smaller};
 use crate::workspace::Workspace;
 
 /// What a page needs for its fonts.
 #[derive(Default)]
-pub(super) struct Fonts {
+pub(super) struct OfPage {
     pub css: String,
     pub files: Vec<(String, Vec<u8>)>,
     pub notes: Vec<String>,
 }
 
-/// What is before the ending of a name.
-fn stem(name: &str) -> &str {
-    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
-}
-
-fn is_for_pages(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(".woff2")
+impl OfPage {
+    /// Adds a rule for the next font. Of several that fit equally well, a browser takes the last one, and everything else the first.
+    fn put(&mut self, rule: &str) {
+        self.css.insert_str(0, rule);
+    }
 }
 
 fn read(from: &Path) -> Result<Vec<u8>, Failure> {
@@ -34,72 +36,188 @@ fn read(from: &Path) -> Result<Vec<u8>, Failure> {
     })
 }
 
-/// The fonts for a page. Of two files with one name, such as `lato.ttf` and `lato.woff2`, the page gets the second, and the first says what is
-/// in it. One alone gets smaller here.
-pub(super) fn for_page(workspace: &Workspace, checked: &Checked) -> Result<Fonts, Failure> {
-    let mut out = Fonts::default();
-    let all: Vec<&Asset> = checked.assets.iter().filter(|a| a.is_font()).collect();
-    for asset in &all {
-        let Some(from) = workspace.project().place_of_asset(asset) else {
-            continue;
-        };
-        let partner = all.iter().find(|other| {
-            stem(&other.name) == stem(&asset.name)
-                && is_for_pages(&other.name) != is_for_pages(&asset.name)
-        });
-        let bytes = read(&from)?;
-        if is_for_pages(&asset.name) {
-            if partner.is_none() {
-                // What is in it is packed, so its name has to say it.
-                let name = stem(asset.name.rsplit('/').next().unwrap_or_default());
-                let face = FontFace {
-                    family: name.to_owned(),
-                    weight: (1, 1000),
-                    is_italic: false,
-                };
-                out.css += &rule(&face, &asset.name, "woff2");
-                out.notes.push(format!(
-                    "Pages know `{}` as the family {name:?}. With its `.ttf` or `.otf` beside it, they know its real name, and other programs can show it.",
-                    asset.name
-                ));
-            }
-            out.files.push((format!("assets/{}", asset.name), bytes));
-            continue;
+/// The fonts for a page, packed and with only the letters that the program can show. It is one that was optimized.
+///
+/// Their names say what is in them, so a browser that has one never has to ask for it again.
+pub(super) fn for_page(
+    workspace: &Workspace,
+    program: &Program,
+    cache: &Path,
+) -> Result<OfPage, Failure> {
+    let mut out = OfPage::default();
+    let mut fonts = Fonts::of(workspace);
+    out.notes.extend(unreadable(&fonts));
+    if fonts.all.is_empty() {
+        return Ok(out);
+    }
+    let shown = Shown::of(program);
+    let all = fonts.all.clone();
+    fonts.all.retain(|font| {
+        // Unlike other programs, a browser looks for missing letters only in fonts that are named.
+        let is_used = shown.uses(font);
+        if !is_used {
+            let (name, family) = (&font.name, font.family());
+            out.notes.push(format!(
+                "`{name}` isn't on the page, because the program never asks for the family {family:?}."
+            ));
         }
-        let faces = FontFace::all_in(&bytes);
-        let [face] = &faces[..] else {
-            out.notes.push(if faces.is_empty() {
-                format!("`{}` isn't a font that can be read.", asset.name)
-            } else {
-                format!(
-                    "Pages can't use `{}`, because there are several fonts in it.",
-                    asset.name
-                )
-            });
-            continue;
-        };
-        match partner {
-            Some(partner) => out.css += &rule(face, &partner.name, "woff2"),
-            None => {
-                let name = format!("{}.woff", stem(&asset.name));
-                out.css += &rule(face, &name, "woff");
-                out.files.push((format!("assets/{name}"), packed(&bytes)));
-            }
+        is_used
+    });
+    out.notes.extend(leave_out(&mut fonts.all, shown.only()));
+    if let Some(why) = shown.others.as_ref().filter(|_| !fonts.all.is_empty()) {
+        out.notes
+            .push(format!("The fonts have all of their letters, because {why}."));
+    }
+    for font in &fonts.all {
+        out.notes.extend(warning(font).filter(|note| !out.notes.contains(note)));
+        let (data, format) = made(font, &all, &shown, cache, &mut out.notes)?;
+        let (ending, kind) = format;
+        let name = format!("{}-{:08x}.{ending}", stem(&font.name), short_hash(&data));
+        for family in names(&font.face, &shown) {
+            out.put(&rule(&font.face, &family, &name, kind));
         }
+        out.files.push((format!("assets/{name}"), data));
+    }
+    let notices: Vec<Notice> = fonts
+        .licenses()
+        .into_iter()
+        .flat_map(|(license, families)| {
+            let families = families.into_iter();
+            families.map(move |family| Notice::of_font(family, &license.text))
+        })
+        .collect();
+    if !notices.is_empty() {
+        let text = as_text(&notices).into_bytes();
+        out.files.push(("assets/fonts/licenses.txt".into(), text));
     }
     Ok(out)
 }
 
+/// The fonts for a page that somebody works on: as they are, because everything else takes seconds.
+pub(super) fn as_they_are(workspace: &Workspace) -> Result<OfPage, Failure> {
+    let mut out = OfPage::default();
+    let mut fonts = Fonts::of(workspace);
+    out.notes.extend(unreadable(&fonts));
+    out.notes.extend(leave_out(&mut fonts.all, None));
+    for font in &fonts.all {
+        let is_alone = font.file.faces.len() == 1;
+        let (name, data) = if is_alone {
+            (font.name.clone(), read(&font.file.place)?)
+        } else {
+            // Browsers can't choose one of several in a file.
+            let Ok(data) = font.plain() else {
+                continue;
+            };
+            let (stem, index) = (stem(&font.name), font.face.index);
+            (format!("{stem}-{index}.{}", ending(&data)), data)
+        };
+        let family = without_quotes(font.family());
+        out.put(&rule(&font.face, &family, &name, kind(&data).1));
+        out.files.push((format!("assets/{name}"), data));
+    }
+    Ok(out)
+}
+
+/// The data of a font for a page, and what kind of file it is.
+fn made(
+    font: &Font,
+    all: &[Font],
+    shown: &Shown,
+    cache: &Path,
+    notes: &mut Vec<String>,
+) -> Result<(Vec<u8>, (&'static str, &'static str)), Failure> {
+    // It was read before, so this always works.
+    let plain = font.plain().unwrap_or_default();
+    let keep = Keep {
+        letters: shown.only(),
+        // Windows moves the lines of letters by them.
+        hints: true,
+    };
+    let fixed = font.file.fixed(&font.face);
+    if let Some(why) = &fixed {
+        notes.push(format!(
+            "`{}` is on the page with all of its letters, because {why}.",
+            font.name
+        ));
+    }
+    let smaller = match fixed {
+        Some(_) => None,
+        None => kept_smaller(cache, &plain, keep)?,
+    };
+    if smaller.is_none() {
+        // Somebody has packed it already.
+        let letters = Letters::of_font(&plain);
+        let mut same = all.iter().filter(|other| {
+            let is_same = stem(&other.name) == stem(&font.name)
+                && other.face == font.face
+                && other.file.faces.len() == 1;
+            is_same && other.plain().is_ok_and(|data| Letters::of_font(&data) == letters)
+        });
+        if let Some(packed) = same.find(|other| is_packed(&other.file.place)) {
+            let data = read(&packed.file.place)?;
+            let kind = kind(&data);
+            return Ok((data, kind));
+        }
+    }
+    let data = match smaller {
+        Some(path) => read(&path)?,
+        None => plain,
+    };
+    let packed = kept(cache, &[&data], "woff2", || to_woff2(&data))?;
+    let data = match packed {
+        Some(path) => read(&path)?,
+        None => data,
+    };
+    let kind = kind(&data);
+    Ok((data, kind))
+}
+
+/// The ending of the name of a file with this font, and what CSS calls it.
+fn kind(font: &[u8]) -> (&'static str, &'static str) {
+    match font.get(..4) {
+        Some(b"wOF2") => ("woff2", "woff2"),
+        Some(b"OTTO") => ("otf", "opentype"),
+        _ => ("ttf", "truetype"),
+    }
+}
+
+/// FNV-1a. Two versions of one font have the same name once in four billion times.
+fn short_hash(data: &[u8]) -> u32 {
+    data.iter().fold(0x811c_9dc5, |hash, byte| {
+        (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// The names of a font that the program asks for, or its usual one if that isn't known. A browser knows only those that a page tells it.
+fn names(face: &FaceInfo, shown: &Shown) -> Vec<String> {
+    let usual = without_quotes(&face.families[0]);
+    let Some(asked) = shown.asked() else {
+        return vec![usual];
+    };
+    let mut names: Vec<String> = Vec::new();
+    for name in asked {
+        let known = face.families.iter().find(|own| is_same(own, name));
+        let known = known.map(|name| without_quotes(name));
+        // It can have the same one in several languages.
+        names.extend(known.filter(|name| !names.contains(name)));
+    }
+    names
+}
+
+/// A name between quotes in CSS inside of a page.
+fn without_quotes(name: &str) -> String {
+    name.trim().replace(['\\', '"', '<', '\n'], "")
+}
+
 /// `@font-face`, with the text in another font until this one is there.
-fn rule(face: &FontFace, file: &str, format: &str) -> String {
-    let family = face.family.replace(['\\', '"', '<'], "");
+fn rule(face: &FaceInfo, family: &str, file: &str, format: &str) -> String {
     let (least, most) = face.weight;
     let weight = if least == most {
         least.to_string()
     } else {
         format!("{least} {most}")
     };
-    let slant = if face.is_italic {
+    let slant = if face.italic {
         "font-style:italic;"
     } else {
         ""
@@ -109,7 +227,7 @@ fn rule(face: &FontFace, file: &str, format: &str) -> String {
         if byte.is_ascii_alphanumeric() || b"/-_.".contains(&byte) {
             address.push(char::from(byte));
         } else {
-            address += &format!("%{byte:02X}");
+            _ = write!(address, "%{byte:02X}");
         }
     }
     format!(
@@ -117,85 +235,124 @@ fn rule(face: &FontFace, file: &str, format: &str) -> String {
     )
 }
 
-/// A font as WOFF, with each of its tables packed.
-fn packed(font: &[u8]) -> Vec<u8> {
-    let u16_at = |at: usize| usize::from(u16::from_be_bytes([font[at], font[at + 1]]));
-    let u32_at =
-        |at: usize| u32::from_be_bytes([font[at], font[at + 1], font[at + 2], font[at + 3]]);
-    let count = u16_at(4);
-    let (mut list, mut data) = (Vec::new(), Vec::new());
-    let start = 44 + 20 * count;
-    let mut whole = 12 + 16 * count;
-    for record in (0..count).map(|i| 12 + 16 * i) {
-        let (offset, len) = (u32_at(record + 8) as usize, u32_at(record + 12) as usize);
-        let table = font.get(offset..offset + len).unwrap_or_default();
-        let small = mosaic_bundle::zlib(table);
-        let written = if small.len() < table.len() {
-            &small[..]
-        } else {
-            table
-        };
-        list.extend(&font[record..record + 4]);
-        for number in [start + data.len(), written.len(), table.len()] {
-            list.extend((number as u32).to_be_bytes());
-        }
-        list.extend(&font[record + 4..record + 8]);
-        data.extend(written);
-        data.resize(data.len().next_multiple_of(4), 0);
-        whole += table.len().next_multiple_of(4);
-    }
-    let mut out = b"wOFF".to_vec();
-    out.extend(&font[..4]);
-    out.extend(((start + data.len()) as u32).to_be_bytes());
-    out.extend((count as u16).to_be_bytes());
-    out.extend([0, 0]);
-    out.extend((whole as u32).to_be_bytes());
-    // The version of the font, and no description and no private part.
-    out.extend([0, 1, 0, 0]);
-    out.resize(44, 0);
-    out.extend(list);
-    out.extend(data);
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use mosaic_check::check;
+    use mosaic_ir::Optimize;
+    use mosaic_ir::mono::{MonoOptions, mono_with};
+    use mosaic_ir::opt::{OptOptions, opt};
 
-    use super::for_page;
+    use super::*;
     use crate::testing::TestFolder;
-    use crate::workspace::Workspace;
 
-    const FONT: &[u8] = mosaic_text::assets::JETBRAINS_MONO;
+    const MONO: &[u8] = mosaic_text::assets::JETBRAINS_MONO;
+
+    fn font(path: &str) -> Vec<u8> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        fs::read(root.join(path)).expect("a font")
+    }
+
+    /// The page of a package, which is built once in the folder for built parts.
+    fn page(folder: &TestFolder) -> OfPage {
+        let workspace = Workspace::open(folder.path()).expect("a package");
+        let mut checked = mosaic_check::check(workspace.project());
+        let wrong = checked.diagnostics.iter().find(|found| found.is_error());
+        assert!(wrong.is_none(), "{wrong:?}");
+        mosaic_check::start(workspace.project(), &mut checked).expect("a program");
+        let only = MonoOptions {
+            target: Some("web".into()),
+            ..MonoOptions::app()
+        };
+        let program = mono_with(checked.program, &only).expect("a program");
+        let program = opt(program, &OptOptions::release(Optimize::Balanced));
+        for_page(&workspace, &program, &folder.join("cache")).expect("fonts")
+    }
+
+    fn letters(data: &[u8]) -> Letters {
+        let place = Path::new("a.woff2");
+        let (data, _) = mosaic_font::read_data(place, data.to_vec()).expect("a font");
+        Letters::of_font(&data).expect("a font")
+    }
+
+    const NAMED: &str = "component Main { Text(\"Wörter\", font: Font(family: \"JetBrains Mono\")) }\n";
 
     #[test]
-    fn a_page_gets_the_file_that_it_can_use() {
-        let folder = TestFolder::package("component Main { Text(\"a\") }\n");
-        folder.write("fonts/one font.ttf", FONT);
-        folder.write("fonts/both.ttf", FONT);
-        folder.write("fonts/both.woff2", "packed");
-        folder.write("fonts/alone.woff2", "packed");
+    fn a_page_gets_only_the_letters_that_it_shows() {
+        let folder = TestFolder::package(NAMED);
+        folder.write("fonts/one font.ttf", MONO);
+        folder.write("fonts/one font.woff2", font("assets/fonts/JetBrainsMono.woff2"));
+        folder.write("fonts/math.woff2", font("site/fonts/math.woff2"));
         folder.write("fonts/broken.otf", "nothing");
-        folder.write("fonts/LICENSE", "not a font");
-        let workspace = Workspace::open(folder.path()).unwrap();
-        let checked = check(workspace.project());
-
-        let page = for_page(&workspace, &checked).unwrap();
-        let names: Vec<_> = page.files.iter().map(|(name, _)| name.as_str()).collect();
-        let wanted = ["alone.woff2", "both.woff2", "one font.woff"];
-        assert_eq!(names, wanted.map(|name| format!("assets/fonts/{name}")));
-        let rules: Vec<_> = page.css.split_inclusive('}').collect();
+        folder.write("fonts/LICENSE", "SIL Open Font License, for one");
+        let made = page(&folder);
+        let names: Vec<_> = made.files.iter().map(|(name, _)| &**name).collect();
+        let [name, "assets/fonts/licenses.txt"] = names[..] else {
+            panic!("{names:?}");
+        };
+        let hash = name.strip_prefix("assets/fonts/one font-");
+        let hash = hash.and_then(|rest| rest.strip_suffix(".woff2")).expect("a hash");
         assert_eq!(
-            rules,
-            [
-                "@font-face{font-family:\"alone\";src:url(assets/fonts/alone.woff2) format(\"woff2\");font-weight:1 1000;font-display:swap}",
-                "@font-face{font-family:\"JetBrains Mono\";src:url(assets/fonts/both.woff2) format(\"woff2\");font-weight:100 800;font-display:swap}",
-                "@font-face{font-family:\"JetBrains Mono\";src:url(assets/fonts/one%20font.woff) format(\"woff\");font-weight:100 800;font-display:swap}",
-            ]
+            made.css,
+            format!(
+                "@font-face{{font-family:\"JetBrains Mono\";src:url(assets/fonts/one%20font-{hash}.woff2) format(\"woff2\");font-weight:100 800;font-display:swap}}"
+            )
         );
-        assert_eq!(page.notes.len(), 2, "{:?}", page.notes);
-        let packed = &page.files[2].1;
-        assert!(packed.starts_with(b"wOFF\0\x01\0\0") && packed.len() < FONT.len() * 4 / 5);
-        assert_eq!(packed[8..12], (packed.len() as u32).to_be_bytes());
+        let data = &made.files[0].1;
+        assert!(data.len() < 10_000, "{}", data.len());
+        let letters = letters(data);
+        assert!("Wörter …".chars().all(|c| letters.has(c)) && !letters.has('Q'));
+        assert_eq!(made.notes.len(), 2, "{:#?}", made.notes);
+        assert!(made.notes[0].contains("broken.otf"));
+        assert_eq!(
+            made.notes[1],
+            "`fonts/math.woff2` isn't on the page, because the program never asks for the family \"STIX Two Math\"."
+        );
+        // Another text has another name, and the same one the same.
+        assert_eq!(page(&folder).files, made.files);
+        folder.write("src/main.mos", NAMED.replace("Wörter", "Quark"));
+        assert_ne!(page(&folder).files[0].0, made.files[0].0);
+    }
+
+    #[test]
+    fn a_font_whose_letters_are_not_known_has_all() {
+        let folder = TestFolder::package(
+            "component Main {\n  state text = \"\"\n  TextInput(value: bind text)\n  Text(text, font: Font(family: \"JetBrains Mono\"))\n}\n",
+        );
+        folder.write("fonts/mono.ttf", MONO);
+        let made = page(&folder);
+        assert_eq!(
+            made.notes,
+            ["The fonts have all of their letters, because people can type text."]
+        );
+        let data = &made.files[0].1;
+        assert_eq!(Some(letters(data)), Letters::of_font(MONO));
+        assert!(data.len() < MONO.len() / 2, "{}", data.len());
+    }
+
+    #[test]
+    fn a_font_that_may_not_be_changed_is_only_packed() {
+        let folder = TestFolder::package(NAMED);
+        let packed = font("assets/fonts/JetBrainsMono.woff2");
+        folder.write("fonts/mono.ttf", MONO);
+        folder.write("fonts/OFL.txt", "with Reserved Font Name \"JetBrains\".");
+        let made = page(&folder);
+        assert!(made.notes[0].contains("is on the page with all of its letters"));
+        assert_eq!(Some(letters(&made.files[0].1)), Letters::of_font(MONO));
+        // One that is packed already goes along as it is.
+        fs::remove_file(folder.join("fonts/mono.ttf")).expect("a file");
+        folder.write("fonts/mono.woff2", &packed);
+        assert_eq!(page(&folder).files[0].1, packed);
+    }
+
+    #[test]
+    fn whoever_works_on_a_page_gets_fonts_as_they_are() {
+        let folder = TestFolder::package(NAMED);
+        folder.write("fonts/mono.ttf", MONO);
+        folder.write("fonts/math.woff2", font("site/fonts/math.woff2"));
+        let workspace = Workspace::open(folder.path()).expect("a package");
+        let made = as_they_are(&workspace).expect("fonts");
+        let names: Vec<_> = made.files.iter().map(|(name, _)| &**name).collect();
+        assert_eq!(names, ["assets/fonts/math.woff2", "assets/fonts/mono.ttf"]);
+        assert_eq!(made.files[1].1, MONO);
+        assert!(made.css.contains("url(assets/fonts/mono.ttf) format(\"truetype\")"));
     }
 }

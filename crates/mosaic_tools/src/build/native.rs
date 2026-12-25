@@ -11,8 +11,9 @@ use mosaic_c::whole::{self, Card, Front, Library, Whole};
 use mosaic_c::{Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
-use mosaic_ir::FuncBody;
 use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::{FuncBody, Optimize};
 use mosaic_rt::notices::Notice;
 
 use super::about::about;
@@ -21,6 +22,7 @@ use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
+use crate::fonts::{Fonts as OfPackage, Shown};
 use crate::workspace::Workspace;
 
 /// The license texts of everything in a program, in a file beside it.
@@ -39,12 +41,24 @@ pub fn build(
     };
     let in_terminal = target == "terminal";
     let cache = Loader::default().cache.join("build");
+    let optimize = options.optimize.as_deref().map_or(app.optimize, level);
+    let shown = if in_terminal || options.develop {
+        None
+    } else {
+        shown_letters(workspace, checked, target, optimize)
+    };
     let how = Fonts {
         in_terminal,
         develop: options.develop,
-        letters: None,
+        letters: shown.as_ref().and_then(Shown::only),
     };
-    let taken = native_files(workspace, checked, how, &cache)?;
+    let mut taken = native_files(workspace, checked, how, &cache)?;
+    if let Some(why) = shown.and_then(|shown| shown.others)
+        && !taken.families.is_empty()
+    {
+        let note = format!("The fonts have all of their letters, because {why}.");
+        taken.notes.push(note);
+    }
     let files = &taken.all;
     let kinds: &[Kind] = match target {
         // Whoever looks for mistakes gives nothing away.
@@ -74,7 +88,6 @@ pub fn build(
         return Err(refused(&error));
     }
     let mut folder = Folder::new(place)?;
-    let optimize = options.optimize.as_deref().map_or(app.optimize, level);
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let name = format!("{}{}", about.command, goals[0].program_suffix());
     // Packages take the programs from there.
@@ -248,6 +261,25 @@ fn goals(target: &str, develop: bool) -> Vec<Target> {
 pub fn has_tools(target: &str) -> bool {
     let mut goals = goals(target, false).into_iter();
     goals.all(|goal| Compiler::find(goal).is_ok())
+}
+
+/// What a program with fonts of its own shows, on the systems of a target. What is wrong with it is found when it is built.
+fn shown_letters(
+    workspace: &Workspace,
+    checked: &Checked,
+    target: &str,
+    optimize: Optimize,
+) -> Option<Shown> {
+    // Nothing else needs to know it, and it takes as long as a part of the build.
+    if OfPackage::of(workspace).all.is_empty() {
+        return None;
+    }
+    let only = MonoOptions {
+        target: Some(Symbol::new(target)),
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program.clone(), &only).ok()?;
+    Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
 }
 
 /// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
