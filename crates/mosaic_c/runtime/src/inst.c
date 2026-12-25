@@ -367,9 +367,21 @@ static void update_views(void) {
 
 enum { MOST_ROUNDS = 100 };
 static uint32_t rounds; // of the turn that runs, from 1; 0 between turns
-static MOS_NORETURN MOS_COLD void endless(mos_at at) { mos_stop_text("turn.endless", "what the program does in this turn leads to more of the same, without an end", at); }
+static mos_at due_at; // the last `watch` or `async computed` that started in this turn
+static bool due_loads;
+static MOS_NORETURN MOS_COLD void endless(void) {
+  const char *what = "what the program does in this turn leads to more of the same, without an end";
+  if (due_at) what = "this `watch` starts again and again, because what it changes leads back to what it watches";
+  if (due_loads) what = "this `async computed` starts again and again, because what it leads to changes what it uses";
+  mos_stop_text("turn.endless", what, due_at);
+}
 void mos_due(mos_at at) {
-  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless(at);
+  due_at = at, due_loads = false;
+  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless();
+}
+void mos_due_load(mos_at at) {
+  due_at = at, due_loads = true;
+  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless();
 }
 
 static bool views_wait(void) {
@@ -385,14 +397,15 @@ void mos_settle(void) {
 #endif
     return;
   }
+  due_at = 0, due_loads = false;
   for (rounds = 1; mos_tasks_ready() || queue.count || later.count; rounds++) {
     // The round after the last one only looks whether something is left to do.
     bool over = rounds > MOST_ROUNDS;
-    if (over && mos_tasks_ready()) endless(0);
+    if (over && mos_tasks_ready()) endless();
     mos_tasks_run();
     spread();
     bool watched = start(false), fetched = start(true);
-    if (over && (watched || fetched || views_wait())) endless(0);
+    if (over && (watched || fetched || views_wait())) endless();
     if (!watched && !fetched) update_views();
   }
   rounds = 0;

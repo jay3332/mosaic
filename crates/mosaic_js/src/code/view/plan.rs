@@ -8,15 +8,15 @@ mod items;
 mod search;
 mod sizes;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec, define_index};
 use mosaic_ir::style::{Layer, Style, Styles};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, CompId, CompKind, CompUse, Expr, ExprKind, FuncBody, Node, Pattern,
-    PatternVar, Program, ThemeId, View,
+    BlockId, CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program,
+    ThemeId, View,
 };
 
 use super::element::{Element, case, constant};

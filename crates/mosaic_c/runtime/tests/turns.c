@@ -517,6 +517,19 @@ static void after_removing(void) {
   finish();
 }
 
+// A handler reads `sum` before anybody was told that `level` has changed: that notes the bit of `sum`, and Reader still has to be updated, now and
+// with every later change.
+static void read_early(void) {
+  begin("a value that is read before others hear of its change", Provider_open);
+  static const mos_follow level_cells[] = {{READER_SUM, READER_SUM}};
+  Provider *app = (Provider *)open_window();
+  app->reader->link_level.map = level_cells;
+  app->count = 1, mos_changed(&app->inst, 1, 0);
+  say("reads", Reader_sum(app->reader)), mos_settle();
+  app->count = 2, mos_changed(&app->inst, 1, 0), mos_settle();
+  finish();
+}
+
 // Changes behind the pass ---------------------------------------------------------------------------------------------
 //
 //   component App {
@@ -661,6 +674,7 @@ int main(int argc, char **argv) {
   rounds(100, false); // what comes after is in stops.c
   removing_oneself();
   after_removing();
+  read_early();
   behind_the_pass();
   changed_while_it_is_made();
   return 0;

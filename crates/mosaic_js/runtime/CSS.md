@@ -194,6 +194,8 @@ and what it passes on to its layers is set back on the layer: `cursor`, `text-al
 
 *Conditions of a view that change the classes of the one around it* are asked for with `:has()`, as in `.p:has(>.d:hover)`. `:has()` can't be in itself. So what must not be inside of `.d` is said again from the outside: `.p:has(>.d:hover):not(:has(>.d:hover .L:hover))`. And "there is no `.d` that isn't like this" becomes two selectors: there is no `.d`, or there is one that is like this.
 
+Two views in `.p` may never be there together: two branches of an `if`, or what two calls put into the same slot. Then no rule for one of them looks for the other one, and none for `.p` looks for both. What `.p` says of a view that is there once at most is said by the view itself.
+
 *A press that something has claimed* counts for that view alone. If the program has `drag`, or a gesture that calls `claim`, the rules of `pressed` for views in and around it are `.d:active:not([data-held] *,:has([data-held]))`. The view with `drag` has the class `drag`.
 
 Safari on phones uses `:active` only on pages that listen to `touchstart`, so a program with `pressed` has `<body ontouchstart>`. (Known from its documentation, not tried here.)

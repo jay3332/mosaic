@@ -20,9 +20,6 @@ fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
 }
 
-/// Its root views have different widths, and the width decides which one is shown. The checker doesn't take that (`layout.cyclic`).
-const REFUSED: &str = "a_root_that_is_replaced.mos";
-
 /// The programs that check the model of the specification print what the model says, in both kinds of builds.
 #[test]
 fn scenarios() {
@@ -47,7 +44,7 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
                 .into_string()
                 .expect("a name")
         })
-        .filter(|name| name.ends_with(".mos") && name != REFUSED)
+        .filter(|name| name.ends_with(".mos"))
         .collect();
     names.sort();
     assert!(!names.is_empty());

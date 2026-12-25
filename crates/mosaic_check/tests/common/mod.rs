@@ -110,7 +110,11 @@ pub fn apply(project: &Project, text: &str, fix: &Fix) -> Option<String> {
     let starts: Vec<(String, usize, usize)> = files
         .map(|(path, part)| {
             let start = part.as_ptr() as usize - text.as_ptr() as usize;
-            (format!("example/{path}"), start, start + part.len())
+            let path = match mosaic_base::source::is_code(path) {
+                true => format!("example/{path}"),
+                false => path.to_owned(),
+            };
+            (path, start, start + part.len())
         })
         .collect();
     let mut edits = Vec::new();

@@ -177,6 +177,11 @@ impl<'a> Checker<'a> {
         self.keep_no_layers();
         self.read_no_pictures();
         let mut shaders = self.with_pixel();
+        // Looking at them takes a copy of the whole program. Those of the library are looked at where it is checked by itself.
+        let project = self.project;
+        if project.files().any(|file| !project.is_std(file)) {
+            shaders.retain(|shader| !project.is_std(shader.span.file));
+        }
         // A function that isn't right has its message, and would only get a second one.
         shaders.retain(|shader| {
             let mut errors = self.diagnostics.iter().filter(|d| d.is_error());

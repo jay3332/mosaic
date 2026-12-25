@@ -198,13 +198,7 @@ impl<'p> Css<'p> {
 
     /// The same for a view that is there only in some cases, such as a branch. Two with other cases of the same choice are never there together. The
     /// numbers of the choices are up to the parent.
-    pub fn put_where(
-        &mut self,
-        parent: ViewId,
-        child: ViewId,
-        count: Count,
-        choices: &[Choice],
-    ) {
+    pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, choices: &[Choice]) {
         let children = self.children.entry(self.views[parent].node).or_default();
         match children.iter_mut().find(|c| c.view == child) {
             Some(old) => {

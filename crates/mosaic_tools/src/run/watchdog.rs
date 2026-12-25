@@ -3,11 +3,14 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 /// How long a program may be busy when somebody wants it to end.
 const LAST: Duration = Duration::from_secs(1);
+
+/// How many times as long as its patience a watchdog waits for a program that gets hardly any time from a busy machine.
+const SLOWEST: u32 = 4;
 
 /// Looks from another thread how long the program has been busy.
 #[derive(Debug)]
@@ -36,8 +39,13 @@ impl std::fmt::Debug for Shared {
 }
 
 impl Watchdog {
-    /// Stops what takes longer than this.
+    /// Stops what takes longer than this. While other programs have the processor, a program can't get done with anything. So where the
+    /// system says how long it has computed, that has to be as long too, unless the clock says `SLOWEST` times as much.
     pub fn new(patience: Duration) -> std::io::Result<Self> {
+        Self::measured(patience, computed)
+    }
+
+    fn measured(patience: Duration, computed: fn() -> Option<Duration>) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             since: AtomicU64::new(0),
             cancel: Mutex::default(),
@@ -48,10 +56,15 @@ impl Watchdog {
         let (needed, is_needed) = channel();
         let of_thread = shared.clone();
         let look = move || {
+            // What it is busy with, and how long it had computed when that was first seen.
+            let mut seen = (0, None);
             while is_needed.recv_timeout(patience / 20) == Err(RecvTimeoutError::Timeout) {
                 let since = of_thread.since.load(Ordering::Acquire);
                 let now = begun.elapsed().as_millis() as u64;
                 let busy = Duration::from_millis(now.saturating_sub(since));
+                if since != 0 && since != seen.0 {
+                    seen = (since, computed());
+                }
                 if since == 0 || busy <= LAST.min(patience) {
                     continue;
                 }
@@ -60,7 +73,15 @@ impl Watchdog {
                     .unwrap_or_else(PoisonError::into_inner)
                     .as_ref()
                     .is_some_and(|is_over| is_over());
-                if is_over || busy > patience {
+                let is_too_long = || {
+                    let work = computed()
+                        .zip(seen.1)
+                        .map(|(now, then)| now.saturating_sub(then));
+                    // The first look comes a little after the beginning.
+                    let is_work = work.is_none_or(|work| work + patience / 10 > patience);
+                    busy > patience * SLOWEST || busy > patience && is_work
+                };
+                if is_over || is_too_long() {
                     of_thread.was_ended.store(is_over, Ordering::Relaxed);
                     let cancel = of_thread.cancel.lock();
                     cancel
@@ -122,9 +143,51 @@ impl Watchdog {
     }
 }
 
+/// How long all threads of this process have computed, where Linux says it.
+fn computed() -> Option<Duration> {
+    let all = fs::read_to_string("/proc/self/stat").ok()?;
+    // The name of the program comes before this, and can have spaces and brackets itself.
+    let (_, fields) = all.rsplit_once(") ")?;
+    let mut fields = fields.split(' ').skip(11);
+    let mut ticks = || fields.next()?.parse::<u64>().ok();
+    // For the program and for the system, in hundredths of a second.
+    Some(Duration::from_millis((ticks()? + ticks()?) * 10))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_machine_gives_more_time() {
+        let patience = Duration::from_millis(400);
+        let time_to_stop = |computed: fn() -> Option<Duration>| {
+            let dog = Watchdog::measured(patience, computed).unwrap();
+            let cancel = dog.leash();
+            let begun = Instant::now();
+            dog.during(|| {
+                while !cancel.load(Ordering::Relaxed) {
+                    assert!(begun.elapsed() < Duration::from_secs(60));
+                    thread::sleep(Duration::from_millis(5));
+                }
+            });
+            begun.elapsed()
+        };
+        // Others have the processor all the time.
+        assert!(time_to_stop(|| Some(Duration::ZERO)) >= patience * SLOWEST);
+        // Nobody knows.
+        assert!(time_to_stop(|| None) >= patience);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn knows_how_long_it_has_computed() {
+        let before = computed().expect("Linux says it");
+        let begun = Instant::now();
+        while computed().unwrap() < before + Duration::from_millis(50) {
+            assert!(begun.elapsed() < Duration::from_secs(60));
+        }
+    }
 
     #[test]
     fn stops_only_what_is_too_long() {
@@ -146,6 +209,7 @@ mod tests {
         assert!(begun.elapsed() >= Duration::from_millis(400));
         assert!(!first.load(Ordering::Relaxed));
     }
+
     #[test]
     fn stops_what_somebody_wants_to_end() {
         let dog = Watchdog::new(Duration::from_secs(20)).unwrap();

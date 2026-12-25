@@ -1,7 +1,7 @@
 // The parts of maps and sets that are the same for every kind of entry.
 #include "mosaic/map.h"
 
-const mos_map mos_no_entries = {MOS_STATIC, 0, 0, 0, 0, 0};
+_Alignas(double) const mos_map mos_no_entries = {MOS_STATIC, 0, 0, 0, 0, 0};
 
 enum { SMALL = 8 }; // entries that are searched one after the other
 

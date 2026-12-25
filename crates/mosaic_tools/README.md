@@ -36,7 +36,7 @@ std::process::exit(report.exit().code().into());
 | `explain` | What codes of messages mean |
 | `doctor` | What is installed, and how to get what is missing |
 | `new` | Making packages, from `templates/`. Names for imports and components come from the name of the folder, and never collide with a name that the template uses |
-| `run` | Running a program with the interpreter and following its files. `run/terminal.rs` is the host in a terminal, `run/system/` the services of the system for a program that isn't compiled, `run/sheet.rs` the message over a program that has problems, `run/watchdog.rs` stops one that never ends |
+| `run` | What a program has while somebody writes it; the command itself is [`mosaic_preview`](../mosaic_preview). `run/system/` has the services of the system for a program that isn't compiled, `run/page/` shows one in a browser, and `run/watchdog.rs` stops one that never ends: after so much time of its own, where the system says how long it has computed, so that a busy machine isn't taken for an endless program |
 
 ## How it works
 
