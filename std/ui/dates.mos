@@ -497,7 +497,7 @@ component Shown {
   property text: string
   property icon: IconData
   property empty: bool
-  Flow(height: font.small.line, clip: true, gap: space.sm, align: .center, justify: .between) {
+  Flow(height: font.small.line, clip: true, gap: space.sm, align: .center, justify: .between, font: font.small) {
     Text(text, overflow: .ellipsis, color: if empty { color.text_muted } else { color.text })
     Icon(icon, size: control.icon, color: color.text_muted)
   }
