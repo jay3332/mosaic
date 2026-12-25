@@ -90,7 +90,7 @@ test "all whole numbers have the bits that fit" {
   let small: uint8 = 250
   expect small.wrapping_add(10) == 4 && small.saturating_add(10) == 255
   expect small.wrapping_mul(small) == 36
-    && (small - 250).wrapping_sub(1) == 255
+  expect (small - 250).wrapping_sub(1) == 255
     && (small - 250).saturating_sub(1) == 0
   let least: int8 = -128
   expect least.wrapping_mul(-1) == least && least.saturating_sub(-128) == 0 && least.wrapping_sub(1) == 127
