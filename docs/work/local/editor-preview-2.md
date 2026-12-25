@@ -1,6 +1,6 @@
 # Hover, definitions and completion for the playground
 Status: working
-Updated: 2026-12-25 16:14 UTC
+Updated: 2026-12-25 17:21 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`).
@@ -35,7 +35,9 @@ More about the answers:
 
 On a machine with 4 cores, with a load of 20 to 40 from other builds.
 
-RESULTS
+- `crates/mosaic_lsp/tests/session/ask.rs` asks without a thread. A table has 47 beginnings of statements, each with three endings of the file, and a name that has to be among the first ten offers. Others type the examples word by word, begin a line at every place of an example, and compare a page with an editor after random edits, and one checked declaration with the whole check.
+- `playground/test/questions.test.mjs` asks the module in Node, also while a program is typed from its first letter to its last. The table went through the module once, too: 141 cases, none wrong.
+- *Being tested again with the newest shared branch, results follow.*
 
 **Time in the module in Node**, right after a letter, with a text that it hasn't seen (`node playground/asking.mjs 20`, Node 22, load 29). It is the time of the processor in ms, median and 95 %. The clock said about three times as much, because so many programs waited for the same cores.
 
@@ -49,7 +51,7 @@ RESULTS
 | For comparison: `check` | 21.5, 27.3 | 38.8, 44.3 | 83.5, 86.8 |
 
 - **The goal of 16 ms with 500 lines holds for hover, for signatures just so, and for the first letter of a completion it doesn't on this machine under this load**: 19.1. The best of 22 in an earlier run was 12.5. Nobody has measured on an idle machine.
-- What is left hardly depends on the program: two thirds of it are the names and types of the library, which every check makes again. `local/race-editor-2` makes them once: see *For others*.
+- Two thirds of an answer (66 to 70 % in a profile with 568 lines) are the names and types of the library and the program, which every check makes again. `local/race-editor-2` makes those of the library once: see *For others*.
 - All of this happens in the thread of the compiler, so the page's own thread doesn't wait for it.
 
 ## Done: the page
@@ -82,7 +84,7 @@ On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chr
 
 - **`mosaic_check`** (not a path of this task): `Look::code`, `Project::is_same_but_for`, and `quietly` in `body/call.rs` also goes through handlers and children, without a message. `build.rs` has `MOSAIC_STD_TEXT=docs` in place of `names`.
 - **`mosaic_tools`** (not a path of this task): `Workspace::known` gives what `diagnostics` has found out.
-- **Whoever joins `local/race-editor-2`**: it changes the same places of `mosaic_lsp` (`analysis`, `packages`, `server`) and `Look`. What has to stay from here: no `Instant`, thread or folder below `Answers`, and `Look::code`. When the library is made once for the process, `ask` should have it, too, and each answer would take about a third of its time. Nobody has tried it.
+- **Whoever joins `local/race-editor-2`**: it changes the same places of `mosaic_lsp` (`analysis`, `packages`, `server`) and `Look`. What has to stay from here: no `Instant`, thread or folder below `Answers`, and `Look::code`. When the library is made once for the process, `ask` should have it, too. That could save up to two thirds of an answer. This is an estimate from a profile, and nobody has tried it.
 - **Whoever joins `local/seeing-2`**: its tests of the smaller icons name `MOSAIC_STD_TEXT=names`, which is `docs` here, and it changes the same function in `build.rs`.
 - **The jobs of GitHub** run the tests of `mosaic_play` without features. The test of `ask` needs `cargo test -p mosaic_play --features ask`.
 - **For later**: every snippet has one place, `$0`. The page can do more, such as `if ${1:condition} {` and then the lines in it, but other editors would get it as well.
