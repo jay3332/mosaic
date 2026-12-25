@@ -46,11 +46,17 @@ impl Folder {
         fs::rename(self.at(from), self.at(to)).unwrap();
     }
 
-    fn link(&self, to: &str, from: &str) {
+    /// Gives nothing where people may not make links, as on Windows without the mode for developers.
+    fn link(&self, to: &str, from: &str) -> Option<()> {
         #[cfg(unix)]
-        std::os::unix::fs::symlink(to, self.at(from)).unwrap();
+        let made = std::os::unix::fs::symlink(to, self.at(from));
         #[cfg(windows)]
-        std::os::windows::fs::symlink_file(to.replace('/', "\\"), self.at(from)).unwrap();
+        let made = std::os::windows::fs::symlink_file(to.replace('/', "\\"), self.at(from));
+        const NOT_ALLOWED: i32 = 1314;
+        match made {
+            Err(error) if cfg!(windows) && error.raw_os_error() == Some(NOT_ALLOWED) => None,
+            made => Some(made.unwrap()),
+        }
     }
 
     /// Follows these places in it. It hears of nothing that has happened before.
@@ -70,7 +76,7 @@ impl Folder {
         places.iter().map(place).collect()
     }
 
-    /// Waits until it was told of all these files, by themselves or by a folder around them, and gives what else it was told of.
+    /// Waits until it was told of all these files, by themselves or by a folder around them, and gives what else it was told of: also such folders.
     #[track_caller]
     fn hears(&self, listener: &mut Listener, files: &[&str]) -> Vec<String> {
         let start = Instant::now();
@@ -85,9 +91,8 @@ impl Folder {
             match listener.wait(Some(limit)) {
                 Heard::At(places) => {
                     missing.retain(|file| !places.iter().any(|place| file.starts_with(place)));
-                    let is_other = |place: &PathBuf| {
-                        !files.iter().any(|file| self.at(file).starts_with(place))
-                    };
+                    let is_other =
+                        |place: &PathBuf| !files.iter().any(|file| self.at(file) == *place);
                     others.extend(places.into_iter().filter(is_other));
                 }
                 Heard::Anywhere => {
@@ -259,7 +264,9 @@ fn many_files_at_once() {
 #[test]
 fn a_link_to_a_file() {
     let folder = Folder::new(&["src/a.mos", "else/b.mos", "else/c.mos"]);
-    folder.link("../else/b.mos", "src/link.mos");
+    if folder.link("../else/b.mos", "src/link.mos").is_none() {
+        return;
+    }
     let mut listener = folder.listen(&["src"]);
     folder.write("else/b.mos", "two");
     folder.hears(&mut listener, &["src/link.mos"]);
@@ -270,7 +277,7 @@ fn a_link_to_a_file() {
     folder.write("else/c.mos", "two");
     assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
     fs::remove_file(folder.at("src/link.mos")).unwrap();
-    folder.link("../else/c.mos", "src/link.mos");
+    folder.link("../else/c.mos", "src/link.mos").unwrap();
     folder.hears(&mut listener, &["src/link.mos"]);
     folder.write("else/c.mos", "three");
     folder.hears(&mut listener, &["src/link.mos"]);
@@ -281,12 +288,12 @@ fn a_link_to_a_file() {
 #[cfg(unix)]
 fn a_link_on_the_way() {
     let folder = Folder::new(&["one/src/a.mos", "two/src/a.mos"]);
-    folder.link("one", "app");
+    folder.link("one", "app").unwrap();
     let mut listener = folder.listen(&["app/src"]);
     folder.write("one/src/a.mos", "two");
     folder.hears(&mut listener, &["app/src/a.mos"]);
     fs::remove_file(folder.at("app")).unwrap();
-    folder.link("two", "app");
+    folder.link("two", "app").unwrap();
     folder.hears(&mut listener, &["app/src/a.mos"]);
     folder.write("two/src/a.mos", "two");
     folder.hears(&mut listener, &["app/src/a.mos"]);

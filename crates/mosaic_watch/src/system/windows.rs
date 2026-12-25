@@ -267,8 +267,8 @@ impl System {
     pub fn wait(&mut self, limit: Option<Duration>, told: &mut Told) {
         // The largest number stands for no limit.
         let limit = limit.map_or(u32::MAX, |limit| {
-            u32::try_from(limit.as_micros().div_ceil(1000))
-                .map_or(u32::MAX - 1, |ms| ms.min(u32::MAX - 1))
+            let limit = u32::try_from(limit.as_micros().div_ceil(1000));
+            limit.unwrap_or(u32::MAX - 1).min(u32::MAX - 1)
         });
         let mut next = self.arrival(limit);
         #[cfg(test)]
@@ -303,26 +303,22 @@ impl System {
         let Some(folder) = self.folders.get(&number) else {
             return false;
         };
-        let mut must_follow = false;
-        let is_right = match arrival.length {
-            // More has happened than there was room for.
-            Some(0) => {
-                told.add_all();
-                must_follow = true;
-                true
-            }
-            Some(length) => {
-                // SAFETY: the answer is there, so the system doesn't write until it is asked again.
-                let messages = unsafe { &(*folder.request.0).messages };
-                for (what, name) in Messages::new(messages, length as usize) {
+        if let Some(length) = arrival.length {
+            // SAFETY: the answer is there, so the system doesn't write until it is asked again.
+            let messages = unsafe { &(*folder.request.0).messages };
+            let messages: Vec<_> = Messages::new(messages, length as usize).collect();
+            // Before anything else, because the system only remembers so many of them meanwhile.
+            if folder.ask() {
+                // More has happened than there was room for.
+                let mut must_follow = length == 0;
+                if must_follow {
+                    told.add_all();
+                }
+                for (what, name) in messages {
                     must_follow |= folder.hear(what, &name, told);
                 }
-                true
+                return must_follow;
             }
-            None => false,
-        };
-        if is_right && folder.ask() {
-            return must_follow;
         }
         // The folder was deleted.
         if let Some(folder) = self.folders.remove(&number) {
@@ -388,6 +384,10 @@ impl Folder {
         }
         let about = fs::symlink_metadata(&path).ok();
         let is_folder = about.as_ref().is_some_and(|about| about.is_dir());
+        // What is in a folder tells by itself that it is different.
+        if is_folder && what == FILE_ACTION_MODIFIED {
+            return false;
+        }
         let is_link = about.as_ref().is_some_and(|about| about.is_symlink());
         // Nobody tells when a file is closed. But then its size and time come.
         let is_done =
@@ -402,8 +402,7 @@ impl Folder {
             told.add(place.path.clone(), is_done && !is_folder);
             must_follow |= about.is_none() || is_folder || is_link;
         }
-        // What is in a folder tells by itself that it is different.
-        if name.iter().any(is_hidden) || is_folder && what == FILE_ACTION_MODIFIED {
+        if name.iter().any(is_hidden) {
             return must_follow;
         }
         for place in &self.inside {

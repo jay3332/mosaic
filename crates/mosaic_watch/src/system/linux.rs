@@ -151,7 +151,8 @@ impl System {
             before.extend(self.folders.drain());
             self.numbers.clear();
             self.was_late = false;
-            self.hears_all = self.queue.is_some();
+            // Without a bell nobody could end a wait, so there must be a limit for it.
+            self.hears_all = self.queue.is_some() && self.bell.0.is_some();
             let places = mem::take(&mut self.places);
             for place in &places {
                 follow(place, self);

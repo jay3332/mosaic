@@ -162,6 +162,10 @@ impl System {
             follow(place, self);
         }
         self.places = places;
+        if self.roots.is_empty() {
+            self.stream = None;
+            return;
+        }
         let paths = self.roots.iter().map(|root| root.path.as_path());
         self.stream = Stream::new(paths, &self.bell);
         self.hears_all &= self.stream.is_some();
