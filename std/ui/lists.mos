@@ -399,6 +399,7 @@ export component TileList<T> {
             on open => select(item),
             on turn(shift) => turn(i, shift: shift),
             on go(down, shift) => go(i, down: down, shift: shift),
+            on back => focus.to("tile-${key(item)}"),
             on leave(to_side, shift) {
               left = if shift { i } else { none }
               by_one = to_side
@@ -446,6 +447,8 @@ component Tile {
   /// Another arrow key is about to take the keyboard to another tile. Only the engine knows which way the language goes, so the next `arrive`
   /// says where to. Home and End go further than to the one beside it.
   event leave(to_side: bool, shift: bool)
+  /// An arrow key where the keyboard is at the box, which has no neighbors. The next one goes on from the tile.
+  event back()
   /// The keyboard has come to it.
   event arrive()
   /// It is pressed, with a finger or with something else.
@@ -456,6 +459,8 @@ component Tile {
   state focused_in = false
   /// The keyboard is at a button in the tile, which gets its keys for itself.
   state within = false
+  /// The keyboard is at the box, after a press on it.
+  state on_box = false
   state shift = false
   /// The press began at the box.
   state at_box = false
@@ -471,6 +476,10 @@ component Tile {
     }
     if chosen == none { return false }
     if k.named is .left | .right | .home | .end {
+      if on_box {
+        back()
+        return true
+      }
       leave(k.named is .left | .right, shift: k.modifiers.shift)
       return false
     }
@@ -540,6 +549,8 @@ component Tile {
           hide_label: true,
           value: on,
           tab_index: -1,
+          on focus => on_box = true,
+          on blur => on_box = false,
           on change(_) {
             if unseen && opens { open() } else { turn(shift) }
             shift = false
@@ -1712,4 +1723,14 @@ test "Shift and Home at the first tile don't count for what comes next" {
   view.press(.end, Modifiers(shift: true))
   view.find(.checkbox, "Choose a").click()
   expect view.text.contains("chosen: a e f g h\n")
+}
+
+test "the arrow keys lead from a box that was pressed back to the tiles" {
+  let view = render Album() at (340px, 600px)
+  view.find(.checkbox, "Choose b").click()
+  view.press(.right, Modifiers(shift: true))
+  expect view.find(.option, "b").focused
+  view.press(.right, Modifiers(shift: true))
+  expect view.find(.option, "c").focused
+  expect view.text.contains("chosen: b c\n")
 }
