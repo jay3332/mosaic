@@ -358,9 +358,16 @@ pub fn title(workspace: &Workspace, subject: &Subject) -> String {
     }
 }
 
-/// Tells why a program stopped, and gives what the window shows of it. `missing` are the services that nothing provides.
-pub fn stop(sources: &SourceMap, trap: &Trap, missing: &[(String, String)]) -> Trouble {
+/// Tells why a program stopped, and gives what the window shows of it. `missing` are the services that nothing provides. If it
+/// `was_ended`, somebody has pressed Ctrl+C while it was busy.
+pub fn stop(
+    sources: &SourceMap,
+    trap: &Trap,
+    missing: &[(String, String)],
+    was_ended: bool,
+) -> Trouble {
     let message = match trap.code() {
+        Code::Interrupted if was_ended => "this was still running when it was ended".to_owned(),
         // Nobody but the watchdog interrupts a program here.
         Code::Interrupted => {
             let time = PATIENCE.as_secs();

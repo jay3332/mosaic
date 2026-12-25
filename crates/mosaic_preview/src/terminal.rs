@@ -117,6 +117,11 @@ impl Terminal {
         let language = self.show.language(&cx.appearance().language);
         let joins = self.joins.clone();
         joins.set(cx.capabilities().joins);
+        let dog = Watchdog::new(PATIENCE).ok().map(Rc::new);
+        if let Some(dog) = &dog {
+            let waker = cx.waker();
+            dog.listen(move || waker.is_interrupted());
+        }
         let around = Around {
             look: self.look(cx),
             fonts: Rc::new(move || {
@@ -136,7 +141,7 @@ impl Terminal {
                 language,
                 bell: self.bell.clone(),
             },
-            dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
+            dog,
             stack: STACK_LIMIT,
         };
         let mut shown = Shown::new(around, self.orders.clone(), true);

@@ -111,6 +111,11 @@ impl Window {
         let language = self.show.language(&cx.appearance().language);
         let locale = language.clone();
         let size = self.show.run.around.size;
+        let dog = Watchdog::new(PATIENCE).ok().map(Rc::new);
+        if let Some(dog) = &dog {
+            let is_over = self.is_over.clone();
+            dog.listen(move || is_over.load(Ordering::Acquire));
+        }
         let around = Around {
             look: self.look(cx),
             fonts: Rc::new(move || {
@@ -126,7 +131,7 @@ impl Window {
                 language,
                 bell: self.bell.clone(),
             },
-            dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
+            dog,
             stack: STACK,
         };
         Shown::new(around, self.orders.clone(), false)
