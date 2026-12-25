@@ -43,7 +43,7 @@ component Header {
 
 ## Different sizes of screens
 
-`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children. A `min` wider than the grid still gives one column, which is as wide as the grid.
+`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. `.fill(min: 260px)` leaves out the empty ones, so three cards share the whole line. `most: 3` in either is the greatest number, and a child with `column_span: .all` covers the line. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children. A `min` wider than the grid still gives one column, which is as wide as the grid.
 
 Otherwise ask for the space the component itself has, so it also works in a side panel:
 
@@ -77,6 +77,7 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 - A page that scrolls: `Scroll(width: .fill, height: .fill) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone, which scrolls by itself.
 - A bar, and what scrolls below it: `Column(width: .fill, height: .fill) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. Inside a `SidebarLayout` or a `DetailLayout`, the column has `height: 100%`: with `.fill` it gets as high as its content, and everything scrolls. The same holds for a `SplitPane` there.
 - Something small in the middle, such as signing in: in the `Scroll`, `Column(width: .fill, min_height: self.height, justify: .center, align: .center) { Column(width: .fill, max_width: 360px) { … } }`.
+- A head, what scrolls, and a foot, with columns: `Grid(columns: [200px, 1fr], rows: [.hug, 1fr, .hug], width: .fill, height: .fill) { … }`. A `Scroll` in the row with `1fr` scrolls. A child with `column_span: .all` goes across.
 - Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
 
 ## A layout of your own
@@ -121,6 +122,6 @@ It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
 | Something isn't as wide as expected | The parent is a `Row` or hugs. Add `fill: true` or `width: .fill` |
 | A `Scroll` doesn't scroll | Its height isn't limited. `fill: true` in a column with a fixed or filling height |
 | Children of a `Row` don't line up at the top | It centers; use `align: .start`, or `.baseline` for texts of different sizes |
-| The cells of a `Grid` are narrow or cut off | `align: .start` in a `Grid` is for both directions. Leave it out |
+| The cells of a `Grid` are narrower than its columns | `align: .top_start` and the like are places in the cell. `.start`, `.center`, `.end` and `.baseline` only move them up or down |
 | A child is stretched | `align: .start` on the `Column` or `Box`, or `align_self: .start` |
 | Something `sticky` scrolls away | What it stands in is no higher than itself, or it is as high as that: give it `height: .hug` |

@@ -75,7 +75,7 @@ Images have their declared sizes or unknown natural ones.
 - Positions are sums. `justify` spreads the rest exactly, since counts are constant (or see lists).
 
 **Column, cross axis, Box, percent, aspect, min and max**: exact, linear. **Natural and least widths** of containers: sums and maxima, exact.
-**Grid**: column count constant, or for `.fit(min)` a condition per count between the bounds of the width, at most 24, beyond that things are only known to be inside. **Flow**: which child starts a line is a boolean per child, at most 12 children, otherwise only containment and order.
+**Grid**: column count constant, or for `.fit(min)` and `.fill(min)` a condition per count between the bounds of the width, at most 24, beyond that things are only known to be inside. The rows are exact for at most 8 children and 8 written out rows, if no child covers several and none stands for the items of a list. **Flow**: which child starts a line is a boolean per child, at most 12 children, otherwise only containment and order.
 **Heights** of wrapping text: `k · line` with an integer *k* ≥ 1, `k = 1` when the width is at least *n* and the words have no line breaks (constants are looked at; other strings may have them, unless their type says `where !contains("\n")`), and *k* grows when the width shrinks.
 **Scroll**: content is free along the axis and can be scrolled by any distance that it allows; the viewport's box is exact. **Layer**: placed relative to anchor or window by the engine's rule, exact. **Custom layouts** (`arrange`): children are anywhere, with any size within their limits. **Lazy lists**: any of the items are there.
 **Transforms** don't change boxes. `offset_x`, `offset_y` do.
