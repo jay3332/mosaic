@@ -150,7 +150,9 @@ impl Library<'_> {
         if library.exists() {
             return Ok(library);
         }
-        let made = driver::kept(cache, &[std::process::id().to_string()], "new.a")?;
+        // Other threads can make the same one at this time, and each takes its own away.
+        let maker = format!("{} {:?}", std::process::id(), std::thread::current().id());
+        let made = driver::kept(cache, &[maker], "new.a")?;
         let mut command = Command::new("python3");
         command
             .arg(root.join("crates/mosaic_rt/tools/build.py"))
