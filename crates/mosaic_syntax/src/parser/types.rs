@@ -49,6 +49,8 @@ impl Parser<'_> {
         }
         let start = self.tok.span.start;
         let mut ty = self.primary_type();
+        // A type that is missing stands before the current token.
+        let start = start.min(ty.span.start);
         loop {
             match self.tok.kind {
                 T::Question if self.same_line() => {

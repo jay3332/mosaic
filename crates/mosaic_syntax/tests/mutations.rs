@@ -340,6 +340,37 @@ fn nothing_but_mistakes() {
     run(cases(20_000), soup);
 }
 
+/// A single bracket or quote that is missing gives few messages: the rest of the file is still read as it was meant.
+#[test]
+fn one_sign_less() {
+    let sources = sources();
+    let mut random = Random::new(3);
+    let mut wrong = Vec::new();
+    // A quote can turn a long text into code, and code into text.
+    for (sign, most) in ["(", ")", "[", "]", "{", "}", ",", "\""]
+        .into_iter()
+        .zip([25, 20, 20, 20, 20, 22, 12, 80])
+    {
+        let mut problems = 0;
+        let mut tried = 0;
+        while tried < 200 {
+            let text = &random.pick(&sources).text;
+            let places: Vec<usize> = text.match_indices(sign).map(|(i, _)| i).collect();
+            if places.is_empty() {
+                continue;
+            }
+            let at = *random.pick(&places);
+            let parsed = parse_text(&(text[..at].to_owned() + &text[at + 1..]));
+            problems += parsed.diagnostics.iter().filter(|d| d.is_error()).count();
+            tried += 1;
+        }
+        if problems * 10 > most * tried {
+            wrong.push(format!("{problems} problems in {tried} programs without a `{sign}`"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Every prefix of a small file that uses most of the language, as while it is typed.
 #[test]
 fn every_prefix() {

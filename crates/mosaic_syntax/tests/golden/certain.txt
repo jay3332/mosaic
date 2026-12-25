@@ -1017,3 +1017,11 @@ func f() { match a { case 1 | 2 => g()
  case .a, => 2
  case 1 => 2 case 2 => 3 } }
 4:11 error syntax.expected at `=>`: expected a pattern after `,`, but found `=>`
+
+=== a map with a key that ends with `?`
+func f() -> int? {
+  let a = [b?: 1, c ?: 2]
+  let d = [x => { x ?: 1 }]
+  1
+}
+---
