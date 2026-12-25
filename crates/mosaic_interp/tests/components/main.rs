@@ -17,10 +17,19 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 9] = [
+const KNOWN: [(&str, &str); 12] = [
     // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
     ("App", "Scroll with \"Name\" cuts off the focus ring"),
     ("App", "Scroll with \"Overview\" cuts off the focus ring"),
+    // The same `App` in its window.
+    (
+        "Dashboard.Main",
+        "Scroll with \"Name\" cuts off the focus ring",
+    ),
+    (
+        "Dashboard.Main",
+        "Scroll with \"Overview\" cuts off the focus ring",
+    ),
     // The buttons are in a row with `clip`.
     (
         "NumberField",
@@ -29,8 +38,15 @@ const KNOWN: [(&str, &str); 9] = [
     // The yellow of `color.warning` on a light surface.
     ("App", "The outline of Box radio \"Ink 5\" has a contrast"),
     ("Rating", "Icon has a contrast"),
+    // Drawing by hand needs something to point with.
+    ("App", "Box image \"Drawing with 0 lines\" listens to"),
     // The tools of the drawing example need more than 390px.
     ("App", "Box button \"Redo\" reaches"),
+    // Lines drawn by hand are what their way is, which only a pointer has.
+    (
+        "App",
+        "Box image \"Drawing with 0 lines\" listens to `pointer_down`",
+    ),
     // It has a hairline below it, in place of an outline.
     ("CommandPalette", "The outline of TextInput"),
     // The program has to put a button into it.

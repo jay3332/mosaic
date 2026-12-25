@@ -262,6 +262,8 @@ func passed(from: Instant, to: Instant) -> Duration = to - from
 func later(from: Instant) -> Instant = from + 3s - 1min
 func wrong(from: Instant) -> Instant = 3s + from
 func sum(from: Instant) -> Instant = from + from
+>> type.operator 3:40 `3s + from`: `+` doesn't work between a `Duration` and an `Instant`
+>> type.operator 4:38 `from + from`: `+` doesn't work on an `Instant`
 
 ## refinements below `?`
 type Short = string where self.count <= 5
@@ -273,6 +275,8 @@ test "short texts" {
   expect either == "abcdef"
 }
 func text(s: string) -> string? = Short.from(s)
+>> type.optional 9:35 `Short.from(s)`: this is a `Short?`, which can be `none`, and a `string?` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 
 ## shifts where another number is expected
 func shifted(x: int) -> float = float(3 << x)

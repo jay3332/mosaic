@@ -163,7 +163,10 @@ fn files() -> Vec<PathBuf> {
     let entries = std::fs::read_dir(folder).unwrap();
     let mut files: Vec<PathBuf> = entries.map(|e| e.unwrap().path()).collect();
     if let Ok(only) = std::env::var("CASES") {
-        files.retain(|f| f.file_stem().unwrap().to_str().unwrap().contains(&only));
+        files.retain(|f| {
+            let name = f.file_stem().unwrap().to_str().unwrap();
+            only.split(',').any(|only| name.contains(only))
+        });
     }
     files.sort();
     files

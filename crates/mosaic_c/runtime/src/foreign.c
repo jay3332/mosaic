@@ -60,6 +60,8 @@ const char *mos_foreign_text(mos_str s, mos_at at) {
   if (MOS_UNLIKELY(memchr(s->text, 0, s->bytes) != NULL)) {
     mos_stop_text("extern.argument", "a text with the character U+0000 can't be given to C", at);
   }
+  if (!s->bytes) return "";
+  if (s->owners != MOS_STATIC) s->text[s->bytes] = 0; // literals have one
   return s->text;
 }
 

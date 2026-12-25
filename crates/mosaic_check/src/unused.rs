@@ -28,7 +28,7 @@ impl Uses {
 impl Checker<'_> {
     /// Reports declarations, properties and tokens that nothing uses. Everything has been checked by now.
     pub fn unused_declarations(&mut self) {
-        // A name may well be used in what couldn't be understood, or isn't checked yet.
+        // A name may well be used in what couldn't be understood, or isn't checked.
         let is_broken = |file| {
             self.project
                 .parsed(file)

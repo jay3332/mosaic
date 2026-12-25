@@ -1,0 +1,40 @@
+//! Whole numbers of every type as positions.
+
+func at(xs: List<string>, a: int64) -> string = xs[a]
+func at_unsigned(xs: List<string>, a: uint32) -> string = xs[a]
+func at_large(xs: List<string>, a: uint64) -> string = xs[a]
+func at_small(xs: List<string>, a: int8, b: uint8) -> string = xs[a] + xs[b]
+func got(xs: List<string>, a: int64, b: uint32, c: uint64) -> string = "${xs.get(a) ?? "-"}${xs.get(b) ?? "-"}${xs.get(c) ?? "-"}"
+func part(xs: List<int>, text: string, a: int64, b: uint64) -> (List<int>, string, string) = (xs.slice(a, b), text.slice(a), text.slice(0, b))
+func changed(xs: List<int>, a: int64, b: uint32) -> List<int> {
+  var ys = xs
+  ys[a] += 1
+  ys.insert(9, at: b)
+  ys[ys.remove(at: a)] = 7
+  return ys
+}
+/// The checksum that PNG and ZIP use.
+func checksum(bytes: Bytes) -> uint32 {
+  let table: List<uint32> = (0..255).map(n => {
+    var crc = uint32.from(n) ?? 0
+    for _ in 0..<8 { crc = if crc & 1 == 1 { (crc >> 1) ^ 0xedb88320 } else { crc >> 1 } }
+    return crc
+  })
+  var crc: uint32 = 0xffffffff
+  for byte in bytes { crc = (crc >> 8) ^ table[(crc ^ uint32(byte)) & 0xff] }
+  return crc ^ 0xffffffff
+}
+
+test "every type" {
+  let xs = ["a", "b", "c"]
+  expect at(xs, 2) + at_unsigned(xs, 1) + at_large(xs, 0) + at_small(xs, 1, 2) == "cbabc"
+  expect got(xs, 5000000000, 4000000000, 18000000000000000000) == "---"
+  expect got(xs, -5000000000, 1, 2) == "-bc"
+  expect part([1, 2, 3], "abc", -5000000000, 18000000000000000000) == ([1, 2, 3], "abc", "abc")
+  expect part([1, 2, 3], "abc", 5000000000, 2).2 == "ab"
+  expect changed([1, 2, 3], 0, 3) == [2, 3, 7]
+}
+
+test "a checksum" {
+  expect checksum("123456789".to_bytes()) == 0xcbf43926
+}

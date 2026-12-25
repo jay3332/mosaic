@@ -12,6 +12,8 @@ mod check;
 mod contrast;
 mod cycle;
 pub(crate) mod list;
+pub(crate) mod literals;
+mod shades;
 mod uses;
 mod values;
 
@@ -47,6 +49,10 @@ pub(crate) struct Themes<'a> {
     pub uses: Vec<uses::ThemeUse<'a>>,
     /// Tokens that are only there for these.
     hidden: Map<TokenId, uses::Hidden>,
+    /// Values that are written out where there should be a token.
+    pub literals: Vec<literals::Literal>,
+    /// Backgrounds that views make from colors.
+    shades: Vec<shades::Shade>,
     /// Those of the app, when they are known.
     pub app: Option<AppThemes>,
     /// What values do besides giving a value.

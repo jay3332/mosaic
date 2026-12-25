@@ -41,6 +41,10 @@ impl<'a> Body<'_, 'a> {
             ));
             return;
         }
+        if self.c.layer() == Some(value.ty) {
+            self.report(self.c.is_only_behind(self.func, span, to));
+            return;
+        }
         let diagnostic = Diagnostic::error(
             "type.mismatch",
             span,
@@ -364,6 +368,7 @@ impl<'a> Body<'_, 'a> {
             (Ty::Dim(_), Ty::Float | Ty::Int(IntTy::I32)) => {
                 let unit = unit_word(base);
                 let number = format!("{object} / {unit}");
+                let diagnostic = with_radians(diagnostic, base);
                 let (title, new) = if target == TypeTable::FLOAT {
                     (format!("divide by `{unit}`"), number)
                 } else {
@@ -538,5 +543,14 @@ impl<'a> Body<'_, 'a> {
                 "a unit says what the number means: `{object} * 1{unit}`"
             )),
         }
+    }
+}
+
+/// Says how to get the radians of an angle where a number is wanted.
+pub(super) fn with_radians(diagnostic: Diagnostic, found: TyId) -> Diagnostic {
+    if found == TypeTable::DEG {
+        diagnostic.note("`radians()` gives the number of radians")
+    } else {
+        diagnostic
     }
 }

@@ -30,45 +30,46 @@ Row(width: 10px‹¦, width: 12px›) { "alpha" }
 === component.default
 component Alpha { state n = 0; property a: int = ‹1¦n›; "$a $n" }
 === component.assign_property
-component Alpha { property a: int; state b = 0; Button("$a $b", on press => { ‹b¦a› = 1 }) }
+component Alpha { property a: int; state b = 0; Button("$a $b", on click => { ‹b¦a› = 1 }) }
 === component.no_children
 component Alpha { property ‹children¦content›: View; Column { ‹children¦content› } }
 component Bravo { Alpha«‹¦(content: "x")› { "bravo" }» }
 === event.unhandled
-component Alpha { event pick(); Button("alpha", on press => pick()) }
+component Alpha { event pick(); Button("alpha", on click => pick()) }
 component Bravo { «Alpha(‹on pick => {}¦›)» }
 === event.unknown
-component Alpha { event pick(); Button("alpha", on press => pick()) }
+component Alpha { event pick(); Button("alpha", on click => pick()) }
 component Bravo { Alpha(on pick => {}‹¦, on nothing => {}›) }
 === event.unknown view
-Button("alpha", on ‹press¦presses› => {})
+Button("alpha", on ‹click¦clicks› => {})
 === event.duplicate view
-Button("alpha", on press => {}‹¦, on press => {}›)
+Button("alpha", on click => {}‹¦, on click => {}›)
 === event.parameters
-component Alpha { event pick(n: int); Button("alpha", on press => pick(1)) }
+component Alpha { event pick(n: int); Button("alpha", on click => pick(1)) }
 component Bravo { Alpha(on pick‹(n)¦(n, m)› => {}) }
 === bind.property
-component Alpha { property a: int; ‹event change(a: int); ¦›Button("$a"‹, on press => change(a + 1)¦›) }
+component Alpha { property a: int; event ‹change¦other›(a: int); Button("$a", on click => ‹change¦other›(a + 1)) }
 component Bravo { state n = 0; «Alpha(a: bind n)» }
 === bind.target
 component Bravo { state n = ""; computed m = n; Column { TextField("bravo", value: bind ‹n¦m›); "$m" } }
 === bind.target
 component Bravo { state n = ""; Column { ‹¦let m = "a"; ›TextField("bravo", value: bind ‹n¦m›) } }
 === bind.type
-component Bravo { state n‹ = ""¦: string? = none›; TextField("bravo", value: «bind n»‹¦.value›) }
+type Word = string where self.count >= 1
+component Bravo { state n‹¦: Word› = "a"; TextField("bravo", value: «bind n») }
 === state.order
 component Alpha { ‹state b = 1; ¦›state a = «‹b¦b›»; ‹¦state b = 1; ›"$a $b" }
 === state.view
-component Alpha { state a: «‹int¦View›» = ‹1¦Text("a")›; ‹"$a"¦"a"› }
+component Alpha { state «a: ‹int¦View›» = ‹1¦Text("a")›; ‹"$a"¦"a"› }
 === state.view
 context alpha: ‹int¦View› = ‹1¦Text("a")›
 === state.not_owner
 service alpha { state n = 0; func up() { n += 1 } }
-component Bravo { consume alpha; Button("${alpha.n}", on press => { ‹alpha.up()¦alpha.n += 1› }) }
+component Bravo { consume alpha; Button("${alpha.n}", on click => { ‹alpha.up()¦alpha.n += 1› }) }
 === state.in_view
-component Alpha { state n = 0; computed m: int = run(() => { ‹let k¦n› = 1; return 1 }); "$n $m" }
+component Alpha { state n = 0; computed m: int = run(‹() => { let k = 1; return 1 }¦() => { n = 1; return 1 }›); "$n $m" }
 === state.in_view
-component Alpha { event pick(n: int); Column { Button("a", on press => pick(1)); ‹"b"¦run(() => { pick(2); return "b" })› } }
+component Alpha { event pick(n: int); Column { Button("a", on click => pick(1)); ‹"b"¦run(() => { pick(2); return "b" })› } }
 === computed.cycle
 component Alpha { computed «a: int = ‹1¦b›»; computed «b: int = a»; "$b" }
 === computed.cycle
@@ -104,7 +105,7 @@ Column { ‹"1"¦1› }
 === view.type view
 Column { ‹"${[1].count}"¦[1].count› }
 === view.key
-component Alpha { state n = 0; Button("$n", on press => { n += 1 }) }
+component Alpha { state n = 0; Button("$n", on click => { n += 1 }) }
 component Bravo { Column { «for a in [1, 2]‹ key a¦› { Alpha(label: "$a") }» } }
 === token.unknown view
 Row(gap: space.‹md¦huge›) { "alpha" }
@@ -129,7 +130,7 @@ template Alpha for Row { set gap = space.md }
 component Bravo { Row(use ‹Alpha¦Charlie›) { "a" } }
 === template.unknown
 template Alpha for Row { set gap = space.md }
-component Bravo { ‹Row¦Box›(use Alpha) { "a" } }
+component Bravo { «‹Row¦Box›(use Alpha)» { "a" } }
 === template.property
 template Alpha for Row { set ‹gap = space.md¦gaps = 1› }
 === template.property
@@ -176,4 +177,4 @@ Text‹("a")¦(text: "a") { "b" }›
 === text.children view
 Column { ‹Text("a")¦Span("a")› }
 === access.no_label view
-TextInput(value: "a", ‹label: "b", ¦›on change => {})
+«TextInput(value: "a", ‹label: "b", ¦›on change => {})»

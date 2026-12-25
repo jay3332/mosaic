@@ -983,6 +983,9 @@ impl<'a> Body<'_, 'a> {
         let tested = value.span;
         let value = self.value(value, None);
         let ty = value.ty;
+        if let Ty::StateRef(comp) = *self.c.kind(ty) {
+            return self.state_is(value, comp, pattern, span);
+        }
         let lowered = self.pattern(pattern, ty, true, Role::Test(tested));
         if ty == TypeTable::ERROR {
             return mosaic_ir::Expr::new(ExprKind::Error, TypeTable::BOOL, span);

@@ -534,7 +534,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near(
         "toRadians",
         "x * 1deg",
-        "Angles are values with a unit: `90deg`. `radians()` gives the number for one.",
+        "Angles are values with a unit: `90deg`. `angle.radians()` gives the number of radians, and `deg.radians(x)` makes an angle of it.",
     ),
     near("dp", "16px", UNITS),
     near("sp", "16px", UNITS),

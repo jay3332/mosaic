@@ -12,6 +12,7 @@ mod arguments;
 mod asset;
 mod assigned;
 mod async_;
+mod behind;
 mod call;
 mod collections;
 mod control;
@@ -19,6 +20,7 @@ mod convert;
 mod expr;
 mod flexible;
 mod func_value;
+mod gesture;
 mod held;
 mod here;
 mod hidden;
@@ -37,9 +39,11 @@ mod ops;
 mod optional;
 mod pattern;
 mod place;
+mod position;
 mod proof;
 mod range;
 mod simple;
+mod spec;
 mod stmt;
 mod target;
 mod terms;
@@ -59,7 +63,7 @@ use mosaic_syntax::ast;
 
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
-pub(crate) use view::Styling;
+pub(crate) use view::{AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
@@ -287,6 +291,8 @@ pub(crate) struct Body<'c, 'a> {
     route: Option<view::InRoute>,
     /// This is the value of a constant, context or token.
     is_constant: bool,
+    /// The code belongs to a `spec`, or to a function that specs use.
+    stating: Option<spec::Stating>,
     /// The code belongs to this theme.
     theme: Option<ThemeId>,
     /// Something that isn't in `needs` was used and reported.
@@ -311,8 +317,8 @@ pub(crate) struct Body<'c, 'a> {
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
     assigning: Option<Span>,
-    /// What the innermost part of an optional chain stands for: the object of this member is the value that was found.
-    chain: Vec<(*const ast::Expr, Expr)>,
+    /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
+    chain: Vec<behind::Link>,
     /// How many lambdas around the code are checked a second time.
     reruns: u32,
     flow: proof::Flow,
@@ -350,6 +356,7 @@ impl<'c, 'a> Body<'c, 'a> {
             contexts: Vec::new(),
             test: None,
             route: None,
+            stating: None,
             is_constant: false,
             theme: None,
             needs_wrong: false,
@@ -730,7 +737,9 @@ impl<'c, 'a> Body<'c, 'a> {
     /// The type that stands in the code.
     fn written(&mut self, ty: &'a ast::Type) -> TyId {
         let from = self.c.obligations.len();
+        self.c.allows_views = self.stating.is_some();
         let id = self.c.written(ty, &self.scope);
+        self.c.allows_views = false;
         self.c.duties_since(from, &self.env);
         id
     }

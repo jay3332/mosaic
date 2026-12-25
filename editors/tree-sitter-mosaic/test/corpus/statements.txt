@@ -246,3 +246,35 @@ go ready
       (identifier)))
   (go_statement
     (identifier)))
+
+================================================================================
+Changes of what is in an optional
+================================================================================
+
+page?.count = 3
+pages["a"]?.at.0 += 1
+page?.press()
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (member_expression
+      (identifier)
+      (identifier))
+    (integer))
+  (assignment
+    (member_expression
+      (member_expression
+        (index_expression
+          (identifier)
+          (string
+            (string_content)))
+        (identifier))
+      (integer))
+    (integer))
+  (call_expression
+    (member_expression
+      (identifier)
+      (identifier))
+    (arguments)))

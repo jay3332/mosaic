@@ -199,6 +199,7 @@ impl<'a> Body<'_, 'a> {
         let (root, found, is_part) = self.bind_root(e);
         let name = self.c.text(root.span);
         let is_service = matches!(found, Root::Service(_));
+        let behind = self.first_optional(e);
         let diagnostic = match found {
             // It is reported when its value is looked at.
             Root::Unknown => return Some(Goal::State),
@@ -231,9 +232,16 @@ impl<'a> Body<'_, 'a> {
                     format!("only the service `{service}` changes its values"),
                 )
                 .note("pass the value, and call a function of the service in a handler"),
+            Root::Other if behind.is_some() => {
+                let place = self.c.text(e.span);
+                self.not_bound(e, "there may be nothing before `?.`, and then nothing takes the new value")
+                    .note(format!(
+                        "pass a value, and store the new one in a handler: `{place} = …` does nothing if there is nothing to change"
+                    ))
+            }
             Root::Other => self.not_bound(e, "this isn't a place that can take a new value"),
         };
-        self.report(if is_service {
+        self.report(if is_service || behind.is_some() {
             diagnostic
         } else {
             diagnostic

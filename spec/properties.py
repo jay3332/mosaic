@@ -185,15 +185,16 @@ def generate():
             reached.add(target)
         infos = [abi[t] for t in targets]
         affects = "layout" if any(i["affects"] == "layout" for i in infos) else infos[0]["affects"]
-        key = (name, kind, default)
-        row = rows.setdefault(name, {})
-        old = row.get(key)
         docs = docs or MEANING.get(name) or (infos[0]["docs"] if len(infos) == 1 else "")
         # The type is in its own column.
         docs = re.sub(r"\s*\bAn? \[`\w+`\]\.", "", docs).strip()
         docs = re.sub(r"^An? \[`\w+`\]: (\w)", lambda m: m[1].upper(), docs)
         if not docs:
             fail(f"nothing says what `{name}` means")
+        # The `gap` of a `Layer` is another space than that of a `Row`.
+        key = (name, kind, default, docs)
+        row = rows.setdefault(name, {})
+        old = row.get(key)
         if old:
             old["owners"].append(owner)
         else:
@@ -232,7 +233,7 @@ def generate():
         "    table.header[Property][Type][Default][Taken by][Affects][Meaning],",
     ]
     for name in sorted(rows):
-        for (_, kind, default), row in sorted(rows[name].items(), key=lambda r: r[1]["owners"]):
+        for (_, kind, default, _), row in sorted(rows[name].items(), key=lambda r: r[1]["owners"]):
             if default is None:
                 shown = "[_required_]"
             elif name in UNSET:
