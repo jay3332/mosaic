@@ -1,7 +1,7 @@
 //! `in_background(() => …)`: what the call itself has to look like. What the work may do and read is known when all code has been checked, and
 //! belongs to [`crate::background`].
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span};
@@ -23,7 +23,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn in_background(
         &mut self,
         func: FuncId,
-        sig: Rc<Sig>,
+        sig: Arc<Sig>,
         mut known: Vec<Option<TyId>>,
         given: Given<'a>,
         want: Want,
