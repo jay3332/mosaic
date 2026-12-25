@@ -1,23 +1,55 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 11:03 UTC
+Updated: 2026-12-25 11:19 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. Jay: yes, "if requested by the programmer of course".
 
 ## Done
 
-`accent` and `text_scale` in `Appearance` are on all systems: Linux from here, the others from `system-look`. On Linux only tests inside of the library look at them so far.
+1. **`Appearance::accent` and `text_scale`** on all systems: Linux from here, the others from `system-look`. They are only told, and change nothing.
+
+   | | Accent | Size of text |
+   | --- | --- | --- |
+   | GNOME | the color of the portal, or the names from 47 on in libadwaita's colors | `text-scaling-factor`. In X11 it is a part of the scale already, so it is 1 there |
+   | KDE | the color of the portal, or `[Colors:Selection]` in `kdeglobals`, which are the same | the size of the font, compared with KDE's usual 10 points |
+   | Others | the color of the portal | as GNOME, if somebody answers for it |
+
+2. **What is selected with the mouse and pasted with the middle button**, in Wayland (`zwp_primary_selection_v1`) and X11 (`PRIMARY`):
+   - `Options::primary_selection`: the program takes part in it. Without this, nothing is bound and nothing is offered.
+   - `Shell::write_primary_selection(text)` and `Shell::read_primary_selection()`. The answer is `Notice::Clipboard` with the number of the request.
+   - On Windows, macOS, iOS and Android the first does nothing, and the second answers with none.
+   - It follows GNOME's switch `gtk-enable-primary-paste`. In GNOME 50 that is off until the user turns it on.
 
 ## How it was tested
+
+On Ubuntu 24.04 in a container with 4 cores, while others compiled.
+
+| | |
+| --- | --- |
+| The accent and the text size | From a portal that the tests play, in X11 and sway; from `gsettings` in GNOME 46 and 50.6 (with an accent color only there); from `kdeglobals` in KWin 5.27 and 6.6.6 |
+| The real portals of KDE 5.27 and GTK 1.15, by hand | KDE's portal says the color and the font that we read from its files. The one of GTK gives `text-scaling-factor` and `gtk-enable-primary-paste` |
+| What is selected | Both directions, long and short, with real clicks of the middle button: X11 with `xclip`, sway, GNOME 46 and 50.6, KWin 5.27 and 6.6.6 with `wl-copy --primary`. In GNOME and KDE also a click into a window that hasn't the keyboard yet |
+| A program that doesn't ask for it | A server that the tests play sees that it never binds the protocol, also when it calls the two methods. In X11 nobody owns `PRIMARY` then. There is no other code that runs. The file is larger: `hello` built as in `tools/measure.py` has 902,176 bytes instead of 897,184, only for Wayland 630,464 instead of 626,384, only for X11 554,816 instead of 554,000 |
+
+Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal.
+
 ## Questions
+
+None.
+
 ## For others
+
+- `mosaic_rt` and the language don't use any of this yet. A text field that wants the middle button sets `Options::primary_selection`, writes when the button of the mouse is released or a key has changed the selection, and reads when the middle button goes down. Whoever does that has to decide how a program asks for it.
+- Point 7 under "What is still missing" in `docs/design/additions.md` lets `font.*` follow the user's text size by itself. That doesn't fit Jay's condition.
 
 ## To go on
 
-- **The condition**: Jay said yes "if requested by the programmer of course". So a program that uses none of this pays nothing (no code, connection, thread or wake-up), nobody is asked for a permission before the first notification, and accent and text size are told and change nothing by themselves.
-- **In work**: tests of the accent and the text size against real desktops, and the primary selection on Wayland and X11.
-- **Then**, in the order of the board: `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Nothing of them is begun.
-- **A question that comes up**: point 7 under "What is still missing" in `docs/design/additions.md` lets `font.*` follow the user's text size by itself. That doesn't fit Jay's condition.
-- **Testing elsewhere**: `gh api -X POST repos/jay3332/mosaic/actions/workflows/shell.yml/dispatches -f ref=local/desktops-2` runs the tests on Linux, macOS, Windows, iPhone, iPad and Android.
+- **The condition**: Jay said yes "if requested by the programmer of course". So a program that uses none of this pays nothing (no code, connection, thread or wake-up), and nobody is asked for a permission before the first notification.
+- **Finished**: points 1 and 2.
+- **Next**, in the order of the board: `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Nothing of them is begun.
+- **For the clipboard with types**: both places have one kind of object now, `Board`, in `src/unix/wayland/board.rs` and `src/unix/x11/data.rs`. What we offer is one text in it (`Copy::text`, `Board::text`), and the names of the types are `TEXT` in the first and `answer` in the second.
+- **Why an option, and not at the first use**: Mutter doesn't tell a program that connects late what is selected, so the first paste would be empty. sway and KWin do. The same may hold for other protocols.
+- **When all is done**: the sizes in `crates/mosaic_shell/README.md` are older than this work.
+- **Testing**: `cargo test --test …` doesn't build `examples/probe.rs`, so build that first (`cargo build -p mosaic_shell --example probe`). `gh api -X POST repos/jay3332/mosaic/actions/workflows/shell.yml/dispatches -f ref=local/desktops-2` runs the tests on Linux, macOS, Windows, iPhone, iPad and Android.

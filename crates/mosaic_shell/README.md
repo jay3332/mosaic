@@ -106,7 +106,8 @@ GNOME 50.1 and KWin 6.6.4. GNOME 46.0 and KWin 5.27.11 ran in a container with U
 
 The tests compare screenshots with exact pictures while windows are resized, moved and covered, at scales 1, 1.25, 1.5, 2 and 3; count the work of a
 waiting window (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus and fcitx5 on X11, the Wayland
-protocol on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, files dragged from a GTK window, two windows that
+protocol on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, what is selected and pasted with the
+middle button on Linux, files dragged from a GTK window, two windows that
 animate, dialogs and preferences, light and dark, and a screen reader: AT-SPI, UI Automation, the accessibility API of macOS, and those of the phones.
 Windows also has fingers and pens that the system plays and a display whose scale changes, macOS a second one with 2
 pixels in a point, and the iPad a window that the user makes smaller.
@@ -216,6 +217,8 @@ go back to: then the program closes its window.
 | Wayland | No position of windows, neither to ask nor to set, and no icon. Only the first seat is used. Where the desktop leaves title bars to programs (GNOME), one is drawn, and `App::title` draws its text. |
 | X11 | Transparency needs a compositor. |
 | Linux | `run` returns an error when the display server ends, also when the user logs out. A copied text stays after the program ends if the desktop has a clipboard manager (KDE) or keeps it itself (GNOME). For that the program waits up to half a second at its end. |
+| The middle button | On Linux it pastes what was selected last, in any program. A program takes part in that with `Options::primary_selection`: it gives what the user has selected to `write_primary_selection`, and calls `read_primary_selection` when the middle button is pressed over a text field. Without the option, nothing connects to it. The text goes when the program ends. GNOME has it turned off from version 50 on, and then there is nothing to read. Other systems don't have it. |
+| `accent`, `text_scale` | The system only tells them, and nothing changes by itself. iOS, Android before 12 and GNOME before 47 have no accent color, and macOS has no text size for all programs. For GNOME in X11 the text size is a part of the scale already, so it is 1 there. |
 | macOS | Control and a click is a secondary click. The title bar becomes light and dark with the system. A hidden or covered window gets no frames. A click that starts a move, a dialog or a menu goes on after the call. |
 | Phones | One window. Its size, limits, maximizing, focus and moving do nothing. `Suspended` means that the surface goes away, `Resumed` that it is back. |
 | iOS | Keys that type arrive as text and as `Process` keys without a character, because the system's keyboards decide what they mean. Files that are dropped are copies. `quit` ends the process, which users take for a crash. |
