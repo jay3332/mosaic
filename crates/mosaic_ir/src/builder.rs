@@ -217,6 +217,7 @@ impl Builder {
             funcs: Vec::new(),
             watches: Vec::new(),
             mounts: Vec::new(),
+            page: Vec::new(),
             blocks: [Block {
                 parent: None,
                 params: Vec::new(),

@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{CellId, CompId, Ty, TyId, ViewKind};
-use mosaic_syntax::ast::{self, BinaryOp, ConditionPart, ExprKind, ItemKind, MemberKind, StmtKind};
+use mosaic_syntax::ast::{
+    self, BinaryOp, ConditionPart, ExprKind, Ident, ItemKind, MemberKind, StmtKind,
+};
 use mosaic_syntax::ast::{Pattern, PatternKind};
 
 use super::{InstanceKind, ViewTarget};
@@ -345,7 +347,13 @@ impl<'a> Finder<'_, 'a> {
                             self.is_unclear |= entry.def == Def::Error;
                             self.def(Some(entry.def), span);
                         }
-                        None => self.unknown(*name, inside, span),
+                        None => {
+                            let name = Ident {
+                                name: *name,
+                                span: e.span,
+                            };
+                            self.unknown(name, inside, span);
+                        }
                     }
                 }
             }
@@ -365,17 +373,17 @@ impl<'a> Finder<'_, 'a> {
     }
 
     /// A name that means nothing here. Who forgot an import means what it would bring.
-    fn unknown(&mut self, name: Symbol, inside: Option<&'a ast::Block>, span: Span) {
+    fn unknown(&mut self, name: Ident, inside: Option<&'a ast::Block>, span: Span) {
         let missing = self.c.not_imported(name, self.module, Wanted::Value, None);
         let from = self.shown.len();
         match missing {
             // Elsewhere, a `Group` holds flat views, so what is in it says which one is meant.
-            Some(_) if let Some(inside) = inside.filter(|_| is_view_elsewhere(name)) => {
+            Some(_) if let Some(inside) = inside.filter(|_| is_view_elsewhere(name.name)) => {
                 self.block(inside);
                 self.shown.truncate(from + 1);
                 self.shown[from..].iter_mut().for_each(|one| one.1 = span);
             }
-            Some((_, def)) => self.def(Some(def), span),
+            Some((_, def, _)) => self.def(Some(def), span),
             None => {}
         }
         self.is_unclear |= self.shown.len() == from;

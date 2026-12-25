@@ -30,6 +30,7 @@ void mosaic_on_wake(void (*call)(void *context), void *context);
 void mosaic_set_time(double ms);
 // What people want from all programs. `language` is one such as "pt-BR". It has to be set before the first instance, or null leaves that of the system.
 void mosaic_set_appearance(bool dark, bool reduced_motion, bool right_to_left);
+void mosaic_set_can_hover(bool can_hover); // false if people use fingers; true at first, except on phones
 void mosaic_set_language(const char *language);
 // `call` gets what the program wants from the system while it isn't in a window: "open" with an address, "copy" with a text, "title", "close",
 // "notify" with a title and a text in two lines, and "share".

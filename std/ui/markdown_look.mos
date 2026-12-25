@@ -1,0 +1,310 @@
+//! How the blocks of Markdown look.
+
+import ui.markdown.{Block, Item, Piece}
+
+/// What all blocks of a text have in common.
+export struct MarkdownStyle {
+  /// Of its paragraphs. All other fonts follow from it.
+  face: Font
+  /// Of links, on a ground where the accent would be lost.
+  ink: Color? = none
+  link: (string) -> string
+  show: (Block, View) -> View
+
+  /// A font of the theme, as much larger or smaller as the paragraphs are than `font.body`.
+  func scaled(of: Font) -> Font {
+    let by = face.size / font.body.size
+    return of.with(size: of.size * by, line: of.line * by)
+  }
+
+  func of_heading(level: int) -> Font = scaled(match level {
+    case 1 => font.title
+    case 2 => font.heading
+    case 3 => font.subheading
+    case _ => font.label.semibold
+  })
+
+  /// Of thin lines, beside a quote or around a table. On a ground with a color they are the color of the words, only weaker.
+  func line(usual: Color) -> Color = if let ink = ink { ink.faded(35%) } else { usual }
+}
+
+/// The color of the words in a note, for its links, too. The accent would be lost on its ground.
+context note_ink: Color? = none
+
+/// A note of GitHub, whose title says what kind it is.
+export component Note {
+  property title: string
+  property tone: Tone
+  property children: View
+  computed ink = match tone {
+    case success => color.on_success_soft
+    case warning => color.on_warning_soft
+    case danger => color.on_danger_soft
+    case _ => color.on_accent_soft
+  }
+  // It is a part of the text, and no message that a screen reader has to say at once.
+  Callout(title, tone: tone, font: font.label.semibold, role: .group, label: title) {
+    provide note_ink = ink { children }
+  }
+}
+
+/// Blocks below each other, each with the room in front of it that it needs.
+export component Blocks {
+  property blocks: List<Block>
+  property style: MarkdownStyle
+  /// How many lists are around it.
+  property depth: int = 0
+  /// Whether it is in a list without empty lines, whose items stand close to each other.
+  property tight: bool = false
+  consume note_ink
+  /// What stands in a note is as small as other texts in a `Callout`.
+  computed worn = if let ink = note_ink {
+    if style.ink == ink {
+      style
+    } else {
+      style.with(face: style.scaled(font.small), ink: ink)
+    }
+  } else {
+    style
+  }
+  Column {
+    for (i, block) in blocks.enumerated() key i {
+      Column(pad_top: if let before = blocks.get(i - 1) { room(before, block, tight, depth) } else { 0px }) {
+        worn.show(block, One(block, style: worn, depth: depth))
+      }
+    }
+  }
+}
+
+/// A heading belongs to what follows it, so there is more room in front of it than behind.
+func room(before: Block, block: Block, tight: bool, depth: int) -> px {
+  let is_behind = before is .heading(_, _, _)
+  if let .heading(level, _, _) = block {
+    return if is_behind { space.md } else if level <= 2 { space.xxl } else { space.xl }
+  }
+  if let .heading(level, _, _) = before {
+    return if level == 1 { space.md } else { space.sm }
+  }
+  if block is .line || before is .line { return space.xl }
+  if tight {
+    return if is_flat(before) && is_flat(block) { space.xs } else { space.sm }
+  }
+  // In a list as much as between its items, so that nobody takes the second paragraph of one for a part of the next.
+  return if depth > 0 { space.md } else { space.lg }
+}
+
+/// Whether it is only lines of words, which can stand close to others.
+func is_flat(block: Block) -> bool = match block {
+  case paragraph(_) | list(_, _) => true
+  case _ => false
+}
+
+component One {
+  property block: Block
+  property style: MarkdownStyle
+  property depth: int
+  match block {
+    case heading(level, id, text) =>
+      Sentence(text, face: style.of_heading(level), style: style, id: id, role: .heading, level: level)
+    case paragraph(text) => Sentence(text, face: style.face, style: style)
+    case list(items, first) => Items(items, first: first, style: style, depth: depth)
+    case quote(blocks) => Blocks(
+      blocks,
+      style: style,
+      pad_start: space.lg,
+      border_start: Border(style.line(color.line_strong.faded(50%)), 3px),
+      when style.ink == none { set color = color.text_muted },
+    )
+    // On a ground with a color, those of the code couldn't be read.
+    case code(language, text) =>
+      Code(text, block: true, language: if style.ink == none { language } else { "" })
+    case table(columns, head, rows) => Cells(columns, head: head, rows: rows, style: style)
+    case picture(picture, label) => Image(
+      picture,
+      label: if label == "" { .decorative } else { .text(label) },
+      fit: .contain,
+      radius: radius.sm,
+      // At its own size, or as wide as there is room.
+      align_self: .start,
+    )
+    case line => Box(height: 1px, background: style.line(color.line), role: .separator)
+    case tag(_, _, blocks) => Blocks(blocks, style: style)
+  }
+}
+
+/// A sentence. Its color comes from what it stands in.
+component Sentence {
+  property pieces: List<Piece>
+  property face: Font
+  property style: MarkdownStyle
+  // Code is wider than the words around it, so it is a little smaller. Letters of another font stand higher or lower in their line: with a lower line of
+  // their own they don't push the lines of the words apart.
+  computed mono = face.with(
+    family: font.code.family,
+    size: face.size * 0.9,
+    line: face.line * 0.85,
+    tracking: 0px,
+    ligatures: false,
+  )
+
+  func font_of(piece: Piece) -> Font {
+    let base = if piece.code { mono } else { face }
+    let bold = if piece.bold { base.with(weight: max(base.weight, 650)) } else { base }
+    return if piece.italic { bold.slanted } else { bold }
+  }
+
+  Text(font: face, selectable: true) {
+    for piece in pieces {
+      // Whoever gives `""` for an address wants no link.
+      if let to = piece.href.map(style.link), to != "" {
+        Span(
+          piece.text,
+          font: font_of(piece),
+          href: to,
+          color: style.ink ?? color.text_accent,
+          underline: true,
+          strikethrough: piece.struck,
+        )
+      } else {
+        Span(piece.text, font: font_of(piece), strikethrough: piece.struck)
+      }
+    }
+  }
+}
+
+component Items {
+  property items: List<Item>
+  property first: int?
+  property style: MarkdownStyle
+  property depth: int
+  computed loose = items.any(item => item.loose || !item.blocks.all(is_flat))
+  computed digits = if let first = first { "${first + items.count - 1}".count } else { 0 }
+  /// As wide as the longest number needs it, so that all points behind numbers stand below each other.
+  computed margin = style.face.size * max(1.0, 0.62 * float(digits) + 0.3)
+
+  Column(role: .list, gap: if loose { space.md } else { space.xs }) {
+    for (i, item) in items.enumerated() key i {
+      Row(role: .list_item, align: .start, gap: style.face.size * 0.5) {
+        Box(width: margin, align: if first == none { .start } else { .end }) {
+          if let done = item.done {
+            Done(done, style: style)
+          } else if let first = first {
+            Text("${first + i}.", font: style.face.numeric)
+          } else {
+            Text(match depth { case 0 => "•"  case 1 => "◦"  case _ => "▪" }, font: style.face, hidden: true)
+          }
+        }
+        // Lines of words are only as wide as they are, so that a bubble around them is. Code and tables take all the room.
+        Blocks(item.blocks, style: style, depth: depth + 1, tight: !loose, fill: !is_words(item))
+      }
+    }
+  }
+}
+
+func is_words(item: Item) -> bool = item.blocks.all(block => match block {
+  case paragraph(_) | heading(_, _, _) => true
+  case list(items, _) => items.all(is_words)
+  case _ => false
+})
+
+/// The box in front of something to do. It only shows how far that is: a text can't be changed by a press.
+component Done {
+  property done: bool
+  property style: MarkdownStyle
+  /// Not larger than the words, whose margin it stands in.
+  computed size = min(16px, style.face.size)
+  computed ground = if let ink = style.ink { ink.faded(25%) } else { color.accent }
+  Box(
+    align: .start,
+    pad_top: (style.face.line - size) / 2,
+    role: .checkbox,
+    checked: done,
+    disabled: true,
+    label: if done { "Done" } else { "To do" },
+  ) {
+    Box(
+      size: size,
+      align: .center,
+      radius: min(radius.xs, 4px),
+      color: style.ink ?? color.on_accent,
+      background: if done { ground } else { .clear },
+      // In a terminal the border is `[]`, and the sign takes its place.
+      border: Border(if done { .clear } else { style.ink ?? color.line_strong }),
+    ) {
+      if done { Icon(.check, size: size * 0.75, stroke_width: 3.0) }
+    }
+  }
+}
+
+component Cells {
+  property columns: List<Align>
+  property head: List<List<Piece>>
+  property rows: List<List<List<Piece>>>
+  property style: MarkdownStyle
+
+  /// How wide each column would like to be, guessed from its longest text. Rows can't share the widths of what is really in them, and a wrong guess only
+  /// means that a text has two lines.
+  computed widths: List<px> = columns
+    .enumerated()
+    .map(
+      column => run(() => {
+        let counts = [head].concat(rows).map(row => row[column.0].map(piece => width_of(piece.text)).sum())
+        let letters = float(min(max(counts.max_by(count => count) ?? 0, 3), 40))
+        // A little more than the letters need, because a short word can be all wide ones and must not break.
+        return style.face.size * (0.56 * letters + 1.0)
+      }),
+    )
+  /// A long text can have more lines instead. Where there is less room than this, the table scrolls sideways.
+  computed least = around(widths.map(width => min(width, style.face.size * 12)))
+  /// A small table isn't pulled apart in a wide window.
+  computed widest = around(widths) * 1.25
+
+  func around(widths: List<px>) -> px =
+    widths.fold(space.md * 2 - space.lg, (sum, width) => sum + width + space.lg)
+
+  func line(cells: List<List<Piece>>, is_head: bool) -> View {
+    for (i, cell) in cells.enumerated() key i {
+      Box(
+        role: if is_head { .column_header } else { .cell },
+        fill: 1fr * (widths[i] / 1px),
+        min_width: min(widths[i], style.face.size * 12),
+        // The words are as wide as the cell, so that one that is too long for it breaks.
+        text_align: match columns[i] { case end => .end  case center => .center  case _ => .start },
+      ) {
+        Sentence(
+          cell,
+          face: if is_head { style.scaled(font.label.semibold) } else { style.scaled(font.small) },
+          style: style,
+        )
+      }
+    }
+  }
+
+  Scroll(
+    axis: .horizontal,
+    width: .fill,
+    max_width: widest,
+    align_self: .start,
+    border: style.line(color.line),
+    radius: radius.md,
+  ) {
+    Column(role: .table, min_width: least, width: .fill) {
+      Row(role: .table_row, gap: space.lg, pad_x: space.md, pad_y: raw 7px, background: color.fill) {
+        line(head, is_head: true)
+      }
+      for (i, row) in rows.enumerated() key i {
+        Row(
+          role: .table_row,
+          align: .start,
+          gap: space.lg,
+          pad_x: space.md,
+          pad_y: raw 7px,
+          border_top: style.line(color.line),
+        ) { line(row, is_head: false) }
+      }
+    }
+  }
+}
+
+/// How many letters are as wide as this text. Those of Chinese, Japanese and Korean are twice as wide as others.
+func width_of(text: string) -> int = text.count + text.chars().filter(c => c.code >= 0x1100).count
