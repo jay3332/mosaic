@@ -166,10 +166,11 @@ export const dismissTop = () => {
   if (el?._layer._dismiss) turn(el._layer._dismiss);
   return !!el;
 };
-/** Where the pointer went down last. */
-export const pointed = { _target: undefined, _at: { x: 0, y: 0 } };
+/** Where the pointer went down last, and the layers that were there then: the same press doesn't close one that it opens. */
+export const pointed = { _target: undefined, _at: { x: 0, y: 0 }, _layers: [] };
 export const onPointed = e => {
   pointed._target = e.target;
+  pointed._layers = layers.slice();
   pointed._at = { x: e.clientX, y: e.clientY };
 };
 /** For `click` on the document, in the capture phase: closes layers that a press began and ended outside of. What a layer is beside counts as inside, unless that is modal. */
@@ -179,7 +180,7 @@ export const onClickOutside = e => {
   // The browser gives the click to what is around both ends of the press, so that doesn't say where it ended.
   const end = document.elementFromPoint?.(e.clientX, e.clientY) || e.target;
   let closed = false;
-  for (const el of layers.slice().reverse()) {
+  for (const el of layers.filter(el => pointed._layers.includes(el)).reverse()) {
     const { _dismiss: dismiss, _modal: modal } = el._layer, home = !modal && isBeside(el._layer) ? el.parentNode : el;
     if (home.contains(end) || home.contains(pointed._target) || modal && closed) break;
     if (dismiss) turn(dismiss), closed = true;

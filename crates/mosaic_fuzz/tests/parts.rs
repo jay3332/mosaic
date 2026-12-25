@@ -105,6 +105,8 @@ fn interfaces_do_the_same_as_pages() {
     };
     // Arrow keys do nothing for a slider in a page yet. `mosaic-fuzz run ui --parts interp,page` finds that.
     settings.allowed.scenes = false;
+    // Nor is there work in the background.
+    settings.allowed.works = false;
     on_large_stack(move || {
         let mut parts = Parts::default();
         for is_dev in [false, true] {
@@ -267,4 +269,24 @@ fn programs_do_the_same_in_c() {
     for way in Way::ALL {
         generated(move || C::new(way).expect("the compilers are there"));
     }
+}
+
+/// Every view after each step, at rest and while it moves, and all pixels at the start and at the end. The library is built from its
+/// source if `MOSAIC_TEST_LIBRARY` doesn't name a finished one.
+#[cfg(feature = "c")]
+#[test]
+fn interfaces_do_the_same_as_native_programs() {
+    use mosaic_fuzz::compare::native::{Native, Way};
+    let mut settings = Settings {
+        watched: true,
+        ..Settings::default()
+    };
+    settings.allowed.works = false;
+    on_large_stack(move || {
+        let native = Native::new(Way::ALL[0]).expect("clang is there");
+        let only = ["check", "interp", "native"].map(str::to_owned);
+        compare_with(Parts::new(only.into()).with(native), 64, |seed| {
+            interface(seed, settings)
+        });
+    });
 }

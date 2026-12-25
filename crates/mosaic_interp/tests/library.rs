@@ -541,6 +541,33 @@ fn seams() {
     );
 }
 
+/// Shows what the tests of any other program print, and why one fails, to look into something: `FILE=…`.
+#[test]
+#[ignore = "needs a file"]
+fn blocks_of_a_file() {
+    let path = std::env::var("FILE").expect("FILE is the path of a program");
+    let source = std::fs::read_to_string(&path).expect("the file");
+    let project = Project::single("file.mos", source);
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let file = project.find("file.mos");
+    for (level, program) in optimized(&compile(&project, &options)) {
+        for (i, test) in program.tests.iter().enumerate() {
+            if Some(test.span.file) != file {
+                continue;
+            }
+            let mut runtime = runtime(program.clone());
+            let end = runtime.run_test(i);
+            println!("== {}, {level:?}\n{}", test.name, all_printed(&mut runtime));
+            if let Err(trap) = end {
+                println!("!! {}", show(&project, &trap));
+            }
+        }
+    }
+}
+
 const ANSWERS: &str = "files\nhttp\nnot found\nThere is a file with this name already\none\n3 bytes\nThe file isn't text in UTF-8\ngone\n200 hello";
 
 #[test]

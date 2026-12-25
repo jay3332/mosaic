@@ -14,7 +14,7 @@ pub use card::Card;
 pub use library::{Front, Library};
 
 use crate::context::{Linked, Options, Renderer};
-use crate::driver::{self, Build, Built, Links};
+use crate::driver::{self, Build, Built, Compiler, Links};
 use crate::file::File;
 use crate::target::System;
 use crate::views::Roots;
@@ -407,6 +407,15 @@ fn level(options: &Options) -> opt::OptOptions {
 ///
 /// When a compiler or the library isn't there, or the parts don't fit together.
 pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
+    link_with(output, whole, &Compiler::find(whole.options.target)?)
+}
+
+/// The same with this compiler.
+///
+/// # Errors
+///
+/// As [`link`].
+pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<Built, Error> {
     let target = whole.options.target;
     let level = match whole.options.optimize {
         _ if whole.options.develop => Optimize::Balanced,
@@ -437,5 +446,5 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
         cache: whole.cache,
         program: whole.program,
     };
-    Ok(built.run()?)
+    Ok(built.run_with(compiler)?)
 }

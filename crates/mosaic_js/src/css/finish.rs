@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec};
-use mosaic_ir::style::StyleValue;
+use mosaic_ir::style::{Style, StyleValue};
 use mosaic_ir::{CompId, Expr, ExprKind, TokenId};
 
 use super::cascade::{AROUND, Cascade};
@@ -376,9 +376,12 @@ impl Page<'_, '_, '_> {
         }
     }
 
-    /// What the runtime plays for a view. A condition around these has no influence.
+    /// What the runtime plays for a view, if it has no conditions around it.
     fn played(&self, view: ViewId, prop: PropId) -> Option<Played> {
         let style = &self.css.views[view].own.style;
+        if says_when(style, prop) {
+            return None;
+        }
         let (_, value) = style.base.iter().find(|(p, _)| *p == prop)?;
         let constant = match value {
             StyleValue::Slot(slot) => return Some(Played::Slot(*slot)),
@@ -447,11 +450,9 @@ impl Page<'_, '_, '_> {
         let has_kind = |kind| self.css.views.iter().any(|view| view.kind == kind);
         let has_field = has_kind(NodeKind::TextInput) || has("input") || has("textarea");
         let has_exit = self.css.views.iter().any(|view| {
-            view.own
-                .style
-                .base
-                .iter()
-                .any(|(prop, _)| *prop == PropId::Exit)
+            let style = &view.own.style;
+            says_when(style, PropId::Exit)
+                || style.base.iter().any(|(prop, _)| *prop == PropId::Exit)
         });
         let mut out = Vec::new();
         let mut is_wanted = true;
@@ -805,4 +806,10 @@ fn spaced(query: &str) -> String {
     } else {
         format!(" {query}")
     }
+}
+
+/// Whether a style has something for this property with a condition around it.
+fn says_when(style: &Style, prop: PropId) -> bool {
+    let mut values = style.rules.iter().flat_map(|rule| &rule.values);
+    values.any(|(p, _)| *p == prop)
 }

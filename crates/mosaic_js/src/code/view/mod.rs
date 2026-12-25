@@ -12,6 +12,7 @@ mod events;
 pub(super) mod facts;
 pub(crate) mod html;
 mod meaning;
+mod motions;
 mod parts;
 mod place;
 pub(super) mod plan;

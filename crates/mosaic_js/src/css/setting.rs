@@ -153,19 +153,20 @@ fn normal(web: &Web<'_, '_>, group: &[ViewId], flips: bool) -> Normal {
 
 /// Whether `enter` or `exit` of these views need the opacity that they have by themselves as a custom property.
 fn asks_opacity(css: &Css<'_>, group: &[ViewId], own: Opacity) -> bool {
+    let is_played = |prop: &PropId| matches!(prop, PropId::Enter | PropId::Exit);
     let entries = group.iter().flat_map(|view| {
         let style = &css.views[*view].own.style;
-        style
-            .rules
-            .iter()
-            .flat_map(|rule| &rule.values)
-            .chain(&style.base)
+        let rules = style.rules.iter().flat_map(|rule| &rule.values);
+        // The runtime makes the look for those with a condition.
+        let when = rules.clone().any(|(prop, _)| is_played(prop));
+        rules.chain(&style.base).map(move |entry| (when, entry))
     });
-    let mut played = entries.filter(|(prop, _)| matches!(prop, PropId::Enter | PropId::Exit));
-    played.any(|(_, value)| {
+    let mut played = entries.filter(|(_, (prop, _))| is_played(prop));
+    played.any(|(when, (_, value))| {
         let constant = match value {
-            // The runtime makes the look for this one.
+            // And for this one.
             StyleValue::Slot(_) => return true,
+            _ if when => return true,
             StyleValue::Const(constant) => Some(constant.clone()),
             StyleValue::Token(id) => css.read.themes.constant(*id),
         };
