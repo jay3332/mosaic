@@ -96,7 +96,9 @@ impl Shown {
     }
 }
 
-/// The letters that people who read these languages type and write: those of the languages, and what is on every keyboard.
+/// The letters that people who read these languages type and write: the blocks of Unicode that they are in, and what is on every keyboard.
+///
+/// Of Chinese, Japanese and Korean, only the few that the library itself writes are in it.
 pub fn usual(languages: &[&str]) -> Letters {
     let mut letters = Letters::new();
     letters.add_all(' '..='~');
@@ -106,7 +108,18 @@ pub fn usual(languages: &[&str]) -> Letters {
         has_table = true;
     }
     if !has_table {
-        letters.extend(data::table("en").unwrap_or_default().chars());
+        let table = data::table("en").unwrap_or_default();
+        letters.extend(table.chars().filter(|c| !c.is_control()));
+    }
+    // The tables have no word with each letter of an alphabet: in the German one is no `ß`.
+    let blocks: BTreeSet<u32> = letters
+        .iter()
+        .filter(|c| c.is_alphabetic() && ('\u{80}'..'\u{3000}').contains(c))
+        .map(|c| u32::from(c) & !0x7F)
+        .collect();
+    for block in blocks {
+        let all = (block..block + 0x80).filter_map(char::from_u32);
+        letters.extend(all.filter(|c| !c.is_control()));
     }
     letters.extend("‘’“”„«»–—…•".chars());
     add_both_cases(&mut letters);
@@ -1012,15 +1025,23 @@ mod tests {
 
     #[test]
     fn whole_programs() {
-        let shown = of_source("component Main { Text(\"öko\") }\n");
+        const APP: &str = "app Small { window Main { Home() } }\n";
+        let of_source = |source: &str| of_source(&[APP, source].concat());
+        let shown = of_source("component Home { Text(\"öko\") }\n");
         assert_eq!(shown.others, None);
         assert!(
             shown.letters.has('ö') && !shown.letters.has('ß'),
             "{shown:?}"
         );
         let shown = of_source(
-            "component Main {\n  state text = \"\"\n  TextInput(value: bind text)\n  Text(text)\n}\n",
+            "component Home {\n  state text = \"\"\n  Column {\n    TextInput(label: \"Name\", value: bind text)\n    Text(text)\n  }\n}\n",
         );
         assert_eq!(shown.others.as_deref(), Some("people can type text"));
+        // A button hears keys too, but nothing of their text is shown.
+        let shown = of_source(
+            "component Home {\n  state count = 0\n  Button(\"Add $count\", on click => count += 1)\n}\n",
+        );
+        assert_eq!(shown.others, None);
+        assert!("Add 0123456789".chars().all(|c| shown.letters.has(c)));
     }
 }
