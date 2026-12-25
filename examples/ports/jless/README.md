@@ -116,7 +116,8 @@ The program was painted and used with a small program around Mosaic's own engine
 | Reading one with 120,002 rows | 1 to 2 s |
 | `j`, or closing one object, alone | less than 1 ms |
 | A key until all 48 lines are laid out again, with 960 or with 120,002 rows | 5 to 11 ms |
-| Finding 10,000 matches of a word, or of `"id": \d+`, in 0.9 MB | 0.4 to 0.7 s |
+| Finding 10,000 matches of a word in 0.9 MB | 25 ms |
+| Finding 10,000 matches of `"id": \d+` there | 0.4 to 0.7 s |
 | Copying all 120,002 rows, as 1.5 MB | about 0.3 s |
 | Moving a text of 1 MB in its line | 2 s the first time, then a few ms |
 

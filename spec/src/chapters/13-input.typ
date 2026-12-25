@@ -286,6 +286,8 @@ When any layer goes away, and the focus is in it or nowhere, the focus returns t
 
 *Before the next key.* What a turn does to the focus, by `focus.to`, `autofocus`, or a layer that comes or goes, is done before the next key, typed text or paste reaches a view, also if the window wasn't painted in between. So if a key opens a field, what is typed after it goes into the field, however fast it comes.
 
+*When it is shown.* A view with the focus is `focus_visible` if the last thing that somebody did when it got the focus was not a press with a pointer. So a window that begins with a focused view shows its ring, and a button that somebody clicks doesn't.
+
 *Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, over its siblings without a higher `z`, and cut only by a `Scroll` or `clip` around it. Its corners grow as those of a shadow do in CSS: a sharp one stays sharp, and a small one grows by less. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
 The view should then show in another way that it has the focus.
 

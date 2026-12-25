@@ -859,7 +859,9 @@ impl Checker<'_> {
         let mut look = |e: &Expr, funcs: &mut Vec<FuncId>| {
             each_expr(e, &mut |e| match &e.kind {
                 ExprKind::Cell(cell) if !read.contains(cell) => read.push(*cell),
-                ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => {
+                ExprKind::Call(func, ..)
+                | ExprKind::Closure(func, _)
+                | ExprKind::Background(func, _) => {
                     let owner = self.program.funcs[*func].owner;
                     if owner.is_some_and(|(of, _)| of == comp) && !funcs.contains(func) {
                         funcs.push(*func);

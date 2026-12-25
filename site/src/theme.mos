@@ -9,7 +9,7 @@ export theme Site {
     font = "Familjen Grotesk"
     code_font = "Reddit Mono"
     formula_font: string = "STIX Two Math"
-    /// Gray tiles between wide joints, as on the first page.
+    /// Gray grounds between wide joints, as on the first page.
     is_bold: bool = false
     /// How strong the words of the language are in a program.
     keyword_weight: int = 400
@@ -20,8 +20,8 @@ export theme Site {
     line = if look.is_bold { either(#ffffff, #05060c) } else { either(#dfe2eb, #262a3e) }
     surface = if look.is_bold { either(#edeff4, #161826) } else { either(#ffffff, #11131f) }
     surface_raised = color.surface
-    /// Behind programs.
-    surface_sunken = either(#f6f7fa, #171a29)
+    /// The bar at the top and what is at the bottom, which are white on the first page too.
+    surface_bar: Color = if look.is_bold { either(#ffffff, #0b0c18) } else { color.surface }
 
     text = either(#10112a, #f1f2fa)
     /// Long texts, a little softer than titles.
@@ -38,14 +38,14 @@ export theme Site {
 
     accent = color.indigo
     line_strong = color.text_muted
+    /// Around pictures and round links that say by themselves what they are.
+    edge: Color = either(#c5c9d6, #454a66)
     focus = color.text_accent
     scrim = #05060c99
 
     // The pieces have the same colors in the light and in the dark.
     cyan: Color = #2bc0de
-    on_cyan: Color = #10112a
     green: Color = #52b870
-    on_green: Color = #10112a
     indigo: Color = #585ade
     violet: Color = #9a63c5
     orchid: Color = #bb69c0
@@ -70,7 +70,7 @@ export theme SiteDark: Site {
   look { dark = true }
 }
 
-/// The first page: the same floor, with wide joints between gray tiles.
+/// The first page: the same floor, with wide joints between large grounds.
 theme First: Site {
   look { is_bold = true }
 }
@@ -85,6 +85,7 @@ theme Ink: Site {
     surface = #14152e
     text = #ffffff
     text_body = #d9dbee
+    text_muted = #b4b8d4
     text_keyword = #5ccde6
   }
 }
@@ -111,6 +112,53 @@ export theme Promise: Site {
     text_success = #ffffff
     text_warning = #ffffff
   }
+}
+
+/// Dark on the color of the sky, for where programs run.
+export theme Sky: Site {
+  color {
+    surface = color.cyan
+    text = #10112a
+    text_body = #10112a
+    text_muted = #10112a
+    text_accent = #2a2c9a
+    text_danger = #8d000a
+    text_success = #004f25
+    text_warning = #613b00
+    text_string = #004f20
+    text_number = #6d2275
+    text_wrong = #850752
+  }
+}
+
+/// The same on the color of grass, for the titles of examples. There is nothing below them that needs a color of its own.
+theme Meadow: Sky {
+  color {
+    surface = color.green
+    text_accent = #10112a
+    text_danger = #10112a
+    text_success = #10112a
+    text_warning = #10112a
+    text_string = #10112a
+    text_number = #10112a
+    text_wrong = #10112a
+  }
+}
+/// And on that of orchids, for coding agents.
+theme Bloom: Meadow {
+  color {
+    surface = color.orchid
+    surface_raised = #c97fcd
+  }
+}
+
+/// The theme of a title. Each section has a color of its own.
+export func title_theme(path: string, is_dark: bool) -> Theme = match path.split("/").get(1) {
+  case "guide" | "tutorials" => Promise
+  case "reference" | "spec" => Sky
+  case "examples" => Meadow
+  case "agents" => Bloom
+  case _ => ink(is_dark)
 }
 
 /// The theme of a whole page.

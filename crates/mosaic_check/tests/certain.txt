@@ -7,6 +7,7 @@ assign.target: make `…` a `…`
 async.no_wait: remove `…`
 async.no_wait: write `…`, it goes on by itself
 async.operand: remove `…`
+background.effect: do it here, without `…`
 budget.form: turn it around
 call.arguments: ask a list of them
 call.not_callable: remove the parentheses
@@ -33,7 +34,6 @@ match.always: write a comma
 match.missing_dot: add the dot
 match.pattern_type: leave out the case
 match.payload: leave out the parentheses, which matches any payload
-name.not_a_value: use the member with this name: `…`
 name.unknown: import `…`
 name.unknown: import it from `…`
 name.unknown: leave out `…`
