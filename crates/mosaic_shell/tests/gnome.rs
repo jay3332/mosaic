@@ -284,7 +284,7 @@ fn preferences_come_without_a_portal() {
         return;
     };
     let service = Path::new("/usr/libexec/dconf-service");
-    if !service.exists() || !installed(&["gsettings"]) {
+    if !service.exists() || !installed(&["gdbus", "gsettings"]) {
         eprintln!("skipped: no {}", service.display());
         return;
     }
@@ -294,14 +294,12 @@ fn preferences_come_without_a_portal() {
     };
     let mut command = desk.command(service);
     desk.run(&mut command);
+    // Without it settings are lost, and nobody says so.
+    let mut wait = desk.command("gdbus");
+    output(wait.args(["wait", "--session", "--timeout", "20", "ca.desrt.dconf"]));
     let set = |desk: &Desk, group: &str, key: &str, value: &str| {
-        let group = format!("org.gnome.desktop.{group}");
-        let ask = |words: &[&str]| output(with_dconf(desk.command("gsettings")).args(words));
-        // It says that all is well when the service isn't there yet, and nothing is set.
-        until("the setting is kept", || {
-            ask(&["set", &group, key, value]);
-            ask(&["get", &group, key]).trim().trim_matches('\'') == value
-        });
+        let mut command = with_dconf(desk.command("gsettings"));
+        output(command.args(["set", &format!("org.gnome.desktop.{group}"), key, value]));
     };
     set(&desk, "interface", "color-scheme", "prefer-dark");
     set(&desk, "wm.preferences", "button-layout", "close:");
