@@ -1,0 +1,105 @@
+//! The pages of a section, beside the one that is open.
+
+import catalog.{Entry, Section}
+import content.{Page}
+
+export component SideBar {
+  property section: Section
+  /// The page that is open.
+  property page: Page
+
+  Column(role: .navigation, label: section.title) {
+    for group in section.groups key group.title {
+      if group.title == "" {
+        Entries(group.entries, page: page)
+      } else if section.is_long {
+        Folder(title: group.title, start_open: group.entries.any(e => is_here(e, page))) {
+          Entries(group.entries, page: page)
+        }
+      } else {
+        Text(
+          group.title,
+          role: .heading,
+          level: 2,
+          font: font.label,
+          color: color.text,
+          pad_top: raw 18px,
+          pad_bottom: raw 4px,
+        )
+        Entries(group.entries, page: page)
+      }
+    }
+  }
+}
+
+/// A title that opens and closes what is below it. The `Disclosure` of the library keeps its title in one line, and some are longer.
+component Folder {
+  property title: string
+  property start_open: bool
+  property children: View
+  state is_open = start_open
+
+  Column {
+    Text(
+      title,
+      role: .button,
+      expanded: is_open,
+      font: font.label,
+      color: color.text,
+      pad_y: raw 7px,
+      cursor: .pointer,
+      when hovered { set color = color.text_accent },
+      on click => is_open = !is_open,
+    )
+    if is_open {
+      Box(align: .stretch, pad_bottom: raw 10px, enter: .expand, exit: .expand) {
+        Box(align: .stretch, border_start: Border(color.line, 2px), pad_start: raw 14px) { children }
+      }
+    }
+  }
+}
+
+/// Whether the open page is this one, or is found under it.
+func is_here(entry: Entry, page: Page) -> bool = entry.path == page.path || entry.path == page.up
+
+component Entries {
+  property entries: List<Entry>
+  property page: Page
+
+  Column(role: .list) {
+    for entry in entries key entry.path {
+      Choice(
+        // A section is called what it is about, and in its own list it is the overview.
+        if entry.path.split("/").count == 2 {
+          "Overview"
+        } else if entry.number != "" {
+          "${entry.number} ${entry.title}"
+        } else {
+          entry.title
+        },
+        to: entry.path,
+        is_code: entry.is_code,
+        is_chosen: is_here(entry, page),
+      )
+    }
+  }
+}
+
+/// A line in a list of places, of which one is where the reader is.
+export component Choice {
+  property text: string
+  property to: string
+  property is_code: bool = false
+  property is_chosen: bool
+  computed usual = if is_code { Font(look.code_font, size: 14.7px, line: 21.6px) } else { font.small }
+
+  Text(
+    text,
+    href: to,
+    font: if is_chosen { usual.semibold } else { usual },
+    color: if is_chosen { color.text } else { color.text_muted },
+    pad_y: raw 6px,
+    selected: is_chosen,
+    when hovered { set color = color.text_accent },
+  )
+}

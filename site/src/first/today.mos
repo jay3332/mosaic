@@ -1,0 +1,93 @@
+//! How far Mosaic is: a piece of the logo for each of its parts.
+
+import first.parts.{Lead, Paragraph, Poster, Say}
+import floor.{Cells, Floor, Tile, tablet}
+import pieces.{Picture, Pieces, alone, logo}
+import place.{Place}
+import sizes.{sizes}
+
+/// A part of Mosaic, and what can be said about it.
+export struct State {
+  name: string
+  says: string
+  is_done: bool = false
+}
+
+const numbers: List<string> = [
+  "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
+  "All",
+]
+
+export component Today {
+  /// One for each piece of the logo, in the same order.
+  property parts: List<State>
+  consume sizes
+  computed faint = parts.enumerated().filter(p => !p.1.is_done).map(p => p.0)
+  computed done = numbers[parts.count - faint.count]
+
+  Place(id: "today") {
+    Floor(role: .region, label: "Where it stands") {
+      Poster(
+        "Programs can’t run yet.",
+        size: window.width * if window.width >= tablet { 10.1% } else { 14.8% },
+        above: 0.23,
+        below: 0.32,
+        role: .heading,
+        level: 2,
+        column_span: 12,
+      )
+      Column(gap: sizes.joint, use Cells(12, 12, 6)) {
+        Pieces(
+          picture: logo,
+          joint: Stroke(sizes.joint, color.line),
+          faint: faint,
+          background: color.surface,
+          aspect: 8 / 7,
+          hidden: true,
+        )
+        Tile(fill: true) {
+          Say("$done of thirteen pieces are laid. The faint ones are being written or tested.", level: 0)
+          Text(use Paragraph(sizes)) { Span("More about each", href: "/status", use Lead) }
+        }
+      }
+      Column(gap: sizes.joint, role: .list, use Cells(12, 12, 6)) {
+        for (i, part) in parts.enumerated() { Entry(part, picture: alone(logo.pieces[i]), fill: true) }
+      }
+    }
+  }
+}
+
+component Entry {
+  property part: State
+  property picture: Picture
+  consume sizes
+  computed is_wide = window.width >= tablet
+  computed line = sizes.text * 1.3
+
+  Grid(
+    role: .list_item,
+    columns: if is_wide { [20px, 5fr, 9fr] } else { [20px, 1fr] },
+    gap: raw if is_wide { 16px } else { 14px },
+    line_gap: 0px,
+    align: .center,
+    pad_x: sizes.tile,
+    pad_y: raw if is_wide { 6px } else { 10px },
+    background: color.surface,
+  ) {
+    Pieces(
+      picture: picture,
+      joint: Stroke(0px, .clear),
+      opacity: if part.is_done { 100% } else { 45% },
+      size: 20px,
+      row_span: if is_wide { 1 } else { 2 },
+      hidden: true,
+    )
+    Text(part.name, font: sizes.body_font.with(weight: 500, line: line), color: color.text, width: .fill)
+    Text(
+      part.says,
+      font: sizes.body_font.with(size: sizes.text * 0.92, line: line),
+      color: color.text_muted,
+      width: .fill,
+    )
+  }
+}

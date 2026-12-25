@@ -1,0 +1,82 @@
+//! The page with all icons of the library, and a field that finds them by what they mean.
+
+import content.{Glyph}
+import search.{words_of}
+import sizes.{sizes}
+import theme.{letters}
+
+export component Icons {
+  property icons: List<Glyph>
+  consume sizes
+  state query = ""
+  computed wanted = words_of(query.replace("_", " "))
+  computed found = icons.filter(i => i.fits(wanted))
+
+  Column(background: color.line, gap: sizes.joint) {
+    Row(
+      sticky: .top,
+      z: 1,
+      gap: raw 16px,
+      pad_x: sizes.tile,
+      background: color.surface,
+      when focused { set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 2px, color.accent, inset: true)]) },
+    ) {
+      TextInput(
+        value: bind query,
+        role: .search_field,
+        label: "Search icons",
+        placeholder: "Search ${icons.count.grouped()} icons",
+        placeholder_color: color.text_muted,
+        focus_ring: .clear,
+        fill: true,
+        pad_y: raw 18px,
+        font: letters(20px, 1.4, -0.01, 400),
+        color: color.text,
+      )
+      if !wanted.is_empty {
+        Text(
+          match found.count { case 0 => "No icons"  case 1 => "1 icon"  case n => "$n icons" },
+          role: .status,
+          font: sizes.body_font,
+          color: color.text_muted,
+        )
+      }
+    }
+    Grid(columns: .fit(min: 104px), gap: sizes.joint, role: .list, background: color.surface, clip: true) {
+      for icon in found key icon.name { Named(icon) }
+    }
+  }
+}
+
+/// An icon above its name. A long name may go on in the next line after an underscore.
+component Named {
+  property icon: Glyph
+  consume sizes
+  Column(
+    role: .list_item,
+    align: .center,
+    gap: raw 12px,
+    pad_x: raw 8px,
+    pad_top: raw 20px,
+    pad_bottom: raw 14px,
+    background: color.surface,
+    shadow: Shadow([ShadowLayer(0px, 0px, 0px, sizes.joint, color.line)]),
+  ) {
+    Icon(IconData(icon.name, path: icon.path), size: 24px, color: color.text)
+    Text(
+      icon.name.replace("_", "_\u{200b}"),
+      font: Font(look.code_font, size: 12px, line: 15px),
+      color: color.text_muted,
+      text_align: .center,
+      selectable: true,
+    )
+  }
+}
+
+test "an icon is found by its name and by what it means" {
+  let icon = Glyph("trash_2", words: "delete, remove, garbage", path: "")
+  expect icon.fits(["trash"])
+  expect icon.fits(["del", "trash"])
+  expect !icon.fits(["ash"])
+  expect !icon.fits(["trash", "paper"])
+}

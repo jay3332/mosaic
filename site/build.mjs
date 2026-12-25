@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the site into `site/dist`.
 //
-//     node site/build.mjs [--mosaic path/to/mosaic] [--typst path/to/typst] [--out folder] [--no-spec]
+//     node site/build.mjs [--mosaic path/to/mosaic] [--typst path/to/typst] [--out folder] [--no-spec] [--data]
 //
 // It needs the `mosaic` command for the reference, and Typst 0.15 or newer for the specification. Nothing else is installed.
 
@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util';
 import { content, REPOSITORY, resolver } from './lib/content.mjs';
 import { highlighter } from './lib/highlight.mjs';
 import { looks as looks_of, preview, shots } from './lib/pictures.mjs';
+import { writeData } from './lib/data.mjs';
 import { grid, sprite } from './lib/icons.mjs';
 import { layout } from './lib/layout.mjs';
 import { html, markdown } from './lib/render.mjs';
@@ -25,7 +26,7 @@ export const ADDRESS = 'https://jay3332.github.io/mosaic/';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(here);
 const { values: options } = parseArgs({
-  options: { mosaic: { type: 'string' }, typst: { type: 'string', default: 'typst' }, out: { type: 'string', default: join(here, 'dist') }, 'no-spec': { type: 'boolean' } },
+  options: { mosaic: { type: 'string' }, typst: { type: 'string', default: 'typst' }, out: { type: 'string', default: join(here, 'dist') }, 'no-spec': { type: 'boolean' }, data: { type: 'boolean' } },
 });
 const started = performance.now();
 const out = resolve(options.out);
@@ -91,6 +92,8 @@ for (const page of site.pages.values()) {
 
 write('icons-all.svg', sprite([...site.pages.values()].find(p => p.icons).icons));
 write('404.html', render.missing());
+// What the site in Mosaic reads, see `src/`. Nobody needs it in a browser yet.
+if (options.data) writeData(site, { write, target, highlight, command, root });
 write('search.json', JSON.stringify(searchIndex(site)));
 write('llms.txt', render.list(path => ADDRESS + file(path, '.md')));
 write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...site.pages.keys()].map(path => `<url><loc>${ADDRESS}${path}</loc></url>`).join('\n')}\n</urlset>\n`);

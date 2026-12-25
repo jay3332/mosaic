@@ -56,7 +56,7 @@ ${foot(page, href)}
   const foot = (page, href) => {
     const source = page.source ?? page.declared;
     const line = [
-      page.path ? `<a class=t href="${href(`${page.path.replace(/\/$/, '')}.md`)}">This page as Markdown</a>` : `<p class=t>This page is HTML and CSS for now. It will be a Mosaic program as soon as Mosaic can build it.</p>`,
+      page.path ? `<a class=t href="${href(`${page.path.replace(/\/$/, '')}.md`)}">This page as Markdown</a>` : `<p class=t>This site is HTML and CSS for now. <a href="${repository}/tree/main/site/src">The same in Mosaic</a> is written, and waits until Mosaic can build it.</p>`,
       `<a class=t href="${repository}${source ? `/blob/main/${source}` : ''}">${source ? 'Its source on GitHub' : 'GitHub'}</a>`,
       `<a class=t href="${href('status')}">Where things stand</a>`,
       `<a class=t href="${repository}/blob/main/LICENSE">MIT license</a>`,

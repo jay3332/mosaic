@@ -40,7 +40,13 @@ jobs:
           echo "$HOME/typst" >> "$GITHUB_PATH"
       - name: Check the tutorials
         run: python3 docs/guide/check.py --mosaic target/release/mosaic site/tutorials/*.md
-      - run: node site/build.mjs
+      - name: Check the site in Mosaic, and the programs that show the components
+        run: |
+          target/release/mosaic check site
+          target/release/mosaic fmt --check site/src site/shots
+          target/release/mosaic check site/previews
+          target/release/mosaic fmt --check site/previews
+      - run: node site/build.mjs --data
       - run: node site/check.mjs
       - name: Test in browsers
         working-directory: site
