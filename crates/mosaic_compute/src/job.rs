@@ -468,8 +468,9 @@ impl Job {
         let left = self.items - flight.next;
         let count = most.min(left);
         if all.only.is_none() && cost.one.known > 0.0 {
-            // Small pieces say nothing about the rest, because a few items may take as long as many.
-            let rest = flight.pace.start.known + left as f64 * cost.card.known;
+            // Small pieces say nothing about the rest, because a few items may take as long as many. After the first larger one, that is a guess, but going on
+            // costs more than another try later.
+            let rest = flight.pace.start.guess() + left as f64 * cost.card.guess();
             let is_slow = last > step && rest > flight.here;
             // Somebody looks so rarely at a card without a clock that pieces can't get longer, and the processor does more in the same time.
             let is_stuck = silent > 0 && most <= last && cost.processor(most, all.threads) < PIECE;

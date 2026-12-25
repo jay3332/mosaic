@@ -674,24 +674,26 @@ fn a_card_made_of_software_is_only_for_tests() {
     SPEED.set((0.0, 1.0));
 }
 
-/// A program and all of its times, in milliseconds for a list, on one thread of the processor and on the card.
+/// A program and all of its times.
 #[derive(Clone, Copy, Debug)]
 struct Case {
+    /// Milliseconds for a list of 1000 items on one thread, and how many times as fast 12 threads are, or nothing for one thread.
     one: f64,
-    /// How many times as fast all 12 threads are, or nothing for one thread.
     many: Option<f64>,
-    card: f64,
-    /// How many items the card does at the same time.
-    width: usize,
+    /// How many items the card does at the same time, and how many times as long one takes there as on one thread.
+    lanes: usize,
+    slow: f64,
     is_silent: bool,
+    /// Milliseconds.
     preparing: f64,
 }
 
 impl Case {
     fn start(self, place: Option<Place>) -> (Rc<Fate>, Compute, Rc<Kernel>) {
         let fate = Rc::new(Fate::default());
-        fate.width.set(self.width);
-        fate.each.set(self.card * 1e6 / self.width.max(1000) as f64);
+        fate.width.set(self.lanes);
+        fate.each
+            .set(self.one * 1e3 * self.slow / self.lanes as f64);
         fate.is_silent.set(self.is_silent);
         fate.connecting.set(5e6);
         fate.preparing.set(self.preparing * 1e6);
@@ -721,55 +723,68 @@ fn end() {
 /// could have saved until then, and at the end each list is where it is faster.
 #[test]
 fn a_try_never_costs_more_than_it_could_have_won() {
-    let mut worst = 0.0_f64;
+    let mut worst = [(0.0_f64, String::new()), (0.0, String::new())];
+    let mut wrong = 0;
     for one in [0.3, 1.0, 4.0, 20.0] {
         for many in [None, Some(8.0)] {
-            for times in [0.05, 0.5, 2.0, 10.0] {
-                for (width, is_silent, preparing) in [
-                    (1, false, 25.0),
-                    (1000, false, 25.0),
-                    (1, true, 2.0),
-                    (1000, true, 25.0),
-                ] {
-                    let mut case = Case {
+            for (lanes, slow) in [
+                (64, 5.0),
+                (64, 20.0),
+                (64, 50.0),
+                (512, 20.0),
+                (512, 50.0),
+                (4096, 50.0),
+                // No card is that slow, except one that is only software.
+                (64, 500.0),
+            ] {
+                for (is_silent, preparing) in [(false, 25.0), (true, 2.0), (true, 25.0)] {
+                    let case = Case {
                         one,
                         many,
-                        card: 0.0,
-                        width,
+                        lanes,
+                        slow,
                         is_silent,
                         preparing,
                     };
                     let here = case.steady(Place::Processor);
-                    case.card = here / 1e6 * times;
                     let there = case.steady(Place::Card);
                     let (fate, mut compute, kernel) = case.start(None);
-                    let count = 300;
-                    let all = lists(&fate, &mut compute, &kernel, count);
+                    let all = lists(&fate, &mut compute, &kernel, 300);
                     // What the card could have saved if it needed no time beyond the way there and back.
                     let could = (here - 2_000.0 - 2000.0 * 0.4).max(0.0);
+                    let group = usize::from(slow > 50.0);
                     for (i, (time, _)) in all.iter().enumerate() {
                         let lists = (i + 1) as f64;
                         // The first lists also show how long they take, on one thread.
                         let lost = time - lists * here - 1e6;
-                        worst = worst.max(lost / (lists * could + 1e6));
-                        assert!(
-                            lost <= lists * could * 1.05 + 1e6,
-                            "{lost} after {lists}: {case:?}, here {here}, there {there}"
-                        );
+                        let times = lost / (lists * could + 1e6);
+                        if times > worst[group].0 {
+                            worst[group] = (
+                                times,
+                                format!(
+                                    "{lost} after {lists}: {case:?}, here {here}, there {there}"
+                                ),
+                            );
+                        }
                     }
-                    let is_better = there < here * 0.8;
-                    let is_worse = there > here * 1.25;
-                    let last = all[count - 30..].iter().filter(|(_, there)| *there).count();
-                    if is_better && could * 60.0 > 42e6 {
-                        assert!(last >= 28, "{last}: {case:?}, here {here}, there {there}");
-                    } else if is_worse {
-                        assert!(last <= 2, "{last}: {case:?}, here {here}, there {there}");
+                    let last = all[270..].iter().filter(|(_, there)| *there).count();
+                    let is_right = if there < here * 0.8 && could * 60.0 > 42e6 {
+                        last >= 28
+                    } else {
+                        there < here * 1.25 || last <= 2
+                    };
+                    if !is_right {
+                        wrong += 1;
+                        eprintln!("{last} of 30 there: {case:?}, here {here}, there {there}");
                     }
                 }
             }
         }
     }
-    eprintln!("at most {worst:.2} of what the card could have saved was lost");
+    for (times, how) in &worst {
+        eprintln!("lost at most {times:.2} of what the card could have saved: {how}");
+    }
+    assert!(wrong == 0 && worst[0].0 < 1.0 && worst[1].0 < 2.0);
     end();
 }
 
@@ -777,48 +792,56 @@ fn a_try_never_costs_more_than_it_could_have_won() {
 /// slower place at most, and it costs little more than the pause.
 #[test]
 fn a_pause_never_decides_for_long() {
-    let mut worst = (0, 0.0_f64);
-    for (one, card) in [(1.5, 0.3), (1.5, 6.0), (6.0, 1.0), (6.0, 20.0)] {
-        for many in [None, Some(8.0)] {
-            for (width, is_silent) in [(1, false), (1000, false), (1, true)] {
-                let case = Case {
-                    one,
-                    many,
-                    card,
-                    width,
-                    is_silent,
-                    preparing: 10.0,
-                };
-                let here = case.steady(Place::Processor);
-                let there = case.steady(Place::Card);
-                let is_wrong = |is_there: bool| is_there != (there < here);
-                let run = |at: Option<u32>| {
-                    let (fate, mut compute, kernel) = case.start(None);
-                    PAUSE.set(at.or(Some(u32::MAX)));
-                    let all = lists(&fate, &mut compute, &kernel, 60);
-                    let moments = u32::MAX - PAUSE.get().unwrap_or(0);
-                    PAUSE.set(None);
-                    let wrong = all.iter().filter(|(_, there)| is_wrong(*there)).count();
-                    (all[59].0, wrong, moments)
-                };
-                let (calm, calm_wrong, moments) = run(None);
-                for at in (0..moments).step_by((moments as usize / 60).max(1)) {
-                    let (busy, wrong, _) = run(Some(at));
-                    let more = wrong.saturating_sub(calm_wrong);
-                    let lost = (busy - calm - 5e6) / 1e6;
-                    worst = (worst.0.max(more), worst.1.max(lost));
-                    assert!(
-                        more <= 12 && lost <= 25.0,
-                        "{more} lists more in the wrong place, {lost} ms, after a pause at {at} of {moments}: {case:?}, here {here}, there {there}"
-                    );
+    let mut worst = [(0, String::new()), (0, String::new())];
+    for (one, many, lanes, slow) in [
+        (1.5, None, 512, 20.0),
+        (1.5, Some(8.0), 64, 50.0),
+        (6.0, None, 64, 20.0),
+        (6.0, Some(8.0), 64, 50.0),
+        (6.0, Some(8.0), 512, 20.0),
+    ] {
+        for is_silent in [false, true] {
+            let case = Case {
+                one,
+                many,
+                lanes,
+                slow,
+                is_silent,
+                preparing: 10.0,
+            };
+            let is_better = case.steady(Place::Card) < case.steady(Place::Processor);
+            let run = |at: Option<u32>| {
+                let (fate, mut compute, kernel) = case.start(None);
+                PAUSE.set(at.or(Some(u32::MAX)));
+                let all = lists(&fate, &mut compute, &kernel, 100);
+                let moments = u32::MAX - PAUSE.get().unwrap_or(0);
+                PAUSE.set(None);
+                let wrong = all.iter().filter(|(_, there)| *there != is_better).count();
+                (all[99].0, wrong, moments)
+            };
+            let (calm, calm_wrong, moments) = run(None);
+            for at in (0..moments).step_by((moments as usize / 80).max(1)) {
+                let (busy, wrong, _) = run(Some(at));
+                let more = wrong.saturating_sub(calm_wrong);
+                let lost = ((busy - calm - 5e6) / 1e5) as i64;
+                let how = format!(
+                    "after a pause at {at} of {moments}: {case:?}, {calm_wrong} wrong before"
+                );
+                if more as i64 > worst[0].0 {
+                    worst[0] = (more as i64, how.clone());
+                }
+                if lost > worst[1].0 {
+                    worst[1] = (lost, how);
                 }
             }
         }
     }
     eprintln!(
-        "at most {} lists more in the wrong place, and {:.1} ms",
-        worst.0, worst.1
+        "{} lists more in the wrong place, {}",
+        worst[0].0, worst[0].1
     );
+    eprintln!("{} ms more, {}", worst[1].0 as f64 / 10.0, worst[1].1);
+    assert!(worst[0].0 <= 12 && worst[1].0 <= 250);
     end();
 }
 
