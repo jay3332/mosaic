@@ -243,8 +243,8 @@ pub struct PipelineInfo<'a> {
     pub depth: Depth,
     /// Which sides are left out.
     pub cull: Cull,
-    /// What it paints on.
-    pub format: Format,
+    /// What it paints on. Nothing for passes that only have distances, where the colors of the shader are ignored.
+    pub format: Option<Format>,
     /// Samples per pixel of what it paints on.
     pub samples: u32,
 }
@@ -272,16 +272,23 @@ pub enum Load {
 /// Painting on one target without interruption.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Pass {
-    /// Where colors go.
-    pub target: Target,
+    /// Where colors go. With nothing, only distances are painted, for shadows, and then there has to be a texture for them.
+    pub target: Option<Target>,
     /// A texture for distances, of the same size. Shaders can look at them afterwards, unless they have several samples.
     pub depth: Option<Texture>,
     /// A texture that receives the average of all samples at the end.
     pub resolve: Option<Texture>,
-    /// What is there first. Distances are always cleared.
+    /// What is there first. Distances are always cleared, also outside of the area on some devices.
     pub load: Load,
     /// The part that is used. Nothing outside of it changes.
     pub area: IRect,
+}
+
+impl Pass {
+    /// What says how large it is: where colors go, or else the distances.
+    pub fn place(&self) -> Option<Target> {
+        self.target.or(self.depth.map(Target::Texture))
+    }
 }
 
 /// The number of values given with a draw.
@@ -336,6 +343,9 @@ pub trait Device {
 
     /// Makes a texture whose pixels are undefined.
     fn texture(&mut self, info: &TextureInfo) -> Texture;
+
+    /// Width and height of a texture. Nothing if it was freed.
+    fn size(&mut self, texture: Texture) -> Option<(u32, u32)>;
 
     /// Fills part of a texture, outside of a pass. `data` has its rows without gaps, and `level` is 0 for the largest version.
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]);
