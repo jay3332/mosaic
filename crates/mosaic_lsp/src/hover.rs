@@ -211,6 +211,7 @@ pub fn is_obvious(value: &Expr) -> bool {
         | ExprKind::Bool(_)
         | ExprKind::Char(_)
         | ExprKind::Str(_)
+        | ExprKind::Raw(_)
         | ExprKind::Color(_) => true,
         ExprKind::Paren(value) | ExprKind::Unary(_, value) => is_obvious(value),
         // `Letter(…)` makes a `Letter`.

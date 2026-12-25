@@ -59,6 +59,14 @@ impl Parser<'_> {
                 return self.prefix_junk();
             }
             T::Dollar | T::AtSign => return self.sigil(),
+            T::Raw if self.at_raw_text() => {
+                self.bump();
+                let text = self.string();
+                return Expr {
+                    span: self.span_from(span.start),
+                    kind: ExprKind::Raw(Box::new(text)),
+                };
+            }
             // `x + raw (1)` calls something called `raw`, and `in raw key x.id` reads it.
             T::Raw | T::Bind
                 if self.at_prefix()

@@ -1713,6 +1713,16 @@ component A { Box(color: if dark { raw #000000 } else { raw #ffffff }) }
 1:57 error syntax.mode at `raw`: `raw` goes right after the name of an argument
     note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.
 
+=== raw without a text after it
+const a = 1 + raw 2
+const b = [raw
+  "c"]
+---
+1:15 error syntax.mode at `raw`: `raw` goes right after the name of an argument
+    note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.
+3:3 error syntax.missing_comma at `"c"`: a comma is missing before `"c"`
+    fix (Certain): add the comma
+
 === labeled pattern
 func f() { match x { case circle(radius: r) => g(r) } }
 ---

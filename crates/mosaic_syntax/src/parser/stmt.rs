@@ -822,5 +822,6 @@ fn assignable(expr: &Expr) -> bool {
             | ExprKind::Quantifier(_)
             | ExprKind::Await(_)
             | ExprKind::Spawn(_)
+            | ExprKind::Raw(_)
     )
 }

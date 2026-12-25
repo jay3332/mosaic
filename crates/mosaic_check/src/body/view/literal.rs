@@ -162,6 +162,7 @@ impl<'a> Body<'_, 'a> {
     fn is_literal(&mut self, e: &'a ast::Expr, is_border: bool) -> bool {
         match &e.kind {
             ExprKind::Paren(inner) => self.is_literal(inner, is_border),
+            ExprKind::Raw(_) => false,
             ExprKind::If(i) => {
                 let or_else = i.or_else.as_ref();
                 self.is_literal_block(&i.then, is_border)
@@ -254,7 +255,11 @@ impl<'a> Body<'_, 'a> {
                     }
                 }
             }
-            ExprKind::Bool(_) | ExprKind::None | ExprKind::Char(_) | ExprKind::Implied(_) => {}
+            ExprKind::Bool(_)
+            | ExprKind::None
+            | ExprKind::Char(_)
+            | ExprKind::Implied(_)
+            | ExprKind::Raw(_) => {}
             // Whatever else it is, it isn't only written out.
             _ => found.has_names = true,
         }

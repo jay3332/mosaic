@@ -56,6 +56,11 @@ impl<'a> Walker<'a> {
                 return Some(Hug { at, block: false });
             }
             ExprKind::Paren(inner) => self.paren(inner),
+            ExprKind::Raw(text) => {
+                self.any();
+                self.space();
+                return self.expr(text);
+            }
             ExprKind::Unary(_, operand) => {
                 self.any();
                 self.expr(operand);
@@ -690,7 +695,7 @@ fn is_row_of_data(args: &[Arg]) -> bool {
     };
     let ends_in_text = |arg: &Arg| {
         let is_text = matches!(&arg.kind, ArgKind::Value { value, .. }
-            if matches!(value.kind, ExprKind::Str(_)));
+            if matches!(value.kind, ExprKind::Str(_) | ExprKind::Raw(_)));
         is_text && literal(arg).is_some_and(|len| len > 24)
     };
     args.len() < 3
@@ -699,13 +704,13 @@ fn is_row_of_data(args: &[Arg]) -> bool {
 }
 
 fn is_literal(expr: &Expr) -> bool {
-    matches!(expr.kind, ExprKind::Str(_)) || is_short_literal(expr)
+    matches!(expr.kind, ExprKind::Str(_) | ExprKind::Raw(_)) || is_short_literal(expr)
 }
 
 /// True for values of which many go on one line.
 fn is_short_literal(expr: &Expr) -> bool {
     match &expr.kind {
-        ExprKind::Str(_) => expr.span.len() <= 14,
+        ExprKind::Str(_) | ExprKind::Raw(_) => expr.span.len() <= 14,
         ExprKind::Number(_)
         | ExprKind::Char(_)
         | ExprKind::Color(_)
