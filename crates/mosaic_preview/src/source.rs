@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_base::source::is_code_at;
-use mosaic_base::{Diagnostic, SourceMap, Span};
+use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
 use mosaic_interp::Trap;
 use mosaic_ir::Program;
 use mosaic_live::Hello;
@@ -352,6 +352,12 @@ pub fn is_about(message: &str, service: &str) -> bool {
 pub fn hello(workspace: &Workspace, subject: &Subject) -> Hello {
     let folder = workspace.package().folder.as_path();
     let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+    // Messages write files as they are seen from where somebody is.
+    let inside = |file: FileId| {
+        let place = workspace.place(file)?.canonicalize().ok()?;
+        let inside = place.strip_prefix(&folder).ok()?;
+        Some(inside.to_string_lossy().replace('\\', "/"))
+    };
     let app = workspace.files().find_map(|file| {
         let items = &workspace.project().parsed(file).module.items;
         items.iter().find_map(|item| match &item.kind {
@@ -360,12 +366,19 @@ pub fn hello(workspace: &Workspace, subject: &Subject) -> Hello {
         })
     });
     let (name, what) = match (subject, app) {
-        (Subject::Component { name, file, .. }, _) => (name.clone(), file.clone()),
+        (Subject::Component { name, file: path }, _) => {
+            let sources = workspace.sources();
+            let mut files = workspace.files();
+            let file = files.find(|file| sources.file(*file).path == *path);
+            // One of the library has no place.
+            let what = file.and_then(inside).unwrap_or_else(|| path.clone());
+            (name.clone(), what)
+        }
         (Subject::App(_), Some((name, file))) => {
-            let path = workspace.sources().file(file).path.clone();
             // The folder says it all if there is a package.
             let is_package = workspace.package().manifest.is_some();
-            (name, if is_package { String::new() } else { path })
+            let what = inside(file).filter(|_| !is_package);
+            (name, what.unwrap_or_default())
         }
         (Subject::App(_), None) => (workspace.name(), String::new()),
     };
