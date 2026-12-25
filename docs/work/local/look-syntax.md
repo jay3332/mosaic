@@ -1,7 +1,7 @@
 # A second look at the syntax
 
 Status: working
-Updated: 2026-12-25 10:10 UTC
+Updated: 2026-12-25 13:10 UTC
 Paths: `crates/mosaic_syntax`, and this report
 
 Three people read the lexer, the parser and the formatter without having written them: (A) as somebody who gives Mosaic a source to do harm with, in the playground or in a package, (B) as somebody whose code is formatted, (C) as somebody who types, makes mistakes and comes from another language. They had 47 findings. Each was seen again with a program that goes wrong, and then corrected in a commit of its own with its test. More came up on the way; they are here too.
@@ -91,19 +91,19 @@ Somebody who had written none of this tried each correction again, read the pars
 
 **The program could still be stopped:**
 
-- **15 kB of ordinary operators needed more than 2 MB of stack** (`24319173`): `f(a ?? b || c && d == e .. f | g ^ h & i << j + k * f(…`, 255 times. The right side of an operator counted as a level only on the way back, when the stack was used already. It ended every thread with the usual 2 MB, and `check` in the module of the playground. It is counted before it is read now, and 512 kB are enough for that program. In 108 ways to nest, the deepest program that is accepted is the same as before.
+- **13 kB of ordinary operators needed more than 2 MB of stack** (`24319173`): `f(a ?? b || c && d == e .. f | g ^ h & i << j + k * f(…`, 255 times. The right side of an operator counted as a level only on the way back, when the stack was used already. It ended every thread with the usual 2 MB, and with `if c {` in place of `f(` also `check` in the module of the playground. It is counted before it is read now, and 512 kB are enough for that program. In 108 ways to nest, the deepest program that is accepted is the same as before.
 - **Three panics**: messages that were dropped because of a tag moved the places of others that the parser remembered (`61c9865a`); a bound without a type at a letter of several bytes, and an argument in the value of another between braces (`a4c266bd`, `8d6bcfa1`).
 - **Three forms took time that grew with the square of the length**: keywords as names, f-strings, and raw strings that aren't closed (`61c9865a`).
 
-**Certain fixes that were wrong.** They were found by putting two or three known mistakes into one program (`mistakes_together` in `tests/mutations.rs`), by comments at every place of every known mistake (`comments_stay`), by taking the spaces out of all of them, and with about 200 lines from other languages:
+**Certain fixes that were wrong.** They were found by putting two or three known mistakes into one program (`mistakes_together` in `tests/mutations.rs`), by comments at every place of every known mistake (`comments_stay`), by taking the spaces out of all of them, and with about 240 lines from other languages:
 
 - A fix could **take a comment away**, in 85 kinds of mistakes. Those ask now (`acc9646d`).
 - **Two words became one** if only a sign and no space stood between them, in 13 kinds of mistakes: `return!a?b:c` became `returnif …`, `let a=1,b=2` became `letb=2`, `when:hover` became `whenhovered`. All fixes go through one place now, which puts a space there (`5fb2efac`).
-- `|x: &int| x` became `(x, int) => x`, and `|a: int, b: int| g(a, b)` lost its `g` (`e51e5af8`, `8d6bcfa1`). `Some(a, b)` lost its brackets (`a4c266bd`). A `?` was put behind what can't fail (`24d1928d`).
-- `a + 1 if c else d` became `a + if c { 1 } else { d }` (`5fb2efac`), `if a: b else: c` took the `else` into the first part, `switch f(x) { … }` became a function with the result `switch` (`786a2711`), `'''a'''` became `""'a'""`, and `++x` on its own line was joined to the line before it (`4a41a835`).
+- `|x: &int| x` became `(x, int) => x`, and `|a: int, b: int| g(a, b)` became `(a: int, b: int) => (a, b)`, or stopped a debug build (`e51e5af8`, `8d6bcfa1`). `Some(a, b)` lost its brackets (`a4c266bd`). `try e().f` became `e().f?`, and `try if a { … } else { … }` got a `?` behind all of it (`24d1928d`).
+- `a + 1 if c else d` became `a + if c { 1 } else { d }` (`5fb2efac`), `if a: b else: c` became `if a { b else }: c`, `switch f(x) { … }` became a function with the result `switch` (`786a2711`), `'''a'''` became `""'a'""`, and `++x` became `+x` (`4a41a835`).
 - `needs` before the result was looked for in the whole text, and the edits of a fix could overlap (`a4c266bd`).
 
-**What held.** Each of the 33 new or changed cases in `tests/golden/` was run by itself with the sources of the shared branch, where it fails, and with these, where it passes. The same goes for `turned_text`, `long_lines_and_lists`, `mistakes_together` and the new pieces in `tests/nesting.rs`. `comments_stay` was seen to fail before its correction. The commit numbers in this report exist, and are what it says they are. The last correction of the stack is in a commit called "Save unfinished work", because the script that saves the work of all was faster.
+**What held.** Each of the 33 new or changed cases in `tests/golden/` was run by itself with the sources of the shared branch, where it fails, and with these, where it passes. The same goes for `turned_text`, `long_lines_and_lists`, `mistakes_together` and two of the three new pieces in `tests/nesting.rs`. `comments_stay` was seen to fail before its correction. The commit numbers in this report exist, and are what it says they are. The last correction of the stack is in a commit called "Save unfinished work", because the script that saves the work of all was faster.
 
 ### What it costs
 
@@ -117,7 +117,7 @@ In millions of instructions, counted by `valgrind --tool=callgrind` for all file
 
 About half of what the lexer needs more is the look for characters that nobody sees, which has to go over the whole text. `cargo run --release -p mosaic_syntax --example bench -- 20000`, which measures all steps together over the same copy of `std/`: 6,138 million before, 6,387 million at `30d7e8a5` (+4.1 %). Times say nothing here, because the machine did much else (load 18 to 24 on 4 cores).
 
-After the check, `bench` with 20,000 lines of the library of today: 3,993 million, and 3,982 and 4,001 million for the shared branch and this one before its last corrections, so less than 0.5 % between them.
+After the check, `bench` with 20,000 lines of the library of today: 4,001 million with the sources of the shared branch, and 3,993 million with these, so nothing that counts.
 
 ## Not corrected, and why
 
@@ -155,12 +155,13 @@ What fails in `mosaic_check` was compared word for word: it is the same, except 
 
 **After the last merge**, with `8d041192`: `mosaic_syntax` passes. In `mosaic_check` 49 tests fail and in `mosaic_tools` 5, because the library has a warning there, `pad_top: 100px` in `std/ui/overlays.mos`. That comes from the shared branch, and other branches have corrected it (`ff336b14`), so it wasn't done here again. In two copies with that line corrected, one of this branch and one of the shared branch, the same tests fail: 4 in `mosaic_check`, word for word the same, and 3 in `mosaic_tools`. In `mosaic_lsp` the same one fails on both (`lines_go_on_with_the_right_word`). `mosaic_fuzz` passes in both copies (46 tests); on this branch itself 4 fail because of that warning.
 
-**The check at the end**, on the state with the shared branch of `6cefacd0`, while other work ran on the machine (load 20 to 45 on 4 cores):
+**The check at the end**, on the state with the shared branch of `6fc7bc77`, while other work ran on the machine (load 20 to 45 on 4 cores):
 
 - The three commands pass.
-- `MUTATIONS=400000` for all tests of `tests/mutations.rs` but `mistakes_together` passes. @MIX@
-- All 1,016 `.mos` files of the repository, formatted with the sources of the shared branch and with these: the same text and the same messages, except for three files with `const func`, which the compared state didn't know yet. Compared with `5c9b7e56` (997 files) 18 differ: lists of short strings that share lines now, and syntax that is newer.
-- **The playground**: `node playground/build.mjs` fails on the shared branch, because `mosaic_tools` needs `mosaic_tui`, which doesn't build for WebAssembly. `local/playground` has corrected that, so the module was built from this branch and that one together, in a copy. `module.test.mjs`, `compiler.test.mjs` and `fixes.test.mjs` pass (20 tests), among them the deepest programs on half of the usual stack. @DEEP@
+- **What wasn't read:** of the formatter, `component`, `expr`, `imports`, `items`, `stmt`, `strings` and `types` and parts of `walk` and `doc`; `ast.rs`, `codes.rs`, `tree.rs`; the tests of the formatter and of the grammar; the chapters of the specification except the places that were looked for. The formatter was checked by what it does: with the random tests, `FORMAT_ROUNDS=60`, 120,000 programs that were made pass, and of about 190,000 disturbed ones one didn't, see *Not corrected*.
+- `MUTATIONS=400000` for all tests of `tests/mutations.rs` but `mistakes_together` passes (before the last two corrections; with the last sources they passed with the usual number). `MUTATIONS=1500000` for `mistakes_together` passes with the last sources. A run of 12 million before the last two corrections was ended after 50 minutes, without a failure until then.
+- All 1,018 `.mos` files of the repository, formatted with the sources of the shared branch and with these: the same text and the same messages. Compared with `5c9b7e56`, 20 differ: lists of short strings that share lines now, and syntax that is newer.
+- **The playground**: the module, built from this branch, passes `module.test.mjs`, `compiler.test.mjs`, `fixes.test.mjs` and `text.test.mjs` in Node (29 tests), among them the deepest programs on half of the usual stack. Then each line of the golden programs up to a bracket, 1,343 of them, was nested 120 and 255 times, closed and not, alone and in a function, and given to `check` and `format` on the same half: 21,000 calls. One way stops there: `Button(on click => {` 255 times, in `format`. It needs 520 kB, and there are 984; it was the same before this check. `check` for forms with `Button` is left out of that, because of the mistake in `mosaic_check` under *For others*.
 - **The dependents.** @DEPS@
 - The grammars for editors weren't run: this branch changes none of their files, and no program without mistakes is read in another way.
 
@@ -197,6 +198,8 @@ What fails in `mosaic_check` was compared word for word: it is the same, except 
 
 - `src/formatting.rs:55`, `on_type`: **typing `}` can delete or repeat code** (B1). Of the changes for the whole item only those between the opening line and this one are sent, but a change can only be right together with the others. To see: `func total(⏎  items: List<Item>) -> float {⏎  items.map(item => item.price * item.count).sum() * tax_of(country) }` with `}` typed last: the parameter, the result and the `{` are gone. What should happen: apply the changes that are kept to the old text, and send them only if its tokens and comments are the same as before, otherwise nothing. A test with random programs finds it at once.
 - `src/formatting.rs:17`, `whole`, `range` and `on_type`: **files with Windows line breaks get `\n`** (B3): a tidy file gets an edit for each line, and a selection leaves both kinds in one file. `with_breaks(new, line_break(old))` of `mosaic_tools/src/files.rs` in `edits` does it.
+
+**`mosaic_check`: 350 bytes let the checker run for a quarter of an hour**, seen in the module of the playground and in `examples/check.rs`; ten more levels, and it is days. Each `Button` in another one in a function doubles the time: 20 take 1 second, 22 take 3.7, and 120 don't end. To see: `func f() {`, a line break, `Button { ` 30 times, `1`, ` }` 30 times, a line break, `}`. The place is `Name::add` in `src/comps/rules/labels.rs`: `Button` shows its children in two places, so the property is in `props` twice, and `given` follows both on each level. What should happen: each property is there once, so `add` takes only those that `self.props` doesn't have (`contains`). In a copy with that, 100 levels take 0.2 seconds, for `Button { … }` and for `Button(…)`. The tests of `mosaic_check` weren't run with it. A list of the forms in `tests/nesting.rs` of `mosaic_syntax` for the checker would find such things.
 
 **`mosaic_check`:** `set when = hover(…)` in a template has no problems (C4). No property is called `when`, so there should be one.
 
