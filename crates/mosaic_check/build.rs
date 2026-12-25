@@ -1,8 +1,8 @@
 //! Writes the list of files of the standard library, which `src/project.rs` includes.
 //!
 //! `MOSAIC_STD_TEXT` makes the texts smaller, for a compiler that people load with a page. With `code` they have no comments. With
-//! `docs` they have only those that are documentation, and the icons have neither drawings nor the words that they are found by:
-//! nobody misses these until a program is shown, and they would be half of all documentation.
+//! `docs` they have only the documentation of what a program can use, and the icons have neither drawings nor the words that they are
+//! found by: nobody misses these until a program is shown, and they would be half of all documentation.
 //! Everything that is left stays where it was, line by line, so messages are the same.
 
 use std::fmt::Write;
@@ -49,20 +49,23 @@ fn main() -> io::Result<()> {
     fs::write(out.join("std.rs"), list)
 }
 
-/// A text without the lines that are comments. With `for_reading`, documentation stays, except for that of icons, and there is `path: ""`
-/// in place of drawings.
+/// A text without the lines that are comments. With `for_reading`, documentation of what other modules can see stays, except for that of
+/// icons, and there is `path: ""` in place of drawings.
 fn smaller(text: &str, for_reading: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut lines = text.lines().peekable();
-    while let Some(line) = lines.next() {
-        let drawing = drawing(line);
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
         let start = line.trim_start();
-        let is_about_icon = lines
-            .peek()
-            .is_some_and(|next| self::drawing(next).is_some());
-        let is_docs = start.starts_with("///") || start.starts_with("//!");
-        let is_kept = for_reading && is_docs && !is_about_icon;
-        match drawing {
+        let is_kept = for_reading
+            && match start {
+                _ if start.starts_with("//!") => true,
+                _ if start.starts_with("///") => {
+                    let after = lines[i..].iter().find(|line| !is_about_next(line));
+                    after.is_some_and(|declaration| is_for_others(declaration))
+                }
+                _ => false,
+            };
+        match drawing(line) {
             _ if start.starts_with("//") && !is_kept => {}
             Some(drawing) if for_reading => {
                 out.push_str(&line[..drawing.start]);
@@ -70,12 +73,25 @@ fn smaller(text: &str, for_reading: bool) -> String {
             }
             _ => out.push_str(line),
         }
-        if is_kept && out == line && text.lines().any(|line| self::drawing(line).is_some()) {
+        if is_kept && i == 0 && lines.iter().any(|line| drawing(line).is_some()) {
             out.push_str(" Here they are without their drawings.");
         }
         out.push('\n');
     }
     out
+}
+
+/// Comments and attributes, which stand before a declaration.
+fn is_about_next(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("//") || line.starts_with('@')
+}
+
+/// Whether what is declared in a line can be seen in other modules, as far as the line says it, and isn't an icon.
+fn is_for_others(line: &str) -> bool {
+    let is_member = line.starts_with(' ') && !line.trim_start().starts_with("private ");
+    let is_open = line.starts_with("export ") || line.starts_with("extend ");
+    (is_member || is_open) && drawing(line).is_none()
 }
 
 /// Where the drawing of an icon is in the line that declares it.
