@@ -960,18 +960,27 @@ component Page {
     Row(on pointer_down => print("b")) { Box(size: 16px, label: "a", on click => print("a")) }
     Given(width: 40px, height: 40px)
     Small()
+    Box(size: 16px, label: "a", on click => print("a")) { Text("a") }
+    Box(size: 16px, label: "a", on click => print("a")) { Icon(.x) }
+    Box(size: 16px, label: "a", clip: true, on click => print("a")) { Text("a") }
     Button("a", height: 12px, max_width: 20px, on click => print("a"))
   }
 }
 >> warning access.small_view 6:14 `10px`: this is only 10px wide, and controls need at least 24px
 >>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
->>   fix (likely): make it 24px large: 6:14 `10px` -> `24px`, 6:28 `10px` -> `24px`
+>>   fix (likely): make it large enough: 6:14 `10px` -> `24px`, 6:28 `10px` -> `24px`
 >> warning access.small_view 14:15 `16px`: this is only 16px wide, and controls need at least 24px
 >>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
->>   fix (likely): make it 24px large: 14:15 `16px` -> `24px`
->> access.small_target 25:25 `12px`: `Button` is only 12px high, and controls need at least 24px
+>>   fix (likely): make it large enough: 14:15 `16px` -> `24px`
+>> warning access.small_view 26:15 `16px`: this is only 16px wide, and controls need at least 24px
 >>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
->>   fix (likely): make it 24px large: 25:42 `20px` -> `24px`, 25:25 `12px` -> `24px`
+>>   fix (likely): make it large enough: 26:15 `16px` -> `24px`
+>> warning access.small_view 27:15 `16px`: this is only 16px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 27:15 `16px` -> `24px`
+>> access.small_target 28:25 `12px`: `Button` is only 12px high, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 28:42 `20px` -> `24px`, 28:25 `12px` -> `24px`
 
 ## controls in a picture
 component Card { property children: View; Column { children } }

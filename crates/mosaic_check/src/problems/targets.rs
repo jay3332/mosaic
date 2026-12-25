@@ -5,13 +5,16 @@ use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::const_intrinsics::dimension_to_string;
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{CompId, CompUse, Dim, Expr, Node, Program, View};
+use mosaic_ir::{CompId, CompUse, Const, Dim, Expr, ExprKind, Node, Program, View};
 
 use super::around::{Step, listens};
 use super::{Look, case, has_any};
 
 /// The least width and height of a control, in px.
 const LEAST: f64 = 24.0;
+
+/// A line of a terminal, which is as high as something in it can be.
+const CELL: f64 = 16.0;
 
 /// Roles of things that people press or change.
 const CONTROLS: [Role; 11] = [
@@ -95,6 +98,7 @@ impl Look<'_> {
             || self.facts.is_given(self.of, node, &ENLARGES)
             || self.facts.is_given(self.of, node, &SIZES)
             || self.facts.is_pressed_around(self.of, around)
+            || sticks_out(node)
         {
             return;
         }
@@ -110,16 +114,21 @@ impl Look<'_> {
     /// `sizes` are how wide or high something called `name` is.
     fn too_small(&self, name: &str, sizes: &[(&str, &Expr)]) -> Option<Small> {
         let sizes = sizes.iter().filter_map(|(what, value)| {
-            let size = self.largest(value).filter(|size| *size < LEAST)?;
-            Some((what, value.span, size))
+            let least = if self.has_terminal && *what == "high" {
+                CELL
+            } else {
+                LEAST
+            };
+            let size = self.largest(value).filter(|size| *size < least)?;
+            Some((what, value.span, size, least))
         });
         let small: Vec<_> = sizes.collect();
-        let (what, at, size) = small.iter().min_by(|a, b| a.2.total_cmp(&b.2))?;
+        let (what, at, size, least) = small.iter().min_by(|a, b| a.2.total_cmp(&b.2))?;
         // `size` is two of them, at the same place.
         let mut edits: Vec<Edit> = Vec::new();
-        for (_, span, _) in &small {
+        for (_, span, _, least) in &small {
             if edits.iter().all(|edit| edit.span != *span) {
-                let (span, text) = (*span, px(LEAST));
+                let (span, text) = (*span, px(*least));
                 edits.push(Edit { span, text });
             }
         }
@@ -128,11 +137,28 @@ impl Look<'_> {
             message: format!(
                 "{name} is only {} {what}, and controls need at least {}",
                 px(*size),
-                px(LEAST)
+                px(*least)
             ),
             edits,
         })
     }
+}
+
+/// Whether something in a view can be larger than the view, and is pressed for it.
+fn sticks_out(node: &Node) -> bool {
+    let clips = node.attrs.iter().any(|attr| {
+        attr.prop == PropId::Clip
+            && matches!(attr.value.expr.kind, ExprKind::Const(Const::Bool(true)))
+    });
+    let is_picture = |view: &View| match view {
+        View::Node(inside) => {
+            matches!(inside.kind, NodeKind::Icon | NodeKind::Image)
+                && !has_any(&inside.attrs, &inside.rules, &SIZES)
+                && !has_any(&inside.attrs, &inside.rules, &ENLARGES)
+        }
+        _ => false,
+    };
+    !clips && !node.children.iter().all(is_picture)
 }
 
 /// Something that is always too small.
@@ -149,10 +175,9 @@ impl Small {
         kind: fn(&'static str, Span, String) -> Diagnostic,
         code: &'static str,
     ) -> Diagnostic {
-        let title = format!("make it {} large", px(LEAST));
         kind(code, self.at, self.message)
             .note("a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller")
-            .fix_edits(FixStatus::Likely, title, self.edits)
+            .fix_edits(FixStatus::Likely, "make it large enough", self.edits)
     }
 }
 

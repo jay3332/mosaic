@@ -245,8 +245,8 @@ These are checked in every component, without a spec:
   [Children fit into their line, a warning], [#code-ref("layout.overflow")],
 )
 
-#error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px.]
-#error-rule("access.small_view", severity: "warning")[A view with a handler for `click` always has a `width`, `height`, `max_width` or `max_height` below 24px, and nothing makes it larger or takes the click around it. `Text`, and views with the role `.separator`, are left out.]
+#error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px. In a program whose `app` names `terminal` among its `targets`, a height of 16px is enough, which is one line there.]
+#error-rule("access.small_view", severity: "warning")[A view with a handler for `click` always has a size that isn't enough for a control of the library either. Nothing makes it larger, sticks out of it, or takes the click around it. `Text`, and views with the role `.separator`, are left out.]
 #error-rule("access.in_picture", severity: "warning")[Something that can be pressed or changed is inside of a view with the role `.image`.]
 #error-rule("layout.no_size", severity: "warning")[A `Divider` has the length 0: a horizontal one directly in a `Row` or `Flow`, or in a `Column` with an `align` that isn't `.stretch`, or a vertical one directly in a `Column`, without an argument that gives it a length.]
 

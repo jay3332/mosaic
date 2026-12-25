@@ -32,6 +32,8 @@ struct Look<'c> {
     evaluator: &'c RefCell<Evaluator<'c>>,
     is_library: &'c dyn Fn(CompId) -> bool,
     sources: &'c SourceMap,
+    /// The app says that it is also for terminals, where everything is made of cells.
+    has_terminal: bool,
     of: CompId,
     found: Vec<Diagnostic>,
 }
@@ -53,6 +55,7 @@ impl Checker<'_> {
                     evaluator: &evaluator,
                     is_library: &is_library,
                     sources: &self.project.sources,
+                    has_terminal: self.themes.app.as_ref().is_some_and(|app| app.has_terminal),
                     of: comp,
                     found: Vec::new(),
                 };
