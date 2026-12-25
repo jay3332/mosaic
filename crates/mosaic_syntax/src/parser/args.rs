@@ -80,6 +80,10 @@ impl Parser<'_> {
             _ if labeled && !(next == T::Colon && self.nth(2) == T::Colon) => {
                 return self.labeled_arg(open);
             }
+            T::On if self.nth(3) == T::Set && self.at_handler_with_rules() => {
+                let cond = self.state_of_handler();
+                ArgKind::When(cond, self.style_block())
+            }
             T::On if self.at_handler() => {
                 self.bump();
                 ArgKind::On(self.handler(start))
@@ -92,11 +96,22 @@ impl Parser<'_> {
                 self.bump();
                 ArgKind::Use(self.use_rest())
             }
+            T::Use if next == T::Str && self.at_use_in_quotes() => {
+                ArgKind::Use(self.use_in_quotes())
+            }
             T::When if self.at_prefix() => {
                 self.bump();
-                let cond = self.head(|p| p.expr_after("`when`"));
-                let rules = self.style_block();
-                ArgKind::When(cond, rules)
+                self.rule()
+            }
+            T::If if self.holds_rules() => {
+                self.read_as(T::When);
+                self.bump();
+                self.rule()
+            }
+            T::Set
+                if next.is_word() && !self.nth_token(1).newline_before && self.nth(2) == T::Eq =>
+            {
+                return Some(self.set_among_args());
             }
             T::AtSign | T::Dollar if next.is_name() => return self.sigil_arg(open),
             _ => {
@@ -117,6 +132,16 @@ impl Parser<'_> {
             span: self.span_from(start),
             kind,
         })
+    }
+
+    /// `when c { … }` between arguments, behind `when`.
+    fn rule(&mut self) -> ArgKind {
+        let cond = self.head(|p| p.expr_after("`when`"));
+        let rules = self.style_block();
+        if self.at(T::Else) && self.same_line() {
+            self.else_of_rule(&cond, ", ");
+        }
+        ArgKind::When(cond, rules)
     }
 
     fn finish_arg(&self, start: u32, name: Option<Ident>, mode: ArgMode, value: Expr) -> Arg {
@@ -154,12 +179,15 @@ impl Parser<'_> {
         }
         self.bump();
         let mode = self.arg_mode();
-        let value = if self.starts_operand() {
+        let mut value = if self.starts_operand() {
             self.expr()
         } else {
             self.expected("a value");
             self.missing_expr()
         };
+        if !matches!(self.tok.kind, T::Comma | T::RParen) && self.at_second_value(name) {
+            value = self.several_values(name, mode, value);
+        }
         Some(self.finish_arg(start, Some(name), mode, value))
     }
 
