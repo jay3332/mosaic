@@ -71,7 +71,7 @@ Points 3 and 5. Each test clicks as a user does, and looks at what the program h
 | | |
 | --- | --- |
 | `cargo clippy` as above | Clean for all sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86, on `9a1e895d`, with the shared branch of 15:18 UTC |
-| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with the same | All pass. `text_is_copied_in_gnome` failed in the whole run and passes alone: `TMPDIR` was so long that the socket of PipeWire had no room for its path (108 bytes) |
+| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with the same | All pass but `text_is_copied_in_gnome`, which passed when run again with the usual `TMPDIR`: the one before was so long that the socket of PipeWire had no room for its path (108 bytes) |
 | `cargo test -p mosaic_rt` with the same | All pass |
 | `cargo check -p mosaic_preview -p mosaic_tui` with the same | Compiles |
 | GitHub's `Windows and input`, run 51807322665, on `9a1e895d` | All pass: Ubuntu 26.04, macOS, Windows, iPhone, iPad, Android 24 and 35 |
