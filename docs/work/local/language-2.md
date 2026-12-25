@@ -1,6 +1,6 @@
 # the small changes of the language
-Status: working
-Updated: 2026-12-25 04:43 UTC
+Status: ready
+Updated: 2026-12-25 05:42 UTC
 Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars in `editors/`, `language.md` and the chapters. Also `std/core/math.mos` with its copy `crates/mosaic_ir/src/math.rs`, tests of the interpreter, of both generators and of the shaders, `skills/`, and one file of `examples/ports/ray_weekend`
 
 ## Done
@@ -47,7 +47,27 @@ What was decided where the rule left something open:
 - 120: where a number is wanted and an angle found, a note names `radians()`. The likely fix still divides by `1deg`.
 
 ## How it was tested
-TABLE
+Tonight, after taking in the shared branch at `7b826a43`, and beside an unchanged copy of `cbee0959`. Between the two, only the board differs. `c9f0af13` came after the tests; it changes only two results and a test host of `mosaic_paint` and `mosaic_rt`.
+
+| Tests | Passed and failed here | There |
+| --- | --- | --- |
+| `mosaic_syntax` | 58 and 2 | the same 2 fail |
+| `mosaic_check` | 131 and 5 | the same 5 |
+| `mosaic_ir` | 169 and 0 | |
+| `mosaic_interp` with `check` | 287 and 8 | the same 8 |
+| `mosaic_lsp` | 92 and 6 | the same 6 |
+| `mosaic_tools` | 145 and 3 | the same 3 |
+| `mosaic_shader` | 24 and 0 | |
+| `mosaic_fuzz` | 39 and 5 | the same 5 |
+| `mosaic_js` | 50 and 32 | not run |
+| `mosaic_c` | only the part below | not run |
+
+- **`golden` of `mosaic_check` fails there with two cases more**: the ones that my last commits correct. The other cases that fail are the same, and none is about these changes.
+- **JavaScript**: all 15 tests of the library fail, only because of `zone_offset`, a function that they have in common. In New York nearly every call differs, because the test wants the zone to be UTC. With `TZ=UTC`, where I ran 13 of them, only moments that don't exist differ (`NaN`, `inf`, `1e21`), and the tests still fail. No call of `vectors`, `follow`, `private_members` or `optional` differs. Most of the others stop at a class in `layout.css` that `css/rules.rs` doesn't know. Before this merge, the tests of the library passed, all 15.
+- **C**: `functions_of_the_library` doesn't compile on the shared branch, because `tests/std.mos` has two structs called `Named` since two branches were joined. `f57f27d9` on the branch of `core-2` corrects that. With one of them renamed here for a try, the two functions with vectors gave the same in 120 calls. **The whole suite of `mosaic_c` wasn't run**: it doesn't end before the quiet hour.
+- 109, 77, 76, 110 and 75 each have cases that pass and that fail, and run in the interpreter and in JavaScript. 110 also runs in C and in a shader.
+- Clippy finds nothing in the files that are changed here. It finds 17 places in others, 1 in `mosaic_syntax`, 1 in `mosaic_check`, 1 in `mosaic_interp` and the rest in `mosaic_js` and `mosaic_prove`. `mosaic_c` wasn't looked at after the merge.
+- The specification has no problems, both appendices are up to date and the PDF can be built. The 34 examples of the skills have none either. Both grammars know the changes: 87 texts and 653 sources parse. One of these was `vectors.mos`, which the grammar for editors couldn't read, because its structs have small letters.
 
 ## Questions
 None. The two of before are answered: `is_private` is in the IR, and a message about an index names the nearest `int`.
@@ -55,7 +75,7 @@ None. The two of before are answered: `is_private` is in the IR, and a message a
 ## For others
 - **Whoever writes or changes a generator**: 109, 77, 76, 110 and 75 need nothing there. Points and vectors arrive as arithmetic with their parts, and a type that follows is a type argument like others. Whoever shows values reads `mosaic_ir::Field::is_private`.
 - **Whoever writes messages**: `Hiding::Public` in the parser is for places where a member can't be `private` because everybody sees it.
-- **`core-2`**: the angles of the first part changed `std/core/math.mos` and `mosaic_ir/src/math.rs` in `asin`, `acos`, `atan` and `atan2`, with new helpers `arc` and `direction`. `sin`, `cos` and `tan` are as they were.
+- **`core-2`**: `f57f27d9` is needed on the shared branch, see above. The angles of the first part changed `std/core/math.mos` and `mosaic_ir/src/math.rs` in `asin`, `acos`, `atan` and `atan2`, with new helpers `arc` and `direction`. `sin`, `cos` and `tan` are as they were.
 
 ## To go on
 `language-3` in the same worktree, on a new branch from the shared one. Nothing of it is begun.
