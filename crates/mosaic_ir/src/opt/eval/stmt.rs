@@ -96,8 +96,14 @@ impl Eval<'_> {
                 iter,
                 body,
             } => self.each(pattern, iter, body, locals)?,
+            // A test that fails ends there.
+            StmtKind::Expect(e) => {
+                if !self.truth(e, locals)? {
+                    return Err(Stop::Trap);
+                }
+            }
             // A block knows what to do with those that it defers.
-            StmtKind::Defer(_) | StmtKind::Expect(_) => return Err(Stop::Unknown),
+            StmtKind::Defer(_) => return Err(Stop::Unknown),
         }
         Ok(())
     }
