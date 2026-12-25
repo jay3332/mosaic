@@ -96,6 +96,7 @@ const TOTAL: &[&str] = &[
     "lanes.wrapping_add",
     "lanes.wrapping_mul",
     "lanes.wrapping_sub",
+    "layer.at",
     "list.concat",
     "list.count",
     "list.get",
