@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod answer;
+pub mod bind;
 pub mod declarations;
 pub mod dependencies;
 pub mod docs;

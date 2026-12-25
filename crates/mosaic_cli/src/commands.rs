@@ -3,6 +3,7 @@
 
 mod about;
 mod agents;
+mod bind;
 mod check;
 mod dependencies;
 mod lsp;
@@ -223,6 +224,25 @@ pub const COMMANDS: &[Command] = &[
         ],
         example: "mosaic update charts --newest",
         run: dependencies::update,
+    },
+    Command {
+        name: "bind",
+        about: "Writes the declarations for a C library or a package from npm",
+        details: "A library is a header, such as `sqlite3.h`, or a package that is in `node_modules`, such as `marked`. What isn't certain \
+                  gets a comment that begins with `Check:` and says what to look at. Without `--out`, the declarations go to standard \
+                  output. A file that is there already stays as it is.\n\n\
+                  In names, `*` stands for any characters. Headers are read with the C compiler of the system. Nothing is downloaded, and \
+                  nothing of the library is run.",
+        arguments: &[Argument {
+            name: "library",
+            about: "`sqlite3.h`, a header of your own such as `native/tiny.h`, or `marked`",
+            value: Value::PathOr("library", Vec::new),
+            needed: true,
+            many: false,
+        }],
+        options: &bind::OPTIONS,
+        example: "mosaic bind zlib.h --link z --only 'crc32,gz*' --out src/zlib.mos",
+        run: bind::bind,
     },
     Command {
         name: "outline",

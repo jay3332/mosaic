@@ -94,9 +94,8 @@ fn plain(path: &Path) -> Vec<String> {
     for part in path.components() {
         match part {
             Component::CurDir => {}
-            Component::ParentDir if out.len() > 1 => {
-                out.pop();
-            }
+            // Above the topmost folder there is nothing.
+            Component::ParentDir => out.truncate((out.len() - 1).max(1)),
             other => out.push(other.as_os_str().to_string_lossy().into_owned()),
         }
     }
@@ -122,9 +121,7 @@ fn write(place: &Path, text: &str) -> Result<(), Failure> {
         .map_or(Ok(()), |folder| fs::create_dir_all(folder));
     folder
         .and_then(|()| fs::write(place, text))
-        .map_err(|error| {
-            Failure::tool(format!("`{name}` can't be written: {}", describe(&error)))
-        })
+        .map_err(|error| Failure::tool(format!("`{name}` can't be written: {}", describe(&error))))
 }
 
 /// Why there are no declarations.
@@ -171,15 +168,14 @@ impl Answer for Declared {
             number => format!("{number} to check"),
         };
         let line = match &self.place {
-            Some(_) => format!(
-                "`{file}` has {declared} for `{}`, {to_check}",
-                self.library
-            ),
+            Some(_) => format!("`{file}` has {declared} for `{}`, {to_check}", self.library),
             None => format!("{declared} for `{}`, {to_check}", self.library),
         };
         out.push_str(&format!("{}\n", prose(&line, style)));
         for check in checks.iter().take(MOST) {
-            let name = check.name.map_or(String::new(), |name| format!("`{name}`: "));
+            let name = check
+                .name
+                .map_or(String::new(), |name| format!("`{name}`: "));
             let line = format!("{file}:{} {name}{}", check.line, check.doubt.question);
             out.push_str(&format!("  {}\n", prose(&printable(&line), style)));
         }
@@ -214,9 +210,8 @@ impl Answer for Declared {
             }
         });
         let left_out = self.bound.library.left_out.iter();
-        let left_out = left_out.map(
-            |item| obj! { "name" => item.name.as_str(), "reason" => item.reason.as_str() },
-        );
+        let left_out = left_out
+            .map(|item| obj! { "name" => item.name.as_str(), "reason" => item.reason.as_str() });
         let warnings = self.bound.warnings.iter();
         let warnings = warnings.map(
             |warning| obj! { "message" => warning.message.as_str(), "hints" => texts(&warning.hints) },
