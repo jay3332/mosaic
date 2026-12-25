@@ -112,7 +112,7 @@ ${foot(page, href)}
       if (!found) throw new Error(`${path} has no page ${title}, which is said to be looked for most`);
       return `<a class="go quiet" href="${href(found.path)}">${name(found)}</a>`;
     });
-    const row = g => p => `<li><a href="${href(p.path)}">${p.shot ? picture(join(root, 'site/files'), `shots/${p.shot}-card`, '', href, 2) : gallery(g) ? piece(numberOf(p)) : ''}<b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`;
+    const row = g => p => `<li><a href="${href(p.path)}">${p.shot ? picture(join(root, 'site/files'), `shots/${p.shot}-card`, '', href, 2) : gallery(g) ? `<code class=peek aria-hidden=true>${highlight(p.peek, 'mosaic')}</code>` : ''}<b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`;
     const group = g => {
       const head = g.title ? `<h2 id="${attribute(anchor(g.title))}">${escape(g.title)}</h2>` : '';
       const list = `<ul class="pages${gallery(g) ? ' gallery' : ''}">\n${g.pages.map(row(g)).join('\n')}\n</ul>`;

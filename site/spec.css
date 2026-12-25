@@ -21,7 +21,7 @@ mfrac>:first-child{padding-bottom:.25em}mfrac>:last-child{padding-top:.15em}
 .index{columns:3 200px;display:block!important;list-style:none!important;padding:0!important;font-size:.88em}.index li{break-inside:avoid;padding:3px 0!important}
 mtable.cases mtd,mtable.aligned mtd:nth-child(even){text-align:start}mtable.aligned mtd:nth-child(odd){text-align:end}
 mtable.cases mtd:first-child,mtable.aligned mtd{padding-inline:0}mtable.multiline-equation{math-style:inherit}mtable.multiline-equation mtr:not(:last-child) mtd{padding-bottom:.5em}
-@media(max-width:600px){.scroll:not(.long) td:nth-child(n+3){min-width:11em}.transition .when{display:block}.judgment,.transition{flex-direction:column;align-items:start;gap:6px}.premises{flex-direction:column;align-items:center}}
+@media(max-width:600px){.scroll:not(.long) td:nth-child(n+2){min-width:9em}.transition .when{display:block}.judgment,.transition{flex-direction:column;align-items:start;gap:6px}.premises{flex-direction:column;align-items:center}}
 .topic>:is(.example,.note,.choice) .code+.code{margin-top:calc(-12px - var(--g))}
 /* Formulas that a small phone has no room for scroll with their tile. */
 @media(max-width:380px){.topic>:is(.c,.algorithm,.note,.choice,.example){overflow:auto hidden}}

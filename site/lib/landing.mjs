@@ -55,25 +55,27 @@ ${strip()}
 <div class=says><h2>This is all of it.</h2>
 <p>What goes in and what comes out stands at the top, and below it what it looks like. No style sheet changes it from elsewhere. Space and colors come from a theme that knows light and dark.</p></div>
 <pre>${code(row)}</pre>
-<figure>${picture('one-row', 'A white row with a round picture with initials, a long name, and a blue button that says Invite')}</figure>
+<figure>${picture('one-row', 'A white row with a round picture with initials, a long name, and a blue button that says Invite')}<figcaption>A picture of it, painted by Mosaic</figcaption></figure>
 </section>
 <section class="in promise">
 <div class=says><h2>And this is a promise.</h2>
 <p>Nothing sticks out of the row, at any width from 320 to 7680 pixels, for every name there is. The compiler proves it, or shows you a name for which it isn’t true. This part of it is being tested.</p></div>
 <pre>${code(promise)}</pre>
-<figure>${picture('row', 'The same row 480, 400 and 320 pixels wide. In the first the name is whole, in the others it ends in three dots.')}</figure>
+<figure>${picture('row', 'The same row 480, 400 and 320 pixels wide. In the first the name is whole, in the others it ends in three dots.')}<figcaption>480, 400 and 320 pixels wide</figcaption></figure>
 </section>
 <section class="t mistakes">
 <div class=says><h2>Mistakes come with their fix.</h2>
 <p>Habits from other languages are recognized and translated. What is certain, <code>mosaic&nbsp;fix</code> changes by itself.</p></div>
-<div class=big><pre class=wrong><del>onClick: save</del></pre><pre class=right>on click =&gt; save()</pre></div>
+<pre class=big><del>onClick: save</del>
+<ins>on click =&gt; save()</ins></pre>
 <pre class=answer>${message.join('')}</pre>
 </section>
 <section class="cy targets">
+<h2>Written once.</h2>
 <pre class=poster>targets {
 ${POSTER.map(text => `  ${text}`).join('\n')}
 }</pre>
-<div class=says><h2>Written once.</h2>
+<div class=says>
 <p>These are pictures of one program with ${lines} lines, in a window, on a phone and in a terminal. How alike it looks is your choice: <code>.native</code> follows each system, <code>.balanced</code> keeps your look, and <code>.exact</code> keeps every pixel.</p>
 <p class=acts>${go('examples/dashboard', 'Read this program')}</p></div>
 <figure class=window>${picture('shots/dashboard', 'A dashboard with a side bar, three numbers with small curves, a chart of the revenue in two years, a ring with the seats of each plan, and the beginning of a table', 1.25)}</figure>

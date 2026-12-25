@@ -1,7 +1,7 @@
 [
   { "name": "Language", "says": "Designed and specified", "done": true },
   { "name": "Checking", "says": "Mistakes come with their fix", "done": true },
-  { "name": "Formatting", "says": "A million lines a second", "done": true },
+  { "name": "Formatting", "says": "One form for every program", "done": true },
   { "name": "Terminal", "says": "Programs run, and change while they do", "done": true },
   { "name": "Layout", "says": "As Chromium does it, for 60,000 random trees", "done": true },
   { "name": "Text, painting", "says": "On the processor and with Metal", "done": true },
