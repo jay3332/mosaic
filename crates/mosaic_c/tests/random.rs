@@ -72,7 +72,10 @@ fn programs_of_the_fuzzer() {
     let mut done = 0;
     for part in 0..count.div_ceil(40) {
         let jobs: Vec<Job> = (0..40)
-            .map(|i| Job::new(&make::pure(start + (part * 40 + i) as u64, settings)))
+            .map(|i| {
+                let case = make::pure(start + (part * 40 + i) as u64, settings);
+                Job::of_main(&case).expect("programs without an interface have one")
+            })
             .collect();
         let sources: Vec<&str> = jobs.iter().map(|job| job.source.as_str()).collect();
         let accepted = checker.accepts(&sources);

@@ -36,13 +36,10 @@ fn script(program: &Program, mains: &[FuncId], options: &Options) -> Text {
 
 /// The function of a program that does everything.
 fn main_of(program: &Program, accepted: &Accepted, job: &Job) -> FuncId {
-    let name = job
-        .main
-        .as_deref()
-        .expect("programs without an interface have one");
+    let name = job.main.as_deref();
     let mut funcs = program.funcs.iter_enumerated();
-    let found = funcs.find(|(_, f)| f.span.file == accepted.file && f.name.as_str() == name);
-    found.expect("it is used by the test").0
+    let found = funcs.find(|(_, f)| f.span.file == accepted.file && Some(f.name.as_str()) == name);
+    found.expect("without tests, everything is kept").0
 }
 
 fn check(name: &str, options: &Options, fast: bool) {
@@ -57,11 +54,13 @@ fn check(name: &str, options: &Options, fast: bool) {
             .iter()
             .map(|seed| pure(*seed, Settings::default()))
             .collect();
-        let sources: Vec<String> = cases.iter().map(Case::source).collect();
-        let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
+        let jobs: Vec<Job> = (cases.iter())
+            .map(|case| Job::of_main(case).expect("programs without an interface have one"))
+            .collect();
+        let sources: Vec<&str> = jobs.iter().map(|job| job.source.as_str()).collect();
         let accepted = checker.accepts(&sources);
-        let mut groups: Vec<(Rc<Program>, Vec<(u64, &Case, Accepted)>)> = Vec::new();
-        for ((seed, case), accepted) in seeds.iter().zip(&cases).zip(accepted) {
+        let mut groups: Vec<(Rc<Program>, Vec<(u64, usize, Accepted)>)> = Vec::new();
+        for (at, (seed, accepted)) in seeds.iter().zip(accepted).enumerate() {
             match accepted {
                 Ok(accepted) => {
                     let program = if fast {
@@ -70,10 +69,9 @@ fn check(name: &str, options: &Options, fast: bool) {
                         &accepted.program
                     };
                     match groups.iter_mut().find(|(p, _)| Rc::ptr_eq(p, program)) {
-                        Some((_, group)) => group.push((*seed, case, accepted)),
+                        Some((_, group)) => group.push((*seed, at, accepted)),
                         None => {
-                            groups
-                                .push((Rc::clone(program), vec![(*seed, case, accepted.clone())]));
+                            groups.push((Rc::clone(program), vec![(*seed, at, accepted.clone())]));
                         }
                     }
                 }
@@ -83,16 +81,15 @@ fn check(name: &str, options: &Options, fast: bool) {
         }
         for (i, (program, group)) in groups.iter().enumerate() {
             let mains: Vec<FuncId> = (group.iter())
-                .map(|(_, case, accepted)| main_of(program, accepted, &Job::new(case)))
+                .map(|(_, at, accepted)| main_of(program, accepted, &jobs[*at]))
                 .collect();
             let text = script(program, &mains, options);
             let file = format!("s{}_{i}", seeds[0]);
             let found = run(&folder, &[(file.clone(), text)]);
-            for ((seed, case, accepted), found) in group.iter().zip(&found[&file]) {
-                let interp =
-                    Interpreter::run_program(&accepted.program, accepted.file, &Job::new(case));
+            for ((seed, at, accepted), found) in group.iter().zip(&found[&file]) {
+                let interp = Interpreter::run_program(&accepted.program, accepted.file, &jobs[*at]);
                 // The two agree elsewhere. Where they don't, it isn't known who is right.
-                let wanted = match expected(case) {
+                let wanted = match expected(&cases[*at]) {
                     Some(wanted) if wanted.lines == interp.lines && wanted.end == interp.end => {
                         wanted
                     }
