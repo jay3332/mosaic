@@ -387,6 +387,7 @@ impl<'a> Checker<'a> {
             self.primitives();
             self.shaders();
             self.languages();
+            self.compute_calls();
         }
         self.check_literals();
         self.index.finish();

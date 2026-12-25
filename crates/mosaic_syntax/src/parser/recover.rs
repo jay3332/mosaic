@@ -414,7 +414,7 @@ impl Parser<'_> {
             && !self.nth_token(1).newline_before
             && matches!(
                 self.nth(1),
-                T::Func | T::Async | T::Mutating | T::Static | T::Pure | T::Intrinsic
+                T::Func | T::Async | T::Mutating | T::Static | T::Const | T::Pure | T::Intrinsic
             )
     }
 

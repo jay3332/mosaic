@@ -289,6 +289,28 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
+        if ast.is_const {
+            let why = match info.owner {
+                Owner::Trait(_) => Some("each type decides itself what a function of a trait does"),
+                Owner::Service(_) | Owner::Component(_) => {
+                    Some("a `const` function is computed before there is an instance")
+                }
+                Owner::Extern(_) => Some("a library is only there when the program runs"),
+                _ if ast.is_async => Some("nothing can wait while the program is checked"),
+                _ if ast.is_mutating => Some("a constant has no variable that could change"),
+                _ => None,
+            };
+            if let Some(why) = why {
+                let of = match info.owner {
+                    Owner::Trait(_) => "a function of a trait",
+                    _ if of_type && ast.is_async => "an `async` function",
+                    _ if ast.is_mutating && of_type => "a `mutating` function",
+                    Owner::Module | Owner::Theme(_) => "an `async` function",
+                    _ => place,
+                };
+                wrong.push((word("const"), format!("{of} can't be `const`: {why}")));
+            }
+        }
         if ast.is_pure && !matches!(info.owner, Owner::Extern(_)) {
             wrong.push((
                 word("pure"),

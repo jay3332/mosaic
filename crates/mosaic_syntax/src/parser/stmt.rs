@@ -408,6 +408,7 @@ impl Parser<'_> {
                 p.bump();
                 StmtKind::Go(p.ident())
             }),
+            T::Const if self.at_const_func() => self.add_some(Self::local_function),
             T::Const => self.add(Self::const_in_block),
             T::Func if next.is_word() => self.add_some(Self::local_function),
             T::Async if next == T::Func => self.add_some(Self::local_function),
