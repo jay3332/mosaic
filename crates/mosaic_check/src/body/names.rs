@@ -253,6 +253,15 @@ impl<'a> Body<'_, 'a> {
 
     /// What a name by itself stands for.
     pub(super) fn named(&mut self, name: Ident) -> Target<'a> {
+        self.meaning(name, false)
+    }
+
+    /// What the name of something that is called stands for. A call of a service makes one, so it doesn't need a `consume`.
+    pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
+        self.meaning(name, true)
+    }
+
+    fn meaning(&mut self, name: Ident, is_called: bool) -> Target<'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
@@ -343,7 +352,10 @@ impl<'a> Body<'_, 'a> {
                 if let Some(def) = self.c.definition_of(entry.def) {
                     self.c.index.refer(name.span, def);
                 }
-                self.entry(entry, name)
+                match entry.def {
+                    Def::Service(_) if is_called => Target::NotAValue(entry.def),
+                    _ => self.entry(entry, name),
+                }
             }
         }
     }

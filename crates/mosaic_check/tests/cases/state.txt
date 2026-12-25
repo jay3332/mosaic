@@ -136,6 +136,18 @@ component App {
     kept(Text("e"))
   }
 }
+>> state.view 20:5 `Keep(x: Text("a"), show: v => v)`: `T` is a `View` here, and the state `kept` of `Keep` can't hold a `View`, which belongs to the place where it is made
+>>   4:9 `kept`: the state is here
+>>   note: give it what the view shows, and a function that makes the view from it
+>> state.view 22:5 `Many(x: [Text("b")])`: `T` is a `View` here, and the state `kept` of `Many` can't hold a `View`, which belongs to the place where it is made
+>>   7:48 `kept`: the state is here
+>>   note: give it what the view shows, and a function that makes the view from it
+>> state.view 23:5 `Passes(x: Text("c"))`: `T` is a `View` here, and the state `kept` of `Keep` can't hold a `View`, which belongs to the place where it is made
+>>   4:9 `kept`: the state is here
+>>   note: give it what the view shows, and a function that makes the view from it
+>> state.view 25:5 `kept(Text("e"))`: `T` is a `View` here, and the state `kept` of `Keep` can't hold a `View`, which belongs to the place where it is made
+>>   4:9 `kept`: the state is here
+>>   note: give it what the view shows, and a function that makes the view from it
 
 ## computed values
 component A {

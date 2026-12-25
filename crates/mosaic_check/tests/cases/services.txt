@@ -130,6 +130,12 @@ service Fixed for prices { state today = 5; func tomorrow() -> int = today + 1 }
 service list { property step: int = 1; property by: int = 1; func next() -> int = step + by }
 service Named for list { property step: string = "one"; state by = 2 }
 service Stepped for list { computed step = "a"; func by() -> int = 2 }
+>> service.signature 2:34 `today`: `today` is a function of the service `prices`, and a value here
+>>   1:23 `today`: the service has it here
+>> service.signature 4:35 `step`: `step` is an `int` in the service `list`, and a `string` here
+>> service.signature 5:37 `step`: `step` is an `int` in the service `list`, and a `string` here
+>> service.signature 5:54 `by`: `by` is a value of the service `list`, and a function here
+>>   3:49 `by`: the service has it here
 
 ## functions that an implementation leaves open
 service store { func get() -> int; func put(n: int); func clear() { } }
@@ -140,6 +146,10 @@ service Memory for store {
   func clear()
   func more() -> int
 }
+>> service.incomplete 5:8 `put`: `put` needs a body, because an implementation leaves nothing open
+>>   1:41 `put`: `store` leaves it open here
+>> service.incomplete 6:8 `clear`: `clear` needs a body, because an implementation leaves nothing open
+>> service.incomplete 7:8 `more`: `more` needs a body, because an implementation leaves nothing open
 
 ## defaults of an implementation and of its service
 const one = 1
@@ -161,6 +171,24 @@ service Ten for store {
   func f(by: () -> int = () => 2) -> int = by()
   func g(by: int = one + 1) -> int = by
 }
+>> service.signature 12:20 `10`: `by` has another default in the service `store`
+>>   3:20 `1`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+>>   fix (likely): use the default of the service: 12:20 `10` -> `1`
+>> service.signature 14:26 `[one]`: `by` has another default in the service `store`
+>>   5:26 `[]`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+>>   fix (likely): use the default of the service: 14:26 `[one]` -> `[]`
+>> service.signature 15:23 `"b"`: `by` has another default in the service `store`
+>>   6:23 `"a"`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+>>   fix (likely): use the default of the service: 15:23 `"b"` -> `"a"`
+>> service.signature 17:26 `() => 2`: `by` has another default in the service `store`
+>>   8:26 `() => 1`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+>> service.signature 18:20 `one + 1`: `by` has another default in the service `store`
+>>   9:20 `one`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
 
 ## an implementation takes the types that its service takes
 trait Named { func name() -> string }
@@ -168,6 +196,14 @@ service pay { func show<T>(x: T) -> string }
 service Mine for pay { func show<T: Named>(x: T) -> string = "a" }
 service Other for pay { func show<T>(x: T) -> string = "b" }
 service Third for pay { func show(x: int) -> string = "c" }
+>> service.signature 3:29 `show`: `show` isn't declared as in the service `pay`
+>>   2:20 `show`: the service has it here
+>>   note: the service says `func show<T>(x: T) -> string`
+>>   fix (likely): declare it as the service does: 3:24 `func show<T: Named>(x: T) -> string` -> `func show<T>(x: T) -> string`
+>> service.signature 5:30 `show`: `show` isn't declared as in the service `pay`
+>>   2:20 `show`: the service has it here
+>>   note: the service says `func show<T>(x: T) -> string`
+>>   fix (likely): declare it as the service does: 5:25 `func show(x: int) -> string` -> `func show<T>(x: T) -> string`
 
 ## a service that a component makes for itself
 service store { state n = 1; func up() { n += 1 } }
@@ -188,6 +224,16 @@ test "a" {
   own.up()
   expect own.n == fresh()
 }
+>> name.not_a_value 3:13 `Mine`: `Mine` can only make a service for a place of the program, or in a test
+>>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
+>> name.not_a_value 5:13 `Mine`: `Mine` can only make a service for a place of the program, or in a test
+>>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
+>> name.not_a_value 8:36 `store`: `store` can only make a service for a place of the program, or in a test
+>>   note: `provide store = store(…) { … }` makes one for the views inside, and `app` one for the whole program
+>> name.not_a_value 11:41 `Mine`: `Mine` can only make a service for a place of the program, or in a test
+>>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
+>> name.not_a_value 12:27 `Mine`: `Mine` is an implementation of a service, not a value
+>>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
 
 ## an implementation may do no more than the service says
 service names {
@@ -365,7 +411,8 @@ component F { consume session; Text("${session.signed_in}", on click => session.
 >>   3:12 `signed_in`: declared here
 >>   note: it needs `state token: string?`, `computed signed_in: bool`
 >> service.signature 8:63 `signed_in`: `signed_in` is a `bool` in the service `session`, and an `int` here
->> service.signature 9:30 `token`: `token` is a value of the service `session`, and something else here
+>> service.signature 9:30 `token`: `token` is a value of the service `session`, and a function here
+>>   2:9 `token`: the service has it here
 >> syntax.missing_value 10:45 ``: `state` needs a value: `token = …`
 >> syntax.missing_value 10:71 ``: `computed` needs a value: `signed_in = …`
 >> service.signature 11:34 `token`: `token` is a `state` of the service `session`, so it is one here, too
@@ -634,6 +681,8 @@ service greeter {
 service Loud for greeter {
   consume clock
   func helper() -> int = 1 + count
-  func extra() -> int = helper() + clock.now().since(clock.now()).seconds.rounded()
+  func extra() -> int = helper() + clock.now().ms.round()
 }
 component Shown { consume greeter; Text(greeter.hello() + greeter.other() + greeter.all) }
+>> name.unknown 6:31 `extra`: there is no name `extra` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`

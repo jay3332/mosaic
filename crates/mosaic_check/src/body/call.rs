@@ -51,7 +51,7 @@ impl<'a> Body<'_, 'a> {
             parens: call.args_span,
         };
         let target = match &callee.kind {
-            ast::ExprKind::Name(name) => self.named(ast::Ident {
+            ast::ExprKind::Name(name) => self.named_in_call(ast::Ident {
                 name: *name,
                 span: callee.span,
             }),
