@@ -479,12 +479,18 @@ app Notes {
   }
 }
 
+## another word for the last moment
+component App { "a" }
+app Notes {
+  window Main { App() }
+  on crash(problem) { print(problem.code) }
+}
+
 ## what isn't a last moment
 service cloud { func save(text: string) }
 component App { "a" }
 app Notes {
   window Main { App() }
-  on crash(problem) { print(problem.code) }
   on start { print("a") }
   on stop(problem, more) {
     await files.write("log.txt", problem.reason)
@@ -494,8 +500,6 @@ app Notes {
   }
   on stop => print("b")
 }
->> event.unknown 5:6 `crash`: an app has the event `stop`, and no `crash`
->>   fix (likely): write `stop`: 5:6 `crash` -> `stop`
 >> event.unknown 6:6 `start`: an app has the event `stop`, and no `start`
 >>   note: what is to happen at the start belongs into a `mount` of the component in the window, or of a service
 >> event.parameters 7:20 `more`: `stop` brings one value, the problem

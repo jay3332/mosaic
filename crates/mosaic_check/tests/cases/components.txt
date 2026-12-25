@@ -859,17 +859,10 @@ component Background {
 }
 component Watching {
   property count: int
-  let twice = count * 2
+  computed twice = count * 2
   watch twice { print("$twice") }
 }
-component App { Column { Background()  Watching(count: 1, padding: 3)  "a" } }
->> warning name.unused 7:7 `twice`: nothing uses the name `twice`
->>   fix (likely): use `_` where a value isn't needed: 7:7 `twice` -> `_`
->> name.unknown 8:9 `twice`: there is no name `twice` here
->> name.unknown 8:25 `twice`: there is no name `twice` here
->>   note: `$` puts a value into a text, and the character itself is written `\$`
->> component.unknown_argument 10:59 `padding`: `Watching` has no property `padding`
->>   fix (certain): use `pad`: 10:59 `padding` -> `pad`
+component App { Column { Background()  Watching(count: 1, padding: space.md)  "a" } }
 
 ## a component that works and shows none of its views
 component Other {
