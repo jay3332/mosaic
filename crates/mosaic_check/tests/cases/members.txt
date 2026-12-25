@@ -607,18 +607,18 @@ component Keys {
 func a(names: List<string>) -> bool = names.item == "a"
 func b(name: string) -> bool = name.prefix("a")
 >> type.unknown_member 3:10 `key`: `Key` has no member `key`
->>   note: `is(…)` takes a `key`, and `named` is a `NamedKey`
->>   fix (likely): use `is`: 3:8 `k.key == .enter` -> `k.is(.enter)`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `k.is(.enter)`: 3:8 `k.key == .enter` -> `k.is(.enter)`
 >> type.unknown_member 4:10 `key`: `Key` has no member `key`
->>   note: `is(…)` takes a `key`, and `named` is a `NamedKey`
->>   fix (likely): use `is`: 4:8 `k.key != "Escape"` -> `!k.is(.escape)`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `!k.is(.escape)`: 4:8 `k.key != "Escape"` -> `!k.is(.escape)`
 >> type.unknown_member 5:10 `key`: `Key` has no member `key`
->>   note: `is(…)` takes a `key`, and `named` is a `NamedKey`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
 >> type.unknown_member 6:13 `key`: `Key` has no member `key`
->>   note: `is(…)` takes a `key`, and `named` is a `NamedKey`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
 >>   fix (likely): use `named`: 6:13 `key` -> `named`
 >> type.unknown_member 7:10 `keyCode`: `Key` has no member `keyCode`
->>   note: `k.is(.enter)` says which key it is, and `k.text` is what it types.
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
 >> type.unknown_member 11:45 `item`: `List<string>` has no member `item`
 >>   note: `contains(…)` takes an `item`
 >> type.unknown_member 12:37 `prefix`: `string` has no member `prefix`
@@ -675,4 +675,5 @@ component App {
 >> type.unknown_implied 9:22 `foo`: `Role` has nothing named `.foo`
 >>   note: some of what it has: `.footer`, `.form`, `.toolbar`, `.tooltip`, `.alert`, `.alert_dialog`, `.article`, `.aside`, `.banner`, `.button`, `.cell` and `.checkbox`
 >> type.unknown_implied 10:63 `enter`: `Key` has nothing named `.enter`
->>   note: `is(.enter)` of a `Key` says whether it is that
+>>   note: `.enter` is the name of a key, and a `Key` also has what is held with it
+>>   fix (likely): write `k.is(.enter)`: 10:57 `k == .enter` -> `k.is(.enter)`

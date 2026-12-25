@@ -381,6 +381,23 @@ component Name {
 "#,
     ),
     error(
+        "component.page",
+        "`page` has something that doesn't belong there",
+        "A component says once with `page(…)` what is true of the page that it is shown on: `title`, `description`, `picture`, `listed`, `about` and `also`. `title` is the title of the window too, on every target. What the page looks like is said by its views.",
+        r#"
+component Menu {
+  page(titel: "Menu", background: color.surface)
+  Text("Soup")
+}
+"#,
+        r#"
+component Menu {
+  page(title: "Menu")
+  Text("Soup", background: color.surface)
+}
+"#,
+    ),
+    error(
         "component.semantics",
         "`semantics` has something that doesn't belong there",
         "A component describes itself once with `semantics(…)`: with `role`, `label`, `hint`, `checked` and the other arguments about meaning. Looks and sizes go to the root view.",
@@ -593,6 +610,25 @@ draw Bar(part: Ratio, tint: Color) {
 draw Bar(part: Ratio, tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
+  }
+}
+"#,
+    ),
+    error(
+        "layout.no_component",
+        "Only a component knows its own size",
+        "`self.width` and `self.height` are the size of a component. A `draw` gets its size as a parameter of `paint` and `pixel`, a `layout` gets the limits and says how large it is, and the handlers of a `gesture` find the size of the view in `view_size` of the pointer.",
+        r#"
+draw Dot(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_circle(size.center, self.width / 4, tint)
+  }
+}
+"#,
+        r#"
+draw Dot(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_circle(size.center, size.width / 4, tint)
   }
 }
 "#,

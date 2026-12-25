@@ -61,8 +61,37 @@ component A {
   Text("${self.space}", color: self.color, pad: space.sm)
 }
 component B { property color: Color; Text("Hi", color: color) }
->> name.not_a_value 6:56 `color`: `color` is a group of tokens, not a value
->>   fix (certain): use the member with this name: `self.color`: 6:56 `color` -> `self.color`
+component C {
+  property code: string
+  state font = 1
+  computed first: string = code.split("\n").first ?? code
+  func bigger() { font += 1 }
+  // The token, though a number has no `body` that could be meant.
+  Column {
+    Text("$code ${code.count} $font", font: font.body, on click => bigger())
+    Text(first, color: code.word)
+  }
+}
+func faded(color: Color) -> Color = color.faded(50%)
+
+## neither a token nor a member of what is named like a group
+component A {
+  property color: Color = color.accnt
+  state space = 1
+  Text("$space", color: color.accnt, on click { space.md = 3; space.halves(); color = color.text })
+}
+component B { Text("Hi", color: color) }
+>> type.unknown_member 2:33 `accnt`: `Color` has no member `accnt`
+>>   fix (likely): use the token `color.accent`: 2:33 `accnt` -> `accent`
+>> type.unknown_member 4:31 `accnt`: `Color` has no member `accnt`
+>>   fix (likely): use the token `color.accent`: 4:31 `accnt` -> `accent`
+>> assign.target 4:49 `space.md`: `space.md` gets its value from the theme, and nothing else can change it
+>>   note: another theme can have another value, `theme Mine { space { md = … } }`, and `theme: Mine` shows a view with it
+>> type.unknown_member 4:69 `halves`: `int` has no member `halves`
+>> component.assign_property 4:79 `color`: `color` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(color: Color)`, or keep a value of your own in a `state`
+>> name.not_a_value 6:33 `color`: `color` is a group of tokens, not a value
+>>   note: a token is written as `color.accent`
 
 ## duplicate members
 component A {
@@ -389,6 +418,49 @@ component B { semantics(colour: 1, .image, role: "button")  Icon(.star) }
 >> type.mismatch 6:50 `"button"`: this is a `string`, and a `Role` is expected
 >>   fix (certain): use `.button`: 6:50 `"button"` -> `.button`
 
+## what a component says of its page
+struct Post { name: string  cover: image }
+component Letter {
+  property post: Post
+  property page: string = ""
+  state unread = 0
+  page(
+    title: if unread == 0 { post.name } else { "($unread) ${post.name}" },
+    description: "A letter",
+    picture: post.cover,
+    listed: false,
+    about: .object(["name": .text(post.name)]),
+    also: ["/letter.md"],
+  )
+  Text(page, on click => unread += 1)
+}
+component NoPicture { page(picture: none)  "x" }
+component Nothing { page()  "x" }
+
+## a page that isn't right
+component A {
+  page(title: "A")
+  page(description: "B")
+  Text("x")
+}
+component B { page(titel: "x", "y", color: 1, listed: 2, listed: true)  "x" }
+component C { page(title: "x", titel: "y")  "x" }
+service D { page(title: "x") }
+>> component.page 3:3 `page`: a component has one `page`, which can say everything
+>>   2:3 `page`: the first one is here
+>> component.page 6:20 `titel`: a page says nothing with the name `titel`
+>>   fix (likely): use `title`: 6:20 `titel` -> `title`
+>> component.page 6:32 `"y"`: `page` only takes facts with a name, such as `title: "Our menu"`
+>> component.page 6:37 `color`: a page says nothing with the name `color`
+>>   note: there are `title`, `description`, `picture`, `listed`, `about` and `also`
+>> type.mismatch 6:55 `2`: this is an `int`, and a `bool` is expected
+>> component.duplicate_argument 6:58 `listed`: `listed` is given twice
+>>   6:47 `listed`: the first time here
+>> component.page 7:32 `titel`: a page says nothing with the name `titel`
+>>   note: there are `title`, `description`, `picture`, `listed`, `about` and `also`
+>> syntax.misplaced 8:13 `page`: a service has no place on the screen, so this belongs in a component
+>>   note: A service has `property`, `state`, `computed`, `consume`, `watch`, `mount` and `func`.
+
 ## generic components
 component Choice<T: Equatable> {
   property options: List<T>
@@ -468,6 +540,46 @@ component D { property n: int; if n > 0 { D(n - 1) } else { D(n + 1) } }
 >> component.endless 3:15 `B()`: `A` always shows itself, so this never ends
 >>   note: `A` shows `B`, which shows `A`
 >>   note: show it in an `if`, or in a `for` over what is left to show
+
+## functions and defaults that show themselves
+struct Item { name: string, kids: List<Item> = [] }
+component Tree {
+  property item: Item
+  func branch(item: Item) -> View {
+    Column {
+      Text(item.name)
+      for kid in item.kids { branch(kid) }
+    }
+  }
+  branch(item)
+}
+component Turns {
+  func one(n: int) -> View { if n > 0 { two(n - 1) } }
+  func two(n: int) -> View { if n > 0 { one(n - 1) } }
+  Row {
+    Button(on click => print("a")) { one(1) }
+    Button(on click => print("b")) { two(1); "b" }
+  }
+}
+component Card { property content: View; Row { content } }
+component Cards {
+  func cards(n: int) -> View = if n > 0 { Card(content: cards(n - 1)) } else { Card(content: Text("a")) }
+  Column { cards(3) }
+}
+component Left { property content: View = Right(); Row { content } }
+component Right { property content: View = Left(); Row { content } }
+component Page {
+  Column {
+    Tree(Item("a", [Item("b")]))
+    Turns()
+    Cards()
+    Box(on click => print("a")) { Left() }
+  }
+}
+>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 32:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 
 ## the instance isn't a value
 component A {
@@ -928,6 +1040,35 @@ component Card {
 component Page { Card(title: "a") { Text("b") } }
 >> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
 >>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
+
+## components that only work in the background
+component Background {
+  consume clock
+  mount { while true { await clock.sleep(1s) } }
+}
+component Watching {
+  property count: int
+  computed twice = count * 2
+  watch twice { print("$twice") }
+}
+component App { Column { Background()  Watching(count: 1, padding: space.md)  "a" } }
+>> component.unknown_argument 10:59 `padding`: `Watching` has no property `padding`
+>>   fix (certain): use `pad`: 10:59 `padding` -> `pad`
+
+## a component that works and shows none of its views
+component Other {
+  state count = 0
+  mount { count = 1 }
+  func render() -> View = Text("$count")
+}
+component Two { mount { print("a") }  "a"  "b" }
+>> component.root 1:11 `Other`: `Other` shows nothing
+>>   note: nothing calls `render`: write its view directly among the members
+>> warning name.unused 4:8 `render`: nothing in `Other` uses the function `render`
+>>   fix (likely): remove it: 4:3 `func render() -> View = Text("$count")…` -> ``
+>> component.root 6:44 `"b"`: a component has one root view, and this is another one
+>>   6:39 `"a"`: the first one is here
+>>   fix (likely): put it all into a `Column`: 6:39 `"a"  "b"` -> `Column { "a"  "b" }`
 
 ## several views with something between them
 component A {

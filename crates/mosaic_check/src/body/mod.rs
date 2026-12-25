@@ -13,6 +13,7 @@ mod asset;
 mod assigned;
 mod async_;
 mod attempt;
+mod background;
 mod bare_tokens;
 mod behind;
 mod call;
@@ -37,6 +38,7 @@ mod instance;
 mod items;
 mod json;
 mod kernel;
+mod keys;
 mod lambda;
 mod lanes;
 mod looks;
@@ -49,6 +51,7 @@ mod operands;
 mod ops;
 mod optional;
 mod other_words;
+mod own_size;
 mod pattern;
 mod pattern_values;
 mod place;
@@ -127,6 +130,8 @@ struct Variable {
     instead: Option<(Span, String)>,
     /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
     like_case: bool,
+    /// It is the whole pattern of an arm, for the value in an optional: `_` would match `none`, too.
+    opened: bool,
     /// The list that it is a copy of an item of, in a loop.
     item_of: Option<ItemOf>,
     /// The whole number that it starts with, which alone says that it is an `int`.
@@ -193,6 +198,8 @@ struct Frame {
     handler: Option<Brings>,
     /// The type that is expected for the lambda isn't `async`.
     sync_wanted: bool,
+    /// The lambda runs in the background.
+    is_work: bool,
     /// The lambda does something that no lambda can.
     is_wrong: bool,
     /// `e?` returned `none` from a lambda whose result nobody has said.
@@ -229,6 +236,8 @@ struct Brings {
 struct Passing {
     /// The parameter is declared with a type of functions that have no effects.
     must_be_pure: bool,
+    /// It is what `in_background` gets.
+    is_work: bool,
 }
 
 /// What a call does with functions that it is given.
@@ -312,6 +321,8 @@ pub(crate) struct Body<'c, 'a> {
     contexts: Vec<(ContextId, VarId)>,
     /// The code belongs to a test, which has this after `with`.
     test: Option<test::InTest>,
+    /// The code is `on stop` of an app. It asks for services as a test does, and has nothing else of one.
+    is_last_moment: bool,
     /// An entry after a `with` stands for nothing, which was reported.
     is_with_unclear: bool,
     /// The code belongs to a route with these names.
@@ -334,6 +345,8 @@ pub(crate) struct Body<'c, 'a> {
     not_first: Option<(Span, Span)>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
+    /// The next argument is what `in_background` gets.
+    starts_work: bool,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
     implied: Want,
     /// Nobody needs to hear that a type isn't known, because something around it was reported.
@@ -386,6 +399,7 @@ impl<'c, 'a> Body<'c, 'a> {
             default_of: None,
             contexts: Vec::new(),
             test: None,
+            is_last_moment: false,
             is_with_unclear: false,
             route: None,
             stating: None,
@@ -397,6 +411,7 @@ impl<'c, 'a> Body<'c, 'a> {
             statement: None,
             not_first: None,
             passing: None,
+            starts_work: false,
             implied: None,
             quiet_implied: false,
             skipping: (Span::default(), Vec::new()),
@@ -424,6 +439,7 @@ impl<'c, 'a> Body<'c, 'a> {
             lambda: None,
             handler: None,
             sync_wanted: false,
+            is_work: false,
             is_wrong: false,
             returns_none: false,
             last: None,
@@ -541,8 +557,12 @@ impl<'a> Body<'_, 'a> {
                 self.self_var = Some(var);
             }
             if i >= written {
-                // Its name means the entry in `needs`, which knows whether it is used.
+                // Its name means the entry in `needs`, which knows whether it is used. In its place stands the name of
+                // the function, so nothing is defined there.
                 self.names.pop();
+                let def = std::mem::replace(&mut self.vars[var].def, DefinitionId(u32::MAX));
+                self.c.index.definitions.raw.truncate(def.0 as usize);
+                self.c.index.references.pop();
                 self.contexts.push((contexts[i - written], var));
             }
         }

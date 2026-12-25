@@ -6,6 +6,7 @@ use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
 use mosaic_scene::{Host, Input, NodeId, Scene, Size, StyleId};
 
+use super::page::Titled;
 use super::{Props, Runtime};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
 use crate::platform::{Answer, OperationId};
@@ -28,6 +29,8 @@ pub(super) struct Window {
     pub around: Around,
     /// Which window of the app it is.
     pub of_app: Option<usize>,
+    /// The title that a component has given it, and which one and when that was.
+    pub title: Option<Titled>,
     /// The time that a `TestClock` has to come to for the next frame.
     pub next: Option<f64>,
     /// Something has happened since the last frame.
@@ -44,6 +47,7 @@ pub(super) struct Around {
     pub height: f64,
     pub dark: bool,
     pub reduced_motion: bool,
+    pub can_hover: bool,
     pub rtl: bool,
     /// In place of the themes of the app.
     pub theme: Option<Theme>,
@@ -52,7 +56,7 @@ pub(super) struct Around {
 }
 
 /// What is around a program when it starts, and what the person prefers.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     /// Dark colors are preferred.
     pub dark: bool,
@@ -60,6 +64,19 @@ pub struct Look {
     pub reduced_motion: bool,
     /// Whether the layout runs from right to left. `None` leaves that to the language of the program that is shown.
     pub rtl: Option<bool>,
+    /// The main pointer can be over something without pressing it, as a mouse can and a finger can't.
+    pub can_hover: bool,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            dark: false,
+            reduced_motion: false,
+            rtl: None,
+            can_hover: true,
+        }
+    }
 }
 
 /// Facts about a window of the app, for whoever makes the real one.
@@ -94,6 +111,7 @@ impl Runtime {
             let entry = Entry::Service(*service, Provided::new(How::App(at)));
             self.root.entries.borrow_mut().push(entry);
         }
+        self.on_stop = app.on_stop;
         for (at, window) in app.windows.iter().enumerate() {
             if let Some(number) = self.open(window.comp, Vec::new()) {
                 self.windows[number as usize].of_app = Some(at);
@@ -128,6 +146,7 @@ impl Runtime {
         let mut scene = Scene::new((self.fonts)());
         let rtl = self.is_right_to_left(look);
         scene.set_reduced_motion(look.reduced_motion);
+        scene.set_can_hover(look.can_hover);
         scene.set_rtl(rtl);
         scene.set_still(self.usual.is_still);
         let around = Around {
@@ -135,6 +154,7 @@ impl Runtime {
             height: size.height.into(),
             dark: look.dark,
             reduced_motion: look.reduced_motion,
+            can_hover: look.can_hover,
             rtl,
             theme: theme.or(self.usual.theme),
             changed: self.now.now(),
@@ -148,6 +168,7 @@ impl Runtime {
             text_style: None,
             around,
             of_app: None,
+            title: None,
             next: None,
             is_stale: true,
             is_moving: false,
@@ -276,8 +297,10 @@ impl Runtime {
                 let around = &mut rt.windows[window as usize].around;
                 let was_dark = std::mem::replace(&mut around.dark, look.dark);
                 (around.reduced_motion, around.rtl) = (look.reduced_motion, rtl);
+                around.can_hover = look.can_hover;
                 let scene = rt.scene_of(window);
                 scene.set_reduced_motion(look.reduced_motion);
+                scene.set_can_hover(look.can_hover);
                 scene.set_rtl(rtl);
                 if was_dark != look.dark {
                     rt.show_theme(window)?;
@@ -353,7 +376,7 @@ impl Runtime {
 
     /// When something is due without anything happening: call [`frame`](Self::frame) or [`wake`](Self::wake) then.
     pub fn wake_at(&self) -> Option<f64> {
-        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty();
+        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty() || self.has_work();
         let timer = self.timers.first(None);
         if waiting {
             Some(timer.map_or(self.time, |timer| timer.min(self.time)))
@@ -367,6 +390,7 @@ impl Runtime {
         self.pass_time(now);
         self.fire_timers(None);
         self.go_on_with_known();
+        self.slice_works();
     }
 
     /// What was known at once goes on now.

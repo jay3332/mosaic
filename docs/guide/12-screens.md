@@ -35,6 +35,7 @@ component BookList {
 component BookPage {
   property id: string
   computed book = books.find(b => b.id == id)
+  page(title: book?.title ?? "Library")
 
   if let found = book {
     Page(title: found.title, subtitle: found.author) { Link("All books", href: "/") }
@@ -53,6 +54,7 @@ component NotFound {
 - `Router()` is where the place of the moment is shown. Around it goes what is always there, such as a bar.
 - `:id` stands for any one part of the address, and `route.id` is what it was. `*rest` stands for whatever is left. The first route that fits is taken, so this one comes last.
 - In a browser these are real addresses: people can go back, and send them to each other. On a computer or a phone they work inside of the program.
+- `page(title: …)` is the title of the window and of the tab, for as long as the component is there. Other components keep the title of the window. It follows the state like everything else, as in `page(title: "$unread new letters")`. `description` and `picture` are what others see of a link to the page.
 - `Link` goes to a place. From a handler, use the service: `consume router`, then `router.push("/books/emma")`, and `router.back()`. After something is done, `router.back(to: "/books")` goes back to the list, however many pages came after it.
 
 With many places, the link, the address and the page of one of them easily get apart. A function is a value, so a list can keep the three together:

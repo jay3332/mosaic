@@ -22,7 +22,7 @@ use crate::members::Env;
 use crate::text::similar;
 
 /// Facts that any code of a component can name.
-pub(super) const FACTS: [&str; 3] = ["dark", "reduced_motion", "direction"];
+pub(super) const FACTS: [&str; 4] = ["dark", "reduced_motion", "can_hover", "direction"];
 
 /// What is known of a `Load`.
 struct Loaded {
@@ -417,6 +417,9 @@ impl<'a> Body<'_, 'a> {
                     "an `async computed` calls an `async` function, and this isn't such a call",
                 );
                 diagnostic = diagnostic.note("a `computed` value without `async` has it at once");
+                if self.only_computes(&call) {
+                    diagnostic = self.with_background(diagnostic, value.span);
+                }
                 self.report(diagnostic);
                 return wrong(self);
             }

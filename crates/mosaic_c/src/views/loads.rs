@@ -105,7 +105,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
             let start = self.named(&format!("{}_start", load.name));
             let body = t.aside(1, |t| {
-                t.line(&format!("mos_due({});", cx.at(span)));
+                t.line(&format!("mos_due_load({});", cx.at(span)));
                 t.line(&format!("{start}(self);"));
                 t.line("started = true;");
             });

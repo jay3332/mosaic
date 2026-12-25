@@ -46,6 +46,10 @@ impl Runtime {
             }
             CellKind::SelfWidth => Ok(Value::Float(self.size_of(scope).0)),
             CellKind::SelfHeight => Ok(Value::Float(self.size_of(scope).1)),
+            CellKind::SelfIs(what) => {
+                let state = scope.inst().state.get();
+                Ok(Value::Bool(state & (1 << *what as u8) != 0))
+            }
             CellKind::Environment(name) => self.environment(scope, *name),
             _ => {
                 self.refresh_here(home, cell, place.index)?;
@@ -53,6 +57,22 @@ impl Runtime {
                 Ok(value)
             }
         }
+    }
+
+    /// The value of a computed cell, if it is known without working it out.
+    pub(crate) fn known_cell(&self, scope: &Rc<Scope>, cell: CellId) -> Option<Value> {
+        let place = self.facts.places[scope.plan.comp][cell];
+        let home = scope.at_block(place.block.unwrap_or(BlockId(0)));
+        let slot = &home.cells[place.index as usize];
+        let ran = slot.seen.get();
+        let is_current = match &home.plan.lazy[cell] {
+            Some(lazy) if ran != GIVEN => {
+                let is_checked = slot.checked.get() == self.now.now();
+                ran != 0 && (is_checked || !self.any_since(home, &lazy.piece.deps, ran))
+            }
+            _ => true,
+        };
+        is_current.then(|| slot.value.borrow().clone())
     }
 
     /// Brings a cell up to date if it is computed.
@@ -146,6 +166,7 @@ impl Runtime {
             Some(Environment::Height) => Value::Float(around.height),
             Some(Environment::Dark) => Value::Bool(self.is_dark(Some(scope))?),
             Some(Environment::ReducedMotion) => Value::Bool(around.reduced_motion),
+            Some(Environment::CanHover) => Value::Bool(around.can_hover),
             Some(Environment::Direction) => Value::case(u32::from(around.rtl), []),
             Some(Environment::Locale) => self.locale(),
             None => Value::Void,

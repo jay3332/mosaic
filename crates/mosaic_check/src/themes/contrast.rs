@@ -163,7 +163,28 @@ impl<'a> Checker<'a> {
                 }));
             }
         }
+        for front in self.colors_of_code() {
+            pairs.extend(surfaces.iter().map(|behind| Pair {
+                front,
+                behind: *behind,
+                is_line: false,
+            }));
+        }
         pairs
+    }
+
+    /// The colors of the words in a program that is shown. What a theme adds to them can be anything, also a ground.
+    fn colors_of_code(&self) -> Vec<TokenId> {
+        let group = self.tokens.groups.get(&mosaic_base::Symbol::new("code"));
+        let (Some(group), Some(base)) = (group, self.std_theme("Base")) else {
+            return Vec::new();
+        };
+        let mut colors: Vec<TokenId> = group.values().copied().collect();
+        colors.retain(|id| {
+            self.program.tokens[*id].ty == TypeTable::COLOR && self.giver(base, *id).is_some()
+        });
+        colors.sort_unstable();
+        colors
     }
 
     /// Reports pairs of colors without enough contrast. Gives the colors that can't be read, each with the theme.

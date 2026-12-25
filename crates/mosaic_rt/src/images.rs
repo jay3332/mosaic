@@ -3,17 +3,19 @@
 //! Only `mos_image_url` and `mos_image_bytes` know the decoder, so that a program without files of pictures doesn't contain it. A picture
 //! from numbers is there at once: a program can show another one in every frame, with no moment without a picture in between.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher, RandomState};
+use std::rc::Rc;
 use std::sync::Arc;
 
-use mosaic_paint::{Numbers, Pixmap};
-use mosaic_scene::{ImageRef, Picture};
+use mosaic_paint::{Image as Pixels, Numbers, Pixmap};
+use mosaic_scene::{ImageRef, Picture, Value};
 
 use crate::abi::{Image, List, TextRef};
 use crate::core::{borrow, is_static, mos_alloc, mos_free};
+use crate::nodes::Number;
 use crate::ops::{Arrival, arrive, work};
-use crate::runtime::with;
+use crate::runtime::{Runtime, with};
 
 /// Where the data of a picture is.
 #[derive(Clone)]
@@ -23,6 +25,16 @@ enum Source {
     /// Data that is a part of the program.
     Static(&'static [u8]),
     Bytes(Arc<[u8]>),
+}
+
+/// What another thread has made of a picture.
+pub(crate) enum Made {
+    /// Its pixels, and its file if that is a drawing.
+    Picture(Pixmap, Option<Arc<[u8]>>),
+    /// More pixels of a drawing, if they could be made.
+    Larger(Option<Pixmap>),
+    /// It can't be shown.
+    Nothing,
 }
 
 enum State {
@@ -55,11 +67,18 @@ enum Kind {
 }
 
 struct Entry {
-    /// How many `mos_image` have this number.
+    /// How many `mos_image` have this number, and how many slots and drawings of nodes.
     owners: u32,
+    /// Whether it is among those that may be forgotten.
+    is_loose: bool,
     names: Vec<Name>,
     state: State,
+    /// More pixels of it are being made.
+    is_growing: bool,
 }
+
+/// Takes the number of a drawing, its file, and how many pixels it needs.
+type Enlarge = fn(u32, Arc<[u8]>, (u32, u32));
 
 /// All pictures.
 #[derive(Default)]
@@ -68,12 +87,24 @@ pub(crate) struct Images {
     all: HashMap<u32, Entry>,
     names: HashMap<Name, u32>,
     last: u32,
+    /// Those that lost their last owner. A view that is leaving can still show them.
+    loose: Vec<u32>,
+    /// How many slots and drawings of nodes have pictures.
+    held: usize,
     keys: [RandomState; 2],
     /// Decodes on another thread. Set with the first picture.
     load: Option<fn(u32, Source)>,
+    /// The same for more pixels of a drawing.
+    enlarge: Option<Enlarge>,
 }
 
 impl Images {
+    /// There are pictures from files. Nothing else may name the decoder.
+    fn read_files(&mut self) {
+        self.load = Some(load);
+        self.enlarge = Some(enlarge);
+    }
+
     /// Another owner for the picture with this name, if there is one.
     fn find(&mut self, name: &Name) -> Option<u32> {
         let number = *self.names.get(name)?;
@@ -94,8 +125,10 @@ impl Images {
         self.names.insert(name.clone(), self.last);
         let entry = Entry {
             owners: 1,
+            is_loose: false,
             names: vec![name],
             state: state(),
+            is_growing: false,
         };
         self.all.insert(self.last, entry);
         self.last
@@ -137,21 +170,43 @@ impl Images {
         Name::Content(kind, one, two, bytes.len())
     }
 
-    /// Forgets an owner. True if it was the last one.
-    fn drop(&mut self, number: u32) -> bool {
+    fn keep(&mut self, number: u32) {
+        if let Some(entry) = self.all.get_mut(&number) {
+            entry.owners += 1;
+        }
+    }
+
+    /// Forgets an owner. Without any, the picture stays until [`forget`](Self::forget).
+    fn drop(&mut self, number: u32) {
         let Some(entry) = self.all.get_mut(&number) else {
-            return false;
+            return;
         };
         entry.owners -= 1;
-        if entry.owners > 0 {
-            return false;
+        if entry.owners == 0 && !std::mem::replace(&mut entry.is_loose, true) {
+            self.loose.push(number);
         }
-        if let Some(entry) = self.all.remove(&number) {
-            for name in entry.names {
-                self.names.remove(&name);
+    }
+
+    /// Forgets the pictures that have no owner and that nobody shows, and gives their numbers.
+    fn forget(&mut self, shown: &HashSet<u32>) -> Vec<u32> {
+        let mut gone = Vec::new();
+        for number in std::mem::take(&mut self.loose) {
+            let Some(entry) = self.all.get_mut(&number) else {
+                continue;
+            };
+            if entry.owners > 0 {
+                entry.is_loose = false;
+            } else if shown.contains(&number) || matches!(entry.state, State::Coming) {
+                // One that comes late is still better than one that is even older.
+                self.loose.push(number);
+            } else if let Some(entry) = self.all.remove(&number) {
+                for name in entry.names {
+                    self.names.remove(&name);
+                }
+                gone.push(number);
             }
         }
-        true
+        gone
     }
 
     /// A scene shows it.
@@ -166,6 +221,27 @@ impl Images {
         }
     }
 
+    /// A scene shows a drawing larger than it is, and needs so many pixels.
+    pub fn want_larger(&mut self, image: ImageRef, size: (u32, u32)) {
+        let (Some(entry), Some(enlarge)) = (self.all.get_mut(&image.0), self.enlarge) else {
+            return;
+        };
+        if let State::There(Picture {
+            drawing: Some(file),
+            ..
+        }) = &entry.state
+        {
+            entry.is_growing = true;
+            enlarge(image.0, file.clone(), size);
+        }
+    }
+
+    /// Whether it is known that it can't be shown.
+    pub fn is_broken(&self, image: ImageRef) -> bool {
+        let entry = self.all.get(&image.0);
+        entry.is_none_or(|entry| matches!(entry.state, State::Broken))
+    }
+
     /// What it looks like, if it is there.
     pub fn picture(&self, image: ImageRef) -> Option<Picture> {
         match &self.all.get(&image.0)?.state {
@@ -174,11 +250,76 @@ impl Images {
         }
     }
 
+    #[cfg(feature = "test-host")]
+    pub fn count(&self) -> usize {
+        self.all.len()
+    }
+
     /// Whether a picture is still being decoded.
     #[cfg(feature = "headless")]
     pub fn are_coming(&self) -> bool {
         let mut all = self.all.values();
-        all.any(|entry| matches!(entry.state, State::Coming))
+        all.any(|entry| entry.is_growing || matches!(entry.state, State::Coming))
+    }
+}
+
+/// The pictures in a value.
+pub(crate) fn pictures_of(value: &Value) -> Vec<u32> {
+    let mut all = Vec::new();
+    value.each_image(&mut |image| all.push(image.0));
+    all.retain(|number| *number != 0);
+    all
+}
+
+impl Runtime {
+    /// A slot of a node, or its drawing, shows these pictures from now on, and no others.
+    pub fn hold(&mut self, node: Number, slot: u32, pictures: Vec<u32>) {
+        if pictures.is_empty() && self.images.held == 0 {
+            return;
+        }
+        let Some(entry) = self.nodes.get_mut(node) else {
+            return;
+        };
+        pictures.iter().for_each(|number| self.images.keep(*number));
+        let mut before = Vec::new();
+        if let Some(more) = &mut entry.more
+            && let Some(at) = more.pictures.iter().position(|(other, _)| *other == slot)
+        {
+            before.push(more.pictures.swap_remove(at));
+        }
+        if !pictures.is_empty() {
+            self.images.held += 1;
+            let more = entry.more.get_or_insert_default();
+            more.pictures.push((slot, pictures));
+        }
+        self.let_go(before);
+    }
+
+    /// What nodes had isn't theirs any more.
+    pub fn let_go(&mut self, held: Vec<(u32, Vec<u32>)>) {
+        self.images.held -= held.len();
+        let numbers = held.into_iter().flat_map(|(_, pictures)| pictures);
+        numbers.for_each(|number| self.images.drop(number));
+    }
+
+    /// Forgets the pictures that nobody has or shows.
+    pub fn forget_pictures(&mut self) {
+        if self.images.loose.is_empty() {
+            return;
+        }
+        let mut shown = HashSet::new();
+        for window in self.windows.iter_mut().filter(|window| !window.is_free()) {
+            // What a scene at work shows can't be known.
+            let Some(scene) = window.scene() else { return };
+            scene.each_image(&mut |image| {
+                shown.insert(image.0);
+            });
+        }
+        for number in self.images.forget(&shown) {
+            for scene in self.windows.iter_mut().filter_map(|window| window.scene()) {
+                scene.set_image(ImageRef(number), None);
+            }
+        }
     }
 }
 
@@ -216,22 +357,41 @@ fn from_values(width: i32, bytes: &[u8]) -> State {
     State::Broken
 }
 
-/// Another thread has decoded a picture. `None` if it can't be.
-pub(crate) fn came(number: u32, pixels: Option<Pixmap>) {
-    let picture = pixels.map(|pixels| Picture::new(mosaic_paint::Image::new(pixels)));
+/// Another thread has decoded a picture, or couldn't.
+pub(crate) fn came(number: u32, made: Made) {
     with(|rt| {
-        // If nobody has it any more, nobody shows it.
+        // It may have been forgotten.
         let Some(entry) = rt.images.all.get_mut(&number) else {
             return;
         };
-        let Some(picture) = picture else {
-            entry.state = State::Broken;
-            return;
+        let picture = match (made, &mut entry.state) {
+            (Made::Picture(pixels, drawing), state) => {
+                let picture = Picture {
+                    drawing,
+                    ..Picture::new(Pixels::new(pixels))
+                };
+                *state = State::There(picture.clone());
+                Some(picture)
+            }
+            (Made::Larger(pixels), State::There(picture)) => {
+                entry.is_growing = false;
+                let Some(pixels) = pixels else { return };
+                // Each window asks for itself.
+                let has = picture.larger.as_ref().map_or(0, |has| has.width());
+                if pixels.width() > has {
+                    picture.larger = Some(Rc::new(Pixels::new(pixels)));
+                }
+                Some(picture.clone())
+            }
+            (_, state) => {
+                *state = State::Broken;
+                None
+            }
         };
-        entry.state = State::There(picture.clone());
-        for window in &mut rt.windows {
-            if let Some(scene) = window.scene() {
-                scene.set_image(ImageRef(number), Some(picture.clone()));
+        for scene in rt.windows.iter_mut().filter_map(|window| window.scene()) {
+            match &picture {
+                Some(picture) => scene.set_image(ImageRef(number), Some(picture.clone())),
+                None => scene.no_image(ImageRef(number)),
             }
         }
     });
@@ -246,23 +406,43 @@ fn load(number: u32, source: Source) {
         return crate::front::web::load_picture(number, address);
     }
     work("pictures", move || {
-        let pixels = match &source {
+        let made = match &source {
             Source::Static(bytes) => decode(bytes, "a picture of the program"),
             Source::Bytes(bytes) => decode(bytes, "a picture"),
             Source::Address(address) => match fetch(address) {
                 Ok(bytes) => decode(&bytes, address),
                 Err(why) => {
                     crate::stop::warn("image.missing", &format!("{address}: {why}"));
-                    None
+                    Made::Nothing
                 }
             },
         };
-        arrive(Arrival::Picture(number, pixels));
+        arrive(Arrival::Picture(number, made));
     });
 }
 
-fn decode(bytes: &[u8], name: &str) -> Option<Pixmap> {
-    let pixels = mosaic_image::decode(bytes, mosaic_image::Options::default())
+fn enlarge(number: u32, file: Arc<[u8]>, size: (u32, u32)) {
+    work("pictures", move || {
+        let made = Made::Larger(pixels(&file, "a drawing", Some(size)));
+        arrive(Arrival::Picture(number, made));
+    });
+}
+
+fn decode(bytes: &[u8], name: &str) -> Made {
+    let Some(pixels) = pixels(bytes, name, None) else {
+        return Made::Nothing;
+    };
+    let is_drawing = mosaic_image::Format::detect(bytes) == Some(mosaic_image::Format::Svg);
+    Made::Picture(pixels, is_drawing.then(|| bytes.into()))
+}
+
+/// The pixels of a file. A drawing has so many as `target` says.
+fn pixels(bytes: &[u8], name: &str, target: Option<(u32, u32)>) -> Option<Pixmap> {
+    let options = mosaic_image::Options {
+        target,
+        ..Default::default()
+    };
+    let pixels = mosaic_image::decode(bytes, options)
         .inspect_err(|why| crate::stop::warn("image.broken", &format!("{name}: {why}")))
         .ok()?;
     let colors = pixels.data.as_chunks::<4>().0.iter();
@@ -273,8 +453,8 @@ fn decode(bytes: &[u8], name: &str) -> Option<Pixmap> {
 /// The page has loaded a picture, or couldn't.
 #[cfg(target_family = "wasm")]
 pub(crate) fn loaded(number: u32, bytes: Option<Vec<u8>>) {
-    let pixels = bytes.and_then(|bytes| decode(&bytes, "a picture"));
-    arrive(Arrival::Picture(number, pixels));
+    let made = bytes.map_or(Made::Nothing, |bytes| decode(&bytes, "a picture"));
+    arrive(Arrival::Picture(number, made));
 }
 
 /// Reads a picture from where its address says.
@@ -337,6 +517,14 @@ fn percent_decoded(text: &str) -> Vec<u8> {
     out
 }
 
+/// A picture that comes when a test says so.
+#[cfg(feature = "test-host")]
+pub(crate) fn coming(name: String) -> *mut Image {
+    give(with(|rt| {
+        rt.images.add(Name::Address(name), || State::Coming)
+    }))
+}
+
 fn give(number: u32) -> *mut Image {
     // SAFETY: a new block that is large enough is written.
     unsafe {
@@ -355,7 +543,7 @@ pub unsafe extern "C" fn mos_image_url(address: TextRef) -> *mut Image {
     // SAFETY: the caller promises it.
     let address = unsafe { borrow(address) };
     give(with(|rt| {
-        rt.images.load = Some(load);
+        rt.images.read_files();
         let name = Name::Address(address.to_owned());
         rt.images
             .add(name, || State::New(Source::Address(address.to_owned())))
@@ -368,7 +556,7 @@ pub unsafe extern "C" fn mos_image_url(address: TextRef) -> *mut Image {
 /// `data` is a list of bytes of the program.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_image_bytes(data: *const List<u8>) -> *mut Image {
-    with(|rt| rt.images.load = Some(load));
+    with(|rt| rt.images.read_files());
     // SAFETY: the caller promises it.
     unsafe { of_data(Kind::File, data) }
 }
@@ -433,7 +621,7 @@ pub unsafe extern "C" fn mos_image_hash(image: *const Image) -> u32 {
     unsafe { (*image).number.wrapping_mul(0x9E37_79B1) }
 }
 
-/// Nobody has the picture any more.
+/// The program doesn't have the picture any more. Nodes that show it do.
 ///
 /// # Safety
 /// `image` was made here, and this is the only call for it.
@@ -445,15 +633,7 @@ pub unsafe extern "C" fn mos_image_free(image: *mut Image) {
         mos_free(image.cast(), size_of::<Image>());
         number
     };
-    with(|rt| {
-        if rt.images.drop(number) {
-            for window in &mut rt.windows {
-                if let Some(scene) = window.scene() {
-                    scene.set_image(ImageRef(number), None);
-                }
-            }
-        }
-    });
+    with(|rt| rt.images.drop(number));
 }
 
 #[cfg(test)]
@@ -478,8 +658,16 @@ mod tests {
         assert_eq!(images.add(name(), source), first);
         let other = images.add(Name::Address("b".into()), source);
         assert_ne!(first, other);
-        assert!(!images.drop(first));
-        assert!(images.drop(first));
+        let nobody = HashSet::new();
+        images.drop(first);
+        assert!(images.forget(&nobody).is_empty());
+        images.drop(first);
+        // Somebody wants it again before it is forgotten.
+        assert_eq!(images.add(name(), source), first);
+        assert!(images.forget(&nobody).is_empty());
+        images.drop(first);
+        assert!(images.forget(&HashSet::from([first])).is_empty());
+        assert_eq!(images.forget(&nobody), [first]);
         assert_ne!(images.add(name(), source), first);
     }
 
@@ -493,10 +681,11 @@ mod tests {
         assert_eq!(images.add_static(Kind::File, &DATA[3..]), first);
         assert_ne!(images.add_bytes(Kind::File, b"abd"), first);
         assert_ne!(images.add_bytes(Kind::File, b"ab"), first);
-        for _ in 0..3 {
-            assert!(!images.drop(first));
-        }
-        assert!(images.drop(first));
+        let nobody = HashSet::new();
+        (0..3).for_each(|_| images.drop(first));
+        assert!(images.forget(&nobody).is_empty());
+        images.drop(first);
+        assert_eq!(images.forget(&nobody), [first]);
         // Nothing still leads to the number that is gone.
         let again = images.add_static(Kind::File, &DATA[..3]);
         assert_ne!(again, first);

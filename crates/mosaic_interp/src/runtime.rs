@@ -14,6 +14,7 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod page;
 mod pixels;
 mod remove;
 mod routes;
@@ -26,6 +27,7 @@ mod trace;
 mod turns;
 mod update;
 mod windows;
+mod works;
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -92,6 +94,9 @@ pub struct Runtime {
     pub(crate) stack_start: Option<usize>,
     pub(crate) stack_limit: usize,
     stopped: Option<Trap>,
+    /// What the app does when the program has stopped, until then.
+    on_stop: Option<FuncId>,
+    places: Option<Rc<dyn Fn(Span) -> String>>,
 
     // Values
     pub(crate) now: Changes,
@@ -112,6 +117,8 @@ pub struct Runtime {
     /// Facts for services without any window.
     nowhere: Around,
     look: Look,
+    /// Instances that give their page a title, in no order.
+    titled: Vec<Weak<Scope>>,
     /// Instances that are gone, but that something may still hold on to.
     removed: Vec<Weak<Scope>>,
     removed_before: usize,
@@ -158,6 +165,20 @@ pub struct Runtime {
     known: VecDeque<(u64, Rc<Task>, Value)>,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, Rc<Task>>,
+
+    // Works in the background
+    /// Those that haven't arrived, by the numbers that timers and operations have too: in the order in which they were started.
+    works: BTreeMap<u64, works::Work>,
+    /// The calls of the one that has begun. While it runs, this is the stack of everything else.
+    work_stack: Stack,
+    /// How long the one that runs may go on, if it may not run to its end.
+    pub(crate) slice: Option<works::Slice>,
+    /// What the one that runs has printed.
+    printed: Option<Vec<String>>,
+    /// The time at which they last had their part of a picture.
+    sliced_at: f64,
+    /// Works wait until somebody says so: see [`Runtime::hold_works`].
+    holds_works: bool,
 
     // Frames
     /// Which window's scene is outside, while it calls.
@@ -211,21 +232,20 @@ pub struct Options {
     pub look: Look,
     /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
     pub shaders: Option<&'static (dyn Any + Send + Sync)>,
+    /// How a place in the source is written, `app.mos:12:3`, for `on stop` of the app. Without it, no place is known there.
+    pub places: Option<Rc<dyn Fn(Span) -> String>>,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
+            places: None,
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
-            look: Look {
-                dark: false,
-                reduced_motion: false,
-                rtl: None,
-            },
+            look: Look::default(),
             shaders: None,
         }
     }
@@ -301,6 +321,8 @@ impl Runtime {
             stack_start: None,
             stack_limit: options.stack_limit,
             stopped: None,
+            on_stop: None,
+            places: options.places,
             now: Changes::default(),
             globals: program.globals.iter().map(|_| Global::default()).collect(),
             images: Images::default(),
@@ -316,12 +338,14 @@ impl Runtime {
                 height: 0.0,
                 dark: look.dark,
                 reduced_motion: look.reduced_motion,
+                can_hover: look.can_hover,
                 rtl: false,
                 theme: None,
                 changed: 0,
             },
             look,
             removed: Vec::new(),
+            titled: Vec::new(),
             removed_before: 0,
             going: Default::default(),
             routes: Vec::new(),
@@ -350,6 +374,12 @@ impl Runtime {
             known: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
+            works: BTreeMap::new(),
+            work_stack: Stack::default(),
+            slice: None,
+            printed: None,
+            sliced_at: f64::NEG_INFINITY,
+            holds_works: false,
             lent: None,
             spare: None,
             frame_rounds: 0,

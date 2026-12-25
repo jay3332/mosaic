@@ -55,6 +55,8 @@ Motion takes no time in a test: transitions, `enter` and `exit` are at their end
 
 `TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives `16ms`. `utc_offset` is `0s`.
 
+Work in the background (#sec("async-background")) is done when the action ends that has started it, as everything else that waits for nothing. `TestClock(work: d)` lets it take time instead: each work arrives $d$ after its call, by this clock, and works that are due at the same time arrive in the order of their calls.
+
 #algorithm("Advance a test clock", takes: [a time $d >= 0$])[
   + Let $e$ be the time of the clock $+ d$.
   + While a timer of this clock is due at $e$ or before:
@@ -96,7 +98,7 @@ If two rendered components are given the same clock, its time passes in both, an
 
 - The arguments are those of a normal call, evaluated once. No handler is needed for events, also not for those that the component demands.
 - The window has the size `w` by `h`, or 1280px by 800px. It has one device pixel per `px`, isn't dark, and goes from left to right. The theme is that of the app, or the one of a program without an `app`.
-- `with` lists services and contexts, and may stand before `at` or behind it. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion`, `direction` and `motion` can be given too. `theme` sets the theme.
+- `with` lists services and contexts, and may stand before `at` or behind it. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion`, `can_hover`, `direction` and `motion` can be given too. Without them, `can_hover` is `true` and the others are `false` or `.left_to_right`. `theme` sets the theme.
 - An entry whose value is a call of a service makes a new instance, when it is first needed. One with an instance, such as `clock` above, uses this one.
 
 It has the type `TestView<C.Event>`. #term("event type")[`C.Event`] is an enum with one case for each event of `C`, in the order of declaration, whose payload has the parameters of the event. If `C` has type parameters, the enum has the ones that the call infers.
@@ -266,7 +268,7 @@ If there is no such file, it is written, and the result is `true`. If the result
   [`judge a && b`], [What the variants are ranked by],
 )
 
-`p` is a property of the component, a token as in `theme.color.accent`, an input of the theme's look as in `theme.look.hue`, `self.width` or `self.height`, or one of `dark`, `direction` and `reduced_motion`. `xs` is a constant list of values of its type.
+`p` is a property of the component, a token as in `theme.color.accent`, an input of the theme's look as in `theme.look.hue`, `self.width` or `self.height`, or one of `dark`, `direction`, `reduced_motion` and `can_hover`. `xs` is a constant list of values of its type.
 Properties without a default and without a `vary` or `across` get a sample value.
 
 #error-rule("explore.target")[What stands after `explore` isn't a component, or the name after `vary` or `across` is none of the above, or appears twice.]

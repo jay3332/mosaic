@@ -421,6 +421,7 @@ impl From<&Member> for Tree {
                 Tree::new("mount").group("needs", needs).with(body)
             }
             MemberKind::Semantics(args) => Tree::new("semantics").all(args),
+            MemberKind::Page(args) => Tree::new("page").all(args),
             // The function shows its own comments.
             MemberKind::Func(f) => return f.into(),
             MemberKind::Spec(s) => s.into(),
@@ -661,6 +662,7 @@ impl From<&App> for Tree {
                     .group("args", &w.args)
                     .with(&w.body)
             }))
+            .all(&item.handlers)
     }
 }
 
@@ -674,9 +676,13 @@ impl From<&Type> for Tree {
             TypeKind::Func {
                 is_async,
                 params,
+                names,
                 ret,
             } => Tree::new(if *is_async { "async->" } else { "->" })
-                .all(params)
+                .all(params.iter().enumerate().map(|(i, ty)| match names.get(i) {
+                    Some(Some(name)) => Tree::new("name").with(name).with(ty),
+                    _ => ty.into(),
+                }))
                 .with(&**ret),
             TypeKind::Error => Tree::new("<error>"),
         }

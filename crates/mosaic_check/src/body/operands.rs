@@ -99,6 +99,14 @@ impl<'a> Body<'_, 'a> {
             diagnostic.fixes.push(fix);
         } else if let Some(id) = self.vector(x).or_else(|| self.vector(y)) {
             diagnostic = self.about_vectors(diagnostic, op, id, [(x, a), (y, b)]);
+        } else if let Some(side) = self.value_beside([(x, a.span, y), (y, b.span, x)]) {
+            let new = format!("{}.value", self.as_object(side));
+            // `count = count + 1` has the same mistake on its left side.
+            let own = if side == a.span { x } else { y };
+            diagnostic = match self.implied == Some(own) {
+                true => diagnostic.note(format!("what is in it is its `value`, as in `{new}`")),
+                false => diagnostic.fix(FixStatus::Likely, "use its `value`", side, new),
+            };
         } else {
             match (&kx, &ky) {
                 (Ty::List(_), Ty::List(_)) if op == Op::Add => {

@@ -3,8 +3,9 @@
 mod common;
 
 use common::{check_all, project};
-use mosaic_check::token_values;
-use mosaic_ir::{ThemeId, print};
+use mosaic_check::{Project, check, token_values};
+use mosaic_ir::const_intrinsics::{contrast, covered};
+use mosaic_ir::{Const, ExprKind, ThemeId, print};
 
 /// A program that uses a theme for each combination, light and dark.
 fn sample(hues: impl Iterator<Item = u32> + Clone, vividness: &[f64], tints: &[f64]) -> String {
@@ -53,6 +54,44 @@ fn every_hue_can_be_read() {
 #[test]
 fn every_tint_can_be_read() {
     assert_readable(&sample((0..360).step_by(45), &[1.0], &[0.0, 0.5, 2.0, 4.0]));
+}
+
+/// `Code` shows its colors on `color.fill`, which lets through the surface behind it.
+#[test]
+fn code_can_be_read_with_every_hue() {
+    let source = sample((0..360).step_by(15), &[0.0, 0.5, 1.0, 1.5], &[1.0]);
+    let project = project(&source);
+    let checked = check_all(&project);
+    let program = &checked.program;
+    let themes: Vec<ThemeId> = program.themes.indices().collect();
+    let tokens = token_values(program, &themes);
+    let color = |name: &str, theme: usize| {
+        let token = tokens.iter().find(|t| t.name == name).expect("the token");
+        let value = token.values[theme].value.as_ref();
+        match value.map(|value| &value.kind) {
+            Some(ExprKind::Const(Const::Color(color))) => *color,
+            other => panic!("{name} is {other:?}"),
+        }
+    };
+    let names = tokens.iter().map(|token| token.name.as_str());
+    let mut names: Vec<&str> = names.filter(|name| name.starts_with("code.")).collect();
+    // Lines that came and lines that went.
+    names.extend(["color.text_success", "color.text_danger"]);
+    assert_eq!(names.len(), 10);
+    for (i, theme) in themes.iter().enumerate() {
+        for surface in [
+            "color.surface",
+            "color.surface_raised",
+            "color.surface_sunken",
+        ] {
+            let behind = covered(color(surface, i), color("color.fill", i));
+            for name in &names {
+                let found = contrast(covered(behind, color(name, i)), behind);
+                let theme = &program.themes[*theme].name;
+                assert!(found >= 4.5, "{name} on {surface} in {theme}: {found}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -106,6 +145,24 @@ fn a_list_of_all_tokens() {
         })
         .collect();
     assert_eq!(places, ["crest(4px)", "crest(4px)", "12px"]);
+}
+
+/// A group belongs to the package of its theme: those that depend on it know it, and it means nothing in those that it depends on.
+#[test]
+fn a_group_is_a_name_only_where_its_package_is_known() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main/");
+    let charts = project.add_package("charts", "charts/");
+    project.add_dependency(main, "charts", charts);
+    let wave = "import charts.{Wave}\ntheme Site { size { title: px = 44px } }\n\
+                component App { Wave(size: size.title, tint: chart.line) }\n";
+    project.add_file(main, "main.mos", wave);
+    let axis = "export theme Lines { chart { line: Color = color.accent } }\n\
+                export component Wave {\n  property size: px\n  property tint: Color = chart.line\n  computed half = size / 2\n  \
+                Box(width: half, height: size, background: tint)\n}\n";
+    project.add_file(charts, "charts.mos", axis);
+    let found = check(&project).diagnostics;
+    assert!(found.is_empty(), "{found:?}");
 }
 
 /// Themes with an accent of their own, light and dark: `steps` values for red, green and blue each.

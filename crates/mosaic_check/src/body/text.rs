@@ -169,6 +169,10 @@ impl<'a> Body<'_, 'a> {
                 diagnostic = diagnostic
                     .note("`.map(item => …).join(\", \")` puts something of each item in a row");
             }
+        } else if let Some(inside) = self.value_inside(ty)
+            && self.c.is_describable(inside, &self.env)
+        {
+            diagnostic = self.wrap_in_string(diagnostic, at, "show its `value`", ".value");
         } else if let Some(of) = self.c.lang.describable
             && matches!(
                 self.c.kind(ty),

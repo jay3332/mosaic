@@ -21,6 +21,8 @@ pub(crate) struct Tokens<'a> {
     /// A module of each package that has a theme with the group, and where that stands.
     origins: Map<Symbol, Vec<(ModuleId, Span)>>,
     pub infos: IndexVec<TokenId, TokenInfo<'a>>,
+    /// The one whose value is being checked. It can't be made from itself, so nothing suggests it there.
+    pub made: Option<TokenId>,
 }
 
 /// The first declaration of a token, next to [`mosaic_ir::Token`].
@@ -197,29 +199,41 @@ impl<'a> Checker<'a> {
         let (theme, def) = (info.theme, info.def);
         // What is wrong with the value is reported with the theme.
         let before = self.before();
-        let ty = self.token_code(theme, &ast.value, None).0.expr.ty;
+        let ty = self.token_code(theme, id, &ast.value, None).0.expr.ty;
         self.take_back(before, ast.value.span);
         self.program.tokens[id].ty = ty;
         self.index.definitions[def].meaning = Meaning::Type(ty);
         ty
     }
 
-    /// A name after a group that has no such token.
-    pub fn unknown_token(&mut self, group: Symbol, name: Ident) {
+    /// The names in a group. The ones that are used most are declared first.
+    fn names_in(&self, group: Symbol) -> Vec<&'static str> {
         let tokens = self.tokens.groups[&group].iter();
-        let mut tokens: Vec<_> = tokens.map(|(name, id)| (*id, name.as_str())).collect();
+        let mut tokens: Vec<_> = (tokens.map(|(name, id)| (*id, name.as_str())))
+            .filter(|(id, _)| Some(*id) != self.tokens.made)
+            .collect();
         // The ones that are used most are declared first.
         tokens.sort_unstable();
-        let names: Vec<&str> = tokens.into_iter().map(|(_, name)| name).collect();
+        tokens.into_iter().map(|(_, name)| name).collect()
+    }
+
+    /// The token that is meant by a name that no token of the group has.
+    pub fn token_like(&self, group: Symbol, word: &str) -> Option<String> {
+        let names = self.names_in(group);
+        crate::suggest::look_token(word, |meant| names.contains(&meant))
+            .or_else(|| crate::text::similar(word, names.iter().copied()))
+            .map(|name| name.to_string())
+    }
+
+    /// A name after a group that has no such token.
+    pub fn unknown_token(&mut self, group: Symbol, name: Ident) {
+        let names = self.names_in(group);
         let mut diagnostic = Diagnostic::error(
             "token.unknown",
             name.span,
             format!("there is no token `{}` in the group `{group}`", name.name),
         );
-        let word = name.name.as_str();
-        let better = crate::suggest::look_token(word, |meant| names.contains(&meant))
-            .or_else(|| crate::text::similar(word, names.iter().copied()));
-        if let Some(better) = better {
+        if let Some(better) = self.token_like(group, name.name.as_str()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `{better}`"),

@@ -26,7 +26,7 @@ enum Named {
     Instance(InstanceName),
     /// Something that the component consumes, by its place.
     Consumed(usize),
-    /// `dark`, `reduced_motion`, `direction`
+    /// `dark`, `reduced_motion`, `can_hover`, `direction`
     Fact(&'static str),
     /// `window`
     Window,
@@ -89,6 +89,9 @@ impl<'a> Body<'_, 'a> {
                 })
             }
             ast::ExprKind::Name(symbol) => {
+                if self.names_token(*symbol, name) {
+                    return Some(Root::Other);
+                }
                 let what = match self.find(*symbol)? {
                     Named::Need(i) => self.needs[i].what,
                     Named::Consumed(i) => {
@@ -207,11 +210,12 @@ impl<'a> Body<'_, 'a> {
             {
                 return Some(Named::Instance(param));
             }
-            if sort != Sort::Made && self.c.knows_group(module, name) {
-                return Some(Named::Group(name));
-            }
+            // It can have the name of a group. `names_token` says when the group is meant.
             if !is_default && let Some(found) = self.instance_name(name) {
                 return Some(Named::Instance(found));
+            }
+            if sort != Sort::Made && self.c.knows_group(module, name) {
+                return Some(Named::Group(name));
             }
             if let Some(i) = self.consumed(name) {
                 return Some(Named::Consumed(i));
@@ -240,6 +244,14 @@ impl<'a> Body<'_, 'a> {
         // Functions see the tokens of the place that calls them.
         let is_group = self.c.knows_group(module, name);
         is_group.then_some(Named::Group(name))
+    }
+
+    /// Whether `group.name` is a token, also if a member of the component has the name of the group.
+    pub(super) fn names_token(&mut self, group: Symbol, name: Symbol) -> bool {
+        let tokens = self.c.tokens.groups.get(&group);
+        tokens.is_some_and(|tokens| tokens.contains_key(&name))
+            && self.c.knows_group(self.env.module, group)
+            && matches!(self.find(group), Some(Named::Group(_) | Named::Instance(_)))
     }
 
     /// Whether the code belongs to something that is shown.
@@ -410,11 +422,19 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         };
         if self.role == Some(CodeRole::Default) && name.starts_with("self.") {
-            self.not_in_default(Symbol::new(name), "the size", span);
+            let what = match name {
+                "self.width" | "self.height" => "the size",
+                _ => "what people do with it,",
+            };
+            self.not_in_default(Symbol::new(name), what, span);
+            return self.error(span);
+        }
+        let is_size = matches!(name, "self.width" | "self.height");
+        if is_size && self.size_comes_otherwise(name, span) {
             return self.error(span);
         }
         let cell = self.c.fact_cell(comp, name);
-        if name.starts_with("self.") {
+        if is_size {
             self.c.comps[comp].sizes.push((Symbol::new(name), span));
         }
         self.effect(EffectKind::Read(Symbol::new(name)), span);
@@ -424,22 +444,14 @@ impl<'a> Body<'_, 'a> {
 
     /// `color` without a token after it.
     fn group_alone(&mut self, group: Symbol, span: Span) {
-        let mut diagnostic = Diagnostic::error(
+        let diagnostic = Diagnostic::error(
             "name.not_a_value",
             span,
             format!("`{group}` is a group of tokens, not a value"),
         );
-        diagnostic = if self.instance_name(group).is_some() {
-            let shown = format!("self.{group}");
-            let file = &self.c.project.sources.file(span.file).text;
-            let title = format!("use the member with this name: `{shown}`");
-            // Only a name can stand behind the `$` in a text without braces.
-            let new = match file[..span.start as usize].ends_with('$') {
-                true => format!("{{{shown}}}"),
-                false => shown,
-            };
-            diagnostic.fix(FixStatus::Certain, title, span, new)
-        } else if let Some(hidden) = self.c.modules[self.env.module].names.get(&group).copied() {
+        let diagnostic = if let Some(hidden) =
+            self.c.modules[self.env.module].names.get(&group).copied()
+        {
             self.hidden_by_group(group, hidden, span)
         } else {
             let tokens = self.c.tokens.groups[&group].keys();
@@ -491,7 +503,6 @@ impl<'a> Body<'_, 'a> {
         }
         self.tokens_here(name.span, group);
         let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
-            // The member that the group hides may be meant.
             self.c.unknown_token(group, name);
             return Target::Error;
         };
@@ -537,8 +548,12 @@ impl<'a> Body<'_, 'a> {
                 Target::Value(Expr::new(ExprKind::Cell(*cell), ty, span))
             }
             InstanceKind::Func(func) => {
-                // It has the type parameters of the component.
-                let own = self.env.generics.iter().enumerate();
+                // It has the type parameters of the component. Those of the function around the call are others.
+                let shared = self
+                    .comp()
+                    .map(|comp| self.c.comps[comp].env.generics.len());
+                let own = self.env.generics.iter().take(shared.unwrap_or(0));
+                let own = own.enumerate();
                 let own: Vec<_> = own
                     .map(|(i, name)| mosaic_ir::Ty::Param(i as u32, name.name))
                     .collect();
