@@ -73,6 +73,28 @@ impl std::fmt::Display for FontError {
 
 impl std::error::Error for FontError {}
 
+/// Describes the fonts in a file, for tools. Those that [`FontDb::register`] refuses are refused here too.
+pub fn faces(data: &FontData) -> Result<Vec<FaceInfo>, FontError> {
+    open(data).map(|(found, _)| found)
+}
+
+/// The fonts in a file, described and ready.
+fn open(data: &FontData) -> Result<(Vec<FaceInfo>, Vec<model::Font>), FontError> {
+    if !READS_FILES {
+        return Err(FontError::Format);
+    }
+    let found = info::faces(&mut data.0.as_ref()).map_err(|_| FontError::Format)?;
+    if found.is_empty() {
+        return Err(FontError::Format);
+    }
+    let bases = found.iter().map(|info| {
+        let base = model::Font::new(data.0.clone(), info.index);
+        base.ok_or(FontError::Damaged)
+    });
+    let bases = bases.collect::<Result<_, _>>()?;
+    Ok((found, bases))
+}
+
 /// Where a font's data comes from.
 struct File {
     /// None for registered data.
@@ -273,17 +295,7 @@ impl FontDb {
     /// Adds the fonts in a file. They are used before those of the machine. Returns the name of the first family.
     pub fn register(&mut self, data: impl Into<FontData>) -> Result<Family, FontError> {
         let data = data.into();
-        if !READS_FILES {
-            return Err(FontError::Format);
-        }
-        let mut found = info::faces(&mut data.0.as_ref()).map_err(|_| FontError::Format)?;
-        if found.is_empty() {
-            return Err(FontError::Format);
-        }
-        let mut bases = Vec::new();
-        for info in &found {
-            bases.push(model::Font::new(data.0.clone(), info.index).ok_or(FontError::Damaged)?);
-        }
+        let (mut found, bases) = open(&data)?;
         let family = self.family(&found[0].families[0].clone());
         let file = self.files.len() as u32;
         self.files.push(File {

@@ -1,0 +1,19 @@
+[package]
+name = "mosaic_font"
+description = "The fonts that a package brings: which there are, WOFF2, and smaller ones with only some letters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_text = { path = "../mosaic_text", default-features = false, features = ["fonts"] }
+# All of these share one type for fonts, so their versions move together with those of `mosaic_text`.
+read-fonts = { version = "0.47", default-features = false, features = ["std"] }
+harfrust = { version = "0.16.2", default-features = false, features = ["std"] }
+skera = "0.10"
+brotli = { version = "9.1", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

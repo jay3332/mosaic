@@ -14,9 +14,9 @@ use read_fonts::{
 };
 use std::io::{self, Read, Seek, SeekFrom};
 
-/// One font in a file.
+/// What a file says about one font in it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct FaceInfo {
+pub struct FaceInfo {
     /// Position in a collection, otherwise 0.
     pub index: u32,
     /// Every family name it goes by, in all languages. The first is the typographic English one if there is one.
@@ -39,7 +39,7 @@ pub(crate) struct FaceInfo {
 
 impl FaceInfo {
     /// PingFang has fonts for small (false) and for large text (true) that share the name of the family.
-    pub fn display(&self) -> Option<bool> {
+    pub(crate) fn display(&self) -> Option<bool> {
         if self.postscript.contains("UIDisplay") {
             Some(true)
         } else {
