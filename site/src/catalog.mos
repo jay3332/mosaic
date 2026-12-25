@@ -1,0 +1,97 @@
+//! All pages of the site: what stands beside each of them, and what comes before and after it.
+
+export struct Entry {
+  path: string
+  title: string
+  is_code: bool = false
+  /// The number of a chapter, or the letter of an appendix.
+  number: string = ""
+}
+
+export struct Group {
+  /// Empty for the pages that are about the whole section.
+  title: string = ""
+  entries: List<Entry>
+}
+
+export struct Section {
+  path: string
+  title: string
+  groups: List<Group>
+
+  computed entries: List<Entry> = groups.flat_map(g => g.entries)
+  /// So many groups are closed, except for the one that is being read.
+  computed is_long: bool = groups.count > 6
+
+  /// The page before this one, and the one after it.
+  func neighbors(path: string) -> (Entry?, Entry?) {
+    let all = entries
+    let at = all.find_index(e => e.path == path) else { return (none, none) }
+    return (all.get(at - 1), all.get(at + 1))
+  }
+
+  /// The number of a page, which decides how its piece looks.
+  func number(path: string) -> int = (entries.find_index(e => e.path == path) ?? 0) + 1
+}
+
+export struct Catalog {
+  sections: List<Section> = []
+
+  /// The section that a page is in.
+  func section(path: string) -> Section? = sections.find(s => s.entries.any(e => e.path == path))
+}
+
+export context catalog: Catalog = Catalog()
+
+/// The page that a place names. `/guide/state/#remember` and `/guide/state` are the same page.
+export func page_of(place: string) -> string {
+  let path = place.split("#")[0].split("?")[0]
+  return if path.count > 1 { path.trim_suffix("/") } else { path }
+}
+
+/// The part of the page that a place names, or an empty text.
+export func part_of(place: string) -> string = place.split("#").get(1) ?? ""
+
+/// The names in the bar at the top, and where the pages are for which each stands.
+export const hubs: List<(string, List<string>)> = [
+  ("Guide", ["/guide", "/tutorials"]),
+  ("Reference", ["/reference", "/spec"]),
+  ("Examples", ["/examples"]),
+  ("Agents", ["/agents"]),
+]
+
+/// Whether a page is below one of these addresses.
+export func is_below(path: string, roots: List<string>) -> bool =
+  roots.any(r => path == r || path.starts_with("$r/"))
+
+test "a place names a page and a part of it" {
+  expect page_of("/") == "/"
+  expect page_of("/guide/") == "/guide"
+  expect page_of("/guide/state#remember-a-number") == "/guide/state"
+  expect page_of("/guide/state/?from=search#x") == "/guide/state"
+  expect part_of("/guide/state#remember-a-number") == "remember-a-number"
+  expect part_of("/guide/state") == ""
+}
+
+test "neighbors are in the order of the section" {
+  let section = Section(
+    path: "/guide",
+    title: "Guide",
+    groups: [
+      Group(entries: [Entry("/guide", "The guide")]),
+      Group("Begin", [Entry("/guide/views", "Views"), Entry("/guide/state", "State")]),
+    ],
+  )
+  expect section.neighbors("/guide").0 == none
+  expect section.neighbors("/guide").1?.title == "Views"
+  expect section.neighbors("/guide/views").0?.title == "The guide"
+  expect section.neighbors("/guide/state").1 == none
+  expect section.neighbors("/somewhere") == (none, none)
+  expect section.number("/guide/state") == 3
+}
+
+test "what is below an address" {
+  expect is_below("/spec/types", ["/reference", "/spec"])
+  expect is_below("/guide", ["/guide"])
+  expect !is_below("/guides", ["/guide"])
+}

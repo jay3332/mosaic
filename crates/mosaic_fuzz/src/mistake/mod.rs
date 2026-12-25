@@ -62,6 +62,9 @@ pub struct Rule {
     pub is_free: bool,
     /// Who reports it.
     pub finder: Finder,
+    /// Whether the checker says something else or nothing yet, which is written down. Such a rule is
+    /// only tried by itself.
+    pub is_open: bool,
     text: &'static str,
 }
 
@@ -113,7 +116,7 @@ pub fn rules() -> Vec<Rule> {
             let mut words = head.split_whitespace();
             let code = words.next().expect("a rule has a code");
             let (mut place, mut finder) = (Place::Items, Finder::Checker);
-            let (mut is_warning, mut is_free) = (false, false);
+            let (mut is_warning, mut is_free, mut is_open) = (false, false, false);
             for word in words {
                 match word {
                     "stmt" => place = Place::Stmt,
@@ -125,6 +128,7 @@ pub fn rules() -> Vec<Rule> {
                     "warning" => is_warning = true,
                     "free" => is_free = true,
                     "prove" => finder = Finder::Prover,
+                    "open" => is_open = true,
                     _ => panic!("the rule {code} has the unknown word `{word}`"),
                 }
             }
@@ -134,6 +138,7 @@ pub fn rules() -> Vec<Rule> {
                 is_free,
                 place,
                 finder,
+                is_open,
                 text: text.strip_suffix('\n').unwrap_or(text),
             });
         }
@@ -142,18 +147,17 @@ pub fn rules() -> Vec<Rule> {
 }
 
 /// Makes one mistake in a program. The seed chooses it. Nothing if the program has no place for it,
-/// or if only the prover can find it.
+/// or if the checker doesn't find it.
 pub fn mistake(case: &Case, seed: u64, rules: &[Rule]) -> Option<Mistake> {
     let mut rng = Rng::new(seed ^ 0x6d69_7374);
     if rng.chance(35) {
         return rng.pick(&changes::BREAKS).change(case, &mut rng);
     }
     let rule = rng.pick(rules);
-    if rule.finder == Finder::Checker {
-        rule.within(case, &mut rng)
-    } else {
-        None
+    if rule.finder == Finder::Prover || rule.is_open {
+        return None;
     }
+    rule.within(case, &mut rng)
 }
 
 impl Rule {

@@ -256,7 +256,7 @@ Say that the button's text makes $N = 90$. The bases are 40, 0 and 90. 134 are l
 The #term[baseline] of a view is the distance from its top to the line on which text stands. It is defined for a view that has its size, with everything in it in place:
 
 - `Text` and `TextInput`: that of the first line (#sec("text-measuring")), and the padding and border above it.
-- Containers: $y$ of one child plus the baseline of that child. The child is the first one that is placed by its baseline on the first line of a `Row`, `Flow` or `Grid`, or if there is none, the first child.
+- Containers: $y$ of one child plus the baseline of that child. The child is the first one that is placed by its baseline on the first line of a `Row`, `Flow`, `Grid` or horizontal `Scroll`, or if there is none, the first child.
 - `Scroll`: the same as if it weren't scrolled, but not above the lower edge of its top border, and not below the bottom of its visible part. That counts as at least as high as its padding here.
 - Everything else, a `layout`, and containers without children: the height of the view, that is, its bottom edge. A `Scroll` limits this in the same way.
 

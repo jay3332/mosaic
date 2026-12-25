@@ -1,0 +1,28 @@
+//! paint 354 380 --click "button:Cancel trip"
+//! wide 612 360 --click "button:Cancel trip"
+//! window
+
+export component Preview {
+  state is_booked = true
+  state is_asking = false
+  Column(height: .fill, pad: space.lg, gap: space.xs) {
+    Heading("Night train to Lisbon", level: 1)
+    Text(if is_booked { "Friday at 22:10, two beds" } else { "Canceled" }, color: color.text_muted)
+    Spacer()
+    Button(align_self: .start, disabled: !is_booked, on click => is_asking = true) { "Cancel trip" }
+    if is_asking {
+      Dialog(
+        title: "Cancel this trip?",
+        cancel: "Keep it",
+        actions: Button(
+          use Danger,
+          on click {
+            is_booked = false
+            is_asking = false
+          },
+        ) { "Cancel trip" },
+        on close => is_asking = false,
+      ) { "You get €84 back, and somebody else gets the two beds." }
+    }
+  }
+}

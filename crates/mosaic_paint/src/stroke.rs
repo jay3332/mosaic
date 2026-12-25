@@ -618,7 +618,7 @@ impl<'a> Stroker<'a> {
                 Join::Bevel => {}
                 Join::Round => self.round(start, p, na, math::atan2(sin, cos)),
                 Join::Miter => {
-                    let limit = f64::from(self.stroke.miter_limit);
+                    let limit = f64::from(self.stroke.miter_limit.max(0.0));
                     if limit * limit * (1.0 + cos) >= 2.0 {
                         self.emit(start, p + (na + nb) * (1.0 / (1.0 + cos)));
                     }
@@ -739,7 +739,12 @@ impl Outline for Stroker<'_> {
     }
 
     fn half_width(&self) -> f64 {
-        self.half * self.m.scale()
+        // At the point of a miter, a wrong direction shows as many times more as it is farther away.
+        let far = match self.stroke.join {
+            Join::Miter => f64::from(self.stroke.miter_limit).max(1.0),
+            _ => 1.0,
+        };
+        self.half * self.m.scale() * far
     }
 }
 
@@ -1015,5 +1020,20 @@ mod tests {
         for width in [0.5, 3.0, 40.0] {
             check(&path, &Stroke::new(width), length * f64::from(width));
         }
+    }
+
+    /// A limit below 0 is the same as 0.
+    #[test]
+    fn a_negative_limit_leaves_no_points() {
+        let corner = line(&[(0.0, 0.0), (30.0, 0.0), (0.0, 20.0)], false);
+        let area = |miter_limit| {
+            let stroke = Stroke {
+                miter_limit,
+                ..Stroke::new(6.0)
+            };
+            area(&corner, &stroke)
+        };
+        assert!(area(4.0) > area(0.0) + 1.0);
+        assert_eq!(area(-4.0), area(0.0));
     }
 }

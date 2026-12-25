@@ -3,12 +3,18 @@
 
 #[cfg(target_os = "linux")]
 pub mod bus;
+#[cfg(target_os = "linux")]
+pub mod desk;
 #[cfg(target_os = "macos")]
 pub mod mac;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(target_os = "linux")]
+pub mod wayland_server;
+#[cfg(target_os = "linux")]
 pub mod wayland_user;
+#[cfg(target_os = "linux")]
+pub mod wayland_wire;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
@@ -70,6 +76,37 @@ impl Drop for Folder {
     }
 }
 
+/// A program with a folder as its home, and without anything of the desktop the tests run on.
+pub fn isolated(program: impl AsRef<std::ffi::OsStr>, folder: &Folder) -> Command {
+    let mut command = Command::new(program);
+    for (name, _) in std::env::vars_os() {
+        let text = name.to_string_lossy();
+        let groups = [
+            "XDG_",
+            "XCURSOR_",
+            "DBUS_",
+            "AT_SPI_",
+            "WAYLAND_",
+            "DISPLAY",
+            "XAUTHORITY",
+            "XMODIFIERS",
+            "DESKTOP_",
+            "LANGUAGE",
+            "FLATPAK_",
+        ];
+        if groups.iter().any(|g| text.starts_with(g)) {
+            command.env_remove(name);
+        }
+    }
+    command
+        .env("HOME", &folder.0)
+        .env("XDG_RUNTIME_DIR", &folder.0)
+        .env("SWAYSOCK", folder.join("sway.sock"))
+        .env("GSETTINGS_BACKEND", "memory")
+        .env("LC_ALL", "C.UTF-8");
+    command
+}
+
 /// A program that is stopped at the end.
 pub struct Running(pub Child);
 
@@ -90,13 +127,13 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // A chance to clean up first.
+        // A chance to clean up first. A desktop needs some time for that on a busy machine, and else leaves files that keep the numbers of X servers.
         #[cfg(target_os = "linux")]
         // SAFETY: a signal to a child that hasn't been waited for.
         unsafe {
             libc::kill(self.0.id() as i32, libc::SIGTERM);
         }
-        let end = Instant::now() + Duration::from_millis(500);
+        let end = Instant::now() + Duration::from_secs(3);
         while Instant::now() < end && matches!(self.0.try_wait(), Ok(None)) {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -231,6 +268,19 @@ impl Probe {
         self.lines()
     }
 
+    /// Waits until it has ended because the desktop is gone, and says why.
+    #[track_caller]
+    pub fn finish_without_a_desktop(mut self) -> String {
+        let error = self.wait_for(&["error "]);
+        // Nobody asks it to: only itself can end it.
+        let end = Instant::now() + PATIENCE;
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < end, "it doesn't end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        error
+    }
+
     /// How often the kernel has put its threads to sleep, which is how often they had woken up.
     #[cfg(target_os = "linux")]
     pub fn sleeps(&self) -> u64 {
@@ -297,7 +347,11 @@ impl Image {
         let test = test.name().unwrap_or("test").replace("::", "-");
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         std::fs::create_dir_all(&folder).unwrap();
-        let path = Path::new(&folder).join(format!("{test}-{count}-{name}.ppm"));
+        // Cargo puts a number behind the name of the file with the tests.
+        let program = std::env::current_exe().unwrap();
+        let program = program.file_stem().unwrap().to_string_lossy();
+        let program = program.rsplit_once('-').map_or(&*program, |p| p.0);
+        let path = Path::new(&folder).join(format!("{program}-{test}-{count}-{name}.ppm"));
         let mut data = format!("P6 {} {} 255\n", self.width, self.height).into_bytes();
         data.extend(self.rgb.as_flattened());
         std::fs::write(path, data).unwrap();
@@ -354,6 +408,39 @@ impl Image {
             self.height
         );
         self.rgb[y * self.width + x]
+    }
+
+    /// The left and top of the content of a probe with this size, if all of it can be seen and every pixel is right, except near a pointer.
+    pub fn find_probe(
+        &self,
+        width: usize,
+        height: usize,
+        pointer: Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+        // A pointer covers at most one of them.
+        let marks = [
+            (0, 0),
+            (width - 1, 0),
+            (0, height - 1),
+            (width - 1, height - 1),
+        ];
+        let marks = marks.map(|(x, y)| (x, y, color(x, y, width, height)));
+        for top in 0..(self.height + 1).saturating_sub(height) {
+            for left in 0..(self.width + 1).saturating_sub(width) {
+                let is = |m: &&(usize, usize, [u8; 3])| near(self.at(left + m.0, top + m.1), m.2);
+                if marks.iter().filter(is).count() < 3 {
+                    continue;
+                }
+                let inside = |p: &(usize, usize)| p.0 >= left && p.1 >= top;
+                let pointer = pointer.filter(inside).map(|p| (p.0 - left, p.1 - top));
+                let place = Place(left, top, width, height);
+                if self.difference(place, pointer).is_none() {
+                    return Some((left, top));
+                }
+            }
+        }
+        None
     }
 
     /// The first difference between the picture of a probe with this size and what is at this place, except near a pointer. Allows the

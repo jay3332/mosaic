@@ -305,13 +305,14 @@ service Bank for payments {
 
 A service can have properties, `state`, `computed`, `async computed`, `consume`, `watch`, `mount` and functions. It has no views and no events. Its members work like those of a component, and it runs as an #t[instance].
 
-- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. If each of its functions has a body and each of its properties a default, it is also its own _default implementation_.
-- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function that has no body in $s$.
-  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type.
+- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. A function without a body is left open. If there is one, the service can also leave values open, which then have a type and no `=`: `state token: string?`, `computed signed_in: bool`.
+  If nothing is left open and each of its properties has a default, it is also its own _default implementation_.
+- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function and value that $s$ leaves open, and can't leave anything open itself.
+  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it, and a computed value can become a `state`.
   What it has besides isn't visible to those who use $s$. Its `watch`es and `mount`s come after those of $s$.
 - A function of $s$ that calls another function of $s$ calls the one that the implementation has.
 
-#error-rule("service.incomplete")[An implementation lacks a function that has no body in the service.]
+#error-rule("service.incomplete")[An implementation lacks a function or value that the service leaves open.]
 #error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service.]
 #error-rule("service.not_a_service")[What stands after `for`, or before `=` in a `provide` with a call of a service, isn't a service that the call implements.]
 

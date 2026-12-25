@@ -9,6 +9,7 @@ use super::ffi::*;
 use crate::event::{Drop, Event, Notice, RequestId};
 use crate::geometry::Point;
 use crate::options::WindowId;
+use crate::platform::portal::{self, Keyed};
 use crate::platform::{Item, now, uri};
 
 /// How long another program may take to answer, in milliseconds.
@@ -54,6 +55,8 @@ pub(super) struct Data {
     drag: Option<Drag>,
     drop: Option<Transfer>,
     sending: Vec<Sending>,
+    /// Dropped files that the portal has to give us.
+    pub(super) keyed: Vec<Keyed>,
 }
 
 impl Data {
@@ -86,6 +89,7 @@ impl Data {
             drag: None,
             drop: None,
             sending: Vec::new(),
+            keyed: Vec::new(),
         }
     }
 
@@ -427,6 +431,8 @@ impl Data {
             } else {
                 event.data[2..5].iter().map(|&t| t as Atom).collect()
             };
+            // The best first.
+            let transfer = portal::is_sandboxed().then_some(a.FILE_TRANSFER);
             let known = [
                 a.TEXT_URI_LIST,
                 a.TEXT_PLAIN_UTF8,
@@ -439,7 +445,10 @@ impl Data {
                 version,
                 window: event.any.window,
                 id,
-                target: known.into_iter().find(|t| offered.contains(t)),
+                target: transfer
+                    .into_iter()
+                    .chain(known)
+                    .find(|t| offered.contains(t)),
                 position: Point::default(),
                 dropped: None,
             });
@@ -510,23 +519,19 @@ impl Data {
         c.send(drag.source, drag.source, a.XdndFinished, data, 0);
         let event = match transfer {
             None => Drop::Left,
-            Some(t) if t.target == a.TEXT_URI_LIST => {
-                let files = uri::files(&t.data);
-                // Links from a browser come the same way.
-                let text = files
-                    .is_empty()
-                    .then(|| String::from_utf8_lossy(&t.data).trim().to_owned());
-                Drop::Dropped {
-                    position: drag.position,
-                    files,
-                    text,
+            Some(t) if t.target == a.TEXT_URI_LIST => uri::dropped(drag.position, &t.data),
+            Some(t) => {
+                let text = String::from_utf8_lossy(&t.data).into_owned();
+                if t.target == a.FILE_TRANSFER {
+                    self.keyed.push(Keyed {
+                        window: drag.id,
+                        position: drag.position,
+                        key: text,
+                    });
+                    return;
                 }
+                uri::text_dropped(drag.position, text)
             }
-            Some(t) => Drop::Dropped {
-                position: drag.position,
-                files: Vec::new(),
-                text: Some(String::from_utf8_lossy(&t.data).into_owned()),
-            },
         };
         queue.push_back(Item::Event(drag.id, Event::Drop(event)));
     }

@@ -1,0 +1,16 @@
+//! paint 354 252 --click 'Your voice'
+
+enum Voice {
+  case soprano
+  case alto
+  case tenor
+  case bass
+  computed title: string = name.capitalized()
+}
+
+export component Preview {
+  state voice: Voice? = .alto
+  Column(pad_x: space.xxl) {
+    Select(label: "Your voice", options: Voice.cases, name: v => v.title, value: bind voice)
+  }
+}

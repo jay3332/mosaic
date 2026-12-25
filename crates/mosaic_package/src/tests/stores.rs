@@ -3,12 +3,13 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, thread};
 
 use crate::lock::LockedVersion;
-use crate::store::hash_files;
-use crate::{Files, Problem, Store, Version, canonical};
+use crate::store::{Room, hash_files};
+use crate::{Files, Moved, Needed, Problem, Store, Version, canonical};
 
 /// A folder that is removed at the end.
 pub(super) struct Folder(PathBuf);
@@ -33,7 +34,7 @@ impl Folder {
     }
 
     /// Runs `git` in a repository without settings of the user, with something to read.
-    fn git(&self, repository: &str, arguments: &[&str], input: &[u8]) -> String {
+    pub fn git(&self, repository: &str, arguments: &[&str], input: &[u8]) -> String {
         let settings = self.at("no-settings");
         fs::write(&settings, "").unwrap();
         let mut child = Command::new("git")
@@ -105,7 +106,7 @@ impl Folder {
         }
     }
 
-    fn get(&self, repository: &str, version: &str) -> Result<Files, Problem> {
+    pub fn get(&self, repository: &str, version: &str) -> Result<Files, Problem> {
         let version = Version::parse_short(version).unwrap();
         let mut files = self.store().get(&self.url(repository), &[(version, None)]);
         files.remove(0)
@@ -167,7 +168,7 @@ fn several_versions_together() {
     }
     // One that isn't there doesn't disturb the others.
     let all = vec![v("1"), v("1.1"), v("2")];
-    assert_eq!(files[2], Err(Problem::NoTag(all.clone())));
+    assert_eq!(files[2], Err(Problem::NoTag(all.clone().into())));
     assert_eq!(folder.store().versions(&folder.url("charts")), Ok(all));
 
     // By commit, whether a tag names them or not.
@@ -176,9 +177,11 @@ fn several_versions_together() {
     fs::remove_dir_all(folder.at("cache")).unwrap();
     let needed = [(V1, Some(&locked[0])), (v("2"), Some(&locked[1]))];
     let again = folder.store().get(&folder.url("charts"), &needed);
-    assert_eq!(again, files[..2]);
+    let mut expected = files[..2].to_vec();
+    expected[0].as_mut().unwrap().moved = Some(Moved::Gone);
+    assert_eq!(again, expected);
     // What isn't finished is gone.
-    assert_eq!(paths(&folder.at("cache/work")), ["lock"]);
+    assert_eq!(paths(&folder.at("cache/packages/work")), ["lock"]);
 }
 
 #[test]
@@ -196,6 +199,35 @@ fn a_hash_is_of_what_is_there() {
         files.hash,
         "sha256:2835507aa7c8f93c5c0f652257bfd3d3545f7fc6217642346a6580a624908f35"
     );
+}
+
+/// A `mosaic.toml` can name 5,000 versions that aren't there, and a repository have half a million that are. With a list for
+/// each error, this took all memory.
+#[test]
+fn many_versions_that_are_not_there() {
+    let folder = Folder::new("not-there");
+    folder.write("charts/a.mos", "");
+    folder.commit("charts", &["1.0.0", "2.0.0"]);
+    let needed = [1, 2].map(|patch| (Version::new(3, 0, patch), None));
+    let found = folder.store().get(&folder.url("charts"), &needed);
+    let [Err(Problem::NoTag(one)), Err(Problem::NoTag(other))] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(one.len(), 2);
+    assert!(Arc::ptr_eq(one, other));
+}
+
+/// Whoever finds another address with the same digits could put other files there. That takes 2^48 tries for 12 digits,
+/// which is an afternoon for a graphics card.
+#[test]
+fn folders_of_repositories_never_meet() {
+    let folder = Folder::new("meet");
+    folder.write("charts/a.txt", "");
+    folder.commit("charts", &["1.0.0"]);
+    let files = folder.get("charts", "1").unwrap();
+    let name = files.folder.parent().unwrap().file_name().unwrap();
+    let digits = name.to_str().unwrap().strip_prefix("charts-").unwrap();
+    assert!(digits.len() >= 32, "{digits}");
 }
 
 #[test]
@@ -286,7 +318,7 @@ fn names_that_mean_something_else_elsewhere() {
             Err(Problem::Refused(why)) => assert!(why.ends_with(expected), "{path:?}: {why}"),
             other => panic!("{path:?}: {other:?}"),
         }
-        assert_eq!(paths(&folder.at("cache/work")), ["lock"]);
+        assert_eq!(paths(&folder.at("cache/packages/work")), ["lock"]);
     }
     // These only look like it.
     let fine = [
@@ -401,23 +433,95 @@ fn names_that_are_the_same_elsewhere() {
 
 #[test]
 fn a_repository_that_never_ends() {
-    // Ten trees, each with ten times the one before: 10,000,000,000 files, and nearly nothing to send.
-    let folder = Folder::new("bomb");
-    folder.commit_tree("bomb", "0.0.1", &[("100644", "x", "")]);
-    let mut inner = folder.git("bomb", &["rev-parse", "0.0.1^{tree}"], b"");
-    for _ in 0..10 {
-        let names: Vec<String> = (0..10).map(|n| format!("n{n}")).collect();
-        let entries: Vec<_> = names
-            .iter()
-            .map(|name| ("040000", &**name, &*inner))
-            .collect();
-        folder.commit_tree("bomb", "1.0.0", &entries);
-        inner = folder.git("bomb", &["rev-parse", "1.0.0^{tree}"], b"");
+    // Ten trees, each with ten times the one before: 10,000,000,000 files, and nearly nothing to send. The same with what
+    // is left out, and with folders that have nothing in them.
+    let link = ("120000", "x", "/");
+    for (name, leaf, expected) in [
+        ("files", Some(("100644", "x", "")), "20000 files"),
+        (
+            "hidden",
+            Some(("100644", ".x", "")),
+            "80000 files and folders",
+        ),
+        ("links", Some(link), "80000 files and folders"),
+        ("empty", None, "80000 files and folders"),
+    ] {
+        let folder = Folder::new(&format!("bomb-{name}"));
+        folder.commit_tree("bomb", "0.0.1", leaf.as_slice());
+        let mut inner = folder.git("bomb", &["rev-parse", "0.0.1^{tree}"], b"");
+        for _ in 0..10 {
+            let names: Vec<String> = (0..10).map(|n| format!("n{n}")).collect();
+            let entries: Vec<_> = names
+                .iter()
+                .map(|name| ("040000", &**name, &*inner))
+                .collect();
+            folder.commit_tree("bomb", "1.0.0", &entries);
+            inner = folder.git("bomb", &["rev-parse", "1.0.0^{tree}"], b"");
+        }
+        let start = Instant::now();
+        let expected = format!("it has more than {expected}");
+        assert_eq!(folder.get("bomb", "1"), Err(Problem::Refused(expected)));
+        assert!(start.elapsed() < Duration::from_secs(20));
     }
-    let start = Instant::now();
-    let expected = "it has more than 20000 files".to_owned();
-    assert_eq!(folder.get("bomb", "1"), Err(Problem::Refused(expected)));
-    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+/// All limits hold for each version, and a repository can have any number of them.
+#[test]
+fn many_versions_of_the_same() {
+    let folder = Folder::new("zeros");
+    folder.write("zeros/a", &"0".repeat(1 << 20));
+    let versions: Vec<String> = (0..6).map(|n| format!("1.{n}.0")).collect();
+    let names: Vec<&str> = versions.iter().map(|name| &**name).collect();
+    folder.commit("zeros", &names);
+    let needed: Vec<Needed> = (0..6).map(|n| (Version::new(1, n, 0), None)).collect();
+    let url = folder.url("zeros");
+    let refused = |why: &str| Err(Problem::Refused(why.to_owned()));
+    // The second time they are in the cache. They count all the same, or it would grow with every check.
+    for _ in 0..2 {
+        let found = folder
+            .store()
+            .get_within(&url, &needed, &Room::new(100, 3 << 20));
+        assert_eq!(
+            found.iter().filter(|files| files.is_ok()).count(),
+            2,
+            "{found:?}"
+        );
+        let expected = "the packages of the program are too large together";
+        assert_eq!(found[2], refused(expected));
+    }
+    let _ = fs::remove_dir_all(folder.at("cache"));
+    for _ in 0..2 {
+        let found = folder
+            .store()
+            .get_within(&url, &needed, &Room::new(3, 1 << 40));
+        assert_eq!(
+            found.iter().filter(|files| files.is_ok()).count(),
+            3,
+            "{found:?}"
+        );
+        let expected = "the program has too many packages";
+        assert_eq!(found[3], refused(expected));
+    }
+}
+
+/// 300 kB that become 150,000 folders with 2,000 files.
+#[test]
+fn a_repository_with_long_ways() {
+    let folder = Folder::new("ways");
+    folder.commit_tree("ways", "0.0.1", &[("100644", "x", "")]);
+    let mut inner = folder.git("ways", &["rev-parse", "0.0.1^{tree}"], b"");
+    for _ in 0..75 {
+        folder.commit_tree("ways", "0.0.1", &[("040000", "d", &inner)]);
+        inner = folder.git("ways", &["rev-parse", "0.0.1^{tree}"], b"");
+    }
+    let names: Vec<String> = (0..2000).map(|n| format!("n{n}")).collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| ("040000", &**name, &*inner))
+        .collect();
+    folder.commit_tree("ways", "1.0.0", &entries);
+    let expected = "it has more than 80000 files and folders".to_owned();
+    assert_eq!(folder.get("ways", "1"), Err(Problem::Refused(expected)));
 }
 
 #[test]
@@ -545,20 +649,20 @@ fn only_its_own_things_are_removed() {
     folder.write("a/a.mos", "");
     folder.commit("a", &["1.0.0"]);
     let others = [
-        "cache/work/letter",
-        "cache/work/2026-12-notes/a",
-        "cache/work/1-x-2/a",
+        "cache/packages/work/letter",
+        "cache/packages/work/2026-12-notes/a",
+        "cache/packages/work/1-x-2/a",
         "cache/packages/mine/a",
     ];
     for other in others {
         folder.write(other, "");
     }
-    folder.write("cache/work/12-0-1f/git/config", "");
+    folder.write("cache/packages/work/12-0-1f/git/config", "");
     folder.get("a", "1.0").unwrap();
     for other in others {
         assert!(folder.at(other).exists(), "{other}");
     }
-    assert!(!folder.at("cache/work/12-0-1f").exists());
+    assert!(!folder.at("cache/packages/work/12-0-1f").exists());
 }
 
 #[test]

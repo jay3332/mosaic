@@ -1,0 +1,17 @@
+//! paint 354 fit
+
+struct Tool { name: string, status: string, tone: Tone = .neutral, icon: IconData? = none }
+
+const tools = [
+  Tool("Cordless drill", "Overdue", tone: .danger, icon: .clock),
+  Tool("Tile cutter", "Due today", tone: .warning),
+  Tool("Orbital sander", "Reserved", tone: .accent),
+  Tool("Ladder, 4 m", "Ready", tone: .success, icon: .check),
+  Tool("Hedge trimmer", "In repair"),
+]
+
+export component Preview {
+  RowList(items: tools, key: t => t.name, row: t => ListRow(title: t.name) {
+    Badge(t.status, tone: t.tone, icon: t.icon)
+  })
+}

@@ -144,6 +144,7 @@ impl Types {
             ("tracking", float),
             ("italic", TypeTable::BOOL),
             ("tabular", TypeTable::BOOL),
+            ("ligatures", TypeTable::BOOL),
         ];
         let font = b.strukt("Font", &[], &font);
         let font = b.struct_ty(font);
@@ -294,6 +295,7 @@ impl Types {
                     px(rng.pick(&[0.0, 0.0, 1.0])),
                     boolean(rng.chance(20)),
                     boolean(rng.chance(20)),
+                    boolean(rng.chance(80)),
                 ];
                 make(ExprKind::Struct(parts), self.font)
             }

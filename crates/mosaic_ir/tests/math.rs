@@ -170,6 +170,24 @@ fn exponentials() {
     );
 }
 
+/// Large and small sides are scaled on the way, which may not round once more.
+#[test]
+fn diagonals_are_as_exact_at_every_size() {
+    let mut r = Rng(1);
+    for _ in 0..2000 {
+        let (a, b) = (r.range(-4.0, 4.0), r.range(-4.0, 4.0));
+        let wanted = math::hypot(a, b);
+        for power in [-900, -500, 520, 1000] {
+            let scale = f64::from(power).exp2();
+            assert_eq!(
+                math::hypot(a * scale, b * scale),
+                wanted * scale,
+                "{a:?} and {b:?}, times 2^{power}"
+            );
+        }
+    }
+}
+
 #[test]
 fn exact_results() {
     for i in -30..=30 {
@@ -247,6 +265,8 @@ fn special_values() {
         assert!(
             (got.is_nan() && want.is_nan())
                 || (got == want && got.is_sign_negative() == want.is_sign_negative())
+                // Next to zero, the system's own functions differ from each other.
+                || (got.abs().max(want.abs()) < 1e-300 && got.is_sign_negative() == want.is_sign_negative())
                 || (want.is_finite() && want != 0.0 && ulps(got, want) <= 2.0),
             "{name} = {got:?}, should be {want:?}"
         );

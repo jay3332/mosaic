@@ -1,0 +1,78 @@
+//! Pictures of programs, which Mosaic has painted.
+
+import address.{site}
+import content.{Look, Painted}
+import floor.{laptop}
+import sizes.{sizes}
+
+/// What a component or a small program looks like.
+export component Preview {
+  property label: string
+  /// Whether it is a whole window, which ends where its frame is.
+  property is_window: bool
+  property narrow: Painted
+  property wide: Painted
+  consume sizes
+  computed shown = if window.width >= laptop { wide } else { narrow }
+
+  Box(align: .center, background: color.surface, pad_x: sizes.tile, pad_y: raw 36px) {
+    Image(
+      picture(shown.name),
+      label: label,
+      width: .fill,
+      max_width: shown.width,
+      aspect: shown.width / shown.height,
+      shadow: if is_window {
+        Shadow([ShadowLayer(0px, 0px, 0px, sizes.joint, color.line)])
+      } else {
+        .off
+      },
+    )
+  }
+}
+
+/// The same program with one of several themes.
+export component LookTile {
+  property look: Look
+  /// What it shows in all of them.
+  property says: string
+  Image(
+    picture(self.look.picture.name),
+    label: "$says with the theme ${self.look.theme}",
+    width: .fill,
+    aspect: self.look.picture.width / self.look.picture.height,
+  )
+}
+
+/// A program in a large window and in one like a phone.
+export component Shots {
+  property name: string
+  property title: string
+  consume sizes
+
+  Column(background: color.line, gap: sizes.joint) {
+    Grid(columns: if window.width >= laptop { [1280fr, 390fr] } else { 1 }, gap: sizes.joint) {
+      Image(picture("shots/$name"), label: "$title in a window 1280 pixels wide", aspect: wide)
+      Image(
+        picture("shots/$name-phone"),
+        label: "$title in a window 390 pixels wide, like a phone",
+        aspect: narrow,
+      )
+    }
+    Text(
+      "Painted by Mosaic’s own engine from the program below, in windows 1280 and 390 pixels wide.",
+      font: font.caption,
+      color: color.text_muted,
+      background: color.surface,
+      pad_x: sizes.tile,
+      pad_y: raw 12px,
+    )
+  }
+}
+
+/// How wide the pictures of programs are for their height: those in a window, and those like a phone.
+export const wide: float = 1.6
+export const narrow: float = 0.488
+
+/// A picture of a program, which there is for the light and for the dark.
+export func picture(name: string) -> image = .url("$site/$name${if look.dark { "-dark" } else { "" }}.webp")

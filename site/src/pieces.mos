@@ -1,0 +1,167 @@
+//! Pictures made of pieces with straight sides: the logo, the cut that each page has beside its title, and those of the first page.
+
+import sizes.{sizes}
+
+export enum Tint {
+  case violet
+  case green
+  case cyan
+  case indigo
+  case orchid
+
+  /// `color` would hide the colors of the theme in here.
+  computed shade: Color = match self {
+    case violet => color.violet
+    case green => color.green
+    case cyan => color.cyan
+    case indigo => color.indigo
+    case orchid => color.orchid
+  }
+}
+
+/// A piece: its corners, counted in the squares of the picture that it is in.
+export struct Piece {
+  tint: Tint
+  corners: List<(float, float)>
+  /// Lighter or darker than its color by this much lightness.
+  shift: float = 0.0
+}
+
+/// Pieces, and the joints between them.
+export struct Picture {
+  /// How many squares are seen, and how many above and before them aren't.
+  columns: float
+  rows: float
+  start: (float, float) = (0.0, 0.0)
+  pieces: List<Piece>
+  joints: List<List<(float, float)>> = []
+  /// What is seen when the view has another form than the picture: 0 keeps the start or the top in sight, 1 the end or the bottom.
+  hold: (float, float) = (0.5, 0.5)
+}
+
+/// Paints a picture so large that it fills the view, and what is too much is cut off. Pieces whose number is in `faint` are pale.
+export draw Pieces(picture: Picture, joint: Stroke, faint: List<int> = []) {
+  func paint(canvas: Canvas, size: Size) {
+    let square = max(size.width / picture.columns, size.height / picture.rows)
+    let left = (size.width - square * picture.columns) * picture.hold.0 - square * picture.start.0
+    let top = (size.height - square * picture.rows) * picture.hold.1 - square * picture.start.1
+    for (i, piece) in picture.pieces.enumerated() {
+      let tint = if piece.shift == 0.0 { piece.tint.shade } else { piece.tint.shade.lighter(piece.shift) }
+      var path = line(piece.corners, square, left, top)
+      path.close()
+      canvas.fill_path(path, if faint.contains(i) { tint.faded(30%) } else { tint })
+    }
+    for ends in picture.joints { canvas.stroke_path(line(ends, square, left, top), joint) }
+  }
+
+  func line(corners: List<(float, float)>, square: px, left: px, top: px) -> Path {
+    var path = Path()
+    for (i, corner) in corners.enumerated() {
+      let at = Point(left + square * corner.0, top + square * corner.1)
+      if i == 0 { path.move_to(at) } else { path.line_to(at) }
+    }
+    return path
+  }
+}
+
+/// The logo: four columns and three and a half rows, thirteen pieces. They are in the order of `site/pages/pieces.json`.
+export const logo: Picture = Picture(
+  columns: 4,
+  rows: 3.5,
+  pieces: [
+    Piece(.violet, [(0, 0), (1, 0), (1, 1), (0, 1)]),
+    Piece(.green, [(1, 0), (2, 1), (2, 2), (1, 1)]),
+    Piece(.cyan, [(0, 1), (1, 1), (2, 2), (2, 3)]),
+    Piece(.indigo, [(3, 1), (2, 2), (2, 3), (3, 2)]),
+    Piece(.orchid, [(3, 0), (4, 0), (4, 1), (3, 1)]),
+    Piece(.cyan, [(3, 0), (2, 1), (2, 2), (3, 1)]),
+    Piece(.violet, [(0, 1), (0.5, 1.5), (0.5, 3), (0, 2.5)]),
+    Piece(.green, [(0.5, 1.5), (1, 2), (1, 3.5), (0.5, 3)]),
+    Piece(.green, [(3, 1), (4, 1), (3, 2)]),
+    Piece(.cyan, [(3, 2), (3.5, 1.5), (3.5, 3), (3, 3.5)]),
+    Piece(.violet, [(4, 1), (3.5, 1.5), (3.5, 3), (4, 2.5)]),
+    Piece(.indigo, [(0, 2.5), (1, 3.5), (0, 3.5)]),
+    Piece(.green, [(4, 2.5), (4, 3.5), (3, 3.5)]),
+  ],
+  joints: [
+    [(0, 1), (1, 1)],
+    [(3, 1), (4, 1)],
+    [(1, 0), (1, 1)],
+    [(3, 0), (3, 3.5)],
+    [(1, 2), (1, 3.5)],
+    [(2, 1), (2, 3)],
+    [(0.5, 1.5), (0.5, 3)],
+    [(3.5, 1.5), (3.5, 3)],
+    [(1, 0), (2, 1), (3, 0)],
+    [(1, 1), (2, 2), (3, 1)],
+    [(0, 1), (2, 3), (4, 1)],
+    [(0, 2.5), (1, 3.5)],
+    [(4, 2.5), (3, 3.5)],
+  ],
+)
+
+/// One piece of a picture alone, in the middle of a square that is just large enough for it.
+export func alone(piece: Piece) -> Picture {
+  let across = piece.corners.map(c => c.0)
+  let down = piece.corners.map(c => c.1)
+  let width = across.max() - across.min()
+  let height = down.max() - down.min()
+  let side = max(width, height)
+  return Picture(
+    columns: side,
+    rows: side,
+    start: (across.min() - (side - width) / 2, down.min() - (side - height) / 2),
+    pieces: [piece],
+  )
+}
+
+/// The cut beside the title of a page. The same number always gives the same one, and neighbors differ in form and color.
+export func cut_of(number: int) -> Picture {
+  let tints = Tint.cases
+  let first = tints[(number * 2 + 2) % 5]
+  let second = tints[(number * 2 + 3 + number % 3) % 5]
+  let pieces = match number % 6 {
+    case 0 => [Piece(first, [(-1, -2), (4, 3), (2, 3), (-3, -2)])]
+    case 1 => [
+      Piece(first, [(0, 0), (1.5, 1.5), (1.5, 3), (0, 1.5)]),
+      Piece(second, [(3, 0), (1.5, 1.5), (1.5, 3), (3, 1.5)]),
+    ]
+    case 2 => [Piece(first, [(0, 0), (3, 0), (0, 3)])]
+    case 3 =>
+      [Piece(first, [(4, -1), (0, 3), (-2, 3), (2, -1)]), Piece(second, [(6, -1), (2, 3), (4, 3), (8, -1)])]
+    case 4 => [
+      Piece(first, [(0, -1), (2, 1), (0, 3), (-1.5, 3), (0.5, 1), (-1.5, -1)]),
+      Piece(second, [(0, -1), (1.5, -1), (3.5, 1), (1.5, 3), (0, 3), (2, 1)]),
+    ]
+    case _ =>
+      [Piece(first, [(0, 0), (1.5, 0), (1.5, 3), (0, 3)]), Piece(second, [(1.5, 0), (4.5, 3), (1.5, 3)])]
+  }
+  return Picture(
+    columns: 3,
+    rows: 2,
+    pieces: pieces,
+    joints: pieces.map(p => p.corners.concat([p.corners[0]])),
+  )
+}
+
+/// The piece of a page, as a tile.
+export component PagePiece {
+  property number: int
+  /// A band above the title, where there is no room beside it.
+  property is_flat: bool = false
+  consume sizes
+  Pieces(
+    picture: cut_of(number),
+    width: .fill,
+    min_height: if is_flat { 72px } else { self.width / 1.5 },
+    joint: Stroke(sizes.joint, color.line),
+    background: color.surface,
+    clip: true,
+    hidden: true,
+  )
+}
+
+/// The logo in its own colors, with joints that let through what is behind it.
+export component Mark {
+  Pieces(picture: logo, joint: Stroke(1px, color.surface), width: 30px, height: 26.25px, hidden: true)
+}

@@ -1,0 +1,18 @@
+//! paint 354 fit --files pictures
+
+export component Preview {
+  consume files
+  async computed photo = files.read_bytes("lake.webp")
+  Column(background: color.surface_raised, border: color.line, radius: radius.lg, clip: true) {
+    if let data = photo.value {
+      Image(image.bytes(data), label: "A small cabin by a lake at sunrise", aspect: 1.6)
+    }
+    Row(pad: space.lg, gap: space.md) {
+      Column(fill: true) {
+        Text("Cabin by the lake", font: font.heading)
+        Text("Sleeps four, a rowing boat is yours", font: font.small, color: color.text_muted)
+      }
+      Text("€85", font: font.heading.numeric)
+    }
+  }
+}

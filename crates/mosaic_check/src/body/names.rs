@@ -898,7 +898,10 @@ impl<'a> Body<'_, 'a> {
             Def::Other(id) if self.c.others[id].is_gesture() => {
                 diagnostic = diagnostic.note(attaches(text));
             }
-            Def::Other(id) if self.c.others[id].is_view() && !self.is_constant => {
+            Def::Other(id)
+                if (self.c.others[id].is_view() || self.c.others[id].is_service())
+                    && !self.is_constant =>
+            {
                 let sig = self.c.view_sig(id);
                 let is_enough = sig.is_some_and(|sig| {
                     sig.sig.params.iter().all(|p| p.has_default)

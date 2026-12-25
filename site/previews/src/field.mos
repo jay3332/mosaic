@@ -1,0 +1,19 @@
+//! paint 354 fit
+
+export component Preview {
+  state width = "30"
+  state height = "40"
+  state wood = "Walnut"
+  Column(gap: space.lg) {
+    Field(label: "Size of the picture", hint: "The frame adds 2 cm on each side") {
+      Row(gap: space.sm) {
+        TextField(label: "Width", hide_label: true, value: bind width, input: .number, fill: true) { "cm" }
+        Text("by", font: font.small, color: color.text_muted)
+        TextField(label: "Height", hide_label: true, value: bind height, input: .number, fill: true) { "cm" }
+      }
+    }
+    Field(label: "Wood") {
+      Segments(label: "Wood", options: ["Oak", "Walnut", "Beech"], name: w => w, value: bind wood)
+    }
+  }
+}

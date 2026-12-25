@@ -375,8 +375,10 @@ impl<'a> Body<'_, 'a> {
         if want == TypeTable::ERROR || !self.c.is_open(ret) {
             return None;
         }
-        if !matches!(self.c.kind(ret), Ty::Optional(_)) {
-            want = self.c.below_optionals(want);
+        if !matches!(self.c.kind(ret), Ty::Optional(_))
+            && let Ty::Optional(inner) = *self.c.kind(want)
+        {
+            want = inner;
         }
         want = self.c.underlying(want);
         if matches!(self.c.kind(ret), Ty::Infer(_)) {
@@ -546,6 +548,7 @@ impl<'a> Body<'_, 'a> {
             let found = self.value(value, None);
             if !self.unify_argument(ty, found.ty, known) {
                 *failed = true;
+                self.wrong_argument(sig, param, types[param], known, &found, value);
             }
             arg.found = Some(found);
         }

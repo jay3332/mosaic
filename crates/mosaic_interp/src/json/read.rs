@@ -259,7 +259,7 @@ impl Reader<'_, '_, '_> {
             let place = last.get_mut(&key).expect("every key was inserted");
             if matches!(place, Value::Int(last) if *last == value as i64) {
                 let read = self.value(item, value).at(|| self.name(value - 1));
-                *last.get_mut(&key).expect("every key was inserted") = Value::some(read?);
+                *last.get_mut(&key).expect("every key was inserted") = read?;
             }
         }
         match wrong {

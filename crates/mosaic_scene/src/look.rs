@@ -250,6 +250,7 @@ pub(crate) fn text_style(font: &Font, fonts: &mut FontDb) -> TextStyle {
         italic: font.italic,
         tracking: font.tracking,
         tabular: font.tabular,
+        ligatures: font.ligatures,
         color: 0,
     }
 }
