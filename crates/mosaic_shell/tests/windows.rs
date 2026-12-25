@@ -1101,8 +1101,8 @@ fn the_accent_and_the_size_of_text_change() {
         "TextScaleFactor",
         150,
     );
-    // SAFETY: as above.
-    unsafe { PostMessageW(d.window, WM_SETTINGCHANGE, 0, 0) };
+    // SAFETY: as above. It can't be posted, because there could be a pointer.
+    unsafe { SendMessageW(d.window, WM_SETTINGCHANGE, 0, 0) };
     d.probe.wait_for(&["appearance", "text_scale: 1.5"]);
     drop((accent, size));
 }
