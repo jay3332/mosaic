@@ -252,8 +252,8 @@ pub struct Compute {
     /// Kernels on the card and how fast it is with them, and those that it doesn't take.
     programs: Vec<(u64, Result<Program, Trouble>, Pace)>,
     costs: Costs,
-    /// Costs that were remembered, and for which card.
-    remembered: Option<(String, Costs)>,
+    /// The card for which these are, as long as there is none: the one that was lost, or that of an earlier run of the program.
+    measured: Option<String>,
     threads: usize,
     only: Option<Place>,
     reports: Vec<String>,
@@ -327,7 +327,7 @@ impl Compute {
             generation: 0,
             programs: Vec::new(),
             costs: Costs::default(),
-            remembered: None,
+            measured: None,
             threads: processor::threads(),
             only: None,
             reports: Vec::new(),
@@ -347,11 +347,10 @@ impl Compute {
 
     /// What is worth keeping until the program runs again: how fast which kernels are.
     pub fn memory(&self) -> String {
-        match (&self.card, &self.remembered) {
-            (Some(card), _) => [card.name(), "\n", &self.costs.write()].concat(),
-            // This time nothing needed the card.
-            (None, Some((name, _))) => [name, "\n", &self.costs.write()].concat(),
-            (None, None) => String::new(),
+        let card = self.card.as_ref().map(|card| card.name());
+        match card.or(self.measured.as_deref()) {
+            Some(name) => [name, "\n", &self.costs.write()].concat(),
+            None => String::new(),
         }
     }
 
@@ -359,9 +358,8 @@ impl Compute {
     /// there is another card now.
     pub fn remember(&mut self, memory: &str) {
         let (name, costs) = memory.split_once('\n').unwrap_or_default();
-        let costs = Costs::read(costs);
-        self.costs = costs.clone();
-        self.remembered = Some((name.into(), costs));
+        self.costs = Costs::read(costs);
+        self.measured = Some(name.into());
     }
 
     /// Everything that went wrong with the card since this was asked last, for a log. Nothing here is an error for the program.
@@ -544,7 +542,7 @@ impl Compute {
             match (self.connect)() {
                 Ok(None) => {}
                 Ok(Some(card)) => {
-                    if let Some((name, _)) = self.remembered.take()
+                    if let Some(name) = self.measured.take()
                         && name != card.name()
                     {
                         self.costs = Costs::default();
@@ -571,8 +569,10 @@ impl Compute {
     fn trouble(&mut self, trouble: Trouble) {
         let (Trouble::Lost(text) | Trouble::Refused(text)) = &trouble;
         self.report(text.clone());
-        if matches!(trouble, Trouble::Lost(_)) && self.card.is_some() {
-            self.card = None;
+        if matches!(trouble, Trouble::Lost(_))
+            && let Some(card) = self.card.take()
+        {
+            self.measured = Some(card.name().into());
             self.generation += 1;
             self.programs.clear();
             self.tries = self.tries.saturating_sub(1);

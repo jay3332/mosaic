@@ -29,6 +29,8 @@ struct Fate {
     /// How often an answer isn't ready.
     slow: Cell<u32>,
     connected: Cell<u32>,
+    /// Whether the next card is another one.
+    is_other: Cell<bool>,
     /// Memory and work that nobody has given back.
     buffers: Cell<i32>,
     work: Cell<i32>,
@@ -123,7 +125,11 @@ impl Drop for Fake {
 
 impl Card for Fake {
     fn name(&self) -> &str {
-        "made up"
+        if self.fate.is_other.get() {
+            "another"
+        } else {
+            "made up"
+        }
     }
     fn latency(&self) -> f64 {
         1000.0
@@ -625,6 +631,30 @@ fn the_faster_place_is_found_and_remembered() {
     third.remember(&memory.replace("made up", "another"));
     assert_eq!(third.card_name().as_deref(), Some("made up"));
     assert_eq!(third.costs, crate::costs::Costs::default());
+}
+
+/// After a loss, what was measured is still that of the card that is gone.
+#[test]
+fn costs_belong_to_the_card_that_showed_them() {
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    let mut compute = compute(&fate);
+    let cost = crate::costs::Cost {
+        one: 10.0,
+        many: 1.0,
+        card: 0.5,
+    };
+    compute.costs.set(kernel.key, cost);
+    assert_eq!(compute.card_name().as_deref(), Some("made up"));
+    let memory = compute.memory();
+    compute.lose();
+    assert_eq!(compute.memory(), memory);
+    // It comes back.
+    assert_eq!(compute.card_name().as_deref(), Some("made up"));
+    assert_eq!(compute.costs.get(kernel.key), cost);
+    compute.lose();
+    fate.is_other.set(true);
+    assert_eq!(compute.card_name().as_deref(), Some("another"));
+    assert_eq!(compute.costs, crate::costs::Costs::default());
 }
 
 /// A kernel only for the processor. Its items take as many nanoseconds of the made-up time as they say.
