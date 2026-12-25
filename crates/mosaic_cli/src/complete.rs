@@ -7,6 +7,7 @@ use std::ffi::OsString;
 
 use mosaic_tools::dependencies::Dependencies;
 use mosaic_tools::docs::Library;
+use mosaic_tools::stage;
 use mosaic_tools::{Exit, Failure, Loader, Project, Workspace};
 
 use crate::arguments::{COMMON, Call, Command, Value};
@@ -63,7 +64,7 @@ fn candidates(commands: &'static [Command], words: &[String]) -> Vec<(String, St
     let mut only_arguments = false;
     for word in before {
         let own = command.map_or(&[][..], |command| command.options);
-        if expected.take().is_some() {
+        if expected.take().is_some_and(|value| value.takes(word.as_ref())) {
             continue;
         }
         if word == "--" && !only_arguments {
@@ -86,8 +87,15 @@ fn candidates(commands: &'static [Command], words: &[String]) -> Vec<(String, St
         }
     }
     let own = command.map_or(&[][..], |command| command.options);
-    let found = if let Some(value) = expected {
-        values(&value)
+    let only = expected.filter(|value| !matches!(value, Value::Maybe(_)));
+    let found = if let Some(value) = only {
+        // The last of several, with those before it.
+        let before = match value {
+            Value::Several(..) => last.rfind(',').map_or("", |at| &last[..=at]),
+            _ => "",
+        };
+        let found = values(&value).into_iter();
+        found.map(|(word, about)| (format!("{before}{word}"), about)).collect()
     } else if let Some((option, _)) = last.split_once('=').filter(|_| last.starts_with("--")) {
         let found = own
             .iter()
@@ -113,7 +121,9 @@ fn candidates(commands: &'static [Command], words: &[String]) -> Vec<(String, St
             Some(command) => {
                 let last = command.arguments.last().filter(|argument| argument.many);
                 let argument = command.arguments.get(arguments).or(last);
-                argument.map_or(Vec::new(), |argument| values(&argument.value))
+                let mut found = expected.as_ref().map_or(Vec::new(), values);
+                found.extend(argument.map_or(Vec::new(), |argument| values(&argument.value)));
+                found
             }
         }
     };
@@ -131,8 +141,51 @@ fn values(value: &Value) -> Vec<(String, String)> {
             .iter()
             .map(|word| ((*word).into(), String::new()))
             .collect(),
-        Value::Word(_, all) => all(),
+        Value::Word(_, all) | Value::Several(_, all) => all(),
+        Value::PathOr(_, all) => {
+            let mut found = all();
+            found.push((FILES.into(), String::new()));
+            found
+        }
+        Value::Maybe(word) => vec![((*word).into(), String::new())],
     }
+}
+
+/// The package around the current folder, for a key that is pressed: that must not wait for the network, or write a file.
+fn here() -> Option<Workspace> {
+    let loader = Loader {
+        offline: true,
+        save_lock: false,
+        ..Loader::default()
+    };
+    Workspace::open_with(".".as_ref(), loader).ok()
+}
+
+/// The components of the package around the current folder.
+pub fn components() -> Vec<(String, String)> {
+    here().map_or(Vec::new(), |workspace| stage::components(&workspace))
+}
+
+/// The themes that there are.
+pub fn themes() -> Vec<(String, String)> {
+    let workspace = here().unwrap_or_else(|| Workspace::in_memory(""));
+    stage::themes(&workspace)
+}
+
+/// Implementations of services that the package has, as `http=FakeHttp`.
+pub fn stand_ins() -> Vec<(String, String)> {
+    let workspace = here().unwrap_or_else(|| Workspace::in_memory(""));
+    stage::stand_ins(&workspace)
+}
+
+/// Sizes that are common.
+pub fn sizes() -> Vec<(String, String)> {
+    let all = [
+        ("390x844", "a phone"),
+        ("820x1180", "a tablet"),
+        ("1280x800", "a window on a desk"),
+    ];
+    all.map(|(size, about)| (size.into(), about.into())).into()
 }
 
 /// The names of all commands.
@@ -171,14 +224,8 @@ pub fn names() -> Vec<(String, String)> {
         });
         pages.collect()
     };
-    // A key that is pressed must not wait for the network, and must not write a file.
-    let loader = Loader {
-        offline: true,
-        save_lock: false,
-        ..Loader::default()
-    };
-    match Workspace::open_with(".".as_ref(), loader) {
-        Ok(workspace) => of(Library::of(&workspace)),
-        Err(_) => of(Library::new(&Project::new())),
+    match here() {
+        Some(workspace) => of(Library::of(&workspace)),
+        None => of(Library::new(&Project::new())),
     }
 }

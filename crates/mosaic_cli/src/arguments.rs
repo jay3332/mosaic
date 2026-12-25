@@ -7,6 +7,7 @@
 mod tests;
 
 use std::ffi::{OsStr, OsString};
+use std::iter::Peekable;
 use std::path::PathBuf;
 
 use mosaic_base::diagnostic::closest;
@@ -50,7 +51,7 @@ pub struct Argument {
 }
 
 /// An option. All start with `--`, and one that is used every day can have a letter.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Opt {
     /// The name, without `--`.
     pub name: &'static str,
@@ -73,6 +74,12 @@ pub enum Value {
     Choice(&'static [&'static str]),
     /// Anything, with a name for the help. The function gives what fits to what has been typed, for completions.
     Word(&'static str, fn() -> Vec<(String, String)>),
+    /// The same, or a file or folder.
+    PathOr(&'static str, fn() -> Vec<(String, String)>),
+    /// The same as a word, but there can be several with commas in between, and an option that is there twice has both.
+    Several(&'static str, fn() -> Vec<(String, String)>),
+    /// This word, or nothing.
+    Maybe(&'static str),
 }
 
 impl Value {
@@ -82,8 +89,13 @@ impl Value {
             Self::Path => "path".into(),
             Self::Folder => "folder".into(),
             Self::Choice(words) => words.join("|"),
-            Self::Word(name, _) => (*name).into(),
+            Self::Word(name, _) | Self::PathOr(name, _) | Self::Several(name, _) | Self::Maybe(name) => (*name).into(),
         }
+    }
+
+    /// Whether an option takes the word after it.
+    pub fn takes(&self, word: &OsStr) -> bool {
+        !matches!(self, Self::Maybe(only) if word != *only)
     }
 }
 
@@ -126,12 +138,14 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("icon", "icons"),
     ("info", "doctor"),
     ("init", "new"),
+    ("inspect", "tree"),
     ("install", "add"),
     ("lint", "check"),
     ("ls", "outline"),
     ("outdated", "update"),
     ("rm", "remove"),
     ("search", "docs"),
+    ("snapshot", "tree"),
     ("symbols", "outline"),
     ("typecheck", "check"),
     ("uninstall", "remove"),
@@ -171,7 +185,7 @@ impl Call {
             options: Vec::new(),
             arguments: Vec::new(),
         };
-        let mut words = words.into_iter();
+        let mut words = words.into_iter().peekable();
         let mut only_arguments = false;
         while let Some(word) = words.next() {
             let text = word.to_str().unwrap_or_default();
@@ -196,7 +210,7 @@ impl Call {
         &mut self,
         commands: &'static [Command],
         text: &str,
-        words: &mut dyn Iterator<Item = OsString>,
+        words: &mut Peekable<impl Iterator<Item = OsString>>,
     ) -> Result<(), Failure> {
         let (name, given) = match text.split_once('=') {
             Some((name, value)) => (name, Some(value.to_owned())),
@@ -224,7 +238,11 @@ impl Call {
                     Failure::usage(message).hint(format!("Write only `--{}`.", option.name))
                 );
             }
+            (Some(Value::Maybe(only)), Some(given)) if given != *only => {
+                return Err(not_among(&format!("`--{}`", option.name), given.as_ref(), &[only]));
+            }
             (Some(_), Some(given)) => Some(OsString::from(given)),
+            (Some(Value::Maybe(only)), None) => words.next_if(|word| word == only),
             (Some(kind), None) => match words.next() {
                 Some(next) => Some(next),
                 None => {
@@ -252,6 +270,16 @@ impl Call {
                 };
             }
             name => {
+                let mut value = value;
+                if let Some(Value::Several(..)) = option.value
+                    && let Some((_, Some(before))) = self.options.iter().find(|(known, _)| *known == name)
+                    && let Some(more) = &mut value
+                {
+                    let mut all = before.clone();
+                    all.push(",");
+                    all.push(&more);
+                    *more = all;
+                }
                 self.options.retain(|(known, _)| *known != name);
                 self.options.push((name, value));
             }
@@ -349,6 +377,12 @@ impl Call {
         value
             .as_ref()
             .map(|value| value.to_string_lossy().into_owned())
+    }
+
+    /// All options that were given, with their values as text, which are empty for those that have none.
+    pub fn options(&self) -> impl Iterator<Item = (&'static str, String)> {
+        let text = |value: &Option<OsString>| value.as_ref().map_or(String::new(), |v| v.to_string_lossy().into_owned());
+        self.options.iter().map(move |(name, value)| (*name, text(value)))
     }
 
     /// The first argument as a path, or the current folder.

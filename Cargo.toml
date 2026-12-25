@@ -23,6 +23,8 @@ mosaic_solver = { path = "crates/mosaic_solver" }
 mosaic_check = { path = "crates/mosaic_check" }
 mosaic_package = { path = "crates/mosaic_package" }
 mosaic_scene = { path = "crates/mosaic_scene" }
+mosaic_interp = { path = "crates/mosaic_interp" }
+mosaic_locale = { path = "crates/mosaic_locale" }
 mosaic_tools = { path = "crates/mosaic_tools" }
 mosaic_lsp = { path = "crates/mosaic_lsp" }
 

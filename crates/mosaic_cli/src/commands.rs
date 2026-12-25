@@ -6,6 +6,7 @@ mod check;
 mod dependencies;
 mod lsp;
 mod package;
+mod seeing;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
@@ -17,6 +18,13 @@ const IN: Opt = Opt {
     about: "The folder of the package to change. Without it, the package around the current folder",
     value: Some(Value::Folder),
 };
+
+const TREE: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
+    name: "source",
+    letter: None,
+    about: "Also says where each view is in the source",
+    value: None,
+}]);
 
 /// All commands, in the order in which somebody meets them.
 pub const COMMANDS: &[Command] = &[
@@ -111,6 +119,17 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic fmt src",
         run: package::fmt,
+    },
+    Command {
+        name: "tree",
+        about: "Shows what is on the screen as text, with what people will have trouble with",
+        details: "Each view is a line with its name, role, words, place, size and state, so it says nearly everything that a picture \
+                  does. A component is shown by itself: properties that nobody gives get samples, and nothing reaches the network, \
+                  files or the clock.",
+        arguments: &[seeing::WHAT],
+        options: &TREE,
+        example: "mosaic tree src/cards.mos:InviteRow --size 390,1280x800 --dark",
+        run: seeing::tree,
     },
     Command {
         name: "add",

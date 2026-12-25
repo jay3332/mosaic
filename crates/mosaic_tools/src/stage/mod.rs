@@ -1,0 +1,325 @@
+//! A stage: a component, or a whole app, that runs without a window, to be looked at and used by tools.
+//!
+//! Everything that shows a program begins here: `mosaic tree`, `render`, `try`, editors, and the server for agents.
+//!
+//! 1. [`open`] finds what somebody means with `counter.mos`, `InviteRow` or `/message/1`: a [`Workspace`] and a [`Subject`].
+//! 2. [`Surroundings`] say what is around it: properties, size, dark, theme, language, stand-ins for services, time.
+//! 3. [`Stage::open`] checks the program, starts it, and lets it go on until it waits for something.
+//!
+//! ```
+//! use mosaic_tools::Workspace;
+//! use mosaic_tools::stage::{Extent, Stage, Subject, Surroundings};
+//!
+//! let mut workspace = Workspace::in_memory("app");
+//! workspace.set_modules(&[("greeting.mos", "\
+//! export component Greeting {
+//!   property name: string
+//!   \"Hello, $name\"
+//! }
+//! ")]);
+//! let subject = Subject::find(&workspace, "Greeting")?;
+//! let around = Surroundings { size: Some(Extent { width: 200.0, height: None }), ..Surroundings::default() };
+//! let mut stage = Stage::open(&workspace, &subject, &around)?;
+//! assert!(stage.stop().is_none());
+//! assert!(stage.session().tree().contains("\"Hello, Ana de Vries\""));
+//! // Nobody has said what the name is, so it was made up, and is the same every time.
+//! assert_eq!(stage.samples()[0].0, "name");
+//!
+//! // Another one with the same program, which isn't checked again.
+//! let dark = Surroundings { dark: true, ..around };
+//! let mut other = Stage::open(&workspace, &subject, &dark)?;
+//! assert!(other.session().picture() != stage.session().picture());
+//!
+//! // After an edit, the state stays.
+//! workspace.set_modules(&[("greeting.mos", "\
+//! export component Greeting {
+//!   property name: string
+//!   \"Good morning, $name\"
+//! }
+//! ")]);
+//! stage.reload(&workspace)?;
+//! assert!(stage.session().tree().contains("Good morning"));
+//! # Ok::<_, mosaic_tools::stage::Refusal>(())
+//! ```
+//!
+//! # What a stage promises
+//!
+//! - **The same every time.** Clocks, random numbers and made-up values are always the same, and nothing depends on the
+//!   machine.
+//! - **Nothing gets out.** The network, files and foreign code are never reached. What the program asked for is in
+//!   [`Stage::unanswered`], and what waits for it shows how it waits. A stand-in answers: `services` in the surroundings.
+//! - **It ends.** Code that never ends is stopped, and [`Stage::stop`] says where.
+//! - **Only what matters counts.** A program with errors isn't run, and [`Refusal::Errors`] leads to what `mosaic check` says.
+//!   But errors in files that the subject doesn't need, directly or through others, don't prevent it: it runs without those
+//!   files, and [`Play::left_out`] names them.
+//!
+//! # What it costs
+//!
+//! Checking is what takes time, and happens once after each change: the [`Workspace`] keeps the result, of which every stage only
+//! copies what its subject reaches. Of the library, only what the program uses is checked at all.
+//!
+//! # For what comes later
+//!
+//! - `mosaic run` has windows and a world outside of its own, so it takes the [`Play`] and not the stage.
+//! - `mosaic test` and `mosaic approve` run the tests of a program with `mosaic_interp::tools::run_tests`. They need the checked
+//!   program like a stage does, and are to be the third thing that `script.rs` makes of it.
+//! - A test called `sample` is to give values for properties, in place of those made from types. Both wait for the checker to
+//!   compile `test` blocks.
+
+mod for_now;
+mod notes;
+mod offstage;
+mod script;
+mod seen;
+mod subject;
+mod surroundings;
+#[cfg(test)]
+mod tests;
+mod tree;
+
+use mosaic_base::Span;
+use mosaic_interp::data::Data;
+use mosaic_interp::tools::{Restored, Session, sample};
+use mosaic_interp::{Code, Options};
+use mosaic_scene::Size;
+
+pub use notes::{Notes, Stop};
+pub use offstage::Offstage;
+pub use script::Play;
+pub(crate) use script::Script;
+pub use seen::{Seen, Sight};
+pub use subject::{Subject, components, open, stand_ins, themes};
+pub use surroundings::{Extent, Setting, Surroundings, Time};
+pub use tree::{Tree, TreeLine};
+
+use crate::answer::{Answer, Failure};
+use crate::report::View;
+use crate::workspace::Workspace;
+
+/// How high a window is before anybody knows what is in it: like a phone.
+const HIGH: f32 = 844.0;
+
+/// Steps of the program after which it counts as endless. That is about a second.
+const STEPS: u64 = 100_000_000;
+
+/// Why something can't be shown.
+#[derive(Clone, Debug)]
+pub enum Refusal {
+    /// Something was asked for that isn't there or makes no sense.
+    Failure(Failure),
+    /// The program has errors. [`Workspace::report`] with this view has them.
+    Errors(View),
+}
+
+impl Refusal {
+    /// The answer to give in place of what was asked for. For errors, it is that of `mosaic check`.
+    pub fn answer<'a>(&'a self, workspace: &'a Workspace) -> Box<dyn Answer + 'a> {
+        match self {
+            Self::Failure(failure) => Box::new(failure.clone()),
+            Self::Errors(view) => Box::new(workspace.report(*view)),
+        }
+    }
+}
+
+impl From<Failure> for Refusal {
+    fn from(failure: Failure) -> Self {
+        Self::Failure(failure)
+    }
+}
+
+/// A program that runs without a window. The [module](self) says more.
+///
+/// Its [session](Self::session) does the rest: it takes actions, lets time pass, and gives trees, pictures and problems.
+pub struct Stage {
+    play: Play,
+    session: Session,
+}
+
+impl Stage {
+    /// Shows something of a program, which goes on until it waits. If it stops, that is in [`Self::stop`].
+    pub fn open(workspace: &Workspace, subject: &Subject, around: &Surroundings) -> Result<Self, Refusal> {
+        Ok(Self::of(Play::new(workspace, subject, around)?)?)
+    }
+
+    /// Shows what is ready.
+    pub fn of(mut play: Play) -> Result<Self, Failure> {
+        let mut session = start(&play)?;
+        if play.around.text_scale != 1.0 {
+            play.setup.tokens = larger_text(&mut session, play.around.text_scale);
+            session = start(&play)?;
+        }
+        if play.size().height.is_none() {
+            let size = Size::new(play.setup.size.width, height(&mut session));
+            session.resize(size);
+        }
+        Ok(Self { play, session })
+    }
+
+    /// Goes on with the program as it is now, after a change in the workspace. State stays where it still fits, as in
+    /// [`Session::reload`]. If this fails, nothing has happened to the stage.
+    pub fn reload(&mut self, workspace: &Workspace) -> Result<Restored, Refusal> {
+        let play = Play::new(workspace, &self.play.subject, &self.play.around)?;
+        let restored = self.session.reload(play.program.clone());
+        let restored = restored.map_err(|wrong| Failure::usage(wrong.to_string()))?;
+        let tokens = std::mem::take(&mut self.play.setup.tokens);
+        self.play = play;
+        self.play.setup.tokens = tokens;
+        Ok(restored)
+    }
+
+    /// The program that runs.
+    pub fn session(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
+    /// What is shown, and what is around it.
+    pub fn play(&self) -> &Play {
+        &self.play
+    }
+
+    /// What is outside of the program: its files, what it has printed, and what it waits for.
+    pub fn outside(&mut self) -> &mut Offstage {
+        let outside = self.session.platform();
+        outside.expect("a stage begins with it, and a session keeps its platform")
+    }
+
+    /// What is shown, for a heading: `InviteRow`, or `Mail /message/1` for an app. With several windows also the title of this one.
+    pub fn name(&mut self) -> String {
+        let mut name = match (&self.play.subject, &self.play.program.app) {
+            (Subject::App(place), Some(app)) => match place {
+                Some(place) => format!("{} {place}", app.name),
+                None => app.name.to_string(),
+            },
+            (subject, _) => subject.to_string(),
+        };
+        if self.session.windows().len() > 1 {
+            let window = self.session.window();
+            let titles = &self.outside().memory.titles;
+            let title = titles.iter().rev().find(|(of, _)| *of == window);
+            if let Some((_, title)) = title {
+                name.push_str(&format!(" {title:?}"));
+            }
+        }
+        name
+    }
+
+    /// What is on the window of the session.
+    pub fn tree(&self) -> Tree {
+        Tree::of(&self.session, &self.play)
+    }
+
+    /// What is wrong on that window, and what isn't as it would be outside.
+    pub fn notes(&mut self) -> Notes {
+        let problems = self.session.problems(self.play.around.touch);
+        let problems = problems.into_iter().map(|problem| {
+            let place = self.session.source_of(problem.node);
+            (problem, place)
+        });
+        let problems = problems.collect();
+        let made_up = self.samples().into_iter();
+        Notes {
+            problems,
+            stop: self.stop(),
+            made_up: made_up.map(|(name, value)| (name, value.to_string())).collect(),
+            unanswered: self.unanswered(),
+            printed: self.outside().memory.printed.clone(),
+            left_out: self.play.left_out.clone(),
+            sources: self.play.sources.clone(),
+        }
+    }
+
+    /// Why the program has stopped, if it has.
+    pub fn stop(&self) -> Option<Stop> {
+        let trap = self.session.stopped()?;
+        let message = match trap.code() {
+            Code::Interrupted => "this doesn't end, or needs far too long".to_owned(),
+            _ => trap.message().to_owned(),
+        };
+        let hint = match trap.code() {
+            Code::Unsupported => self.play.missing(&message),
+            _ => None,
+        };
+        Some(Stop {
+            code: trap.code().name(),
+            message,
+            hint,
+            // Something without a place in the program has an empty one.
+            span: trap.span().filter(|span| *span != Span::default()),
+        })
+    }
+
+    /// Values that were made up because nobody gave them: properties by name.
+    pub fn samples(&mut self) -> Vec<(String, Data)> {
+        let program = self.play.program.clone();
+        let path = self.play.setup.component.as_deref();
+        let Some(comp) = program.comps.iter().find(|comp| Some(comp.path.as_str()) == path) else {
+            return Vec::new();
+        };
+        let props = comp.props.iter().filter(|prop| prop.default.is_none());
+        let cells = props.map(|prop| &comp.cells[prop.cell]);
+        let given = &self.play.around.props;
+        let open = cells.filter(|cell| !given.iter().any(|(name, _)| cell.name == name.as_str()));
+        let open: Vec<_> = open.map(|cell| (cell.name.to_string(), cell.ty)).collect();
+        let runtime = self.session.runtime();
+        let sampled = open.into_iter().filter_map(|(name, ty)| {
+            let value = sample(runtime, ty, &name)?;
+            Some((name, value))
+        });
+        sampled.collect()
+    }
+
+    /// What the program has asked for outside of itself and got no answer to: `GET https://example.com/people`.
+    pub fn unanswered(&mut self) -> Vec<String> {
+        self.outside().unanswered.clone()
+    }
+
+    /// Where something is in the source: `src/main.mos:12:3`.
+    pub fn place(&self, span: Span) -> String {
+        self.play.sources.locate(span)
+    }
+}
+
+fn start(play: &Play) -> Result<Session, Failure> {
+    let platform = Box::new(Offstage::new(&play.around));
+    let options = Options {
+        step_limit: Some(STEPS),
+        ..Options::default()
+    };
+    let session = Session::start(play.program.clone(), platform, play.setup.clone(), options);
+    session.map_err(|wrong| Failure::usage(wrong.to_string()))
+}
+
+/// How high the window has to be for what is in it. In front of it can be anything, which gets the usual height.
+fn height(session: &mut Session) -> f32 {
+    let scene = session.scene();
+    let bottom = |node| scene.rect(node).map(|(at, size)| at.y + size.height);
+    let lowest = scene.children(scene.root()).filter_map(bottom).fold(0.0, f32::max);
+    match scene.open_layers().next() {
+        None if lowest >= 1.0 => lowest.ceil(),
+        _ => HIGH,
+    }
+}
+
+/// The tokens for text and controls with larger sizes.
+fn larger_text(session: &mut Session, scale: f32) -> Vec<(String, Data)> {
+    let program = session.program().clone();
+    let names = program.tokens.iter().map(|token| token.name.as_str());
+    let scale = |value: &mut Data| {
+        if let Data::Float(size) = value {
+            *size = (*size * f64::from(scale) * 2.0).round() / 2.0;
+        }
+    };
+    let mut tokens = Vec::new();
+    for name in names.filter(|name| name.starts_with("font.") || name.starts_with("control.")) {
+        let Some(mut value) = session.token(name) else { continue };
+        match &mut value {
+            Data::Struct(_, fields) => {
+                let sizes = fields.iter_mut().filter(|(name, _)| matches!(name.as_str(), "size" | "line"));
+                sizes.for_each(|(_, value)| scale(value));
+            }
+            value => scale(value),
+        }
+        tokens.push((name.to_owned(), value));
+    }
+    tokens
+}
