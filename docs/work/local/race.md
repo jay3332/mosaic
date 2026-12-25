@@ -4,7 +4,11 @@ Updated: 2026-12-25 08:20 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
-**Large projects**, `bench/large`. Begun: a program that writes the same large project for Mosaic and for Slint.
+**Large projects**, `bench/large`. [Its README](../../../bench/large/README.md) says what is measured and how, and what differs between both versions.
+
+- `generate.mjs` writes one interface in both languages, with as many components as asked for, each in a file of its own and each used by others. `mosaic check` and Slint's compiler have no remark, and both look the same.
+- `measure.mjs` measures the preview, the language servers, the compilers alone, and builds for development and for release, with the same steps for both. `--add` puts more rounds to those that are there.
+- `mosaic run`, which this measures, is the one of `local/seeing` (`95c186f7`). `make/` builds native programs in the place of `mosaic build`. It needs the generator for C of the shared branch, `d20460e6` or later: the one on this branch makes C that doesn't compile. So take in the shared branch before you build it.
 
 **Small programs**, `bench/native`:
 
