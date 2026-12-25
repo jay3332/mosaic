@@ -1,7 +1,7 @@
 # A second look at packages
 
 Status: working
-Updated: 2026-12-25 00:59 UTC
+Updated: 2026-12-25 01:07 UTC
 Paths: `crates/mosaic_package`, and this report
 
 Three people read the crate as it was in `41435b3`: (a) as the owner of a hostile repository, (b) as somebody whose computer stops, fills up or does several things at once, (c) as somebody who compares versions, locks and `mosaic.toml` with the specification and with other readers of TOML. They had 73 findings, about 55 different ones. Each was seen again with a test that fails, or by hand where that is said, and then corrected in a commit of its own.
@@ -71,7 +71,7 @@ On x86-64 with Linux, Git 2.43 and four cores. Others were compiling at the same
 
 - `cargo fmt -p mosaic_package --check`: nothing. `cargo clippy -p mosaic_package --all-targets --no-deps -- -D warnings`: nothing. `cargo test -p mosaic_package`: 94 passed. There were 50 before the first correction.
 - `cargo test -p mosaic_check --lib -- package`: 22 passed. `cargo test -p mosaic_tools`: 98 passed, 1 failed. It is `every_template_is_right`: "there is no name `Router` here" in a template. The report of packages-2 has the same failure on the shared branch.
-- CI, run 51689103618 for `cfec9b8`, before *Checked again*: the tests passed, with 91 of `mosaic_package` on Ubuntu and 76 on Windows. The run failed in two places that I haven't touched: `clippy` of Rust 1.100 stops in `mosaic_interp` and says nothing about this crate, and in "Runtime library" `a_screen_reader` and `services` of `mosaic_rt` failed.
+- CI, run 51689103618 for `cfec9b8`, before *Checked again*: the tests passed, with 91 of `mosaic_package` on Ubuntu and 76 on Windows. The run failed in two places that I haven't touched: `clippy` of Rust 1.100 stops in `mosaic_interp` and says nothing about this crate, and in "Runtime library" `a_screen_reader` and `services` of `mosaic_rt` failed. Run 51698144284, after *Checked again*: 94 passed on Ubuntu and 79 on Windows, and the same two places failed.
 - **Nothing to do is 3 to 4 % slower than before.** `idle` with five packages of 100 files each, the programs of `1c2ee77` and now in turn, eight times each, with a load of 24: 0.469 to 0.493 ms at best before, 0.482 to 0.506 ms now. Counted by valgrind (`--tool=callgrind`), it is 2.5 % more instructions: 230.4 million in place of 224.9 for 201 rounds and the start. A first measurement said 2 % and 1.6 %. The first corrections made it 8 % slower, so `2aee65d` and `cfec9b8` make strings, names, times and hashes cheaper.
 - The reader of TOML against Python's `tomllib` with 210,000 random and damaged texts: the only difference is that numbers beyond 64 bits are refused here. 15,000 random changes of `mosaic.toml`: each gave what was wanted, and none was refused. A comment in a line that is removed goes with it, as before.
 - By hand, because a test would take too long or needs another user: the endless and the silent server, a version of 255 MB (it still works), a commit with a message of 1 GB (refused), 20 versions of 250 MB, and nine packages for a user who may start 3 to 80 processes.
@@ -101,7 +101,7 @@ These could still be reached in another way, and are corrected now, each with a 
 - **A process that hangs could still make all others wait for ever** (as b13, `6fb5681`), if it was stopped while it removed what others had left in `packages/work/`. By hand: still waiting after 15 s. Now there are 20 minutes here, too, and the message has its number.
 - **A token in the place of a name was written into `mosaic.toml`** (as a13, `c900e8f`), as in `https://ghp_…@github.com/ana/charts`. Now an address with a name of 26 signs or more that has digits, and isn't a mail address, isn't added. And a password of more than 400 signs was shown in a message, because that was shortened first (`4b9ff8d`).
 - **Without a network** (as a16, `2b4fc27`): each look for packages waited for the server again, up to two minutes, and could end with another commit than the look before. And what was there already was counted twice for the 5,000 versions and 4 GiB. A note with a time that is still to come, from a clock that was wrong, was never asked about again (`1b2d51a`).
-- **On Windows, `mosaic add` could say "Access is denied" or "there is no such file" while another one wrote `mosaic.toml`** (as b3, `9f481dd`). CI found it: `several_changes_at_once` failed in run 51695703426, and had passed in the one before. A lock that isn't there for this moment would also have counted as none. Now the file is read again. Nobody has a Windows here, so only CI can say whether this is enough.
+- **On Windows, `mosaic add` could say "Access is denied" or "there is no such file" while another one wrote `mosaic.toml`** (as b3, `9f481dd`). CI found it: `several_changes_at_once` failed in run 51695703426, and had passed in the one before. A lock that isn't there for this moment would also have counted as none. Now the file is read again. It passed in run 51698144284. Because it only fails sometimes, and nobody has a Windows here, one run doesn't prove that this is enough.
 - A process that was stopped between two steps could leave the mark of a folder that is gone, and the next folder of that name would have had no day (as b8, `e0dc410`). By reading only: there is no test.
 
 ### What nobody tried
