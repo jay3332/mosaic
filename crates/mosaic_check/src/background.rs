@@ -7,8 +7,8 @@
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    CellId, CellKind, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, LocalId, Program, Ty, TyId,
-    TypeTable,
+    CellId, CellKind, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, LocalId, Program, Ty,
+    TyId, TypeTable,
 };
 
 use crate::checker::Checker;
@@ -184,9 +184,10 @@ impl Checker<'_> {
         match info.owner {
             Owner::Extern(id) => {
                 return match self.externs[id].lang {
-                    Some(lang) if !can_leave(lang) => {
-                        Some(Some(format!("is a function of {}, which lives with the window", lang.name())))
-                    }
+                    Some(lang) if !can_leave(lang) => Some(Some(format!(
+                        "is a function of {}, which lives with the window",
+                        lang.name()
+                    ))),
                     _ => {
                         looked.library = true;
                         None
@@ -255,7 +256,10 @@ impl Checker<'_> {
         }
         let ret = self.program.funcs[work.func].ret;
         if let Some(stays) = self.stays(ret, &mut depends) {
-            let message = self.why_not("what this gives can't come back from the background", &stays);
+            let message = self.why_not(
+                "what this gives can't come back from the background",
+                &stays,
+            );
             self.report(Diagnostic::error("background.type", work.given, message));
         }
         let around = self.generic_around(work.within, work.comp);

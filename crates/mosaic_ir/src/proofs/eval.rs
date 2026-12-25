@@ -485,9 +485,7 @@ impl<'p> Walker<'p> {
             ExprKind::ServiceCell(..)
             | ExprKind::Token(_)
             | ExprKind::Known(_)
-            | ExprKind::ViewBlock(_) => {
-                self.unknown(e.ty)
-            }
+            | ExprKind::ViewBlock(_) => self.unknown(e.ty),
             ExprKind::Emit(_, args) => {
                 self.eval_all(args);
                 self.forget_cells();

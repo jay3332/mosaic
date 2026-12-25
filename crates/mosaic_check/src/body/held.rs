@@ -75,11 +75,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Where a work that a value waits for reads a state, and the `await`.
-    fn read_in_work(
-        &self,
-        value: &Expr,
-        state: &(PlaceRoot, Vec<u32>),
-    ) -> Option<(Span, Span)> {
+    fn read_in_work(&self, value: &Expr, state: &(PlaceRoot, Vec<u32>)) -> Option<(Span, Span)> {
         let mut found = None;
         each_expr(value, &mut |e| {
             let ExprKind::Await(task) = &e.kind else {

@@ -63,7 +63,10 @@ pub(crate) fn lift(program: &mut Program) {
             {
                 *func = new.func;
                 let span = e.span;
-                let given = new.takes.iter().map(|(kind, ty)| Expr::new(kind.clone(), *ty, span));
+                let given = new
+                    .takes
+                    .iter()
+                    .map(|(kind, ty)| Expr::new(kind.clone(), *ty, span));
                 captures.extend(given);
             }
         }
@@ -151,7 +154,9 @@ impl Lift<'_> {
         let reads = self.reads_of(func);
         let computed = self.computed(comp, &reads);
         if computed.is_empty() {
-            let takes = reads.iter().map(|read| (kind_of(*read), self.type_of(comp, *read)));
+            let takes = reads
+                .iter()
+                .map(|read| (kind_of(*read), self.type_of(comp, *read)));
             let takes = takes.collect();
             let func = self.version(func, true, comp);
             return Some(Work { func, takes });
@@ -175,7 +180,11 @@ impl Lift<'_> {
         // Everything that isn't computed, also what only the code of a computed value reads.
         let mut plain = BTreeSet::new();
         let codes = computed.iter().map(|cell| self.code_reads(comp, *cell));
-        for read in reads.iter().copied().chain(codes.flatten().collect::<Vec<_>>()) {
+        for read in reads
+            .iter()
+            .copied()
+            .chain(codes.flatten().collect::<Vec<_>>())
+        {
             if !self.is_computed(Some(comp), read) {
                 plain.insert(read);
             }
@@ -184,7 +193,13 @@ impl Lift<'_> {
         let mut takes = Vec::new();
         for read in plain {
             let ty = self.type_of(Some(comp), read);
-            slots.insert(read, (locals.push(local(name_of(self.program, comp, read), ty, span)), ty));
+            slots.insert(
+                read,
+                (
+                    locals.push(local(name_of(self.program, comp, read), ty, span)),
+                    ty,
+                ),
+            );
             takes.push((kind_of(read), ty));
         }
         let mut known = Vec::new();
@@ -192,7 +207,11 @@ impl Lift<'_> {
             let ty = self.program.comps[comp].cells[*cell].ty;
             let ty = self.program.types.intern(Ty::Optional(ty));
             let name = self.program.comps[comp].cells[*cell].name;
-            known.push(Expr::new(ExprKind::Local(locals.push(local(name, ty, span))), ty, span));
+            known.push(Expr::new(
+                ExprKind::Local(locals.push(local(name, ty, span))),
+                ty,
+                span,
+            ));
             takes.push((ExprKind::Known(*cell), ty));
         }
         let captures = locals.len() as u32;
@@ -223,7 +242,10 @@ impl Lift<'_> {
         let inner = Expr::new(ExprKind::Closure(inner, given), ty, span);
         let call = Expr::new(ExprKind::CallValue(Box::new(inner), Vec::new()), ret, span);
         let body = Expr::new(ExprKind::Block(stmts, Some(Box::new(call))), ret, span);
-        let func = self.program.funcs.push(new_func(name, span, locals, captures, ret, body));
+        let func = self
+            .program
+            .funcs
+            .push(new_func(name, span, locals, captures, ret, body));
         Work { func, takes }
     }
 
@@ -248,7 +270,13 @@ impl Lift<'_> {
             slots.insert(*read, (locals.push(local(name, ty, span)), ty));
         }
         let captures = locals.len() as u32;
-        write::VisitorMut::expr(&mut Shift { from: 0, by: captures }, &mut code.expr);
+        write::VisitorMut::expr(
+            &mut Shift {
+                from: 0,
+                by: captures,
+            },
+            &mut code.expr,
+        );
         locals.raw.extend(code.locals.raw);
         self.rewrite(&mut code.expr, &slots, Some(comp));
         let found = locals.push(local(name, ty, span));
@@ -297,7 +325,13 @@ impl Lift<'_> {
         let count = at - first;
         let mut body = std::mem::replace(&mut self.program.funcs[new].body, FuncBody::None);
         if let FuncBody::Expr(body) = &mut body {
-            write::VisitorMut::expr(&mut Shift { from: first, by: count }, body);
+            write::VisitorMut::expr(
+                &mut Shift {
+                    from: first,
+                    by: count,
+                },
+                body,
+            );
             self.rewrite(body, &slots, comp);
         }
         let of = &mut self.program.funcs[new];
@@ -325,7 +359,13 @@ impl Lift<'_> {
             comp: Option<CompId>,
         }
         impl Rewrite<'_, '_> {
-            fn call(&mut self, func: &mut FuncId, is_value: bool, args: &mut Vec<Expr>, span: Span) {
+            fn call(
+                &mut self,
+                func: &mut FuncId,
+                is_value: bool,
+                args: &mut Vec<Expr>,
+                span: Span,
+            ) {
                 if self.lift.is_bound(*func) {
                     let reads = self.lift.reads_of(*func);
                     args.extend(handed(&reads, self.slots, span));
@@ -410,7 +450,10 @@ impl Lift<'_> {
         let (Some(comp), Read::Cell(cell)) = (comp, read) else {
             return false;
         };
-        matches!(self.program.comps[comp].cells[cell].kind, CellKind::Computed(_))
+        matches!(
+            self.program.comps[comp].cells[cell].kind,
+            CellKind::Computed(_)
+        )
     }
 
     /// The computed cells among these and among what those read, each after the ones that it reads.
@@ -425,7 +468,9 @@ impl Lift<'_> {
             fn add(&mut self, reads: &BTreeSet<Read>) {
                 for read in reads {
                     let Read::Cell(cell) = *read else { continue };
-                    if self.lift.is_computed(Some(self.comp), *read) && self.seen.insert(cell.index()) {
+                    if self.lift.is_computed(Some(self.comp), *read)
+                        && self.seen.insert(cell.index())
+                    {
                         self.add(&self.lift.code_reads(self.comp, cell));
                         self.out.push(cell);
                     }
