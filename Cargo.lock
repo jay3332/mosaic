@@ -799,6 +799,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_watch"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "naga"
 version = "27.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
