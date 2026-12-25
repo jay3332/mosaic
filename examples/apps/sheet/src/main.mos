@@ -28,7 +28,6 @@ export component Main {
   consume clipboard
   consume files
   consume toasts
-  consume focus
 
   state area = Area(from: Place(0, 0), to: Place(0, 0))
   state typing: string? = none
@@ -49,7 +48,6 @@ export component Main {
     typing = none
     let next = Place((area.from.column + x).clamp(0, columns - 1), (area.from.row + y).clamp(0, rows - 1))
     area = Area(from: next, to: next)
-    focus.to(next.name)
   }
 
   async func paste() {

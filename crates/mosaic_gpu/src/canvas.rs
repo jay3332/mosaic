@@ -2,7 +2,7 @@
 
 use mosaic_paint::{
     Affine, Blend, BlurredBox, Border, Color, Computed, Coverage, FillRule, Fingerprint,
-    GradientShape, IRect, ImagePaint, Layer, LineStyle, Paint, Painter, Path, PixelShader,
+    GradientShape, IRect, Image, ImagePaint, Layer, LineStyle, Paint, Painter, Path, PixelShader,
     PlacedGlyph, Point, RRect, Rect, Shadow, Span, Stroke,
 };
 
@@ -503,12 +503,19 @@ impl Canvas<'_> {
         let det = f64::from(m.a) * f64::from(m.d) - f64::from(m.b) * f64::from(m.c);
         let scale = (det.abs() * f64::from(width) * f64::from(height) / texels).sqrt();
         let mut image = image.for_scale(scale);
-        while image.width().max(image.height()) > self.r.limit {
+        let mut part = image.pixmap().bounds();
+        while part.width().max(part.height()) > self.r.limit as usize {
+            // Only what can be seen, and with less detail if even that is too much.
+            if let Some(seen) = self.texels(&paint.rect, image, area) {
+                part = seen;
+                break;
+            }
             image = image.for_scale(0.5);
+            part = image.pixmap().bounds();
         }
         let (width, height) = (image.width(), image.height());
         let mut out = Ink::color(0x0101_0101 * u32::from(opacity));
-        let mut place = (0, 0);
+        let place;
         if width.max(height) <= SMALL_PICTURE {
             let key = image.id();
             let entry = match self.r.colors.get(key) {
@@ -522,11 +529,52 @@ impl Canvas<'_> {
             };
             (out.kind, out.page, place) = (ink::ATLAS, entry.0 + 1, entry.1);
         } else {
-            let i = self.r.pictures.get(image, self.device);
+            let i = self.r.pictures.get(image, &part, self.device);
             (out.kind, out.extra) = (ink::EXTRA, Extra::Picture(i));
+            place = (-part.left, -part.top);
         }
         out.record = self.lay(&paint.rect, (width, height), place, area)?;
         Some(out)
+    }
+
+    /// The part of a picture, stretched to a rectangle, that is needed for painting it all over the clip, or at least in
+    /// `area`. It changes only now and then while the picture moves. Nothing if it is too large for a texture.
+    fn texels(&self, rect: &Rect, image: &Image, area: &IRect) -> Option<IRect> {
+        let size = [image.width(), image.height()].map(|v| v as i32);
+        let map = Map::inverse(&self.r.state.m)?.then(
+            Point::new(rect.left, rect.top),
+            f64::from(size[0]) / f64::from(rect.width()),
+            f64::from(size[1]) / f64::from(rect.height()),
+        );
+        let limit = self.r.limit as i32;
+        let whole = area.union(&self.r.state.clip.whole);
+        // Large steps, unless that makes it too large.
+        let ways = [(whole, limit / 4), (whole, limit / 16), (*area, limit / 16)];
+        ways.into_iter().find_map(|(area, step)| {
+            let step = step.clamp(1, 1024);
+            let corners = [
+                map.near((area.left, area.top))?.1,
+                map.near((area.right, area.top))?.1,
+                map.near((area.left, area.bottom))?.1,
+                map.near((area.right, area.bottom))?.1,
+            ];
+            // With the neighbors that a pixel between two texels mixes. Beyond the edges, the last ones are repeated.
+            let [(left, right), (top, bottom)] = [0, 1].map(|i| {
+                let low = corners.iter().map(|c| c[i]).fold(f64::INFINITY, f64::min);
+                let high = corners.iter().map(|c| c[i]).fold(f64::MIN, f64::max);
+                let first = (low as i32).saturating_sub(2).clamp(0, size[i] - 1);
+                let end = (high as i32).saturating_add(3).clamp(first + 1, size[i]);
+                let up = end + (step - 1 - (end - 1) % step);
+                (first / step * step, up.min(size[i]))
+            });
+            let fits = (right - left).max(bottom - top) <= limit;
+            fits.then_some(IRect {
+                left,
+                top,
+                right,
+                bottom,
+            })
+        })
     }
 
     /// Describes how pixels near `area` find those of a picture that is stretched to a rectangle, and that begins at `place` in a texture.

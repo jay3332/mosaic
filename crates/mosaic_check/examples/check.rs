@@ -1,7 +1,8 @@
-//! Checks files or folders, and shows what is found: `cargo run -p mosaic_check --example check -- [--ir] [--std] [path…]`.
+//! Checks files or folders, and shows what is found: `cargo run -p mosaic_check --example check -- [--ir] [--opt] [--std] [path…]`.
 //!
 //! Without a path, only the standard library is checked. Each path is a project of its own. `--std` reads the library
-//! from the folder `std` instead of using the one that was built in.
+//! from the folder `std` instead of using the one that was built in. `--opt` shows the program that is left after `mono` and
+//! `opt`.
 
 use std::path::Path;
 use std::time::Instant;
@@ -15,12 +16,13 @@ use mosaic_ir::validate::{Stage, validate};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let show_ir = args.iter().any(|a| a == "--ir");
+    let show_opt = args.iter().any(|a| a == "--opt");
     let read_std = args.iter().any(|a| a == "--std");
     let report = |name: &str, mut project: Project| {
         if read_std {
             update_std(&mut project);
         }
-        report(name, &project, show_ir);
+        report(name, &project, show_ir, show_opt);
     };
     let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if paths.is_empty() {
@@ -61,7 +63,7 @@ fn show(project: &Project, diagnostics: &[Diagnostic]) {
     }
 }
 
-fn report(name: &str, project: &Project, show_ir: bool) {
+fn report(name: &str, project: &Project, show_ir: bool, show_opt: bool) {
     let start = Instant::now();
     let checked = check(project);
     let time = start.elapsed();
@@ -80,7 +82,7 @@ fn report(name: &str, project: &Project, show_ir: bool) {
             println!("  invalid: {error}");
         }
         let options = MonoOptions {
-            keep_all: true,
+            keep_all: !show_opt,
             ..Default::default()
         };
         match mono_with(checked.program, &options) {
@@ -91,6 +93,9 @@ fn report(name: &str, project: &Project, show_ir: bool) {
                 let program = opt(program, &OptOptions::default());
                 for error in validate(&program, Stage::Mono).iter().take(20) {
                     println!("  invalid after opt: {error}");
+                }
+                if show_opt {
+                    println!("{}", mosaic_ir::print::program(&program));
                 }
             }
             Err(error) => println!("  no copies: {}", error.message),

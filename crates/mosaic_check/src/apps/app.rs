@@ -45,13 +45,19 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let module = self.others[id].module;
-            let is_built = root.is_none_or(|root| self.modules[module].package == root);
-            if !is_built || !self.is_looked_at(module) {
+            if root.is_some_and(|root| self.modules[module].package != root) {
+                self.partial.insert(module);
+                continue;
+            }
+            // Which one is the first doesn't depend on what somebody looks at.
+            let earlier = first;
+            first = first.or(Some(ast.name.span));
+            if !self.is_looked_at(module) {
                 self.partial.insert(module);
                 continue;
             }
             self.broken.unit(self.others[id].item.span);
-            if let Some(first) = first {
+            if let Some(first) = earlier {
                 self.report(
                     Diagnostic::error(
                         "app.duplicate",
@@ -63,7 +69,6 @@ impl<'a> Checker<'a> {
                 self.partial.insert(module);
                 continue;
             }
-            first = Some(ast.name.span);
             self.apps.ast = Some(ast);
             self.this_app(module, ast);
         }
@@ -83,6 +88,7 @@ impl<'a> Checker<'a> {
             theme: base,
             dark_theme: base,
             terminal_theme: self.std_theme("TerminalTheme").unwrap_or(base),
+            terminal_dark_theme: base,
             fidelity: Fidelity::default(),
             optimize: Optimize::default(),
             windows: Vec::new(),
@@ -169,7 +175,7 @@ impl<'a> Checker<'a> {
                     "the settings are {}",
                     crate::text::list_of_names(SETTINGS.iter())
                 )));
-            } else if let Err(twice) = once.add(name.name, name.span, "app.setting") {
+            } else if let Some(twice) = once.add(name.name, name.span, "app.setting") {
                 self.report(twice);
                 continue;
             }
@@ -236,7 +242,7 @@ impl<'a> Checker<'a> {
                 }
             };
             let provided = self.provided_by_app(service, value, name.span, module);
-            if let Err(twice) = once.add(name.name, name.span, "app.provide") {
+            if let Some(twice) = once.add(name.name, name.span, "app.provide") {
                 self.report(twice);
             } else if let Some(provided) = provided {
                 found.push((service, provided));

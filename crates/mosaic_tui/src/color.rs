@@ -73,6 +73,18 @@ pub(crate) fn is_faint(line: u32, fill: u32) -> bool {
     is_within(line, fill, 70)
 }
 
+/// Whether a color has a hue that a surface doesn't have. That is how things are chosen or marked in most designs, often
+/// with a color that is nearly as bright.
+pub(crate) fn is_tinted(color: u32, surface: u32) -> bool {
+    let hue = |color: u32| {
+        let all = channels(color);
+        let mean = all.iter().sum::<i32>() / 3;
+        all.map(|v| v - mean)
+    };
+    let (a, b) = (hue(color), hue(surface));
+    (0..3).any(|n| (a[n] - b[n]).abs() >= 14)
+}
+
 fn is_within(a: u32, b: u32, most: i32) -> bool {
     let (a, b) = (channels(a), channels(b));
     (0..3).all(|n| (a[n] - b[n]).abs() <= most)
@@ -185,6 +197,29 @@ mod tests {
                 found <= best * 3 + 900,
                 "{color:08x}: {found} instead of {best}"
             );
+        }
+    }
+
+    #[test]
+    fn tints() {
+        for soft in [
+            0xdbea_feff,
+            0xfee2_e2ff,
+            0xdcfc_e7ff,
+            0xfef3_c7ff,
+            0x172b_4dff,
+        ] {
+            for surface in [0xffff_ffff, 0x1212_12ff, 0xfdf6_e3ff, 0x0f17_2aff] {
+                assert!(is_tinted(soft, surface), "{soft:08x} on {surface:08x}");
+            }
+        }
+        // Another surface of the same design has the same hue.
+        for (a, b) in [
+            (0x1e29_3bff, 0x0f17_2aff),
+            (0xeee8_d5ff, 0xfdf6_e3ff),
+            (0x2727_2aff, 0x0909_0bff),
+        ] {
+            assert!(!is_tinted(a, b), "{a:08x} on {b:08x}");
         }
     }
 

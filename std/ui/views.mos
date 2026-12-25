@@ -3,133 +3,269 @@
 /// Arguments every view accepts, including your own components.
 export intrinsic component View {
   // Size
+  /// How wide it is: `320px`, `50%` of the parent, `.fill` for all the space that is left, or `.hug` for as wide as
+  /// its content. `pad` and `border` are part of it. `.auto`, the default, is like `.hug`, but the view is stretched
+  /// where the parent does that, and fills if something inside fills.
   property width: Extent = .auto
+  /// How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. Where the height of the `Row`,
+  /// `Column` or `Flow` around follows from its content, `50%` can count as `.auto`: give that one a height.
   property height: Extent = .auto
-  /// Sets `width` and `height`.
+  /// Sets `width` and `height`. In the same call, those two win over it.
   property size: Extent = .auto
+  /// Least width. It wins over `max_width`. Once it is set, a text in a `Row` can also get narrower than its longest
+  /// word.
   property min_width: px = 0px
+  /// Greatest width. There is none unless it is set. `width: .fill, max_width: 640px, align_self: .center` keeps a
+  /// page readable in a wide window.
   property max_width: px = 0px
+  /// Least height. It wins over `max_height`.
   property min_height: px = 0px
+  /// Greatest height. There is none unless it is set. Content that is higher sticks out, except in a `Scroll`.
   property max_height: px = 0px
-  /// `true` or a weight such as `2fr`: takes a share of the free space along the parent's main axis.
+  /// `true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the
+  /// width in a `Row` and the height in a `Column`. In a `Box` or `Grid` it fills both ways. A `Column` that is only
+  /// as high as its content has no free space.
   property fill: fr = 0fr
-  /// Width divided by height.
+  /// Width divided by height, such as `1.5`: the height follows from the width, whatever the content needs. With a
+  /// `height` in `px` and no width, the width follows. If both are given, it does nothing.
   property aspect: float = 0.0
   // Place in parent
+  /// Where this one view stands, instead of what the parent's `align` says: across a `Row` or `Column`, and both ways
+  /// in a `Box` or `Grid`, as in `.top_end`. Unless it is set, the parent's `align` counts.
   property align_self: Align = .start
-  /// Moves toward the end without affecting layout.
+  /// Moves the view toward the end, or with less than `0px` toward the start. Nothing else moves, and no room is made
+  /// for it.
   property offset_x: px = 0px
-  /// Moves down without affecting layout.
+  /// Moves the view down, or with less than `0px` up. Nothing else moves, and no room is made for it.
   property offset_y: px = 0px
-  /// Higher is in front of its siblings.
+  /// Higher is in front of its siblings, and among equal ones the last. It isn't compared with views that have
+  /// another parent. What belongs in front of everything is a `Layer`.
   property z: int = 0
+  /// How many columns of a `Grid` it covers. In one with `.fit`, more than 1 is the whole line.
   property column_span: int = 1
+  /// How many rows of a `Grid` it covers.
   property row_span: int = 1
+  /// Keeps it at an edge of the nearest `Scroll` while its place is scrolled out, such as `.top` for the heading of a
+  /// section. It never leaves its parent, so it goes when that does.
   property sticky: Sticky = .off
   // Space inside
+  /// Space between the edges and the content: `16px`, or `Insets(top: 8px)` for single edges. The background is
+  /// behind it too. Views have no margin: the space around one is up to its parent, with `gap` and `pad`.
   property pad: Insets = Insets()
+  /// Space inside at the start and the end. In the same call it wins over `pad`.
   property pad_x: px = 0px
+  /// Space inside at the top and the bottom. In the same call it wins over `pad`.
   property pad_y: px = 0px
+  /// Space inside at the top. In the same call it wins over `pad_y` and `pad`.
   property pad_top: px = 0px
+  /// Space inside at the bottom. In the same call it wins over `pad_y` and `pad`.
   property pad_bottom: px = 0px
+  /// Space inside at the start, on the left where one writes from left to right. In the same call it wins over
+  /// `pad_x` and `pad`.
   property pad_start: px = 0px
+  /// Space inside at the end. In the same call it wins over `pad_x` and `pad`.
   property pad_end: px = 0px
   // Look
+  /// What is painted behind the content and its `pad`: a color, a `gradient(…)` or `.picture(…)`. It doesn't change
+  /// the color of the text, so give a view on `color.accent` also `color: color.on_accent`.
   property background: Paint = .clear
+  /// A line inside the edges. A color alone is 1px wide, and `Border(color.line, 2px)` is wider. It takes space, so
+  /// the content moves in.
   property border: Border = .off
+  /// A line inside the top edge alone. In the same call it wins over `border`.
   property border_top: Border = .off
+  /// A line inside the bottom edge alone. In the same call it wins over `border`.
   property border_bottom: Border = .off
+  /// A line inside the start edge alone. In the same call it wins over `border`.
   property border_start: Border = .off
+  /// A line inside the end edge alone. In the same call it wins over `border`.
   property border_end: Border = .off
+  /// How round the corners are: `radius.md` for all, or `.top(radius.md)` for the upper two. Children aren't cut at
+  /// them without `clip`.
   property radius: Corners = Corners()
+  /// A shadow behind the view, such as `shadow.md`. It takes no space.
   property shadow: Shadow = .off
+  /// `0%` is invisible and `100%` solid, for the view and everything inside. What is invisible still has its place,
+  /// and can still be pressed: use `if` to take something away.
   property opacity: Ratio = 100%
+  /// Blurs the view and everything inside.
   property blur: px = 0px
+  /// Blurs what is behind the view. It can only be seen through a `background` that isn't solid.
   property backdrop_blur: px = 0px
-  /// Cuts content at the rounded edge.
+  /// Cuts what is inside at the edges and the round corners. Without it, what is too large is seen beyond them, and
+  /// can be pressed there.
   property clip: bool = false
+  /// What the pointer looks like over it, such as `.pointer` over something to press. `.auto`, the default, leaves
+  /// that open.
   property cursor: Cursor = .auto
+  /// How its colors mix with what is behind, such as `.multiply`. `.normal`, the default, just covers it.
   property blend: Blend = .normal
+  /// Paints it and everything inside larger or smaller, `1.0` being the normal size. Neighbors don't make room.
   property scale: float = 1.0
+  /// Turns it and everything inside when it is painted. Neighbors don't make room.
   property rotate: deg = 0deg
+  /// The point that `scale` and `rotate` keep still, `.center` unless set.
   property transform_origin: Align = .center
   // Text defaults for everything inside
+  /// Color of texts and icons, here and in everything inside. Unless it is set, it is that of the view around, and
+  /// `color.text` at the outside.
   property color: Color = #000000
+  /// Font of texts, here and in everything inside. Unless it is set, it is that of the view around, and `font.body`
+  /// at the outside.
   property font: Font = Font()
+  /// Where the lines of a text stand within its width, here and in everything inside. A `Text` that is only as wide
+  /// as its words doesn't move by it: that is `align` of the parent.
   property text_align: TextAlign = .start
   // Motion
-  /// How changes to this view's own size and look move.
+  /// How changes of its own size, place and look move, such as `motion.quick`. `.instant`, the default, is at once.
+  /// It isn't for what is inside, and a size that changes because the content did changes at once.
   property animate: Motion = .instant
+  /// Where it comes from when it is added, such as `.fade` or `.expand`. It only moves if its parent was there
+  /// before, so a new screen appears at once, unless `with_parent` is set.
   property enter: Transition = Transition()
+  /// Where it goes when it is taken away, such as `.fade` or `.expand`. Meanwhile nobody can press it. If its parent
+  /// goes too, it is gone at once, unless `with_parent` is set.
   property exit: Transition = Transition()
-  /// A view that disappears in one place and appears in another with the same name moves between them.
+  /// A view that disappears in one place and appears in another with the same name moves between them, with the
+  /// motion of `animate`, or else `motion.settle`.
   property shared: string = ""
-  /// Everything inside, and the view itself, takes its tokens from this theme.
+  /// Everything inside, and the view itself, takes its tokens from this theme. It stays the same when the system
+  /// changes between light and dark. With `none`, the default, nothing changes.
   property theme: Theme? = none
   // Meaning
+  /// What it is for screen readers, such as `.slider` or `.list`. With `on click` it is a `.button` by itself, and
+  /// with `href` a `.link`. It only says so: what the view does is up to you.
   property role: Role = .generic
+  /// The name that screen readers say. Something to press needs it if there is no text inside. `.decorative` is for
+  /// what has nothing to say.
   property label: Label = .text("")
+  /// More for screen readers to say after the name, such as what happens next. It isn't on the screen.
   property hint: Words = ""
+  /// The value of something like a slider in words, such as `"3 of 10"`. Screen readers say it instead of
+  /// `value_now`.
   property value_text: Words = ""
+  /// The value of something like a slider for screen readers, between `value_min` and `value_max`.
   property value_now: float = 0.0
+  /// The least that `value_now` can be.
   property value_min: float = 0.0
+  /// The greatest that `value_now` can be.
   property value_max: float = 0.0
+  /// How deep a heading or the item of a tree is, from 1. A `Text` that has one is a heading. 0, the default, is
+  /// none.
   property level: int = 0
+  /// Whether something with a check mark is on: `true`, `false` or `.mixed`. `.unset`, the default, is for all that
+  /// has none. It only says so: the look is up to `when checked` and what is inside.
   property checked: Tristate = .unset
+  /// Whether it is the chosen one, as of tabs or rows. It only says so: the look is up to `when selected`.
   property selected: bool = false
+  /// Whether what it opens is open, such as a menu. `.unset`, the default, is for all that opens nothing.
   property expanded: Tristate = .unset
+  /// Can't be used now, with everything inside: no presses, no keys and no focus. The look is up to `when disabled`.
   property disabled: bool = false
+  /// Has screen readers say what changes inside: `.polite` when they are done with the rest, `.assertive` at once.
+  /// For what changes by itself, such as the number of results.
   property live: Live = .off
-  /// Skipped by assistive technology.
+  /// Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.
   property hidden: bool = false
-  /// Makes it a link to a route like "/notes" or an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. Any other leads nowhere.
+  /// Makes it a link, to a route of the app such as `/books/3` or to an address with `https:`, `http:`, `mailto:`,
+  /// `tel:` or `sms:`. Any other leads nowhere. An `on click` runs before.
   property href: string = ""
   // Focus
+  /// It can have the keyboard focus. With `on click` or `href` it can anyway.
   property focusable: bool = false
+  /// Takes the keyboard focus when it is made. If several are made at once, the first has it.
   property autofocus: bool = false
+  /// Its turn with Tab: `-1` leaves it out, though a press and `focus.to` still reach it, and above 0 comes before
+  /// all others. 0, the default, is the order of the program, which is nearly always right.
   property tab_index: int = 0
-  /// One tab stop, with arrow keys moving inside.
+  /// One stop for Tab, with arrow keys moving inside along this axis, as in a menu. `none`, the default, makes each
+  /// thing inside a stop of its own.
   property focus_group: Axis? = none
-  /// Color of the ring around whatever has keyboard focus, here and inside. `.clear` turns it off for views that show focus themselves.
+  /// Color of the ring around whatever has the focus from the keyboard, here and inside. `.clear` turns it off for
+  /// views that show the focus themselves. Unless it is set, it is that of the view around, and `color.focus` at the
+  /// outside.
   property focus_ring: Color = #00000000
-  /// Name for tests and tools.
+  /// A name for `focus.to`, for tests and for tools. Nobody sees it.
   property id: string = ""
 
+  /// Pressed and released, or Enter or Space while it has the focus. It needs a text inside or a `label`. Of several
+  /// around each other, only the innermost gets it.
   event click(p: Pointer)
+  /// Pressed twice in a row. `on click` runs both times too, before it.
   event double_click(p: Pointer)
+  /// Held for half a second without moving. No `click` follows.
   event long_press(p: Pointer)
+  /// The right button, the key for menus, or a finger that is held where there is no `on long_press`. The system's
+  /// own menu isn't shown then.
   event context_menu(p: Pointer)
+  /// The pointer comes, with `true`, or goes, with `false`. Fingers never do that, so nothing may be reached only by
+  /// it. For another look, `when hovered` is enough.
   event hover(inside: bool)
+  /// A button of the mouse goes down, or a finger or pen touches. The views around it get this too, unlike `click`.
   event pointer_down(p: Pointer)
+  /// The pointer has moved, pressed or not. After a press on the view it gets this wherever the pointer goes. A
+  /// finger only sends it while it touches.
   event pointer_move(p: Pointer)
+  /// The button, finger or pen that went down here is up again, wherever the pointer is by then.
   event pointer_up(p: Pointer)
+  /// The press was taken away, as by a `Scroll` that moves with the finger. No `pointer_up` follows.
   event pointer_cancel(p: Pointer)
+  /// Pressed and moved. The phase `.started` comes with the press, before anything has moved. After a few pixels the
+  /// press belongs to the drag, and no `click` follows.
   event drag(d: Drag)
+  /// The wheel or trackpad moves over it. A `Scroll` around it then stays where it is, and one inside comes first
+  /// while it can move.
   event wheel(w: Wheel)
+  /// A key goes down while it or something inside has the focus, and again while it is held. Give `true` if you have
+  /// used it, otherwise it goes on to the view around. It comes before typing, so a plain letter that is used here
+  /// can't be typed in a field inside.
   event key(k: Key)
+  /// The keyboard focus has come to it or to something inside. Moving on inside isn't told.
   event focus()
+  /// The keyboard focus has left it and everything inside.
   event blur()
+  /// It is on the screen for the first time. What an `if` shows again is new, and gets this again.
   event appear()
+  /// It was taken away.
   event disappear()
+  /// It has another size, also the first time. To show something else where there is less room, `self.width` is
+  /// enough.
   event resize(size: Size)
+  /// Files or text were dropped on it. While they are over it, `when hovered` holds.
   event drop(items: List<DropItem>)
+  /// A screen reader asks for the next value, or it has the focus and Up or Right went down without an `on key` using
+  /// it.
   event increment()
+  /// A screen reader asks for the previous value, or it has the focus and Down or Left went down without an `on key`
+  /// using it.
   event decrement()
 }
 
 /// Children side by side.
 export intrinsic component Row {
+  /// What stands in it.
   property children: View
+  /// Space between the children. There is none before the first and after the last: that is `pad`.
   property gap: px = 0px
+  /// Where the children stand up and down: `.start` for the top, `.center`, `.end` or `.stretch`. The default is
+  /// `.center`. `.baseline` puts texts of different sizes on one line. One child can have its own `align_self`.
   property align: Align = .center
+  /// Where the children go if there is space left: `.start`, `.center`, `.end`, or apart with `.between`, `.around`
+  /// and `.evenly`. There is none left in a row that is only as wide as its content, so give it `width: .fill`.
   property justify: Justify = .start
 }
 
 /// Children from top to bottom.
 export intrinsic component Column {
+  /// What stands in it.
   property children: View
+  /// Space between the children. There is none before the first and after the last: that is `pad`.
   property gap: px = 0px
+  /// Where the children stand sideways: `.start`, `.center` or `.end`. `.stretch`, the default, makes them as wide as
+  /// the column. One child can have its own `align_self`.
   property align: Align = .stretch
+  /// Where the children go if there is space left: `.start`, `.center`, `.end`, or apart with `.between`, `.around`
+  /// and `.evenly`. There is none left in a column that is only as high as its content, so give it `height: .fill`.
   property justify: Justify = .start
   /// Makes the items of a `for` only when they are near the visible part of the enclosing `Scroll`, and removes them
   /// again when they are far from it, with their state. Keep what must survive scrolling outside of the items.
@@ -138,106 +274,158 @@ export intrinsic component Column {
 
 /// Children on top of each other, the last in front. Without children, a plain rectangle.
 export intrinsic component Box {
+  /// What stands in it. A later child is in front of an earlier one.
   property children: View
+  /// Where the children stand, both ways: `.center`, `.top_start`, `.top`, `.top_end` and so on. `.start` and `.end`
+  /// are in the middle of the sides. `.stretch`, the default, makes them as large as the box. One child can have its
+  /// own `align_self`.
   property align: Align = .stretch
 }
 
 /// Children in rows and columns.
 export intrinsic component Grid {
+  /// What stands in it, row by row.
   property children: View
+  /// `3` for equal columns, `.fit(min: 240px)` for as many equal ones as there is room for, or a list such as
+  /// `[120px, 1fr, .hug]`. Equal columns stay equal, whatever is in them.
   property columns: Tracks
+  /// Space between columns and rows. There is none at the outside: that is `pad`.
   property gap: px = 0px
   /// Space between rows; the same as `gap` unless set.
   property line_gap: px = 0px
+  /// Where the children stand in their cells, as in a `Box`. `.stretch`, the default, makes them as large as the
+  /// cell.
   property align: Align = .stretch
 }
 
 /// Children side by side, continuing on the next line when there is no room.
 export intrinsic component Flow {
+  /// What stands in it.
   property children: View
+  /// Space between the children and between the lines. There is none at the outside: that is `pad`.
   property gap: px = 0px
   /// Space between lines; the same as `gap` unless set.
   property line_gap: px = 0px
+  /// Where the children stand up and down in their line, as in a `Row`. The default is `.center`.
   property align: Align = .center
+  /// Where the children of each line go if there is space left in it, as in a `Row`.
   property justify: Justify = .start
 }
 
 /// A window onto content that may be larger.
 export intrinsic component Scroll {
+  /// What is scrolled, below each other, or side by side with `axis: .horizontal`.
   property children: View
+  /// The direction in which it scrolls, or `.both`. Something around it has to limit its size, such as a `Column`
+  /// with a height. Otherwise it is as large as its content, and there is nothing to scroll.
   property axis: Axis = .vertical
   /// Follows new content at the end while it is scrolled to the end, as in a conversation.
   property stick_to_end: bool = false
+  /// It has moved, whoever did that. `position.at_end` and `position.progress` say how far.
   event scroll?(position: ScrollPosition)
 }
 
 /// Text. Strings in a children block become this.
 export intrinsic component Text {
+  /// What it says. Give either this or children.
   property text: Words = ""
-  /// `Span`s, instead of `text`.
+  /// Strings and `Span`s, instead of `text`.
   property children: View
+  /// What happens if there isn't enough room: `.wrap`, the default, goes on in the next line, `.ellipsis` ends with
+  /// "…", and `.clip` cuts. The last two let the text get as narrow as it must.
   property overflow: Overflow = .wrap
-  /// 0 is unlimited, except that `.ellipsis` alone means 1.
+  /// Most lines that are shown. 0, the default, is any number, except that `.ellipsis` alone means 1. With `.wrap`,
+  /// nothing shows that lines are missing.
   property max_lines: int = 0
+  /// Draws a line under the text.
   property underline: bool = false
+  /// Draws a line through the text.
   property strikethrough: bool = false
+  /// Whether people can select and copy it. They can't unless you say so.
   property selectable: bool = false
 }
 
 /// Part of a `Text` with its own color, font or link.
 export intrinsic component Span {
+  /// What this part says.
   property text: Words
+  /// Draws a line under this part.
   property underline: bool = false
+  /// Draws a line through this part.
   property strikethrough: bool = false
 }
 
 /// Text editing without any decoration. `TextField` is the finished control.
 export intrinsic component TextInput {
+  /// The text in the field. It shows what you give it: typing changes nothing unless `on change` does, which
+  /// `value: bind name` is short for.
   property value: string
+  /// Shown while the field is empty. It is gone as soon as somebody types, so the field needs a `label` too.
   property placeholder: Words = ""
+  /// Allows line breaks. Enter then makes one, and only Enter with Command or Control submits.
   property multiline: bool = false
-  /// Shows dots instead of characters.
+  /// Shows dots instead of characters, and doesn't let anybody copy them.
   property secure: bool = false
+  /// What kind of text is expected, such as `.email`: for the keyboard of a phone, and for what the system offers to
+  /// fill in. It never rejects anything.
   property input: InputKind = .text
+  /// The text can be selected and copied, but not changed.
   property read_only: bool = false
-  /// 0 is unlimited.
+  /// Most characters that can be typed. 0, the default, is any number. A `value` that you give can be longer.
   property max_length: int = 0
+  /// Color of the line that shows where one types. Unless it is set, it is that of the text.
   property caret_color: Color = #00000000
+  /// Color behind selected text, such as `color.selection`. Unless it is set, that is up to the system.
   property selection_color: Color = #00000000
+  /// Color of the `placeholder`. Take a weaker one than for the text, such as `color.text_muted`, so that the field
+  /// doesn't look filled in.
   property placeholder_color: Color = #00000000
+  /// The text as it is after typing, pasting or deleting. It doesn't run when the program changes `value`.
   event change(value: string)
+  /// Enter was pressed, or with `multiline` Enter with Command or Control.
   event submit?()
 }
 
 /// A picture. `label` says what it shows, or is `.decorative`.
 export intrinsic component Image {
+  /// The picture, such as `image.url(…)`. Until it is loaded it has no size, so give it one, or an `aspect`, if
+  /// nothing should jump.
   property source: image
+  /// What the picture shows, for people who can't see it. `.decorative` if it says nothing.
   property label: Label
+  /// How the picture fills its place: `.cover`, the default, cuts what is too much, `.contain` shows all of it,
+  /// `.fill` stretches it, and `.natural` leaves it at its own size.
   property fit: Fit = .cover
 }
 
 /// A vector icon in the text color. Decorative unless it has a `label`.
 export intrinsic component Icon {
+  /// Which icon, such as `.plus`. `mosaic icons` finds them by what they mean.
   property data: IconData
-  /// Thickness of its lines; the icon's own unless set.
+  /// Thickness of its lines; the icon's own unless set. It grows and shrinks with the icon.
   property stroke_width: float = 0.0
 }
 
 /// Content above everything else, next to the view it is written in. Shown while it exists, so put it in an `if`.
 /// Events, hover and focus inside it don't reach the view it is attached to.
 export intrinsic component Layer {
+  /// What stands in it, from top to bottom.
   property children: View
+  /// Where it goes: `.below`, `.after` and the like are next to the view that it is written in, `.pointer` at the
+  /// pointer, and `.window`, the default, `.window_top` and so on in the window. Where there is no room, it goes to
+  /// the other side.
   property anchor: Anchor = .window
-  /// Blocks what is behind, and keeps the keyboard focus inside.
+  /// Blocks what is behind, and keeps the keyboard focus inside. To darken what is behind, there is `scrim`.
   property modal: bool = false
   /// Fill between a modal layer and what is behind it.
   property scrim: Paint = .clear
-  /// Space between the layer and what it is anchored to, and least space to the edges of the window.
+  /// Space to the view it is next to, or to the edges of the window. It isn't space between the children.
   property gap: px = 0px
   /// Shown only while the pointer rests on its anchor or the anchor has keyboard focus. For tooltips.
   property hover_only: bool = false
+  /// Where the children stand sideways, as in a `Column`. `.stretch`, the default, makes them as wide as the layer.
   property align: Align = .stretch
-  /// Escape, or a click outside.
+  /// Escape, or a click outside. The layer stays until you stop showing it.
   event dismiss?()
 }
 

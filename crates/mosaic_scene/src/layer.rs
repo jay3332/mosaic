@@ -26,6 +26,17 @@ pub(crate) struct LayerNode {
     pointer: Point,
 }
 
+impl LayerNode {
+    /// Whether it is placed next to the view that it is attached to, and not somewhere in the window.
+    pub fn is_beside_parent(&self) -> bool {
+        use Anchor::*;
+        matches!(
+            self.anchor,
+            Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before
+        )
+    }
+}
+
 /// The sizes that a layer's own depend on.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Limits {

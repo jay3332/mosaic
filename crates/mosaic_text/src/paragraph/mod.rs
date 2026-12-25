@@ -152,7 +152,8 @@ impl Paragraph {
         )
     }
 
-    /// Replaces text and styles, and keeps what is known about hard lines that stay the same.
+    /// Replaces text and styles, and keeps what is known about hard lines that stay the same. There are no lines until
+    /// the next [`layout`](Self::layout), and so no places for carets.
     pub fn update(&mut self, spans: &[Span<'_>], mut style: ParagraphStyle) {
         let usual = style.text;
         style.text = TextStyle {
@@ -185,25 +186,34 @@ impl Paragraph {
             }
             self.split(spans, usual);
         }
+        self.forget_lines();
+    }
+
+    /// Forgets the last layout and all widths. The lines point into the text, so they can't outlive a change of it.
+    fn forget_lines(&mut self) {
         self.natural = None;
         self.least = None;
         self.broken_at = None;
+        self.lines.clear();
+        self.undo(0, 0);
+        self.size = Size::default();
+        self.truncated = false;
     }
 
     /// Number of a style, adding it if it is new.
     fn look(&mut self, style: TextStyle) -> u16 {
         let text = TextStyle { color: 0, ..style };
-        let at = self
-            .looks
-            .iter()
-            .position(|l| l.text == text)
-            .unwrap_or_else(|| {
-                self.ready = false;
-                self.looks.push(Look::new(text));
-                self.looks.len() - 1
-            });
+        let known = self.looks.iter().position(|l| l.text == text);
+        let at = known.unwrap_or(self.looks.len());
         // More styles than a paragraph can have; what is left looks like the paragraph.
-        u16::try_from(at).unwrap_or(0)
+        let Ok(number) = u16::try_from(at) else {
+            return 0;
+        };
+        if known.is_none() {
+            self.ready = false;
+            self.looks.push(Look::new(text));
+        }
+        number
     }
 
     /// Splits the text at line breaks. There may be one block already if it is empty. `usual` is the style of the
@@ -314,9 +324,7 @@ impl Paragraph {
             self.generation = Some(db.generation());
             self.looks.iter_mut().for_each(|l| l.ready = false);
             self.blocks.iter_mut().for_each(|b| b.shaped = None);
-            self.natural = None;
-            self.least = None;
-            self.broken_at = None;
+            self.forget_lines();
         }
         for (n, look) in self.looks.iter_mut().enumerate() {
             if look.ready {
@@ -445,7 +453,7 @@ impl Paragraph {
         self.size
     }
 
-    /// The lines of the last layout.
+    /// The lines of the last layout. Empty before the first one, and after the text or the fonts have changed.
     pub fn lines(&self) -> &[Line] {
         &self.lines
     }

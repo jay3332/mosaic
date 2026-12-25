@@ -12,7 +12,7 @@ use super::target::known_types;
 use super::{Body, Direct, Want};
 use crate::again::is_inside;
 use crate::checker::Mention;
-use crate::decl::{OtherId, ParamSig, Sig, Structural};
+use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
@@ -177,6 +177,7 @@ impl<'a> Body<'_, 'a> {
                 self.reload(cell, given.span)
             }
             Target::Over(kernel, value) => self.call_over(kernel, *value, given),
+            Target::Relation(value, name) => self.call_relation(*value, name, given),
             Target::NotAValue(crate::decl::Def::Service(id))
                 if self.c.services[id].made.is_some() =>
             {
@@ -232,7 +233,8 @@ impl<'a> Body<'_, 'a> {
             };
         }
         self.quietly(given);
-        self.later(given.span)
+        self.not_a_value(Def::Other(id), given.name);
+        self.error(given.span)
     }
 
     /// Checks the arguments of something that takes none.
@@ -290,6 +292,9 @@ impl<'a> Body<'_, 'a> {
             let value = self.use_target(Target::Func { func, known, this }, want, given.name);
             return self.call_value(value, given, want);
         }
+        if self.is_out_of_place(func, given.name) {
+            return Expr::new(ExprKind::Error, sig.ret, given.span);
+        }
         let has_self = sig.this.is_some();
         let callee = Callee {
             defaults: Defaults::Func(func, u32::from(has_self)),
@@ -299,6 +304,9 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::To(func),
         };
         let called = self.call_with(&callee, given, want);
+        if !self.gets_components(func, u32::from(has_self), &called.values) {
+            return Expr::new(ExprKind::Error, called.ret, given.span);
+        }
         self.called(func, given);
         self.finish_call(func, this, called, &callee.sig, given)
     }
@@ -326,6 +334,9 @@ impl<'a> Body<'_, 'a> {
                 kind: EffectKind::Print,
                 span: given.name,
             });
+        }
+        if self.c.lang.claim == Some(func) {
+            self.claims(given.name);
         }
         let lang = &self.c.lang;
         let json = match () {
@@ -427,13 +438,22 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::To(func),
         };
         let this_ty = this.ty;
-        let place = self.place(this, object, super::place::Use::Mutate(name));
+        let how = super::place::Use::Mutate(name);
+        let whole = match object {
+            Object::Written(e) => e.span,
+            Object::SelfValue => this.span,
+        };
+        let place = self.place(this, object, how);
+        let place = place.and_then(|p| Some((self.behind(&p, whole, how)?, p)));
         let called = self.call_with(&callee, given, want);
         self.called(func, given);
-        let Some(place) = place else {
+        let Some((behind, place)) = place else {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         };
         debug_assert_eq!(place.ty, this_ty);
+        if let Some(behind) = behind {
+            return self.call_behind(place, &behind, func, called, given.span);
+        }
         self.changed(&place, given.name);
         let expr = Expr::new(
             ExprKind::CallMut(func, called.type_args, Box::new(place), called.values),
@@ -484,6 +504,7 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return self.error(given.span);
         };
+        let is_action = self.c.is_action(value.ty);
         let name = Symbol::new(&self.shorten(given.name));
         let sig = Sig {
             name,
@@ -506,14 +527,10 @@ impl<'a> Body<'_, 'a> {
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
-            direct: if is_async || ret == TypeTable::VOID {
-                Direct::No
-            } else {
-                Direct::Pure
-            },
+            direct: if is_action { Direct::No } else { Direct::Pure },
         };
         let called = self.call_with(&callee, given, want);
-        if is_async || ret == TypeTable::VOID {
+        if is_action {
             self.effect(EffectKind::Action, given.name);
         }
         let expr = Expr::new(

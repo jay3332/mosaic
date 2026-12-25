@@ -6,23 +6,24 @@ use mosaic_base::json::Json;
 use mosaic_base::{Span, obj};
 use mosaic_check::{DefinitionId, DefinitionKind};
 use mosaic_ir::{Ty, TyId, TypeTable};
-use mosaic_syntax::ast::{Expr, ExprKind, ItemKind, TypeMember};
+use mosaic_syntax::ast::{Expr, ExprKind, ItemKind, ThemeEntry, TypeMember};
 use mosaic_syntax::token::TokenKind;
 
 use crate::analysis::Analysis;
-use crate::declared::{docs, item_at, signature};
+use crate::declared::{docs, item_at, short, signature};
 use crate::pictures;
 use crate::protocol::{Reply, markdown, range};
 use crate::question::Question;
-use crate::walk::{Node, parts};
+use crate::walk::{Node, parts, path_to};
 
 /// Answers `textDocument/hover`.
 pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
     let offset = question.offset()?;
     if let Some((span, id)) = name_at(analysis, question, offset) {
         let ty = use_type(analysis, span, id);
+        let given = value_here(question, analysis, span, id);
         return Ok(obj! {
-            "contents" => markdown(about(analysis, id, ty)),
+            "contents" => markdown(given.unwrap_or_else(|| about(analysis, id, ty))),
             "range" => range(question.source(), span),
         });
     }
@@ -45,6 +46,48 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
         }
     }
     Ok(Json::Null)
+}
+
+/// About a token where a theme gives it another value than the theme that declares it.
+fn value_here(
+    question: &Question,
+    analysis: &Analysis,
+    span: Span,
+    id: DefinitionId,
+) -> Option<String> {
+    if analysis.definition(id).span == span {
+        return None;
+    }
+    let path = path_to(&question.parsed().module, span)?;
+    let [
+        ..,
+        Node::ThemeEntry(ThemeEntry::Group(group, _)),
+        Node::ThemeEntry(ThemeEntry::Token(token)),
+        _,
+    ] = path.as_slice()
+    else {
+        return None;
+    };
+    let value = short(analysis.text(token.value.span));
+    let ty = analysis.type_of(id).map(|ty| analysis.show(ty));
+    let ty = ty.map(|ty| format!(": {ty}")).unwrap_or_default();
+    let mut out = format!(
+        "```mosaic\n{}.{}{ty} = {value}\n```",
+        group.name, token.name.name
+    );
+    let color = pictures::color_of(&token.value);
+    let color = color.map(|color| {
+        let picture = pictures::swatch(color);
+        format!("{picture} `{}`", pictures::hex(color))
+    });
+    let docs = docs(analysis, id);
+    let of = of(analysis, id);
+    let parts = color.iter().map(String::as_str).chain([docs]);
+    for part in parts.chain(of.as_deref()).filter(|part| !part.is_empty()) {
+        out.push_str("\n\n");
+        out.push_str(part);
+    }
+    Some(out)
 }
 
 /// The name at a position, and what it refers to.

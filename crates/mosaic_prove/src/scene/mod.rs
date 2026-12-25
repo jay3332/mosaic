@@ -27,6 +27,7 @@ use crate::value::{Fragment, List, Value};
 pub use names::Names;
 pub use style::Settings;
 pub use text::Inherited;
+pub(crate) use text::MORE_LINES;
 
 /// Components inside of components before the rest is only a box of any size.
 const DEEPEST: usize = 12;

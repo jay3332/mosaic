@@ -91,9 +91,11 @@ impl<'a> Checker<'a> {
             ("ByteSize", TypeTable::BYTES),
             ("View", TypeTable::VIEW),
             (crate::language::NAME, TypeTable::STR),
+            ("ViewFacts", TypeTable::VIEW_REF),
         ] {
             add(name, TypeDef::Plain(ty));
         }
+        add("Component", TypeDef::Component);
         add("List", TypeDef::List);
         add("Map", TypeDef::Map);
         add("Set", TypeDef::Set);
@@ -293,6 +295,8 @@ impl<'a> Checker<'a> {
                     generics: Vec::new(),
                     item: Some(item),
                     def,
+                    library: None,
+                    foreign: None,
                 });
                 (*name, Def::Type(TypeDef::Opaque(id)))
             }
@@ -361,21 +365,7 @@ impl<'a> Checker<'a> {
         Def::Other(self.others.push(Other { module, item, def }))
     }
 
-    /// The names in an `extern` block are items of the module. Their meaning comes with foreign code.
-    fn extern_names(&mut self, module: ModuleId, item: &'a Item, block: &'a ast::Extern) {
-        for inner in &block.items {
-            let name = match inner {
-                ast::ExternItem::Type { name, .. } | ast::ExternItem::Const(_, name, _) => *name,
-                ast::ExternItem::Struct(_, s) => s.name,
-                ast::ExternItem::Func(f, _) => f.name,
-            };
-            let def = self.define(item, name, DefinitionKind::Other);
-            let def = self.other(module, item, def);
-            self.add_name(module, name, def, item.exported);
-        }
-    }
-
-    fn add_name(&mut self, module: ModuleId, name: Ident, def: Def, exported: bool) {
+    pub(crate) fn add_name(&mut self, module: ModuleId, name: Ident, def: Def, exported: bool) {
         if name.name == Symbol::EMPTY {
             return;
         }

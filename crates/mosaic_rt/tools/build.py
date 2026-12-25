@@ -25,6 +25,16 @@ def said(*command):
     return subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
+def without_tables(library, host):
+    """Takes out the tables for unwinding. The standard library of Rust is built with them, and with `lto = "fat"` all functions then keep theirs."""
+    sysroot = Path(said("rustc", "--print", "sysroot").strip())
+    folder = sysroot / "lib/rustlib" / host / "bin"
+    objcopy = next(path for path in (folder / "rust-objcopy", folder / "rust-objcopy.exe") if path.exists())
+    # In some versions of Rust, such as 1.97, it doesn't find the library of LLVM that is beside it.
+    paths = {name: str(sysroot / "lib") for name in ("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH")}
+    subprocess.run([objcopy, "--remove-section=.eh_frame", library], env=dict(os.environ, **paths), check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=Path)
@@ -39,8 +49,9 @@ def main():
     if options.optimize == "balanced":
         settings |= {f"package.{name}.opt-level": "3" for name in FAST}
     flags = []
-    if not any(part in target for part in ("windows", "apple", "wasm")):
-        # Tables for unwinding, 10 to 15 % of a program: nothing unwinds. Windows and Apple need them for other things.
+    # Tables for unwinding, 10 to 15 % of a program: nothing unwinds. Windows and Apple need them for other things.
+    has_tables = any(part in target for part in ("windows", "apple", "wasm"))
+    if not has_tables:
         flags.append("-Cforce-unwind-tables=no")
     command = ["cargo", "rustc", "-p", "mosaic_rt", "--release", "--lib", "--crate-type", "staticlib", "--target", target]
     command += ["--no-default-features", "--features", options.features]
@@ -59,6 +70,8 @@ def main():
     built = next(path for path in (folder / "libmosaic_rt.a", folder / "mosaic_rt.lib") if path.exists())
     options.out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(built, options.out)
+    if not has_tables:
+        without_tables(options.out, version["host"])
     print(f"{options.out}: {options.out.stat().st_size} bytes")
 
 

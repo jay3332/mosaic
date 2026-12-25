@@ -2,7 +2,7 @@
 
 use mosaic_abi::Interaction;
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{CellKind, ServiceId, Ty, TyId, TypeTable};
+use mosaic_ir::{CellKind, CompId, ServiceId, Ty, TyId, TypeTable};
 
 use super::infer::Given;
 use super::instance::FACTS;
@@ -113,8 +113,27 @@ impl<'a> Body<'_, 'a> {
         };
         let info = &self.c.comps[comp];
         let is_made = info.sort == Sort::Made;
-        let members = info.members.clone();
         let consumed = info.consumed.clone();
+        let mut found = self.members_of_comp(comp, Origin::Instance);
+        for consumed in consumed.iter().filter(|c| c.is_everywhere) {
+            found.extend(self.needed(consumed.what, consumed.name.name, Origin::Instance));
+        }
+        if self.has_facts() {
+            found.extend(FACTS.map(|name| fact(name, TypeTable::BOOL)));
+            let window = Symbol::new("window");
+            let origin = Origin::Instance;
+            found.push(choice(window, ChoiceKind::Group, None, None, origin));
+        }
+        if !is_made {
+            let kind = ChoiceKind::Variable;
+            found.push(choice(sym().self_, kind, None, None, Origin::Instance));
+        }
+        out.extend(sorted(found));
+    }
+
+    /// What a component or service declares.
+    fn members_of_comp(&mut self, comp: CompId, origin: Origin) -> Vec<Choice> {
+        let members = self.c.comps[comp].members.clone();
         let mut found = Vec::new();
         for (name, member) in members.iter() {
             let (kind, ty) = match &member.kind {
@@ -133,22 +152,9 @@ impl<'a> Body<'_, 'a> {
                 InstanceKind::Event(..) => (ChoiceKind::Event, None),
             };
             let ty = ty.and_then(known);
-            found.push(choice(*name, kind, ty, Some(member.def), Origin::Instance));
+            found.push(choice(*name, kind, ty, Some(member.def), origin));
         }
-        for consumed in consumed.iter().filter(|c| c.is_everywhere) {
-            found.extend(self.needed(consumed.what, consumed.name.name, Origin::Instance));
-        }
-        if self.has_facts() {
-            found.extend(FACTS.map(|name| fact(name, TypeTable::BOOL)));
-            let window = Symbol::new("window");
-            let origin = Origin::Instance;
-            found.push(choice(window, ChoiceKind::Group, None, None, origin));
-        }
-        if !is_made {
-            let kind = ChoiceKind::Variable;
-            found.push(choice(sym().self_, kind, None, None, Origin::Instance));
-        }
-        out.extend(sorted(found));
+        found
     }
 
     /// A service or context that the code can use.
@@ -192,6 +198,9 @@ impl<'a> Body<'_, 'a> {
                 let name = Symbol::new(name);
                 out.insert(0, choice(name, kind, ty, None, Origin::Member));
             }
+        }
+        if let Ty::Service(_, comp) = *self.c.kind(value.ty) {
+            out = sorted(self.members_of_comp(comp, Origin::Member));
         }
         if let Ty::Tuple(parts) = self.c.kind(value.ty).clone() {
             for (i, ty) in parts.into_iter().enumerate() {

@@ -5,6 +5,7 @@
 
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::visit::each_expr;
 use mosaic_ir::{Const, ExprKind, StyleCond, Ty, UnaryOp, print};
 
 use super::super::Body;
@@ -86,7 +87,9 @@ impl Body<'_, '_> {
         self.written.next += 1;
         self.written.path.push(self.written.next);
         let outer = OpenRule(self.written.is_never);
-        if !outer.0
+        // What is wrong with the condition was reported.
+        self.written.is_never |= has_error(cond);
+        if !self.written.is_never
             && let Some(why) = self.never(cond)
         {
             let mut diagnostic = Diagnostic::warning(
@@ -311,6 +314,21 @@ pub(super) struct OpenRule(bool);
 struct Why {
     /// Where the condition around it is that it goes against, if it isn't itself.
     around: Option<Span>,
+}
+
+fn has_error(cond: &StyleCond) -> bool {
+    match cond {
+        StyleCond::Not(inner) => has_error(inner),
+        StyleCond::All(parts) | StyleCond::Any(parts) => parts.iter().any(has_error),
+        StyleCond::Code(code) => {
+            let mut has_error = false;
+            each_expr(&code.expr, &mut |e| {
+                has_error |= matches!(e.kind, ExprKind::Error)
+            });
+            has_error
+        }
+        _ => false,
+    }
 }
 
 /// The parts that all have to hold.

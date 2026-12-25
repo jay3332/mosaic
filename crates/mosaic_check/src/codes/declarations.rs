@@ -214,6 +214,25 @@ extern js "marked" version "18" {
 "#,
     ),
     error(
+        "kernel.itself",
+        "The kernel calls itself",
+        "All versions of a kernel are compared with its reference, so the reference has to say by itself what comes out. Use a loop, or put the part that calls itself into a function.",
+        r#"
+kernel product(n: int) -> int {
+  reference = if n < 2 { 1 } else { n * product(n - 1) }
+}
+"#,
+        r#"
+kernel product(n: int) -> int {
+  reference {
+    var all = 1
+    for i in 2..n { all *= i }
+    return all
+  }
+}
+"#,
+    ),
+    error(
         "kernel.keep",
         "The condition can't decide what to keep",
         "`keep if` compares what was measured, `self.speedup`, with constants: `keep if self.speedup >= 1.2x`.",

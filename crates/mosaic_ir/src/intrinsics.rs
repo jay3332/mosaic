@@ -8,6 +8,8 @@
 //!   `router.view(router.path)`.
 //! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
 //!   The others are its arguments, a list or a single value each.
+//!
+//! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -143,6 +145,7 @@ const TOTAL: &[&str] = &[
     "string.to_bytes",
     "string.trim",
     "string.upper",
+    "system.platform",
     "theme.dark",
     "theme.light",
     "time_text",
@@ -256,7 +259,7 @@ mod tests {
                     "files.",
                     "clipboard.",
                     "window.",
-                    "system.",
+                    "system.language",
                     "focus.",
                     "print",
                     "notifications.",

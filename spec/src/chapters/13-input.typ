@@ -238,7 +238,7 @@ In a modal layer, Tab goes from the last stop to the first. In a window it may g
 Inside, Down goes to the next item in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 
-*Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and was made by the component that calls, in its layers too, but not inside other components. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
+*Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
 The last call in a turn wins. If there is no call, the first new view with `autofocus` gets the focus. `autofocus` counts only when the view is made.
 
 If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn. Tab then goes on from its place in the tree.
@@ -261,7 +261,7 @@ Each view that is made gets a gesture of its own, with its own state. It lives a
 *Phases.* `when name { … }` declares a #term[phase]. A gesture is always in exactly one, and starts in the first one that is written. In the block are the handlers that count in this phase.
 They can be for `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`. For the rules above, the view has a handler for an event if one of its gestures has one in the phase that it is in. A `key` that is used by one handler of the view isn't offered to the next.
 
-*`go`.* `go x` makes $x$ the phase and leaves the handler, as `return` does. State isn't reset. It can only stand in the handlers of a phase, not in a function or lambda.
+*`go`.* `go x` makes $x$ the phase and leaves the handler, as `return` does. State isn't reset. A handler for `key` that is left in this way has used the key. `go` can only stand in the handlers of a phase, not in a function or lambda.
 Handlers of the new phase are used from the next event on.
 
 $ (p, s) quad limits(-->)^(e(v)) quad (p', s') $

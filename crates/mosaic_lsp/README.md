@@ -61,6 +61,8 @@ on. Positions count UTF-16, as every client knows them.
 `mosaic/preview` is answered with "no such method" until there is something to show a component with. The extension for Visual Studio Code has a
 message for that.
 
+The checker doesn't look into `spec` yet. Until it does, only keywords are offered there, and names in it have no hover and aren't renamed.
+
 ## Tests
 
 `cargo test -p mosaic_lsp` runs the tests in the modules and whole sessions of an editor in `tests/session`. `random.rs` makes random edits and

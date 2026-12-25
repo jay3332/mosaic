@@ -36,6 +36,12 @@ pub fn component(program: &Program, id: CompId) -> String {
     p.out
 }
 
+/// The name of a component. A function about any component has none in its types.
+fn comp_name(program: &Program, id: CompId) -> &'static str {
+    let comp = program.comps.get(id);
+    comp.map_or("any component", |comp| comp.name.as_str())
+}
+
 /// An expression using these locals, inside of `comp` when given.
 pub fn expr(
     program: &Program,
@@ -127,12 +133,12 @@ fn write_ty(program: &Program, id: TyId, out: &mut String) {
         Ty::Rendered(comp) => {
             let _ = write!(out, "rendered {}", program.comps[*comp].name);
         }
-        Ty::ViewRef => out.push_str("view in spec"),
+        Ty::ViewRef => out.push_str("ViewFacts"),
         Ty::StateRef(comp) => {
-            let _ = write!(out, "state of {}", program.comps[*comp].name);
+            let _ = write!(out, "state of {}", comp_name(program, *comp));
         }
         Ty::TransitionRef(comp) => {
-            let _ = write!(out, "transition of {}", program.comps[*comp].name);
+            let _ = write!(out, "transition of {}", comp_name(program, *comp));
         }
         Ty::Param(_, name) => out.push_str(name.as_str()),
         Ty::SelfTy => out.push_str("Self"),
@@ -376,6 +382,9 @@ impl<'a> Printer<'a> {
             }
             self.out.push(' ');
             self.braces(&e.funcs, |p, f| {
+                if f.is_const {
+                    p.out.push_str("const ");
+                }
                 p.func_name(f.func);
                 if let Some(foreign) = &f.foreign {
                     put!(p, " = {foreign:?}");
@@ -528,6 +537,7 @@ impl<'a> Printer<'a> {
             ("theme", app.theme),
             ("dark_theme", app.dark_theme),
             ("terminal_theme", app.terminal_theme),
+            ("terminal_dark_theme", app.terminal_dark_theme),
         ] {
             self.line();
             match program.themes.get(theme) {
