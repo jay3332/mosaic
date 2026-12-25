@@ -246,7 +246,7 @@ func f() {
 === of several lines with a star each
 /*
 * The stars move
-	  * with the first,
+* with the first,
 */
 /* and
       * so
@@ -272,8 +272,8 @@ func f() {
  * with the first,
  */
 /* and
- * so
- * do these */
+      * so
+  * do these */
 const a = b(
   /*
    *   here */ 1,
@@ -290,6 +290,39 @@ func f() {
   /* Nor these,
 
        * as a line is empty. */
+}
+
+=== with stars in different columns, which are a drawing or a list
+func f() {
+      /*  *
+         ***
+        ***** */
+      a()
+      /* Things:
+       * one
+       *   of them
+         * and one below it
+       */
+      b()
+/* Close to the edge
+* a
+  * b */
+}
+---
+func f() {
+  /*  *
+     ***
+    ***** */
+  a()
+  /* Things:
+   * one
+   *   of them
+     * and one below it
+   */
+  b()
+  /* Close to the edge
+  * a
+    * b */
 }
 
 === before a comma and a bracket

@@ -3,6 +3,7 @@
 use mosaic_base::json::Json;
 use mosaic_base::source::SourceFile;
 use mosaic_base::{FileId, Span, obj};
+use mosaic_tools::files::{line_break, with_breaks};
 use mosaic_tools::position::{self, EditorPosition};
 
 /// What a request gives.
@@ -138,8 +139,14 @@ pub fn read_range(json: &Json, file: &SourceFile, id: FileId) -> Result<Span, Pr
     Ok(position::span(file, id, end("start")?, end("end")?))
 }
 
-/// The edit that puts a text in the place of another.
+/// The edit that puts a text in the place of another, with the line breaks of the file.
 pub fn text_edit(file: &SourceFile, span: Span, text: &str) -> Json {
+    exact_edit(file, span, &with_breaks(text, line_break(&file.text)))
+}
+
+/// The edit that puts a text in the place of another as it is, for one that has the line breaks of the file already. It can
+/// begin in the middle of one.
+pub fn exact_edit(file: &SourceFile, span: Span, text: &str) -> Json {
     obj! { "range" => range(file, span), "newText" => text }
 }
 
