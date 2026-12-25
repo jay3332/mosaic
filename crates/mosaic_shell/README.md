@@ -90,8 +90,8 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 
 ## What was tested where
 
-`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub. GNOME and KDE are the exception: until the workflow installs them,
-their tests have only run by hand, in a container with Ubuntu 24.04, whose versions are GNOME 46.0 and KWin 5.27.11. The newer ones came from NixOS.
+`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub. They have
+GNOME 50.1 and KWin 6.6.4. GNOME 46.0 and KWin 5.27.11 ran in a container with Ubuntu 24.04, and other versions came from NixOS.
 
 | | |
 | --- | --- |
