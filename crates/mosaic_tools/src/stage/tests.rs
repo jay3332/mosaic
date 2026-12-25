@@ -325,20 +325,23 @@ fn nothing_gets_out() {
 /// A problem is where the view is written, also if it is the outermost one of its component. One of the library is where it is used.
 #[test]
 fn problems_are_told_where_they_are_written() {
+    // With numbers in these places, the checker says it already.
     let source = "\
 app Small {
   window Main { Shown() }
 }
 component Shown {
+  property height: px = 8px
   Column(width: .fill, height: .fill) {
     Around()
-    Button(on click => {}, height: 8px, min_height: 8px, pad: 0px) { \"Go\" }
+    Button(on click => {}, height: self.height, min_height: 8px, pad: 0px) { \"Go\" }
   }
 }
 component Around {
+  property size: px = 9px
   Box(
-    width: 9px,
-    height: 9px,
+    width: size,
+    height: size,
     label: \"Mark\",
     role: .button,
     on click => {},
@@ -351,8 +354,8 @@ component Around {
         let said = stage.notes().problems_text(Style::default());
         let small: Vec<&str> = said.lines().filter(|line| line.contains("small")).collect();
         assert_eq!(small.len(), 2, "{said}");
-        assert!(small[0].ends_with("main.mos:11:3"), "{said}");
-        assert!(small[1].ends_with("main.mos:7:5"), "{said}");
+        assert!(small[0].ends_with("main.mos:13:3"), "{said}");
+        assert!(small[1].ends_with("main.mos:8:5"), "{said}");
     }
 }
 
@@ -533,6 +536,10 @@ fn components_of_the_library_are_whole() {
                 continue;
             };
             if component.is_intrinsic || !component.generics.is_empty() || !item.exported {
+                continue;
+            }
+            // The parts of a `Markdown` get a look with functions, which can't be made up.
+            if path.starts_with("std/ui/markdown_") {
                 continue;
             }
             let subject = Subject::Component {

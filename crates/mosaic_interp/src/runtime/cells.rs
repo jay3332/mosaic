@@ -59,6 +59,24 @@ impl Runtime {
         }
     }
 
+    /// The value of a computed cell, if it is known without working it out.
+    pub(crate) fn known_cell(&self, scope: &Rc<Scope>, cell: CellId) -> Option<Value> {
+        let place = self.facts.places[scope.plan.comp][cell];
+        let home = scope.at_block(place.block.unwrap_or(BlockId(0)));
+        let slot = &home.cells[place.index as usize];
+        let ran = slot.seen.get();
+        let is_current = match &home.plan.lazy[cell] {
+            Some(lazy) if ran != GIVEN => {
+                let checked = slot.checked.get();
+                let has_value = ran != 0 && checked & NO_VALUE == 0;
+                let is_checked = checked == self.now.now();
+                has_value && (is_checked || !self.any_since(home, &lazy.piece.deps, ran))
+            }
+            _ => true,
+        };
+        is_current.then(|| slot.value.borrow().clone())
+    }
+
     /// Brings a cell up to date if it is computed, for somebody who wants to know whether it has changed. If its code stops, that is a change
     /// too, and the program goes on: only those who read the value need it.
     pub(super) fn refresh(&mut self, scope: &Rc<Scope>, cell: CellId) -> Result<(), Trap> {

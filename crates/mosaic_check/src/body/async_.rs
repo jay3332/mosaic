@@ -235,7 +235,11 @@ impl<'a> Body<'_, 'a> {
                 } else {
                     format!("this is a `{shown}`, not a task")
                 };
-                self.report(self.not_awaitable(e, &what));
+                let mut diagnostic = self.not_awaitable(e, &what);
+                if self.only_computes(&value) {
+                    diagnostic = self.with_background(diagnostic, e.span);
+                }
+                self.report(diagnostic);
                 None
             }
         }
@@ -254,7 +258,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A word right before a place, with the space after it.
-    fn word_before(&self, span: Span, word: &str) -> Option<Span> {
+    pub(super) fn word_before(&self, span: Span, word: &str) -> Option<Span> {
         let text = &self.c.project.sources.file(span.file).text;
         let before = &text[..span.start as usize];
         let start = before.trim_end().strip_suffix(word)?.len() as u32;
@@ -520,6 +524,9 @@ impl<'a> Body<'_, 'a> {
     /// Why code can't wait here, if it can't.
     fn refusal(&mut self, word: Span, operand: &ast::Expr, name: &str) -> Option<Refusal> {
         let is_statement = self.statement.take() == Some(word.start);
+        if self.frame().is_work {
+            return self.no_wait_in_work(word, operand).map(Refusal::Final);
+        }
         if name == "await" && self.in_phase() {
             return Some(Refusal::Final(self.no_wait_in_phase(word)));
         }

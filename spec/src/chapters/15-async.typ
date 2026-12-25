@@ -186,6 +186,34 @@ Timers that become due while other timers fire wait until the platform had an op
 `clock.frame()` finishes at the start of the next frame (#sec("execution-layout")). It gives the time from the turn of the call to that frame, and never less than 0. The turn that it causes has the time of the frame, so in a loop, `frame()` gives the time between two frames. A task that waits for it makes a frame needed.
 The next frame is the first one with a later time than the last frame before the call. So if two windows are painted at the same moment, this is one frame for a loop, not two.
 
+== Work in the background <async-background>
+
+`in_background(work)` starts an operation that gives the value of `work()`. While it runs, turns go on. What may be in `work` is said in #sec("statements-background").
+
+- _The value_ is the one that `work()` has in the turn of the call, at the moment of the call. Every variable, cell, token and fact about the surroundings that `work` reads, directly or through functions and computed values, is what it is then. What changes later isn't seen.
+- _It arrives_ as the cause of a later turn, like the result of every operation. Works begin in the order of their calls. In which order they arrive isn't said.
+- _If `work` stops_, the program stops in the turn in which the value would have arrived, with the same code and place.
+- _`print`_ in `work` shows its lines in that turn, in their order and before anything else happens.
+- _If the operation is dropped_ (#sec("async-cancellation")), a work that hasn't begun doesn't begin, and one that runs is given up. Then there is no value, no stop and no line of `print`. A foreign function that has been called goes on to its end.
+- A work has the same limits for calls inside each other and for memory as a turn, but none for its time.
+
+If `T` is `void`, only the effects of foreign functions are left. Without any, this is #code-ref("statement.unused").
+
+#choice[How many works run at the same time depends on the platform. All others wait for their turn, however many there are.]
+
+#example[It prints `3` if there were three items.
+```mosaic
+component Basket {
+  state items = ["a", "b", "c"]
+  async func count() {
+    let total = spawn in_background(() => items.count)
+    items.push("d")
+    print("${await total}")
+  }
+  Button("Count", on click => count())
+}
+```]
+
 == Cancellation <async-cancellation>
 
 A task is #term[cancelled] in three cases: its owner is removed, the `watch` or `async computed` that started it starts again, or a task that awaits its call is cancelled. A program has no other way to do it.
@@ -280,6 +308,15 @@ An `async computed` is #t[due] if it has been asked to reload since it was start
 - `reload()` changes nothing at once. The new run starts when the turn gets to it (#sec("execution-turns")). Asking several times before that gives one run.
 - A function that ends without waiting gives its result in the same turn. No frame shows `loading`.
 - After the instance is removed, nothing starts.
+
+*If it only computes*, a change of its inputs doesn't end the run that is on its way. An `async computed` only computes if its call, in the sense of the inputs above, waits for works in the background and for nothing else, calls no function of a service, sends no event and writes no cell.
+
+- While its run is on its way and an input differs, the run is #term[out of date], and $x$ stays `loading`.
+- If the run ends then with a value $v$, `x.value` becomes $v$ and nothing else changes. After it, whatever it gives, the next run starts with the inputs of that moment.
+- When a run has been out of date for 250ms without a break, it is cancelled, and the next one starts. The clock is that of the instance.
+- `reload()` cancels a run at once.
+
+So a value that changes with every movement of a slider has results on the way, and there is never more than one run.
 
 As a table, with $v$ for the last `ready` value:
 

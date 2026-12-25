@@ -52,6 +52,7 @@ impl Runtime {
         let most = if self.is_live { LIVE_MOMENTS } else { MOMENTS };
         for _ in 0..most {
             let mut went_on = self.go_on_with_known();
+            went_on |= self.go_on_with_work(None);
             while let Some((id, answer)) = self.platform.finished() {
                 self.finished(id, answer);
                 went_on = true;

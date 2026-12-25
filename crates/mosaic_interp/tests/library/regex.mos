@@ -191,3 +191,95 @@ test "hostile patterns take no longer" {
   // A search that begins again behind each match would read the whole rest each time.
   expect Regex.of(".*b|a").find_all(many).count == 2000
 }
+
+/// Whether a pattern that is only a text finds the same in all texts as one that is looked for step by step.
+func finds_the_same(pattern: string, texts: List<string>, ignore_case: bool) -> bool {
+  let quick = Regex.parse(pattern, ignore_case).value else { return false }
+  let slow = Regex.parse("(?:$pattern)|(?:$pattern)", ignore_case).value else { return false }
+  let shown = (m: RegexMatch) => "<${m.start}é${m.text}>"
+  return texts.all(
+    text =>
+      quick.matches(text) == slow.matches(text)
+      && quick.find_all(text) == slow.find_all(text)
+      && quick.replace(text, "<é>") == slow.replace(text, "<é>")
+      && quick.replace_each(text, shown) == slow.replace_each(text, shown)
+      && quick.split(text) == slow.split(text)
+      && (-1..6).all(from => quick.find(text, from) == slow.find(text, from)),
+  )
+}
+
+test "plain text is found as any other pattern" {
+  let patterns = [
+    "a",
+    "ab",
+    "aa",
+    "aba",
+    "K",
+    "k",
+    "ſ",
+    "s",
+    "é",
+    "É",
+    "a\\.",
+    "1",
+    "b\\n",
+    "[a]",
+    "[aA]b",
+    "[Aa][bB]",
+    "a(?i)b",
+    "(?i)a(?-i)b",
+    "(?i)A1",
+    "(?:ab)",
+    "😀",
+    "ß",
+    "i",
+    "İ",
+    " ",
+    "[ab]",
+    "[^a]",
+    "\\u{212a}",
+    "[kK]",
+    "a".repeated(101),
+  ]
+  let texts = [
+    "",
+    "a",
+    "ab",
+    "aba",
+    "ababa",
+    "aaaaa",
+    "AbaB",
+    "a.b\nA.B\n",
+    "kK\u{212a}k",
+    "sSſs",
+    "é É e\u{301}é",
+    "a1A1",
+    "😀ab😀😀a",
+    "ßẞssSS",
+    "iIİıi",
+    "İab İAB",
+    " a b ",
+    "b\nab\n",
+    "a".repeated(205),
+  ]
+  for pattern in patterns {
+    expect finds_the_same(pattern, texts, false)
+    expect finds_the_same(pattern, texts, true)
+  }
+}
+
+test "which patterns are plain text" {
+  let plain = (pattern: string) => Regex.parse(pattern).value?.plan.plain?.text
+  expect plain("a b\\.") == "a b." && plain("é") == "é"
+  expect plain("(?i)A1ks") == "a1ks" && plain("(?i)é") == none && plain("a(?i)b") == none
+  expect plain("[aA]") == "a" && plain("[ab]") == none && plain("[a-b]") == none && plain("(?i)[a-b]") == none
+  expect plain("") == none && plain("a*") == none && plain("(a)") == none && plain("^a") == none
+  expect "abcdefghijklmnopqrstuvwxyz".chars().all(c => plain("(?i)$c") == "$c")
+  expect plain("a".repeated(100)) != none && plain("a".repeated(101)) == none
+}
+
+test "a match of plain text" {
+  let m = Regex.of("(?i)room").find_all("no room, ROOM")[1]
+  expect m.text == "ROOM" && m.start == 9 && m.end == 13 && m.groups.count == 1 && m.group(0) == "ROOM"
+  expect Regex.of("b").find("éaéb").map(m => m.start) == 3 && Regex.of("b").find("b", from: 2) == none
+}

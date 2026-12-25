@@ -6,6 +6,7 @@ use mosaic_interp::platform::Memory;
 use mosaic_interp::testing::items;
 use mosaic_interp::tools::Restored;
 use mosaic_interp::{Code, Options, Runtime};
+use mosaic_ir::Program;
 use mosaic_scene::{Button, Input, Modifiers, Point, PointerAction, PointerKind, Size};
 
 /// A running program and its clock.
@@ -30,10 +31,20 @@ impl Shown {
         Self::begin("web", source, super::options(), true)
     }
 
+    /// Starts a program that the checker has read.
+    pub fn of(program: Program) -> Self {
+        let name = Memory::default().name;
+        Self::run(&name, program, super::options(), false)
+    }
+
     fn begin(target: &str, source: &str, options: Options, changes: bool) -> Self {
+        Self::run(target, super::lower(source), options, changes)
+    }
+
+    fn run(target: &str, program: Program, options: Options, changes: bool) -> Self {
         let mut platform = Memory::default();
         target.clone_into(&mut platform.name);
-        let program = Rc::new(super::lower(source));
+        let program = Rc::new(program);
         let mut rt = Runtime::new(program, Box::new(platform), options);
         if changes {
             rt.expect_changes();

@@ -18,6 +18,10 @@ component Alpha { ‹Column { "a"; "b" }¦"a"; "b"› }
 component Alpha { ‹Column { for a in [1] key a { "$a" } }¦for a in [1] key a { "$a" }› }
 === component.root
 component Alpha { property children: View; ‹Column { children }¦children› }
+=== component.page
+component Alpha { page(‹title¦titel›: "alpha"); "beta" }
+=== component.page
+component Alpha { page(title: "alpha"‹¦); page(listed: false›); "beta" }
 === component.missing_property
 component Alpha { property a: int; "$a" }
 component Bravo { «Alpha(‹a: 1¦›)» }
