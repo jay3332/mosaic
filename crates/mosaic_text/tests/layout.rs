@@ -169,7 +169,16 @@ fn signs_stay_as_they_are_written() {
                 .flat_map(|c| ids(&styled(&mut db, &c.to_string(), style)))
                 .collect()
         };
-        let texts = ["a->b", "-->", "<->", "=>", "<=>", "5x5", "1920 x 1080", "photo-2x3.png"];
+        let texts = [
+            "a->b",
+            "-->",
+            "<->",
+            "=>",
+            "<=>",
+            "5x5",
+            "1920 x 1080",
+            "photo-2x3.png",
+        ];
         let written = texts.map(&mut alone);
         let colon = alone("12:30");
         for (text, written) in texts.iter().zip(written) {
