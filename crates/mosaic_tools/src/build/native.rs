@@ -293,10 +293,10 @@ pub fn runtime<'a>(ready: Option<&'a Path>, source: &'a Path) -> Result<Library<
         None => Err(Failure::tool(
             "what native programs of this kind are linked with isn't installed",
         )
-        .hint(
+        .hint(format!(
             "An installed `mosaic` has it for programs of its own system. For other systems, phones and `--lib`, Rust builds it from the source: \
-             `cargo install --git https://github.com/jay3332/mosaic mosaic_cli`.",
-        )),
+             `{FROM_SOURCE}`."
+        ))),
     }
 }
 
@@ -310,6 +310,16 @@ pub fn take_along(files: &[mosaic_bundle::File], folder: &mut Folder) -> Result<
         folder.write(&format!("assets/{}", file.name), &bytes)?;
     }
     Ok(())
+}
+
+/// Installs a command that can build for every system.
+pub const FROM_SOURCE: &str = "cargo install --git https://github.com/jay3332/mosaic mosaic_cli";
+
+/// Whether the source is still where this command was built.
+pub fn has_source() -> bool {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/mosaic_rt/tools/build.py")
+        .is_file()
 }
 
 /// A finished library, for computers without the source of Mosaic. `tools/libraries.py` makes them.

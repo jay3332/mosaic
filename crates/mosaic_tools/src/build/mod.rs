@@ -13,6 +13,7 @@ mod native;
 mod parts;
 mod web;
 
+pub(crate) use native::{FROM_SOURCE, has_source};
 use std::env;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
