@@ -76,6 +76,7 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         };
         let outer = std::mem::replace(&mut self.growing, growing);
+        let ast_value = value;
         let value = match op {
             None => {
                 let Some(ty) = place.as_ref().map(|p| p.ty) else {
@@ -108,6 +109,7 @@ impl<'a> Body<'_, 'a> {
         };
         self.wrote(&place, target.span);
         self.assigned_part(&place, &read, &value);
+        self.held_over_wait(&place, target, op, ast_value, &value, span);
         let kind = match value.kind {
             ExprKind::Binary(op, _, right) if how == Use::Change && is_number => {
                 StmtKind::AssignOp(op, place, *right)

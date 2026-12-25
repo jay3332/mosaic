@@ -39,6 +39,34 @@ async func pause() needs { clock } {
 }
 "#,
     ),
+    warning(
+        "async.old_value",
+        "What changes meanwhile is lost",
+        "`total += await …` reads `total`, then waits, and then writes what was read plus the result. Whatever has changed `total` in the meantime is overwritten: a press of a button, or the same code that was started twice. Wait on a line of its own, and read the state after that.",
+        r#"
+component Timer {
+  consume clock
+  state elapsed = 0s
+  mount {
+    while true { elapsed += await clock.frame() }
+  }
+  Button("${elapsed / 1s} s", on click => elapsed = 0s)
+}
+"#,
+        r#"
+component Timer {
+  consume clock
+  state elapsed = 0s
+  mount {
+    while true {
+      let passed = await clock.frame()
+      elapsed += passed
+    }
+  }
+  Button("${elapsed / 1s} s", on click => elapsed = 0s)
+}
+"#,
+    ),
     error(
         "async.operand",
         "There is nothing to wait for",

@@ -159,6 +159,11 @@ impl<'a> Body<'_, 'a> {
         matches!(need, Needed::Service(_))
     }
 
+    /// Whether a name means something here already.
+    pub(super) fn is_known(&mut self, name: Symbol) -> bool {
+        self.find(name).is_some()
+    }
+
     /// Looks for a name in all places, from the nearest one.
     fn find(&mut self, name: Symbol) -> Option<Named> {
         let module = self.env.module;
