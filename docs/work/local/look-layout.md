@@ -1,6 +1,6 @@
 # A second look at mosaic_layout
-Status: working
-Updated: 2026-12-25 01:26 UTC
+Status: ready
+Updated: 2026-12-25 01:36 UTC
 Paths: this report, and corrections in `crates/mosaic_layout`
 
 ## Done
@@ -40,6 +40,8 @@ On a Mac with an Apple processor and ten cores, which several other tasks used h
 - `cargo test --release -p mosaic_layout`: 77 pass, none fails. Each new test was also run with the source from before its correction, and failed there. Exception: `cells_are_filled_in_order` also passes with the old source, because the order was right and only slow.
 - `python3 spec/model/check_layout.py 30000000 20000`: 20,000 random layouts, 0 differ.
 - `cargo fmt` and `cargo clippy --all-targets` have nothing to say.
+- `cargo test -p mosaic_scene -p mosaic_interp -p mosaic_prove`: 711 pass, 3 fail, 2 are ignored. All of `mosaic_scene` and `mosaic_interp` pass. The three are in `mosaic_prove`: `everything_that_programs_do_is_in_the_graph`, `certain_steps_can_be_made` and `problems_are_told_in_these_words`. They fail in the same way with `mosaic_layout` as it is on the shared branch, the last one with the same text.
+- `cargo test -p mosaic_js --test css`: 8 pass, but **the comparison of boxes with a browser didn't run**. It needs Playwright, which isn't installed here, and skips itself.
 - Speed with `cargo run --release -p mosaic_layout --example speed`, 100,007 views, old and new in turn, four times:
 
 | | before | after |
@@ -67,4 +69,4 @@ One case can still double: a program whose own width depends on which of two dif
 - **`mosaic_scene`**: nobody uses `Layout::too_deep`, so the 65th `layout` is empty without a message.
 - **Terminals**, by reading and not tried: `LayoutStyle::quantized` rounds the `gap` of a layer as a width, also for `.above` and `.below`, where it is a height.
 - **`spec/model/layout.py`** counts `0fr` as no weight. By the wording of the specification it is one, of 0, and the engine reads it so now. Its random trees don't have any. It also has no layers, no sticky views and no program that looks at `limits.height`, which is where the mistakes 2 to 4 were.
-- **`mosaic_js`**: whether browsers agree about `0fr` columns wasn't tried.
+- **`mosaic_js`**: somebody with a browser should run `MOSAIC_BROWSER=1 cargo test -p mosaic_js --test css`. Whether browsers agree about `0fr` columns wasn't tried either.
