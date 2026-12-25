@@ -8,9 +8,6 @@ use super::emulator::Emulator;
 use super::picture::{self, DARK, LIGHT};
 use super::session::{PROMPT, Session};
 
-/// What is there before a program starts.
-const PROMPT: &str = "$ ls\na  b  c\n$ program";
-
 /// How a terminal looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kind {

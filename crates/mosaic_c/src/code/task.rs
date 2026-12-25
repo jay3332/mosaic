@@ -7,7 +7,7 @@ use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, StmtKind, Ty,
 
 use super::args::Want;
 use super::call::want;
-use super::function::{Made, Shape, mentions};
+use super::function::{Made, Shape, mentions, owner_named};
 use super::value::{Fx, Own, Stops, Val};
 use super::{Dest, Fun, Key, flow, tidy};
 use crate::analysis::target;
@@ -274,6 +274,11 @@ fn drop_result(fun: &mut Fun, ty: TyId) -> String {
 impl<'p> Fun<'_, 'p> {
     /// Declares the frames that a part of the task names, from the one that is in its struct.
     fn frames_around(&mut self, shape: &Shape<'p>, body: &str) -> String {
+        self.frames_from(shape, "f->fn", body)
+    }
+
+    /// The same, given the way to the function value if it is one.
+    fn frames_from(&mut self, shape: &Shape<'p>, value: &str, body: &str) -> String {
         let Some(instance) = &shape.instance else {
             return String::new();
         };
@@ -283,7 +288,7 @@ impl<'p> Fun<'_, 'p> {
             return around;
         }
         let from = if shape.value.is_some() {
-            format!("((const {}_data *)f->fn)", shape.name)
+            format!("((const {}_data *){value})", shape.name)
         } else {
             "f".to_owned()
         };
@@ -345,13 +350,22 @@ impl<'p> Fun<'_, 'p> {
             if shape.is_public { "" } else { "static " },
             shape.name
         );
+        let mut go = "mos_task_go(&f.task)".to_owned();
+        if let (Some(of), Some(_)) = (&shape.instance, shape.value) {
+            // When nobody waits for it, it belongs to the instance that made the value, and not to the one that calls it.
+            let frames = self.frames_from(shape, "fn", "self user");
+            text.push_str(&frames);
+            go = format!("mos_task_of({}, {go})", owner_named(&of.name));
+        }
         if has_result {
-            text.push_str("  mos_task *call = mos_task_go(&f.task);\n  if (!call) *out = f.result;\n  return call;\n}\n");
+            text.push_str(&format!(
+                "  mos_task *call = {go};\n  if (!call) *out = f.result;\n  return call;\n}}\n"
+            ));
         } else {
             if shape.value.is_some() {
                 text.push_str("  MOS_UNUSED(out);\n");
             }
-            text.push_str("  return mos_task_go(&f.task);\n}\n");
+            text.push_str(&format!("  return {go};\n}}\n"));
         }
     }
 

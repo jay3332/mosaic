@@ -17,6 +17,9 @@ use crate::text::similar;
 /// Where colors come from.
 pub(crate) const COLORS: &str = "colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`";
 
+/// For the weight of a font.
+pub(super) const WEIGHT: &str = "how strong letters are is a number from 100 to 900";
+
 /// What the value of a refinement type is called by those who don't know that it is `self`.
 const VALUES: &[&str] = &[
     "value", "val", "v", "it", "this", "x", "n", "i", "s", "number", "text", "item",

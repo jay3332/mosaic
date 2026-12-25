@@ -43,6 +43,7 @@ enum {
   MOS_TASK_RUN = 4,     // `awaiter` is a mos_run
   MOS_TASK_ASIDE = 8,   // the wait that `awaiter` is at isn't for this one
   MOS_TASK_OUTSIDE = 16, // it is in the queue of those that go on outside of turns, which only tests have
+  MOS_TASK_LATE = 32,    // its instance was removed before it started: it goes on only when another one waits for it
 };
 
 extern uint32_t mos_task_order;
@@ -104,6 +105,8 @@ void mos_wait_rest(mos_task *task, uint32_t state, uint32_t bits);
 // Starts a call that nobody waits for: `mos_task_own(inst, call, …)` makes it a task of the instance. `call` may be null: then it has finished,
 // and the caller has released the result.
 void mos_task_own(struct mos_inst *owner, mos_task *call);
+// The start of a function value that belongs to an instance: when nobody waits for it, it is a task of this one, whoever has called.
+mos_task *mos_task_of(struct mos_inst *owner, mos_task *call);
 // Ends a waiting task, from the inside out. Only watches that start again, `reload()` and removing do this, and no task runs then.
 void mos_task_cancel(mos_task *task);
 

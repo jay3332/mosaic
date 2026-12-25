@@ -341,7 +341,7 @@ impl<'a> Checker<'a> {
     // Names
 
     /// What a path in a type means. `None` after a report.
-    fn type_name(&mut self, path: &ast::Path, scope: &TypeScope) -> Option<TypeName> {
+    pub fn type_name(&mut self, path: &ast::Path, scope: &TypeScope) -> Option<TypeName> {
         let name = *path.parts.last()?;
         if path.parts.len() == 1 {
             self.types_here(name.span, scope);
@@ -690,7 +690,7 @@ pub(crate) fn params_of(generics: &[GenericParam]) -> Vec<Ty> {
 }
 
 /// What a name in a type means.
-enum TypeName {
+pub enum TypeName {
     /// A type parameter or `Self`.
     Param(TyId),
     Def(TypeDef),

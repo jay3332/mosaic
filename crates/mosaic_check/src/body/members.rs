@@ -10,7 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
-use super::meant::{COLORS, is_color_name};
+use super::meant::{COLORS, WEIGHT, is_color_name};
 use super::names::Prefix;
 use super::target::known_types;
 use super::{Body, Want};
@@ -914,10 +914,9 @@ impl<'a> Body<'_, 'a> {
         {
             let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
             let title = format!("write `{weight}`");
-            let note = "how strong letters are is a number from 100 to 900";
             self.report(
                 diagnostic
-                    .note(note)
+                    .note(WEIGHT)
                     .fix(FixStatus::Likely, title, whole, weight),
             );
             return;

@@ -40,7 +40,9 @@ impl Body<'_, '_> {
 
     /// `color.accent` for the word `accent` where a color is expected, and how sure it is that it is meant.
     pub(super) fn token_for(&mut self, ty: TyId, word: &str) -> Option<(String, FixStatus)> {
-        let has_none = self.is_constant && self.theme.is_none() || self.is_service();
+        let has_none = self.is_constant && self.theme.is_none()
+            || self.is_service()
+            || self.default_of.is_some();
         let ty = self.c.below_optionals(ty);
         if has_none || self.c.has_error(ty) || self.c.is_open(ty) {
             return None;

@@ -246,6 +246,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             format!(".name = {}", crate::code::quoted(&name)),
             format!(".size = sizeof({})", frame.name),
         ];
+        if frame.kind == FrameKind::Inst && self.views.finds {
+            parts.push(format!(".number = {}", self.plan.id.0 + 1));
+        }
         parts.extend(
             entries
                 .iter()

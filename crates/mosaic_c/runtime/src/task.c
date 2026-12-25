@@ -83,6 +83,7 @@ mos_task *mos_task_wait(mos_task *frame) {
 }
 
 void mos_wait_link(mos_task *task, uint32_t which, size_t place, mos_task *call) {
+  unlink_task(call);
   call->awaiter = task;
   call->which = UINT32_C(1) << which;
   call->place = (uint32_t)place;
@@ -164,9 +165,16 @@ bool mos_test_go_on(void) {
 }
 #endif
 
+mos_task *mos_task_of(mos_inst *owner, mos_task *call) {
+  if (!call) return call;
+  if (owner->frame.flags & MOS_FRAME_REMOVED) call->flags |= MOS_TASK_LATE;
+  else link_task(owner, call);
+  return call;
+}
+
 void mos_task_own(mos_inst *owner, mos_task *call) {
-  if (!call) return;
-  if (owner->frame.flags & MOS_FRAME_REMOVED) mos_task_cancel(call);
+  if (!call || call->from) return; // mos_task_of has done it
+  if ((owner->frame.flags & MOS_FRAME_REMOVED) || (call->flags & MOS_TASK_LATE)) mos_task_cancel(call);
   else link_task(owner, call);
 }
 
@@ -174,17 +182,20 @@ void mos_run_stop(mos_run *run) {
   if (run->task) mos_task_cancel(run->task);
 }
 
+static void run_task(mos_run *run, mos_inst *owner, mos_task *call) {
+  mos_task_own(owner, call);
+  run->task = call;
+  call->awaiter = (mos_task *)(void *)run;
+  call->flags |= MOS_TASK_RUN;
+}
 void mos_run_go(mos_run *run, mos_inst *owner, mos_task *call, void *result) {
   if (!call) {
     if (run->told) run->told(run, result);
-  } else if (owner->frame.flags & MOS_FRAME_REMOVED) {
-    mos_task_cancel(call);
-  } else {
-    run->task = call;
-    call->awaiter = (mos_task *)(void *)run;
-    call->flags |= MOS_TASK_RUN;
-    link_task(owner, call);
+    return;
   }
+  unlink_task(call); // `owner` waits for it
+  if (owner->frame.flags & MOS_FRAME_REMOVED) mos_task_cancel(call);
+  else call->flags &= (uint8_t)~MOS_TASK_LATE, run_task(run, owner, call);
 }
 
 // Handles -------------------------------------------------------------------------------------------------------------
@@ -227,7 +238,8 @@ static void handle_told(mos_run *run, void *result) {
 mos_handle mos_handle_new(mos_inst *owner, mos_task *call, void *given, const mos_type *type) {
   mos_handle h = mos_alloc(aligned(sizeof *h) + (type ? type->size : 0));
   *h = (struct mos_handle_data){1, !call, {NULL, handle_told}, type, NULL};
-  if (call) mos_run_go(&h->run, owner, call, NULL);
+  if (call && ((owner->frame.flags & MOS_FRAME_REMOVED && !call->from) || call->flags & MOS_TASK_LATE)) mos_task_cancel(call);
+  else if (call) run_task(&h->run, owner, call);
   else if (type) memcpy(handle_result(h), given, type->size);
   return h;
 }

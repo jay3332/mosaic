@@ -16,6 +16,7 @@ typedef struct mos_inst mos_inst;
 typedef struct mos_kind {
   const char *name; // for tools
   uint32_t size;    // of the whole struct
+  uint32_t number;  // of the component, for `focus.to`: see MOS_PROP_ID
   // Runs the code that reads one of the changed cells. Bits are numbered by the component whose code it is.
   void (*update)(mos_frame *f, uint32_t dirty);
   // Removes the contents, last to first, with mos_frame_remove(content, false). The nodes are gone already.
@@ -106,7 +107,7 @@ bool mos_appeared(mos_frame **wait);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE void mos_focus_in(const mos_inst *i, mos_str id) {
-  if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, id);
+  if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, i->frame.kind->number, id);
 }
 // `claim()` in a gesture, which is an instance with its node as `parent`.
 MOS_INLINE void mos_claim(const mos_inst *gesture) {

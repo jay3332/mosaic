@@ -588,7 +588,7 @@ impl<'p> Gen<'p> {
         }
         let var = self.var(name.trim_start_matches('_'));
         self.views.scripts.insert(text.to_owned(), var);
-        let mut e = read::expression(text, &mut self.script.vars)
+        let mut e = read::own_expression(text, &mut self.script.vars)
             .unwrap_or_else(|(_, what)| panic!("{text}: {what}"));
         scope::resolve(&mut e, &std::collections::HashMap::new(), &self.script.vars);
         self.constant_item(var, e);

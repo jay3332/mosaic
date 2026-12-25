@@ -4,10 +4,10 @@ use std::fmt::Write;
 
 use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncId, Render, ServiceId, Ty};
 
+use super::Views;
 use super::plan::{How, Plan};
 use super::site::Site;
 use super::text::Text;
-use super::{Host, Views};
 use crate::code::args::Want;
 use crate::code::testing::ANYTHING;
 use crate::code::value::{Fx, Own, Val, prec};

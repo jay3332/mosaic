@@ -301,7 +301,9 @@ impl Visitor for Scan<'_> {
                     Some(func) => self.call(func),
                     None => {
                         self.uses = true;
-                        self.needs_user |= self.split.has(*service);
+                        // `focus.to` looks for views of the component that calls.
+                        let is_focus = self.program.services[*service].name == "focus";
+                        self.needs_user |= is_focus || self.split.has(*service);
                     }
                 }
             }
