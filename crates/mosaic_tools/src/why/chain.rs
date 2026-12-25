@@ -435,6 +435,7 @@ impl<'a> Looker<'a> {
             StyleCond::Interaction(what) => what.name().to_owned(),
             StyleCond::Dark => "dark".to_owned(),
             StyleCond::ReducedMotion => "reduced_motion".to_owned(),
+            StyleCond::CanHover => "can_hover".to_owned(),
             StyleCond::SelfWidth(from, below) => width("self.width", from, below),
             StyleCond::WindowWidth(from, below) => width("window.width", from, below),
             StyleCond::Code(code) if matches!(code.expr.kind, ExprKind::Token(_)) => String::new(),
@@ -495,6 +496,7 @@ impl<'a> Looker<'a> {
             CellKind::Item | CellKind::Bound | CellKind::SlotParam => "item",
             CellKind::SelfWidth => "width",
             CellKind::SelfHeight => "height",
+            CellKind::SelfIs(_) => "interaction",
             CellKind::Environment(_) => "fact",
         };
         let window = self.stage.session().window();
