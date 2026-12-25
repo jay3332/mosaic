@@ -44,4 +44,4 @@ pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex
 pub use look::{Called, Choice, ChoiceKind, Here, Look, Looked, Origin, Parameter, look};
 pub use package::load;
 pub use project::{PackageId, Project};
-pub use used::diagnose;
+pub use used::{check_for, diagnose};

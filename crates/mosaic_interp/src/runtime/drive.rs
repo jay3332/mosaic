@@ -1,14 +1,16 @@
 //! Running a program at a pace that somebody else sets: for tools, which have neither a display nor a clock of their own.
 
-use mosaic_base::Symbol;
 use mosaic_ir::{CellId, CompId, CompKind, ServiceId, TokenId};
-use mosaic_scene::{Host, Scene, Size};
+use mosaic_scene::{Called, Host, Line, Scene, Size};
 
 use super::Runtime;
 use crate::instance::GIVEN;
 use crate::platform::Platform;
 use crate::value::Theme;
 use crate::{Code, Trap, Value};
+
+/// Gives a better name to a view that is the outermost one of components.
+type Namer<'a> = &'a mut dyn FnMut(&[CompId]) -> Option<Called>;
 
 /// The time between two pictures of a display, in ms.
 const PICTURE: f64 = 1000.0 / 60.0;
@@ -223,17 +225,18 @@ impl Runtime {
         )
     }
 
-    /// What a component is called whose outermost view this is, for trees.
-    pub(crate) fn components_at(&self, window: u32, node: mosaic_scene::NodeId) -> Vec<Symbol> {
+    /// The components whose outermost view this is, from the outermost to the innermost.
+    fn components_at(&self, window: u32, node: mosaic_scene::NodeId) -> Vec<CompId> {
         let Some(view) = self.view_of(window, node) else {
             return Vec::new();
         };
-        let mut names = Vec::new();
+        let mut found = Vec::new();
         for root in view.root.iter().flat_map(|root| root.chain()) {
             let instance = root.instance.borrow().upgrade();
-            names.extend(instance.map(|scope| self.program.comps[scope.plan.comp].name));
+            found.extend(instance.map(|scope| scope.plan.comp));
         }
-        names
+        found.reverse();
+        found
     }
 
     /// Where a view is in the source: the call of the component whose root view it is, if there is one. For a root view of several
@@ -259,19 +262,27 @@ impl Runtime {
 
     /// What is on the screen as text: see [`Scene::dump`]. Components have their names.
     pub fn tree_of(&self, window: u32) -> String {
-        let Some(scene) = self.scene_ref(window) else {
-            return String::new();
-        };
-        let mut name = |node: mosaic_scene::NodeId| {
-            // From the outermost component to the innermost.
-            let names = self.components_at(window, node);
-            let names: Vec<_> = names.iter().rev().map(|name| name.as_str()).collect();
-            (!names.is_empty()).then(|| mosaic_scene::Called {
+        let lines = self.lines_of(window, &mut |comps| {
+            let names = comps.iter().map(|comp| self.program.comps[*comp].name.as_str());
+            let names: Vec<_> = names.collect();
+            (!names.is_empty()).then(|| Called {
                 name: mosaic_scene::Str::new(&names.join(" ")),
                 closed: false,
             })
+        });
+        lines.iter().map(|line| format!("{line}\n")).collect()
+    }
+
+    /// The same as values: see [`Scene::dump_lines`]. `name` gets the components whose outermost view something is, from the
+    /// outermost to the innermost.
+    pub(crate) fn lines_of(&self, window: u32, name: Namer<'_>) -> Vec<Line> {
+        let Some(scene) = self.scene_ref(window) else {
+            return Vec::new();
         };
-        scene.dump_with(scene.root(), &mut name)
+        scene.dump_lines(scene.root(), &mut |node| {
+            let comps = self.components_at(window, node);
+            if comps.is_empty() { None } else { name(&comps) }
+        })
     }
 
     /// Whether a component has views, so that it can be shown.

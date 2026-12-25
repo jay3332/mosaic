@@ -1,5 +1,6 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
+use mosaic_base::Symbol;
 use mosaic_ir::{CompId, FuncId, GlobalId};
 
 use crate::checker::{Checked, Checker, Mention};
@@ -22,14 +23,16 @@ pub(crate) struct Used {
     open_funcs: Vec<FuncId>,
     open_globals: Vec<GlobalId>,
     open_comps: Vec<CompId>,
+    /// Names of components and functions of the library that count as used.
+    wanted: Set<Symbol>,
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
 /// the code that the program uses is checked.
 ///
 /// The library has no mistakes, so the diagnostics are the same. In the program, functions, constants and components of the
-/// library that nothing uses have no code, and the index has no references from there. So this is for telling what is wrong,
-/// and not for running the program.
+/// library that nothing uses have no code, and the index has no references from there. So this is for telling what is wrong.
+/// To run the program, take [`check_for`].
 ///
 /// ```
 /// let project = mosaic_check::Project::single("a.mos", "const a: int(where it > 1) = \"b\".count\n");
@@ -37,10 +40,30 @@ pub(crate) struct Used {
 /// assert_eq!(mosaic_check::diagnose(&project).diagnostics, all);
 /// ```
 pub fn diagnose(project: &Project) -> Checked {
+    check_for(project, &[])
+}
+
+/// The same for running parts of a program: components, service implementations and functions of the library with these names have
+/// all of their code too, whether the program uses them or not.
+///
+/// What [`mosaic_ir::mono`] reaches from the program and from them is complete. So don't let it keep more than that, as
+/// [`keep_all`](mosaic_ir::mono::MonoOptions::keep_all) and [`exported`](mosaic_ir::mono::MonoOptions::exported) do.
+///
+/// ```
+/// use mosaic_ir::mono::{MonoOptions, mono_with};
+///
+/// let project = mosaic_check::Project::new();
+/// let checked = mosaic_check::check_for(&project, &["Badge"]);
+/// let badge = checked.program.comps.iter().find(|comp| comp.name.as_str() == "Badge").unwrap();
+/// let options = MonoOptions { roots: vec![badge.path], ..MonoOptions::app() };
+/// assert!(mono_with(checked.program, &options).is_ok());
+/// ```
+pub fn check_for(project: &Project, library: &[&str]) -> Checked {
     project.parse_all();
     let looked = on_large_stack(|| {
         let mut checker = Checker::new(project, Look::default());
         checker.used.is_on = true;
+        checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
         checker.run()
     });
     looked.expect("nothing stops it").checked
@@ -83,6 +106,20 @@ impl Checker<'_> {
 
     /// Checks the code of the library that was used so far, and what that uses in turn.
     pub fn used_code(&mut self) {
+        let wanted = std::mem::take(&mut self.used.wanted);
+        if !wanted.is_empty() {
+            let comps = self.comps.iter_enumerated();
+            let named = comps.filter(|(_, c)| wanted.contains(&c.name) && self.modules[c.module].is_std);
+            for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
+                self.uses_comp(id);
+            }
+            let funcs = self.funcs.iter_enumerated();
+            let funcs = funcs.filter(|(_, f)| self.modules[f.module].is_std);
+            let named = funcs.filter(|(id, _)| wanted.contains(&self.program.funcs[*id].name));
+            for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
+                self.uses(Mention::Func(id));
+            }
+        }
         loop {
             // Components come last, as they do when everything is checked: the types of functions are all known then.
             if let Some(id) = self.used.open_funcs.pop() {
@@ -98,10 +135,24 @@ impl Checker<'_> {
                     }
                     self.member_code(id);
                 }
-            } else {
+            } else if !self.uses_defaults() {
                 return;
             }
         }
+    }
+
+    /// Notes the implementations that services have by themselves, for all services that checked components consume. Says
+    /// whether there is a new one.
+    fn uses_defaults(&mut self) -> bool {
+        let mut found = Vec::new();
+        for (id, comp) in self.program.comps.iter_enumerated() {
+            if self.used.comps.contains(&id) || !self.is_known_right(self.comps[id].module) {
+                let services = comp.consumes.iter();
+                found.extend(services.filter_map(|service| self.program.services[*service].default));
+            }
+        }
+        found.into_iter().for_each(|comp| self.uses_comp(comp));
+        !self.used.open_comps.is_empty()
     }
 
     fn used_func(&mut self, id: FuncId) {
