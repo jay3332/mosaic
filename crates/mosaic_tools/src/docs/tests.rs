@@ -454,6 +454,43 @@ fn what_every_view_takes_is_found_by_its_name() {
     }
 }
 
+/// An example that shows something else with the same name is worse than none.
+#[test]
+fn an_example_is_of_the_thing_itself() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let of = |name: &str| {
+        let example = library.example(library.named(name)[0]);
+        example.map(|example| example.text)
+    };
+    for (name, uses) in [
+        ("Font.size", "Font("),
+        ("Font", "Font"),
+        ("Border.color", "Border("),
+    ] {
+        let example = of(name).unwrap_or_default();
+        assert!(example.contains(uses), "{name}: {example}");
+    }
+    // `icon: .x` is an icon, and has nothing to do with a point.
+    let example = of("Point.x").expect("programs move points");
+    assert!(
+        example.contains(".x") && !example.contains(" .x"),
+        "{example}"
+    );
+    for name in [
+        "string.trim",
+        "List.sorted",
+        "Rect",
+        "Rect.width",
+        "Font",
+        "Date.year",
+    ] {
+        let example = of(name).unwrap_or_default();
+        assert!(!example.starts_with('.'), "{name}: {example}");
+        assert!(!example.ends_with([',', '=']), "{name}: {example}");
+    }
+}
+
 /// The editor shows them while somebody types, and most people never read more.
 #[test]
 fn everything_that_built_in_views_take_is_described() {
@@ -745,7 +782,7 @@ fn tokens_with_their_values() {
     let project = Project::new();
     let library = Library::new(&project);
     let page = text(&library, "tokens");
-    assert!(page.contains("look.hue: float = 260.0"), "{page}");
+    assert!(page.contains("look.hue: Hue = 260.0"), "{page}");
     assert!(page.contains("color.accent: Color"), "{page}");
     let page = text(&library, "color.accent");
     assert!(

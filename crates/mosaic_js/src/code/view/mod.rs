@@ -25,7 +25,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Span};
-use mosaic_ir::{BlockId, CellId, Code, CompId, TokenId};
+use mosaic_ir::{BlockId, CellId, Code, CompId, Expr, TokenId};
 
 use super::{Gen, Order};
 use crate::js::tree::{Binary, StmtKind as Js};
@@ -34,6 +34,8 @@ use crate::js::{self, Item, Name, Stmt, Var};
 use crate::runtime::Part;
 use html::Hole;
 use plan::Plan;
+#[cfg(test)]
+pub(crate) use special::INPUT_KINDS;
 pub(super) use surroundings::Size;
 
 /// What the generator knows about views while it works.
@@ -52,8 +54,6 @@ pub(super) struct Views<'p> {
     listeners: BTreeSet<events::Listener>,
     /// Themes that code uses as values.
     themes: HashMap<u32, Var>,
-    /// Views that are values and were made already, by the address of their expression.
-    made: HashMap<usize, js::Expr>,
     /// Views for calls in functions, by the address of the call.
     calls: HashMap<usize, Var>,
     /// The view of a text.
@@ -122,6 +122,9 @@ pub(super) struct Frame {
     holes: Vec<(Var, Hole)>,
     /// `let`s with functions that compute them at any time.
     lets: Vec<(CellId, Var, Rc<std::cell::Cell<bool>>)>,
+    /// Views that are values and were made already, by the address of their expression. The same block can be generated again for another place, which
+    /// doesn't see these.
+    made: HashMap<usize, js::Expr>,
 }
 
 impl Frame {
@@ -216,6 +219,7 @@ impl<'p> Gen<'p> {
             knows_size,
             holes: Vec::new(),
             lets: Vec::new(),
+            made: HashMap::new(),
         });
         let result = f(self);
         self.declare_lets();
@@ -355,6 +359,11 @@ impl<'p> Gen<'p> {
 
     /// The bits of the cells that the value of a code depends on.
     fn bits_of(&self, code: &Code) -> u32 {
+        self.bits_besides(code, &|_| false)
+    }
+
+    /// The same without the theme if only parts of it ask for that which `skips` finds.
+    fn bits_besides(&self, code: &Code, skips: &dyn Fn(&Expr) -> bool) -> u32 {
         let Some(comp) = self.body.cells.comp() else {
             return 0;
         };
@@ -365,7 +374,7 @@ impl<'p> Gen<'p> {
         for id in cells {
             bits |= self.sources(comp, id, &mut BitSet::new());
         }
-        bits | self.bits_of_tokens(code)
+        bits | self.bits_of_tokens(code, skips)
     }
 
     /// A template, which equal ones share.

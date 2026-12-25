@@ -95,7 +95,7 @@ component Stopwatch {
     error(
         "const.stops",
         "Computing the constant fails",
-        "The value of a constant is computed while compiling, and this would stop the program: by an overflow, an index out of range, a division by zero, or `panic`.",
+        "The value of a constant is computed while compiling, and this would stop the program: by an overflow, an index out of range, a division by zero, or `panic`. A call of a `const func` with constant arguments is computed then too, wherever it stands.",
         r#"
 const day: int = 24 * 60 * 60 * 1000 * 1000
 "#,

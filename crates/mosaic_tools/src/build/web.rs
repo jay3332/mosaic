@@ -1,7 +1,8 @@
 //! A program for browsers: a page, a script, a style sheet, and the files of the program.
 
-use std::path::{Component, Path};
+use std::path::Path;
 
+use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, Symbol};
 use mosaic_check::Checked;
 use mosaic_ir::Fidelity;
@@ -10,10 +11,19 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
-use super::{Options, Said, level};
+use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
+use crate::bind::failure;
 use crate::files::{describe, shown};
 use crate::workspace::Workspace;
+
+/// A page with everything that belongs to it.
+pub struct Page {
+    /// Paths with `/`, and what is in the files.
+    pub files: Vec<(String, Vec<u8>)>,
+    notes: Vec<String>,
+    parts: Vec<parts::Part>,
+}
 
 /// Builds a program that was checked and has an `app`.
 pub fn build(
@@ -24,6 +34,27 @@ pub fn build(
 ) -> Result<Said, Failure> {
     // Before the work, so that nobody waits for a folder that can't be written.
     let mut folder = Folder::new(place)?;
+    let page = match page(workspace, checked, options)? {
+        Ok(page) => page,
+        Err(found) => return Ok(Err(found)),
+    };
+    for (path, bytes) in &page.files {
+        folder.write(path, bytes)?;
+    }
+    let files = folder.finish()?;
+    Ok(Ok(Content {
+        files,
+        notes: page.notes,
+        parts: page.parts,
+    }))
+}
+
+/// Makes the files of a page, and writes none.
+pub fn page(
+    workspace: &Workspace,
+    checked: &Checked,
+    options: &Options,
+) -> Result<Result<Page, Vec<Diagnostic>>, Failure> {
     let app = checked.program.app.as_ref();
     let optimize = match &options.optimize {
         Some(name) => level(name),
@@ -47,6 +78,7 @@ pub fn build(
     let program = opt(program, &how);
     let wanted = mosaic_js::Options {
         optimize,
+        base_path: options.base.clone().unwrap_or_else(|| "/".to_owned()),
         fidelity: if is_exact {
             mosaic_js::Fidelity::Exact
         } else {
@@ -69,43 +101,78 @@ pub fn build(
             return Ok(Err(found.collect()));
         }
     };
+    let is_address = |name: &str| {
+        ["https://", "http://", "/"]
+            .iter()
+            .any(|begin| name.starts_with(begin))
+    };
+    let names = output.packages.iter().map(|name| name.as_str());
+    let names: Vec<&str> = names.filter(|name| !is_address(name)).collect();
+    let shipped = mosaic_bind::ship_js(&names, &workspace.package().folder).map_err(failure)?;
+    let mut files = Vec::new();
     for file in &output.files {
-        folder.write(&file.path, file.text.as_bytes())?;
+        if file.path.ends_with(".map") {
+            let map = without_folders(&file.text, workspace);
+            files.push((file.path.clone(), map.into_bytes()));
+            continue;
+        }
+        if names.is_empty() || !file.path.ends_with(".js") {
+            files.push((file.path.clone(), file.text.clone().into_bytes()));
+            continue;
+        }
+        let text = mosaic_bind::with_addresses(&file.text, |name| {
+            let to = shipped.entries.get(name)?;
+            Some(mosaic_bind::address(&file.path, to))
+        });
+        files.push((file.path.clone(), text.into_bytes()));
     }
+    files.extend(shipped.files.iter().cloned());
     for asset in &checked.assets {
         let Some(from) = workspace.project().place_of_asset(asset) else {
             continue;
         };
-        folder.write(&format!("assets/{}", asset.name), &read(&from)?)?;
-    }
-    for package in &output.packages {
-        script(workspace, package.as_str(), &mut folder)?;
+        files.push((format!("assets/{}", asset.name), read(&from)?));
     }
     let notes = output.empty.iter().map(|(place, why)| {
         format!("The first screen of `{place}` appears only when the script runs, because it needs {why}.")
     });
-    let notes = notes.collect();
-    folder.finish().map(|files| Ok((files, notes)))
+    let notes = notes.chain(shipped.notes.iter().cloned()).collect();
+    let mut parts = Vec::new();
+    if options.explain {
+        // The map would say in the script where it is, so there is another one for this.
+        let with_map = mosaic_js::generate(&program, Some(workspace.sources()), &wanted);
+        let output = with_map.unwrap_or_default();
+        let text = |end: &str| output.files.iter().find(|file| file.path.ends_with(end));
+        if let (Some(script), Some(map)) = (text(".js"), text(".js.map")) {
+            let map = without_folders(&map.text, workspace);
+            parts = parts::of_script(&script.text, &map);
+        }
+        parts = parts::with_scripts(parts, &shipped.files);
+    }
+    Ok(Ok(Page {
+        files,
+        notes,
+        parts,
+    }))
 }
 
-/// Takes in a script that isn't Mosaic, if it is a file of the package. Browsers load others by their address.
-fn script(workspace: &Workspace, source: &str, folder: &mut Folder) -> Result<(), Failure> {
-    if source.starts_with("https://") || source.starts_with("http://") || source.starts_with('/') {
-        return Ok(());
+/// A map with the paths of files as they are in the package. Where that is on somebody's computer is nobody's business.
+fn without_folders(map: &str, workspace: &Workspace) -> String {
+    let places = [
+        Some(workspace.package().folder.clone()),
+        std::env::home_dir(),
+    ];
+    let mut map = map.to_owned();
+    for (place, new) in places.into_iter().zip(["\"", "\"~/"]) {
+        let Some(place) = place.filter(|place| place.components().count() > 1) else {
+            continue;
+        };
+        // As it stands in the JSON, with its quote and with what separates it from the rest.
+        let place = place.join("").to_string_lossy().into_owned();
+        let text = Json::from(place).to_string();
+        map = map.replace(text.trim_end_matches('"'), new);
     }
-    let is_below = |path: &str| {
-        let mut parts = Path::new(path).components();
-        parts.all(|part| matches!(part, Component::Normal(_)))
-    };
-    match source.strip_prefix("./") {
-        Some(path) if is_below(path) => {
-            folder.write(path, &read(&workspace.package().folder.join(path))?)
-        }
-        _ => Err(Failure::tool(format!(
-            "the program uses `{source}`, and packages of npm can't be put into pages yet"
-        ))
-        .hint("Name its address, as in `https://…`, or put the script into the package and name it with `./` in front.")),
-    }
+    map
 }
 
 fn read(place: &Path) -> Result<Vec<u8>, Failure> {

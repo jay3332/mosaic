@@ -178,7 +178,7 @@ impl<'a> Checker<'a> {
             }
             _ => return None,
         };
-        let diagnostic = Diagnostic::error("type.mismatch", value.span, message);
+        let diagnostic = Diagnostic::error("app.setting", value.span, message);
         Some(diagnostic.fix(FixStatus::Certain, title, value.span, new))
     }
 
@@ -300,6 +300,9 @@ impl<'a> Checker<'a> {
                 }
             };
             let provided = self.provided_by_app(service, value, name.span, module);
+            if provided.is_none() {
+                self.apps.unclear.push(service);
+            }
             if let Some(twice) = once.add(name.name, name.span, "app.provide") {
                 self.report(twice);
             } else if let Some(provided) = provided {

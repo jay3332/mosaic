@@ -99,7 +99,10 @@ fn compare(case: &Case, native: &Native) -> Result<(), String> {
 /// The scenarios of the executable model of the language.
 #[test]
 fn blocks_of_the_model() {
-    each(&Case::all(&root().join("spec/model/scenarios")), &compare);
+    let mut cases = Case::all(&root().join("spec/model/scenarios"));
+    // The checker refuses a view that decides by its own size which of several sizes it has, so no program can do that.
+    cases.retain(|case| case.name != "a_root_that_is_replaced");
+    each(&cases, &compare);
 }
 
 /// The library, and what the interpreter has to say about it.
@@ -109,16 +112,22 @@ fn blocks_of_the_library() {
     let mut cases: Vec<Case> = (of_std.iter())
         .map(|name| Case {
             name: format!("std_{}", name.replace('/', "_")),
-            path: root().join(format!("std/{name}.mos")),
-            shows: None,
+            ..Case::new(&root().join(format!("std/{name}.mos")))
         })
         .collect();
-    cases.extend(Case::all(
-        &root().join("crates/mosaic_interp/tests/library"),
-    ));
-    cases.push(Case::new(
-        &root().join("crates/mosaic_c/tests/programs/blocks.mos"),
-    ));
+    let of_interpreter = root().join("crates/mosaic_interp/tests/library");
+    cases.extend(Case::all(&of_interpreter));
+    // It uses the file beside it by the name that a test of the interpreter gives that file.
+    let user = cases.iter_mut().find(|case| case.name == "private_user");
+    let user = user.expect("it is there");
+    user.modules = vec![("private_members.mos", of_interpreter.join("private.mos"))];
+    for name in [
+        "blocks", "focus", "given", "lazy", "owners", "pages", "settled",
+    ] {
+        cases.push(Case::new(
+            &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
+        ));
+    }
     each(&cases, &compare);
 }
 
@@ -133,9 +142,20 @@ fn blocks_of_the_examples() {
     each(&cases, &compare);
 }
 
+/// Any other program, to look into something: `FILE=…`.
+#[test]
+#[ignore = "needs a file"]
+fn blocks_of_a_file() {
+    let file = std::env::var("FILE").expect("FILE is the path of a program");
+    each(&[Case::new(std::path::Path::new(&file))], &compare);
+}
+
 /// The programs that were written again in Mosaic.
 #[test]
 #[ignore = "builds some hundred thousand lines of C"]
 fn blocks_of_the_ports() {
-    each(&Case::all(&root().join("examples/ports")), &compare);
+    let mut cases = Case::all(&root().join("examples/ports"));
+    // It is `compass` with a real server, and its tests are there.
+    cases.retain(|case| case.name != "compass_online");
+    each(&cases, &compare);
 }

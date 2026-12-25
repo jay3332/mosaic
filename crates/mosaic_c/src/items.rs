@@ -23,8 +23,11 @@ pub enum Op {
     Eq,
     /// Is the same key: like `==`, but NaN is the same as NaN.
     SameKey,
-    /// Is exactly the same, as cells are compared: the order in maps and the sign of zero count too.
+    /// Is exactly the same, as cells are compared: the order in maps and the sign of zero count too. A function is another one each time,
+    /// because what it reads can be different now.
     Same,
+    /// The same for what an `async computed` depends on, for which a function never counts as changed.
+    Unchanged,
     /// The hash of a key.
     Hash,
     /// Comes before or after: -1, 0, 1, or 2 when neither is true.
@@ -60,6 +63,7 @@ impl Op {
             Self::Eq => "eq",
             Self::SameKey => "same_key",
             Self::Same => "same",
+            Self::Unchanged => "unchanged",
             Self::Hash => "hash",
             Self::Order => "order",
             Self::Write => "write",
@@ -143,6 +147,8 @@ pub enum Item {
     Computed(CompId, CellId),
     /// The function that gives a property of a component another value.
     Setter(CompId, CellId),
+    /// The function that gives the value which a property has when nobody says one, where that needs more than an expression.
+    Usual(CompId, CellId),
     /// How a block of the views of a component is shown as a view value: the names for the functions of the frame with this number.
     Shown(CompId, u32),
     /// The same block, which has no parameters, as a function that gives the view.

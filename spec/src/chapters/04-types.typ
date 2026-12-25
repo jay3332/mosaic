@@ -464,7 +464,7 @@ Computed values can't need each other in a circle for the same value, as in a co
 
 *A changed copy.* `e.with(f: v, …)` is the value of `e` with the named fields replaced. Every argument is named after a field, and fits its type. Every struct has `with`.
 
-#error-rule("type.duplicate_member")[Two members of a type in the same group have the same name, or a member is called `with`, `all` or `name` where the type already has that built in.]
+#error-rule("type.duplicate_member")[Two members of a type in the same group have the same name, or a member is called `with`, `cases` or `name` where the type already has that built in.]
 #error-rule("type.unknown_member")[A type has no member with the name that is used, or a member of a type is used on a value, or the other way round.]
 
 #infer(
@@ -649,7 +649,7 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
   [maps], [an object with the keys as strings, in order],
   [`Instant`, `Date`, `Time`], [a string: `"2026-12-25T09:30:00.250Z"`, `"2026-12-25"` and `"09:30:00"`, as `iso` gives them. `decode` takes every text that `parse` takes, see below],
   [`json.Json`], [the value that it stands for: `null` for `.null`, a number for `.number`, and so on],
-  [structs], [an object with the fields in the order of their declarations; those that are `none` are left out, but not a `.null` in a `Json?`],
+  [structs], [an object with the fields in the order of their declarations. One that is `none` is left out, unless it has a default other than `none`: then it is `null`, because reading gives the default for what isn't there],
   [an enum without payloads], [the name of the case, as a string],
   [another enum], [the name of the case as a string if it has no payload. Otherwise an object with one entry: its key is the name of the case; its value is the part, if there is one without a name, and otherwise an object with the names of the parts, or their positions `"0"`, `"1"`, … ],
 )
@@ -682,7 +682,7 @@ An `Instant` is written in UTC with three decimals. Parts of a millisecond are l
 `decode` accepts any text that is JSON by RFC 8259, with these rules:
 - An entry that the struct doesn't have is ignored. Of several entries with the same key only the last one counts. The values of the others can be anything that is JSON. The keys of a map are the same if the values read from them are (#sec("types-collections")).
 - A missing entry gives the default of the field or of the part of a case, or `none` for an optional without one. Otherwise it is an error.
-- `null` for a `Json?` is `.null`, and only a missing entry is `none`. For every other optional both are `none`.
+- `null` for a `Json?` is `.null`, and only a missing entry can be `none`, so `encode` always leaves out a `none` there. For every other optional `null` is `none`, whatever its default is.
 - A number for an integer type must be whole and in range, however it is written: `1e3` and `5.0` are read.
 - A string with an unpaired surrogate, a value of another kind, a case that doesn't exist, a value outside of a refinement type, and text after the end are errors.
 

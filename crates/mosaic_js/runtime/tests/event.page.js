@@ -327,6 +327,11 @@ test('key: from the inside out until one uses it', async () => {
   same(taken(), ['b x', 'b y', 'a y', 'b 4', 'a 4', 'b 1', 'a 1', 'click']);
   b.blur(), await input('press', 'q'), same(taken(), ['a q']);
 });
+test('Key.base: the key without Shift and Alt, in Latin letters', () => {
+  const keys = [['s', 'KeyS'], ['S', 'KeyS', 1], ['a', 'KeyQ'], ['\u0441', 'KeyC'], ['\u0421', 'KeyC', 1], ['>', 'Period', 1], ['\u00df', 'KeyS', 0, 1], ['\u00f6', 'Semicolon'], [' ', 'Space'], ['Enter', 'Enter'], ['F1', 'F1']];
+  same(keys.map(([key, code, shiftKey, altKey]) => { const k = m.keyData(new KeyboardEvent('keydown', { key, code, shiftKey: !!shiftKey, altKey: !!altKey })); return [k.$text, k.$base] }),
+    [['s', 's'], ['S', 's'], ['a', 'a'], ['\u0441', 'c'], ['\u0421', 'c'], ['>', '.'], ['\u00df', 's'], ['\u00f6', '\u00f6'], [' ', ' '], ['', ''], ['', '']]);
+});
 test('Space and Enter press what is no button', async () => {
   listen();
   let a;
@@ -406,11 +411,19 @@ test('focus groups: arrows move, Tab goes on', async () => {
   g._group = 1, document.getElementById('a').focus(), same(await press('ArrowRight'), 'c'), same(await press('ArrowDown'), 'c');
   document.dir = 'rtl', same(await press('ArrowRight'), 'a'), document.dir = '';
 });
+test('a group gets the focus where Tab goes', async () => {
+  let g;
+  page(`<div><button id=x>X</button><p id=p><span id=g><button id=a>A</button><button id=b aria-selected=true>B</button><button id=c>C</button></span></p></div>`, (o, find) => { g = find('#g'), g._group = 0 });
+  const to = el => (m.giveFocus(el), document.activeElement.id), by = id => document.getElementById(id);
+  same(to(by('p')), 'b'), same(to(by('c')), 'c'), same(to(by('p')), 'c'), same(to(by('x')), 'x'), same(to(g), 'b'), same(to(by('a')), 'a');
+  by('b').removeAttribute('aria-selected'), by('x').focus(), same(to(g), 'a');
+});
 test('increment and decrement by arrows', async () => {
   listen();
   let a;
   page(`<div id=a role=slider tabindex=0 ${size}></div>`, (o, find) => { a = find('#a'), a._more = say('+'), a._less = say('-') });
   a.focus(), await input('press', 'ArrowUp'), await input('press', 'ArrowRight'), await input('press', 'ArrowDown'), await input('press', 'ArrowLeft'), same(taken(), ['+', '+', '-', '-']);
+  document.dir = 'rtl', await input('press', 'ArrowUp'), await input('press', 'ArrowRight'), await input('press', 'ArrowDown'), await input('press', 'ArrowLeft'), same(taken(), ['+', '-', '-', '+']), document.dir = '';
 });
 test('drop', async () => {
   listen();

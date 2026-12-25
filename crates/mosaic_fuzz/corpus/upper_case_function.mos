@@ -1,0 +1,12 @@
+// Chapter 7, "Names": a function with an upper case letter is `naming.case`. The parser looks for braces with a view in them, to know
+// components of other languages, and finds those of the next item (`at_function_component`).
+
+func Alpha() -> int = 1
+
+component App {
+  Row(gap: 3px) { "a" }
+}
+
+test "a" { render App() }
+
+// error naming.case in line 4

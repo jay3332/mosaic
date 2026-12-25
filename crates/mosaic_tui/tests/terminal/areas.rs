@@ -94,7 +94,23 @@ fn bars_of_a_drawing() {
                 origin: Point::new(n as f32 * 41.0 + 5.7, 18.3),
                 size: Size::new(21.1, size.height - 18.3),
             };
-            canvas.fill_rect(bar, &Paint::Solid(0x2060_e0ff), 3.0);
+            // One of them is a path that is round at its end only, as in the charts of the library.
+            if n != 1 {
+                canvas.fill_rect(bar, &Paint::Solid(0x2060_e0ff), 3.0);
+                continue;
+            }
+            let (left, top) = (bar.origin.x, bar.origin.y);
+            let (right, bottom) = (left + bar.size.width, top + bar.size.height);
+            let at = mosaic_paint::Point::new;
+            let mut path = Path::new();
+            path.move_to(at(left, bottom));
+            path.line_to(at(left, top + 4.0));
+            path.quad_to(at(left, top), at(left + 4.0, top));
+            path.line_to(at(right - 4.0, top));
+            path.quad_to(at(right, top), at(right, top + 4.0));
+            path.line_to(at(right, bottom));
+            path.close();
+            canvas.fill_path(path, &Paint::Solid(0x2060_e0ff), FillRule::NonZero);
         }
     }));
     world.add(&view(NodeKind::Canvas).size(128.0, 128.0));
@@ -240,17 +256,17 @@ fn drawings_in_few_colors() {
                     black.push((x, y, cell.clone()));
                 }
                 if cell.text.trim().is_empty() {
-                    found.insert(cell.pen.bg.clone());
+                    found.insert(cell.pen.bg);
                 } else {
-                    found.insert(cell.pen.fg.clone());
-                    found.insert(cell.pen.bg.clone());
+                    found.insert(cell.pen.fg);
+                    found.insert(cell.pen.bg);
                 }
             }
         }
         let shaded = screen.cell(35, 5);
         assert_eq!(shaded.text, "░", "{}", screen.text());
         found.retain(|color| !matches!(color, Color::Own));
-        let expected = [shaded.pen.fg.clone(), Color::Number(4)];
+        let expected = [shaded.pen.fg, Color::Number(4)];
         assert!(
             found.iter().all(|color| expected.contains(color)),
             "{found:?} on {own}\n{}\n{black:?}",
@@ -300,7 +316,7 @@ fn dots_in_few_colors() {
         text("Late").color(yellow),
     ])]));
     world.check();
-    let pen = |x: usize| world.terminal.cell(x, 0).pen.fg.clone();
+    let pen = |x: usize| world.terminal.cell(x, 0).pen.fg;
     assert_eq!(pen(0), Color::Number(3), "{}", world.terminal.text());
     assert_eq!(pen(2), Color::Number(0));
 }

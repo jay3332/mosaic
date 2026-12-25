@@ -1,6 +1,6 @@
 //! The values of JavaScript, and how they become texts and numbers.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
@@ -9,6 +9,7 @@ use mosaic_base::Symbol;
 
 use super::dom::Id;
 use super::run::Scope;
+use super::visitor::Secret;
 use crate::js::Func;
 
 /// A value.
@@ -18,6 +19,8 @@ pub(super) enum V<'a> {
     Null,
     Bool(bool),
     Num(f64),
+    /// `12n`
+    Big(i128),
     Str(Rc<str>),
     Obj(Rc<Obj<'a>>),
 }
@@ -47,14 +50,25 @@ pub(super) enum Kind<'a> {
     Global(Symbol),
     /// An observer or anything else that calls back later.
     Watcher,
-    /// What a generator function gives. Nothing here runs it.
-    Task,
-    Error,
+    /// What a generator function gives: the call, until it is done. It runs up to where it waits, and nothing here goes on with it.
+    Steps(Cell<Option<Box<Steps<'a>>>>),
+    /// What an async function of the runtime gives. All of them ask for something from outside, so they don't run here.
+    Promise,
+    /// With the name of its class.
+    Error(&'static str),
     Regex(Symbol),
     /// A value that depends on whether the device is light or dark: both of them.
     Either(V<'a>, V<'a>),
-    /// Something else about the visitor. It can be kept, but not looked at.
-    Secret(&'static str),
+    /// Something else about the visitor.
+    Secret(Secret<'a>),
+}
+
+/// A call of a generator function that hasn't begun.
+pub(super) struct Steps<'a> {
+    pub func: &'a Func,
+    pub scope: Rc<Scope<'a>>,
+    pub this: V<'a>,
+    pub args: Vec<V<'a>>,
 }
 
 /// Properties, in the order in which they were set.
@@ -71,9 +85,6 @@ pub(super) enum Slot<'a> {
     Value(V<'a>),
     Getter(V<'a>),
 }
-
-/// What an [`Kind::Either`] depends on.
-const DARK: &str = "whether the device is dark";
 
 /// From how many on properties are looked up in a table.
 const MANY: usize = 12;
@@ -143,6 +154,7 @@ enum Key {
     Null,
     Bool(bool),
     Num(u64),
+    Big(i128),
     Str(Rc<str>),
     Obj(usize),
 }
@@ -156,6 +168,7 @@ impl Key {
             // -0 is 0, and all that are no number are the same.
             V::Num(x) if x.is_nan() => Self::Num(f64::NAN.to_bits()),
             V::Num(x) => Self::Num((x + 0.0).to_bits()),
+            V::Big(n) => Self::Big(*n),
             V::Str(text) => Self::Str(text.clone()),
             V::Obj(o) => Self::Obj(Rc::as_ptr(o).cast::<()>() as usize),
         }
@@ -229,6 +242,7 @@ impl<'a> V<'a> {
             Self::Undefined | Self::Null => false,
             Self::Bool(b) => *b,
             Self::Num(x) => *x != 0.0 && !x.is_nan(),
+            Self::Big(n) => *n != 0,
             Self::Str(text) => !text.is_empty(),
             Self::Obj(o) => match &o.kind {
                 Kind::Either(light, dark) => {
@@ -240,13 +254,9 @@ impl<'a> V<'a> {
         })
     }
 
-    /// What isn't known about a value.
-    pub fn secret(&self) -> Option<&'static str> {
-        match self.kind()? {
-            Kind::Either(..) => Some(DARK),
-            Kind::Secret(what) => Some(what),
-            _ => None,
-        }
+    /// Whether it depends on the visitor.
+    pub fn is_secret(&self) -> bool {
+        matches!(self.kind(), Some(Kind::Either(..) | Kind::Secret(_)))
     }
 
     /// A value for a light and one for a dark device, or the only one if they are the same.
@@ -275,6 +285,7 @@ impl<'a> V<'a> {
             (Self::Undefined, Self::Undefined) | (Self::Null, Self::Null) => true,
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Num(a), Self::Num(b)) => a == b,
+            (Self::Big(a), Self::Big(b)) => a == b,
             (Self::Str(a), Self::Str(b)) => a == b,
             (Self::Obj(a), Self::Obj(b)) => Rc::ptr_eq(a, b),
             _ => false,
@@ -297,6 +308,7 @@ impl<'a> V<'a> {
             Self::Null => "object",
             Self::Bool(_) => "boolean",
             Self::Num(_) => "number",
+            Self::Big(_) => "bigint",
             Self::Str(_) => "string",
             Self::Obj(_) if self.is_function() => "function",
             Self::Obj(_) => "object",
@@ -311,7 +323,7 @@ impl<'a> V<'a> {
             Self::Bool(b) => f64::from(u8::from(*b)),
             Self::Num(x) => *x,
             Self::Str(text) => number_of(text),
-            Self::Obj(_) => return None,
+            Self::Big(_) | Self::Obj(_) => return None,
         })
     }
 }

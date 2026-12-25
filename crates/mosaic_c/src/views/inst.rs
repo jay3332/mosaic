@@ -206,6 +206,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 ));
             }
         }
+        if has_show && plan.loads.iter().any(|load| !load.waits) {
+            // One that is over already has changed something, which the views below see anyway.
+            t.line("f->dirty = 0;");
+        }
         self.fill(&mut t, &make.out, has_show);
         self.behind(&mut t);
         for (i, watch) in plan.comp.watches.iter().enumerate() {
@@ -360,6 +364,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let value = views.cx.copy(&mut t.needs, ty, &format!("v->{field}"));
             t.line(&format!("{}->{field} = {value};", frame.var()));
         }
+        let around = plan.frames_around(&mut t.needs, frame.up, &make.out);
+        t.out.push_str(&around);
         self.fill(&mut t, &make.out, has_show);
         t.line("return f;");
         t.needs.extend(&make.needs);

@@ -1,7 +1,7 @@
 //! What every declaration looks like from outside: type parameters, fields, parameters and results.
 
 use std::collections::hash_map::Entry;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -177,6 +177,7 @@ impl<'a> Checker<'a> {
                 name: field.name.name,
                 ty,
                 default: None,
+                has_other_default: false,
                 is_private: field.is_private,
             });
         }
@@ -406,7 +407,15 @@ impl<'a> Checker<'a> {
             _ => seen_alone,
         };
         if ty == TypeTable::ERROR {
+            self.homeless.extend(ast.members.iter().map(|m| match m {
+                TypeMember::Func(func) => func.name.name,
+                TypeMember::Const { decl: of, .. } => of.name.name,
+                TypeMember::Computed { name, .. } => name.name,
+            }));
             return;
+        }
+        if implements == Some(None) {
+            self.without_trait.push((ty, generics.len()));
         }
         let is_impl = implements.is_some();
         let block = self.extends.push(Extend {
@@ -716,7 +725,7 @@ impl<'a> Checker<'a> {
         info.source = source;
         info.def = Some(def);
         info.exported = exported;
-        info.sig = Some(Rc::new(Sig {
+        info.sig = Some(Arc::new(Sig {
             name: name.name,
             generics: generics.clone(),
             params: Vec::new(),
@@ -834,7 +843,7 @@ impl<'a> Checker<'a> {
     // Constructing
 
     /// How a struct is made.
-    pub fn struct_sig(&mut self, id: StructId) -> Rc<Sig> {
+    pub fn struct_sig(&mut self, id: StructId) -> Arc<Sig> {
         if let Some(sig) = self.struct_sigs.get(&id) {
             return sig.clone();
         }
@@ -842,7 +851,7 @@ impl<'a> Checker<'a> {
         let ret = self.struct_type(id);
         let declared = &self.program.structs[id];
         let params = declared.fields.iter().zip(&ast.fields);
-        let sig = Rc::new(Sig {
+        let sig = Arc::new(Sig {
             name: declared.name,
             generics: declared.generics.clone(),
             params: params
@@ -862,7 +871,7 @@ impl<'a> Checker<'a> {
     }
 
     /// How a case of an enum is made.
-    pub fn case_sig(&mut self, id: EnumId, case: u32) -> Rc<Sig> {
+    pub fn case_sig(&mut self, id: EnumId, case: u32) -> Arc<Sig> {
         if let Some(sig) = self.case_sigs.get(&(id, case)) {
             return sig.clone();
         }
@@ -871,7 +880,7 @@ impl<'a> Checker<'a> {
         let declared = &self.program.enums[id];
         let of = &declared.cases[case as usize];
         let params = of.payload.iter().enumerate();
-        let sig = Rc::new(Sig {
+        let sig = Arc::new(Sig {
             name: of.name,
             generics: declared.generics.clone(),
             params: params

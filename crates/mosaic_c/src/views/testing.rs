@@ -16,7 +16,7 @@ use crate::file::Pieces;
 use crate::items::{Item, Needs};
 use crate::testing::{FACTS, Level};
 
-impl<'p> Views<'_, 'p> {
+impl<'c, 'p> Views<'c, 'p> {
     /// What a component gives that was made for a test.
     pub(super) fn level_of(&self, comp: CompId) -> Option<&Level> {
         self.roots.tests.as_ref()?.levels.get(&comp)
@@ -46,12 +46,10 @@ impl<'p> Views<'_, 'p> {
         let size = vals.split_off(render.props.len() + render.contexts.len());
         let facts = vals.split_off(render.props.len());
         let look = self.look(&render.contexts, &facts);
-        let mut t = Text::new(self);
-        let args = plan.arguments(self, &mut t, |cell| {
+        let args = self.arguments_of(fun, plan, |cell| {
             let at = render.props.iter().position(|(c, _)| *c == cell)?;
             vals.get(at).map(|v| v.text.clone())
         });
-        fun.needs.extend(&t.needs);
         let level_name = format!("{}_level", plan.name);
         if level.is_around {
             fun.need(Item::Frame(render.comp, 0));
@@ -86,12 +84,12 @@ impl<'p> Views<'_, 'p> {
             let at = contexts.iter().position(|(id, _)| name(*id) == fact)?;
             vals.get(at)
         };
-        let [dark, reduced, direction, theme] = FACTS.map(|fact| match of(fact) {
+        let [dark, reduced, direction, motion, theme] = FACTS.map(|fact| match of(fact) {
             Some(val) if fact == "direction" => format!("{} == 1", val.at(prec::LESS)),
             Some(val) => val.text.clone(),
             None => "-1".into(),
         });
-        format!("(mos_test_look){{{dark}, {reduced}, {direction}, {theme}}}")
+        format!("(mos_test_look){{{dark}, {reduced}, {direction}, {motion}, {theme}}}")
     }
 
     /// The services that a component made for a test gives, and where it keeps the events.
@@ -143,6 +141,69 @@ impl<'p> Views<'_, 'p> {
         out.push(&text);
     }
 
+    /// The properties for `X_new` in the middle of an expression.
+    fn arguments_of(
+        &self,
+        fun: &mut Fun,
+        plan: &Plan<'p>,
+        mut given: impl FnMut(CellId) -> Option<String>,
+    ) -> Vec<String> {
+        let mut t = Text::new(self);
+        let mut needs = Needs::default();
+        let args = plan.arguments(self, &mut t, |cell| {
+            given(cell).or_else(|| {
+                // Statements can't stand here.
+                let mut alone = Text::new(self);
+                self.usual(&mut alone, plan, cell)?;
+                if alone.out.is_empty() {
+                    return None;
+                }
+                needs.add(Item::Usual(plan.id, cell));
+                Some(format!("{}_{}()", plan.new, plan.cells[cell].field))
+            })
+        });
+        fun.needs.extend(&t.needs);
+        fun.needs.extend(&needs);
+        args
+    }
+
+    /// The value that a property has when nobody says one, if that is the same for all.
+    fn usual<'v>(
+        &'v self,
+        t: &mut Text<'v, 'c, 'p>,
+        plan: &'v Plan<'p>,
+        cell: CellId,
+    ) -> Option<String> {
+        if let How::Given(_) = plan.cells[cell].how {
+            return None;
+        }
+        let prop = plan.comp.props.iter().find(|prop| prop.cell == cell)?;
+        let code = prop.default.as_ref()?;
+        Some(t.value(&Site::new(self, plan, 0), code, "value").text)
+    }
+
+    /// `static mos_map FakeFiles_new_texts(void)`
+    pub(super) fn define_usual(&self, out: &mut Pieces, comp: CompId, cell: CellId) {
+        let Some(plan) = self.plan_of(comp) else {
+            return;
+        };
+        let mut t = Text::new(self);
+        let ret = self
+            .cx
+            .result_ty(&mut t.needs, plan.comp.cells[cell].ty)
+            .to_owned();
+        let Some(value) = self.usual(&mut t, plan, cell) else {
+            return;
+        };
+        t.line(&format!("return {value};"));
+        out.problems.append(&mut t.problems);
+        out.need_all(self.cx, &t.needs);
+        out.push_function(&format!(
+            "static {ret}{}_{}(void) {{\n{}}}\n",
+            plan.new, plan.cells[cell].field, t.out
+        ));
+    }
+
     /// `FakePayments(limit: 3)` as a value. Only tests have those, where the service is put in the place of another one.
     pub(super) fn make_service<'q>(
         &self,
@@ -157,12 +218,10 @@ impl<'p> Views<'_, 'p> {
         let wants: Vec<_> = props.iter().map(|(_, e)| (e, Want::Own)).collect();
         let vals = fun.operands(&wants);
         let fx = vals.iter().fold(ANYTHING, |fx, v| fx.and(v.fx));
-        let mut t = Text::new(self);
-        let args = plan.arguments(self, &mut t, |cell| {
+        let args = self.arguments_of(fun, plan, |cell| {
             let at = props.iter().position(|(c, _)| *c == cell)?;
             vals.get(at).map(|v| v.text.clone())
         });
-        fun.needs.extend(&t.needs);
         // One that is given by a `with` sees everything of that but itself.
         let service = plan.comp.implements.as_ref().map(|i| i.service);
         let is_given = site.is_some_and(|site| self.level_of(site.plan.id).is_some());
@@ -262,6 +321,20 @@ impl<'p> Views<'_, 'p> {
                 fun.stmt(&format!("const mos_bounds {temp} = {call}"), fx);
                 let parts = ["x", "y", "width", "height"].map(|part| format!("{temp}.{part}"));
                 Val::one(format!("({c_type}){{{}}}", parts.join(", ")), Fx::NONE)
+            }
+            "shown" => {
+                let (temp, _) = fun.temp();
+                fun.stmt(&format!("const mos_painted {temp} = {call}"), fx);
+                let sides = ["x", "y", "width", "height"].map(|part| format!("{temp}.box.{part}"));
+                let parts = ["opacity", "scale", "rotate"].map(|part| format!("{temp}.{part}"));
+                Val::one(
+                    format!(
+                        "({c_type}){{{{{}}}, {}}}",
+                        sides.join(", "),
+                        parts.join(", ")
+                    ),
+                    Fx::NONE,
+                )
             }
             _ => fun.called(call, e.ty, fx),
         })

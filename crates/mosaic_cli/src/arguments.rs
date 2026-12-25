@@ -78,6 +78,8 @@ pub enum Value {
     PathOr(&'static str, fn() -> Vec<(String, String)>),
     /// The same as a word, but there can be several with commas in between, and an option that is there twice has both.
     Several(&'static str, fn() -> Vec<(String, String)>),
+    /// The same as a word, but an option that is there several times has all of them, each by itself.
+    Each(&'static str),
     /// This word, or nothing.
     Maybe(&'static str),
 }
@@ -92,6 +94,7 @@ impl Value {
             Self::Word(name, _)
             | Self::PathOr(name, _)
             | Self::Several(name, _)
+            | Self::Each(name)
             | Self::Maybe(name) => (*name).into(),
         }
     }
@@ -134,6 +137,7 @@ pub const COMMON: &[Opt] = &[
 const OTHER_NAMES: &[(&str, &str)] = &[
     ("completion", "completions"),
     ("create", "new"),
+    ("dev", "run"),
     ("doc", "docs"),
     ("documentation", "docs"),
     ("find", "docs"),
@@ -147,10 +151,14 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("lint", "check"),
     ("locales", "languages"),
     ("ls", "outline"),
+    ("open", "run"),
     ("outdated", "update"),
+    ("preview", "run"),
     ("rm", "remove"),
     ("search", "docs"),
+    ("serve", "run"),
     ("snapshot", "tree"),
+    ("start", "run"),
     ("symbols", "outline"),
     ("translate", "languages"),
     ("translations", "languages"),
@@ -158,6 +166,16 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("uninstall", "remove"),
     ("upgrade", "update"),
     ("verify", "check"),
+    ("watch", "run"),
+];
+
+/// Words that other programs have a command for and this one doesn't, each with what helps instead.
+const MISSING: &[(&str, &str)] = &[
+    (
+        "publish",
+        "A package is published as a Git repository with a tag such as `v1.0.0`. Others add it with `mosaic add`.",
+    ),
+    ("version", "`mosaic --version` shows it."),
 ];
 
 /// A command with everything that was given to it.
@@ -292,7 +310,9 @@ impl Call {
                     all.push(&more);
                     *more = all;
                 }
-                self.options.retain(|(known, _)| *known != name);
+                if !matches!(option.value, Some(Value::Each(_))) {
+                    self.options.retain(|(known, _)| *known != name);
+                }
                 self.options.push((name, value));
             }
         }
@@ -307,8 +327,13 @@ impl Call {
             Some(command) => format!("`mosaic {}` has no option `{given}`", command.name),
             None => format!("there is no option `{given}`"),
         });
-        // `-watch` is right but for a line.
-        let close = names.iter().find(|name| **name == bare).copied();
+        // `-watch` is right but for a line, and `-v` but for its size.
+        let mut all = own.iter().chain(COMMON);
+        let alike = all.find(|option| {
+            let letter = option.letter.map(|letter| letter.to_string());
+            option.name == bare || letter.is_some_and(|letter| letter.eq_ignore_ascii_case(bare))
+        });
+        let close = alike.map(|option| option.name);
         if let Some(close) = close.or_else(|| closest(bare, names.iter().copied())) {
             return failure.hint(format!("Is it `--{close}`?"));
         }
@@ -432,6 +457,9 @@ pub fn command(commands: &'static [Command], name: &OsStr) -> Result<&'static Co
         return Ok(found);
     }
     let failure = Failure::usage(format!("there is no command `{text}`"));
+    if let Some((_, instead)) = MISSING.iter().find(|(name, _)| *name == text) {
+        return Err(failure.hint(*instead));
+    }
     let other = OTHER_NAMES.iter().find(|(name, _)| *name == text);
     let close = closest(&text, commands.iter().map(|command| command.name));
     let known = |name: &&str| commands.iter().any(|command| command.name == *name);
@@ -439,7 +467,9 @@ pub fn command(commands: &'static [Command], name: &OsStr) -> Result<&'static Co
         return Err(failure.hint(format!("Is it `mosaic {name}`?")));
     }
     if is_code(&text) || PathBuf::from(name).is_dir() {
-        return Err(failure.hint(format!("To check a program, run `mosaic check {text}`.")));
+        return Err(failure.hint(format!(
+            "`mosaic run {text}` runs it, and `mosaic check {text}` finds what is wrong with it."
+        )));
     }
     Err(failure.hint("`mosaic help` shows what there is."))
 }

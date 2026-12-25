@@ -102,15 +102,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Reports an `await` in a handler of a phase.
-    pub(super) fn no_wait_in_phase(&mut self, word: Span) {
-        self.report(
-            Diagnostic::error(
-                "gesture.handler",
-                word,
-                "a handler of a phase can't wait, because the gesture goes on with the next event",
-            )
-            .note("call an `async` function without `await`: that starts a task, which can wait"),
-        );
+    pub(super) fn no_wait_in_phase(&self, word: Span) -> Diagnostic {
+        Diagnostic::error(
+            "gesture.handler",
+            word,
+            "a handler of a phase can't wait, because the gesture goes on with the next event",
+        )
+        .note("call an `async` function without `await`: that starts a task, which can wait")
     }
 
     /// `claim()`. Gives whether it can stand here.

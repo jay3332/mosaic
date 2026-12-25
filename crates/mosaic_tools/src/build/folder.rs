@@ -6,9 +6,11 @@ use std::fs::{self, File, TryLockError};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::answer::Failure;
 use crate::files::{describe, shown};
+use crate::workspace::one_path;
 
 /// Names the files that a build has made, one in each line. What isn't in it belongs to somebody else.
 const LIST: &str = ".mosaic-build";
@@ -32,7 +34,7 @@ impl Folder {
     pub fn new(place: &Path) -> Result<Self, Failure> {
         let place = std::path::absolute(place).map_err(|e| cannot(place, "written", &e))?;
         // What a link leads to is replaced, and not the link.
-        let place = fs::canonicalize(&place).unwrap_or(place);
+        let place = one_path(&place);
         let (Some(parent), Some(name)) = (place.parent(), place.file_name()) else {
             return Err(Failure::usage(
                 "the result can't take the place of a whole disk",
@@ -218,15 +220,18 @@ fn lock(place: &Path) -> Result<Option<File>, Failure> {
     let Ok(file) = options else {
         return Ok(None);
     };
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(TryLockError::WouldBlock) => Err(Failure::tool(format!(
-            "another build is writing into `{}`",
-            shown(place)
-        ))
-        .hint("Wait until it is done, or give another folder with `--out`.")),
-        Err(TryLockError::Error(_)) => Ok(None),
+    // A program that is just being started holds everything open that this one has, for a moment.
+    for _ in 0..50 {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+            Err(TryLockError::Error(_)) => return Ok(None),
+        }
     }
+    Err(
+        Failure::tool(format!("another build is writing into `{}`", shown(place)))
+            .hint("Wait until it is done, or give another folder with `--out`."),
+    )
 }
 
 fn remove(folder: &Path) -> Result<(), Failure> {

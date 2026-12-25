@@ -1,6 +1,6 @@
 //! What a terminal gets to paint.
 
-use mosaic_abi::{Fit, LineStyle};
+use mosaic_abi::{Blend, Fit, LineStyle};
 use mosaic_paint::{IRect, Painter};
 use mosaic_text::{FontDb, GlyphRun};
 
@@ -16,8 +16,9 @@ use crate::{ImageRef, Paint, Picture};
 pub trait CellPainter {
     /// A layer begins, which has nothing to do with what is behind it. The number tells it from others.
     fn layer(&mut self, number: u32);
-    /// What follows is put together first and then shown with an opacity, until [`close`](Self::close).
-    fn open(&mut self, area: IRect, opacity: f32);
+    /// What follows is put together first, until [`close`](Self::close). Then it is shown with an opacity, and combined with
+    /// what is behind it as `blend` says.
+    fn open(&mut self, area: IRect, opacity: f32, blend: Blend);
     /// Ends what the last [`open`](Self::open) began.
     fn close(&mut self);
     /// Fills a box. Never with a picture or several layers.
@@ -47,7 +48,8 @@ pub struct CellsBox {
     pub edges: IRect,
     /// Its edges without rounding: left, top, right, bottom. They are between cells where a size is a part of another.
     pub exact: [f32; 4],
-    /// Its width and height in px as the program wants them, where that is less than a cell. 0 otherwise.
+    /// Its width and height in px as the program wants them, where that is less than a cell. 0 otherwise. What fills
+    /// something thin is as thin as that.
     pub meant: [f32; 2],
     /// How round its corners are, in px: top left, top right, bottom right, bottom left.
     pub radii: [f32; 4],
@@ -218,6 +220,8 @@ impl CellsText<'_> {
 pub struct CellsIcon<'a> {
     /// The name it has in the source.
     pub name: &'a str,
+    /// It is shown the other way round.
+    pub mirrored: bool,
     /// The cells it has.
     pub area: IRect,
     /// Where it starts and ends from the left, in cells. It can be between them, where something as wide as the icon isn't

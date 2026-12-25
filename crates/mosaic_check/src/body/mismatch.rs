@@ -370,6 +370,9 @@ impl<'a> Body<'_, 'a> {
             self.c.diagnostics.retain(|d| !is_about_it(d));
             return replace(diagnostic, status, format!("write `{new}`"), new);
         }
+        if base == TypeTable::STR && self.is_shortcut(target) {
+            return self.with_shortcut(diagnostic, span);
+        }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }
@@ -510,6 +513,9 @@ impl<'a> Body<'_, 'a> {
                 let status = self.status_of_text(target, span);
                 replace(diagnostic, status, "put it into a text".into(), new)
             }
+            (Ty::View, _) if self.show(to) == "Paint" => diagnostic.note(
+                "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`",
+            ),
             (Ty::Enum(id, _), _) if self.c.is_load(id) => {
                 let diagnostic = diagnostic.note(self.how_to_read(span));
                 let loaded = self.loaded_type(base).filter(|ty| self.fits(*ty, to));
@@ -577,6 +583,13 @@ impl<'a> Body<'_, 'a> {
                 "make a set of it".into(),
                 format!("Set.from({text})"),
             ),
+            // `assert accessible`
+            (Ty::Func { ret, params, .. }, _)
+                if self.knows_views() && params == [TypeTable::VIEW_REF] && self.fits(ret, to) =>
+            {
+                let title = "ask it about this component";
+                diagnostic.fix(FixStatus::Likely, title, span.at_end(), "(self)")
+            }
             (Ty::Func { ret, params, .. }, _) if params.is_empty() && self.fits(ret, to) => {
                 diagnostic.fix(FixStatus::Likely, "call it", span.at_end(), "()")
             }
