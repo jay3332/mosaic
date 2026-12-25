@@ -135,7 +135,7 @@ app Greeter {
     error(
         "asset.constant",
         "The path of a file must be known while the program is built",
-        "A file that `asset` names comes with the program, so its path must be known while compiling. The same is true of `asset.text` and `asset.names`. A path can be made of constants, and of what a `for` around it gives that goes through a constant: `for name in asset.names(\"photos\") { Image(asset(\"photos/$name\"), label: name) }`. A function that opens a path from its parameter can only be called with something that is known. State and properties only have a value when the program runs. Give a component the picture instead of its name. To choose one while the program runs, make a constant with all of them: `const photos: List<image> = names.map(name => asset(\"photos/$name\"))`.",
+        "A file that `asset` names comes with the program, so its path must be known while compiling. The same is true of `asset.text` and `asset.names`. A path can be made of constants, and of what a `for` around it gives that goes through a constant: `for name in asset.names(\"photos\") { Image(asset(\"photos/$name\"), label: name) }`. Every path that can come out is read, also where an `if` leaves it out, so `filter` the list to leave files out. A function that opens a path from its parameter can only be called with something that is known. State and properties only have a value when the program runs. Give a component the picture instead of its name. To choose one while the program runs, make a constant with all of them: `const photos: List<image> = names.map(name => asset(\"photos/$name\"))`.",
         r#"
 component Flag {
   property country: string
