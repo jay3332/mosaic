@@ -151,6 +151,14 @@ impl Parser<'_> {
             T::Caret => binary(BinaryOp::BitXor),
             T::Amp => binary(BinaryOp::BitAnd),
             T::Shl => binary(BinaryOp::Shl),
+            // `++x` on a line of its own, from C, doesn't go on with the line before.
+            T::Plus
+                if self.tok.newline_before
+                    && self.second_touches(T::Plus)
+                    && self.nth_token(2).span.start == self.nth_token(1).span.end =>
+            {
+                None
+            }
             T::Plus => binary(BinaryOp::Add),
             T::Minus if self.tok.newline_before && !self.ctx.free => None,
             T::Minus => binary(BinaryOp::Sub),

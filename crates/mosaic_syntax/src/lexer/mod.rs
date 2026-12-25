@@ -74,6 +74,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         unclosed_at: None,
         no_raw_end_before: 0,
         raw_ends: Default::default(),
+        no_single_triple: false,
         lone_returns: None,
     };
     lexer.run()
@@ -95,6 +96,8 @@ struct Lexer<'a> {
     no_raw_end_before: usize,
     /// Where `#"` may end: on one line, `#"""` on one line, and `#"""` in the whole file.
     raw_ends: [raw::Ends; 3],
+    /// No `'''` is left that could close another one.
+    no_single_triple: bool,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }

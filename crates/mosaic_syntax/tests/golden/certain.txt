@@ -1432,3 +1432,70 @@ component A { <Text>a</Text> <Text>b</Text> }
     fix (Certain): write it as views
 ---
 component A { Text("a") Text("b") }
+
+=== counting up in front of a name
+func f() { ++x; let y = ++x + 1
+  ++x
+  ++a.b
+  x = x++ }
+---
+1:12 error syntax.operator at `++`: there is no `++`; a statement of its own counts up with `x += 1`
+    fix (Certain): write `+= 1`
+1:25 error syntax.operator at `++`: there is no `++`; a statement of its own counts up with `x += 1`
+2:3 error syntax.operator at `++`: there is no `++`; a statement of its own counts up with `x += 1`
+    fix (Certain): write `+= 1`
+3:3 error syntax.operator at `++`: there is no `++`; a statement of its own counts up with `x += 1`
+4:8 error syntax.same_line at `+`: expected an operator or a new line, but found `+`
+    fix (Likely): separate the statements
+4:8 error syntax.operator at `++`: there is no `++`; a statement of its own counts up with `x += 1`
+4:11 error syntax.expected at `}`: expected an expression, but found `}`
+---
+func f() { x += 1; let y = ++x + 1
+  x += 1
+  ++a.b
+  x = x++ }
+1:28 error syntax.operator at `++`: there is no `++`; a statement of its own counts up with `x += 1`
+3:3 error syntax.operator at `++`: there is no `++`; a statement of its own counts up with `x += 1`
+4:8 error syntax.same_line at `+`: expected an operator or a new line, but found `+`
+    fix (Likely): separate the statements
+4:8 error syntax.operator at `++`: there is no `++`; a statement of its own counts up with `x += 1`
+4:11 error syntax.expected at `}`: expected an expression, but found `}`
+
+=== strings between three single quotes, and what only looks like one
+func f() {
+  let a = '''a'''
+  let b = '''
+    a $b
+    '''
+  let c = ['''"''', ''', '']
+}
+---
+2:11 error syntax.quotes at `'''a'''`: strings of several lines are written with `"""`
+    fix (Certain): write `"""`
+3:11 error syntax.quotes at `'''`: strings of several lines are written with `"""`
+    fix (Likely): write `"""`
+6:12 error syntax.quotes at `'''"'''`: strings of several lines are written with `"""`
+6:21 error syntax.quotes at `''`: a character can't be empty; an empty string is `""`
+    fix (Certain): use double quotes
+6:23 error syntax.quotes at `', '`: strings are written with `"`; `'a'` is a single character
+    fix (Certain): use double quotes
+6:23 error syntax.missing_comma at `', '`: a comma is missing before `', '`
+    fix (Certain): add the comma
+6:27 error syntax.quotes at `'`: this `'` is not closed on its line
+---
+func f() {
+  let a = """a"""
+  let b = '''
+    a $b
+    '''
+  let c = ['''"''', "",", ",']
+}
+3:11 error syntax.quotes at `'''`: strings of several lines are written with `"""`
+    fix (Likely): write `"""`
+6:12 error syntax.quotes at `'''"'''`: strings of several lines are written with `"""`
+6:29 error syntax.quotes at `'`: this `'` is not closed on its line
+
+=== a range with a colon
+func f() { for i in 0:3 { g(i) } }
+---
+1:22 error syntax.expected at `:`: expected `{`, but found `:`

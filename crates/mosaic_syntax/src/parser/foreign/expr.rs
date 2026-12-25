@@ -980,6 +980,9 @@ impl Parser<'_> {
             return self.missing_expr();
         }
         let sign = self.tok.kind;
+        if sign == T::Plus && next.kind == T::Plus {
+            return self.plus_plus();
+        }
         let mut end = span.end;
         self.bump();
         if sign == T::Amp && self.at(T::Ident) && self.word() == "mut" {
@@ -1003,6 +1006,33 @@ impl Parser<'_> {
             Some(expr) => expr,
             None => self.missing_expr(),
         }
+    }
+
+    /// `++x`, at the first `+`.
+    #[cold]
+    fn plus_plus(&mut self) -> Expr {
+        let begins = self.tok.newline_before || matches!(self.prev.kind, T::LBrace | T::Semi);
+        let start = self.tok.span;
+        self.bump();
+        let both = start.to(self.tok.span);
+        self.bump();
+        let touches = self.touching();
+        let value = self.primary_again();
+        let mut diagnostic = Diagnostic::error(
+            "syntax.operator",
+            both,
+            "there is no `++`; a statement of its own counts up with `x += 1`",
+        );
+        let ends = self.tok.newline_before || matches!(self.tok.kind, T::Semi | T::RBrace);
+        if touches && begins && ends && matches!(value.kind, ExprKind::Name(_)) {
+            let edits = vec![
+                self.edit(both.start, both.end, ""),
+                self.edit(value.span.end, value.span.end, " += 1"),
+            ];
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "write `+= 1`", edits);
+        }
+        self.report(diagnostic);
+        value
     }
 
     /// `$name` outside a string, or `@`.

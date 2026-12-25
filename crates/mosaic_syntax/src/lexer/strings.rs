@@ -701,6 +701,9 @@ impl Lexer<'_> {
     /// At `'`: a character, or a string from another language.
     pub(super) fn quoted_char(&mut self) {
         let start = self.pos;
+        if self.at(1) == b'\'' && self.at(2) == b'\'' && self.single_triple() {
+            return;
+        }
         // The common case: one plain character.
         if let Some(c) = self.text[start + 1..].chars().next()
             && !matches!(c, '\'' | '\\' | '\n' | '\r')
@@ -731,6 +734,44 @@ impl Lexer<'_> {
             return self.push(T::Char, start, self.pos);
         }
         self.single_quotes(start, end);
+    }
+
+    /// `'''text'''`, from Python. False if nothing closes it.
+    #[cold]
+    fn single_triple(&mut self) -> bool {
+        let (start, from) = (self.pos, self.pos + 3);
+        let end = match self.no_single_triple {
+            true => None,
+            false => self.text[from..].find("'''"),
+        };
+        let Some(end) = end else {
+            self.no_single_triple = true;
+            return false;
+        };
+        let end = from + end;
+        let mut diagnostic = Diagnostic::error(
+            "syntax.quotes",
+            self.span(start, end + 3),
+            "strings of several lines are written with `\"\"\"`",
+        );
+        let content = &self.text[from..end];
+        if !content.contains("\"\"\"") && !content.ends_with('"') {
+            let quotes = |at: usize| Edit {
+                span: self.span(at, at + 3),
+                text: "\"\"\"".to_owned(),
+            };
+            // `$` and the indentation of the lines can mean something there.
+            let status = match content.contains(['$', '\n']) {
+                true => FixStatus::Likely,
+                false => FixStatus::Certain,
+            };
+            let edits = vec![quotes(start), quotes(end)];
+            diagnostic = diagnostic.fix_edits(status, "write `\"\"\"`", edits);
+        }
+        self.report(diagnostic);
+        self.pos = end + 3;
+        self.push(T::Str, start, self.pos);
+        true
     }
 
     /// True for an escape of any kind, valid or not, that fills `at..end`.

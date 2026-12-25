@@ -12,9 +12,10 @@ impl Parser<'_> {
     /// `{ … }`
     pub(super) fn block(&mut self) -> Block {
         if !self.at(T::LBrace) {
-            // Not the `:=` in `for i := range xs`.
-            let assigns = self.nth(1) == T::Eq && self.nth_token(1).span.start == self.tok.span.end;
-            if self.at(T::Colon) && self.same_line() && !assigns {
+            // Not the `:=` in `for i := range xs`, nor `for i in 0:3 {`.
+            let is_block = !self.second_touches(T::Eq)
+                && !(self.nth(1) == T::Number && self.nth(2) == T::LBrace);
+            if self.at(T::Colon) && self.same_line() && is_block {
                 return self.colon_block();
             }
             let before = self.missing();

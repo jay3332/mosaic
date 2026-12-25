@@ -160,7 +160,11 @@ impl Parser<'_> {
             let triple = raw.starts_with("\"\"\"");
             // Curly quotes are longer than one byte.
             let first = raw.chars().next().map_or(1, char::len_utf8);
-            let quote = if triple { 3 } else { first };
+            let quote = if triple || raw.starts_with("'''") {
+                3
+            } else {
+                first
+            };
             let end = raw.len() - if token.broken { 0 } else { quote };
             let raw = &raw[quote.min(end)..end];
             let text = if triple {
