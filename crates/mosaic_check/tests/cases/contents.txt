@@ -506,7 +506,6 @@ small = "logo.png"
 >> asset.kind wrong.json:5:29 `"dishes.json"`: no kind of asset has the ending `.json`
 >>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
->>   note: `asset.text("menu/dishes.json")` is the text of a file
 >> asset.missing wrong.json:6:29 `"..\\logo.png"`: an asset is a file inside of the package
 >>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
 >>   note: the path is seen from this file, and can't lead out of the folder of `mosaic.toml`

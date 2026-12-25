@@ -375,8 +375,9 @@ impl Written<'_> {
                 let endings = KINDS.iter().flat_map(|(_, endings)| endings.iter());
                 let endings = crate::text::list_of_names(endings.map(|e| format!(".{e}")));
                 let mut diagnostic = error(message).note(format!("pictures end with {endings}"));
+                // Only code can ask for the text or the bytes, and not a file with data.
                 let is_there = self.project.what_is_at(self.package, self.path) == There::File;
-                if is_there {
+                if is_there && self.seen_from.is_none() {
                     diagnostic = diagnostic.note(match self.text() {
                         Ok(_) => format!("`asset.text({:?})` is the text of a file", self.path),
                         Err(_) => format!("`asset.bytes({:?})` are the bytes of a file", self.path),
