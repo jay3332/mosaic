@@ -1,7 +1,7 @@
 # The fourth part of the library
 
 Status: working
-Updated: 2026-12-25 10:42 UTC
+Updated: 2026-12-25 12:05 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -15,22 +15,27 @@ On [the sixth machine](machine-6.md). What is decided for each part stands in [t
 - **Icons that mean "back" and "on" follow the line** (question 1 of [`library-3`](library-3.md#questions)): `.arrow_back`, `.arrow_forward`, `.chevron_back` and `.chevron_forward`. `IconData` has `mirrors: true` for that, also for own icons. The library no longer asks for the direction to choose an arrow, and eleven files of the examples use the new names where they mean "back". The documentation of `.arrow_left` and the other three says that they always point to their side, and `mosaic icons back` finds `.arrow_back` first.
 - **Lists say that several entries can be chosen** (question 3): a `.list_box`, a `.tree` or a `.table` where an entry says that it isn't `checked`, or two are. My rule in the report was too simple: the list of a `Combobox` marks its one chosen entry with `checked`, too, and leaves the others unset. On the web a `.table` doesn't say it, because ARIA doesn't allow it there.
 
-`MOS_INTERFACE` is 12 on this branch, because `moments-2` takes 11.
+The four large parts are joined too. What each one decides, and why, is in [the parts](library-2-parts.md).
+
+- **`Grid`**: `rows: [.hug, 1fr, .hug]`, `columns: .fill(min: 200px)` for a few cards that take the whole line, `most: 3` for `.fit` and `.fill`, `column_span: .all`, and `align` means the same in a `Grid` as in a `Row`: `.start` begins at the same height and leaves the cards as wide as their column. Chapter 11, its model, the layout, the prover and the style sheets say the same.
+- **Values**: `floor`, `ceil` and `rounded(to:)` for `px`, `deg` and `Duration`; `minus`, `filter`, `map`, `any` and `all` for sets; `find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back; `Random(seed: 7)`; and `text.map(int.parse)` is an `int?`, not an optional of one.
+- **Addresses and HTTP**: `Url.parse`, `url.encode`, `http.get(url, query: ["name": name])`, `Method.options`, `redirects: false` and the address that has answered.
+- **Services**: `font.body.measure(text, width: 200px)` says how large a text is, the same in every runtime as a `Text` lays it out. `storage.problem`, `await clipboard.write_text(…)` and `await notifications.ask()` say whether it worked. A click has `.keyboard` or `.assistive` as its pointer when it isn't a press.
+- **Tests**: `TestClock.skip(1h)` and `view.restart()`.
+- **Files and icons**: `asset.text(path)` and `asset.names(folder)`, `std.icons.all` for pickers, and colors of charts that people with any of the common kinds of color blindness can tell apart, with a test that says so.
+
+`MOS_INTERFACE` is 13 on this branch.
 
 ## To go on
 
-The four large parts come next, one after the other. Each is built, and brought up to the newest shared branch now.
-
-| Branch | What |
-| --- | --- |
-| `local/library-2-grid` | `rows`, `.fill`, `most`, `column_span: .all`, what `align` means in a `Grid` |
-| `local/library-2-core` | Rounding, sets, `Random(seed:)`, `Url`, HTTP, base64, formats of dates |
-| `local/library-2-platform` | `font.body.measure(…)`, `storage.problem`, `clipboard.write_text`, `notifications.ask()`, `PointerKind`, tests |
-| `local/library-2-asset` | `asset.text`, `asset.names`, all icons, the colors of charts |
+- The last corrections from a second look at each of the four parts.
+- **Narrow windows**, as the board asks: `fits.patch` by its meaning, until `everything_in_the_library_fits` passes.
 
 ## How it was tested
 
-The part for the engine, with the shared branch of 10:25 taken in: eleven of the twelve jobs of `Whole` ran ([51771029502](https://github.com/jay3332/mosaic/actions/runs/51771029502)). Compared with the shared branch itself ([51768051227](https://github.com/jay3332/mosaic/actions/runs/51768051227)), nothing new fails, and two tests of `Native`, `blocks_of_the_examples` and `library`, pass again. 24 others fail in both. The prover was stopped before it had finished, so that others get the machines. The four large parts aren't in it yet.
+The four large parts, joined, haven't been through all tests yet. In a real browser, with the compiler of this branch: `.arrow_back` and `.chevron_forward` turn from right to left while `.arrow_left` stays, also in an `IconButton` and a `Button`; a grid with `.fill(min: 120px, most: 3)` has three columns and a view across the whole line; and the entries of a menu that can be checked are `menuitemcheckbox` with the right `aria-checked`.
+
+The part for the engine, with the shared branch of 10:25 taken in: eleven of the twelve jobs of `Whole` ran ([51771029502](https://github.com/jay3332/mosaic/actions/runs/51771029502)). Compared with the shared branch itself ([51768051227](https://github.com/jay3332/mosaic/actions/runs/51768051227)), nothing new fails, and two tests of `Native`, `blocks_of_the_examples` and `library`, pass again. 24 others fail in both. The prover was stopped before it had finished, so that others get the machines.
 
 Somebody who hadn't written the part for the engine read it, and found ten mistakes. Eight are corrected, with tests for the four that mattered: icons that follow the line never turned in a real page, because the rules for right to left were only written for programs with a context `direction`, which only tests have; an icon that differs from the one before only in following the line kept the old answer; a list went on saying that several can be chosen when that was over; and it counted checkboxes and the entries of inner lists. The other two are under *Findings*.
 
