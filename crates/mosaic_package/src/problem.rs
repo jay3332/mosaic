@@ -15,6 +15,8 @@ pub enum Problem {
     TwoTags(String, String),
     /// They would have to be fetched, but that isn't wanted.
     Offline,
+    /// They would have to be fetched, but this went wrong with too many others already.
+    NotTried,
     /// `git` isn't installed.
     NoGit,
     /// `git` failed and says this.
@@ -58,6 +60,7 @@ impl fmt::Display for Problem {
                 f,
                 "it isn't in the cache, and nothing is fetched while offline"
             ),
+            Self::NotTried => write!(f, "nobody asked for it, because too many others failed"),
             Self::NoGit => write!(f, "`git` isn't installed"),
             Self::Git(message) => write!(f, "`git` says: {message}"),
             Self::Refused(why) => write!(f, "it can't be used: {why}"),

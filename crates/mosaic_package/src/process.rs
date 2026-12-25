@@ -91,7 +91,7 @@ pub(crate) fn run(command: &mut Command, limits: &Limits, most: u64) -> Result<E
 }
 
 /// How many repositories are asked at once.
-const MOST_AT_ONCE: usize = 8;
+pub(crate) const MOST_AT_ONCE: usize = 8;
 
 /// Does the same with several repositories at once, because most of the time goes by with waiting for servers.
 pub(crate) fn at_once<'a, T: Sync, R: Send + 'a>(

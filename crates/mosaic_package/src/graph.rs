@@ -1,5 +1,6 @@
 //! From the package that is built to all packages of the program.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::{env, fs, io};
@@ -13,7 +14,7 @@ use super::lock::{Lock, LockedVersion};
 use super::manifest::{
     Dependency, Link, Manifest, Source, has_password, read_manifest, stays_inside,
 };
-use super::process::at_once;
+use super::process::{MOST_AT_ONCE, at_once};
 use super::resolve::{Choice, Wanted, choose};
 use super::store::{Files, Needed, Room, Store, same_repository};
 use super::toml::{CODE, quote};
@@ -25,6 +26,14 @@ const REFUSED: &str = "package.refused";
 
 /// How many circles are reported. A few packages that all depend on each other have thousands.
 const MOST_CIRCLES: usize = 10;
+/// How many mistakes of a version are reported. Its user can't correct them, and one is enough to refuse it.
+const MOST_MISTAKES: usize = 10;
+/// How many dependencies all packages together can have. Each is looked for on the disk, and a small repository can name
+/// millions of them.
+const MOST_DEPENDENCIES: usize = 100_000;
+const TOO_MANY: &str = "the program has too many dependencies";
+/// How many repositories can fail before no other one is asked. A server that says nothing takes two minutes.
+const MOST_FAILED: usize = 40;
 
 /// Finds the packages of a program.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -112,6 +121,8 @@ impl Resolver {
             lock_place: folder.join("mosaic.lock"),
             old_lock: None,
             old_versions: None,
+            dependencies: 0,
+            failed: Cell::new(0),
         };
         finding.all(folder);
         finding
@@ -196,6 +207,10 @@ pub(crate) struct Finding<'a> {
     old_lock: Option<String>,
     /// The versions there, if they should be others.
     old_versions: Option<Vec<LockedVersion>>,
+    /// How many dependencies were looked at.
+    dependencies: usize,
+    /// How many repositories had a version that can't be used.
+    failed: Cell<usize>,
 }
 
 impl Finding<'_> {
@@ -321,6 +336,12 @@ impl Finding<'_> {
         self.old_lock = Some(text.into_owned());
     }
 
+    /// Whether another dependency can still be looked at.
+    fn has_room(&mut self) -> bool {
+        self.dependencies += 1;
+        self.dependencies <= MOST_DEPENDENCIES
+    }
+
     // Packages of the user.
 
     /// Adds a package and all that its paths lead to.
@@ -362,6 +383,12 @@ impl Finding<'_> {
         self.out.list[package].file = Some(file);
         let mut next = Vec::new();
         for dependency in self.out.list[package].manifest.dependencies.clone() {
+            if !self.has_room() {
+                let message = TOO_MANY.to_owned();
+                let error = Diagnostic::error(REFUSED, dependency.span, message);
+                self.out.diagnostics.push(error);
+                break;
+            }
             match &dependency.source {
                 Source::Path { path, span } => match find_package(&folder.join(path), path) {
                     Ok(folder) => next.push(folder),
@@ -490,17 +517,30 @@ impl Finding<'_> {
             }
         }
         let (store, room) = (self.store, &self.room);
-        let fetched = at_once(&missing, |(group, known)| {
-            store.fetch_missing(group.url, &group.needed, room, known.clone())
-        });
-        for ((group, _), fetched) in missing.iter().zip(fetched) {
-            for (at, files) in group.positions.iter().zip(fetched) {
-                results[*at] = Some(files);
+        for some in missing.chunks(MOST_AT_ONCE) {
+            if self.failed.get() >= MOST_FAILED {
+                for (group, known) in some {
+                    for (at, known) in group.positions.iter().zip(known) {
+                        results[*at].clone_from(known);
+                    }
+                }
+                continue;
+            }
+            let fetched = at_once(some, |(group, known)| {
+                store.fetch_missing(group.url, &group.needed, room, known.clone())
+            });
+            for ((group, _), fetched) in some.iter().zip(fetched) {
+                if fetched.iter().any(Result::is_err) {
+                    self.failed.set(self.failed.get() + 1);
+                }
+                for (at, files) in group.positions.iter().zip(fetched) {
+                    results[*at] = Some(files);
+                }
             }
         }
         results
             .into_iter()
-            .map(|result| result.unwrap_or(Err(Problem::Offline)))
+            .map(|result| result.unwrap_or(Err(Problem::NotTried)))
             .collect()
     }
 
@@ -529,6 +569,7 @@ impl Finding<'_> {
         asked.files = Some(files);
 
         // The package at the root, and those that its paths lead to.
+        let before = self.out.diagnostics.len();
         let mut wants = Vec::new();
         let mut open = vec![checkout.clone()];
         let mut seen = HashSet::new();
@@ -548,11 +589,21 @@ impl Finding<'_> {
             let inner = folder.strip_prefix(&checkout).unwrap_or(Path::new(""));
             let depth = inner.components().count();
             for path in manifest.links.iter().flat_map(Link::paths) {
+                if self.out.diagnostics.len() >= before + MOST_MISTAKES {
+                    return wants;
+                }
                 if !stays_inside(path, depth) {
                     self.remote_error(REFUSED, span, &name, &leads_out(path));
                 }
             }
             for dependency in &manifest.dependencies {
+                if self.out.diagnostics.len() >= before + MOST_MISTAKES {
+                    return wants;
+                }
+                if !self.has_room() {
+                    self.remote_error(REFUSED, span, &name, TOO_MANY);
+                    return wants;
+                }
                 match &dependency.source {
                     Source::Path { path, .. } => match find_package(&folder.join(path), path) {
                         Ok(inner) if inner.starts_with(&checkout) => open.push(inner),
@@ -821,6 +872,9 @@ fn describe(
         )),
         Problem::Offline => error(format!(
             "version {version} of `{name}` isn't in the cache, and nothing is fetched while offline"
+        )),
+        Problem::NotTried => error(format!(
+            "nobody asked for version {version} of `{name}`, because too many others can't be used"
         )),
         Problem::NoGit => error(format!(
             "`{name}` comes from a repository, and `git` isn't installed"
