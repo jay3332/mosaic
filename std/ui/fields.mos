@@ -407,7 +407,10 @@ export component Checkbox {
     ) {
       mark()
       if !hide_label {
-        FieldWords(label, hint: hint, error: error, face: font.small)
+        // Only a word that is longer than this breaks.
+        Box(min_width: min(longest_word(label, font.small), 160px)) {
+          FieldWords(label, hint: hint, error: error, face: font.small, min_width: 0px)
+        }
       }
     }
   }
@@ -585,7 +588,7 @@ export component RadioGroup<T: Equatable> {
           on focus => follow(option),
           on choose => change(option),
         ) {
-          if let view = row { view(option) } else { Text(name(option)) }
+          if let view = row { view(option) } else { Text(name(option), min_width: 0px) }
         }
       }
     }
@@ -623,7 +626,8 @@ component RadioLine {
     if fills {
       Box(fill: true, min_width: 0px) { children }
     } else {
-      children
+      // Only a word that is longer than this breaks.
+      Box(min_width: min(longest_word(label, font.small), 160px)) { children }
     }
   }
 }
