@@ -378,7 +378,7 @@ impl Selectors<'_, '_, '_> {
                         return None;
                     }
                     match &mut parent {
-                        None => parent = Some((id, all.clone())),
+                        None => parent = Some((id, all.to_vec())),
                         Some((other, terms)) if *other == id => terms.extend(all.iter().cloned()),
                         // It is in one view only.
                         Some(_) => return None,
