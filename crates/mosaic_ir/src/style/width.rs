@@ -71,7 +71,10 @@ impl Facts {
 
     /// Whether what draws a node, places its children or recognizes gestures on it uses the size of the node.
     pub fn watches_node(&self, node: &Node) -> bool {
-        node.comp.as_ref().is_some_and(|usage| self.uses_size(usage.comp)) || self.any_uses_size(&node.gestures)
+        node.comp
+            .as_ref()
+            .is_some_and(|usage| self.uses_size(usage.comp))
+            || self.any_uses_size(&node.gestures)
     }
 
     /// Whether one of these gestures uses the size of the node that has them.

@@ -14,8 +14,8 @@ use mosaic_base::{BitSet, Idx, IndexVec};
 
 use super::width::Facts;
 use crate::{
-    Block, BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node,
-    Program, Rule, Stmt, StyleCond, Ty, TyId, View,
+    BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node, Program,
+    Rule, Stmt, StyleCond, Ty, TyId, View,
     visit::{Visitor, read},
 };
 
@@ -432,7 +432,7 @@ impl<'w, 'a, 'p> Rest<'w, 'a, 'p> {
 }
 
 impl Visitor for Rest<'_, '_, '_> {
-    fn block(&mut self, _: &Block) {
+    fn view(&mut self, _: BlockId, _: &View) {
         // The walk comes to it from where it is shown.
     }
 
