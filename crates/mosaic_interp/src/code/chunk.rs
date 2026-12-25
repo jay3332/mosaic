@@ -17,6 +17,7 @@ pub(crate) enum Text {
     Int,
     UInt64,
     Float,
+    Float32,
     Char,
     Color,
     Px,

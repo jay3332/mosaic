@@ -778,6 +778,7 @@ pub(super) fn convert(
             (Value::Int(i), Ty::Dim(dim)) => c::dimension_to_string(*dim, i as f64),
             (Value::Int(i), _) => i.to_string(),
             (Value::Float(f), Ty::Dim(dim)) => c::dimension_to_string(*dim, f),
+            (Value::Float(f), Ty::Float32) => c::float32_to_string(f as f32),
             (Value::Float(f), _) => c::float_to_string(f),
             _ => return Err(Stop::Unknown),
         }),

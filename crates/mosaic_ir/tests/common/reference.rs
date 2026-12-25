@@ -2,7 +2,10 @@
 //! form of numbers, so that a mistake in one shows up as a difference.
 
 use mosaic_base::{Idx, Span};
-use mosaic_ir::{const_intrinsics::float_to_string, *};
+use mosaic_ir::{
+    const_intrinsics::{float_to_string, float32_to_string},
+    *,
+};
 
 use self::value::{constant, each_name, matches};
 
@@ -453,7 +456,12 @@ impl<'p> Machine<'p> {
                     (Conversion::Wrap, v) => V::Some(Box::new(v)),
                     (Conversion::ToString, V::Int(i)) => V::Str(i.to_string()),
                     (Conversion::ToString, V::Bool(b)) => V::Str(b.to_string()),
-                    (Conversion::ToString, V::Float(f)) => V::Str(float_to_string(f)),
+                    (Conversion::ToString, V::Float(f)) => {
+                        V::Str(match self.program.types.get(a.ty) {
+                            Ty::Float32 => float32_to_string(f as f32),
+                            _ => float_to_string(f),
+                        })
+                    }
                     (Conversion::ToString, V::Str(s)) => V::Str(s),
                     (c, v) => panic!("{c:?} {v:?}"),
                 }
