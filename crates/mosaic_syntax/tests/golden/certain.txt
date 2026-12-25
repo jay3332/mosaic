@@ -428,7 +428,7 @@ const c = 1e308em
 2:34 error syntax.escape at `\u{zz}`: `zz` is not a number in hexadecimal digits
 2:40 error syntax.escape at `\u{0000041}`: the number of a character has at most 6 digits
 3:16 error syntax.unit at `em`: `em` is not a unit
-    note: Units are `px fr deg ms s min h % x kb mb`.
+    note: Units are `px fr deg ms s min h % x b kb mb gb`.
 
 === a kernel without parentheses, and modifiers in a theme
 kernel k -> int { reference = 1 }
