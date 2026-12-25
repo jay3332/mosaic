@@ -1,6 +1,8 @@
 //! The standard library itself, compiled by the checker: the tests in `tests/library`, and `math.mos` against
 //! [`mosaic_ir::math`].
 
+mod common;
+
 use std::rc::Rc;
 
 use mosaic_base::FileId;
@@ -211,6 +213,30 @@ const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90d
 #[test]
 fn text() {
     check_functions("text.mos", include_str!("library/text.mos"), TEXT);
+}
+
+/// Scenarios of the executable model in `spec/model`, like those in `model.rs`.
+#[test]
+fn scenarios_of_the_model() {
+    macro_rules! scenarios {
+        ($($name:ident)*) => {
+            [$((stringify!($name), include_str!(concat!("../../../spec/model/scenarios/", stringify!($name), ".mos")))),*]
+        };
+    }
+    let all = scenarios! {
+        a_lambda_that_names_the_width
+        gone_in_the_same_turn
+        inputs_that_are_computed
+        values_that_nobody_needs
+    };
+    for (name, source) in all {
+        let options = MonoOptions {
+            tests: true,
+            ..MonoOptions::app()
+        };
+        let program = compile(&Project::single(name, source), &options);
+        common::check_program(name, source, &program);
+    }
 }
 
 #[test]

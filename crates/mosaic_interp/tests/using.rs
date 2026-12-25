@@ -8,17 +8,6 @@ use std::rc::Rc;
 use mosaic_interp::Runtime;
 use mosaic_interp::platform::Memory;
 
-/// Services of the library, as they are there.
-fn services(names: &[&str]) -> String {
-    let all = include_str!("../../../std/core/services.mos");
-    let find = |name: &&str| {
-        let start = all.find(&format!("export service {name} "));
-        let text = &all[start.expect("the library has it")..];
-        &text[..text.find("\n}\n").expect("its end") + 3]
-    };
-    names.iter().map(find).collect()
-}
-
 /// Runs every test of a program, and compares what they print.
 #[track_caller]
 fn check(source: &str, wanted: &str) {
@@ -197,5 +186,8 @@ fn a_test_has_services_of_its_own() {
 fn services_that_a_program_uses() {
     let names = ["storage", "clipboard", "system", "log", "window"];
     let printed = "load: nothing\nstore: nothing\nload: value\nforget: value\nload: nothing\ncopy: copied\nnoted by web\nlog: copied\nwait: copied";
-    check(&format!("{}\n{SERVICES}", services(&names)), printed);
+    check(
+        &format!("{}\n{SERVICES}", common::services(&names)),
+        printed,
+    );
 }

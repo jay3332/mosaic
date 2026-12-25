@@ -895,10 +895,17 @@ fn begin(source: &str, setup: Setup, is_live: bool) -> Session {
     Session::start(program(source), platform, setup, options).expect("the setup is right")
 }
 
+fn endless() -> Setup {
+    Setup {
+        props: vec![("is_endless".to_owned(), Given::Data(Data::Bool(true)))],
+        ..setup("App")
+    }
+}
+
 #[test]
 fn work_in_pieces_goes_on_while_somebody_uses_the_program() {
     // For a tool this has no end, because nothing says how much time passes.
-    let session = begin(PIECES, setup("App"), false);
+    let session = begin(PIECES, endless(), false);
     let code = session.stopped().map(Trap::code);
     assert_eq!(code, Some(Code::TurnEndless));
 
@@ -914,11 +921,7 @@ fn work_in_pieces_goes_on_while_somebody_uses_the_program() {
 
 #[test]
 fn time_passes_beside_work_that_never_ends() {
-    let endless = Setup {
-        props: vec![("is_endless".to_owned(), Given::Data(Data::Bool(true)))],
-        ..setup("App")
-    };
-    let mut session = begin(PIECES, endless, true);
+    let mut session = begin(PIECES, endless(), true);
     session.advance(50.0).unwrap();
     assert_eq!(session.now(), 50.0);
     assert_eq!(session.stopped(), None);

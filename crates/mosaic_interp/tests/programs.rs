@@ -882,14 +882,15 @@ component App {
   state n = 1
   computed next = n + 1
   async computed load = fetch()
-  Column { }
+  Column {
+    Button(on click => n = 0) { "less" }
+  }
   async func fetch() -> int {
     await work()
     return 1
   }
   /// The condition is never true, and is gone after optimizing. `next` is an input all the same, and `n` changes it.
   async func work() {
-    n = 0
     if least > 2 { print("$next") }
     print("work")
   }
@@ -897,6 +898,7 @@ component App {
 
 test "inputs of a load" {
   let view = render App()
+  view.find(.button, "less").click()
 }
 
 /* log

@@ -94,13 +94,29 @@ pub fn expected(source: &str) -> Vec<String> {
     source[start..end].lines().map(str::to_owned).collect()
 }
 
+/// Services of the library, as they are there.
+pub fn services(names: &[&str]) -> String {
+    let all = include_str!("../../../../std/core/services.mos");
+    let find = |name: &&str| {
+        let start = all.find(&format!("export service {name} "));
+        let text = &all[start.expect("the library has it")..];
+        &text[..text.find("\n}\n").expect("its end") + 3]
+    };
+    names.iter().map(find).collect()
+}
+
 /// Runs a program as it is and optimized, and compares what it prints with the comment at its end.
 #[track_caller]
 pub fn check(name: &str, source: &str) {
-    let program = lower(source);
+    check_program(name, source, &lower(source));
+}
+
+/// The same with a program that somebody else has made from its source.
+#[track_caller]
+pub fn check_program(name: &str, source: &str, program: &Program) {
     let wanted = expected(source);
     for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
-        let program = optimized(&program, level);
+        let program = optimized(program, level);
         let (mut lines, result) = run(&program);
         if let Err(trap) = &result {
             lines.push(format!("stops: {}", trap.code().name()));

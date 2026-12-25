@@ -456,11 +456,12 @@ class Component:
         if hasattr(self, "made"):
             return self.made
         reads, writes = self.facts([("spawn", self.load[0])])
-        if "c" in reads:
-            reads += cells_of(self.computed["c"])
-        inputs = dict.fromkeys([self.load[1], *(c for c in reads if c not in writes)])
-        if self.load[1] in writes:
-            del inputs[self.load[1]]
+        # A computed value is an input itself, but if the call can write what it is made from, the cells that it names count in its place.
+        named = []
+        for cell in [self.load[1], *reads]:
+            made_from = cells_of(self.computed[cell]) if cell in self.computed else []
+            named += made_from if set(made_from) & set(writes) else [cell]
+        inputs = dict.fromkeys(cell for cell in named if cell not in writes)
         computed = {name: self.sized(lambda x, e=e: value(x, e), cells_of(e)) for name, e in self.computed.items()}
 
         def fetch(x):

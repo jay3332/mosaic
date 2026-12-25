@@ -49,7 +49,6 @@ scenarios! {
     the_time_between_two_frames
     things_that_wait_for_a_size
     two_awaits_in_one_turn
-    values_that_nobody_needs
     watch_nan
     watch_never_settles
     watch_order
@@ -57,7 +56,8 @@ scenarios! {
     watch_writes_what_it_reads
 }
 
-/// A new scenario belongs in the list above.
+/// A new scenario belongs in the list above. These use more of the library than `common::lower` knows, so they are in `library.rs`:
+/// `a_lambda_that_names_the_width`, `gone_in_the_same_turn`, `inputs_that_are_computed` and `values_that_nobody_needs`.
 #[test]
 fn every_scenario_is_here() {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/model/scenarios");

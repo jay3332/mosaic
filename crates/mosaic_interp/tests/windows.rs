@@ -285,7 +285,8 @@ fn a_terminal_has_only_the_first_window() {
 /// `window` means the window in which the code runs that calls it, also through a service. A service that calls by itself means the first one.
 #[test]
 fn a_window_closes_itself() {
-    let source = r#"
+    let source = common::services(&["window"])
+        + r#"
 service desk {
   consume window
   func leave() { window.close() }
@@ -306,7 +307,7 @@ component Part {
   }
 }
 "#;
-    let mut shown = Shown::new(source);
+    let mut shown = Shown::new(&source);
     for window in [1, 0] {
         shown.click(window, 50.0, 50.0);
         let memory = common::memory(&mut shown.rt);
