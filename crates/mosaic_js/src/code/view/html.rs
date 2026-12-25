@@ -112,12 +112,12 @@ impl Element {
     }
 }
 
-fn is_void(name: &str) -> bool {
+pub(crate) fn is_void(name: &str) -> bool {
     matches!(name, "img" | "input" | "br" | "hr")
 }
 
 /// Text in HTML.
-pub(in crate::code) fn escaped(text: &str, is_attribute: bool) -> String {
+pub(crate) fn escaped(text: &str, is_attribute: bool) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -134,7 +134,7 @@ pub(in crate::code) fn escaped(text: &str, is_attribute: bool) -> String {
 }
 
 /// ` name="value"`, as short as possible.
-pub(in crate::code) fn attribute(out: &mut String, name: &str, value: &str) {
+pub(crate) fn attribute(out: &mut String, name: &str, value: &str) {
     let _ = write!(out, " {name}");
     if value.is_empty() {
         return;
@@ -190,14 +190,32 @@ pub(in crate::code) fn settle_holes(parts: &[Part]) {
     }
 }
 
-/// Declares the variables of all nodes that somebody has asked for. `of` is what the parts are in.
+/// Declares the variables of all nodes that somebody has asked for. `of` is what the parts are in. If the page can have the blocks and components already
+/// that go between them, `node_at` is what finds the way there.
 pub(in crate::code) fn find(
     parts: &[Part],
     of: &js::Expr,
     out: &mut Vec<(Var, js::Expr)>,
     vars: &mut Vars,
+    node_at: Option<Var>,
 ) {
     let nodes: Vec<&Part> = parts.iter().filter(|part| part.is_node()).collect();
+    // How many places and components there are before each node, and in all.
+    let mut between = Vec::with_capacity(nodes.len());
+    let mut open = 0;
+    for part in parts {
+        open += usize::from(matches!(
+            part,
+            Part::Hole(_) | Part::Spot(_) | Part::Marker(_)
+        ));
+        if part.is_node() {
+            between.push(open);
+        }
+    }
+    if node_at.is_none() {
+        between.fill(0);
+        open = 0;
+    }
     let mut last: Option<(usize, js::Expr)> = None;
     for (i, part) in nodes.iter().enumerate() {
         let (node, inside) = match part {
@@ -213,17 +231,31 @@ pub(in crate::code) fn find(
             (0..times).fold(from, |from, _| from.member(name))
         };
         let from_end = nodes.len() - 1 - i;
-        let mut best = step(of.clone().member("firstChild"), "nextSibling", i);
-        let mut cost = i + 1;
-        if from_end + 1 < cost {
-            best = step(of.clone().member("lastChild"), "previousSibling", from_end);
+        let mut best = None;
+        let mut cost = usize::MAX;
+        if between[i] == 0 {
+            best = Some(step(of.clone().member("firstChild"), "nextSibling", i));
+            cost = i + 1;
+        }
+        if between[i] == open && from_end + 1 < cost {
+            best = Some(step(
+                of.clone().member("lastChild"),
+                "previousSibling",
+                from_end,
+            ));
             cost = from_end + 1;
         }
         if let Some((j, near)) = &last
+            && between[i] == between[*j]
             && i - j < cost
         {
-            best = step(near.clone(), "nextSibling", i - j);
+            best = Some(step(near.clone(), "nextSibling", i - j));
         }
+        let best = best.unwrap_or_else(|| {
+            let node_at = node_at.expect("otherwise there is always a way");
+            let args = vec![of.clone(), js::Expr::int(i as i64)];
+            js::Expr::call(node_at.into(), args, mosaic_base::Span::default())
+        });
         // What is needed several times is found once.
         if inside > 1 {
             node.var(vars);
@@ -237,7 +269,7 @@ pub(in crate::code) fn find(
             None => best,
         };
         if let Part::Element(e) = part {
-            find(&e.children, &place, out, vars);
+            find(&e.children, &place, out, vars, node_at);
         }
     }
 }

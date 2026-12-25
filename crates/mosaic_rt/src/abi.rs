@@ -350,6 +350,8 @@ pub struct Icon {
     pub stroke: f64,
     /// `FillRule`: 1 is `even_odd`.
     pub fill_rule: u8,
+    /// Painted as in a mirror where lines begin on the right.
+    pub mirrors: bool,
 }
 
 /// `mos_image`: a picture, which the program only counts.
@@ -546,8 +548,12 @@ pub struct Stroke {
     pub color: u32,
     /// `butt`, `round` or `square`.
     pub cap: u8,
+    /// `miter`, `round` or `bevel`.
+    pub join: u8,
     /// Lengths of dashes and gaps.
     pub dash: *const List<f64>,
+    /// Where in the pattern the line starts.
+    pub dash_offset: f64,
 }
 
 /// `mos_op`: something that a task waits for.

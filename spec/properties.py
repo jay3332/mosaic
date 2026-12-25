@@ -60,7 +60,7 @@ MEANING = {
     "radius": "How round the corners are.",
     "columns": "Number, least width or list of the columns.",
     "axis": "The direction in which the content scrolls.",
-    "align": "Placement of the children across the main axis, or both ways in a `Box`.",
+    "align": "Placement of the children across the main axis, or both ways in a `Box`; in an `Image`, that of the picture.",
     "checked": "Whether something with a check mark is on.",
     "role": "What the view is, for assistive technology.",
     "anchor": "What the layer is placed next to.",

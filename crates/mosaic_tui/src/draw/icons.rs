@@ -11,8 +11,8 @@ const UNKNOWN: &str = "▪";
 #[rustfmt::skip]
 static SYMBOLS: &[(&str, &str)] = &[
     ("a-arrow-down", "A↓"), ("a-arrow-up", "A↑"), ("a-large-small", "Aa"), ("activity", "∿"), ("air-vent", "≈"),
-    ("ampersand", "&"), ("angle", "∠"), ("archive", "⊟"), ("arrow-down", "↓"), ("arrow-down-left", "↙"),
-    ("arrow-down-right", "↘"), ("arrow-down-to-line", "↓"), ("arrow-down-up", "↕"), ("arrow-left", "←"),
+    ("ampersand", "&"), ("angle", "∠"), ("archive", "⊟"), ("arrow-back", "←"), ("arrow-down", "↓"), ("arrow-down-left", "↙"),
+    ("arrow-down-right", "↘"), ("arrow-down-to-line", "↓"), ("arrow-down-up", "↕"), ("arrow-forward", "→"), ("arrow-left", "←"),
     ("arrow-left-right", "↔"), ("arrow-left-to-line", "⇤"), ("arrow-right", "→"), ("arrow-right-left", "↔"),
     ("arrow-right-to-line", "⇥"), ("arrow-up", "↑"), ("arrow-up-down", "↕"), ("arrow-up-left", "↖"),
     ("arrow-up-right", "↗"), ("arrow-up-to-line", "↑"), ("asterisk", "*"), ("asterism", "⁂"), ("at-sign", "@"),
@@ -23,7 +23,7 @@ static SYMBOLS: &[(&str, &str)] = &[
     ("chart-column-increasing", "▃▇"), ("chart-line", "⟋"), ("chart-no-axes-column", "▃▇"),
     ("chart-no-axes-column-increasing", "▃▇"), ("chart-pie", "◔"), ("check", "✓"), ("check-check", "✓✓"),
     ("check-line", "✓"), ("chess-bishop", "♗"), ("chess-king", "♔"), ("chess-knight", "♘"), ("chess-pawn", "♙"),
-    ("chess-queen", "♕"), ("chess-rook", "♖"), ("chevron-down", "▾"), ("chevron-first", "«"), ("chevron-last", "»"),
+    ("chess-queen", "♕"), ("chess-rook", "♖"), ("chevron-back", "◂"), ("chevron-down", "▾"), ("chevron-first", "«"), ("chevron-forward", "▸"), ("chevron-last", "»"),
     ("chevron-left", "◂"), ("chevron-right", "▸"), ("chevron-up", "▴"), ("chevrons-down", "▾"),
     ("chevrons-down-up", "↕"), ("chevrons-left", "«"), ("chevrons-left-right", "↔"), ("chevrons-right", "»"),
     ("chevrons-up", "▴"), ("chevrons-up-down", "↕"), ("circle", "○"), ("circle-dashed", "◌"), ("circle-dot", "◉"),
@@ -117,8 +117,8 @@ fn find_general(name: &str) -> Option<&'static str> {
     find(general).or_else(|| find_general(general))
 }
 
-/// One or two characters for an icon that is turned by some degrees.
-pub(crate) fn symbol(name: &str, turn: f32) -> &'static str {
+/// One or two characters for an icon that is turned by some degrees, maybe after a mirror has shown it.
+pub(crate) fn symbol(name: &str, turn: f32, mirrored: bool) -> &'static str {
     if name.starts_with("loader") {
         let part = turn.rem_euclid(360.0) / 36.0;
         return SPINNER[part as usize % SPINNER.len()];
@@ -140,6 +140,8 @@ pub(crate) fn symbol(name: &str, turn: f32) -> &'static str {
     for all in [&ARROWS[..], &CHEVRONS[..]] {
         if let Some(at) = all.iter().position(|c| *c == found) {
             let steps = (turn.rem_euclid(360.0) / 360.0 * all.len() as f32).round() as usize;
+            // Around the line from top to bottom.
+            let at = if mirrored { all.len() - at } else { at };
             return all[(at + steps) % all.len()];
         }
     }
@@ -176,7 +178,18 @@ mod tests {
             ("my-own", 0.0, "▪"),
             ("", 0.0, "▪"),
         ] {
-            assert_eq!(symbol(name, turn), letters, "{name}");
+            assert_eq!(symbol(name, turn, false), letters, "{name}");
+        }
+        // In a mirror, and then turned as the engine turns it.
+        for (name, turn, letters) in [
+            ("arrow-back", 0.0, "→"),
+            ("chevron-forward", 0.0, "◂"),
+            ("chevron-forward", -90.0, "▾"),
+            ("arrow-up-right", 0.0, "↖"),
+            ("arrow-up", 0.0, "↑"),
+            ("check", 0.0, "✓"),
+        ] {
+            assert_eq!(symbol(name, turn, true), letters, "{name}");
         }
     }
 

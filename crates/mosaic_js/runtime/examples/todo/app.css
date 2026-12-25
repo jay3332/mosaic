@@ -10,7 +10,7 @@
   input { resize: none; caret-color: var(--caret, auto); }
   ::placeholder { color: var(--hint, inherit); opacity: 1; }
   ::selection { background: var(--picked, Highlight); }
-  svg { display: block; }
+  svg { display: block; outline: none; }
   [popover] { color: inherit; background: none; overflow: visible; inset: auto; width: auto; height: auto; }
   :is([popover], dialog):not(:popover-open, :modal) { display: none; }
   .leaves:not(#_) { position: absolute !important; inset: auto !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; grid-area: auto !important; }

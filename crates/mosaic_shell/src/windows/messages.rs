@@ -178,7 +178,7 @@ fn handle_message(
             state.wake.collect();
             state.turn();
         }
-        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE | WM_DWMCOLORIZATIONCOLORCHANGED => {
             state.update_appearance();
             return default();
         }

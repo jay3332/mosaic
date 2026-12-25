@@ -1,7 +1,7 @@
 //! `render C(…) with { … } at (w, h)`: a live instance for a test.
 
 use mosaic_abi::EventId;
-use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CompId, CompUse, Conversion, Event, Expr, ExprKind, FuncBody, FuncId, Handler,
     HandlerEvent, Local, LocalId, Render, Stmt, StmtKind, Ty, TyId, TypeTable, View,
@@ -117,13 +117,17 @@ impl<'a> Body<'_, 'a> {
                 inner.span,
                 "`render` shows a component, as in `render Counter()`",
             );
-            if found.is_some() {
-                diagnostic = diagnostic.fix(
-                    mosaic_base::FixStatus::Certain,
-                    "call it",
-                    inner.span.at_end(),
-                    "()",
-                );
+            if let Some(found) = found {
+                diagnostic = match self.needs_no_arguments(found) {
+                    true => {
+                        let end = inner.span.at_end();
+                        diagnostic.fix(FixStatus::Certain, "call it", end, "()")
+                    }
+                    false => {
+                        let text = self.c.text(inner.span);
+                        diagnostic.note(format!("`{text}(…)` with what it needs makes one"))
+                    }
+                };
             }
             self.report(diagnostic);
             return None;

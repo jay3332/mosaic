@@ -8,8 +8,12 @@ export struct Stroke {
   color: Color
   /// How its ends look.
   cap: LineCap = .butt
+  /// How the corners between straight parts look. Curves have none.
+  join: LineJoin = .miter
   /// Lengths of dashes and gaps; empty is a continuous line.
   dash: List<px> = []
+  /// How far into the dashes and gaps the line begins. If it grows, the dashes move toward the start of the line.
+  dash_offset: px = 0px
 }
 /// Ends of a line. (abi)
 export enum LineCap {
@@ -19,6 +23,16 @@ export enum LineCap {
   case round
   /// Goes on behind the last point by half of its width.
   case square
+}
+
+/// Corners of a line. (abi)
+export enum LineJoin {
+  /// Pointed. A point that would reach farther out than two times the width is cut off, as with `.bevel`.
+  case miter
+  /// Round.
+  case round
+  /// Cut off straight.
+  case bevel
 }
 
 /// A shape made of lines and curves.

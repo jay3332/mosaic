@@ -70,6 +70,12 @@ fn is_no_json(call: &str, found: &End, wanted: &End) -> bool {
     call.starts_with("decode") && is_error(found) && is_error(wanted) && words(wanted)
 }
 
+/// Whether a function goes through all letters that have another case. Which ones do is up to the version of Unicode, and
+/// every browser has its own.
+fn is_about_all_cases(call: &str) -> bool {
+    call.starts_with("other_cases(") || call.starts_with("Reader.this(")
+}
+
 /// The functions that ask for something of a theme, themselves or through others. Those belong to views.
 fn themed(program: &Program) -> BitSet {
     #[derive(Default)]
@@ -240,7 +246,7 @@ fn compare(name: &str, original: &Program) {
                         }
                         (a, b) => {
                             values += 1;
-                            a == b || is_no_json(shown, a, b)
+                            a == b || is_no_json(shown, a, b) || is_about_all_cases(shown)
                         }
                     };
                 if !is_same {
@@ -373,6 +379,22 @@ fn regex() {
 fn json() {
     let source = functions_of_tests(include_str!(library!("json.mos")));
     check("json", &Project::single("json.mos", source));
+}
+
+/// Addresses, bytes, random numbers, and optionals that are changed.
+#[test]
+fn small_types() {
+    let mut project = Project::new();
+    let package = project.add_package("small", "");
+    for (name, source) in [
+        ("addresses.mos", include_str!(library!("url.mos"))),
+        ("bytes.mos", include_str!(library!("bytes.mos"))),
+        ("numbers.mos", include_str!(library!("random.mos"))),
+        ("optionals.mos", include_str!(library!("optionals.mos"))),
+    ] {
+        project.add_file(package, name, functions_of_tests(source));
+    }
+    check("small_types", &project);
 }
 
 /// Texts with translations, which the checker puts into the program.

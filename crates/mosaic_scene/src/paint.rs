@@ -452,8 +452,9 @@ impl Walk<'_> {
         };
         if !inner.rect.is_empty() {
             let area = inner.rect;
+            let at = node.picture_at(self.geometry.rtl);
             self.filler
-                .picture(self.painter, picture, &inner, &area, image.fit);
+                .picture(self.painter, picture, &inner, &area, image.fit, at);
         }
     }
 
