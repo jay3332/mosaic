@@ -16,6 +16,8 @@ use crate::{Code, Trap, Value};
 /// How many frames in a row a test may need, and how often things may go on at one time of its clock.
 const FRAMES: u32 = ROUNDS;
 const MOMENTS: u32 = 10_000;
+const ONE_AFTER_THE_OTHER: &str =
+    "the program starts one operation after the other, without an end";
 
 /// How long `settle` waits, in ms.
 const SETTLES: f64 = 10_000.0;
@@ -53,6 +55,8 @@ impl Runtime {
         self.look = Look::default();
         self.usual.is_still = true;
         self.is_test = true;
+        // The test lets them arrive, when nothing else is left.
+        self.hold_works();
         let test = &program.tests[test];
         let done = self
             .provide_around(test)
@@ -167,22 +171,18 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.go_on_with_known()
-                || {
-                    let finished = self.platform.finished();
-                    finished.is_some_and(|(id, answer)| {
-                        self.finished(id, answer);
-                        true
-                    })
-                }
-                || self.go_on_with_work(None);
+            let answered = self.go_on_with_known() || {
+                let finished = self.platform.finished();
+                finished.is_some_and(|(id, answer)| {
+                    self.finished(id, answer);
+                    true
+                })
+            };
             if answered {
                 answers += 1;
                 frames = 0;
                 if answers > MOMENTS {
-                    return self.stop_endless(
-                        "the program starts one operation after the other, without an end",
-                    );
+                    return self.stop_endless(ONE_AFTER_THE_OTHER);
                 }
                 continue;
             }
@@ -191,6 +191,15 @@ impl Runtime {
                 .filter(|window| self.needs_frame(*window))
                 .collect();
             if open.is_empty() && !self.has_fresh() {
+                // Works in the background arrive after everything else that is known at once, also `mount`.
+                if self.go_on_with_work(None) {
+                    answers += 1;
+                    frames = 0;
+                    if answers > MOMENTS {
+                        return self.stop_endless(ONE_AFTER_THE_OTHER);
+                    }
+                    continue;
+                }
                 return Ok(frames + answers > 0);
             }
             frames += 1;

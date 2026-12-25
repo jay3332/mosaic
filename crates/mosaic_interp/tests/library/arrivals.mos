@@ -43,6 +43,23 @@ test "what a removed view has started doesn't arrive" {
   print("nothing came")
 }
 
+component Mounted {
+  async func compute() {
+    print("computed ${await in_background(() => count_to(3))}")
+  }
+  async computed sum = in_background(() => told("a mounted view", 3))
+  mount {
+    print("mounted")
+    compute()
+  }
+  Text("sum ${sum.value ?? -1}")
+}
+
+test "a view is mounted before works arrive" {
+  let view = render Mounted()
+  print(view.text)
+}
+
 component Beside {
   consume clock
   state lines: List<string> = []

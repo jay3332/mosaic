@@ -467,7 +467,11 @@ works for three
 6 27, and four was started
 works for four
 10
-nothing came";
+nothing came
+mounted
+works for a mounted view
+computed 6
+sum 6";
 
 #[test]
 fn arrivals() {
