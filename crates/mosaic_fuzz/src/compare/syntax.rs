@@ -12,48 +12,17 @@ use crate::grammar::{Grammar, Kind, Token, tokens};
 /// another order.
 fn shape(parsed: &Parsed) -> String {
     let mut tree = Tree::from(&parsed.module);
+    let is_import = |item: &Tree| item.label.starts_with("import");
+    for import in tree.children.iter_mut().filter(|item| is_import(item)) {
+        for names in import.children.iter_mut().filter(|t| t.label == "names") {
+            names.children.sort_by_cached_key(Tree::to_string);
+        }
+    }
     tree.children.sort_by_cached_key(|item| {
-        let is_import = item.label.starts_with("import");
-        (
-            !is_import,
-            if is_import {
-                sorted_names(&item.to_string())
-            } else {
-                String::new()
-            },
-        )
+        let is_import = is_import(item);
+        (!is_import, is_import.then(|| item.to_string()))
     });
     tree.to_string()
-        .lines()
-        .map(sorted_names)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// A line of a tree. The names of an import are in alphabetical order.
-fn sorted_names(line: &str) -> String {
-    let Some((before, names)) = line.split_once("(names ") else {
-        return line.to_string();
-    };
-    if !before.contains("(import ") {
-        return line.to_string();
-    }
-    // What closes the list and what is around it stays at the end.
-    let mut depth = 1;
-    let end = names.find(|c| {
-        depth += i32::from(c == '(') - i32::from(c == ')');
-        depth == 0
-    });
-    let (names, after) = names.split_at(end.unwrap_or(names.len()));
-    let mut depth = 0;
-    let mut names: Vec<&str> = names
-        .split(|c: char| {
-            depth += i32::from(c == '(') - i32::from(c == ')');
-            c == ' ' && depth == 0
-        })
-        .collect();
-    names.sort_unstable();
-    format!("{before}(names {}{after}", names.join(" "))
 }
 
 /// A program that is right has no syntax errors, and stays the same program when it is formatted,
@@ -108,8 +77,9 @@ fn formats(source: &str, parsed: &Parsed) -> Result<(), Finding> {
 
 /// What the parser may reject although the productions match, because a rule in words says so.
 /// `import a.B` names a module like a type, so it is wrong anyway. Children follow only the path of a
-/// component, which `self.B` isn't.
-const BY_WORDS: [&str; 9] = [
+/// component, which `self.B` isn't. `a...b` could be the range `a .. .b`, but `...` is an operator of
+/// other languages.
+const BY_WORDS: [&str; 10] = [
     "syntax.children",
     "syntax.modifier",
     "syntax.missing_body",
@@ -119,6 +89,7 @@ const BY_WORDS: [&str; 9] = [
     "syntax.number",
     "syntax.import",
     "syntax.mode",
+    "syntax.operator",
 ];
 
 /// The parser and the productions of the specification agree on a text: whether it is a program,
@@ -241,7 +212,10 @@ pub fn difference(a: &str, b: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use mosaic_base::FileId;
+    use mosaic_syntax::parse;
+
+    use super::{accepts, shape};
 
     #[test]
     fn the_formatter_may_give_imports_another_order() {
@@ -252,11 +226,16 @@ mod tests {
     }
 
     #[test]
-    fn names_of_an_import_are_sorted() {
-        assert_eq!(
-            sorted_names("(module (import (path a) (names when (as b c) a)) (const x))"),
-            "(module (import (path a) (names (as b c) a when)) (const x))"
+    fn names_of_imports_have_no_order() {
+        let shape = |text: &str| shape(&parse(FileId::default(), text));
+        let long = "import alpha.bravo.charlie.delta.{first_name, second_name as other_name, second_name, third_name}";
+        let other = "import alpha.bravo.charlie.delta.{third_name, second_name, second_name as other_name, first_name}";
+        assert_eq!(shape(long), shape(other));
+        assert_eq!(shape("import a.{b as c, a}"), shape("import a.{a, b as c}"));
+        assert_ne!(shape("import a.{b as c, a}"), shape("import a.{a, c as b}"));
+        assert_ne!(
+            shape("func a(b: int, c: int) {}"),
+            shape("func a(c: int, b: int) {}")
         );
-        assert_eq!(sorted_names("(names b a)"), "(names b a)");
     }
 }
