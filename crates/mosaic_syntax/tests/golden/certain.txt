@@ -417,3 +417,24 @@ func c(d: int) {
 4:8 error syntax.expected at `=>`: expected the end of the expression, but found `=>`
 4:15 error syntax.operator at `and`: `and` is written `&&`
     fix (Likely): write `&&`
+
+=== characters by their number, as in JSON and with wrong numbers
+const a = "\uD83D\uDE00 \uD83D \u00e9"
+const b = "\u{D800}\u{110000}\u{}\u{zz}\u{0000041}"
+const c = 1e308em
+---
+1:12 error syntax.escape at `\uD83D\uDE00`: `\uD83D\uDE00` is not an escape
+    note: Escapes are `\n \r \t \\ \" \' \0 \$ \u{…}`.
+    fix (Likely): write `\u{1F600}`
+1:25 error syntax.escape at `\uD83D`: `\uD83D` is not an escape
+    note: Escapes are `\n \r \t \\ \" \' \0 \$ \u{…}`.
+1:32 error syntax.escape at `\u00e9`: `\u00e9` is not an escape
+    note: Escapes are `\n \r \t \\ \" \' \0 \$ \u{…}`.
+    fix (Likely): write `\u{00e9}`
+2:12 error syntax.escape at `\u{D800}`: U+D800 is only half of a character, and stands for none
+2:20 error syntax.escape at `\u{110000}`: the last character is `\u{10FFFF}`
+2:30 error syntax.escape at `\u{}`: the number of a character belongs between the braces
+2:34 error syntax.escape at `\u{zz}`: `zz` is not a number in hexadecimal digits
+2:40 error syntax.escape at `\u{0000041}`: the number of a character has at most 6 digits
+3:16 error syntax.unit at `em`: `em` is not a unit
+    note: Units are `px fr deg ms s min h % x kb mb`.

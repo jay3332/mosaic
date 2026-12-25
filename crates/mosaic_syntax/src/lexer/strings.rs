@@ -559,6 +559,9 @@ impl Lexer<'_> {
             self.pos = end;
             return;
         }
+        if c == 'u' && self.bytes.get(start + 2) == Some(&b'{') && self.bad_number(start) {
+            return;
+        }
         let hex_run = |at: usize, max: usize| {
             self.bytes[at..]
                 .iter()
@@ -566,7 +569,22 @@ impl Lexer<'_> {
                 .take_while(|b| b.is_ascii_hexdigit())
                 .count()
         };
+        // The first or second half of a character that takes two in UTF-16.
+        let half = |at: usize| {
+            let is_escape = self.bytes[at..].starts_with(b"\\u") && hex_run(at + 2, 4) == 4;
+            let value = is_escape.then(|| u32::from_str_radix(&self.text[at + 2..at + 6], 16).ok());
+            value.flatten().filter(|v| (0xd800..0xe000).contains(v))
+        };
         let (len, better) = match c {
+            'u' if let Some(first) = half(start) => {
+                let whole = half(start + 6).and_then(|second| {
+                    let high = first.checked_sub(0xd800).filter(|v| *v < 0x400)?;
+                    let low = second.checked_sub(0xdc00)?;
+                    char::from_u32(0x1_0000 + (high << 10) + low)
+                });
+                let better = whole.map(|c| format!("\\u{{{:X}}}", u32::from(c)));
+                (if whole.is_some() { 12 } else { 6 }, better)
+            }
             'u' if hex_run(start + 2, 4) == 4 => (
                 6,
                 Some(format!("\\u{{{}}}", &self.text[start + 2..start + 6])),
@@ -593,6 +611,35 @@ impl Lexer<'_> {
         }
         self.report(diagnostic);
         self.pos += len;
+    }
+
+    /// `\u{…}` at `start` with something that is no number of a character: says what is wrong with it. False if there
+    /// is no `}`.
+    fn bad_number(&mut self, start: usize) -> bool {
+        let rest = &self.text[start + 3..];
+        let end = rest
+            .bytes()
+            .take(40)
+            .position(|b| !b.is_ascii_graphic() || matches!(b, b'}' | b'"'));
+        let Some(end) = end.filter(|end| rest.as_bytes()[*end] == b'}') else {
+            return false;
+        };
+        let digits = &rest[..end];
+        let message = if digits.is_empty() {
+            "the number of a character belongs between the braces".to_owned()
+        } else if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            format!("`{digits}` is not a number in hexadecimal digits")
+        } else if matches!(u32::from_str_radix(digits, 16), Ok(0xd800..0xe000)) {
+            format!("U+{digits} is only half of a character, and stands for none")
+        } else if digits.trim_start_matches('0').len() > 5 {
+            "the last character is `\\u{10FFFF}`".to_owned()
+        } else {
+            "the number of a character has at most 6 digits".to_owned()
+        };
+        self.pos = start + 3 + end + 1;
+        let span = self.span(start, self.pos);
+        self.report(Diagnostic::error("syntax.escape", span, message));
+        true
     }
 
     /// End of a balanced `(…)` starting at `at`, on the same line. Strings in it are skipped.

@@ -342,7 +342,9 @@ impl Lexer<'_> {
             Diagnostic::error("syntax.unit", span, format!("`{suffix}` is not a unit"))
                 .note("Units are `px fr deg ms s min h % x kb mb`.");
         if matches!(lower.as_str(), "em" | "rem") {
-            if let Ok(value) = digits.replace('_', "").parse::<f64>() {
+            if let Ok(value) = digits.replace('_', "").parse::<f64>()
+                && (value * 16.0).is_finite()
+            {
                 let text = format!("{}px", value * 16.0);
                 diagnostic = diagnostic
                     .fix(
