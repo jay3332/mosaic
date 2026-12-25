@@ -23,7 +23,8 @@ pub(crate) fn unescape(raw: &str, out: &mut String) {
             Some(c @ ('\\' | '"' | '\'' | '$')) => out.push(c),
             Some('u') if chars.as_str().starts_with('{') => {
                 let after = chars.as_str();
-                let value = after.find('}').and_then(|end| {
+                let end = after.bytes().take(8).position(|b| b == b'}');
+                let value = end.and_then(|end| {
                     let c = char::from_u32(u32::from_str_radix(&after[1..end], 16).ok()?)?;
                     Some((c, end))
                 });

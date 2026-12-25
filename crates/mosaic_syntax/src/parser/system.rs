@@ -1,5 +1,7 @@
 //! Foreign code, kernels, exploration and apps.
 
+use std::collections::HashSet;
+
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
@@ -7,8 +9,8 @@ use super::expr::RANGE;
 use super::func::Modifiers;
 use super::naming::Case;
 use crate::ast::{
-    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Ident, Kernel, StrLit,
-    StrPart, Window,
+    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Kernel, StrLit, StrPart,
+    Window,
 };
 use crate::token::TokenKind as T;
 
@@ -217,6 +219,7 @@ impl Parser<'_> {
         };
         let mut reference = None;
         let mut impls = Vec::new();
+        let mut known = HashSet::new();
         let mut verify = None;
         let mut keep = None;
         self.members("`reference`, `impl`, `verify`, `keep if` or `}`", |p, _| {
@@ -233,9 +236,7 @@ impl Parser<'_> {
                     p.bump();
                     let name = p.name("`impl`", Case::Snake, "instruction set");
                     let body = p.kernel_body();
-                    if impls.iter().any(|(other, _): &(Ident, _)| {
-                        other.name == name.name && !name.name.is_empty()
-                    }) {
+                    if !name.name.is_empty() && !known.insert(name.name) {
                         p.twice(name.span);
                     }
                     impls.push((name, body));

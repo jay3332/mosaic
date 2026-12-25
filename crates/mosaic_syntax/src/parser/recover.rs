@@ -5,6 +5,8 @@
 //! Skipping never leaves the innermost bracket. Whether a bracket is matched at all comes from a table that is
 //! built at the first error.
 
+use std::cell::OnceCell;
+
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
@@ -13,6 +15,16 @@ use crate::token::{Token, TokenKind as T};
 
 /// No matching bracket.
 const NO_PAIR: u32 = u32::MAX;
+
+/// How many problems are kept for a file. Nobody reads more, and each takes hundreds of times as much memory as the
+/// text that it is about.
+pub(crate) const MAX_DIAGNOSTICS: usize = 10_000;
+
+/// The longest message or title, in bytes. Some repeat what is in the source, which can be anything.
+const MAX_MESSAGE: usize = 400;
+
+/// Instead of the code of a diagnostic that nobody gets to see.
+const DROPPED: &str = "";
 
 /// What error recovery remembers.
 #[derive(Default)]
@@ -23,6 +35,16 @@ pub(super) struct State {
     pairs: Option<Vec<u32>>,
     /// Diagnostics that collect repeated mistakes: token identifying the group, code, index of the diagnostic.
     groups: Vec<(usize, &'static str, usize)>,
+    /// How many bytes all fixes write.
+    written: usize,
+    /// How many diagnostics the lexer gave. They are the first.
+    lexed: usize,
+    /// Where the lines start, for those that are long.
+    lines: OnceCell<Vec<u32>>,
+    /// Some `{` of the file is never closed. Known with `pairs`.
+    open_brace: bool,
+    /// Where a bracket starts that isn't closed, and where that was noticed.
+    unclosed: Vec<(u32, u32)>,
     /// The start of the item in which too deep nesting was reported.
     deep_in: Option<usize>,
     /// The first token of the current item.
@@ -94,14 +116,73 @@ impl Parser<'_> {
                     "`@` has no meaning in Mosaic",
                 );
             }
-            self.diagnostics.push(diagnostic);
+            self.report(diagnostic);
         }
         self.recovery.error_at = Some(self.pos);
     }
 
     /// Reports a mistake that was understood, so that parsing continues as if it were not there.
-    pub(super) fn report(&mut self, diagnostic: Diagnostic) {
+    ///
+    /// The diagnostic is the last one until the next is reported, also when there are more than are kept.
+    pub(super) fn report(&mut self, mut diagnostic: Diagnostic) {
+        shorten(&mut diagnostic.message);
+        // Things inside of each other can each repeat all that is in them.
+        for fix in &mut diagnostic.fixes {
+            shorten(&mut fix.title);
+            self.recovery.written += fix.edits.iter().map(|e| e.text.len()).sum::<usize>();
+        }
+        if self.recovery.written > 4 * self.text.len() + 0x1_0000 {
+            diagnostic.fixes.clear();
+        }
+        if self.diagnostics.len() > MAX_DIAGNOSTICS {
+            let is_error = self.diagnostics[MAX_DIAGNOSTICS].is_error();
+            if is_error && !diagnostic.is_error() {
+                return;
+            }
+            self.keep_diagnostics(MAX_DIAGNOSTICS);
+        }
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Asks before a fix is made after a bracket that isn't closed: what is there may be read as something else once it
+    /// is, such as the next function as one inside of this one.
+    pub(super) fn doubt_fixes(&mut self) {
+        let mut regions = std::mem::take(&mut self.recovery.unclosed);
+        if regions.is_empty() {
+            return;
+        }
+        regions.sort_unstable();
+        // The furthest end of all that start before a place.
+        let mut last = 0;
+        for (_, end) in &mut regions {
+            last = last.max(*end);
+            *end = last;
+        }
+        for diagnostic in &mut self.diagnostics {
+            let at = diagnostic.span.start;
+            let before = regions.partition_point(|(start, _)| *start <= at);
+            if before > 0 && at < regions[before - 1].1 {
+                for fix in &mut diagnostic.fixes {
+                    if fix.status == FixStatus::Certain {
+                        fix.status = FixStatus::Likely;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Puts what was reported in the order of the source.
+    pub(super) fn sort_diagnostics(&mut self) {
+        let diagnostics = &mut self.diagnostics;
+        diagnostics.retain(|d| d.code != DROPPED);
+        diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
+        if diagnostics.len() > MAX_DIAGNOSTICS
+            && let Some(last) = diagnostics.last_mut()
+        {
+            let note =
+                "There are more mistakes in this file, which come up when these are corrected.";
+            last.notes.push(note.to_owned());
+        }
     }
 
     /// Marks the current token so that errors at it are not reported.
@@ -185,13 +266,24 @@ impl Parser<'_> {
     /// The partner of the bracket at `index`.
     pub(super) fn pair(&mut self, index: usize) -> Option<usize> {
         if self.recovery.pairs.is_none() {
-            self.recovery.pairs = Some(match_brackets(&self.tokens));
+            let pairs = match_brackets(&self.tokens);
+            let mut all = self.tokens.iter().zip(&pairs);
+            self.recovery.open_brace = all.any(|(t, p)| t.kind == T::LBrace && *p == NO_PAIR);
+            self.recovery.pairs = Some(pairs);
         }
         let pairs = self.recovery.pairs.as_deref().unwrap_or_default();
         pairs
             .get(index)
             .filter(|i| **i != NO_PAIR)
             .map(|i| *i as usize)
+    }
+
+    /// True when the token at `index` closes a bracket that starts at `start` in the source.
+    pub(super) fn closes(&mut self, index: usize, start: u32) -> bool {
+        is_closer(self.tokens[index].kind)
+            && self
+                .pair(index)
+                .is_some_and(|open| self.tokens[open].span.start == start)
     }
 
     /// Moves to a later token without reading what is between.
@@ -238,22 +330,71 @@ impl Parser<'_> {
 
     /// Columns of white space before the first token of the line holding `offset`.
     pub(super) fn indent(&self, offset: u32) -> usize {
-        let start = self.text[..offset as usize]
-            .rfind('\n')
-            .map_or(0, |i| i + 1);
-        self.text[start..]
-            .bytes()
+        let bytes = self.text.as_bytes();
+        let near = (offset as usize).saturating_sub(256);
+        let start = match bytes[near..offset as usize]
+            .iter()
+            .rposition(|b| *b == b'\n')
+        {
+            Some(i) => near + i + 1,
+            None if near == 0 => 0,
+            None => self.long_line(offset),
+        };
+        // No one indents by more, and many may ask for the same line.
+        bytes[start..]
+            .iter()
+            .take(1_000)
             .take_while(|b| matches!(b, b' ' | b'\t'))
             .count()
+    }
+
+    /// Where the line starts that holds `offset`, which is far from its start.
+    #[cold]
+    fn long_line(&self, offset: u32) -> usize {
+        let lines = self.recovery.lines.get_or_init(|| {
+            let breaks = self.text.bytes().zip(1..);
+            breaks
+                .filter(|(b, _)| *b == b'\n')
+                .map(|(_, i)| i)
+                .collect()
+        });
+        let next = lines.partition_point(|start| *start <= offset);
+        next.checked_sub(1).map_or(0, |line| lines[line] as usize)
     }
 
     /// At the start of a line, a declaration that can't be inside the bracket at `open`: that bracket was not closed.
     /// A declaration that is indented further than the bracket's line is misplaced instead.
     pub(super) fn at_outer_item(&mut self, open: usize) -> bool {
-        self.tok.newline_before
-            && self.starts_item()
-            && self.indent(self.tok.span.start) <= self.indent(self.tokens[open].span.start)
-            && self.pair(open).is_none()
+        if !self.tok.newline_before
+            || !(self.starts_item() || self.recovery.block == open && self.starts_member())
+        {
+            return false;
+        }
+        let indent = self.indent(self.tokens[open].span.start);
+        if self.indent(self.tok.span.start) > indent {
+            return false;
+        }
+        match self.pair(open) {
+            None => true,
+            // A brace is missing in this file, and this one would close further left than its line starts.
+            Some(close) => {
+                let close = self.tokens[close];
+                self.recovery.open_brace
+                    && close.newline_before
+                    && self.indent(close.span.start) < indent
+            }
+        }
+    }
+
+    /// True at `property a` and the like, which no block of statements can hold.
+    #[inline]
+    fn starts_member(&self) -> bool {
+        self.tok.kind.is_contextual()
+            && matches!(
+                self.tok.kind,
+                T::Property | T::Event | T::State | T::Computed | T::Consume | T::Mount | T::Watch
+            )
+            && self.declares()
     }
 
     /// Reports that the bracket at `open` is not closed, which was noticed at the current token.
@@ -268,6 +409,8 @@ impl Parser<'_> {
             (open, 1)
         };
         let bracket = self.tokens[culprit];
+        let noticed = self.tok.span.start;
+        self.recovery.unclosed.push((bracket.span.start, noticed));
         let text = match bracket.kind {
             T::StrOpen => "${",
             T::Lt => "<",
@@ -298,7 +441,7 @@ impl Parser<'_> {
                 } else {
                     insert.push('\n');
                     let indent = self.indent(self.tokens[*open].span.start);
-                    insert.extend(std::iter::repeat_n(' ', indent));
+                    insert.push_str(&indentation(indent));
                     insert.push('}');
                 }
             }
@@ -324,7 +467,7 @@ impl Parser<'_> {
             }
             diagnostic = diagnostic.fix(FixStatus::Likely, format!("add `{close}`"), at, close);
         }
-        self.diagnostics.push(diagnostic);
+        self.report(diagnostic);
         self.hush();
     }
 
@@ -450,14 +593,20 @@ impl Parser<'_> {
         }
         if !self.quiet() && (self.starts_operand() || self.tok.kind.is_word()) {
             let at = self.missing();
+            // The certain ones and the others are two groups, because each has one fix.
+            let (status, group) = if self.starts_element(open) {
+                (FixStatus::Certain, open)
+            } else {
+                (FixStatus::Likely, usize::MAX - open)
+            };
             self.grouped(
-                open,
+                group,
                 Diagnostic::error(
                     "syntax.missing_comma",
                     self.tok.span,
                     format!("a comma is missing before {}", self.found_text()),
                 )
-                .fix(FixStatus::Certain, "add the comma", at, ","),
+                .fix(status, "add the comma", at, ","),
             );
             return true;
         }
@@ -485,6 +634,19 @@ impl Parser<'_> {
         self.skip_to_separator();
         self.eat(T::Comma);
         true
+    }
+
+    /// True when the current token, after an item of the list at `open`, can only be the start of another one. Elsewhere
+    /// it can also be a word of another language, or a second value where one belongs.
+    fn starts_element(&self, open: usize) -> bool {
+        let is_literal = |kind| matches!(kind, T::Number | T::Str | T::True | T::False);
+        let next = self.nth_token(1);
+        self.tok.newline_before
+            || next.kind == T::Colon
+            || self.at(T::On) && next.kind.is_name()
+            || self.tokens[open].kind == T::LBracket
+                && is_literal(self.tok.kind)
+                && is_literal(self.prev.kind)
     }
 
     /// The current token in backticks, or a description when it is long.
@@ -520,10 +682,10 @@ impl Parser<'_> {
                 }
             }
             None => {
-                self.recovery
-                    .groups
-                    .push((group, diagnostic.code, self.diagnostics.len()));
-                self.diagnostics.push(diagnostic);
+                let code = diagnostic.code;
+                self.report(diagnostic);
+                let index = self.diagnostics.len() - 1;
+                self.recovery.groups.push((group, code, index));
             }
         }
     }
@@ -535,42 +697,34 @@ impl Parser<'_> {
         self.diagnostics.get_mut(*index)
     }
 
-    /// Forgets what was reported between `start` and `end`, which turned out to be in another notation.
+    /// Puts what the lexer reported in the order of the source, to find it there.
+    pub(super) fn expect_lexed(&mut self) {
+        self.diagnostics.sort_by_key(|d| d.span.start);
+        self.recovery.lexed = self.diagnostics.len();
+    }
+
+    /// Forgets what the lexer reported between `start` and `end`, which turned out to be in another notation. The
+    /// parser hasn't been there yet.
     #[cold]
     pub(super) fn drop_diagnostics(&mut self, start: u32, end: u32) {
-        let mut kept = 0;
-        let new_index: Vec<Option<usize>> = self
-            .diagnostics
-            .iter()
-            .map(|d| {
-                let inside = d.span.start >= start && d.span.end <= end;
-                (!inside).then(|| {
-                    kept += 1;
-                    kept - 1
-                })
-            })
-            .collect();
-        if kept == self.diagnostics.len() {
-            return;
+        let count = self.recovery.lexed.min(self.diagnostics.len());
+        let lexed = &mut self.diagnostics[..count];
+        let first = lexed.partition_point(|d| d.span.start < start);
+        for diagnostic in lexed[first..].iter_mut().take_while(|d| d.span.start < end) {
+            if diagnostic.span.end <= end {
+                // Taken out at the end, so that nothing has to move for each of many tags.
+                diagnostic.code = DROPPED;
+            }
         }
-        self.recovery
-            .groups
-            .retain_mut(|(_, _, index)| match new_index[*index] {
-                Some(new) => {
-                    *index = new;
-                    true
-                }
-                None => false,
-            });
-        let mut keep = new_index.iter().map(Option::is_some);
-        self.diagnostics.retain(|_| keep.next().unwrap_or(true));
     }
 
     /// Forgets all but the first `count` diagnostics.
     #[cold]
     pub(super) fn keep_diagnostics(&mut self, count: usize) {
         self.diagnostics.truncate(count);
-        self.recovery.groups.retain(|(_, _, index)| *index < count);
+        // They are in the order of their diagnostics.
+        let groups = &mut self.recovery.groups;
+        while groups.pop_if(|(_, _, index)| *index >= count).is_some() {}
     }
 
     // Depth.
@@ -592,7 +746,7 @@ impl Parser<'_> {
             return;
         }
         self.recovery.deep_in = Some(self.recovery.item);
-        self.diagnostics.push(
+        self.report(
             Diagnostic::error(
                 "syntax.too_deep",
                 self.tok.span,
@@ -645,10 +799,29 @@ impl Parser<'_> {
 
     /// Makes an edit.
     pub(super) fn edit(&self, start: u32, end: u32, text: impl Into<String>) -> Edit {
+        debug_assert!(start <= end, "an edit ends before it starts");
         Edit {
             span: Span::new(self.file, start, end),
             text: text.into(),
         }
+    }
+}
+
+/// White space for a new line. Sources may have lines that begin with a million spaces, and a fix may have many lines.
+pub(super) fn indentation(columns: usize) -> String {
+    " ".repeat(columns.min(80))
+}
+
+/// Cuts a message off that is too long to be read.
+fn shorten(message: &mut String) {
+    if message.len() <= MAX_MESSAGE {
+        return;
+    }
+    let end = (0..=MAX_MESSAGE).rfind(|i| message.is_char_boundary(*i));
+    message.truncate(end.unwrap_or(0));
+    message.push('…');
+    if message.matches('`').count() % 2 == 1 {
+        message.push('`');
     }
 }
 

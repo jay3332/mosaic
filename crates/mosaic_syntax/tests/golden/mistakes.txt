@@ -869,7 +869,7 @@ func f() { a(); b(); }
 func f() { g(1 2 3) }
 ---
 1:16 error syntax.missing_comma at `2`: a comma is missing before `2`
-    fix (Certain): add the comma
+    fix (Likely): add the comma
 ---
 func f() { g(1, 2, 3) }
 
@@ -2718,10 +2718,8 @@ extern c "a.h" { func f() }
 === raw typeof
 func f() { let x = typeof a }
 ---
-1:27 error syntax.same_line at `a`: expected an operator or a new line, but found `a`
-    fix (Likely): separate the statements
----
-func f() { let x = typeof; a }
+1:20 error syntax.operator at `typeof`: there is no `typeof`; the type of every value is known before the program runs
+    note: Which case of an enum a value is says `value is .a`.
 
 === props param
 component A(props) { Text("a") }

@@ -59,13 +59,21 @@ impl Parser<'_> {
                 self.bump();
                 return Some(self.set_rest(open));
             }
-            T::Set if next.newline_before || next.kind == T::RBrace || next.kind == T::Eof => {
+            T::Set | T::Use => {
+                let what = if self.at(T::Set) {
+                    "a property after `set`"
+                } else {
+                    "a template after `use`"
+                };
                 self.bump();
-                self.expected("a property after `set`");
+                self.expected(what);
                 return None;
             }
-            T::When if !matches!(next.kind, T::Colon | T::Eq) => {
+            T::When => {
                 self.bump();
+                if self.at(T::Colon) && self.same_line() {
+                    self.state_colon();
+                }
                 self.when_rest()
             }
             T::If => {
@@ -106,6 +114,31 @@ impl Parser<'_> {
             }
             _ => return None,
         })
+    }
+
+    /// `when :hover { … }`, after the selectors of CSS.
+    #[cold]
+    fn state_colon(&mut self) {
+        let colon = self.tok.span;
+        self.bump();
+        let state = match self.word() {
+            _ if !self.same_line() || self.nth(1) == T::Minus => "",
+            "hover" => "hovered",
+            "active" => "pressed",
+            "focus" => "focused",
+            _ => "",
+        };
+        let diagnostic = Diagnostic::error(
+            "syntax.unexpected",
+            colon,
+            "a state has no `:` in front of it: `when hovered { … }`",
+        );
+        self.report(if state.is_empty() {
+            diagnostic.fix(FixStatus::Certain, "remove it", colon, "")
+        } else {
+            let whole = colon.to(self.tok.span);
+            diagnostic.fix(FixStatus::Certain, format!("write `{state}`"), whole, state)
+        });
     }
 
     fn when_rest(&mut self) -> StyleKind {

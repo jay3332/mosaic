@@ -165,7 +165,9 @@ impl Parser<'_> {
         let close = self.pair(self.pos)?;
         // The end of the parameters, after a type if there is one.
         let mut end = close + 1;
-        loop {
+        // Each brace of a long list looks for it.
+        let limit = close + 64;
+        while end < limit {
             match self.tokens.get(end)?.kind {
                 T::RParen => break,
                 T::LParen | T::LBracket | T::LBrace => end = self.pair(end)? + 1,
@@ -500,8 +502,12 @@ impl Parser<'_> {
                 _ => {}
             }
         }
-        self.braces_in_strings
-            .retain(|b| b.span.start < start || b.span.end > end);
+        // They are in the order of the source. Without a name they say nothing.
+        let found = &mut self.braces_in_strings;
+        let first = found.partition_point(|b| b.span.start < start);
+        for brace in found[first..].iter_mut().take_while(|b| b.span.end <= end) {
+            brace.name = "".into();
+        }
     }
 
     // Functions as values.
@@ -509,7 +515,8 @@ impl Parser<'_> {
     /// At `func`, `fn` or `function` with `(`: true when a body follows the parameters.
     fn at_function_literal(&self) -> bool {
         let mut depth = 0u32;
-        for (i, token) in self.tokens.iter().enumerate().skip(self.pos + 1) {
+        let tokens = self.tokens.iter().enumerate().skip(self.pos + 1);
+        for (i, token) in tokens.take(256) {
             match token.kind {
                 T::LParen => depth += 1,
                 T::RParen => {
@@ -692,27 +699,34 @@ impl Parser<'_> {
         numbered.then_some(ClosureNames::Numbered)
     }
 
-    /// Reports the closure that ends here. `one_line` is where its body starts if that is one expression on the line
-    /// of the brace, `sign` the end of its `in` or `->`.
+    /// Reports the closure of the brace at `open`, which ends here. `one_line` is where its body starts if that is one
+    /// expression on the line of the brace, `sign` the end of its `in` or `->`.
     #[cold]
     #[inline(never)]
     fn report_closure(
         &mut self,
-        brace: Span,
+        open: usize,
         callee: &Expr,
         params: &[Param],
         one_line: Option<u32>,
         sign: u32,
     ) {
-        let mut diagnostic = closure_mistake(brace);
+        let mut diagnostic = closure_mistake(self.tokens[open].span);
         let close = self.prev.span;
-        if self.prev.kind == T::RBrace {
-            let args = match &callee.kind {
-                ExprKind::Call(call) if call.children.is_none() => call
-                    .args_span
-                    .map(|s| (s.end, call.args.as_ref().is_some_and(Vec::is_empty))),
-                _ => None,
-            };
+        let args = match &callee.kind {
+            ExprKind::Call(call) if call.children.is_none() => {
+                call.args_span.map(|s| (s, call.args.as_ref()))
+            }
+            _ => None,
+        };
+        // Without its `}`, or the `)` before it, nobody knows what belongs to it.
+        let last = self
+            .pair(open)
+            .filter(|last| self.tokens[*last].span == close);
+        if let Some(last) = last
+            && args.is_none_or(|(s, _)| self.closes(open - 1, s.start))
+        {
+            let args = args.map(|(s, args)| (s.end, args.is_some_and(Vec::is_empty)));
             let head = lambda_head(params);
             let (start, before) = match args {
                 Some((end, true)) => (end - 1, ""),
@@ -720,7 +734,7 @@ impl Parser<'_> {
                 None => (callee.span.end, "("),
             };
             let edits = if let Some(body) = one_line {
-                let body_end = self.tokens[self.pos - 2].span.end;
+                let body_end = self.tokens[last - 1].span.end;
                 vec![
                     self.edit(start, body, format!("{before}{head} => ")),
                     self.edit(body_end, close.end, ")"),
@@ -778,7 +792,7 @@ impl Parser<'_> {
                 .iter()
                 .any(|t| t.newline_before);
         self.report_closure(
-            brace,
+            open,
             &callee,
             &params,
             one_line.then_some(body_start),

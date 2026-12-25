@@ -264,6 +264,7 @@ impl Parser<'_> {
             "interface" | "protocol" => {
                 let fields = self.tokens[self.pos..]
                     .iter()
+                    .take(256)
                     .skip_while(|t| !matches!(t.kind, T::LBrace | T::Eof))
                     .take(3)
                     .any(|t| matches!(t.kind, T::Colon | T::Question));

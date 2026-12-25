@@ -265,6 +265,11 @@ impl<'a> Walker<'a> {
                 T::Dot | T::DotDot | T::DotDotLt | T::Lt | T::Eq
             ),
             T::DotDotLt => matches!(self.next(), T::Eq | T::Lt),
+            // `100 .0` is a member of a number. In `a.0.1` there is none.
+            T::Number => {
+                let is_member = self.at > 1 && self.tokens[self.at - 2].kind == T::Dot;
+                !is_member && self.next() == T::Dot && self.nth(1) == T::Number
+            }
             _ => false,
         }
     }
@@ -283,6 +288,7 @@ impl<'a> Walker<'a> {
     /// Leaves out all `;`.
     pub fn skip_semis(&mut self) {
         while self.next() == T::Semi {
+            self.settle_inside();
             self.skip(T::Semi);
         }
     }
@@ -398,7 +404,11 @@ impl<'a> Walker<'a> {
             return;
         }
         let (end, ends_line) = self.comments_on_line();
-        if ends_line && !at_line_end || !ends_line && !ends_value(self.prev) {
+        let ends_part = || {
+            let before_sign = matches!(self.next(), T::Comma | T::Semi) && !is_opening(self.prev);
+            before_sign || ends_value(self.prev)
+        };
+        if ends_line && !at_line_end || !ends_line && !ends_part() {
             return;
         }
         while self.comment < end {

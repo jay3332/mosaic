@@ -420,7 +420,7 @@ impl Parser<'_> {
         let from = self.tok.span.start;
         let filter = (self.pos..self.tokens.len())
             .map(|i| self.tokens[i])
-            .take_while(|t| !is_closer(t.kind))
+            .take_while(|t| !is_closer(t.kind) && t.kind != T::Comma)
             .find(|t| t.kind == T::If);
         while !(is_closer(self.tok.kind) || self.at(T::Comma)) {
             self.skip_one();
