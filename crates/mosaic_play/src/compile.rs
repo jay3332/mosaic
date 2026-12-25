@@ -234,7 +234,7 @@ impl Play {
         use crate::components::{NOTHING, called};
 
         let all = self.components();
-        let path = match component {
+        let component = match component {
             Some(name) => called(&all, name).ok_or_else(|| {
                 let what = format!("the component `{name}`");
                 NoPage::NotYet("there is no such component", vec![(what, Span::default())])
@@ -246,7 +246,7 @@ impl Play {
         // It looks for the only one that others can use, or one with the name `App`.
         program.app = None;
         for comp in &mut program.comps.raw {
-            comp.exported = comp.path == path.as_str();
+            comp.exported = comp.path == component.path.as_str();
             if !comp.exported && comp.name == "App" {
                 comp.name = "another App".into();
             }
