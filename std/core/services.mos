@@ -43,8 +43,9 @@ intrinsic func zone_offset(at: Instant, changes: int) -> Duration
 export service random {
   /// 0 up to but not including 1.
   intrinsic func float() -> float
-  /// A whole number from `low` to `high`, both possible.
-  func int(low: int, high: int) -> int = low + (self.float() * (float(high) - float(low) + 1.0)).floor()
+  /// A whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`.
+  func int(low: int, high: int) -> int =
+    (float(low) + (self.float() * max(float(high) - float(low) + 1.0, 1.0)).floored()).floor()
   /// An identifier that won't occur twice, such as `f3k9x2m7q1ab`.
   func id() -> string =
     (1..12).map(_ => "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)).join("")
