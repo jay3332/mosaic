@@ -1,7 +1,9 @@
 # Corrections: interop, tests, apps, chapter 1 and the appendices
-Status: working
-Updated: 2026-12-25 16:30 UTC
+Status: ready
+Updated: 2026-12-25 19:15 UTC
 Paths: `spec/src/chapters` 01, 18, 19, 20 and the appendices C, D and E, single rows in 04, 07, 08, 11 and 15, `spec/diagnostics.py`, `docs/design/choices.md`, `crates/mosaic_check/src` in `apps/explore.rs`, `externs/border.rs`, `body/view/style.rs` and `codes`, `crates/mosaic_tools/src/test`, `std/core/services.mos` (`router`), and `expanded` in `std/ui`
+
+**Taken over by the seventh machine at 18:20 UTC**, and joined into `local/join` with the shared branch `88340004`.
 
 These are corrections of findings in [`chapter-18-20.md`](../findings/chapter-18-20.md), with the answers of the board. "18-20.21" is finding 21 of that file. The parser's (18-20.22, 23, 65, 66, 67 and half of 68) are on `local/attack-18-20-syntax`, which starts from `local/attack-fix-syntax`.
 
@@ -42,7 +44,7 @@ The shared branch at `f71a7a58f` can't build its specification: chapter 15 defin
 **A part of a finding was wrong.** 18-20.51 also wanted a stop rule for `service.cycle`. Chapter 15 makes such a program an error, so it can't be a stop. That `check` doesn't find all of them is 7-8.23.
 
 ## How it was tested
-Not run yet: the tests of the crates.
+On Linux, with the shared branch `88340004`: all tests of `mosaic_check`, `mosaic_interp`, `mosaic_tools`, `mosaic_cli`, `mosaic_fuzz` and `mosaic_prove`. Two of `mosaic_prove` fail, as they do on the shared branch. The four codes that got a rule here have a program with the mistake in `mosaic_fuzz`, or a reason why not.
 
 ## What is left open
 - An empty list that comes from a constant or a function (18-20.38) isn't found. No command runs explorations yet.
