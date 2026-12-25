@@ -51,7 +51,7 @@ Three parts, and what they say to each other:
    | `choices.props` | `[{ name, type, kind, options, value, is_given, is_made_up }]`. `type` as in the language: `int`, `string?`. `kind` says what to choose it with: `bool`, `number`, `text`, `case` (one of `options`), or `json`. `value` is what it has, as `props` takes it, and isn't there if JSON can't say it, as for a function |
    | `choices.services` | `[{ name, by: ["FakeHttp"] }]`: services for which the program has something to play them |
    | `stand_ins` | `[{ service, by }]`: what is played. `by` is the name of the implementation, or `null` if there is only silence: nobody answers, and the program shows how it waits |
-   | `left_out` | Files with errors that the component doesn't need. It is shown without them |
+   | `left_out` | Files with errors that the component doesn't need. It is shown without them. Of files that it doesn't need, only what others can see is looked at, so an error inside of a function there isn't found, and the file isn't in the list |
    | `wrong` | `[{ name, why }]`: properties that couldn't have the chosen value |
 
    `frame` has `stand_ins`, too, when the program has asked for something that nobody answers and that it hasn't asked for before, and then also `unanswered` with all such questions: `["GET https://example.com/people"]`.

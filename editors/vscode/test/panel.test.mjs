@@ -392,7 +392,7 @@ export component Sky {
 
 test('files that the component does not need may have errors', options, async () => {
   page = await editor.open();
-  await say(page, { 'a.mos': 'export component A { "a" }', 'b.mos': 'const b: int = "b"' }, { component: 'a.A' });
+  await say(page, { 'a.mos': 'export component A { "a" }', 'b.mos': 'export func b(it: Strange) {}' }, { component: 'a.A' });
   await shows('a.A');
   assert.equal(await page.locator('#around').textContent(), 'Without b.mos, because of errors there');
 });
