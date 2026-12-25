@@ -110,6 +110,7 @@ impl Mono<'_> {
                 }
                 Ty::Rendered(self.instance(comp, args, &mut open, at))
             }
+            Ty::ScenePart => Ty::View,
             Ty::StateRef(comp) => Ty::StateRef(self.instance(comp, args, &mut open, at)),
             Ty::TransitionRef(comp) => Ty::TransitionRef(self.instance(comp, args, &mut open, at)),
             other => other,
@@ -201,6 +202,7 @@ impl Mono<'_> {
             }
             (Ty::Refined(a), Ty::Refined(b)) => self.origins.refined[b] == a,
             (Ty::Opaque(a), Ty::Opaque(b)) => self.origins.opaques[b] == a,
+            (Ty::ScenePart, Ty::View) => true,
             // These have no parts that differ between the programs.
             (old, new) => old == new,
         }

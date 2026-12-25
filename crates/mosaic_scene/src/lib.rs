@@ -74,6 +74,7 @@ mod scene;
 mod scroll;
 mod sheet;
 mod sort;
+mod space;
 mod str;
 mod style;
 #[cfg(test)]

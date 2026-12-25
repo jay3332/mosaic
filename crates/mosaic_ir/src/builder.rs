@@ -20,7 +20,7 @@ use crate::{
     CompUse, Component, Const, Conversion, Enum, EnumId, Expr, ExprKind, Field, Func, FuncBody,
     FuncId, GenericParam, Global, GlobalId, Iter, Local, LocalId, Node, Pattern, PatternVar, Place,
     PlaceRoot, PlaceStep, Program, Prop, Stmt, StmtKind, Struct, StructId, Ty, TyId, TypeTable,
-    UnaryOp, View,
+    UnaryOp, View, ViewKind,
 };
 
 /// Builds a [`Program`].
@@ -205,6 +205,7 @@ impl Builder {
             name: name.into(),
             path: name.into(),
             kind: CompKind::View,
+            shows: ViewKind::Flat,
             pixel: None,
             exported: true,
             generics: Vec::new(),

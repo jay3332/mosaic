@@ -73,6 +73,10 @@ impl Group {
             P::Value | P::Placeholder | P::Multiline | P::Secure => Self::Content,
             P::CaretColor | P::SelectionColor | P::PlaceholderColor => Self::Content,
             P::Source | P::Fit | P::Data | P::StrokeWidth => Self::Content,
+            P::At | P::Turn | P::Tilt | P::Roll | P::Origin | P::Shape | P::Material => {
+                Self::Content
+            }
+            P::Middle | P::Distance | P::Parallel | P::Environment => Self::Content,
             _ => Self::Meaning,
         }
     }

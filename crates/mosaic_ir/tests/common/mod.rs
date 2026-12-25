@@ -53,6 +53,35 @@ pub fn column(children: Vec<View>) -> Node {
     }
 }
 
+/// A thing in space, or the scene around them.
+pub fn space_node(kind: NodeKind, children: Vec<View>) -> View {
+    View::Node(Box::new(Node {
+        kind,
+        ..column(children)
+    }))
+}
+
+/// `Bar`, a thing that shows what it is given, and `Chart`, a scene with one.
+pub fn space() -> (Program, CompId, CompId) {
+    let mut b = Builder::new();
+    let bar = b.component("Bar");
+    b.program.comps[bar].shows = ViewKind::Thing;
+    let children = b.prop(bar, "children", T::SCENE_PART, None);
+    let slot = View::Slot {
+        value: Code::constant(cell(children, T::SCENE_PART)),
+        span: Span::default(),
+    };
+    b.view(bar, ROOT, space_node(NodeKind::Group, vec![slot]));
+    let chart = b.component("Chart");
+    let inside = b.block(chart, ROOT);
+    b.view(chart, inside, space_node(NodeKind::Mesh, vec![]));
+    let given = make(ExprKind::ViewBlock(inside), T::SCENE_PART);
+    let usage = instance(bar, vec![(children, given)]);
+    let shown = View::Comp(Box::new(usage));
+    b.view(chart, ROOT, space_node(NodeKind::SceneView, vec![shown]));
+    (b.finish(), bar, chart)
+}
+
 fn to_text(e: Expr) -> Expr {
     convert(Conversion::ToString, e, T::STR)
 }

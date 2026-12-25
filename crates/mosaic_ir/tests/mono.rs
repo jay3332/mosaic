@@ -406,6 +406,17 @@ fn rendering_a_generic_component() {
     assert_eq!(p.comps.raw[0].path, "Box<int>");
 }
 
+/// Behind this pass, nothing has to know that views have two types.
+#[test]
+fn things_in_space_become_views() {
+    let (program, ..) = common::space();
+    let p = mono(program).unwrap();
+    assert_valid(&p, Stage::Mono);
+    let bar = p.comps.iter().find(|c| c.name == "Bar").unwrap();
+    assert_eq!(bar.shows, ViewKind::Thing);
+    assert_eq!(bar.cells.raw[0].ty, T::VIEW);
+}
+
 /// Tests use `TestClock` in the place of the clock, also when they don't name it.
 #[test]
 fn tests_keep_what_stands_in_for_the_platform() {

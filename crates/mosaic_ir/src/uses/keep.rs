@@ -51,9 +51,12 @@ pub(super) fn holding(program: &Program) -> Vec<bool> {
         for (id, ty) in program.types.iter() {
             let holding = |ty: &TyId| holds[ty.index()];
             let now = match ty {
-                Ty::Func { .. } | Ty::View | Ty::Opaque(_) | Ty::Service(..) | Ty::Rendered(_) => {
-                    true
-                }
+                Ty::Func { .. }
+                | Ty::View
+                | Ty::ScenePart
+                | Ty::Opaque(_)
+                | Ty::Service(..)
+                | Ty::Rendered(_) => true,
                 Ty::Optional(t) | Ty::List(t) | Ty::Set(t) | Ty::Task(t) => holding(t),
                 Ty::Map(k, t) => holding(k) || holding(t),
                 Ty::Tuple(ts) => ts.iter().any(holding),

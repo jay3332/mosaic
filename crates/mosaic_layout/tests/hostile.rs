@@ -358,7 +358,7 @@ fn trees_without_anything() {
     use NodeKind::*;
     for kind in [
         Row, Column, Box, Grid, Flow, Scroll, Text, TextInput, Image, Icon, Canvas, Platform,
-        Custom,
+        Custom, SceneView,
     ] {
         let mut arena = Arena::default();
         let root = arena.add(None, kind, LayoutStyle::default());

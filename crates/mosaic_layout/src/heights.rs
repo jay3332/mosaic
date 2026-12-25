@@ -6,7 +6,7 @@ use crate::{
     Layout, LayoutStyle, NodeCache, Tree, UNLIMITED,
     child::{Child, Rooms, in_line, inside},
     flex::Item,
-    tree::{Flags, at_most, length, positive},
+    tree::{Flags, SCENE_SIZE, at_most, length, positive},
     wants::{Model, Place, Tall, align_of},
 };
 
@@ -266,6 +266,7 @@ pub(crate) fn leaf_height<T: Tree>(tree: &T, id: T::Id) {
         }
         NodeKind::Image => length(tree.picture_size(id).height),
         NodeKind::Icon => length(tree.picture_size(id).width),
+        NodeKind::SceneView => SCENE_SIZE.height,
         _ => 0.0,
     };
     cache.baseline.set(baseline);

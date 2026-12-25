@@ -126,7 +126,12 @@ pub(crate) fn equatable(program: &Program, ty: TyId) -> bool {
         }
         seen.push(ty);
         match program.types.get(ty) {
-            Ty::Func { .. } | Ty::View | Ty::Task(_) | Ty::Service(..) | Ty::Rendered(_) => false,
+            Ty::Func { .. }
+            | Ty::View
+            | Ty::ScenePart
+            | Ty::Task(_)
+            | Ty::Service(..)
+            | Ty::Rendered(_) => false,
             // Pictures compare by where they come from. Other handles have no equality, but there is no way to tell from the IR.
             Ty::Opaque(_) => true,
             Ty::Optional(a) | Ty::List(a) | Ty::Set(a) => go(program, *a, seen),

@@ -21,7 +21,7 @@ use mosaic_abi::NodeKind;
 use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncId,
-    ServiceId, TyId, TypeTable,
+    ServiceId, TyId, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -305,6 +305,7 @@ impl<'a> Checker<'a> {
             name: name.name,
             path: Symbol::new(&path),
             kind,
+            shows: ViewKind::Flat,
             pixel: None,
             exported: false,
             generics: env.generics.to_vec(),

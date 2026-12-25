@@ -21,6 +21,7 @@ mod problems;
 mod random;
 mod scrolling;
 mod seams;
+mod space;
 mod styles;
 mod torture;
 mod trees;

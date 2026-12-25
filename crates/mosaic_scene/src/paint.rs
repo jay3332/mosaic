@@ -3,7 +3,7 @@
 //! For each node: a blur of what is behind it, shadows, background, shadows inside, border, content, children by `z`.
 //! The focus ring comes after the siblings. Layers come after everything else, each with its scrim.
 
-use mosaic_abi::{Blend, NodeKind, Overflow};
+use mosaic_abi::{Blend, Fit, NodeKind, Overflow};
 use mosaic_paint::{Affine, Border, Color, IRect, Layer, LineStyle, Painter, PlacedGlyph, RRect};
 use mosaic_text::{FontDb, Paragraph};
 
@@ -17,7 +17,7 @@ use crate::picture::{IconNode, ImageNode};
 use crate::place::{Place, overlap, thickness, to_px};
 use crate::present::RING;
 use crate::text::{Block, Ink, TextNode, TextPainter};
-use crate::{Scene, edit, input};
+use crate::{Picture, Scene, edit, input};
 
 /// Something left to do. The last one is next.
 enum Step {
@@ -334,7 +334,8 @@ impl Walk<'_> {
     /// Paints what only some kinds of nodes have.
     fn content(&mut self, node: &Node, place: Place, shape: &RRect, edges: IRect) {
         match &node.content {
-            Content::Input(_) | Content::Image(_) if !overlap(&edges, &self.clip) => {}
+            Content::Input(_) | Content::Image(_) | Content::Space(_)
+                if !overlap(&edges, &self.clip) => {}
             Content::Text(text) => self.text(node, text, place),
             Content::Input(input) => edit::paint(self, node, input, place, edges),
             Content::Image(image) => self.image(node, *image, shape),
@@ -350,6 +351,11 @@ impl Walk<'_> {
                     letters: None,
                 };
                 replay.draw(drawing, at);
+            }
+            Content::Space(space) => {
+                if let Some(picture) = &space.picture {
+                    self.space(node, picture, shape);
+                }
             }
             _ => {}
         }
@@ -455,6 +461,21 @@ impl Walk<'_> {
             self.filler
                 .picture(self.painter, picture, &inner, &area, image.fit);
         }
+    }
+
+    /// The picture of a scene in space covers the box inside of the border.
+    fn space(&mut self, node: &Node, picture: &Picture, shape: &RRect) {
+        let [top, right, bottom, left] = self.geometry.borders(&node.layout);
+        let inner = shape.inset(top, right, bottom, left);
+        let mut area = inner.rect;
+        // Where a view begins at a part of a pixel, its box can have one more or one less than the picture. That stays
+        // sharp then.
+        let (width, height) = (area.left + picture.size.width, area.top + picture.size.height);
+        if (area.right - width).abs() <= 1.0 && (area.bottom - height).abs() <= 1.0 {
+            (area.right, area.bottom) = (width, height);
+        }
+        self.filler
+            .picture(self.painter, picture, &inner, &area, Fit::Fill);
     }
 
     fn icon(&mut self, node: &Node, icon: &IconNode, place: Place) {

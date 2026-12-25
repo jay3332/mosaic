@@ -193,6 +193,9 @@ pub const UNLIMITED: f32 = 1e9;
 /// Natural content width of a `TextInput`, so that typing never moves anything.
 pub const TEXT_INPUT_WIDTH: f32 = 160.0;
 
+/// Natural content size of a scene in space.
+pub(crate) const SCENE_SIZE: Size = Size::new(320.0, 240.0);
+
 /// What layout knows about one node. The tree stores one per node and otherwise leaves it alone.
 #[derive(Clone, Debug, Default)]
 pub struct NodeCache {
@@ -224,6 +227,14 @@ pub struct NodeCache {
 }
 
 impl NodeCache {
+    /// That of a node that is in the tree, but that layout doesn't know, because it isn't in the window. It is never
+    /// shown.
+    pub fn hidden() -> Self {
+        let cache = Self::default();
+        cache.set(Flags::HIDDEN);
+        cache
+    }
+
     /// Its box, relative to the top left corner of its parent's box. For a root, the position is 0.
     pub fn rect(&self) -> Rect {
         self.rect.get()

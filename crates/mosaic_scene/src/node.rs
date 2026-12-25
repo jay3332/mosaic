@@ -16,6 +16,7 @@ use crate::motion::Moving;
 use crate::picture::{IconNode, ImageNode};
 use crate::scroll::ScrollNode;
 use crate::sort::sort_by;
+use crate::space::{SpaceNode, ThingNode};
 use crate::text::{SpanNode, TextNode};
 use crate::{Point, Size, Value};
 
@@ -153,6 +154,8 @@ pub(crate) enum Content {
     Layer(Box<LayerNode>),
     Canvas(Box<Drawing>),
     Lazy(Box<LazyNode>),
+    Space(Box<SpaceNode>),
+    Thing(ThingNode),
 }
 
 /// What few nodes have.

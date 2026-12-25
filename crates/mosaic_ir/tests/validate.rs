@@ -2,8 +2,8 @@
 
 mod common;
 
-use common::{ROOT, Sample, column, sample, text_node};
-use mosaic_abi::PropId;
+use common::{ROOT, Sample, column, sample, space, text_node};
+use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
@@ -432,6 +432,42 @@ fn views() {
             panic!()
         };
         *then = BlockId(2);
+    });
+}
+
+#[test]
+fn things_in_space() {
+    assert_valid(&space().0, Stage::Checked);
+    let wrong = |message: &str, damage: &dyn Fn(&mut Program, CompId, CompId)| {
+        let (mut p, bar, chart) = space();
+        damage(&mut p, bar, chart);
+        let errors = validate(&p, Stage::Checked);
+        assert!(
+            errors.iter().any(|e| e.contains(message)),
+            "expected {message:?} in {errors:#?}"
+        );
+    };
+    wrong("isn't of the kind Flat", &|p, bar, _| {
+        p.comps[bar].shows = ViewKind::Flat;
+    });
+    wrong("a `SceneView` with children of another kind", &|p, _, chart| {
+        let View::Node(scene) = &mut p.comps[chart].blocks[ROOT].views[0] else {
+            panic!()
+        };
+        scene.children = vec![View::Node(Box::new(column(vec![])))];
+    });
+    wrong("a `Column` with children of another kind", &|p, _, chart| {
+        let View::Node(scene) = &mut p.comps[chart].blocks[ROOT].views[0] else {
+            panic!()
+        };
+        scene.kind = NodeKind::Column;
+    });
+    wrong("stand side by side", &|p, _, chart| {
+        let flat = View::Node(Box::new(column(vec![])));
+        p.comps[chart].blocks[BlockId(1)].views.push(flat);
+    });
+    wrong("the type isn't that of the view block", &|p, _, chart| {
+        p.comps[chart].blocks[BlockId(1)].views = vec![View::Node(Box::new(column(vec![])))];
     });
 }
 

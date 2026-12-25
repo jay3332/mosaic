@@ -272,7 +272,8 @@ impl<'v, 'a> Body<'v, 'a> {
             self.error(e, "a view block outside of a component");
             return;
         };
-        let decl = &self.v.program.comps[comp];
+        let program = self.v.program;
+        let decl = &program.comps[comp];
         let Some(b) = decl.blocks.get(block) else {
             self.error(e, "a view block that doesn't exist");
             return;
@@ -284,15 +285,20 @@ impl<'v, 'a> Body<'v, 'a> {
             self.error(e, "a view block nested in a block that isn't around this");
         }
         let params: Vec<TyId> = b.params.iter().map(|c| decl.cells[*c].ty).collect();
-        let fine = match self.ty(e.ty) {
-            Ty::View => params.is_empty(),
+        let shown = match self.ty(e.ty) {
+            Ty::View | Ty::ScenePart if params.is_empty() => Some(e.ty),
             Ty::Func {
                 is_async: false,
                 params: types,
                 ret,
-            } => *types == params && *ret == TypeTable::VIEW,
-            _ => false,
+            } if *types == params => Some(*ret),
+            _ => None,
         };
+        let kind = self.v.kind(decl, &b.views);
+        let fine = shown.is_some_and(|ty| match kind {
+            Some(kind) => ty == self.v.view_type(kind),
+            None => ViewKind::of(ty).is_some(),
+        });
         if !fine {
             self.error(e, "the type isn't that of the view block");
         }

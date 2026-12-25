@@ -19,6 +19,7 @@ use crate::node::{Content, Flags, NIL, Nodes, Watcher, bit, dirty};
 use crate::picture::Pictures;
 use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
+use crate::space::{Spaces, Step};
 use crate::theme::Theme;
 use crate::{
     Ask, EventData, ImageRef, NodeId, Picture, Point, Size, StyleDef, System, Value, access, fill,
@@ -116,6 +117,8 @@ pub struct Scene {
     pub(crate) edit: EditState,
     pub(crate) motion: MotionState,
     pub(crate) access: access::AccessState,
+    /// Who keeps the things in space, if there are any.
+    pub(crate) spaces: Option<Box<Spaces>>,
 
     // Memory that is used again.
     pub(crate) work: Vec<u32>,
@@ -181,6 +184,7 @@ impl Scene {
             edit: EditState::default(),
             motion: MotionState::default(),
             access: access::AccessState::default(),
+            spaces: None,
             work: Vec::new(),
             moved: Vec::new(),
             values: Vec::new(),
@@ -249,6 +253,7 @@ impl Scene {
         let nodes: Vec<u32> = self.nodes.alive().collect();
         for ix in nodes {
             self.mark_paint(ix, Flags::RECOUNT);
+            self.in_space(Step::Resized(ix));
         }
     }
 
@@ -282,6 +287,7 @@ impl Scene {
         if kind == NodeKind::Canvas {
             self.nodes[ix].set(Flags::REDRAW);
         }
+        self.in_space(Step::Made(ix));
         self.nodes.id(ix)
     }
 
@@ -441,6 +447,9 @@ impl Scene {
 
     /// Notes that a node got or lost children, or their order changed.
     pub(crate) fn children_changed(&mut self, ix: u32) {
+        if self.in_space(Step::Arranged(ix)) {
+            return;
+        }
         access::changed(self, ix);
         self.note_reorder(ix, 0.0);
         let node = &mut self.nodes[ix];
@@ -494,6 +503,7 @@ impl Scene {
             && let Some(ix) = work.pop()
         {
             work.extend_from_slice(self.nodes.children(ix));
+            self.in_space(Step::Gone(ix));
             self.nodes.free(ix);
         }
         self.work = work;
@@ -526,6 +536,11 @@ impl Scene {
             // Nothing that layout knew about it helps in the new place.
             node.cache = NodeCache::default();
             node.shown = Rect::default();
+            if node.kind.is_thing() {
+                // It has a place in space, and none in the window.
+                node.cache = NodeCache::hidden();
+                node.is_painted();
+            }
             if node.has(Flags::WATCHED) {
                 // The conditions inside it are about that until it is laid out.
                 node.own().width = 0.0;

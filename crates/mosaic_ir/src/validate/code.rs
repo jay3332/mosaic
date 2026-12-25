@@ -7,7 +7,7 @@ use super::{Stage, Validator, local_name};
 use crate::{
     BlockId, CellId, CellKind, Code, CompId, Const, Dim, Expr, ExprKind, Func, FuncId, Iter,
     JsonOp, Local, LocalId, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Render, Stmt,
-    StmtKind, Ty, TyId, TypeTable, UnaryOp, print,
+    StmtKind, Ty, TyId, TypeTable, UnaryOp, ViewKind, print,
     types_util::{Env, binary_type, converts, matches},
 };
 
@@ -563,7 +563,8 @@ impl<'v, 'a> Body<'v, 'a> {
             ExprKind::ViewBlock(block) => self.view_block(e, *block),
             ExprKind::MakeView(usage) => {
                 self.comp_use(usage);
-                self.result(e, TypeTable::VIEW);
+                let shows = self.v.program.comps[usage.comp].shows;
+                self.result(e, self.v.view_type(shows));
             }
             ExprKind::MakeService(comp, props) => {
                 self.props(e, *comp, &[], props);

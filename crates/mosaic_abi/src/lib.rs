@@ -6,8 +6,10 @@
 #![forbid(unsafe_code)]
 
 mod address;
+mod space;
 
 pub use address::Address;
+pub use space::{Around, Shot, Space};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -68,6 +70,20 @@ named_enum! {
         Custom = "Custom",
         /// A native view.
         Platform = "Platform",
+        /// The picture of things in space. Children are only things.
+        SceneView = "SceneView",
+        /// Things in space that belong together.
+        Group = "Group",
+        /// A shape in space, made of a material.
+        Mesh = "Mesh",
+    }
+}
+
+impl NodeKind {
+    /// Whether it is a thing in space. Those stand only in a [`NodeKind::SceneView`] and in each other, and layout
+    /// doesn't know them.
+    pub const fn is_thing(self) -> bool {
+        matches!(self, Self::Group | Self::Mesh)
     }
 }
 
@@ -104,6 +120,10 @@ pub enum ValueKind {
     Image,
     /// The standard library's `IconData` struct.
     Icon,
+    /// Any value that is made of numbers, as a list of `f32`: the parts of a struct one after the other, the number of a
+    /// case before its parts, 1 before a value that is there and only 0 for `none`, the length before the items of a
+    /// list. A color is red, green, blue and opacity from 0 to 1, and an angle is in degrees.
+    Numbers,
 }
 
 /// What must be redone when a property changes.
@@ -379,6 +399,29 @@ props! {
     /// The number of a theme of the program, from which the view and everything inside take their tokens. It isn't a part of styles: programs
     /// give it to the scene by itself.
     Theme = "theme": Enum, Layout, inherited;
+    // Things in space. What they are given moves in `mosaic_space`, if it moves.
+    /// Where a thing is, in what it is in.
+    At = "at": Numbers, Paint;
+    /// Turns the front of a thing to the right side, or the camera around what it looks at.
+    Turn = "turn": Numbers, Paint;
+    /// Raises the front of a thing, or the camera.
+    Tilt = "tilt": Numbers, Paint;
+    /// Turns a thing clockwise, as seen from its front.
+    Roll = "roll": Numbers, Paint;
+    /// The point of a shape that lies at its place. An [`Align`], or none.
+    Origin = "origin": Numbers, Paint;
+    /// What shape a thing has.
+    Shape = "shape": Numbers, Paint;
+    /// What it is made of.
+    Material = "material": Numbers, Paint;
+    /// The place in the middle of the picture.
+    Middle = "middle": Numbers, Paint;
+    /// How far away the camera is from there.
+    Distance = "distance": Numbers, Paint;
+    /// Whether far things are as large as near ones.
+    Parallel = "parallel": Numbers, Paint;
+    /// The light from all around.
+    Environment = "environment": Numbers, Paint;
 }
 
 named_enum! {
@@ -432,6 +475,8 @@ named_enum! {
         Increment = "increment",
         /// Assistive technology asked for the previous value.
         Decrement = "decrement",
+        /// A scene has another size, or what is in it takes more room or less.
+        Measure = "measure",
     }
 }
 

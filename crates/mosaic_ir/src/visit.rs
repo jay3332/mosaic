@@ -597,8 +597,8 @@ macro_rules! visitor {
                     }
                     Ty::Rendered(comp) | Ty::StateRef(comp) | Ty::TransitionRef(comp) => v.comp_id(comp, None),
                     Ty::Error | Ty::Never | Ty::Void | Ty::Bool | Ty::Char | Ty::Str | Ty::Color | Ty::Int(_)
-                    | Ty::Float32 | Ty::Float | Ty::Dim(_) | Ty::View | Ty::Opaque(_) | Ty::ViewRef
-                    | Ty::Param(..) | Ty::SelfTy | Ty::Infer(_) => {}
+                    | Ty::Float32 | Ty::Float | Ty::Dim(_) | Ty::View | Ty::ScenePart | Ty::Opaque(_)
+                    | Ty::ViewRef | Ty::Param(..) | Ty::SelfTy | Ty::Infer(_) => {}
                 }
             }
 

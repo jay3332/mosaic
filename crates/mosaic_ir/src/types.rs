@@ -37,6 +37,8 @@ pub enum Ty {
     Dim(Dim),
     /// `View`: a piece of interface with the instance it belongs to.
     View,
+    /// `ScenePart`: the same for a thing in space. `mono` makes a [`Ty::View`] of it, because only checks tell the two apart.
+    ScenePart,
     /// `T?`
     Optional(TyId),
     /// `(A, B)`
@@ -234,6 +236,8 @@ common_types! {
     VIEW_REF = 18, Ty::ViewRef;
     /// `uint8`
     UINT8 = 19, Ty::Int(IntTy::U8);
+    /// [`Ty::ScenePart`]
+    SCENE_PART = 20, Ty::ScenePart;
 }
 
 impl TypeTable {
