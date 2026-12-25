@@ -56,6 +56,10 @@ What isn't there, and what happens instead:
 | Glass with holes from `MASK` | Its holes are clear, but still have a faint reflection |
 | Textures for varnish | Their mean counts |
 | Variants of materials | Those that the file has without choosing one |
+| Points and lines | Left out |
+| Roughness and metal that lie differently on the surface than the relief | Their mean counts |
+| Occlusion without a place: the light has a texture that lies differently, and so has the color, or it isn't opaque | Left out |
+| Smaller versions of textures with sharp pixels (`magFilter`) | The large one is there at every distance |
 
 Files may come from strangers. Whatever is in them, the result is a model or an error, and at most 1 GB is used. `file` is asked for names that the file
 chose, so check them.
@@ -83,6 +87,11 @@ so numbers stay exact far away from the origin. The formulas are in `shade.rs`, 
 
 `Quality::LOW`, `MEDIUM` and `HIGH` differ in the size of the shadows' texture (1024, 2048 and 4096) and how often it is looked at. `LOW` gives all shadows
 the same narrow edge. Without shadows (`shadows: 0`) the texture isn't made.
+
+- What is nearer to the viewer than a 5,000th of the way to the farthest thing is cut away. `hit_in` still meets it.
+- When the viewer moves, shadows are painted again as well: how finely a place has to be painted depends on where it is seen from.
+- Cards paint the colored glass of one mesh in two steps: first the color that all of it gives to what is behind it, and then its reflections. So where a ray
+  goes through it several times, as through a ring, the farther reflections keep their own color. `Painter` gives them that of the glass before them.
 
 ## Numbers
 
@@ -158,6 +167,8 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 | `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
 | `strangers` | Small files that would take forever or all memory, and rare rules of glTF: mirrored skeletons, materials without light, tangents without normals |
 | `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |
+| `card` | What `GpuPainter` asks of a device, with one that only writes it down: what WebGL refuses, large meshes, and errors |
+| `rare` | What few scenes have: shadows with hardly any texels, mirrored labels, very wide pictures, more equal lights than a picture has |
 
 - `PICTURES=<folder>` saves what `same` paints.
 - `SCENES=<count>` compares more scenes made of random numbers, beginning with the number `SEED`.

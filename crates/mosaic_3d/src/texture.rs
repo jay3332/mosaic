@@ -18,7 +18,7 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// The most pixels to a side: what every graphics device can use.
+    /// The most pixels to a side: what nearly every graphics device can use, though OpenGL ES 3.0 only promises 2048.
     pub const LARGEST: u32 = 4096;
 
     /// A white spot that gets less towards its edge, `size` pixels wide and high: for particles.

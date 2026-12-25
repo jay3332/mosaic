@@ -7,7 +7,8 @@ use crate::math::{Bounds, Matrix, Place, Projection, Turn, Vec3, tan};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lens {
     /// As for an eye. The angle is that of the shorter side of the picture, in degrees, so that what fits into a square
-    /// can be seen in every format.
+    /// can be seen in every format. What is nearer than a 5,000th of the way to the farthest thing is cut away, because
+    /// distances aren't exact enough for both.
     Angle(f32),
     /// Not at all: so much fits into the shorter side of the picture.
     Parallel(f32),
