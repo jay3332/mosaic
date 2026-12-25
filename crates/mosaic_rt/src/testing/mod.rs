@@ -85,7 +85,7 @@ unsafe extern "C" {
     fn mos_test_is_over() -> bool;
     fn mos_test_go_on() -> bool;
     fn mos_test_clock_of(window: *const Frame) -> *const Inst;
-    fn mos_test_clock_made(window: *mut Frame) -> *const Inst;
+    fn mos_test_clock_for(window: *mut Frame) -> *const Inst;
     fn mos_test_leave();
     fn mos_stop(code: *const c_char, message: *const c_char, bytes: usize, at: At) -> !;
 }
@@ -176,7 +176,7 @@ struct Shown {
     seen: u32,
     /// Something was done to its scene since then.
     is_stale: bool,
-    /// Motion takes time in it.
+    /// Motion takes time in it, by the clock that the test moves.
     is_moving: bool,
 }
 
@@ -268,6 +268,7 @@ fn do_what_is_left() -> Result<bool, Trap> {
         for window in open {
             let mut next = busy(|| turns::layout(window, time::of_window(window))).next;
             if state(|state| state.windows[window].is_moving) {
+                // What moves gets its frames while time passes.
                 next = at_work(window, |scene| {
                     scene.next_besides_motion(&Program { window })
                 });

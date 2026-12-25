@@ -256,9 +256,12 @@ component App {
 #[test]
 fn without_a_terminal() {
     let folder = Folder::new(&[("small.mos", PROGRAM)]);
-    let ran = folder.run(&["run", "small.mos"]);
-    assert_eq!(ran.code, Some(0), "{}", ran.err);
-    assert!(ran.err.contains("no display"), "{}", ran.err);
+    // Other systems always have a display, so there it would open a window and wait for somebody to close it.
+    if cfg!(target_os = "linux") {
+        let ran = folder.run(&["run", "small.mos"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.err);
+        assert!(ran.err.contains("no display"), "{}", ran.err);
+    }
     let ran = folder.run(&["run", "small.mos", "--target", "terminal"]);
     assert_eq!(ran.code, Some(0), "{}", ran.err);
     assert_eq!(ran.err, "");
@@ -269,7 +272,7 @@ fn without_a_terminal() {
         "small.mos",
         PROGRAM.replace("$count trips", "$number trips"),
     );
-    let ran = folder.run(&["run", "small.mos"]);
+    let ran = folder.run(&["run", "small.mos", "--target", "terminal"]);
     assert_eq!(ran.code, Some(1));
     assert_eq!(ran.out, "");
     assert!(ran.err.contains("small.mos:11:"), "{}", ran.err);

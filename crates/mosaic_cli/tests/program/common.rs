@@ -23,7 +23,13 @@ impl Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("mosaic cli ö {} {number}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
+        // That of macOS is so long that no line of a terminal has room for it.
+        let place = if cfg!(target_os = "macos") {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        };
+        let folder = place.join(name);
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).expect("a folder for temporary files");
         let folder = Self(folder);
@@ -107,7 +113,7 @@ pub struct Ran {
 }
 
 impl Ran {
-    fn of(output: std::process::Output) -> Self {
+    pub fn of(output: std::process::Output) -> Self {
         let text = |bytes| String::from_utf8(bytes).expect("all output is UTF-8");
         Self {
             code: output.status.code(),

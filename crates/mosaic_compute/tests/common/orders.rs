@@ -175,8 +175,15 @@ pub fn compare(compute: &mut Compute, judge: &mut Judge, program: &Program, case
     tasks.compare(judge, &outcomes);
 }
 
-/// Every way to a graphics card that there is here, with its name, and whether it is a real one, whose arithmetic also follows the
-/// standard exactly.
+/// Whether it isn't software that does the work of a card.
+pub fn is_real(compute: &mut Compute) -> bool {
+    let name = compute.card_name().unwrap_or_default();
+    // The Macs of GitHub are virtual, and so is what they have as a card.
+    let software = ["llvmpipe", "softpipe", "SwiftShader", "Paravirtual"];
+    !software.iter().any(|one| name.contains(one))
+}
+
+/// Every way to a graphics card that there is here, with its name, and whether it is one whose arithmetic follows the standard exactly.
 pub fn cards() -> Vec<(&'static str, bool, Compute)> {
     let mut all = vec![("this system's", true, Compute::new())];
     // The context that paints.
@@ -199,12 +206,9 @@ pub fn cards() -> Vec<(&'static str, bool, Compute)> {
             unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
         all.push(("OpenGL ES", false, compute));
     }
-    all.retain_mut(|(name, is_card, compute)| {
+    all.retain_mut(|(name, strict, compute)| {
         let card = compute.card_name();
-        // The Macs of GitHub are virtual, and so is what they have as a card.
-        *is_card &= !card
-            .as_ref()
-            .is_some_and(|card| card.contains("Paravirtual"));
+        *strict &= is_real(compute);
         println!("{name}: {card:?} {:?}", compute.reports());
         card.is_some()
     });

@@ -33,6 +33,29 @@ pub(crate) struct Bounds {
     height: f64,
 }
 
+impl Bounds {
+    fn new(corner: Point, size: Size) -> Self {
+        Self {
+            x: corner.x.into(),
+            y: corner.y.into(),
+            width: size.width.into(),
+            height: size.height.into(),
+        }
+    }
+}
+
+/// `mos_painted`
+#[repr(C)]
+pub(crate) struct Painted {
+    bounds: Bounds,
+    opacity: f64,
+    scale: f64,
+    rotate: f64,
+}
+
+/// How long something may move before [`mos_test_settle`] gives up, in ms.
+const SETTLES: f64 = 10_000.0;
+
 unsafe extern "C" {
     fn mos_test_open(
         view: View,
@@ -132,6 +155,15 @@ fn look<R>(of: u32, at: At, f: impl FnOnce(&Scene, NodeId) -> R) -> R {
     see(window as u32, at, |scene| Ok(f(scene, node)))
 }
 
+/// Looks at a window with everything where it is without motion.
+fn see_at_rest<R>(window: usize, at: At, f: impl FnOnce(&Scene) -> R) -> R {
+    if state(|state| state.windows[window].is_moving) {
+        at_work(window, |scene| scene.at_rest(&mut Program { window }, f))
+    } else {
+        see(window as u32, at, |scene| Ok(f(scene)))
+    }
+}
+
 /// Does something with a view.
 fn touch(of: u32, at: At, f: impl FnOnce(&mut Hands<'_>, NodeId) -> Result<(), Trap>) {
     let (window, node) = found(of, at);
@@ -205,7 +237,7 @@ pub(crate) unsafe extern "C" fn mos_test_render(
     });
     if is_moving {
         // Its time has to be known from the first frame on.
-        time::made_for(window);
+        time::know(window);
     }
     if let Err(trap) = do_what_is_left() {
         trap.stop(at);
@@ -222,6 +254,39 @@ fn resize(size: Size) -> Input {
     }
 }
 
+/// `view.settle()`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_settle(view: u32, at: At) {
+    settle(view, at).unwrap_or_else(|trap| trap.stop(at));
+}
+
+/// Lets time pass until nothing moves but what repeats forever.
+fn settle(window: u32, at: At) -> Result<(), Trap> {
+    do_what_is_left()?;
+    let mut left = SETTLES;
+    while see(window, at, |scene| Ok(scene.is_moving())) {
+        if left <= 0.0 {
+            let mut names = see(window, at, |scene| {
+                let views: Vec<_> = scene.moving_views().collect();
+                Ok(Vec::from_iter(
+                    views.iter().map(|view| hands::name(scene, *view)),
+                ))
+            });
+            names.sort_unstable();
+            names.dedup();
+            let message = format!(
+                "after {}s, something still moves: {}",
+                SETTLES / 1000.0,
+                names.join(", ")
+            );
+            return Err(Trap::new(Code::TestWaits, message));
+        }
+        time::pass_in(window as usize, time::TEST_FRAME)?;
+        left -= time::TEST_FRAME;
+    }
+    Ok(())
+}
+
 /// `view.resize(…)`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_resize(view: u32, width: f64, height: f64, at: At) {
@@ -233,13 +298,6 @@ pub(crate) extern "C" fn mos_test_resize(view: u32, width: f64, height: f64, at:
         do_what_is_left().map(drop)
     };
     change().unwrap_or_else(|trap: Trap| trap.stop(at));
-}
-
-/// `view.settle()`
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_test_settle(view: u32, at: At) {
-    let settled = leave_test().and_then(|()| time::settle_in(view as usize));
-    settled.unwrap_or_else(|trap| trap.stop(at));
 }
 
 /// `view.find(…)`
@@ -539,41 +597,15 @@ pub(crate) extern "C" fn mos_found_focused(of: u32, at: At) -> bool {
     look(of, at, |scene, node| scene.is(node, Interaction::Focused))
 }
 
-/// `mos_painted`
-#[repr(C)]
-pub(crate) struct Painted {
-    place: Bounds,
-    opacity: f64,
-    scale: f64,
-    rotate: f64,
-}
-
-fn bounds((at, size): (Point, Size)) -> Bounds {
-    Bounds {
-        x: at.x.into(),
-        y: at.y.into(),
-        width: size.width.into(),
-        height: size.height.into(),
-    }
-}
-
-/// `found.bounds`: where it is without motion.
+/// `found.bounds`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_found_bounds(of: u32, at: At) -> Bounds {
     let (window, node) = found(of, at);
-    let place = if state(|state| state.windows[window].is_moving) {
-        busy(|| {
-            at_work(window, |scene| {
-                scene.at_rest(&mut Program { window }, |scene| tree::place(scene, node))
-            })
-        })
-    } else {
-        see(window as u32, at, |scene| Ok(tree::place(scene, node)))
-    };
-    let Some(place) = place else {
+    let place = see_at_rest(window, at, |scene| tree::place(scene, node));
+    let Some((corner, size)) = place else {
         Trap::new(Code::TestGone, "this view isn't shown, so it has no bounds").stop(at)
     };
-    bounds(place)
+    Bounds::new(corner, size)
 }
 
 /// `found.shown`: how it is painted, also while it leaves.
@@ -581,17 +613,14 @@ pub(crate) extern "C" fn mos_found_bounds(of: u32, at: At) -> Bounds {
 pub(crate) extern "C" fn mos_found_shown(of: u32, at: At) -> Painted {
     let (window, node) = state(|state| state.found[of as usize]);
     see(window as u32, at, |scene| {
-        let Some(shown) = scene.shown(node) else {
-            return Err(Trap::new(
-                Code::TestGone,
-                "this view isn't on the screen any more",
-            ));
-        };
+        let shown = scene.shown(node);
+        let shown = shown
+            .ok_or_else(|| Trap::new(Code::TestGone, "this view isn't on the screen any more"))?;
         // A link in a text has no box of its own. What is around its letters is known.
-        let is_span = scene.kind(node) == Some(NodeKind::Span);
-        let letters = is_span.then(|| tree::place(scene, node)).flatten();
+        let letters = (scene.kind(node) == Some(NodeKind::Span)).then(|| tree::place(scene, node));
+        let (corner, size) = letters.flatten().unwrap_or((shown.at, shown.size));
         Ok(Painted {
-            place: bounds(letters.unwrap_or((shown.at, shown.size))),
+            bounds: Bounds::new(corner, size),
             opacity: shown.opacity.into(),
             scale: shown.scale.into(),
             rotate: shown.rotate.into(),

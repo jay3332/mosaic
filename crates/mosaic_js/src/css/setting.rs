@@ -1,6 +1,6 @@
 //! What views depend on besides their own state: the others around and in them, and what the whole program uses.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use mosaic_abi::{NodeKind, PropId, TextAlign};
 use mosaic_base::Idx;
@@ -8,6 +8,7 @@ use mosaic_ir::style::StyleValue;
 use mosaic_ir::{CompId, Expr, ExprKind};
 
 use super::Css;
+use super::form::Form;
 use super::layout::frame;
 use super::look::{self, Setting, moved, would_move};
 use super::motion::{Normal, Opacity, Transition};
@@ -16,7 +17,7 @@ use super::state::{Hole, State, Val};
 use super::theme::named_token;
 use super::value::{bare, boolean, case, float, ligatures, parts, tabular, tracking};
 use super::view::{Block, ViewId};
-use super::web::Web;
+use super::web::{Count, Web};
 use super::when::{Fact, What};
 
 /// The motion of the theme for `enter` or `exit`. If themes have different ones, it is that of the first.
@@ -168,6 +169,62 @@ fn asks_opacity(css: &Css<'_>, group: &[ViewId], own: Opacity) -> bool {
     })
 }
 
+/// Views in a `Box` that come after one which CSS paints late: an element with a position, an opacity or a transform is in front of all others
+/// without one, also of those after it. With a position of their own, they are painted in order again.
+fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
+    const LATE: [PropId; 14] = [
+        PropId::Z,
+        PropId::Opacity,
+        PropId::Blend,
+        PropId::Blur,
+        PropId::BackdropBlur,
+        PropId::Scale,
+        PropId::Rotate,
+        PropId::OffsetX,
+        PropId::OffsetY,
+        PropId::Sticky,
+        PropId::Shared,
+        PropId::Animate,
+        PropId::Enter,
+        PropId::Exit,
+    ];
+    let is_late = |view: ViewId| {
+        let blocks = web.chain(view).into_iter();
+        let mut values = blocks.flat_map(|view| web.blocks[view.index()].iter().map(|b| &b.values));
+        match web.kind(view) {
+            // It is in front of everything.
+            NodeKind::Layer => return false,
+            NodeKind::Custom | NodeKind::Platform => true,
+            // The one with the picture is placed in the other.
+            _ if web.form(view) == Form::Over => true,
+            _ => {
+                css.views[view].meaning.has_leaving
+                    || web.has_helper(web.node(view))
+                    || values.any(|values| {
+                        let mut late = values.iter().filter(|(prop, _)| LATE.contains(prop));
+                        late.any(|(_, value)| value.is_some())
+                    })
+            }
+        }
+    };
+    let mut out = HashSet::new();
+    for &node in web.group.keys() {
+        if web.kind(node) != NodeKind::Box {
+            continue;
+        }
+        let children = web.children_of(node);
+        let first = children
+            .iter()
+            .position(|c| is_late(c.view) || web.has_inside(web.node(c.view), &is_late));
+        if let Some(first) = first {
+            // One of a `for` comes after itself.
+            let next = first + usize::from(children[first].count != Count::Many);
+            out.extend(children[next..].iter().map(|child| web.node(child.view)));
+        }
+    }
+    out
+}
+
 /// What views look like because of others, or of the whole program.
 pub(super) fn settings(
     css: &Css<'_>,
@@ -181,6 +238,7 @@ pub(super) fn settings(
     let has_figures = fonts.iter().any(|font| font.as_ref().is_none_or(tabular));
     let has_ligatures = |font: &Option<Expr>| font.as_ref().is_some_and(ligatures);
     let has_apart = !fonts.iter().all(has_ligatures);
+    let covering = covering(css, web);
     let is_justified = |align: &Option<Expr>| {
         let case = align.as_ref().and_then(case);
         case.is_none_or(|(case, _)| case == TextAlign::Justify as u32)
@@ -238,6 +296,7 @@ pub(super) fn settings(
             moves: moves(css, web, node),
             is_pressed: group.iter().any(|view| css.views[*view].meaning.is_pressed),
             is_left,
+            covers: covering.contains(&node),
             normal,
             says_opacity,
         };

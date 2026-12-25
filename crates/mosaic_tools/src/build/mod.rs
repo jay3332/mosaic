@@ -2,20 +2,26 @@
 //!
 //! - [`web`] puts together what a web server gives to browsers.
 //! - [`native`] makes a program for this system.
+//! - [`library`] makes one that programs in other languages use.
 //! - [`parts`] says what takes the space.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
 
+mod about;
 mod folder;
+mod library;
 mod native;
 mod parts;
 mod web;
 
+use std::env;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, SourceMap, obj};
+use mosaic_check::Checked;
+use mosaic_check::package::Loader;
 use mosaic_ir::Optimize;
 pub use parts::Part;
 
@@ -29,12 +35,19 @@ pub const TARGETS: &[&str] = &[
     "web",
     #[cfg(target_os = "macos")]
     "macos",
-    #[cfg(windows)]
+    #[cfg(target_os = "macos")]
+    "ios",
     "windows",
-    #[cfg(target_os = "linux")]
     "linux",
+    "android",
     "terminal",
 ];
+
+/// Those that need no more tools than the ones for this computer. All others are built when the app or the command names them, because few have
+/// what they need.
+fn is_usual(target: &str) -> bool {
+    target == "web" || target == "terminal" || target == env::consts::OS
+}
 
 /// What a build may favor.
 pub const LEVELS: &[&str] = &["balanced", "speed", "size", "memory"];
@@ -54,10 +67,17 @@ pub struct Options {
     pub explain: bool,
     /// The path of a page on its server, such as `/shop/`. Without it, `/`.
     pub base: Option<String>,
+    /// Download nothing.
+    pub offline: bool,
+    /// Make a library of what the package exports, instead of a program.
+    pub library: bool,
 }
 
 /// What is in the folder of a target, or what is wrong with the program.
 type Said = Result<Content, Vec<Diagnostic>>;
+
+/// The files of a page by their paths, or what is wrong with the program.
+type PageFiles = Result<Vec<(String, Vec<u8>)>, Vec<Diagnostic>>;
 
 /// What is in the folder of a target, and what there is to say about it.
 #[derive(Default)]
@@ -92,7 +112,7 @@ pub struct Built {
 /// The result for a target.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Made {
-    /// One of [`TARGETS`].
+    /// One of [`TARGETS`], or `lib`.
     pub target: &'static str,
     /// Where it is.
     pub folder: PathBuf,
@@ -128,39 +148,20 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
                 .hint("It is the path of the page on its server, such as `/shop/`."));
         }
     }
-    let workspace = &Workspace::open(path)?;
-    let project = workspace.project();
-    let mut checked = mosaic_check::check(project);
-    let wrong = |found| {
-        Ok(Ended::Wrong(Wrong {
-            subject: workspace.subject(),
-            sources: workspace.sources().clone(),
-            found,
-        }))
+    let loader = Loader {
+        offline: options.offline,
+        ..Loader::default()
     };
-    let of_package = workspace.loaded().diagnostics.iter();
-    let errors = of_package
-        .chain(&checked.diagnostics)
-        .filter(|d| d.is_error());
-    let errors: Vec<Diagnostic> = errors.cloned().collect();
-    if !errors.is_empty() {
-        return wrong(errors);
+    let workspace = &Workspace::open_with(path, loader)?;
+    if options.library {
+        return as_library(workspace, options, begun);
     }
-    let has_app = checked.program.app.is_some();
-    if let Err(found) = mosaic_check::start(project, &mut checked) {
-        return wrong(vec![*found]);
-    }
-    if let Some(app) = checked.program.app.as_mut().filter(|_| !has_app) {
-        // Otherwise it would have the name of the component, which is `App` for most.
-        app.title = workspace.name();
-    }
-    let named = checked
-        .program
-        .app
-        .as_ref()
-        .map_or(&[][..], |app| &app.targets);
-    let named: Vec<&str> = named.iter().map(|name| name.as_str()).collect();
-    let (targets, left_out) = targets(&named, options.target.as_deref())?;
+    let checked = match checked(workspace) {
+        Ok(checked) => checked,
+        Err(found) => return Ok(wrong(workspace, found)),
+    };
+    let named = names(&checked);
+    let (targets, left_out) = targets(&named, options.target.as_deref(), native::has_tools)?;
     let mut made = Vec::new();
     for target in &targets {
         let place = match &options.out {
@@ -180,7 +181,7 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
                 notes: content.notes,
                 parts: content.parts,
             }),
-            Err(found) => return wrong(found),
+            Err(found) => return Ok(wrong(workspace, found)),
         }
     }
     Ok(Ended::Built(Built {
@@ -191,10 +192,113 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
     }))
 }
 
-/// What is built, and what the app names and can't be built. An app that names nothing is for everything.
+/// The library of a package for this system.
+fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Result<Ended, Failure> {
+    match options.target.as_deref() {
+        Some("web") => {
+            return Err(
+                Failure::usage("web components and React components can't be made yet").hint(
+                    "Without `--target`, `--lib` makes a library for programs that can call C.",
+                ),
+            );
+        }
+        Some("terminal") => {
+            return Err(Failure::usage("a library can't be made for a terminal")
+                .hint("Without `--target`, `--lib` makes one for this system."));
+        }
+        _ => {}
+    }
+    if options.explain {
+        return Err(Failure::usage(
+            "`--explain-size` doesn't work with `--lib` yet",
+        ));
+    }
+    let checked = match library::check(workspace) {
+        Ok(checked) => checked,
+        Err(found) => return Ok(wrong(workspace, found)),
+    };
+    let usual = || usual_folder(workspace).join("lib");
+    let place = options.out.clone().unwrap_or_else(usual);
+    match library::build(workspace, &checked, options, &place)? {
+        Ok(content) => Ok(Ended::Built(Built {
+            name: workspace.name(),
+            made: vec![Made {
+                target: "lib",
+                folder: place,
+                files: content.files,
+                notes: content.notes,
+                parts: content.parts,
+            }],
+            left_out: Vec::new(),
+            time: begun.elapsed(),
+        })),
+        Err(found) => Ok(wrong(workspace, found)),
+    }
+}
+
+/// The mistakes in a package.
+fn errors(workspace: &Workspace, checked: &Checked) -> Vec<Diagnostic> {
+    let of_package = workspace.loaded().diagnostics.iter();
+    let all = of_package.chain(&checked.diagnostics);
+    all.filter(|d| d.is_error()).cloned().collect()
+}
+
+/// Checks a program, and gives one without an `app` what it needs. Otherwise says what is wrong with it.
+fn checked(workspace: &Workspace) -> Result<Checked, Vec<Diagnostic>> {
+    let project = workspace.project();
+    let mut checked = mosaic_check::check(project);
+    let errors = errors(workspace, &checked);
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let has_app = checked.program.app.is_some();
+    mosaic_check::start(project, &mut checked).map_err(|found| vec![*found])?;
+    if let Some(app) = checked.program.app.as_mut().filter(|_| !has_app) {
+        // Otherwise it would have the name of the component, which is `App` for most.
+        app.title = workspace.name();
+    }
+    Ok(checked)
+}
+
+fn wrong(workspace: &Workspace, found: Vec<Diagnostic>) -> Ended {
+    Ended::Wrong(Wrong {
+        subject: workspace.subject(),
+        sources: workspace.sources().clone(),
+        found,
+    })
+}
+
+/// The files of a page for `mosaic run`, or what is wrong with the program. `assets` becomes the places of its files.
+pub(crate) fn page(
+    workspace: &Workspace,
+    options: &Options,
+    assets: &mut Vec<PathBuf>,
+) -> Result<PageFiles, Failure> {
+    let checked = match checked(workspace) {
+        Ok(checked) => checked,
+        Err(found) => return Ok(Err(found)),
+    };
+    let places = checked.assets.iter();
+    *assets = places
+        .filter_map(|asset| workspace.project().place_of_asset(asset))
+        .collect();
+    targets(&names(&checked), Some("web"), native::has_tools)?;
+    Ok(web::page(workspace, &checked, options)?.map(|page| page.files))
+}
+
+/// The targets that the app names.
+fn names(checked: &Checked) -> Vec<&str> {
+    let app = checked.program.app.as_ref();
+    let named = app.map_or(&[][..], |app| &app.targets);
+    named.iter().map(|name| name.as_str()).collect()
+}
+
+/// What is built, and what the app names and can't be built. An app that names nothing is for everything. `has_tools` says whether this computer
+/// has what programs for another system need.
 fn targets(
     named: &[&str],
     wanted: Option<&str>,
+    has_tools: impl Fn(&str) -> bool,
 ) -> Result<(Vec<&'static str>, Vec<String>), Failure> {
     let has = |target: &str| named.is_empty() || named.contains(&target);
     let can = TARGETS.iter().copied();
@@ -213,11 +317,18 @@ fn targets(
         }
         return Ok((vec![found], Vec::new()));
     }
-    let found: Vec<&'static str> = can.filter(|target| has(target)).collect();
+    let is_built = |target: &&str| {
+        has(target) && (is_usual(target) || named.contains(target) && has_tools(target))
+    };
+    let found: Vec<&'static str> = can.filter(is_built).collect();
     if found.is_empty() {
         return Err(
-            Failure::usage(format!("programs can't be built for {} here", list(named)))
-                .hint(format!("What works is {}.", list(TARGETS))),
+            Failure::usage(format!("programs can't be built for {} here", list(named))).hint(
+                match named.iter().find(|name| TARGETS.contains(name)) {
+                    Some(name) => format!("`mosaic build --target {name}` says what is missing."),
+                    None => format!("What works is {}.", list(TARGETS)),
+                },
+            ),
         );
     }
     let rest = named.iter().filter(|name| !found.contains(name));
@@ -317,6 +428,13 @@ impl Built {
         if !self.left_out.is_empty() {
             let left = list(&self.left_out);
             let _ = writeln!(out, "Left out {left}, which can't be built here.");
+            if let Some(name) = self
+                .left_out
+                .iter()
+                .find(|name| TARGETS.contains(&&***name))
+            {
+                let _ = writeln!(out, "`mosaic build --target {name}` says what is missing.");
+            }
         }
         let time = format!("{:.2} s", self.time.as_secs_f64());
         let _ = writeln!(out, "{}", style.dim(&time));
@@ -366,7 +484,7 @@ impl Wrong {
 
 #[cfg(test)]
 mod tests {
-    use super::{TARGETS, size, targets};
+    use super::{is_usual, size, targets};
 
     #[test]
     fn sizes() {
@@ -384,16 +502,22 @@ mod tests {
 
     #[test]
     fn targets_of_apps() {
-        let (all, rest) = targets(&[], None).expect("an app for everything");
-        assert_eq!((&all[..], rest), (TARGETS, Vec::new()));
-        let (some, rest) = targets(&["android", "web"], None).expect("one of them");
+        let (yes, no) = (|_: &str| true, |_: &str| false);
+        let (all, rest) = targets(&[], None, yes).expect("an app for everything");
+        assert!(all.contains(&"web") && all.contains(&"terminal") && rest.is_empty());
+        assert!(all.iter().all(|name| is_usual(name)), "{all:?}");
+        let (some, rest) = targets(&["android", "web"], None, no).expect("one of them");
         assert_eq!((some, rest), (vec!["web"], vec!["android".to_owned()]));
-        let none = targets(&["ios", "android"], None).expect_err("nothing");
+        let (both, _) = targets(&["android", "web"], None, yes).expect("both");
+        assert_eq!(both, ["web", "android"]);
+        let (one, _) = targets(&[], Some("android"), no).expect("somebody wants it");
+        assert_eq!(one, ["android"]);
+        let none = targets(&["ios", "android"], None, no).expect_err("nothing");
         assert_eq!(
             none.message,
             "programs can't be built for `ios` and `android` here"
         );
-        let other = targets(&["terminal"], Some("web")).expect_err("not for the web");
+        let other = targets(&["terminal"], Some("web"), yes).expect_err("not for the web");
         assert_eq!(other.message, "the app isn't made for `web`");
     }
 }

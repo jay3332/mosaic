@@ -325,10 +325,16 @@ impl<'c, 'p> Views<'c, 'p> {
             "shown" => {
                 let (temp, _) = fun.temp();
                 fun.stmt(&format!("const mos_painted {temp} = {call}"), fx);
-                let place = ["x", "y", "width", "height"].map(|part| format!("{temp}.box.{part}"));
-                let rest = ["opacity", "scale", "rotate"].map(|part| format!("{temp}.{part}"));
-                let parts = format!("{{{}}}, {}", place.join(", "), rest.join(", "));
-                Val::one(format!("({c_type}){{{parts}}}"), Fx::NONE)
+                let sides = ["x", "y", "width", "height"].map(|part| format!("{temp}.box.{part}"));
+                let parts = ["opacity", "scale", "rotate"].map(|part| format!("{temp}.{part}"));
+                Val::one(
+                    format!(
+                        "({c_type}){{{{{}}}, {}}}",
+                        sides.join(", "),
+                        parts.join(", ")
+                    ),
+                    Fx::NONE,
+                )
             }
             _ => fun.called(call, e.ty, fx),
         })
