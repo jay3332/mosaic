@@ -39,6 +39,6 @@ pub fn reach(path: &str) -> Reach<'static> {
 }
 
 /// The names in imports of all modules that need one.
-pub(crate) fn imported() -> impl Iterator<Item = &'static str> {
+pub(crate) fn imported() -> impl Iterator<Item = &'static str> + Clone {
     IMPORTED.iter().map(|(name, _)| *name)
 }

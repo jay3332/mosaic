@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
-    Handler, HandlerEvent, Node, Program, Rule, TypeTable, View, ViewKind,
+    Handler, HandlerEvent, Node, Program, Rule, View, ViewKind,
 };
 
 use super::walk::{Look, attr, blocks_of, parts};

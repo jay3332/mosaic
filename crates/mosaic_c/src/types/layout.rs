@@ -598,6 +598,7 @@ impl Maker<'_> {
             Ty::Service(..) => plain("mos_service", Repr::Case { wide: false }, 8),
             Ty::Rendered(_) => plain("uint32_t", Repr::Int(IntTy::U32), 4),
             Ty::Error
+            | Ty::ScenePart
             | Ty::Refined(_)
             | Ty::ViewRef
             | Ty::StateRef(_)

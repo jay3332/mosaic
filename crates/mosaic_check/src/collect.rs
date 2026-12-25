@@ -679,7 +679,7 @@ impl<'a> Checker<'a> {
         let known = paths
             .map(|m| m.path.as_str())
             .chain(dependencies.map(|(name, _)| name.as_str()))
-            .chain(imported());
+            .chain(imported().map(|name| -> &str { name }));
         // A module that has moved keeps its last name.
         let last_name = last.name.as_str();
         let moved: Vec<&str> = known

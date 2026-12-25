@@ -2,8 +2,7 @@
 
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, ContextId, Expr, ExprKind, Ty, TyId, TypeTable,
-    ViewKind, Watch,
+    BlockId, CellId, CellKind, Code, CompId, ContextId, Expr, ExprKind, Ty, TyId, ViewKind, Watch,
 };
 use mosaic_syntax::ast::{self, MemberKind};
 

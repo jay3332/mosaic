@@ -15,7 +15,7 @@ use mosaic_syntax::ast::{self, Ident, ItemKind, TypeKind};
 use crate::body::Styling;
 use crate::checker::Checker;
 use crate::comps::{CellInfo, CellState, Change, InstanceKind, InstanceName, Sort, no_code};
-use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
+use crate::decl::{Def, ModuleId, OtherId, Sig, TypeDef, TypeParams};
 use crate::hash::{Map, Set};
 use crate::members::Env;
 use crate::text::similar;
