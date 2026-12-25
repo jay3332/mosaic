@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::path::Path;
 
-use mosaic_abi::{Interaction, Role, Tristate};
+use mosaic_abi::{Interaction, NodeKind, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size, System};
 
@@ -13,7 +13,8 @@ use super::tree::{self, describe};
 use super::{At, Code, Look, Shown, Trap, busy, do_what_is_left, leave_test, state, time};
 use crate::abi::{Frame, List, Surroundings, TextRef, c_text};
 use crate::core::{borrow, give_list, give_new};
-use crate::runtime::with;
+use crate::host::Program;
+use crate::runtime::{at_work, with};
 use crate::turns;
 
 /// `mos_view`
@@ -186,12 +187,14 @@ pub(crate) unsafe extern "C" fn mos_test_render(
     });
     let mut scene = crate::front::new_scene();
     scene.set_system(System::Other);
-    scene.set_still(true);
+    let is_moving = or(look.motion, usual.motion);
+    scene.set_still(!is_moving);
     state(|state| {
         state.windows.push(Shown {
             next: None,
             seen: 0,
             is_stale: true,
+            is_moving,
         });
     });
     let window = busy(|| {
@@ -200,6 +203,10 @@ pub(crate) unsafe extern "C" fn mos_test_render(
             unsafe { mos_test_open(given, level, root, around) }
         })
     });
+    if is_moving {
+        // Its time has to be known from the first frame on.
+        time::made_for(window);
+    }
     if let Err(trap) = do_what_is_left() {
         trap.stop(at);
     }
@@ -226,6 +233,13 @@ pub(crate) extern "C" fn mos_test_resize(view: u32, width: f64, height: f64, at:
         do_what_is_left().map(drop)
     };
     change().unwrap_or_else(|trap: Trap| trap.stop(at));
+}
+
+/// `view.settle()`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_settle(view: u32, at: At) {
+    let settled = leave_test().and_then(|()| time::settle_in(view as usize));
+    settled.unwrap_or_else(|trap| trap.stop(at));
 }
 
 /// `view.find(…)`
@@ -525,16 +539,62 @@ pub(crate) extern "C" fn mos_found_focused(of: u32, at: At) -> bool {
     look(of, at, |scene, node| scene.is(node, Interaction::Focused))
 }
 
-/// `found.bounds`
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_found_bounds(of: u32, at: At) -> Bounds {
-    let Some((corner, size)) = look(of, at, tree::place) else {
-        Trap::new(Code::TestGone, "this view isn't shown, so it has no bounds").stop(at)
-    };
+/// `mos_painted`
+#[repr(C)]
+pub(crate) struct Painted {
+    place: Bounds,
+    opacity: f64,
+    scale: f64,
+    rotate: f64,
+}
+
+fn bounds((at, size): (Point, Size)) -> Bounds {
     Bounds {
-        x: corner.x.into(),
-        y: corner.y.into(),
+        x: at.x.into(),
+        y: at.y.into(),
         width: size.width.into(),
         height: size.height.into(),
     }
+}
+
+/// `found.bounds`: where it is without motion.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_bounds(of: u32, at: At) -> Bounds {
+    let (window, node) = found(of, at);
+    let place = if state(|state| state.windows[window].is_moving) {
+        busy(|| {
+            at_work(window, |scene| {
+                scene.at_rest(&mut Program { window }, |scene| tree::place(scene, node))
+            })
+        })
+    } else {
+        see(window as u32, at, |scene| Ok(tree::place(scene, node)))
+    };
+    let Some(place) = place else {
+        Trap::new(Code::TestGone, "this view isn't shown, so it has no bounds").stop(at)
+    };
+    bounds(place)
+}
+
+/// `found.shown`: how it is painted, also while it leaves.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_shown(of: u32, at: At) -> Painted {
+    let (window, node) = state(|state| state.found[of as usize]);
+    see(window as u32, at, |scene| {
+        let Some(shown) = scene.shown(node) else {
+            return Err(Trap::new(
+                Code::TestGone,
+                "this view isn't on the screen any more",
+            ));
+        };
+        // A link in a text has no box of its own. What is around its letters is known.
+        let is_span = scene.kind(node) == Some(NodeKind::Span);
+        let letters = is_span.then(|| tree::place(scene, node)).flatten();
+        Ok(Painted {
+            place: bounds(letters.unwrap_or((shown.at, shown.size))),
+            opacity: shown.opacity.into(),
+            scale: shown.scale.into(),
+            rotate: shown.rotate.into(),
+        })
+    })
 }

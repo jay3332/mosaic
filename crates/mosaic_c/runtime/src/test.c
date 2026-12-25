@@ -95,6 +95,16 @@ const mos_inst *mos_test_clock_of(const mos_frame *window) {
   return NULL;
 }
 
+const mos_inst *mos_test_clock_made(mos_frame *window) {
+  const mos_inst *made = mos_test_clock_of(window);
+  if (made) return made;
+  const uint32_t number = mos_test_all->clock;
+  uint32_t pos = 0;
+  if (!given_by(level_of(window, &pos), number) && !given_by(&whole, number)) return NULL;
+  mos_test_use(window, pos, number, "clock", 0);
+  return mos_test_clock_of(window);
+}
+
 // Windows -------------------------------------------------------------------------------------------------------------
 
 mos_frame *mos_test_open(mos_view shown, const mos_test_level *of, mos_node root, const mos_surroundings *around) {

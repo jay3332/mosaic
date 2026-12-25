@@ -3,17 +3,24 @@
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 
+use mosaic_scene::Scene;
+
+use super::hands::name;
 use super::random::Random;
 use super::{
-    At, Code, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_of, state,
+    At, Code, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_made,
+    mos_test_clock_of, state,
 };
 use crate::abi::Op;
 use crate::core::mos_finished;
 use crate::ops::Ticket;
-use crate::runtime::with;
+use crate::runtime::{at_work, with};
 
 /// Time between two frames of a `TestClock`, in ms.
 const TEST_FRAME: f64 = 16.0;
+
+/// How long `settle` waits, in ms.
+const SETTLES: f64 = 10_000.0;
 
 /// A task that waits for a time.
 struct Timer {
@@ -76,6 +83,31 @@ fn clock_of(window: usize) -> *const Inst {
     let frame = with(|rt| rt.windows[window].frame);
     // SAFETY: the window is open.
     unsafe { mos_test_clock_of(frame) }
+}
+
+/// The same, made now if nobody needed it yet.
+pub(super) fn made_for(window: usize) -> *const Inst {
+    let frame = with(|rt| rt.windows[window].frame);
+    // SAFETY: the window is open, and no turn runs.
+    busy(|| unsafe { mos_test_clock_made(frame) })
+}
+
+/// The windows that go by a clock, have motion that takes time, and are what `is_wanted` says.
+fn moving_by(clock: *const Inst, is_wanted: impl Fn(&Scene) -> bool) -> Vec<usize> {
+    let moving: Vec<bool> =
+        state(|state| state.windows.iter().map(|shown| shown.is_moving).collect());
+    let windows = (0..moving.len()).filter(|window| moving[*window]);
+    windows
+        .filter(|window| clock_of(*window) == clock && at_work(*window, |scene| is_wanted(scene)))
+        .collect()
+}
+
+fn need_frames(windows: &[usize]) {
+    state(|state| {
+        for window in windows {
+            state.windows[*window].is_stale = true;
+        }
+    });
 }
 
 /// The time of the clock that a window has.
@@ -156,14 +188,25 @@ fn wait(op: *mut Op, clock: *const Inst, ms: f64, is_frame: bool) {
 
 fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
     do_what_is_left()?;
-    let target = time_of(clock) + by.max(0.0);
+    let start = time_of(clock);
+    let target = start + by.max(0.0);
     let set = |time: f64| state(|state| _ = state.time.now.insert(clock, time));
     let mut moments = 0;
     loop {
         let now = time_of(clock);
-        let Some(next) = next_moment(clock).filter(|next| *next <= target) else {
+        // While something moves, there is a frame every 16 ms.
+        let moving = moving_by(clock, Scene::is_moving);
+        let picture = (!moving.is_empty()).then(|| {
+            let at = start + (((now - start) / TEST_FRAME).floor() + 1.0) * TEST_FRAME;
+            if at > now { at } else { at + TEST_FRAME }
+        });
+        let next = next_moment(clock).into_iter().chain(picture);
+        let Some(next) = next.reduce(f64::min).filter(|next| *next <= target) else {
             break;
         };
+        if picture == Some(next) {
+            need_frames(&moving);
+        }
         moments = if next <= now { moments + 1 } else { 0 };
         if moments > MOMENTS {
             return endless("things that wait for no time come again and again");
@@ -173,12 +216,14 @@ fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
         do_what_is_left()?;
     }
     set(target);
+    // What repeats has no frames on the way: where it is follows from the time alone.
+    need_frames(&moving_by(clock, |_| true));
     do_what_is_left().map(drop)
 }
 
 /// Lets time pass for a window, in ms.
 pub(super) fn pass_in(window: usize, by: f64) -> Result<(), Trap> {
-    let clock = clock_of(window);
+    let clock = made_for(window);
     if clock.is_null() {
         return Err(Trap::new(
             Code::TestWaits,
@@ -186,6 +231,31 @@ pub(super) fn pass_in(window: usize, by: f64) -> Result<(), Trap> {
         ));
     }
     advance(clock, by)
+}
+
+/// Lets time pass until nothing moves in a window but what repeats forever.
+pub(super) fn settle_in(window: usize) -> Result<(), Trap> {
+    do_what_is_left()?;
+    let mut left = SETTLES;
+    while at_work(window, |scene| scene.is_moving()) {
+        if left <= 0.0 {
+            let mut names = at_work(window, |scene| {
+                let views = scene.moving_views();
+                views.map(|view| name(scene, view)).collect::<Vec<_>>()
+            });
+            names.sort_unstable();
+            names.dedup();
+            let message = format!(
+                "after {}s, something still moves: {}",
+                SETTLES / 1000.0,
+                names.join(", ")
+            );
+            return Err(Trap::new(Code::TestWaits, message));
+        }
+        pass_in(window, TEST_FRAME)?;
+        left -= TEST_FRAME;
+    }
+    Ok(())
 }
 
 // The functions of `mosaic/test.h`. `clock` and `random` are instances of `TestClock` and `TestRandom`.
