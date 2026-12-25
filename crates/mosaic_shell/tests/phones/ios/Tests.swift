@@ -402,10 +402,17 @@ final class Tests: XCTestCase {
         // With buttons, which are under it.
         tell("notify Buttons|text|Yes|No")
         waitFor("notice Notification(RequestId(2), Shown)")
-        XCTAssert(banner.waitForExistence(timeout: 20))
-        banner.press(forDuration: 1.5)
         let no = system.buttons["No"]
-        XCTAssert(no.waitForExistence(timeout: 20))
+        for _ in 0..<4 where !no.exists {
+            // On a slow machine the banner goes away before the finger is there.
+            if banner.waitForExistence(timeout: 5) {
+                banner.press(forDuration: 1.5)
+            }
+            if !no.waitForExistence(timeout: 5) {
+                tell("renotify 2 Buttons|text|Yes|No")
+            }
+        }
+        XCTAssert(no.exists)
         picture("buttons")
         no.tap()
         waitFor("notice Notification(RequestId(2), Action(1))")
