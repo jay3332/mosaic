@@ -186,7 +186,7 @@ impl Search {
             };
             match result {
                 Next::Go => {
-                    if let Err((at, what)) = run::run(evaluator, &plan, &reach, &mut left) {
+                    if let Err((at, what)) = run::run(evaluator, &plan, reach, &mut left) {
                         self.report(call, at, what, plan.way);
                     }
                 }

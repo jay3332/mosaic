@@ -209,6 +209,9 @@ pub(crate) fn read(
     }
 }
 
+/// What makes a table: the function, the type of what it gives, and the files with their packages.
+type Table = (FuncId, TyId, Vec<(PackageId, String)>);
+
 /// What is written in place of a call.
 enum With {
     /// It gives the same each time.
@@ -262,7 +265,7 @@ impl Checker<'_> {
         calls.sort_by_key(|(call, _)| (call.file, call.start, call.end));
         let mut with = Map::default();
         // Several calls can open the same files.
-        let mut tables: Map<(FuncId, TyId, Vec<(PackageId, String)>), GlobalId> = Map::default();
+        let mut tables: Map<Table, GlobalId> = Map::default();
         for (call, computed) in calls {
             let opened = state.opened.remove(&call).unwrap_or_default();
             let instead = match opened.len() {
