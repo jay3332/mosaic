@@ -1,0 +1,97 @@
+//! A viewer for JSON: asks for a file, and shows it.
+
+import flatjson.{FlatJson}
+import look.{Plain, PlainInTerminal, cell_height}
+import parser.{parse}
+import sample.{sample}
+import view.{JsonView, reason}
+
+app Jless {
+  id = "com.example.jless"
+  title = "jless"
+  theme = Plain
+  terminal_theme = PlainInTerminal
+  targets { terminal, linux, macos, windows, web }
+  window Main() { Main() }
+}
+
+struct Opened {
+  file: string
+  json: FlatJson
+}
+
+export component Main {
+  consume files
+  consume window
+
+  state opened: Opened? = none
+  state problem = ""
+  state name = ""
+
+  /// Shows a text, or says why it isn't JSON.
+  func show(path: string, text: string) {
+    let file = path.replace("\\", with: "/").split("/").last ?? path
+    match parse(text) {
+      case ok(json) {
+        window.set_title("$file - jless")
+        opened = Opened(file, json)
+      }
+      case error(e) =>
+        problem = "Unable to parse input: ${e.message} in line ${e.line}, column ${e.column} of $file"
+    }
+  }
+
+  async func open() {
+    if name == "" { return }
+    match await files.read(name) {
+      case ok(text) => show(name, text)
+      case error(e) => problem = "Unable to get input: ${reason(e)}"
+    }
+  }
+
+  func take(items: List<DropItem>) {
+    match items.first {
+      case file(name, data) {
+        if let text = string.from_bytes(data) {
+          show(name, text)
+        } else {
+          problem = "$name isn't a text"
+        }
+      }
+      case text(text) => show("text", text)
+      case none {}
+    }
+  }
+
+  if let opened = opened {
+    JsonView(file: opened.file, json: opened.json)
+  } else {
+    Scroll(
+      width: .fill,
+      height: .fill,
+      background: color.surface,
+      color: color.text,
+      on drop(items) => take(items),
+    ) {
+      Column(width: .fill, min_height: self.height, pad: space.lg, justify: .center, align: .center) {
+        Column(gap: space.lg, width: .fill, max_width: 480px) {
+          Text("jless", font: font.title, role: .heading, level: 1)
+          Text("Shows a JSON file, and lets you move through it with the keyboard.", color: color.text_muted)
+          TextField(
+            label: "File",
+            value: bind name,
+            placeholder: "data.json",
+            error: problem,
+            autofocus: true,
+            on submit => await open(),
+          )
+          Flow(gap: space.sm, line_gap: space.sm) {
+            Button(use Primary, on click => await open()) { "Open" }
+            Button(on click => take(await files.choose(types: ["json"]))) { "Choose a file…" }
+            Button(on click => show("sample.json", sample)) { "Show a sample" }
+          }
+        }
+      }
+    }
+  }
+}

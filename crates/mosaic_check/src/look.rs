@@ -175,19 +175,26 @@ pub struct Parameter {
 /// assert_eq!(looked.here.choices[0].name, "size");
 /// ```
 pub fn look(project: &Project, look: &Look) -> Option<Looked> {
-    project.parse_all();
     // Trees can be as deep as the parser allows, whatever thread this is called on.
     std::thread::scope(|scope| {
         std::thread::Builder::new()
-            .stack_size(STACK)
-            .spawn_scoped(scope, || Checker::new(project, *look).run())
+            .stack_size(LOOK_STACK)
+            .spawn_scoped(scope, || look_on_this_thread(project, look))
             .expect("starting a thread")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
 }
 
-const STACK: usize = 256 << 20;
+/// The stack that [`look_on_this_thread`] needs, in bytes.
+pub const LOOK_STACK: usize = 256 << 20;
+
+/// The same as [`look`] for callers whose thread has a stack of [`LOOK_STACK`] bytes. One that looks again and again is faster with
+/// this, because the allocator keeps its memory ready.
+pub fn look_on_this_thread(project: &Project, look: &Look) -> Option<Looked> {
+    project.parse_all();
+    Checker::new(project, *look).run()
+}
 
 impl Checker<'_> {
     /// Whether nobody waits for the result any more.

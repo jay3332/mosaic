@@ -1,0 +1,176 @@
+//! What people fill in, and what is wrong with it. Nothing is said or cut off while somebody is typing: a form is checked when it is sent.
+
+import replies.{Account, read_errors}
+
+/// Passwords must have at least this many characters.
+const least_password = 6
+
+/// Something that is wrong with a form.
+export struct Problem {
+  /// Where, or empty when it is about all of it.
+  field: string = ""
+  text: string
+}
+
+/// A form without spaces at its ends and without problems. Requests take only these, so checking can't be forgotten.
+export struct Checked<F> { form: F }
+
+export struct SignInForm {
+  email: string = ""
+  password: string = ""
+
+  func check() -> Result<Checked<SignInForm>, List<Problem>> {
+    let form = SignInForm(email: email.trim(), password: password.trim())
+    return checked(form, [blank("email", form.email), blank("password", form.password)])
+  }
+}
+
+export struct SignUpForm {
+  username: string = ""
+  email: string = ""
+  password: string = ""
+
+  func check() -> Result<Checked<SignUpForm>, List<Problem>> {
+    let form = SignUpForm(username: username.trim(), email: email.trim(), password: password.trim())
+    return checked(
+      form,
+      [
+        blank("username", form.username),
+        blank("email", form.email),
+        blank("password", form.password) ?? too_short(form.password),
+      ],
+    )
+  }
+}
+
+export struct SettingsForm {
+  /// The address of a picture, or empty.
+  avatar: string = ""
+  username: string = ""
+  bio: string = ""
+  email: string = ""
+  /// Empty keeps the old one.
+  password: string = ""
+
+  static func of(account: Account) -> SettingsForm =
+    SettingsForm(avatar: account.avatar, username: account.username, bio: account.bio, email: account.email)
+
+  func check() -> Result<Checked<SettingsForm>, List<Problem>> {
+    let form = SettingsForm(
+      avatar: avatar.trim(),
+      username: username.trim(),
+      bio: bio.trim(),
+      email: email.trim(),
+      password: password.trim(),
+    )
+    return checked(
+      form,
+      [
+        blank("username", form.username),
+        blank("email", form.email),
+        if form.password == "" { none } else { too_short(form.password) },
+      ],
+    )
+  }
+}
+
+/// An article while it is written.
+export struct Draft {
+  title: string = ""
+  description: string = ""
+  body: string = ""
+  /// Tags with spaces between them.
+  tags: string = ""
+
+  func check() -> Result<Checked<Draft>, List<Problem>> {
+    let form =
+      Draft(title: title.trim(), description: description.trim(), body: body.trim(), tags: tags.trim())
+    return checked(form, [blank("title", form.title), blank("body", form.body)])
+  }
+}
+
+func checked<F>(form: F, problems: List<Problem?>) -> Result<Checked<F>, List<Problem>> {
+  let found = problems.compact_map(p => p)
+  return if found.is_empty { .ok(Checked(form)) } else { .error(found) }
+}
+
+func blank(field: string, value: string) -> Problem? =
+  if value == "" { Problem(field: field, text: "$field can't be blank.") } else { none }
+
+func too_short(password: string) -> Problem? = if password.count < least_password {
+  Problem(field: "password", text: "password must be at least $least_password characters long.")
+} else {
+  none
+}
+
+/// What the server has against a form, or why it couldn't be asked. `trouble` is for an answer that gives no reason.
+export func problems_of(error: HttpError, trouble: string = "Server error") -> List<Problem> = match error {
+  case status(_, body) => if let errors = read_errors(body), !errors.is_empty {
+    errors.map(e => Problem(field: e.0, text: "${e.0} ${e.1}"))
+  } else {
+    [Problem(text: trouble)]
+  }
+  case _ => [Problem(text: error.message)]
+}
+
+/// What to say below a field.
+export func at_field(problems: List<Problem>, field: string) -> string =
+  problems.filter(p => p.field == field).map(p => p.text.capitalized()).join(" ")
+
+/// What none of the fields of a form can say.
+export func elsewhere(problems: List<Problem>, fields: List<string>) -> List<string> =
+  problems.filter(p => !fields.contains(p.field)).map(p => p.text.capitalized())
+
+func texts<F>(checked: Result<Checked<F>, List<Problem>>) -> List<string> = match checked {
+  case ok(_) => []
+  case error(problems) => problems.map(p => p.text)
+}
+
+test "sign in needs both" {
+  expect texts(SignInForm().check()) == ["email can't be blank.", "password can't be blank."]
+  expect texts(SignInForm(email: " \t", password: "x").check()) == ["email can't be blank."]
+  // Any password will do here: the server knows whether it is right
+  expect SignInForm(email: " a@b.c ", password: " x ").check()
+    == .ok(Checked(SignInForm(email: "a@b.c", password: "x")))
+}
+
+test "a new account needs a long password" {
+  expect texts(SignUpForm().check())
+    == ["username can't be blank.", "email can't be blank.", "password can't be blank."]
+  let form = SignUpForm(username: "ana", email: "a@b.c", password: "12345")
+  expect texts(form.check()) == ["password must be at least 6 characters long."]
+  // Spaces at the ends don't count
+  expect texts(form.with(password: " 12345 ").check()) == ["password must be at least 6 characters long."]
+  expect texts(form.with(password: "123456").check()).is_empty
+}
+
+test "settings may leave the password out" {
+  let form = SettingsForm(username: "ana", email: "a@b.c")
+  expect texts(form.check()).is_empty
+  expect texts(form.with(password: "   ").check()).is_empty
+  expect texts(form.with(password: "123").check()) == ["password must be at least 6 characters long."]
+  expect texts(SettingsForm().check()) == ["username can't be blank.", "email can't be blank."]
+}
+
+test "an article needs a title and a text" {
+  expect texts(Draft().check()) == ["title can't be blank.", "body can't be blank."]
+  expect texts(Draft(title: "a", body: "b").check()).is_empty
+  expect texts(Draft(title: "\n", body: "b").check()) == ["title can't be blank."]
+}
+
+test "shows what the server says" {
+  let taken =
+    "{\"errors\": {\"email\": [\"has already been taken\"], \"email or password\": [\"is invalid\"]}}"
+  let problems = problems_of(.status(code: 422, body: taken))
+  expect problems.map(p => p.text) == ["email has already been taken", "email or password is invalid"]
+  expect at_field(problems, "email") == "Email has already been taken"
+  expect at_field(problems, "password") == ""
+  expect elsewhere(problems, ["email", "password"]) == ["Email or password is invalid"]
+}
+
+test "an answer without reasons is a server error" {
+  for body in ["", "<h1>Oops</h1>", "{}", "{\"errors\": \"no\"}", "{\"errors\": {}}"] {
+    expect problems_of(.status(code: 500, body: body)) == [Problem(text: "Server error")]
+  }
+  expect problems_of(.offline) == [Problem(text: "No internet connection")]
+}

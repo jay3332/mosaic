@@ -81,6 +81,7 @@ impl<'a> Body<'_, 'a> {
         implied.retain(|c| c.ty == Some(below));
         let groups = self.c.tokens.groups.iter();
         let mut all: Vec<_> = groups
+            .filter(|(group, _)| self.c.knows_group(self.env.module, **group))
             .flat_map(|(group, tokens)| tokens.iter().map(|(name, id)| (*id, *group, *name)))
             .collect();
         all.sort_unstable_by_key(|(id, ..)| *id);
@@ -99,9 +100,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Groups of tokens.
     fn groups(&mut self, out: &mut Vec<Choice>) {
-        let groups = self.c.tokens.groups.keys();
+        let groups = self.c.known_groups(self.env.module);
         let origin = Origin::Instance;
-        let groups = groups.map(|name| choice(*name, ChoiceKind::Group, None, None, origin));
+        let groups = groups.map(|name| choice(name, ChoiceKind::Group, None, None, origin));
         out.extend(sorted(groups.collect()));
     }
 
@@ -195,7 +196,13 @@ impl<'a> Body<'_, 'a> {
         if let Ty::Tuple(parts) = self.c.kind(value.ty).clone() {
             for (i, ty) in parts.into_iter().enumerate() {
                 let name = Symbol::new(&i.to_string());
-                out.push(choice(name, ChoiceKind::Field, Some(ty), None, Origin::Member));
+                out.push(choice(
+                    name,
+                    ChoiceKind::Field,
+                    Some(ty),
+                    None,
+                    Origin::Member,
+                ));
             }
         }
         self.found_members(out);
@@ -263,7 +270,13 @@ impl<'a> Body<'_, 'a> {
         for (name, id) in tokens {
             let ty = known(self.c.token_type(id));
             let def = self.c.tokens.infos[id].def;
-            out.push(choice(name, ChoiceKind::Token, ty, Some(def), Origin::Member));
+            out.push(choice(
+                name,
+                ChoiceKind::Token,
+                ty,
+                Some(def),
+                Origin::Member,
+            ));
         }
         self.found_members(out);
     }
@@ -332,9 +345,7 @@ impl<'a> Body<'_, 'a> {
             let found = found.into_iter().next();
             out.extend(found.map(|found| self.member_choice(name, found, origin)));
         }
-        if !values
-            && let Ty::Refined(_) = self.c.kind(ty)
-        {
+        if !values && let Ty::Refined(_) = self.c.kind(ty) {
             for name in [sym().from, sym().clamp] {
                 out.push(choice(name, ChoiceKind::Func, Some(ty), None, origin));
             }
@@ -418,12 +429,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Notes a call around the place, with the arguments that it has.
-    pub(super) fn arguments_here(
-        &mut self,
-        sig: &Sig,
-        given: Given<'a>,
-        by: &[Option<Span>],
-    ) {
+    pub(super) fn arguments_here(&mut self, sig: &Sig, given: Given<'a>, by: &[Option<Span>]) {
         let Some(parens) = given.parens.filter(|parens| self.c.is_here_in(*parens)) else {
             return;
         };
@@ -473,7 +479,9 @@ impl<'a> Body<'_, 'a> {
             declared,
             definition: Some(event.def),
             is_optional: event.optional,
-            is_given: handled.get(&event.sig.name).is_some_and(|at| !self.c.is_here(*at)),
+            is_given: handled
+                .get(&event.sig.name)
+                .is_some_and(|at| !self.c.is_here(*at)),
         };
         let mut own = (0, 0);
         for of in [sig, every] {

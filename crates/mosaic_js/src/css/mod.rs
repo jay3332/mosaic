@@ -38,6 +38,7 @@
 
 mod cascade;
 mod finish;
+mod form;
 mod layout;
 mod length;
 mod look;
@@ -67,7 +68,7 @@ use mosaic_base::IndexVec;
 use mosaic_ir::style::{Slot, Style};
 use mosaic_ir::{CompId, Expr, Program, ThemeId};
 
-pub use layout::Form;
+pub use form::Form;
 pub use page::{Static, page};
 pub use slot::{Format, Part, Reading, Test, each_result};
 pub use value::Longer;

@@ -400,6 +400,7 @@ dependencies = [
  "mosaic_fuzz",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_locale",
 ]
 
 [[package]]
@@ -409,6 +410,7 @@ dependencies = [
  "mosaic_abi",
  "mosaic_base",
  "mosaic_ir",
+ "mosaic_locale",
  "mosaic_package",
  "mosaic_solver",
  "mosaic_syntax",
@@ -484,6 +486,7 @@ dependencies = [
  "mosaic_check",
  "mosaic_image",
  "mosaic_ir",
+ "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",
@@ -509,6 +512,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_layout",
+ "mosaic_locale",
  "mosaic_syntax",
 ]
 
@@ -523,7 +527,10 @@ dependencies = [
 name = "mosaic_locale"
 version = "0.1.0"
 dependencies = [
+ "mosaic_base",
  "mosaic_locale",
+ "mosaic_package",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -535,6 +542,19 @@ dependencies = [
  "mosaic_ir",
  "mosaic_syntax",
  "mosaic_tools",
+]
+
+[[package]]
+name = "mosaic_media"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "jni",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "windows-link 0.2.1",
+ "windows-sys",
 ]
 
 [[package]]
@@ -562,6 +582,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_layout",
+ "mosaic_locale",
  "mosaic_scene",
  "mosaic_solver",
  "mosaic_syntax",
@@ -578,6 +599,7 @@ dependencies = [
  "mosaic_abi",
  "mosaic_image",
  "mosaic_ir",
+ "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shell",
@@ -627,6 +649,7 @@ dependencies = [
  "block2",
  "jni",
  "libc",
+ "mosaic_abi",
  "mosaic_gpu",
  "objc2",
  "objc2-app-kit",

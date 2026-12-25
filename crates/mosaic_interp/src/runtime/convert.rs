@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Extent, Repeat, ValueKind};
 use mosaic_ir::{Program, Ty, TyId};
-use mosaic_scene::{Icon, Motion, ShadowLayer, Tracks, Transition, Value as Out};
+use mosaic_scene::{FillRule, Icon, Motion, ShadowLayer, Tracks, Transition, Value as Out};
 
 use crate::Value;
 use crate::drawing::{self, Images};
@@ -149,6 +149,10 @@ pub(super) fn to_scene(
                 size: number(&parts[1]),
                 path: parts[2].as_str().clone(),
                 stroke: number(&parts[3]),
+                fill_rule: match parts[4].as_case() {
+                    1 => FillRule::EvenOdd,
+                    _ => FillRule::NonZero,
+                },
             }))
         }
     }

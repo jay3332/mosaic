@@ -222,7 +222,8 @@ impl Value {
             Self::Bool(b) => b.to_string(),
             Self::Int(_, n) => n.to_string(),
             Self::Float(x) => float_text(*x),
-            Self::Float32(x) => float_text((*x).into()),
+            // The digits that identify it, which are those of a `float`, too.
+            Self::Float32(x) => float_text(format!("{x:e}").parse().unwrap_or(f64::NAN)),
             Self::Dim(Dim::Ratio, x) => format!("{}%", shifted_text(*x, 2)),
             Self::Dim(dim, x) => {
                 let unit = match dim {

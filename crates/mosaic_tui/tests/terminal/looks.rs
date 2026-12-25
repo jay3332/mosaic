@@ -242,7 +242,7 @@ fn letters() {
     assert_eq!(line(5), "  👍🏽 👩‍🚀 🇳🇱 ❤️ 1️⃣ 🎉 next to letters");
     let (x, y) = world.terminal.find("link").expect("no link");
     let to = world.terminal.cell(x, y).pen.link.as_deref();
-    assert_eq!(to, Some("https://example.com/a?b=cd"));
+    assert_eq!(to, Some("https://example.com/a?b=c%20d"));
     world.save("letters");
 }
 

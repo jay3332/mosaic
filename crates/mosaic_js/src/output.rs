@@ -120,7 +120,7 @@ pub fn generate(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<Output, Vec<Missing>> {
-    let facts = Facts::of(program);
+    let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
     match &options.entry {
         Entry::App => g.missing.push(Missing {

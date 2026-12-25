@@ -21,7 +21,7 @@ use mosaic_js::js::write::Text;
 
 /// A module that runs these functions.
 fn script(program: &Program, mains: &[FuncId], options: &Options) -> Text {
-    let facts = Facts::of(program);
+    let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
     let runs = mains.iter().map(|id| {
         let main = g.func_var(*id);

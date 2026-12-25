@@ -64,6 +64,45 @@ fn peak(f: impl FnOnce()) -> usize {
     PEAK.get().wrapping_sub(before)
 }
 
+/// A lossless WebP of one pixel with 65,536 groups of codes, of which it uses the last.
+#[cfg(feature = "webp")]
+fn many_codes() -> Vec<u8> {
+    let (mut data, mut buffer, mut count) = (vec![0x2f], 0u64, 0);
+    let mut put = |value: u64, bits: u32| {
+        buffer |= value << count;
+        count += bits;
+        while count >= 8 {
+            data.push(buffer as u8);
+            buffer >>= 8;
+            count -= 8;
+        }
+    };
+    // The size, transparency, the version, no transform and no color cache.
+    put(1 << 28, 32);
+    put(0, 2);
+    // There are groups, for tiles of 4 pixels. Which one is used is in green and red.
+    put(1, 4);
+    put(0, 1);
+    for _ in 0..2 {
+        put(0b101 | 0xff << 3, 11);
+    }
+    // Codes with a single symbol, which is 0.
+    (0..3 + 65_536 * 5).for_each(|_| put(1, 4));
+    put(0, 7);
+    let mut file = b"RIFF\0\0\0\0WEBPVP8L".to_vec();
+    file.extend((data.len() as u32).to_le_bytes());
+    file.extend(data);
+    file
+}
+
+#[cfg(feature = "webp")]
+#[test]
+fn codes_that_nothing_uses_take_no_memory() {
+    let file = many_codes();
+    let used = peak(|| assert_eq!(decode(&file, Options::default()).unwrap().data, [0; 4]));
+    assert!(used < 1 << 20, "{used} bytes");
+}
+
 struct Random(u64);
 
 impl Random {

@@ -1,0 +1,437 @@
+//! What the pictures are made of. Everything is given as a part of the picture's width and height, so that it fits any shape.
+//! There are no pictures of real places here: each is put together from a few shapes and a number.
+
+import lights.{Light}
+
+/// A number from 0 to 1 that looks like chance and is always the same.
+func chance(seed: int, i: int) -> float {
+  let mixed = (seed * 7919 + i * 104729 + 13) % 39989
+  return float(mixed * (mixed + 7) % 9973) / 9973.0
+}
+
+/// Chance between two numbers.
+func from_to(seed: int, i: int, low: float, high: float) -> float = low + (high - low) * chance(seed, i)
+
+func at(size: Size, x: float, y: float) -> Point = Point(size.width * x, size.height * y)
+
+/// How large things are that keep their shape, such as trees.
+func unit(size: Size) -> px = min(size.height, size.width * 1.4) / 100
+
+/// Land from the left to the right side, down to the bottom, whose upper edge goes through `tops`. It has corners or is round.
+func land(size: Size, tops: List<Point>, round: bool) -> Path {
+  var path = Path()
+  path.move_to(Point(0px, size.height))
+  path.line_to(tops[0])
+  for i in 1..<tops.count {
+    if round {
+      let (a, b) = (tops[i - 1], tops[i])
+      let middle = (a.x + b.x) / 2
+      path.cubic_to(Point(middle, a.y), Point(middle, b.y), b)
+    } else {
+      path.line_to(tops[i])
+    }
+  }
+  path.line_to(Point(size.width, size.height))
+  path.close()
+  return path
+}
+
+/// Places for an edge, whose heights lie between `low` and `high`. There are `count` steps in a narrow picture, and more in a wide one.
+func edge(size: Size, seed: int, count: int, low: float, high: float) -> List<Point> {
+  let steps = max((float(count) * (size.width / size.height) / 1.2).round(), count)
+  return (0..steps).map(i => at(size, float(i) / float(steps), from_to(seed, i, low, high)))
+}
+
+export func sky(canvas: Canvas, size: Size, light: Light, seed: int) {
+  canvas.fill_rect(
+    Rect(0px, 0px, size.width, size.height),
+    .linear(180deg, [Stop(light.top, at: 0%), Stop(light.middle, at: 45%), Stop(light.bottom, at: 78%)]),
+  )
+  if light.stars {
+    for i in 0..<40 {
+      let place = at(size, chance(seed, i + 100), from_to(seed, i + 200, 0.02, 0.55))
+      canvas.fill_circle(
+        place,
+        unit(size) * from_to(seed, i + 300, 0.25, 0.7),
+        light.sun.faded(100% * from_to(seed, i, 0.3, 0.9)),
+      )
+    }
+  }
+}
+
+func sun(canvas: Canvas, size: Size, light: Light, x: float, y: float, radius: float) {
+  let (center, reach) = (at(size, x, y), unit(size) * radius)
+  canvas.fill_circle(center, reach * 2.6, light.sun.faded(14%))
+  canvas.fill_circle(center, reach * 1.7, light.sun.faded(22%))
+  canvas.fill_circle(center, reach, light.sun)
+}
+
+/// Water from `top` down, with a stripe of light below the sun.
+func water(canvas: Canvas, size: Size, light: Light, top: float, sun_x: float, seed: int) {
+  let area = Rect(0px, size.height * top, size.width, size.height * (1.0 - top))
+  canvas.fill_rect(
+    area,
+    .linear(180deg, [Stop(light.bottom.mix(light.far, 45%), at: 0%), Stop(light.near, at: 100%)]),
+  )
+  for i in 0..<9 {
+    let y = top + 0.02 + float(i) * 0.042
+    if y < 0.98 {
+      let half = from_to(seed, i + 40, 0.03, 0.07) + float(i) * 0.012
+      let x = sun_x + from_to(seed, i + 60, -0.02, 0.02)
+      canvas.line(
+        at(size, x - half, y),
+        at(size, x + half, y),
+        Stroke(unit(size) * 1.1, light.sun.faded(55% - 5% * i), cap: .round),
+      )
+    }
+  }
+}
+
+func pine(canvas: Canvas, foot: Point, height: px, color: Color) {
+  for i in 0..<3 {
+    let (top, half) = (foot.y - height * (1.0 - 0.26 * float(i)), height * (0.16 + 0.08 * float(i)))
+    var path = Path()
+    path.move_to(Point(foot.x, top))
+    path.line_to(Point(foot.x + half, top + height * 0.46))
+    path.line_to(Point(foot.x - half, top + height * 0.46))
+    path.close()
+    canvas.fill_path(path, color)
+  }
+}
+
+export func mountains(canvas: Canvas, size: Size, light: Light, seed: int) {
+  if light.stars { aurora(canvas, size, seed) }
+  sun(canvas, size, light, from_to(seed, 1, 0.2, 0.8), 0.24, 7.0)
+  canvas.fill_path(land(size, edge(size, seed + 1, 7, 0.40, 0.62), round: false), light.far)
+  peaks(canvas, size, light, seed)
+  forest(canvas, size, light, seed, 0.86)
+}
+
+/// Curtains of green light.
+func aurora(canvas: Canvas, size: Size, seed: int) {
+  for i in 0..<3 {
+    let y = 0.16 + 0.08 * float(i)
+    let bend = from_to(seed, i + 80, 0.1, 0.22)
+    var curtain = Path()
+    curtain.move_to(at(size, -0.02, y + bend))
+    curtain.cubic_to(at(size, 0.3, y - bend), at(size, 0.55, y + bend), at(size, 1.02, y - 0.04))
+    curtain.line_to(at(size, 1.02, y + 0.22))
+    curtain.cubic_to(
+      at(size, 0.6, y + bend + 0.3),
+      at(size, 0.3, y - bend + 0.32),
+      at(size, -0.02, y + bend + 0.2),
+    )
+    curtain.close()
+    canvas.fill_path(
+      curtain,
+      .linear(
+        180deg,
+        [
+          Stop(#5ff0b8.faded(0%), at: 0%),
+          Stop(#5ff0b8.faded(30%), at: 75%),
+          Stop(#7aa8ff.faded(0%), at: 100%),
+        ],
+      ),
+    )
+  }
+}
+
+/// Peaks with snow on them, more in a wide picture.
+func peaks(canvas: Canvas, size: Size, light: Light, seed: int) {
+  let u = unit(size)
+  let step = 34 * u
+  for i in 0..(size.width / step).round() {
+    let top = Point(
+      step * (float(i) + from_to(seed, i + 10, 0.05, 0.6)),
+      size.height * from_to(seed, i + 20, 0.36, 0.52),
+    )
+    let (half, tall) = (u * from_to(seed, i + 30, 34.0, 44.0), size.height * 1.02 - top.y)
+    var rock = Path()
+    rock.move_to(top)
+    rock.line_to(Point(top.x + half, top.y + tall))
+    rock.line_to(Point(top.x - half, top.y + tall))
+    rock.close()
+    canvas.fill_path(rock, light.near.mix(light.far, 14% * (i % 4)))
+    // The snow ends in a line with three teeth
+    var snow = Path()
+    snow.move_to(top)
+    for (x, y) in [(0.26, 0.26), (0.12, 0.19), (0.03, 0.27), (-0.09, 0.18), (-0.24, 0.24)] {
+      snow.line_to(Point(top.x + half * x, top.y + tall * y))
+    }
+    snow.close()
+    canvas.fill_path(snow, light.bottom.mix(#ffffff, 60%).faded(92%))
+  }
+}
+
+func forest(canvas: Canvas, size: Size, light: Light, seed: int, ground: float) {
+  let count = max((size.width / unit(size) / 7.0).round(), 6)
+  for i in 0..count {
+    let foot = at(size, float(i) / float(count), ground + 0.05)
+    pine(canvas, foot, unit(size) * from_to(seed, i + 70, 12.0, 26.0), light.front)
+  }
+  canvas.fill_path(
+    land(size, edge(size, seed + 5, 4, ground - 0.02, ground + 0.01), round: true),
+    light.front,
+  )
+}
+
+export func lake(canvas: Canvas, size: Size, light: Light, seed: int) {
+  let sun_x = from_to(seed, 1, 0.55, 0.8)
+  sun(canvas, size, light, sun_x, 0.26, 7.0)
+  canvas.fill_path(land(size, edge(size, seed + 1, 6, 0.36, 0.60), round: false), light.far)
+  canvas.fill_path(land(size, edge(size, seed + 2, 5, 0.44, 0.66), round: false), light.near)
+  water(canvas, size, light, 0.68, sun_x, seed)
+  boat(canvas, size, light, from_to(seed, 3, 0.2, 0.42), 0.8)
+}
+
+func boat(canvas: Canvas, size: Size, light: Light, x: float, y: float) {
+  let (u, foot) = (unit(size), at(size, x, y))
+  var hull = Path()
+  hull.move_to(Point(foot.x - 8 * u, foot.y))
+  hull.line_to(Point(foot.x + 8 * u, foot.y))
+  hull.quad_to(Point(foot.x + 6 * u, foot.y + 4 * u), Point(foot.x + 3 * u, foot.y + 4 * u))
+  hull.line_to(Point(foot.x - 4 * u, foot.y + 4 * u))
+  hull.close()
+  canvas.fill_path(hull, light.front)
+  for (side, width, height) in [(1.0, 7.0, 15.0), (-1.0, 5.0, 11.0)] {
+    var sail = Path()
+    sail.move_to(Point(foot.x + 0.7 * side * u, foot.y - 1.2 * u))
+    sail.line_to(Point(foot.x + 0.7 * side * u, foot.y - (height + 1.2) * u))
+    sail.quad_to(
+      Point(foot.x + width * side * u, foot.y - 6 * u),
+      Point(foot.x + width * side * u, foot.y - 1.2 * u),
+    )
+    sail.close()
+    canvas.fill_path(sail, light.sun.faded(if side > 0.0 { 100% } else { 80% }))
+  }
+}
+
+export func sea(canvas: Canvas, size: Size, light: Light, seed: int) {
+  let sun_x = from_to(seed, 1, 0.25, 0.75)
+  sun(canvas, size, light, sun_x, 0.36, 8.5)
+  water(canvas, size, light, 0.56, sun_x, seed)
+  island(canvas, size, light, if sun_x > 0.5 { 0.2 } else { 0.8 }, 0.57)
+  if seed % 2 == 0 { boat(canvas, size, light, sun_x, 0.68) }
+  let beach = [at(size, 0.0, 0.94), at(size, 0.35, 0.86), at(size, 0.7, 0.92), at(size, 1.0, 0.84)]
+  canvas.fill_path(land(size, beach, round: true), light.front)
+  let side = if sun_x > 0.5 { 0.14 } else { 0.86 }
+  palm(canvas, at(size, side, 0.93), unit(size) * 40, if side < 0.5 { 1.0 } else { -1.0 }, light.front)
+}
+
+/// Far away, on the line where the water begins.
+func island(canvas: Canvas, size: Size, light: Light, x: float, y: float) {
+  var path = Path()
+  path.move_to(at(size, x - 0.2, y))
+  path.cubic_to(at(size, x - 0.1, y - 0.02), at(size, x - 0.09, y - 0.14), at(size, x - 0.02, y - 0.14))
+  path.cubic_to(at(size, x + 0.05, y - 0.14), at(size, x + 0.07, y - 0.05), at(size, x + 0.24, y))
+  path.close()
+  canvas.fill_path(path, light.far)
+}
+
+/// Leans toward `lean`, which is 1 for the right side and -1 for the left.
+func palm(canvas: Canvas, foot: Point, height: px, lean: float, color: Color) {
+  let top = Point(foot.x + height * 0.28 * lean, foot.y - height)
+  var trunk = Path()
+  trunk.move_to(Point(foot.x - height * 0.035, foot.y))
+  trunk.quad_to(Point(foot.x, foot.y - height * 0.6), top)
+  trunk.quad_to(Point(foot.x + height * 0.07, foot.y - height * 0.55), Point(foot.x + height * 0.045, foot.y))
+  trunk.close()
+  canvas.fill_path(trunk, color)
+  for (x, y, bend) in [
+    (0.44, 0.10, 0.20),
+    (0.36, 0.30, 0.10),
+    (0.24, -0.14, 0.18),
+    (-0.44, 0.12, 0.20),
+    (-0.34, 0.31, 0.10),
+    (-0.22, -0.13, 0.18),
+  ] {
+    let tip = Point(top.x + height * x, top.y + height * y)
+    let middle = Point(top.x + height * x * 0.5, top.y + height * (y * 0.5 - bend))
+    var leaf = Path()
+    leaf.move_to(top)
+    leaf.quad_to(middle, tip)
+    leaf.quad_to(Point(middle.x, middle.y + height * 0.12), top)
+    leaf.close()
+    canvas.fill_path(leaf, color)
+  }
+}
+
+/// Two rows of houses. The ones in front have lights.
+export func city(canvas: Canvas, size: Size, light: Light, seed: int, old: bool) {
+  sun(canvas, size, light, from_to(seed, 1, 0.2, 0.8), 0.28, 8.0)
+  let u = unit(size)
+  for (row, color) in [light.far, light.near, light.front].enumerated() {
+    var (x, i) = (-4 * u, row * 40)
+    while x < size.width {
+      let wide = u * from_to(seed, i, 9.0, 15.0)
+      let tallest = if old { 0.40 } else { 0.62 }
+      let tall =
+        size.height * from_to(seed, i + 7, 0.16, tallest) * (1.0 - 0.16 * float(row)) + u * (14 - 7 * row)
+      let house = Rect(x, size.height * 1.02 - tall, wide, tall)
+      canvas.fill_rect(house, color)
+      if old { roof(canvas, house, (seed + i * 5) % 4, color) }
+      if row > 0 { windows(canvas, house, light, u, seed + i) }
+      x += wide + u * from_to(seed, i + 9, -0.5, 1.5)
+      i += 1
+    }
+  }
+}
+
+func windows(canvas: Canvas, house: Rect, light: Light, u: px, seed: int) {
+  let columns = max((house.width / (3.6 * u)).floor(), 1)
+  let gap = house.width / float(columns + 1)
+  for i in 0..<columns * 9 {
+    let place = Point(house.x + gap * float(i % columns + 1), house.y + u * (4.0 + 4.6 * float(i / columns)))
+    if chance(seed, i) > 0.55 && place.y < house.y + house.height - 3 * u {
+      canvas.fill_rect(Rect(place.x - 0.7 * u, place.y, 1.4 * u, 2 * u), light.bottom.faded(85%))
+    }
+  }
+}
+
+/// What an old house has on top: a gable, a dome, a spire, or roofs above each other.
+func roof(canvas: Canvas, house: Rect, kind: int, color: Color) {
+  let (left, right, middle) = (house.x, house.x + house.width, house.x + house.width / 2)
+  let w = house.width
+  if kind == 1 {
+    canvas.fill_circle(Point(middle, house.y), w * 0.46, color)
+    canvas.line(
+      Point(middle, house.y - w * 0.4),
+      Point(middle, house.y - w * 0.85),
+      Stroke(w * 0.07, color, cap: .round),
+    )
+    return
+  }
+  let peak = match kind {
+    case 0 => 0.55
+    case 2 => 1.7
+    case _ => 0.4
+  }
+  for i in 0..<(if kind == 3 { 3 } else { 1 }) {
+    let (y, reach) = (house.y - w * 0.36 * float(i), w * (0.12 - 0.13 * float(i)))
+    var path = Path()
+    path.move_to(Point(left - reach, y + 1px))
+    path.line_to(Point(middle, y - w * peak))
+    path.line_to(Point(right + reach, y + 1px))
+    path.close()
+    canvas.fill_path(path, color)
+  }
+}
+
+export func dunes(canvas: Canvas, size: Size, light: Light, seed: int) {
+  let sun_x = from_to(seed, 1, 0.25, 0.75)
+  sun(canvas, size, light, sun_x, 0.34, 9.0)
+  canvas.fill_path(land(size, edge(size, seed + 1, 4, 0.52, 0.64), round: true), light.far)
+  canvas.fill_path(
+    land(size, edge(size, seed + 2, 3, 0.60, 0.78), round: true),
+    light.far.mix(light.near, 55%),
+  )
+  canvas.fill_path(land(size, edge(size, seed + 3, 3, 0.72, 0.90), round: true), light.near)
+  canvas.fill_path(land(size, edge(size, seed + 6, 2, 0.84, 0.98), round: true), light.front)
+}
+
+export func savanna(canvas: Canvas, size: Size, light: Light, seed: int) {
+  let sun_x = from_to(seed, 1, 0.35, 0.65)
+  sun(canvas, size, light, sun_x, 0.52, 13.0)
+  canvas.fill_path(land(size, edge(size, seed + 1, 4, 0.62, 0.68), round: true), light.far)
+  canvas.fill_path(land(size, edge(size, seed + 2, 3, 0.72, 0.77), round: true), light.near)
+  acacia(canvas, at(size, sun_x + 0.27, 0.76), unit(size) * 20, light.near.mix(light.front, 40%))
+  canvas.fill_path(land(size, edge(size, seed + 4, 3, 0.84, 0.90), round: true), light.front)
+  acacia(canvas, at(size, sun_x - 0.24, 0.9), unit(size) * 42, light.front)
+}
+
+func acacia(canvas: Canvas, foot: Point, height: px, color: Color) {
+  let fork = Point(foot.x + height * 0.03, foot.y - height * 0.45)
+  let wood = Stroke(height * 0.05, color, cap: .round)
+  canvas.line(foot, fork, Stroke(height * 0.075, color, cap: .round))
+  for (x, y) in [(-0.34, 0.80), (-0.08, 0.9), (0.2, 0.86), (0.42, 0.74)] {
+    let top = Point(foot.x + height * x, foot.y - height * y)
+    canvas.line(fork, top, wood)
+    // A crown is flat, so it is a rectangle with round ends
+    canvas.fill_rect(
+      Rect(top.x - height * 0.3, top.y - height * 0.09, height * 0.6, height * 0.16),
+      color,
+      radius: height * 0.08,
+    )
+  }
+}
+
+export func jungle(canvas: Canvas, size: Size, light: Light, seed: int) {
+  let sun_x = from_to(seed, 1, 0.4, 0.6)
+  sun(canvas, size, light, sun_x, 0.3, 7.5)
+  crowns(canvas, size, light.far, seed + 1, 0.50, 11.0)
+  crowns(canvas, size, light.far.mix(light.near, 60%), seed + 2, 0.62, 13.0)
+  // A river that comes toward the viewer
+  var river = Path()
+  river.move_to(at(size, sun_x, 0.66))
+  river.cubic_to(at(size, sun_x + 0.14, 0.74), at(size, sun_x - 0.24, 0.8), at(size, sun_x - 0.16, 1.0))
+  river.line_to(at(size, sun_x + 0.36, 1.0))
+  river.cubic_to(at(size, sun_x + 0.2, 0.86), at(size, sun_x + 0.22, 0.74), at(size, sun_x + 0.02, 0.66))
+  river.close()
+  canvas.fill_rect(Rect(0px, size.height * 0.68, size.width, size.height * 0.32), light.near)
+  canvas.fill_path(river, light.bottom.faded(85%))
+  for (x, lean) in [(0.05, 1.0), (0.2, 1.0), (0.84, -1.0), (0.97, -1.0)] {
+    palm(
+      canvas,
+      at(size, x, 1.02),
+      unit(size) * from_to(seed, (x * 100.0).round(), 40.0, 62.0),
+      lean,
+      light.front,
+    )
+  }
+  canvas.fill_circle(at(size, -0.02, 1.04), unit(size) * 20, light.front)
+  canvas.fill_circle(at(size, 1.02, 1.05), unit(size) * 22, light.front)
+}
+
+/// A line of round trees that stand close together.
+func crowns(canvas: Canvas, size: Size, color: Color, seed: int, top: float, radius: float) {
+  let step = unit(size) * radius
+  let count = (size.width / step).ceil()
+  for i in 0..count {
+    let y = size.height * from_to(seed, i, top, top + 0.07) + step
+    canvas.fill_circle(Point(step * float(i), y), step, color)
+  }
+  let y = size.height * (top + 0.05) + step
+  canvas.fill_rect(Rect(0px, y, size.width, size.height - y), color)
+}
+
+export func hills(canvas: Canvas, size: Size, light: Light, seed: int) {
+  sun(canvas, size, light, from_to(seed, 1, 0.2, 0.8), 0.32, 8.0)
+  canvas.fill_path(land(size, edge(size, seed + 1, 4, 0.48, 0.60), round: true), light.far)
+  let middle = edge(size, seed + 2, 3, 0.62, 0.74)
+  canvas.fill_path(land(size, middle, round: true), light.near)
+  for i in 0..<5 {
+    cypress(
+      canvas,
+      at(size, 0.52 + 0.055 * float(i), 0.75),
+      unit(size) * from_to(seed, i, 13.0, 19.0),
+      light.front,
+    )
+  }
+  // Rows of vines go over the hill in front
+  let front = [at(size, 0.0, 0.76), at(size, 0.5, 0.88), at(size, 1.0, 0.8)]
+  canvas.fill_path(land(size, front, round: true), light.front)
+  for i in 0..<7 {
+    var row = Path()
+    row.move_to(at(size, 0.02 + 0.05 * float(i), 0.80 + 0.012 * float(i)))
+    row.quad_to(at(size, 0.05 + 0.1 * float(i), 0.9), at(size, 0.0 + 0.19 * float(i) - 0.1, 1.02))
+    canvas.stroke_path(row, Stroke(unit(size) * 1.1, light.near, cap: .round))
+  }
+  cypress(canvas, at(size, 0.86, 0.9), unit(size) * 36, light.front)
+}
+
+func cypress(canvas: Canvas, foot: Point, height: px, color: Color) {
+  var path = Path()
+  path.move_to(Point(foot.x, foot.y - height))
+  path.cubic_to(
+    Point(foot.x + height * 0.14, foot.y - height * 0.55),
+    Point(foot.x + height * 0.14, foot.y - height * 0.1),
+    Point(foot.x, foot.y),
+  )
+  path.cubic_to(
+    Point(foot.x - height * 0.14, foot.y - height * 0.1),
+    Point(foot.x - height * 0.14, foot.y - height * 0.55),
+    Point(foot.x, foot.y - height),
+  )
+  path.close()
+  canvas.fill_path(path, color)
+}

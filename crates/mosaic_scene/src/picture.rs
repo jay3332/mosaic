@@ -61,6 +61,7 @@ impl PartialEq for IconNode {
         self.number == other.number
             && self.lines == other.lines
             && self.icon.size == other.icon.size
+            && self.icon.fill_rule == other.icon.fill_rule
     }
 }
 
@@ -194,6 +195,7 @@ pub(crate) fn fitted(fit: Fit, picture: Size, area: &PxRect, scale: f32) -> PxRe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FillRule;
 
     #[test]
     fn fitting() {
@@ -212,6 +214,7 @@ mod tests {
             size: 24.0,
             path: path.clone(),
             stroke: 2.0,
+            fill_rule: FillRule::NonZero,
         };
         let mut pictures = Pictures::default();
         let line = Str::from("M4 12h16");

@@ -551,8 +551,9 @@ impl Desktop for Wayland {
             return;
         };
         if canvas.memory.is_some() {
-            // The first picture is all new, whatever the program says.
-            let damage = if w.buffers.has_picture() && canvas.age != 0 {
+            // The first picture is all new, whatever the program says. New memory isn't, when the program could see the last frame.
+            let known = canvas.age != 0 || canvas.previous.is_some();
+            let damage = if w.buffers.has_picture() && known {
                 damage
             } else {
                 Damage::ALL

@@ -61,15 +61,17 @@ impl Finds<'_> {
     }
 
     fn member(&mut self, id: Id) {
+        if self.reads.contains(&Input::Member(id)) {
+            return;
+        }
+        self.read(Input::Member(id));
         for member in &self.program.parts[self.part].members {
             if let Member::Computed(of, _, value) = member
                 && *of == id
             {
                 self.walk_expr(value);
-                return;
             }
         }
-        self.read(Input::Member(id));
     }
 }
 

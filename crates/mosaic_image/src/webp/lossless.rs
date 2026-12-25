@@ -27,9 +27,10 @@ pub(super) fn size(data: &[u8]) -> Result<(u32, u32, bool), Error> {
     ))
 }
 
-/// Decodes a picture into the sink.
-pub(super) fn decode(data: &[u8], sink: &mut Sink) -> Result<(), Error> {
+/// Decodes a picture into the sink. Without `has_alpha`, what is stored for transparency means nothing.
+pub(super) fn decode(data: &[u8], has_alpha: bool, sink: &mut Sink) -> Result<(), Error> {
     let (width, height, _) = size(data)?;
+    let opaque = if has_alpha { 0 } else { 255 };
     let mut bytes = crate::zeroed(width as usize * 4)?;
     decode_rows(
         &mut Bits::new(data, 5),
@@ -38,7 +39,7 @@ pub(super) fn decode(data: &[u8], sink: &mut Sink) -> Result<(), Error> {
         &mut |row| {
             for (out, p) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(row) {
                 let [a, r, g, b] = p.to_be_bytes();
-                *out = [r, g, b, a];
+                *out = [r, g, b, a | opaque];
             }
             sink.row(&mut bytes);
         },
@@ -381,8 +382,13 @@ struct Codes {
 
 /// The number of symbols for lengths.
 const LENGTHS: usize = 24;
-/// The most table entries for all codes of a picture. Encoders use only a small part of it.
-const MAX_ENTRIES: usize = 1 << 24;
+/// The most table entries for all codes of a picture with this many pixels. Encoders use only a small part of it.
+fn max_entries(pixels: usize) -> usize {
+    pixels
+        .saturating_mul(16)
+        .saturating_add(1 << 22)
+        .min(1 << 24)
+}
 
 fn literal(symbol: u32) -> u32 {
     LITERAL | symbol << VALUE
@@ -508,11 +514,17 @@ fn decode_stream(
         )?;
         groups.iter_mut().for_each(|p| *p = *p >> 8 & 0xffff);
     }
-    let count = groups.iter().max().map_or(1, |max| max + 1);
+    // A file can have codes that no tile uses. They are read, but not kept.
+    let count = groups.iter().max().map_or(1, |max| *max as usize + 1);
+    let mut places = vec![u32::MAX; count];
+    match groups.is_empty() {
+        true => places[0] = 0,
+        false => groups.iter().for_each(|group| places[*group as usize] = 0),
+    }
     let mut codes = Vec::new();
     let mut entries = 0;
     let cached = cache.as_ref().map_or(0, |c| c.colors.len());
-    for _ in 0..count {
+    for place in &mut places {
         let group = Codes {
             green: read_code(bits, 256 + LENGTHS + cached)?,
             red: read_code(bits, 256)?,
@@ -520,16 +532,34 @@ fn decode_stream(
             alpha: read_code(bits, 256)?,
             distance: read_code(bits, 40)?,
         };
+        if *place != 0 {
+            continue;
+        }
         // A small file can describe very many large codes.
-        entries += [&group.green, &group.red, &group.blue, &group.alpha]
-            .map(|t| t.entries.len())
-            .iter()
-            .sum::<usize>();
-        if entries > MAX_ENTRIES {
+        let Codes {
+            green,
+            red,
+            blue,
+            alpha,
+            distance,
+        } = &group;
+        let tables = [green, red, blue, alpha, distance];
+        entries += tables.map(|t| t.entries.len()).iter().sum::<usize>();
+        if entries > max_entries(width * height) {
             return Err(Error::TooLarge);
         }
-        codes.push(group);
+        *place = codes.len() as u32;
+        codes.push(Codes {
+            green: group.green.finished(),
+            red: group.red.finished(),
+            blue: group.blue.finished(),
+            alpha: group.alpha.finished(),
+            distance: group.distance.finished(),
+        });
     }
+    groups
+        .iter_mut()
+        .for_each(|group| *group = places[*group as usize]);
 
     let len = width * height;
     let mut pixels: Vec<Pixel> = crate::zeroed(len)?;

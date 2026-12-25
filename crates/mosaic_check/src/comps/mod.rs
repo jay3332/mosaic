@@ -7,6 +7,7 @@
 
 mod events;
 mod members;
+mod primitive;
 pub(crate) mod rules;
 mod services;
 mod signature;
@@ -27,6 +28,7 @@ use crate::effects::Effect;
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
 use crate::members::Env;
+use crate::templates::TemplateId;
 
 /// A component, service, layout, drawing or platform view as its callers see it.
 #[derive(Debug)]
@@ -118,6 +120,8 @@ pub(crate) enum Sort {
     Primitive,
     /// Made for a function outside of components that returns a view.
     Made,
+    /// The shape of a template.
+    Template(TemplateId),
 }
 
 /// A service or context that a component consumes.

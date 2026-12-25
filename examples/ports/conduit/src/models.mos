@@ -1,0 +1,137 @@
+//! What the program knows about people, articles and comments. How the server writes these things is in `replies.mos`.
+
+/// The name of an account. Names, slugs and tokens have types of their own, so that none can stand where another belongs.
+export struct Username { text: string }
+
+/// What an article is called in addresses, such as `how-to-read-a-tide-table`.
+export struct Slug { text: string }
+
+/// Proves to the server who is asking. Only `api.mos` and `session.mos` look into it.
+export struct Token { secret: string }
+
+/// Who is signed in, for requests. There is no request that changes something without one.
+export struct Cred {
+  username: Username
+  token: Token
+}
+
+/// The person who uses the program, when signed in: enough for the bar at the top.
+export struct Viewer {
+  cred: Cred
+  avatar: string? = none
+}
+
+export struct Profile {
+  bio: string = ""
+  avatar: string? = none
+}
+
+/// What the person who reads is to an author. One can't follow oneself, so that isn't a third value of a `bool`.
+export enum Bond {
+  case me
+  case following
+  case stranger
+}
+
+export struct Author {
+  username: Username
+  profile: Profile
+  bond: Bond
+}
+
+/// An article without its text, as lists have it.
+export struct Article {
+  slug: Slug
+  title: string
+  description: string
+  tags: List<string>
+  created: Instant
+  favorited: bool
+  favorites: int
+  author: Author
+
+  /// As it will be after a press on the heart. Pressing twice changes nothing.
+  func liked(on: bool) -> Article = if on == favorited {
+    self
+  } else {
+    self.with(favorited: on, favorites: max(favorites + if on { 1 } else { -1 }, 0))
+  }
+}
+
+/// An article with its text.
+export struct Story {
+  article: Article
+  /// Markdown, written by anybody.
+  body: string
+}
+
+/// A part of a list of articles.
+export struct ArticlePage {
+  articles: List<Article>
+  /// Which part, from 1.
+  page: int
+  /// How many parts there are.
+  pages: int
+}
+
+export struct Comment {
+  id: int
+  body: string
+  created: Instant
+  author: Author
+}
+
+/// Which articles a list shows.
+export enum Source {
+  /// By the authors that the person follows.
+  case yours
+  case global
+  case tag(string)
+  case written_by(Username)
+  case liked_by(Username)
+}
+
+/// A place in a list of articles. Another source begins at its first page, so the two are one value.
+export struct Shelf {
+  source: Source
+  page: int = 1
+}
+
+/// The picture at an address that somebody has typed in, or `none` for initials.
+export func picture(address: string?) -> image? {
+  let trimmed = (address ?? "").trim()
+  return if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+    image.url(trimmed)
+  } else {
+    none
+  }
+}
+
+const reader: Author = Author(Username("ana"), profile: Profile(), bond: .stranger)
+
+test "a heart counts once" {
+  let article = Article(
+    slug: Slug("a"),
+    title: "A",
+    description: "",
+    tags: [],
+    created: Instant(0.0),
+    favorited: false,
+    favorites: 3,
+    author: reader,
+  )
+  expect article.liked(true).favorites == 4
+  expect article.liked(true).liked(true).favorites == 4
+  expect article.liked(true).liked(false) == article
+  expect article.liked(false) == article
+  expect article.with(favorited: true, favorites: 0).liked(false).favorites == 0
+}
+
+test "only web addresses are pictures" {
+  expect picture(none) == none
+  expect picture("") == none
+  expect picture("  ") == none
+  expect picture("me.png") == none
+  expect picture("javascript:alert(1)") == none
+  expect picture(" https://example.com/me.png ") == image.url("https://example.com/me.png")
+}

@@ -141,7 +141,9 @@ impl Machine<'_> {
             let mut all: Vec<ThemeId> = match &self.program.app {
                 Some(app) => vec![app.theme, app.dark_theme],
                 None => {
+                    // Its sizes are cells of a terminal, so only an app for terminals has it.
                     let all = self.program.themes.iter_enumerated();
+                    let all = all.filter(|(_, theme)| theme.name != "TerminalTheme");
                     all.map(|(id, _)| id).collect()
                 }
             };

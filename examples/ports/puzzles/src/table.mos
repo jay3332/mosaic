@@ -1,0 +1,336 @@
+//! The page on which a game is played. It is the same for every game.
+
+import board.{Board}
+import forms.{IdDialog, Naming, SettingsDialog}
+import frame.keys.{Command, command_of, input_of, is_for_buttons, shortcut}
+import frame.midend.{Midend, made, seed_of}
+import frame.puzzle.{About, Input, Params, Puzzle}
+import frame.saving.{SaveError, game_from, save_text}
+import frame.settings.{Setting}
+
+/// Where the games and preferences of a player are kept.
+export func game_key(word: string) -> string = "game/$word"
+func preferences_key(word: string) -> string = "preferences/$word"
+
+/// The game that was left, or a new one.
+func remembered<P: Params, S: Puzzle<P, U>, U>(
+  saved: string?,
+  choices: string?,
+  seed: string,
+) -> Midend<P, S, U> {
+  var game: Midend<P, S, U> = made(P.standard(), P.standard(), seed)
+  if let text = saved {
+    let opened: Result<Midend<P, S, U>, SaveError> = game_from(text)
+    if let .ok(old) = opened { game = old }
+  }
+  if let text = choices { game.read_preferences(text) }
+  return game
+}
+
+enum Panel {
+  case custom
+  case id
+  case preferences
+  case help
+}
+
+export component GameTable<P: Params, S: Puzzle<P, U>, U> {
+  consume clock
+  consume random
+  consume storage
+  consume files
+  consume focus
+  consume clipboard
+  consume router
+  consume toasts
+  consume window
+
+  state game: Midend<P, S, U> =
+    remembered(storage.get(game_key(about.word)), storage.get(preferences_key(about.word)), fresh_seed())
+  state panel: Panel? = none
+  state has_menu = false
+  /// What is wrong with the ID that was typed last.
+  state id_problem: string? = none
+
+  computed about = S.about()
+
+  computed is_wide = self.width >= 900px
+
+  mount { window.set_title(about.name) }
+
+  /// Moves the picture, one frame after the other, for as long as there is something to see.
+  watch game.is_moving {
+    while game.is_moving {
+      let passed = await clock.frame()
+      game.tick(passed)
+    }
+  }
+
+  func fresh_seed() -> string = seed_of((0..<15).map(i => random.int(0, if i == 0 { 8 } else { 9 })))
+
+  func keep() { storage.set(game_key(about.word), save_text(game)) }
+
+  func leave() {
+    if router.can_go_back { router.back() } else { router.replace("/") }
+  }
+
+  func do(command: Command) {
+    match command {
+      case new_game => if let problem = game.new_game(fresh_seed()) { toasts.show(problem, tone: .danger) }
+      case restart => game.restart()
+      case undo => game.undo()
+      case redo => game.redo()
+      case solve => if let problem = game.solve() { toasts.show(problem, tone: .danger) }
+      case leave => return leave()
+    }
+    keep()
+    // Undo and redo are pressed several times, as long as they can be. After anything else, Enter and
+    // Space are for the puzzle again.
+    let is_pressed_again = match command {
+      case undo => game.can_undo
+      case redo => game.can_redo
+      case _ => false
+    }
+    if !is_pressed_again { focus.to("board") }
+  }
+
+  func play(input: Input) {
+    game.press(input)
+    match input {
+      case drag {}
+      case _ => keep()
+    }
+  }
+
+  func pressed(k: Key) -> bool {
+    if let command = shortcut(k) {
+      do(command)
+      return true
+    }
+    if let input = input_of(k) {
+      let effect = game.press(input)
+      if effect != .unused {
+        keep()
+        return true
+      }
+    }
+    let command = command_of(k, game.one_key) else { return false }
+    do(command)
+    return true
+  }
+
+  func start(params: P) {
+    game.params = params
+    do(.new_game)
+  }
+
+  func show(next: Panel) {
+    id_problem = none
+    panel = next
+  }
+
+  func open(id: string, naming: Naming) {
+    id_problem = game.open(id, fresh: fresh_seed(), alone: if naming == .desc { .desc } else { .seed })
+    if id_problem == none {
+      keep()
+      panel = none
+      focus.to("board")
+    }
+  }
+
+  func prefer(settings: List<Setting>) {
+    game.prefer(settings)
+    storage.set(preferences_key(about.word), game.preferences_text())
+    panel = none
+    focus.to("board")
+  }
+
+  async func save() {
+    await files.save_as("${about.word}.sav", save_text(game).to_bytes())
+  }
+
+  async func load() {
+    let chosen = await files.choose(types: ["sav"])
+    let .file(_, data) = chosen.first else { return }
+    let opened: Result<Midend<P, S, U>, SaveError> = game_from(string.from_bytes(data) ?? "")
+    match opened {
+      case ok(next) {
+        game = next.with_choices_of(game)
+        keep()
+        focus.to("board")
+      }
+      case error(e) => toasts.show(e.message, tone: .danger)
+    }
+  }
+
+  func copy_text() {
+    if let text = game.position.text() {
+      clipboard.write_text(text)
+      toasts.show("Copied as text")
+    }
+  }
+
+  // Keys also work while a button has the focus, but for those that buttons need themselves.
+  Column(
+    on key(k) => panel == none && !is_for_buttons(k) && pressed(k),
+    width: .fill,
+    height: .fill,
+    background: color.surface_sunken,
+  ) {
+    Row(
+      width: .fill,
+      pad_x: space.md,
+      pad_y: space.sm,
+      gap: space.sm,
+      background: color.surface,
+      border_bottom: color.line,
+    ) {
+      IconButton(icon: .arrow_left, label: "All games", on click => leave())
+      Heading(about.name, level: 1, font: font.heading)
+      Sizes<P>(params: game.params, on pick(params) => start(params), on custom => show(.custom))
+      Spacer()
+      if is_wide {
+        Button(use Quiet, icon: .rotate_ccw, disabled: !game.can_restart, on click => do(.restart)) {
+          "Restart"
+        }
+        Button(use Quiet, icon: .lightbulb, on click => do(.solve)) { "Solve" }
+        steps()
+        Button(use Primary, icon: .plus, on click => do(.new_game)) { "New puzzle" }
+      }
+      more()
+    }
+    Row(width: .fill, fill: true) {
+      Column(
+        fill: true,
+        height: .fill,
+        pad: if is_wide { space.lg } else { space.sm },
+        gap: space.sm,
+        align: .center,
+      ) {
+        Box(id: "board", width: .fill, fill: true) {
+          Board(game: game, on input(i) => play(i), on key(k) => pressed(k))
+        }
+        Row(gap: space.sm, height: control.height, align: .center, live: .polite) {
+          if let text = game.position.ending() { Badge(text, tone: .success, icon: .check) }
+          Text(game.position.status(game.hand), color: color.text_muted)
+        }
+      }
+      if is_wide {
+        Scroll(width: 300px, height: .fill, background: color.surface, border_start: color.line) {
+          Rules(about: about, pad: space.lg)
+        }
+      }
+    }
+    if !is_wide {
+      Row(width: .fill, pad: space.sm, gap: space.sm, background: color.surface, border_top: color.line) {
+        steps()
+        Spacer()
+        Button(use Primary, icon: .plus, on click => do(.new_game)) { "New puzzle" }
+      }
+    }
+    match panel {
+      case custom => SettingsDialog(
+        title: "${about.name} in another size",
+        settings: game.params.settings(),
+        action: "New puzzle",
+        check: s => game.params.with_settings(s).fault(true),
+        on accept(s) {
+          panel = none
+          start(game.params.with_settings(s))
+        },
+        on close => panel = none,
+      )
+      case preferences => SettingsDialog(
+        title: "Preferences",
+        settings: game.preferences,
+        action: "Save",
+        check: _ => none,
+        on accept(s) => prefer(s),
+        on close => panel = none,
+      )
+      case id => IdDialog(
+        id: game.id,
+        seed_id: game.seed_id,
+        problem: id_problem,
+        on accept(text, naming) => open(text, naming),
+        on close => panel = none,
+      )
+      case help =>
+        Sheet(title: "How to play", edge: .window_bottom, on close => panel = none) { Rules(about: about) }
+      case none {}
+    }
+  }
+
+  func more() -> View =
+    Button(
+      use Quiet,
+      icon: .ellipsis,
+      label: "More",
+      pad_x: space.sm,
+      expanded: has_menu,
+      on click => has_menu = !has_menu,
+    ) {
+      if has_menu {
+        Menu(label: "More", on close => has_menu = false) {
+          if !is_wide {
+            MenuItem("How to play", icon: .circle_question_mark, on click => show(.help))
+            MenuItem("Solve", icon: .lightbulb, on click => do(.solve))
+            MenuItem("Restart", icon: .rotate_ccw, disabled: !game.can_restart, on click => do(.restart))
+            MenuLine()
+          }
+          MenuItem("Game ID and seed…", icon: .hash, on click => show(.id))
+          if game.position.text() != none {
+            MenuItem("Copy as text", icon: .copy, on click => copy_text())
+          }
+          MenuItem("Save to a file…", icon: .save, on click => save())
+          MenuItem("Open a file…", icon: .folder_open, on click => load())
+          MenuLine()
+          MenuItem("Preferences…", icon: .settings_2, on click => show(.preferences))
+        }
+      }
+    }
+
+  func steps() -> View {
+    IconButton(icon: .undo_2, label: "Undo", disabled: !game.can_undo, on click => do(.undo))
+    IconButton(icon: .redo_2, label: "Redo", disabled: !game.can_redo, on click => do(.redo))
+  }
+}
+
+/// The sizes that a game offers, and the way to others.
+component Sizes<P: Params> {
+  property params: P
+  event pick(params: P)
+  event custom()
+
+  MenuButton(label: params.title()) {
+    for preset in P.presets() key preset.title() {
+      MenuItem(
+        preset.title(),
+        checked: preset.encoded(true) == params.encoded(true),
+        on click => pick(preset),
+      )
+    }
+    MenuLine()
+    MenuItem("Another size…", icon: .sliders_horizontal, on click => custom())
+  }
+}
+
+/// What to do, and with which keys and buttons.
+component Rules {
+  property about: About
+
+  Column(gap: space.lg) {
+    Text(about.goal)
+    Column(gap: space.sm, font: font.small) {
+      for (key, what) in about.controls.concat(shared_controls) key key {
+        Row(gap: space.md, align: .start) {
+          Text(key, width: 104px, font: font.small.with(weight: 600))
+          Text(what, fill: true, color: color.text_muted)
+        }
+      }
+    }
+  }
+}
+
+const shared_controls: List<(string, string)> =
+  [("U and R", "undo and redo"), ("N", "a new puzzle"), ("Q", "back to all games")]

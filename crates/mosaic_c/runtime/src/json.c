@@ -152,6 +152,11 @@ void mos_json_f64(mos_writer *w, double x) {
   if (isfinite(x)) mos_json_raw(w, text, mos_write_f64(text, x));
   else MOS_JSON_RAW(w, "null");
 }
+void mos_json_f32(mos_writer *w, float x) {
+  char text[MOS_NUMBER_ROOM];
+  if (isfinite(x)) mos_json_raw(w, text, mos_write_f32(text, x));
+  else MOS_JSON_RAW(w, "null");
+}
 void mos_json_i64(mos_writer *w, int64_t x) {
   char text[MOS_NUMBER_ROOM];
   mos_json_raw(w, text, mos_write_i64(text, x));

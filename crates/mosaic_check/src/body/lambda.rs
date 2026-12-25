@@ -8,6 +8,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
+use crate::again::{Before, is_inside, keep};
 use crate::checker::Mention;
 use crate::comps::CellInfo;
 use crate::decl::{FuncInfo, Owner};
@@ -37,14 +38,7 @@ struct Shape {
 
 /// What was there before a lambda was checked for the first time.
 struct Mark {
-    diagnostics: usize,
-    references: usize,
-    types: usize,
-    definitions: usize,
-    unused: usize,
-    stale: usize,
-    passed: usize,
-    proofs: usize,
+    found: Before,
     unknown: Set<Symbol>,
     needs_wrong: bool,
     comps: usize,
@@ -86,7 +80,7 @@ impl<'a> Body<'_, 'a> {
                 } else if again {
                     self.unknown_type(
                         span,
-                        "the result of this lambda",
+                        "the result of this lambda has",
                         "`let f: (int) -> int = …`",
                     );
                     return self.error(span);
@@ -480,7 +474,7 @@ impl<'a> Body<'_, 'a> {
             } else if let Some(none) = returned.iter().find(|r| !r.has_type) {
                 self.unknown_type(
                     none.part.span,
-                    "the result of this lambda",
+                    "the result of this lambda has",
                     "`let f: (int) -> int? = …`",
                 );
                 return (TypeTable::ERROR, false);
@@ -514,14 +508,7 @@ impl<'a> Body<'_, 'a> {
         Mark {
             comps: self.c.comps.len(),
             around: around.unwrap_or_default(),
-            diagnostics: self.c.diagnostics.len(),
-            references: self.c.index.references.len(),
-            types: self.c.index.types.len(),
-            definitions: self.c.index.definitions.len(),
-            unused: self.c.pending_unused.len(),
-            stale: self.c.pending_stale.len(),
-            passed: self.c.passed.len(),
-            proofs: self.c.pending_proofs.len(),
+            found: self.c.before(),
             unknown: self.unknown.clone(),
             needs_wrong: self.needs_wrong,
         }
@@ -530,34 +517,9 @@ impl<'a> Body<'_, 'a> {
     /// Takes back everything that was found in a lambda. What was found elsewhere meanwhile, in constants that it mentions,
     /// stays.
     fn undo(&mut self, mark: Mark, span: Span, frame: &Frame) {
-        fn keep<T>(all: &mut Vec<T>, from: usize, stays: impl Fn(&T) -> bool) {
-            let new = all.split_off(from);
-            all.extend(new.into_iter().filter(stays));
-        }
-        let inside = |s: Span| s.file == span.file && span.start <= s.start && s.end <= span.end;
         let c = &mut *self.c;
-        keep(&mut c.diagnostics, mark.diagnostics, |d| !inside(d.span));
-        keep(&mut c.index.references, mark.references, |(s, _)| {
-            !inside(*s)
-        });
-        keep(&mut c.index.types, mark.types, |(s, _)| !inside(*s));
-        keep(&mut c.pending_unused, mark.unused, |p| {
-            !inside(p.diagnostic.span)
-        });
-        keep(&mut c.pending_stale, mark.stale, |p| {
-            !inside(p.diagnostic.span)
-        });
-        keep(&mut c.passed, mark.passed, |p| !inside(p.span));
-        keep(&mut c.pending_proofs, mark.proofs, |p| {
-            !inside(p.value.span)
-        });
-        let definitions = &mut c.index.definitions.raw;
-        if definitions[mark.definitions..]
-            .iter()
-            .all(|d| inside(d.span))
-        {
-            definitions.truncate(mark.definitions);
-        }
+        c.take_back(mark.found, span);
+        let inside = |s: Span| is_inside(s, span);
         if let Some((comp, _)) = self.inside {
             let [blocks, codes, loops, sizes] = mark.around;
             for block in &mut c.program.comps[comp].blocks.raw[blocks..] {

@@ -8,16 +8,21 @@
 //! around arrive there as cells, which [`Shown`] keeps track of.
 
 mod answer;
+mod app;
 mod args;
 mod bind;
 mod block;
 mod call;
+mod dead;
+mod fit;
 mod handler;
 mod literal;
 mod native;
+mod render;
 mod root;
 mod sheet;
 mod style;
+mod template;
 mod text;
 
 use mosaic_base::{Span, Symbol};
@@ -26,6 +31,11 @@ use mosaic_ir::{
     Ty, TyId, TypeTable, View,
 };
 use mosaic_syntax::ast::Ident;
+
+pub(super) use app::InRoute;
+pub(super) use dead::Written;
+pub(crate) use sheet::Styling;
+pub(super) use sheet::moved;
 
 use super::{Body, Ret, VarId};
 use crate::checker::Checker;

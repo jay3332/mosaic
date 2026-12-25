@@ -41,7 +41,7 @@ export component Checkout {
         Heading("Your order", level: 2)
         Row {
           Text("Total", fill: true)
-          Text("${cents / 100}.${(cents % 100).padded(2)} €", font: font.label.numeric)
+          Text((float(cents) / 100.0).money("EUR"), font: font.label.numeric)
         }
         Button(use Primary, on click => pay()) { "Pay" }
       }

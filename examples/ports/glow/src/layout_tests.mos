@@ -1,0 +1,169 @@
+//! Tests for the layout. Many of the expected lines are those of Glamour, which draws Markdown for the original.
+
+import blocks.{parse}
+import layout.{Paper, laid_out, laid_out_code}
+import pieces.{Piece, Style}
+
+/// The lines without margins, and without the empty ones above and below.
+func read(text: string, width: int = 40, base: string = "") -> string {
+  let paper = Paper(width: width + 4, base: base)
+  let lines = laid_out(parse(text), paper).map(line => line.text)
+  return lines.slice(1, lines.count - 1).map(line => trimmed(line.slice(2))).join("\n")
+}
+
+/// Without the spaces at the end, and with `~` for those that don't break.
+func trimmed(line: string) -> string {
+  var line = line
+  while line.ends_with(" ") { line = line.slice(0, line.count - 1) }
+  return line.replace("\u{A0}", with: "~")
+}
+
+func pieces(text: string) -> List<Piece> {
+  let lines = laid_out(parse(text), Paper(width: 80))
+  return lines[1].pieces.slice(1)
+}
+
+test "an empty document" {
+  expect laid_out(parse(""), Paper(width: 80)).map(line => line.text) == ["", ""]
+  expect read("<!-- nothing -->") == ""
+}
+
+test "one empty line between blocks" {
+  expect read("a\n\n\n\nb\n***\nc\n<!-- d -->\n# e") == "a\n\nb\n\n--------\n\nc\n\n~e~"
+}
+
+test "words wrap" {
+  expect read("one two three four", width: 9) == "one two\nthree\nfour"
+  expect read("one\ntwo  \nthree\\\nfour") == "one two\nthree\nfour"
+  expect read("abcdefghijkl", width: 5) == "abcde\nfghij\nkl"
+  let kept = laid_out(parse("one\ntwo"), Paper(width: 80, keeps_line_breaks: true))
+  expect kept.map(line => line.text) == ["", "  one", "  two", ""]
+}
+
+test "no width" {
+  let lines = laid_out(parse("${"a ".repeated(99)}\n\nb|c\n-|-\nd|e"), Paper(width: 0)).map(line => line.text)
+  expect lines[1] == "  ${"a ".repeated(98)}a"
+  expect lines.slice(3) == ["   b │ c ", "  ───┼───", "   d │ e ", ""]
+}
+
+test "headings" {
+  expect read("# a\n## b\n### c\n#### d\n##### e\n###### f")
+    == "~a~\n\n## b\n\n### c\n\n#### d\n\n##### e\n\n###### f"
+  expect pieces("# a *b*")
+    == [
+      Piece("\u{A0}a ", Style(ink: .title, is_bold: true)),
+      Piece("b", Style(ink: .title, is_bold: true, is_italic: true)),
+      Piece("\u{A0}", Style(ink: .title, is_bold: true)),
+    ]
+  expect pieces("###### a")[0].style == Style(ink: .small_heading)
+  let lines = laid_out(parse("## a b\nc"), Paper(width: 8))
+  expect lines.map(line => line.level) == [0, 2, 2, 0, 0, 0]
+}
+
+test "quotes" {
+  expect read("> a b\n>\n> > c\n>\n>     d", width: 5) == "│ a b\n│\n│ │ c\n│\n│   d"
+  // Wrapped lines have the line at their side too.
+  expect read("> one two three", width: 9) == "│ one two\n│ three"
+}
+
+test "lists" {
+  expect read("- a\n- b\n  - c\n    - d\n- e") == "• a\n• b\n  • c\n    • d\n• e"
+  expect read("9. a\n1. b\n   - c") == "9. a\n10. b\n  • c"
+  expect read("- [x] a\n- [ ] b\n- c") == "[✓] a\n[ ] b\n• c"
+  expect read("- one two three", width: 9) == "• one two\n  three"
+  expect read("- a\n\n  b\n- c") == "• a\n\n  b\n\n• c"
+  expect read("- a\n\n- b") == "• a\n• b"
+  expect read("- a\n\n      b") == "• a\n\n    b"
+  expect read("-\n- a") == "•\n• a"
+  expect read("- - a") == "•\n  • a"
+}
+
+test "definitions" {
+  expect read("a\n: b c d\n: e", width: 6) == "a\n🠶 b c\n  d\n🠶 e"
+}
+
+test "code" {
+  expect read("```\na\n\n  b\n```") == "  a\n\n    b"
+  expect read("```\nabcdef\n```", width: 5) == "  abc\n  def"
+  expect read("a `b` `c d e`", width: 9) == "a ~b~ ~c\nd e~"
+}
+
+test "HTML" {
+  expect read("<p>\n  a &lt;\n</p>\n\nb<br>c <kbd>d</kbd>") == "a <\n\nbc d"
+}
+
+test "links" {
+  expect read("[a](https://b.c) [d](#e) <f@g.h> https://i.j") == "a d f@g.h https://i.j"
+  expect pieces("[a](https://b.c)")
+    == [Piece("a", Style(ink: .link_text, is_bold: true, is_underlined: true, link: "https://b.c"))]
+  expect pieces("[a](#b)") == [Piece("a", Style(ink: .link_text, is_bold: true))]
+  let from_web = laid_out(parse("[a](b.md)"), Paper(width: 80, base: "https://c.d/e/"))
+  expect from_web[1].pieces[1].style.link == "https://c.d/e/b.md"
+}
+
+test "images" {
+  expect read("![a](b.png) ![](c.png)", base: "d/") == "Image: a → d/b.png d/c.png"
+  let badge = pieces("[![a](b.svg)](https://c.d)")
+  expect badge.map(p => p.style.ink) == [.image_text, .body, .image]
+  expect badge[2].text == "b.svg" && badge[2].style.link == "https://c.d"
+}
+
+test "a table fills the width" {
+  let markdown = "| Label | Value | URL |\n| --- | --- | --- |\n| First | foo | https://charm.sh |"
+  expect read(markdown, width: 46)
+    == [
+      " Label         │ Value         │ URL",
+      "───────────────┼───────────────┼──────────────",
+      " First         │ foo           │ charm.sh[1]",
+      "",
+      "[1]: charm.sh https://charm.sh",
+    ].join("\n")
+}
+
+test "a wide table is made narrower" {
+  let markdown = """
+    | Dependency | Installation | Operation |
+    | --- | --- | --- |
+    | file, coreutils (cp, mv, rm), xargs | base | file type, copy, move and remove |
+    | [atool](https://a.b) | optional | |
+    """
+  expect read(markdown, width: 50)
+    == [
+      " Dependency           │ Insta… │ Operation",
+      "──────────────────────┼────────┼──────────────────",
+      " file, coreutils (cp, │ base   │ file type, copy,",
+      " mv, rm), xargs       │        │ move and remove",
+      " atool[1]             │ option │",
+      "                      │ al     │",
+      "",
+      "[1]: atool https://a.b",
+    ].join("\n")
+}
+
+test "sides of columns" {
+  expect read("a|b|c\n:-|:-:|-:\n1|2|3", width: 23)
+    == " a     │   b   │     c\n───────┼───────┼───────\n 1     │   2   │     3"
+}
+
+test "links and images in a table" {
+  let markdown = "a|b\n-|-\n[x](u)|[x](u) [y](v)\n![p](q)|<https://github.com/o/r/issues/7>"
+  expect read(markdown, width: 41)
+    == [
+      " a                  │ b",
+      "────────────────────┼────────────────────",
+      " x[1]               │ x[1] y[2]",
+      " Image: p[1]        │ o/r#7[3]",
+      "",
+      "[1]: x u",
+      "[2]: y v",
+      "[3]: o/r#7 https://github.com/o/r/issues…",
+      "",
+      "[1]: Image: p → q",
+    ].join("\n")
+}
+
+test "a file of code" {
+  let lines = laid_out_code("func a() {\r\n\treturn\n}\n", "go")
+  expect lines.map(line => line.text) == ["  func a() {", "      return", "  }"]
+  expect laid_out_code("", "go").map(line => line.text) == ["  "]
+}

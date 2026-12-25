@@ -67,7 +67,7 @@ mod platform;
 #[path = "android/mod.rs"]
 mod platform;
 
-pub use app::{App, PixelFormat, Target};
+pub use app::{App, PixelFormat, Shift, Target};
 pub use event::{
     Appearance, Button, Buttons, Drop, Event, Ime, Key, Notice, Pointer, PointerKind, PointerPhase,
     RequestId, Wheel, WheelPhase, WheelUnit, WindowState,

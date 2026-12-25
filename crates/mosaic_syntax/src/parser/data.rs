@@ -75,7 +75,7 @@ impl Parser<'_> {
             self.declare(name, Case::Snake, "field");
             name
         } else {
-            self.reserved_name()
+            self.reserved_field()
         };
         let optional = self.question_before_colon();
         self.expect(T::Colon);
@@ -129,6 +129,8 @@ impl Parser<'_> {
                         self.intrinsic_value();
                     }
                     None
+                } else if self.at(T::LBrace) && !name.name.is_empty() {
+                    Some(self.block_after(name, "`computed`"))
                 } else if self.expect(T::Eq) {
                     Some(self.beside(|p| p.expr_after("`=`")))
                 } else {

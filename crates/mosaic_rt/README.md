@@ -54,6 +54,7 @@ Nobody pays for what is left out.
 | `gpu` | painting with the graphics processor |
 | `shaping` | Arabic, Hindi and others, ligatures, text from right to left |
 | `picture-emoji` | emoji of fonts that have them as pictures, as on Linux and Android |
+| `locale` | numbers, dates, units and lists in the languages of the program. Always there with the others; by itself it is what tests of functions need |
 | `images` | all formats of pictures: `png`, `jpeg`, `webp`, `gif`, `svg` |
 | `bundled-fonts` | Inter and JetBrains Mono inside of the program |
 | `test-host` | only for the tests of this crate |
@@ -77,10 +78,10 @@ memory is AppKit's there. A window of 960 × 640 with 2 pixels per point, on an 
 | | Memory at most | Instructions until the end |
 |---|---:|---:|
 | the smallest program with an empty window, in Objective-C | 20.0 MB | 739 million |
-| `hello.c` | 37.3 MB | 701 million |
-| `hello.c`, with `gpu` | 57.4 MB | 943 million |
+| `hello.c` | 27.7 MB | 693 million |
+| `hello.c`, with `gpu` | 49.2 MB | 715 million |
 
-What Mosaic adds are two pictures of the window with 9.8 MB each: the one that is shown, and the one that is painted.
+Of what Mosaic adds, 9.8 MB are the picture of the window: the painter writes straight into the memory that is shown. While something moves there are up to three of them that take turns, because the display still reads the last one. When nothing moves any more, macOS gets the memory of the others back.
 
 Without any of them only `mosaic_rt::notices` is left, for tools: `notices(target, features, has_icons)` lists the licenses of everything that ends up in a program, and `as_text` writes them as one text. `tools/notices.py` makes the list from what Cargo knows. Run it after a change of the dependencies; `--check` only looks.
 
@@ -134,6 +135,7 @@ What takes time runs on another thread: files, HTTP, decoding of pictures. The r
 | `host.rs`, `events.rs` | what the scene asks of the program |
 | `turns.rs` | windows, input, frames, timers and results, always in the same order |
 | `ops.rs` | what goes on while the program does something else |
+| `foreign.rs` | async functions of foreign libraries, on threads of their own |
 | `images.rs`, `services/` | pictures, and the platform |
 | `front/` | windows, terminals, scripts, browsers |
 | `web/mosaic.js`, `web/include` | the page around a program for WebAssembly, and the headers of C that it needs |

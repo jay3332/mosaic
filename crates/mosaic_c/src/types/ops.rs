@@ -18,7 +18,12 @@ impl Cx<'_> {
     /// The operation that gives the same results for a type and is used by more types.
     fn simplest(&self, op: Op, ty: TyId) -> Op {
         match op {
-            Op::SameKey if !self.has_float(ty) => Op::Eq,
+            // Sets always compare their items as keys.
+            Op::SameKey
+                if !self.has_float(ty) || matches!(self.layouts.get(ty).repr, Repr::Set(_)) =>
+            {
+                Op::Eq
+            }
             Op::Same if !self.has_float(ty) && !self.has_map(ty) => Op::Eq,
             _ => op,
         }

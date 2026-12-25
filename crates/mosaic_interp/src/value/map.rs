@@ -107,6 +107,12 @@ impl Table {
 }
 
 impl Map {
+    /// See [`Value::shared`].
+    pub(crate) fn shared(&self) -> Option<(usize, usize)> {
+        let table = self.0.as_ref()?;
+        Some((Rc::as_ptr(table).addr(), Rc::strong_count(table)))
+    }
+
     /// An empty map.
     pub const fn new() -> Self {
         Self(None)
@@ -184,6 +190,11 @@ impl Map {
 }
 
 impl Set {
+    /// See [`Value::shared`].
+    pub(crate) fn shared(&self) -> Option<(usize, usize)> {
+        self.0.shared()
+    }
+
     /// An empty set.
     pub const fn new() -> Self {
         Self(Map::new())

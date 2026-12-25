@@ -1,8 +1,12 @@
 //! What every part of the generator looks at: the program, and everything that was decided about it before any text is written.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+use crate::maps::{HashMap, HashSet};
 
 use crate::known::Known;
+use crate::parallel::beside;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::effects::{self, Effects};
 use mosaic_ir::uses::Calls;
@@ -102,6 +106,8 @@ pub struct Cx<'p> {
     pub values_fx: HashMap<TyId, Fx>,
     /// Names of the functions that work on lanes.
     pub lane_names: HashSet<String>,
+    /// Functions of the library that need the tables of the program's languages, as far as something calls them.
+    pub(crate) language_calls: Mutex<BTreeSet<&'static str>>,
 }
 
 /// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
@@ -159,18 +165,24 @@ const MADE: &[&str] = &[
 impl<'p> Cx<'p> {
     /// Looks at a program that went through [`mosaic_ir::mono`] and [`mosaic_ir::opt`].
     pub fn new(program: &'p Program, sources: &'p SourceMap, options: &'p Options) -> Self {
-        let mut names = Names::default();
-        let layouts = Layouts::new(program, &mut names);
-        let funcs = func_names(program, &mut names);
-        let globals = program
-            .globals
-            .iter()
-            .map(|g| names.unique(func_name(g.name.as_str())))
-            .collect();
-        let calls = Calls::of(program);
-        let proofs = Known::of(program, !options.develop);
-        let effects = effects::analyze(program);
-        let services = Services::of(program);
+        // Four that need nothing of each other, and take most of the time for large programs.
+        let (proofs, calls, effects, services, (layouts, funcs, globals)) =
+            std::thread::scope(|scope| {
+                let proofs = beside(scope, || Known::of(program, !options.develop));
+                let calls = beside(scope, || Calls::of(program));
+                let effects = beside(scope, || (effects::analyze(program), Services::of(program)));
+                let mut names = Names::default();
+                let layouts = Layouts::new(program, &mut names);
+                let funcs = func_names(program, &mut names);
+                let globals = program
+                    .globals
+                    .iter()
+                    .map(|g| names.unique(func_name(g.name.as_str())))
+                    .collect();
+                let (effects, services) = effects();
+                let named = (layouts, funcs, globals);
+                (proofs(), calls(), effects, services, named)
+            });
         let analysis = Analysis::of(
             program,
             &calls,
@@ -180,7 +192,7 @@ impl<'p> Cx<'p> {
             &options.exports,
         );
         let wrappers = function::wrappers(program, &analysis);
-        let values_fx = HashMap::new();
+        let values_fx = HashMap::default();
         let mut cx = Self {
             program,
             sources,
@@ -195,7 +207,8 @@ impl<'p> Cx<'p> {
             services,
             wrappers,
             values_fx,
-            lane_names: HashSet::new(),
+            lane_names: HashSet::default(),
+            language_calls: Mutex::default(),
         };
         cx.values_fx = closure::values_fx(&cx);
         if program.kernels.iter().any(|k| !k.impls.is_empty()) {

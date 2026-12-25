@@ -6,7 +6,9 @@
 
 SOURCE_DIR holds, from https://github.com/google/fonts/tree/main/ofl, NotoSansArabic.ttf, NotoSansHebrew.ttf,
 NotoSansDevanagari.ttf, Amiri-Regular.ttf and Noto-COLRv1.ttf (notocoloremoji), and NotoColorEmoji.ttf with bitmaps,
-from the Debian package fonts-noto-color-emoji. All are under the SIL Open Font License.
+from the Debian package fonts-noto-color-emoji, and NotoSansCJKjp-Regular.otf from
+https://github.com/notofonts/noto-cjk/tree/main/Sans/OTF/Japanese. All are under the SIL Open Font License. Names of files
+after the two directories limit it to those.
 """
 
 import os
@@ -17,6 +19,8 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
 EMOJI = "😀👍❤👩👧\u200d\ufe0f\U0001f3fd"
+# Brackets, quotation marks and dots, and a few characters to stand around them.
+CJK = "東京水国あいアー!?Aaxy0139 .,()[]{}…·‧・\u3000、。，．：；！？‘’“”「」『』（）〔〕［］｛｝｟｠〈〉《》【】〖〗〘〙〚〛〝〞〟"
 FONTS = {
     "NotoSansArabic.ttf": ("arabic.ttf", [*range(0x620, 0x653), *range(0x660, 0x66A), 0x60C, 0x61F, 0x20, 0x200C, 0x200D]),
     "NotoSansHebrew.ttf": ("hebrew.ttf", [*range(0x5B0, 0x5EB), 0x20, 0x28, 0x29]),
@@ -24,12 +28,15 @@ FONTS = {
     "Amiri-Regular.ttf": ("ligatures.ttf", [ord(c) for c in "fixo- "]),
     "Noto-COLRv1.ttf": ("emoji-colr.ttf", [ord(c) for c in EMOJI]),
     "NotoColorEmoji.ttf": ("emoji-cbdt.ttf", [ord(c) for c in "😀👍\U0001f3fd"]),
+    "NotoSansCJKjp-Regular.otf": ("cjk.otf", [ord(c) for c in CJK]),
 }
 
 
 def main():
-    source, target = sys.argv[1:]
+    source, target, *only = sys.argv[1:]
     for file, (name, chars) in FONTS.items():
+        if only and file not in only:
+            continue
         font = TTFont(os.path.join(source, file), recalcTimestamp=False)
         if "fvar" in font:
             font = instancer.instantiateVariableFont(font, {a.axisTag: a.defaultValue for a in font["fvar"].axes})

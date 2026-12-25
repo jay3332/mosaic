@@ -56,6 +56,7 @@ impl PathSink for Placed<'_> {
 }
 
 /// The box around the shape of a glyph in px, with y going up.
+#[cfg_attr(not(feature = "shaping"), allow(dead_code))]
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub(crate) struct Extent {
     pub left: f32,

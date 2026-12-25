@@ -1,0 +1,309 @@
+//! A reader for Markdown in the terminal: the window, and everything that needs a file, the web or the clipboard.
+
+import actions.{Action, name_of_key}
+import addresses.{without_percent}
+import documents.{Document}
+import guide.{guide}
+import library.{Found, library, reason}
+import look.{Glow, GlowInTerminal, cell_height, cell_width}
+import options.{Command, command_of, options_in_file}
+import pager_view.{PagerView}
+import pages.{AskPage, EditorPage, ErrorPage}
+import session.{Draft, Session}
+import stash_view.{StashView}
+
+app GlowApp {
+  id = "com.example.glow"
+  title = "glow"
+  theme = Glow
+  terminal_theme = GlowInTerminal
+  targets { terminal, linux, macos, windows, web }
+  window Main() { Main() }
+}
+
+/// How long a message stands in the status line.
+const message_time = 3s
+/// How often the open file is looked at. The system can't say when it changes.
+const watch_time = 1s
+
+export component Main {
+  consume clipboard
+  consume clock
+  consume files
+  consume focus
+  consume library
+  consume window
+
+  state session = Session()
+  /// What the wheel has moved without coming to the next line.
+  state turned = 0px
+  /// Counts messages, so that an old one doesn't take a new one away.
+  state messages = 0
+  /// Counts searches: only the last one may add documents.
+  state searches = 0
+  state is_busy = false
+
+  mount {
+    session.options = options_in_file((await files.read("glow.yml")).or(""))
+    await search(session.folder)
+  }
+  mount {
+    while true {
+      await clock.sleep(watch_time)
+      await look_for_changes()
+    }
+  }
+
+  func press(key: string) {
+    if let action = session.press(key) { perform(action) }
+    // The line for the filter had the focus, and is gone.
+    if !session.stash.is_typing { focus.to("keys") }
+  }
+
+  async func perform(action: Action) {
+    match action {
+      case open(document) => await open(document)
+      case close {}
+      case reload => await reload()
+      case search => await search(session.folder)
+      case edit(document) => await edit(document)
+      case copy(text) {
+        clipboard.write_text(text)
+        await say("Copied contents")
+      }
+      case ask {
+        session.answer_problem = ""
+        session.is_asking = true
+      }
+      case quit => window.close()
+    }
+  }
+
+  async func open(document: Document) {
+    let body = await library.read(document)
+    // `esc` may have been pressed, or another one was opened.
+    if session.stash.opening?.path != document.path { return }
+    match body {
+      case ok(text) => session.show(document, text)
+      case error(why) => session.fail(why)
+    }
+  }
+
+  /// Opens a document that a document links to.
+  async func follow(path: string) {
+    // The link has the focus, and goes away with the document.
+    focus.to("keys")
+    let start = session.pager?.document
+    let path = without_percent(path.split("#")[0])
+    let document = Document(path, name: path)
+    let body = await library.read(document)
+    if session.pager?.document != start { return }
+    match body {
+      case ok(text) => session.show(document, text)
+      case error(why) => await say(why)
+    }
+  }
+
+  async func reload() {
+    let document = session.pager?.document else { return }
+    if document.path == "" { return }
+    match await library.read(document) {
+      case ok(text) => if session.pager?.document.path == document.path { session.show(document, text) }
+      case error(why) => await say(why)
+    }
+  }
+
+  async func look_for_changes() {
+    let path = session.watched ?? ""
+    if path == "" || path.contains("://") { return }
+    let text = (await files.read(path)).value else { return }
+    if let pager = session.pager, session.watched == path && pager.body != text {
+      session.show(pager.document, text)
+    }
+  }
+
+  async func search(folder: string) {
+    searches += 1
+    let number = searches
+    session.start_search(folder)
+    let result = await library.search(folder, session.options.shows_all, documents => {
+      if number == searches { session.stash.add(documents) }
+    })
+    if number != searches { return }
+    session.stash.is_loaded = true
+    if let .error(why) = result { session.stash.error = why }
+  }
+
+  async func say(text: string) {
+    messages += 1
+    let number = messages
+    show_message(text)
+    await clock.sleep(message_time)
+    if number == messages { show_message(none) }
+  }
+
+  func show_message(text: string?) {
+    if let pager = session.pager { session.pager = pager.with(message: text) }
+  }
+
+  /// Does what was typed as on the command line.
+  async func answer(line: string) {
+    session.answer_problem = ""
+    match command_of(line, session.options) {
+      case ok(command) => await run(command)
+      case error(why) => session.answer_problem = why
+    }
+  }
+
+  async func run(command: Command) {
+    let options = command.options
+    var folder = if options.shows_all != session.options.shows_all { session.folder } else { none }
+    if let source = command.source, !command.asks_for_help {
+      is_busy = true
+      let found = await library.open(source)
+      is_busy = false
+      // `esc` was pressed in the meantime.
+      if !session.is_asking { return }
+      match found {
+        case ok(.document(document, body)) {
+          session.set_options(options)
+          session.show(document, body)
+        }
+        case ok(.folder(path)) {
+          session.pager = none
+          folder = path
+        }
+        case error(why) {
+          session.answer_problem = why
+          return
+        }
+      }
+    }
+    session.set_options(options)
+    session.is_asking = false
+    if command.asks_for_help { read_guide() }
+    if let folder = folder { await search(folder) }
+  }
+
+  func read_guide() {
+    focus.to("keys")
+    session.show(Document("", name: "guide.md"), guide)
+  }
+
+  async func take(items: List<DropItem>) {
+    // What is in the editor would be lost behind another document.
+    if session.draft != none { return }
+    focus.to("keys")
+    if let .file(name, data) = items.first {
+      session.is_asking = false
+      if let text = string.from_bytes(data) {
+        session.show(Document("", name: name), text)
+      } else {
+        await report("$name isn't a text")
+      }
+    }
+  }
+
+  /// An error: in the status line of a document, or on a page of its own when the list is there.
+  async func report(why: string) {
+    if session.pager != none { await say(why) } else { session.fail(why) }
+  }
+
+  async func edit(document: Document) {
+    if document.path == "" || document.path.contains("://") {
+      await say("Only files in a folder can be edited")
+      return
+    }
+    match await library.read(document) {
+      case ok(text) => session.draft = Draft(document, text)
+      case error(why) => await report(why)
+    }
+  }
+
+  async func save(draft: Draft, text: string) {
+    match await files.write(draft.document.path, text) {
+      case ok {
+        session.draft = none
+        session.stash.set_written(draft.document.path, at: clock.now())
+        if session.pager != none { session.show(draft.document, text) }
+      }
+      case error(e) => session.draft = draft.with(text: text, problem: "unable to write file: ${reason(e)}")
+    }
+  }
+
+  func turn(wheel: Wheel) {
+    turned += wheel.delta.y
+    let lines = (turned / cell_height).truncate()
+    turned -= cell_height * lines
+    if let pager = session.pager {
+      var next = pager
+      next.scroll_to(pager.top + lines)
+      session.pager = next
+    }
+  }
+
+  func measured(size: Size) {
+    session.resize(max((size.width / cell_width).floor(), 1), max((size.height / cell_height).floor(), 1))
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    font: font.code,
+    background: color.surface,
+    on resize(size) => measured(size),
+    on drop(items) => await take(items),
+  ) {
+    if let draft = session.draft {
+      EditorPage(draft: draft, on save(text) => await save(draft, text), on close => session.draft = none)
+    } else if session.is_asking {
+      AskPage(
+        width: session.width,
+        problem: session.answer_problem,
+        is_busy: is_busy,
+        on answer(line) => await answer(line),
+        on close => session.is_asking = false,
+      )
+    } else {
+      Column(
+        id: "keys",
+        width: .fill,
+        height: .fill,
+        focusable: true,
+        autofocus: true,
+        focus_ring: .clear,
+        on key(k) {
+          if session.stash.is_typing && session.pager == none { return false }
+          let key = name_of_key(k)
+          if session.leaves(key) { return false }
+          press(key)
+          return true
+        },
+        on wheel(w) => turn(w),
+      ) {
+        if let pager = session.pager {
+          PagerView(pager: pager, on press(key) => press(key), on follow(path) => await follow(path))
+        } else if session.stash.shows_error {
+          ErrorPage(message: session.stash.error ?? "", on close => press("esc"))
+        } else {
+          StashView(
+            stash: session.stash,
+            folder: session.folder,
+            on press(key) => press(key),
+            on type_filter(text) => session.stash.type_filter(text),
+            on open(document) {
+              let action = session.stash.choose(document)
+              focus.to("keys")
+              if let action = action { await perform(action) }
+            },
+            on go_to(page) => session.stash.move_to(page, session.stash.current.cursor),
+            on choose_section(i) => session.stash.change_section(by: i - session.stash.section),
+            on read_guide => read_guide(),
+            on choose_file =>
+              await take(await files.choose(types: ["md", "markdown", "mdown", "mkdn", "mkd"])),
+          )
+        }
+      }
+    }
+  }
+}

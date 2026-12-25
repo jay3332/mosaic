@@ -30,5 +30,7 @@ const units = [16px, 1.5h, 50%, 200ms, 90deg, 1fr, 1.05x, -4px]
 const remainder = 10 % 3
 const range = 1..9
 const half_open = 0..<n
+const in_hex = 0xc2..0xdf
+const in_binary = 0b00..0b11
 const colors = [#ffffff, #1a73e8, #1a73e880]
 const constants = (true, false, none, self.none, a.true)

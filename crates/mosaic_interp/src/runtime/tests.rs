@@ -49,6 +49,7 @@ impl Runtime {
         }
         self.look = Look::default();
         self.usual.is_still = true;
+        self.is_test = true;
         let test = &program.tests[test];
         let done = self
             .provide_around(test)

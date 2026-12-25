@@ -68,6 +68,8 @@ component ProductPage {
 For small differences use a rule instead of two trees: `Row(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 `self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout` and `Page` already adapt.
 
+What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. `self.width < 640px` in two components are two questions. Look at the widths between the usual ones, too.
+
 ## A layout of your own
 
 When no container fits: `arrange` places the children and gives the size of the whole.
@@ -96,6 +98,8 @@ It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
 - Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"  if open { Menu(on close => open = false) { … } } }`.
 - Dialogs and sheets: anywhere, behind an `if`. Never build one from `Box` and `z`.
 - `sticky: .top` keeps a heading visible inside its `Scroll`.
+- What lies in front takes every press, also where it is empty. Make a box for messages as small as the message.
+- A cover, `Box(width: .fill, height: .fill, …)`, makes the `Box` around it as high as the window. Give that one `height: .hug`.
 
 ## When it looks wrong
 

@@ -1,0 +1,47 @@
+//! Chance, as `rtweekend.h` has it. The other things in that file are in the language: `infinity` is `float.infinity`, and an angle is a
+//! `deg`, so that nobody has to turn degrees into radians.
+
+/// Numbers that look like chance, and are the same for the same seed.
+///
+/// C++ leaves it open what `std::rand` gives. This is what Microsoft's library does. With it, and with the seed 1 that `rand` starts
+/// with, the balls of the final scene are where they are in the picture of the book.
+export struct Random {
+  seed: int = 1
+
+  /// From 0 up to but not including 1, in steps of 1/32768.
+  mutating func float() -> float {
+    seed = wrapping_add(wrapping_mul(seed, 214013), 2531011)
+    return float((seed >> 16) & 0x7fff) / 32768.0
+  }
+
+  /// From `low` up to but not including `high`.
+  mutating func between(low: float, high: float) -> float = low + (high - low) * self.float()
+}
+
+test "rand gives the numbers of Microsoft's library" {
+  var random = Random()
+  // The first five numbers with the seed 1 are 41, 18467, 6334, 26500 and 19169.
+  for whole in [41.0, 18467.0, 6334.0, 26500.0, 19169.0] { expect random.float() == whole / 32768.0 }
+}
+
+test "random_double stays between its ends" {
+  var random = Random(seed: 7)
+  var (least, most, sum) = (1.0, 0.0, 0.0)
+  for _ in 0..<20000 {
+    let x = random.float()
+    least = min(least, x)
+    most = max(most, x)
+    sum += x
+  }
+  expect least >= 0.0 && least < 0.001
+  expect most < 1.0 && most > 0.999
+  expect (sum / 20000.0 - 0.5).abs() < 0.01
+}
+
+test "random_double(min, max) is a part of the way from one to the other" {
+  var plain = Random(seed: 99)
+  var ranged = Random(seed: 99)
+  for _ in 0..<100 {
+    expect ranged.between(-1.0, 3.0) == -1.0 + 4.0 * plain.float()
+  }
+}

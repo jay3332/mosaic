@@ -1,0 +1,411 @@
+//! From the words of a statement to its tree.
+
+import bytes.{from_hex}
+import small.trees.{Choice, Column, Expr, Query, Source, Statement, Term}
+import small.values.{read_number}
+import small.words.{Word, words_of}
+
+/// Words that can't be a name without quotes.
+const reserved: List<string> = [
+  "select", "from", "where", "group", "order", "by", "limit", "offset", "having", "union", "join", "on", "as",
+  "and", "or", "not", "is", "in", "between", "null", "isnull", "notnull", "insert", "into", "values",
+  "create", "table", "drop", "delete", "update", "set", "distinct", "case", "when", "then", "else", "end",
+  "primary", "unique", "check", "references", "constraint", "default", "foreign", "exists", "collate",
+]
+
+/// What SQLite can do and this engine can't, so that nobody takes it for a mistake of their own.
+const beyond: List<string> = [
+  "alter", "analyze", "attach", "case", "cast", "collate", "cross", "detach", "distinct", "except", "exists",
+  "explain", "full", "glob", "having", "index", "inner", "intersect", "join", "left", "match", "natural",
+  "over", "regexp", "reindex", "release", "replace", "returning", "right", "savepoint", "select", "temp",
+  "temporary", "trigger", "union", "vacuum", "view", "virtual", "with", "without",
+]
+
+/// Types that are always shown in upper case.
+const standard: List<string> = ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]
+
+/// How strongly signs hold their two sides together.
+func strength(sign: string) -> int = match sign {
+  case "or" => 1
+  case "and" => 2
+  case "=" | "==" | "!=" | "<>" | "is" | "in" | "like" | "between" | "not" | "isnull" | "notnull" => 4
+  case "<" | "<=" | ">" | ">=" => 5
+  case "+" | "-" => 6
+  case "*" | "/" | "%" => 7
+  case "||" => 8
+  case _ => 0
+}
+
+export struct Parser {
+  sql: string
+  words: List<Word>
+  at: int = 0
+
+  static func of(sql: string) -> Parser = Parser(sql, words_of(sql))
+
+  computed next: Word = words[min(at, words.count - 1)]
+
+  func problem() -> string {
+    if next.kind is .end { return "incomplete input" }
+    let raw = sql.slice(next.start, next.end)
+    if raw == "(" && words[at + 1].key == "select" {
+      return "SELECT inside of another is more than the small engine knows"
+    }
+    if next.kind is .wrong { return "unrecognized token: \"$raw\"" }
+    if beyond.contains(next.key) {
+      return "${next.key.upper()} is more than the small engine knows"
+    }
+    return "near \"$raw\": syntax error"
+  }
+
+  func is_next(key: string) -> bool = next.key == key
+
+  mutating func takes(key: string) -> bool {
+    if next.key != key { return false }
+    at += 1
+    return true
+  }
+
+  mutating func needs_all(keys: List<string>) -> Result<void, string> {
+    for key in keys {
+      if !takes(key) { return .error(problem()) }
+    }
+    return .ok
+  }
+
+  mutating func name() -> Result<string, string> {
+    let word = next
+    let fits = word.kind is .name || (word.kind is .plain && !reserved.contains(word.key))
+    if !fits { return .error(problem()) }
+    at += 1
+    return .ok(word.text)
+  }
+
+  /// The next statement, or `none` at the end of the text.
+  mutating func statement() -> Result<Statement?, string> {
+    while takes(";") {}
+    if next.kind is .end { return .ok(none) }
+    let statement = match next.key {
+      case "create" => create()?
+      case "drop" => drop()?
+      case "insert" => insert()?
+      case "update" => update()?
+      case "delete" => delete()?
+      case "select" => Statement.select(query()?)
+      case "pragma" => pragma()?
+      case "begin" => transaction(.begin)
+      case "commit" | "end" => transaction(.commit)
+      case "rollback" => transaction(.rollback)
+      case _ => return .error(problem())
+    }
+    if !is_next(";") && !(next.kind is .end) { return .error(problem()) }
+    return .ok(statement)
+  }
+
+  mutating func transaction(what: Statement) -> Statement {
+    at += 1
+    takes("deferred")
+    takes("immediate")
+    takes("exclusive")
+    takes("transaction")
+    return what
+  }
+
+  mutating func create() -> Result<Statement, string> {
+    needs_all(["create", "table"])?
+    let if_missing = takes("if")
+    if if_missing { needs_all(["not", "exists"])? }
+    let start = next.start
+    let table = name()?
+    needs_all(["("])?
+    var columns: List<Column> = []
+    while true {
+      if ["primary", "unique", "check", "foreign", "constraint"].contains(next.key) {
+        let keys = table_rule()?
+        for (i, key) in keys.enumerated() {
+          columns = columns.map(c => if c.name.lower() == key.lower() { c.with(key: i + 1) } else { c })
+        }
+      } else {
+        columns.push(column()?)
+      }
+      if !takes(",") { break }
+    }
+    needs_all([")"])?
+    let sql = "CREATE TABLE ${self.sql.slice(start, words[at - 1].end)}"
+    return .ok(.create(table, columns, sql, if_missing))
+  }
+
+  mutating func column() -> Result<Column, string> {
+    var column = Column(name()?)
+    let start = next.start
+    var end = start
+    while next.kind is .name
+        || (next.kind is .plain && !reserved.contains(next.key) && !is_next("generated")) {
+      end = next.end
+      at += 1
+      if is_next("(") { end = skip_group()? }
+    }
+    let kind = sql.slice(start, end)
+    column.kind = if standard.contains(kind.upper()) { kind.upper() } else { kind }
+    // Of the rules behind the type, only these two do something here.
+    while !is_next(",") && !is_next(")") {
+      if next.kind is .end | .wrong { return .error(problem()) }
+      if is_next("not") && words[at + 1].key == "null" { column.is_required = true }
+      if is_next("primary") { column.key = 1 }
+      if is_next("(") { skip_group()? } else { at += 1 }
+    }
+    return .ok(column)
+  }
+
+  /// A rule for the whole table. Gives the names of the primary key, if it is about that.
+  mutating func table_rule() -> Result<List<string>, string> {
+    var keys: List<string> = []
+    while !is_next(",") && !is_next(")") {
+      if next.kind is .end | .wrong { return .error(problem()) }
+      if is_next("primary") {
+        needs_all(["primary", "key", "("])?
+        keys.push(name()?)
+        while takes(",") { keys.push(name()?) }
+        needs_all([")"])?
+      } else if is_next("(") {
+        skip_group()?
+      } else {
+        at += 1
+      }
+    }
+    return .ok(keys)
+  }
+
+  /// Goes behind the `)` that belongs to the next `(`, and gives its end.
+  mutating func skip_group() -> Result<int, string> {
+    var depth = 0
+    while true {
+      if next.kind is .end | .wrong { return .error(problem()) }
+      if is_next("(") { depth += 1 }
+      if is_next(")") { depth -= 1 }
+      at += 1
+      if depth == 0 { return .ok(words[at - 1].end) }
+    }
+  }
+
+  mutating func drop() -> Result<Statement, string> {
+    needs_all(["drop", "table"])?
+    let if_there = takes("if")
+    if if_there { needs_all(["exists"])? }
+    return .ok(.drop(name()?, if_there))
+  }
+
+  mutating func insert() -> Result<Statement, string> {
+    needs_all(["insert", "into"])?
+    let table = name()?
+    var columns: List<string> = []
+    if takes("(") {
+      columns.push(name()?)
+      while takes(",") { columns.push(name()?) }
+      needs_all([")"])?
+    }
+    needs_all(["values"])?
+    var rows: List<List<Expr>> = []
+    while rows.is_empty || takes(",") {
+      needs_all(["("])?
+      rows.push(expressions()?)
+      needs_all([")"])?
+    }
+    return .ok(.insert(table, columns, rows))
+  }
+
+  mutating func update() -> Result<Statement, string> {
+    needs_all(["update"])?
+    let table = name()?
+    needs_all(["set"])?
+    var changes: List<(string, Expr)> = []
+    while changes.is_empty || takes(",") {
+      let column = name()?
+      needs_all(["="])?
+      changes.push((column, expression()?))
+    }
+    return .ok(.update(table, changes, if takes("where") { expression()? } else { none }))
+  }
+
+  mutating func delete() -> Result<Statement, string> {
+    needs_all(["delete", "from"])?
+    let table = name()?
+    return .ok(.delete(table, if takes("where") { expression()? } else { none }))
+  }
+
+  /// `pragma table_info(t)` is a query. All others are settings, and do nothing.
+  mutating func pragma() -> Result<Statement, string> {
+    needs_all(["pragma"])?
+    let setting = name()?
+    if setting.lower() == "table_info" && takes("(") {
+      let argument = next.text
+      at += 1
+      needs_all([")"])?
+      let source = Source("pragma_table_info", argument: argument)
+      return .ok(.select(Query([Choice(.star)], source: source)))
+    }
+    while !is_next(";") && !(next.kind is .end) { at += 1 }
+    return .ok(.nothing)
+  }
+
+  mutating func query() -> Result<Query, string> {
+    needs_all(["select"])?
+    takes("all")
+    var query = Query([choice()?])
+    while takes(",") { query.choices.push(choice()?) }
+    if takes("from") {
+      query.source = source()?
+      // More than one table.
+      if is_next(",") { return .error("JOIN is more than the small engine knows") }
+    }
+    if takes("where") { query.filter = expression()? }
+    if takes("group") {
+      needs_all(["by"])?
+      query.groups = expressions()?
+    }
+    if takes("order") {
+      needs_all(["by"])?
+      while query.order.is_empty || takes(",") {
+        let expr = expression()?
+        let is_descending = takes("desc")
+        if !is_descending { takes("asc") }
+        query.order.push(Term(expr, is_descending))
+      }
+    }
+    if takes("limit") {
+      query.limit = expression()?
+      if takes("offset") { query.offset = expression()? }
+    }
+    return .ok(query)
+  }
+
+  mutating func choice() -> Result<Choice, string> {
+    if takes("*") { return .ok(Choice(.star)) }
+    let start = next.start
+    let expr = expression()?
+    let written = sql.slice(start, words[at - 1].end)
+    return .ok(Choice(expr, alias()?, written))
+  }
+
+  /// The name behind an expression or a table, with or without `as`.
+  mutating func alias() -> Result<string?, string> {
+    let must_come = takes("as")
+    if next.kind is .text {
+      at += 1
+      return .ok(words[at - 1].text)
+    }
+    let could_be =
+      next.kind is .name
+      || (next.kind is .plain && !reserved.contains(next.key) && !beyond.contains(next.key))
+    return if must_come || could_be { .ok(name()?) } else { .ok(none) }
+  }
+
+  mutating func source() -> Result<Source, string> {
+    var source = Source(name()?)
+    if takes("(") {
+      source.argument = next.text
+      at += 1
+      needs_all([")"])?
+    }
+    source.alias = alias()?
+    return .ok(source)
+  }
+
+  mutating func expressions() -> Result<List<Expr>, string> {
+    var list = [expression()?]
+    while takes(",") { list.push(expression()?) }
+    return .ok(list)
+  }
+
+  /// An expression whose signs are all at least this strong.
+  mutating func expression(least: int = 1) -> Result<Expr, string> {
+    var left = single()?
+    while true {
+      let sign = next.key
+      let own = strength(sign)
+      if own == 0 || own < least { return .ok(left) }
+      // `a not null`, `a not in (…)`: what follows decides what it is.
+      let is_not = takes("not")
+      if is_not && !["null", "in", "like", "between"].contains(next.key) { return .error(problem()) }
+      let longer = tail(left)?
+      left = if is_not { .unary("not", longer) } else { longer }
+    }
+  }
+
+  /// The sign behind an expression, with its other side.
+  mutating func tail(left: Expr) -> Result<Expr, string> {
+    let sign = next.key
+    at += 1
+    match sign {
+      case "null" | "isnull" => return .ok(.binary("is", left, .value(.empty)))
+      case "notnull" => return .ok(.unary("not", .binary("is", left, .value(.empty))))
+      case "is" {
+        let is_not = takes("not")
+        let same = Expr.binary("is", left, expression(5)?)
+        return .ok(if is_not { .unary("not", same) } else { same })
+      }
+      case "in" {
+        needs_all(["("])?
+        let items = if is_next(")") { [] } else { expressions()? }
+        needs_all([")"])?
+        return .ok(.one_of(left, items))
+      }
+      case "between" {
+        let low = expression(5)?
+        needs_all(["and"])?
+        return .ok(.binary("and", .binary(">=", left, low), .binary("<=", left, expression(5)?)))
+      }
+      case _ {}
+    }
+    let same = match sign { case "==" => "="  case "<>" => "!="  case _ => sign }
+    return .ok(.binary(same, left, expression(strength(sign) + 1)?))
+  }
+
+  mutating func single() -> Result<Expr, string> {
+    let word = next
+    match word.kind {
+      case number {
+        at += 1
+        return .ok(.value(read_number(word.text)))
+      }
+      case text {
+        at += 1
+        return .ok(.value(.text(word.text)))
+      }
+      case blob {
+        at += 1
+        return .ok(.value(.blob(from_hex(word.text) ?? [])))
+      }
+      case _ {}
+    }
+    // It takes all that follows, except `and` and `or`.
+    if takes("not") { return .ok(.unary("not", expression(3)?)) }
+    if takes("null") { return .ok(.value(.empty)) }
+    if takes("(") {
+      let inside = expression()?
+      needs_all([")"])?
+      return .ok(inside)
+    }
+    if takes("+") { return single() }
+    if takes("-") {
+      if next.kind is .number {
+        at += 1
+        return .ok(.value(read_number("-${words[at - 1].text}")))
+      }
+      return .ok(.unary("-", single()?))
+    }
+    // `cast(a as text)` looks like a function until `as`.
+    if is_next("cast") { return .error(problem()) }
+    let first = name()?
+    if takes("(") {
+      let args = if takes("*") {
+        [Expr.star]
+      } else {
+        if is_next(")") { [] } else { expressions()? }
+      }
+      needs_all([")"])?
+      return .ok(.call(first.lower(), args))
+    }
+    return .ok(if takes(".") { .column(first, name()?) } else { .column("", first) })
+  }
+}

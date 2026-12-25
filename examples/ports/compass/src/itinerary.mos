@@ -1,0 +1,13 @@
+//! What is being put together. The screens from the search to the booking share it, and change it one after the other.
+
+import models.{Itinerary}
+
+export service itinerary {
+  state plan = Itinerary()
+
+  /// Another search begins again: what was chosen at another place is dropped.
+  func search(form: Itinerary) { plan = form.with(destination: none, activities: []) }
+  func travel_to(destination: string) { plan = plan.with(destination: destination, activities: []) }
+  func choose(activities: List<string>) { plan.activities = activities }
+  func clear() { plan = Itinerary() }
+}

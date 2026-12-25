@@ -122,11 +122,12 @@ Each turn is run once, symbolically, from a state about which nothing is known. 
 |---|---|
 | The component is made | Its cells get their values, and loads start |
 | `mount` and `on appear` | The first `mount` comes before every event of a person. Those of components inside can come at any time |
-| Event of a view | Only if the view is there, isn't disabled (or `read_only`, for a change of text) and isn't behind a modal layer. A text is any text, and an item any item. Gestures see the event first, in any phase |
-| A task goes on | From where it waits, with any result of its type. Before that point, it ran at some time in the past, of which only the locals are known, as far as they don't come from cells. Tasks that are awaited together go on in the turn in which the last of them ends |
+| Event of a view | Only if the view is there, isn't disabled (or `read_only`, for a change of text; Enter still submits it) and isn't behind a modal layer. A text is any text, and an item any item. Gestures see the event first, in any phase |
+| A task goes on | From where it waits, with any result of its type. Before that point, it ran at some time in the past, of which only the locals are known, as far as they don't come from cells. Answers of services that are awaited together, `await (api.a(), api.b())`, come as one, in the turn of the last one |
 | Something outside changes | Properties, contexts, cells of services, size and theme get any other values that meet the `given`s |
 
 - **Answers at once.** A function of a service may answer before anybody waits. The turn has both ways. A foreign function never does, and neither does `clock`.
+- **Several functions of the program awaited together**, `await (load(1), load(2))`, are tasks of their own. Whoever waits for them goes on in some turn afterwards: the model doesn't compare that with which of them still wait. This allows steps that no run makes, so such a step is never certain, and what depends on it is *unknown*.
 - **Watches and loads** run again until nothing is due, at most 8 rounds. A second start cancels the task of the first. The inputs of a load are those that `mosaic_ir::text` finds, as for the backends. Which tasks a turn starts and ends is put into a normal form (first all ends, then what is still there), so a load that starts twice in a turn makes no more outcomes than one.
 - **Before the first layout** the size is that of the window. A load or a first value that needs the size, and a `watch` that reads it in such an early turn, make the graph open.
 - **Components inside** are entered like the library's controls: `TextField` is what a person can do with the `TextInput` in it. Their cells have any value of their type at the start of a turn, so an event that they send is one that they could send in some state.

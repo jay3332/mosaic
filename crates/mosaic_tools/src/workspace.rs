@@ -11,7 +11,7 @@ use std::{env, fs};
 
 use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap};
-use mosaic_check::package::{Loaded, LoadedPackage, Loader};
+use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader};
 use mosaic_check::{Checked, Project};
 
 use crate::answer::Failure;
@@ -223,7 +223,8 @@ impl Workspace {
     fn put(&mut self, place: &Path, text: &Arc<str>) -> bool {
         let known = self.loaded.file_at(place);
         if let Some(file) = known.or_else(|| self.unsaved.get(place).copied()) {
-            if !is_code_at(place) {
+            let is_translation = self.project().translations().any(|other| other == file);
+            if !is_code_at(place) && !is_translation {
                 // `mosaic.toml` says which files there are, which is read from the disk.
                 return true;
             }
@@ -281,7 +282,8 @@ impl Workspace {
         // Then the syntax trees of files that are as they were can stay.
         let mut has_changed = old.diagnostics != self.loaded.diagnostics;
         let mut project = old.project;
-        for file in self.loaded.project.files() {
+        let new = &self.loaded.project;
+        for file in new.files().chain(new.translations()) {
             let text = &self.loaded.project.sources().file(file).text;
             if project.sources().file(file).text != *text {
                 has_changed = true;
@@ -312,6 +314,7 @@ impl Workspace {
             }
             places.push(package.folder.join("mosaic.toml"));
             places.push(package.source.clone());
+            places.push(package.folder.join(LANGUAGES));
         }
         places
     }
@@ -324,12 +327,15 @@ fn has_same_files(a: &Loaded, b: &Loaded) -> bool {
             (&a.name, &a.folder, &a.source, a.version) == (&b.name, &b.folder, &b.source, b.version)
         });
     let (old, new) = (a.project.sources(), b.project.sources());
+    let translations: Vec<FileId> = a.project.translations().collect();
     has_same_packages
         && a.project.files().eq(b.project.files())
+        && translations.iter().copied().eq(b.project.translations())
         && old.iter().count() == new.iter().count()
-        && old.iter().zip(new.iter()).all(|((_, a), (_, b))| {
+        && old.iter().zip(new.iter()).all(|((file, a), (_, b))| {
             // `mosaic.toml` and `mosaic.lock` say which packages depend on which.
-            a.path == b.path && (is_code(&a.path) || a.text == b.text)
+            let has_content = is_code(&a.path) || translations.contains(&file);
+            a.path == b.path && (has_content || a.text == b.text)
         })
 }
 

@@ -66,6 +66,12 @@ impl Fields {
         }
     }
 
+    /// See [`Value::shared`].
+    pub(crate) fn shared(&self) -> Option<(usize, usize)> {
+        let parts = self.0.as_ref()?;
+        Some((Rc::as_ptr(parts).addr(), Rc::strong_count(parts)))
+    }
+
     /// True when both are the same in memory.
     pub fn same(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {

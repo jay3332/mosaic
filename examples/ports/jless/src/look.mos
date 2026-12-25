@@ -1,0 +1,77 @@
+//! Colors for the parts of JSON. The original takes them from the 16 colors of the terminal, and these are close to them.
+
+import pieces.{Look}
+
+export const cell_width = 8px
+export const cell_height = 16px
+
+/// Text of one kind, dark on light or light on dark.
+func ink(hue: float, is_dark: bool) -> Color =
+  if is_dark { oklch(0.80, 0.12, hue) } else { oklch(0.47, 0.14, hue) }
+
+/// Letters of such fonts are 0.6 as wide as they are high. With this size they fill the cells, in a window as well.
+func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: cell_height)
+
+/// For windows.
+export theme Plain {
+  look { hue = 250.0  tint = 0.6  roundness = 0.6 }
+  color {
+    text_key: Color = ink(250.0, look.dark)
+    text_quoted: Color = ink(145.0, look.dark)
+    text_number: Color = ink(330.0, look.dark)
+    text_boolean: Color = ink(75.0, look.dark)
+    found: Color = if look.dark { oklch(0.82, 0.14, 95.0) } else { oklch(0.88, 0.15, 95.0) }
+    on_found: Color = oklch(0.22, 0.03, 95.0)
+    /// The line with the path has the colors of the text, exchanged.
+    bar: Color = color.text
+    on_bar: Color = color.surface
+    /// Behind the word `input` in it.
+    bar_start: Color = color.text_muted
+  }
+  font { code = in_cells(look.code_font) }
+  /// Beside the lines.
+  space { edge: px = 8px }
+}
+
+/// The same for terminals, where everything is one or more cells high.
+export theme PlainInTerminal: TerminalTheme {
+  color {
+    text_key: Color = ink(250.0, look.dark)
+    text_quoted: Color = ink(145.0, look.dark)
+    text_number: Color = ink(330.0, look.dark)
+    text_boolean: Color = ink(75.0, look.dark)
+    found: Color = if look.dark { oklch(0.82, 0.14, 95.0) } else { oklch(0.88, 0.15, 95.0) }
+    on_found: Color = oklch(0.22, 0.03, 95.0)
+    bar: Color = color.text
+    on_bar: Color = color.surface
+    bar_start: Color = color.text_muted
+  }
+  font { code = in_cells(look.code_font) }
+  space { edge: px = 0px }
+}
+
+/// The color of the letters.
+export func text_color(look: Look) -> Color = match look {
+  case plain | bold | empty => color.text
+  case dimmed | count | .null => color.text_muted
+  case current_number | boolean => color.text_boolean
+  case key => color.text_key
+  case number => color.text_number
+  case text => color.text_quoted
+  case found => color.on_found
+  // These stand out in the color of the background.
+  case focused_key | focused_index | found_in_preview | current_match => color.surface
+}
+
+export func background(look: Look) -> Color = match look {
+  case focused_key => color.text_key
+  case found => color.found
+  case found_in_preview => color.text_muted
+  case focused_index | current_match => color.text
+  case _ => .clear
+}
+
+export func weight(look: Look) -> Font = match look {
+  case bold | focused_key | focused_index | current_match => font.code.bold
+  case _ => font.code
+}

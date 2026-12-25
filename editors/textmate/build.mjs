@@ -178,8 +178,8 @@ const repository = {
         [re`${START}(?:true|false)\b(?!\s*:)`, 'constant.language.boolean'],
         [re`${START}none\b(?!\s*:)`, 'constant.language.none'],
         [re`#\w+`, 'constant.other.color.rgb-value.hex'],
-        [re`${START}0x[0-9a-fA-F][0-9a-fA-F_]*\b`, 'constant.numeric.hex'],
-        [re`${START}0b[01][01_]*\b`, 'constant.numeric.binary'],
+        [re`(?<![\w$])0x[0-9a-fA-F][0-9a-fA-F_]*\b`, 'constant.numeric.hex'],
+        [re`(?<![\w$])0b[01][01_]*\b`, 'constant.numeric.binary'],
       ),
       {
         match: re`(?<![\w$])(\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(%|${NAME})?`,
@@ -518,7 +518,7 @@ const repository = {
       {
         // `case call("a", b) => …`, which has no parameters although an arrow follows.
         name: 'meta.section.parens.mosaic',
-        begin: re`${START}(case)[ \t]+(${LOWER})(\()(?=[^()]*(?:\([^()]*\)[^()]*)*"[^\n]*=>)`,
+        begin: re`${START}(case)[ \t]+(${LOWER})(\()(?=[^()]*(?:\([^()]*\)[^()]*)*["'][^\n]*=>)`,
         beginCaptures: captures('keyword.control.conditional', 'variable.other.enummember', 'punctuation.section.parens.begin'),
         end: re`\)|${TOP}`,
         endCaptures: { 0: { name: 'punctuation.section.parens.end.mosaic' } },
@@ -583,9 +583,9 @@ const repository = {
   },
   expressions: {
     patterns: [
-      // `(a: int, b) => …`
+      // `(a: int, b) => …`. With a string or a character it is a pattern, `case (.get, "tags") => …`, or a call after an `if` in one.
       {
-        begin: re`(?=\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>)`,
+        begin: re`(?!\([^()"']*(?:\([^()"']*\)[^()"']*)*\(?[^()"']*["'])(?=\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>)`,
         end: re`(?<=\))|${TOP}`,
         patterns: include('#parameters'),
       },

@@ -1,0 +1,123 @@
+// Translated from Jetsnack, `ui/home/cart/Cart.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! What somebody has chosen, and what it costs.
+
+import cart.{OrderLine, cart, shipping}
+import controls.{Above, Gradient, QuantitySelector, Round}
+import feed.{DestinationBar, destination_height}
+import pictures.{SnackPicture}
+import places.{address_of}
+import snack_collection.{SnackCollectionRow}
+import snackbar.{snackbar}
+import snacks.{count_text, format_price, inspired_by_cart}
+import swiping.{SwipeToRemove}
+
+export component Cart {
+  /// The page of a snack is in front.
+  property covered: bool = false
+  consume cart
+  computed lines = cart.order.lines
+
+  Box(size: .fill, background: color.surface) {
+    Scroll(height: .fill, pad_top: destination_height, pad_bottom: raw 64px) {
+      Heading(use Above, text: "Order (${count_text(lines.count)})", level: 1, font: font.heading)
+      // What is below a line that leaves moves up
+      for line in lines key line.snack.id {
+        CartItem(line: line, animate: motion.settle, exit: Transition(opacity: 0%, motion: motion.blend))
+      }
+      Summary(subtotal: cart.order.subtotal, animate: motion.settle)
+      SnackCollectionRow(collection: inspired_by_cart, highlight: false, animate: motion.settle)
+    }
+    if !covered { DestinationBar() }
+    CheckoutBar()
+  }
+}
+
+component CartItem {
+  property line: OrderLine
+  consume cart, router, snackbar
+  computed snack = line.snack
+
+  func explain(change: string) {
+    snackbar.show("There was an error and the quantity couldn’t be $change. Please try again.")
+  }
+
+  SwipeToRemove(on remove => cart.remove(snack.id)) {
+    Column(background: color.surface) {
+      // The next row lies above the end of this one, so the ring of the focus needs some room
+      Box(pad: space.xs) {
+        Row(
+          role: .button,
+          label: snack.name,
+          gap: space.lg,
+          pad_x: space.xl - space.xs,
+          pad_y: space.lg - space.xs,
+          radius: radius.card,
+          cursor: .pointer,
+          on click => router.push(address_of(snack.id, origin: "cart")),
+        ) {
+          SnackPicture(snack.name, size: 100px)
+          Box(fill: true) {
+            Column(width: .fill) {
+              Text(snack.name, font: font.name, pad_end: raw 48px)
+              Text(snack.tagline, color: color.text_muted, pad_end: raw 48px)
+              // In a narrow window the amount goes below the price
+              Flow(gap: space.sm, justify: .between, align: .baseline, pad_top: space.sm) {
+                Text(format_price(snack.price), font: font.name, color: color.brand)
+                QuantitySelector(
+                  count: line.count,
+                  on decrease => if !cart.decrease(snack.id) { explain("decreased") },
+                  on increase => if !cart.increase(snack.id) { explain("increased") },
+                )
+              }
+            }
+            IconButton(
+              use Round,
+              icon: .x,
+              label: "Remove item",
+              color: color.text,
+              align_self: .top_end,
+              offset_y: -12px,
+              on click => cart.remove(snack.id),
+            )
+          }
+        }
+      }
+      Box(pad_x: space.xl) { Divider() }
+    }
+  }
+}
+
+component Summary {
+  /// In cents.
+  property subtotal: int
+
+  Column {
+    Heading(use Above, text: "Summary")
+    Row(pad_x: space.xl, justify: .between) {
+      Text("Subtotal")
+      Text(format_price(subtotal), font: font.body.numeric)
+    }
+    Row(pad_x: space.xl, pad_top: space.sm, pad_bottom: space.lg, justify: .between) {
+      Text("Shipping & Handling")
+      Text(format_price(shipping), font: font.body.numeric)
+    }
+    Divider()
+    Row(pad_x: space.xl, pad_y: space.sm, gap: space.lg, justify: .end) {
+      Text("Total")
+      Text(format_price(subtotal + shipping), font: font.name.numeric)
+    }
+    Divider()
+  }
+}
+
+component CheckoutBar {
+  Column(align_self: .bottom, width: .fill, background: color.surface.faded(95%)) {
+    Divider()
+    Row(justify: .end, pad_x: space.md, pad_y: space.sm) {
+      // It leads nowhere yet, as in the original
+      Button(use Gradient, width: 50%, radius: raw 0px, on click {}) { Text("Checkout", fill: true) }
+    }
+  }
+}

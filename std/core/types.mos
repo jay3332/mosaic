@@ -133,6 +133,30 @@ export enum Direction {
   }
 }
 
+/// Where lines of text start. `dark`, `direction` and `reduced_motion` are set like contexts in tests.
+export enum TextDirection {
+  case left_to_right
+  case right_to_left
+}
+
+/// How alike an app looks on its targets: the setting `fidelity`.
+export enum Fidelity {
+  /// Fonts and controls of each platform.
+  case native
+  /// The same theme and layout everywhere, with text painted by the platform.
+  case balanced
+  /// The same pixels everywhere.
+  case exact
+}
+
+/// What a finished app favors: the setting `optimize`.
+export enum Optimize {
+  case balanced
+  case speed
+  case size
+  case memory
+}
+
 /// Raw bytes.
 export type Bytes = List<uint8>
 

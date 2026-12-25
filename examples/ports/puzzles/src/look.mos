@@ -1,0 +1,52 @@
+//! The look of the collection: calm paper, round letters, and a color for each game.
+
+/// The sections with the names of the games hold the colors of their pictures.
+export theme Cabinet {
+  look {
+    hue = 260.0
+    accent_hue = 268.0
+    vividness = 0.8
+    tint = 0.9
+    roundness = 0.9
+    depth = 0.7
+    title_font = "system_rounded"
+  }
+
+  net {
+    tile: Color = if look.dark { oklch(0.29, 0.018, 235.0) } else { oklch(0.965, 0.008, 230.0) }
+    locked: Color = if look.dark { oklch(0.38, 0.03, 235.0) } else { oklch(0.865, 0.022, 230.0) }
+    line: Color = if look.dark { oklch(0.22, 0.015, 235.0) } else { oklch(0.80, 0.018, 230.0) }
+    wire: Color = if look.dark { oklch(0.66, 0.03, 240.0) } else { oklch(0.50, 0.035, 250.0) }
+    lit: Color = if look.dark { oklch(0.80, 0.13, 205.0) } else { oklch(0.66, 0.125, 220.0) }
+    source: Color = if look.dark { oklch(0.97, 0.01, 230.0) } else { oklch(0.27, 0.04, 255.0) }
+    wall: Color = if look.dark { oklch(0.78, 0.13, 70.0) } else { oklch(0.52, 0.13, 50.0) }
+  }
+
+  pattern {
+    // Black stays dark and white stays bright, or the rules would not be true any more.
+    black: Color = if look.dark { oklch(0.17, 0.012, 285.0) } else { oklch(0.27, 0.03, 285.0) }
+    white: Color = if look.dark { oklch(0.90, 0.008, 285.0) } else { oklch(1.0, 0.0, 0.0) }
+    unknown: Color = if look.dark { oklch(0.46, 0.014, 285.0) } else { oklch(0.875, 0.012, 285.0) }
+    line: Color = if look.dark { oklch(0.30, 0.012, 285.0) } else { oklch(0.72, 0.016, 285.0) }
+  }
+
+  tents {
+    blank: Color = if look.dark { oklch(0.33, 0.012, 120.0) } else { oklch(0.985, 0.006, 110.0) }
+    grass: Color = if look.dark { oklch(0.42, 0.065, 140.0) } else { oklch(0.895, 0.085, 132.0) }
+    line: Color = if look.dark { oklch(0.24, 0.02, 140.0) } else { oklch(0.78, 0.045, 130.0) }
+    leaf: Color = if look.dark { oklch(0.66, 0.15, 148.0) } else { oklch(0.56, 0.135, 148.0) }
+    trunk: Color = if look.dark { oklch(0.55, 0.075, 60.0) } else { oklch(0.45, 0.075, 55.0) }
+    cloth: Color = if look.dark { oklch(0.80, 0.15, 75.0) } else { oklch(0.77, 0.155, 70.0) }
+    shade: Color = if look.dark { oklch(0.62, 0.14, 55.0) } else { oklch(0.60, 0.145, 50.0) }
+  }
+
+  untangle {
+    line: Color = if look.dark { oklch(0.68, 0.02, 270.0) } else { oklch(0.58, 0.02, 270.0) }
+    point: Color = if look.dark { oklch(0.70, 0.15, 275.0) } else { oklch(0.56, 0.18, 275.0) }
+    rim: Color = if look.dark { oklch(0.20, 0.02, 275.0) } else { oklch(1.0, 0.0, 0.0) }
+    dragged: Color = if look.dark { oklch(0.83, 0.15, 80.0) } else { oklch(0.74, 0.165, 62.0) }
+    neighbor: Color = if look.dark { oklch(0.72, 0.17, 10.0) } else { oklch(0.62, 0.20, 12.0) }
+    cursor: Color = if look.dark { oklch(0.78, 0.13, 165.0) } else { oklch(0.60, 0.12, 165.0) }
+    flash: Color = if look.dark { oklch(0.36, 0.05, 275.0) } else { oklch(0.93, 0.04, 275.0) }
+  }
+}

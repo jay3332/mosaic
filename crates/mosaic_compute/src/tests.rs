@@ -21,6 +21,8 @@ struct Fate {
     buffers: Cell<i32>,
     work: Cell<i32>,
     runs: Cell<u32>,
+    /// The value that takes the card too long.
+    long: Cell<Option<u32>>,
     written: Cell<usize>,
     read: Cell<usize>,
 }
@@ -105,6 +107,11 @@ impl Card for Fake {
             ..Answer::default()
         };
         for i in first..first + run.count() {
+            if self.fate.long.get() == Some(x[i]) {
+                answer.stopped = Some(i);
+                answer.words = vec![5 << 3 | 7];
+                break;
+            }
             match step(x[i], run.numbers[4]) {
                 Some(y) => out[i] = y,
                 None => {
@@ -322,6 +329,42 @@ fn a_card_that_is_always_lost_is_given_up() {
         );
     }
     assert_eq!(fate.connected.get(), 3);
+}
+
+/// The processor computes what takes the card too long, and the card isn't asked again.
+#[test]
+fn long_items_are_for_the_processor() {
+    let there = inputs();
+    // Before the long item, one stops, or after it, or none does.
+    for (stop, error) in [
+        (NEVER, None),
+        (there[900], Some(900)),
+        (there[300], Some(300)),
+    ] {
+        for wait in [true, false] {
+            let fate = Rc::new(Fate::default());
+            fate.long.set(Some(there[777]));
+            let mut compute = compute(&fate);
+            compute.only(Some(Place::Card));
+            let kernel = kernel();
+            let expected = match error {
+                None => Ok(expected(1)),
+                Some(at) => Err(Error::Stopped {
+                    at,
+                    code: 7,
+                    place: Place::Processor,
+                }),
+            };
+            assert_eq!(chain(&mut compute, &kernel, &[stop], wait), expected);
+            let runs = fate.runs.get();
+            assert!(runs > 0);
+            assert_eq!(chain(&mut compute, &kernel, &[stop], wait), expected);
+            assert_eq!(fate.runs.get() == runs, error != Some(300));
+            assert!(compute.reports().is_empty());
+            drop(compute);
+            assert_eq!((fate.buffers.get(), fate.work.get()), (0, 0));
+        }
+    }
 }
 
 /// A long row of kernels doesn't keep everything since its beginning, nor does it run all of it again after a loss.

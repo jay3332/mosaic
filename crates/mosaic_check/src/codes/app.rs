@@ -133,6 +133,45 @@ app Greeter {
 "#,
     ),
     error(
+        "asset.constant",
+        "The path of an asset must be written out",
+        "A file that `asset` names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an `asset` for each.",
+        r#"
+component Flag {
+  property country: string
+  Image(asset("$country.png"), label: country)
+}
+"#,
+        r#"
+component Flag {
+  property country: string
+  Image(image.url("https://example.com/$country.png"), label: country)
+}
+"#,
+    ),
+    error(
+        "asset.kind",
+        "No kind of asset has this ending",
+        "The ending of a file says what it is. Pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`.",
+        r#"
+component Cover { Image(asset("cover.bmp"), label: "A desert under two moons") }
+"#,
+        r#"
+component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }
+"#,
+    ),
+    error(
+        "asset.missing",
+        "The package has no such file",
+        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. A picture from the web is `image.url(\"https://…\")`.",
+        r#"
+component Cover { Image(asset("no_such_cover.png"), label: "A desert under two moons") }
+"#,
+        r#"
+component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }
+"#,
+    ),
+    error(
         "explore.judge",
         "This can't be judged",
         "`judge` names what is looked at in the pictures: `contrast`, `alignment`, `rhythm`, `hierarchy`, `balance` and `density`, joined by `&&`.",
