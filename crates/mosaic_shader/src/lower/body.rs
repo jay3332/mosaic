@@ -93,6 +93,8 @@ pub(super) struct Body<'a, 'l> {
     pub for_constants: u32,
     /// Loops are counted, and nothing else sees the count after this function.
     pub is_entry: bool,
+    /// Whether a parameter is or has a list.
+    takes_lists: bool,
     ret: Option<Shape>,
     /// The first parameter, if its last value is part of the result.
     this: Option<Shape>,
@@ -122,6 +124,7 @@ impl<'a, 'l> Body<'a, 'l> {
             last_loop: None,
             for_constants: 0,
             is_entry: false,
+            takes_lists: false,
             ret: None,
             this: None,
             temps: 0,
@@ -153,6 +156,7 @@ impl<'a, 'l> Body<'a, 'l> {
     ) -> Option<(Instance, String)> {
         let problems = self.cx.problems.len();
         self.this = origin.changes_self.then(|| params[0]);
+        self.takes_lists = params.iter().any(|shape| self.cx.shapes.has_list(*shape));
         let mut header = Vec::new();
         let mut copies = String::new();
         for (i, shape) in params.iter().enumerate() {
@@ -231,15 +235,16 @@ impl<'a, 'l> Body<'a, 'l> {
         let ret = self.same(self.ret.unwrap_or(value.shape), value.shape);
         self.ret = Some(ret);
         let whole = self.whole(ret);
+        let this = |shape| self.given(&Val::new(self.name(LocalId(0)), shape));
         let text = match (self.this, ret) {
             (_, Shape::Error) => String::new(),
-            (None, _) => value.text.clone(),
-            (Some(_), Shape::Void) => self.name(LocalId(0)),
-            (Some(_), _) => format!(
+            (None, _) => self.given(value),
+            (Some(shape), Shape::Void) => this(shape),
+            (Some(shape), _) => format!(
                 "make_{}({}, {})",
                 self.cx.shapes.name(whole),
-                self.name(LocalId(0)),
-                value.text
+                this(shape),
+                self.given(value)
             ),
         };
         // A structure that nothing says anything about is still a value.
@@ -324,7 +329,7 @@ impl<'a, 'l> Body<'a, 'l> {
             }
             shape => {
                 let name = self.temp();
-                self.declare(&name, shape, &value.text);
+                self.declare(&name, &value);
                 Val::new(name, shape)
             }
         }
@@ -339,9 +344,25 @@ impl<'a, 'l> Body<'a, 'l> {
         }
     }
 
-    pub fn declare(&mut self, name: &str, shape: Shape, text: &str) {
-        let ty = self.cx.shapes.name(shape).to_owned();
+    pub fn declare(&mut self, name: &str, value: &Val) {
+        let ty = self.cx.shapes.name(value.shape).to_owned();
+        let text = self.copied(value, value.varies);
         self.emit(&format!("{ty} {name} = {text};"));
+    }
+
+    /// The text of a value that goes into a variable. `changes` says whether what it is read from can change while the variable is read: then
+    /// `mo_apart` in `library.txt` says why lists are special. What a function gives never does, because that has gone through [`Self::given`].
+    pub fn copied(&self, value: &Val, changes: bool) -> String {
+        if changes && self.cx.shapes.has_list(value.shape) && !value.text.ends_with(')') {
+            format!("mo_apart({})", value.text)
+        } else {
+            value.text.clone()
+        }
+    }
+
+    /// The same for what leaves the function, alone or in a structure. A parameter is a copy of something that can change later.
+    pub fn given(&self, value: &Val) -> String {
+        self.copied(value, value.varies || self.takes_lists)
     }
 
     /// The name of a local in the shader.

@@ -284,7 +284,7 @@ impl<'a> Body<'a, '_> {
             }
             _ => self.cx.shapes.tuple(shapes.collect()),
         };
-        let texts: Vec<_> = values.iter().map(|v| v.text.as_str()).collect();
+        let texts: Vec<_> = values.iter().map(|v| self.given(v)).collect();
         let text = format!("make_{}({})", self.cx.shapes.name(shape), texts.join(", "));
         Val::of(text, shape, &values.iter().collect::<Vec<_>>())
     }
@@ -315,12 +315,13 @@ impl<'a> Body<'a, '_> {
         let ty = self.cx.shapes.name(shape).to_owned();
         if values.is_empty() {
             let zero = self.cx.shapes.zero(shape);
-            self.declare(&name, shape, &zero);
+            self.declare(&name, &Val::new(zero, shape));
         } else {
             self.emit(&format!("{ty} {name};"));
         }
         for (i, value) in values.iter().enumerate() {
-            self.emit(&format!("{name}.at[{i}] = {};", value.text));
+            let text = self.copied(value, value.varies);
+            self.emit(&format!("{name}.at[{i}] = {text};"));
         }
         Val::new(name, shape)
     }
@@ -553,7 +554,8 @@ impl<'a> Body<'a, '_> {
         if let Some(result) = result
             && !ends
         {
-            self.emit(&format!("{} = {};", result.text, value.text));
+            let text = self.copied(value, value.varies);
+            self.emit(&format!("{} = {text};", result.text));
         }
     }
 

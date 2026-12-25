@@ -82,7 +82,7 @@ impl<'a> Body<'a, '_> {
         self.shapes[local] = Some(value.shape);
         if value.is_there() && value.shape != Shape::Void {
             let name = self.name(local);
-            self.declare(&name, value.shape, &value.text);
+            self.declare(&name, value);
         }
     }
 
@@ -290,11 +290,8 @@ impl<'a> Body<'a, '_> {
         // After the greatest `int` comes nothing, so the last round has to be known before the next number.
         let start = self.pin(start);
         let more = self.temp();
-        self.declare(
-            &more,
-            Shape::Bool,
-            &format!("({} <= {})", start.text, end.text),
-        );
+        let first = format!("({} <= {})", start.text, end.text);
+        self.declare(&more, &Val::new(first, Shape::Bool));
         let one = int(1, IntTy::U32).text;
         let header = format!(
             "{kind} {k} = {}; {more}; {k} = {kind}(uint({k}) + {one})",

@@ -96,7 +96,9 @@ impl<'a> Body<'a, '_> {
         if to.is_there() && value.is_there() {
             let shape = self.same(to.shape, value.shape);
             if !matches!(shape, Shape::Error | Shape::Void) {
-                self.emit(&format!("{} = {};", to.text, value.text));
+                // In the next round of a loop, there is something else in the same variables.
+                let text = self.copied(value, true);
+                self.emit(&format!("{} = {text};", to.text));
             }
         }
     }
