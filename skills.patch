@@ -1,0 +1,1335 @@
+diff --git a/skills/check.py b/skills/check.py
+index 00938afc..f87ac798 100644
+--- a/skills/check.py
++++ b/skills/check.py
+@@ -1,12 +1,12 @@
+ #!/usr/bin/env python3
+-"""Gives every example in the skills to `mosaic check`: the fenced blocks marked `mosaic`, and the programs, `.mos`.
++"""Gives every example in the skills to `mosaic check` and `mosaic fmt --check`: the fenced blocks marked `mosaic`, and the programs, `.mos`.
+ 
+     python3 skills/check.py                  all skills
+     python3 skills/check.py a.md b.mos …     only these files
+     python3 skills/check.py --mosaic PATH    with this command, instead of building the one of the repository
+ 
+ A block is a whole program, or, when it has what only stands in a component, the inside of one. Warnings count like errors,
+-because people copy what they see here. What is wrong only because the checker isn't finished stands in `KNOWN`.
++because agents copy what they see here. What is wrong only because the checker isn't finished stands in `KNOWN`.
+ """
+ 
+ import argparse
+@@ -19,6 +19,7 @@ import sys
+ import tempfile
+ from concurrent.futures import ThreadPoolExecutor
+ from pathlib import Path
++from textwrap import indent
+ 
+ SKILLS = Path(__file__).resolve().parent
+ ROOT = SKILLS.parent
+@@ -49,14 +50,14 @@ def blocks(path):
+         found = re.match(r"( *)(```+)\s*(\S*)\s*$", line)
+         if fence is None and found:
+             fence = found[2]
+-            indent = len(found[1])
++            depth = len(found[1])
+             block = Block(path, number + 1, []) if found[3] == "mosaic" else None
+         elif fence is not None and found and found[2] == fence and not found[3]:
+             if block:
+                 yield block
+             fence = None
+         elif block and fence is not None:
+-            block.lines.append(line[indent:] if not line[:indent].strip() else line)
++            block.lines.append(line[depth:] if not line[:depth].strip() else line)
+     if fence is not None:
+         sys.exit(f"{shown(path)}: a block isn't closed")
+ 
+@@ -81,13 +82,15 @@ def check(mosaic, block):
+     def ask(before, after):
+         with tempfile.TemporaryDirectory() as folder:
+             file = Path(folder, "example.mos")
+-            file.write_text(before + "\n".join(block.lines) + "\n" + after, encoding="utf-8")
+-            command = [mosaic, "check", "--json", "--limit", "all", file]
+-            answer = subprocess.run(command, capture_output=True, encoding="utf-8")
+-        try:
+-            problems = json.loads(answer.stdout)["diagnostics"]
+-        except (ValueError, KeyError):
+-            sys.exit(f"{shown(block.path)}:{block.first}: `mosaic check` gave no answer\n{answer.stdout}{answer.stderr}")
++            lines = "\n".join(block.lines) + "\n"
++            file.write_text(before + (indent(lines, "  ") if before else lines) + after, encoding="utf-8")
++            problems = []
++            for command in (["check", "--limit", "all"], ["fmt", "--check"]):
++                answer = subprocess.run([mosaic, *command, "--json", file], capture_output=True, encoding="utf-8")
++                try:
++                    problems += json.loads(answer.stdout)["diagnostics"]
++                except (ValueError, KeyError):
++                    sys.exit(f"{shown(block.path)}:{block.first}: no answer\n{answer.stdout}{answer.stderr}")
+         for problem in problems:
+             problem["line"] -= before.count("\n")
+         return problems
+diff --git a/skills/mosaic-design/SKILL.md b/skills/mosaic-design/SKILL.md
+index 669bbe0a..3ed65599 100644
+--- a/skills/mosaic-design/SKILL.md
++++ b/skills/mosaic-design/SKILL.md
+@@ -18,7 +18,7 @@ Answer in one line each:
+ 
+ ## 2 Choose a look
+ 
+-A theme is five lines, so don't ship the default hue without thinking. The look of a product belongs there and nowhere else: a screen that sets colors, radii and shadows of its own is a sign that a component of the library was overlooked.
++Each product gets a theme of its own, in a few lines. Its look belongs there and nowhere else: a screen that sets colors, radii and shadows is a sign that a component of the library was overlooked.
+ 
+ | Feels like | `hue` | `accent_hue` | `vividness` | `tint` | `roundness` | `density` | `depth` | `title_font` |
+ |---|---|---|---|---|---|---|---|---|
+@@ -33,7 +33,7 @@ One accent color. It marks what can be done and what is chosen, and nothing else
+ 
+ ## 3 Build in this order
+ 
+-1. **Structure in gray.** Containers and words only, until the order and the groups are clear. The programs in [`screens/`](../mosaic/screens) of the skill `mosaic` are such structures, for eight kinds of screens. Begin with the nearest one.
++1. **Structure.** Containers and words only, until the order and the groups are clear. The programs in [`screens/`](../mosaic/screens) of the skill `mosaic` are such structures, for eight kinds of screens. Begin with the nearest one.
+ 2. **Space.** Inside a group `space.xs` to `space.md`, between groups `space.xl` to `space.group`. A title is closer to its text than to what is above it.
+ 3. **Type.** Two or three fonts per screen from the theme: `title`, `body` or `small`, `caption`. Parts have `heading`, and parts within them `subheading`. Make things less important with `color.text_muted` before making others bigger.
+ 4. **Surfaces.** Page on `surface`, things that can be picked up on `surface_raised` with a line or a shadow, not both strongly. No card inside a card: use space and lines.
+@@ -43,11 +43,7 @@ One accent color. It marks what can be done and what is chosen, and nothing else
+ 
+ ## 4 Look at it
+ 
+-```bash
+-mosaic render App --size 390x844,1280x800 --dark both -o /tmp/look.png
+-```
+-
+-Look at the picture as a stranger would: is the first thing you see the one from step 1? Then go through this list, fix, and render again. Two or three rounds are normal.
++`mosaic tree src/main.mos --size 390x844,1280x800 --dark both` says where everything stands and lists problems. If the tool `render` of the server `mosaic` is there, look at its picture as a stranger would: is the first thing you see the one from step 1? Then go through this list, fix, and look again. Two or three rounds are normal.
+ 
+ - [ ] One clear start. One primary action.
+ - [ ] Left edges line up. More than three or four per column look messy.
+@@ -55,16 +51,9 @@ Look at the picture as a stranger would: is the first thing you see the one from
+ - [ ] Numbers in columns stand at the end, in `.numeric` fonts, with the same decimals.
+ - [ ] No text touches an edge, a line or a picture. Padding is at least as large as the gaps inside.
+ - [ ] Corners inside of corners share a center: the outer radius is the inner one and the distance between them.
+-- [ ] Go through it with Tab: each ring is whole, and what is chosen stays recognizable under the pointer.
+ - [ ] Real words. "Ana de Vries moved the launch to Friday", not "Lorem ipsum" or "Item 1".
+-- [ ] It holds with long German words, 0 and 1,000 items, 390px and 1440px, and in dark.
+-- [ ] `mosaic tree App` reports no problems.
+-
+-To compare ideas, render variants side by side:
+-
+-```bash
+-mosaic explore App --vary theme.look.accent_hue=30,150,260 --vary theme.look.roundness=0,1,1.8
+-```
++- [ ] It holds with long German words, 0 and 1,000 items, 390px and 1440px, and in dark: give them with `--props`, or in a component that shows this state.
++- [ ] `mosaic tree` reports no problems.
+ 
+ ## Habits that make screens look generic
+ 
+@@ -93,4 +82,4 @@ mosaic explore App --vary theme.look.accent_hue=30,150,260 --vary theme.look.rou
+ - **Landing page**: the claim in a few words, the product itself, then proof. Wide and narrow parts alternate. `font.display` once.
+ - **Mobile**: one column, actions near the bottom, targets of at least 44px, sheets instead of dialogs.
+ 
+-The programs in [`screens/`](../mosaic/screens) show these in full. The repository of Mosaic has larger ones: `examples/mail`, `examples/album.mos`, and in `examples/apps` a board of cards that can be dragged (`board`), days and weeks (`calendar`), a player, a chat and notes.
++The repository of Mosaic has larger programs: `examples/mail`, and in `examples/apps` a board of cards that can be dragged, a calendar, a player, a chat and notes.
+diff --git a/skills/mosaic-port/SKILL.md b/skills/mosaic-port/SKILL.md
+index ad885656..e1b699d8 100644
+--- a/skills/mosaic-port/SKILL.md
++++ b/skills/mosaic-port/SKILL.md
+@@ -5,7 +5,7 @@ description: Turn existing interfaces and whole programs written in React, Vue,
+ 
+ # Porting to Mosaic
+ 
+-Read the skill `mosaic` first. It has the most common ones, such as `useState`, `useEffect`, conditions and lists, and they aren't repeated here.
++Read the skill `mosaic` first. What it has, such as `useEffect`, conditions and lists, isn't repeated here.
+ 
+ Port what it **does and looks like**, not its structure. Wrappers for layout, memoization, effects that sync state, and class names mostly disappear.
+ 
+@@ -13,36 +13,32 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
+ 2. Make a `theme` from its colors, spacings, sizes and fonts: usually `look` plus a few tokens.
+ 3. Port from the smallest components up. After each: `mosaic check`, `mosaic tree`.
+ 4. Replace home-made controls by the library's, and adjust them with templates.
+-5. Compare: `mosaic render` at the same sizes, next to the originals.
+-6. Port its tests as `test` blocks, or write some for what you noticed.
++5. Compare `mosaic tree` at the same sizes with the originals: what is there, where it stands, how large it is. If the tool `render` of the server `mosaic` is there, lay its pictures beside them.
++6. Port its tests as `test` blocks, or write some for what you noticed. No command runs them.
+ 
+ ## Whole programs
+ 
+-`examples/ports/` has translated programs, and each README has a table of what became what. Read the one that is closest to yours.
++`examples/ports/` in the repository of Mosaic has translated programs, and each README has a table of what became what. Read the one that is closest to yours.
+ 
+-- **Rules first.** What the program knows and does goes into a `struct` with `mutating` functions, in a file without views. A component keeps it in one `state` and passes clicks and keys on: `on key(k) => editor.press(k)`. Then nearly everything can be tested without a window, also with random keys. Chance comes from a seed in the struct. Every change of the struct works out again whatever reads a part of it: put a `computed` between it and a large list or a `draw`, and keep what changes with every key, such as the text of a prompt, in a state of its own. If an effect is needed in the middle, the function gives back an enum that says which.
++- **Rules first.** What the program knows and does goes into a `struct` with `mutating` functions, in a file without views. A component keeps it in one `state` and passes clicks and keys on: `on key(k) => editor.press(k)`. Then nearly everything can be tested without a window, also with random keys. Chance comes from a seed in the struct. Every change of the struct works out again whatever reads a part of it: put a `computed` between it and a large list or a `draw`, and keep what changes with every key in a state of its own. If an effect is needed in the middle, the function gives back an enum that says which.
+ - **Models that report their changes** (`ListModel`, `ObservableObject`, `StateFlow`, stores with subscriptions) become a `state` and a `computed`. There is nothing to notify.
+-- **Undo** is a list of the values themselves, `steps: List<Document>` and `at: int`. No commands and no reverses. Go through every command: do it, undo it, and look whether all is as before and "Undo" is gray again. One step too many or too few is found in no other way.
++- **Undo** is a list of the values themselves, `steps: List<Document>` and `at: int`. No commands and no reverses. For each command, a test does it, undoes it, and expects that all is as before and "Undo" is gray again.
+ - **Drags** are worked out from where they began and not from the last movement: keep the document as it was at the press, and make each new one from it. Then rounding never adds up, and giving up only puts the old one back.
+ - **Long forms** stay one component with `state draft`. Its sections are functions, `func names() -> View { TextField(label: "Title", value: bind draft.title)  … }`, and not components, because `bind` doesn't go into a part of a property.
+ - **Dialogs and sheets**: one `state question: Question? = none` with `match`, not a `bool` for each.
+ - **Everything from outside** (time, chance, files, the network, sound, sensors) is a `service`. Where Mosaic has none, write one whose default does something harmless, and say so in the README.
+-- **What outlives a screen** begins in a function of a service that isn't `async`. A task ends with whoever called it.
+-- **Clocks**: count from a moment, `clock.now() - began`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)` and `await clock.until(next)` don't. Several things that repeat need one loop in the `mount` of a service, with a map of what is due when. To stop one is `remove`.
++- **Several things that repeat** need one loop in the `mount` of a service, with a map of what is due when. To stop one is `remove`.
+ - **Rules that need the time** take `now: Instant` and `offset: Duration` as arguments. Then a test needs no clock, and views can call them.
+ - **Work that takes seconds** stops the window. Put it into a struct that can stop after each step, `mutating func go_on(steps: int)`, and call that in a loop with `let _ = await clock.frame()`, inside of `watch is_working { while is_working { … } }`.
+-- **`await` on a line of its own**: `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
+ - **Sizes and counts that get smaller**: look for each place that keeps a position in them, such as a cursor. Reading outside of a list stops the program.
+ - **Large lists**: give a row its item and not the whole list, or every change makes all rows again.
+-- **Numbers**: `a / b` of two `int`s cuts, also inside `float(a / b)`. Write `float(a) / float(b)`.
+-- **Numbers from people and files** stop the program, and take with them what isn't saved: 0 behind a `/`, a sum that is too large, a `round()` that no `int` holds. Make them harmless where they come in: `max(n, 1)`, `clamp`, and `int.from(x)`, which gives an `int?` for a `float` and is `none` for a fraction, too. Write a test with files that are cut, with the largest numbers, and with some hundred whose bytes were changed by chance.
+-- **Angles**: `atan2`, `asin`, `acos` and `atan` give a `deg`, so `y.atan2(x)` is what `atan2(y, x) * 180 / PI` is elsewhere. For numbers of radians there are `angle.radians()` and `deg.radians(x)`. Don't write `deg(x)` for them, which takes the number for degrees.
++- **Numbers from people and files** can stop the program: 0 behind a `/`, a sum that is too large, a `round()` that no `int` holds. Make them harmless where they come in: `max(n, 1)`, `clamp`, and `int.from(x)`, which gives an `int?` for a `float` and is `none` for a fraction, too. Write a test with files that are cut and with the largest numbers.
++- **Angles**: `atan2`, `asin`, `acos` and `atan` give a `deg`, so `y.atan2(x)` is what `atan2(y, x) * 180 / PI` is elsewhere. For numbers of radians there are `angle.radians()` and `deg.radians(x)`.
+ - **Files**: `json.decode` fills in fields that have a default. If all have one, any object can be read as this struct, so check that the names are there. A field that the struct doesn't have is thrown away without a word, so opening and saving a file of another program loses it. Keep the text, or read such files with a type of your own for any JSON.
+-- **JSON from a server**: a field has the name that stands in the text. Don't follow the advice to rename `tagList` to `tag_list`, or nothing is read any more.
++- **JSON from a server**: a field has the name that stands in the text. If a struct has `tag_list` where the server says `tagList`, nothing is read. Rename the keys in the text first, as `wire.mos` of `examples/ports/conduit` does, or keep `tagList` and the warning.
+ - **Texts**: walk over `text.chars()`. `slice` in a loop is slow.
+-- **What comes from people**: escape a name before it goes into an address or a path. A link follows only places in the program and addresses with `https:`, `http:`, `mailto:`, `tel:` or `sms:`, so an address from a stranger does no harm. Try a name of 80 letters in each title, row and button.
+-- **Names**: a state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. A field can't begin with `on_`.
+-- **Compare with something that you didn't write**: the examples of a specification, files of expected output, or the original itself with random input. Your own tests only ask what you have thought of.
++- **What comes from people**: escape a name before it goes into an address, with the function in `state.md` of `mosaic`. A link follows only places in the program and addresses with `https:`, `http:`, `mailto:`, `tel:` or `sms:`, so an address from a stranger does no harm. Try a name of 80 letters in each title, row and button.
++- **Expected results** in tests come from what you didn't write: the examples of a specification, files of expected output, or the original itself.
+ - **What the libraries of the original do by themselves**: keys, closing, dragging, snapping. No line of the original says it, and people miss it.
+ - **When a server goes away and its screens stay**, look for all that it held back from visitors. Nothing holds it back any more.
+ 
+@@ -53,8 +49,7 @@ Go through the original once more at the end, file by file: each behavior is in
+ | React | Mosaic |
+ |---|---|
+ | `function Card({title, children})` | `component Card`, with `property title: string` and `property children: View` |
+-| `useMemo` | `computed` |
+-| `useCallback`, `memo` | nothing |
++| `useMemo`, `useCallback`, `memo` | `computed`, nothing, nothing |
+ | `useEffect(() => { …; return () => … }, [])` | `mount { …  defer … }` |
+ | `useRef` for a DOM node | `id:` with `focus.to("…")`, or not needed |
+ | `useRef` for a value | `state` |
+@@ -65,7 +60,6 @@ Go through the original once more at the end, file by file: each behavior is in
+ | `<path d="…">` | `Path.parse("…")` in a `draw`; an `IconData` for an icon |
+ | `putImageData` | `image.pixels(bytes, width: …)`, in an `Image` or a `draw` |
+ | portals, z-index | `Layer`, `Dialog`, `Popover` |
+-| `Suspense`, error boundaries | `match` on what an `async computed` gives |
+ | react-router | `route` in `app`, `Router()`, `router.push` |
+ 
+ ## CSS and Tailwind
+@@ -76,16 +70,16 @@ Go through the original once more at the end, file by file: each behavior is in
+ | `flex-direction: column` | `flex-col` | `Column` |
+ | `flex: 1` | `flex-1` | `fill: true` |
+ | `margin-left: auto` | `ml-auto` | `Spacer()` before it |
+-| `margin: 0 auto; max-width` | `mx-auto max-w-2xl` | `max_width: 672px, align_self: .center, width: 100%` |
++| `margin: 0 auto; max-width` | `mx-auto max-w-2xl` | `width: .fill, max_width: 672px, align_self: .center` |
+ | `padding: 16px 24px` | `px-6 py-4` | `pad_x: space.xl, pad_y: space.lg` |
+ | `margin-top` between children | `space-y-4`, `mt-4` | `gap` of the container; an extra container where one gap differs |
+ | `grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))` | | `Grid(columns: .fit(min: 240px))` |
+-| `height: 100%`, `100vh` | `h-full`, `h-screen` | `height: .fill`. With `100%`, a page gets as high as its content and never scrolls |
++| `height: 100%`, `100vh` | `h-full`, `h-screen` | `height: 100%`, and `fill: true` on the `Scroll` in it |
+ | `position: absolute; top; right` | `absolute top-2 right-2` | child of a `Box` with `align_self: .top_end`, `offset_x: -8px, offset_y: 8px` |
+ | `position: sticky; top: 0` | `sticky top-0` | `sticky: .top` |
+ | `position: fixed` | `fixed` | outside the `Scroll`, or a `Layer` |
+ | `overflow: auto` | `overflow-auto` | `Scroll` |
+-| `overflow: hidden` on a flex item | `overflow-hidden` | `clip: true, min_height: 0px` |
++| `overflow: hidden` on a flex item | `overflow-hidden` | `fill: true, min_height: 0px, clip: true` |
+ | `text-overflow: ellipsis …` | `truncate` | `overflow: .ellipsis` |
+ | `-webkit-line-clamp: 2` | `line-clamp-2` | `overflow: .ellipsis, max_lines: 2` |
+ | `:hover` | `hover:` | `when hovered { set … }` |
+@@ -117,8 +111,8 @@ Go through the original once more at the end, file by file: each behavior is in
+ | `withAnimation` | `animate*AsState` | `Animated*` | `animate:` on the view that changes |
+ | `.matchedGeometryEffect` | shared element | `Hero` | `shared: "name"` |
+ | `GeometryReader` | `BoxWithConstraints` | `LayoutBuilder` | `self.width` |
+-| `Layout` | `Layout` | `CustomMultiChildLayout` | `layout`, in `layout.md` of `mosaic` |
+-| `Canvas` | `Canvas` | `CustomPaint` | `draw`, in `style.md` of `mosaic` |
++| `Layout` | `Layout` | `CustomMultiChildLayout` | `layout`: `mosaic docs layout` |
++| `Canvas` | `Canvas` | `CustomPaint` | `draw`: `mosaic docs draw` |
+ | `UIViewRepresentable` | `AndroidView` | platform views | `platform` |
+ 
+ There are no modifiers, so their order never matters. Where the original relies on it, as with padding outside a border, use two nested views.
+diff --git a/skills/mosaic/SKILL.md b/skills/mosaic/SKILL.md
+index b5fefaab..02985395 100644
+--- a/skills/mosaic/SKILL.md
++++ b/skills/mosaic/SKILL.md
+@@ -5,18 +5,18 @@ description: Write, change, test and debug user interfaces in Mosaic (.mos files
+ 
+ # Mosaic
+ 
+-One source runs as HTML and CSS, as a native program, and in a terminal. Everything about a view is written where the view is: there are no style sheets and no class names. The compiler finds most mistakes, and gives exact fixes.
++A language for user interfaces, with one source for the web, native windows and terminals. Everything about a view is written where the view is: there are no style sheets and no class names.
+ 
+ ## How to work
+ 
+-1. **Start from a screen that works.** For a whole screen, open the one below that is nearest to it, and change it. For parts, `mosaic outline` lists a package's components with their properties and events. `mosaic docs <words>` finds what the library has: fields, dialogs, menus, tables, charts, navigation and more. Don't guess: `mosaic docs Button` shows an API, and `mosaic docs draw` a word of the language.
+-2. **Write, then check.** `mosaic check --json` after every edit. `mosaic fix` applies its fixes, and `mosaic explain <code>` says more about a message.
+-3. **See it.** `mosaic tree App --size 390x844` prints every view with its box and lists problems (overflow, contrast, missing labels). Use it often. `mosaic render App --size 390x844,1280x800 --dark both -o /tmp/app.png` gives a picture: look at it before saying that something looks good.
+-4. **Try it.** `mosaic try App 'type "New item" "Milk"; press enter; click checkbox "Milk"'` shows what each action changed.
+-5. **Check for accidents.** `mosaic diff` lists what behaves differently since the last commit, first what you probably didn't mean to change.
+-6. **Never weaken a `spec`, a `test` or a `budget` to make it pass.** Fix the code. If the spec itself is wrong, say so and leave it for a person.
++1. **Start from what works.** `mosaic new garden --template app` makes a package (or `site`, `terminal`, `library`). For a whole screen, open the one below that is nearest to it, and change it. `mosaic outline` lists the components of a package with their properties and events.
++2. **Look it up.** `mosaic docs Button` shows an API, `mosaic docs draw` a word of the language with an example, `mosaic docs pick a date` searches, and `mosaic icons delete` finds icons by meaning.
++3. **Check after each edit**: `mosaic check`. `mosaic fix` makes the fixes that are certain, `mosaic explain <code>` says more about a message, and `mosaic fmt` formats.
++4. **See it**: `mosaic tree src/main.mos --size 390x844,1280x800 --dark both` prints each view with its words, place and size, and lists problems: what is cut off, can't be read, has no name or can't be reached with the keyboard. It shows how a component begins. To see what comes later, such as an open dialog, show its component alone, `src/main.mos:Ask --props '{"name": "Ana"}'`, or give the state a property to begin with.
++5. **Say what you didn't try.** No command runs a program or its tests. `mosaic check` finds mistakes in tests, but not whether they pass.
++6. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
+ 
+-`mosaic mcp` offers the same as tools.
++The server `mosaic mcp` has most of this as tools. If `render` is among them, look at its picture before you say that something looks good.
+ 
+ ## The language in one example
+ 
+@@ -28,11 +28,11 @@ struct Item {
+ }
+ 
+ export component Todo {
+-  property title: string = "To do"          // input; required when it has no default
+-  event finish?(count: int)                 // output; `?` means it may be ignored
+-  state items: List<Item> = []              // owned here, changed by assigning
++  property title: string = "To do" // input; required when it has no default
++  event finish?(count: int) // output; `?` means it may be ignored
++  state items: List<Item> = [] // owned here, changed by assigning
+   state draft = ""
+-  computed left = items.count_where(i => !i.done)   // always up to date, never assigned
++  computed left = items.count_where(i => !i.done) // always up to date, never assigned
+ 
+   func add() {
+     if draft.trim() == "" { return }
+@@ -46,13 +46,21 @@ export component Todo {
+       TextField(label: "New item", hide_label: true, value: bind draft, on submit => add(), fill: true)
+       Button(use Primary, on click => add()) { "Add" }
+     }
+-    for item in items key item.id {
+-      Checkbox(label: item.text, value: item.done, on change(v) {
+-        items = items.map(i => if i.id == item.id { i.with(done: v) } else { i })
+-        if left == 0 { finish(items.count) }
+-      })
++    for (i, item) in items.enumerated() key item.id {
++      Checkbox(
++        label: item.text,
++        value: item.done,
++        on change(v) {
++          items[i].done = v
++          if left == 0 { finish(items.count) }
++        },
++      )
++    }
++    if items.is_empty {
++      EmptyState(title: "Nothing to do", icon: .check)
++    } else {
++      Text("$left left", color: color.text_muted)
+     }
+-    if items.is_empty { EmptyState(title: "Nothing to do", icon: .check) } else { Text("$left left", color: color.text_muted) }
+   }
+ }
+ 
+@@ -68,54 +76,48 @@ test "adds an item" {
+ 
+ | Instead of | Write |
+ |---|---|
+-| `onClick={…}`, `on_click: …` | `on click => save()` or `on click { … }`, inside the parentheses |
+-| `width: 320`, `1.5rem` | `width: 320px`. Dimensions have units |
+-| `className`, `style` | arguments, the same for every view: `pad: space.md, background: color.surface_raised` |
+-| `margin` | `gap` on the container, or `pad` |
+-| `cond && <A/>`, `cond ? a : b` | `if cond { A() } else { B() }`, also as a value |
++| `onClick={…}`, `on_click: …` | `on click => save()` or `on click { … }`, inside the parentheses. Children go into the braces |
++| `className`, `style`, `margin` | arguments, the same for every view: `pad: space.md, background: color.surface_raised`, and `gap` on the container |
++| `320`, `16px` for a gap, `#3b82f6` | `320px`, `space.lg`, `color.accent`. `raw #3b82f6` is a deliberate exception |
++| `cond ? a : b`, `cond && <A/>` | `if cond { a } else { b }`, `if cond { A() }` |
+ | `items.map(i => <Row/>)` | `for i in items key i.id { Row() }` |
+-| `useState`, `@State` | `state count = 0`, then `count += 1` updates the screen |
+-| `useEffect` to derive a value | `computed total = …` |
+-| `useEffect` to load | `async computed user = load_user(id)`, then `match user`. It reloads when `id` changes |
+-| `useEffect` on change | `watch query { … }` |
+-| `null`, `undefined`, `nil` | `none`, and `T?`: `x ?? y`, `if let v = x { … }` |
+-| `'text'` | `"text"`. Single quotes are one character |
++| `[...xs, x]`, `a + b` for lists | `xs.push(x)` changes the list, `a.concat(b)` makes one of both |
++| `useEffect` to derive, to load, on change | `computed total = …`, `async computed user = load_user(id)` with `match user`, `watch query { … }` |
++| `null`, `undefined` | `none`, and `T?`: `x ?? y`, `if let v = x { … }` |
+ | `"€$price"`, `toLocaleString`, date formatters | `price.money("EUR")`, `n.text()`, `day.text(.long)`, `names.listed()`, which know the person's language |
+-| `#3b82f6`, `16px` for a gap | `color.accent`, `space.lg`. `raw #3b82f6` is a deliberate exception |
+ | `setTimeout` | `await clock.sleep(300ms)` with `consume clock`, so that tests control time |
++| `text-align: center` | `text_align: .center` on the `Text`. `align` is for the children of a container |
+ 
+-- A block needs `return` to give a value; `= expression` doesn't.
+-- Arguments, `on` handlers, `when` rules and `use` templates go inside the parentheses, children in the braces. So conditions can't end in a component: `if Card() { … }`.
+-- Only the first property of a component may be positional: `Text("Hi", color: color.text_muted)`.
+-- Without a dot, a word in a pattern is a case only at the top of an arm: `case failed(e)`. Elsewhere it is a new name, and a case has its dot: `if let .failed(e) = load`.
++- A component has one root view. A `Dialog` behind an `if` and `Toasts()` stand in it, as the last ones of a `Column`.
++- A block needs `return` to give a value, `= expression` doesn't.
+ - A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
+ 
+ ## Whole screens
+ 
+-Each file in `screens/` is a program with a test. They have no look of their own beyond the library: that comes from the theme.
++Programs with a test each, in `screens/`. Their look comes from the theme.
+ 
+ | File | Shows |
+ |---|---|
+ | [landing.mos](screens/landing.mos) | A theme and an `app`, a bar, parts as wide as the window, prices, questions |
+ | [signup.mos](screens/signup.mos) | A few fields in the middle, mistakes said at the right moment, an answer of the server |
+-| [form.mos](screens/form.mos) | A long form: a date, a choice without an answer yet, what is missing, the focus goes to the first mistake |
++| [form.mos](screens/form.mos) | A long form: a date, a choice without an answer yet, what is missing |
+ | [dashboard.mos](screens/dashboard.mos) | A sidebar, the one number that matters with its chart, a table that is a list on phones |
+ | [workspace.mos](screens/workspace.mos) | A tool: a sidebar, a list to choose from, details beside it, a field that sends with Enter |
+ | [settings.mos](screens/settings.mos) | Groups of rows with switches and choices, a question before something is deleted |
+-| [article.mos](screens/article.mos) | A page to read: a theme with a serif, lines of the right length, a picture, contents that lead to the parts |
++| [article.mos](screens/article.mos) | A page to read: a theme with a serif, a picture, contents that lead to the parts |
+ | [checkout.mos](screens/checkout.mos) | A form with the order beside it, which stays in sight, and above it on phones |
+ 
+ ## Read when needed
+ 
+ | File | For |
+ |---|---|
+-| [language.md](references/language.md) | Types, functions, matching, collections, modules |
+-| [layout.md](references/layout.md) | Sizes, rows, grids, scrolling, responsive design, overlays. Read before any screen with more than one column |
+-| [state.md](references/state.md) | State, events, `bind`, services, async, navigation |
++| [language.md](references/language.md) | Types, texts for people, functions, matching, collections, modules |
++| [layout.md](references/layout.md) | Sizes, scrolling, different screens, overlays. Read it before any screen with more than one column |
++| [state.md](references/state.md) | State, events, `bind`, services, loading, addresses |
+ | [style.md](references/style.md) | Themes, tokens, templates, hover, motion, drawing |
+ | [components.md](references/components.md) | What the library has, and when to use which |
+-| [input.md](references/input.md) | Keyboard, focus, drag, gestures, accessibility |
+-| [testing.md](references/testing.md) | Tests, fakes, specs, budgets |
+-| [targets.md](references/targets.md) | Web, native, terminal, size and speed, calling C, Rust and JavaScript |
++| [input.md](references/input.md) | Keyboard, focus, drag, accessibility |
++| [testing.md](references/testing.md) | Tests and fakes |
++| [targets.md](references/targets.md) | Terminal, speed, calling C, Rust and JavaScript |
+ 
+ To make something look good, use the skill `mosaic-design`. To turn React, SwiftUI, Tailwind or HTML into Mosaic, use `mosaic-port`.
+diff --git a/skills/mosaic/references/components.md b/skills/mosaic/references/components.md
+index b69ae125..539d295d 100644
+--- a/skills/mosaic/references/components.md
++++ b/skills/mosaic/references/components.md
+@@ -8,11 +8,11 @@
+ | Other actions | `Button`, `Button(use Quiet)`, `IconButton(icon: .pencil, label: "Edit")` | A clickable `Text` |
+ | Something that is on or off: a filter, a reaction | `Button(active: on, on click => on = !on)`, `IconButton(active: …)` | Two looks with an `if` |
+ | Destroying something | `Button(use Danger)` in a `Dialog`, or do it and offer "Undo" in a toast | A dialog for everything |
+-| Going somewhere | `Link`, `NavItem`, `Breadcrumbs`, `Button(href: "/pricing")`, `ListRow(href: …)`, `CardButton(href: …)` | `Button` with a `router.push` |
++| Going somewhere | `Link`, `NavItem`, `Breadcrumbs`, and `href:` of `Button`, `ListRow`, `CardButton` | `router.push` in a `Button` |
+ | Parts of one page, pages of one list | `Tabs`, with `count: t => …` for a number beside each, `Pagination` | "People (9)" as a name |
+ | A whole card that can be pressed | `CardButton`, with `active: …` where one is chosen or open | |
+ | Short text | `TextField`, `SearchField`, `NumberField` | `TextInput`, which has no look |
+-| Long text, a message | `TextArea`. With `enter_submits: true` Enter sends it, as in a chat | `TextInput(multiline: true)`, unless it is a page to write on, without an outline |
++| Long text, a message | `TextArea`. With `enter_submits: true` Enter sends it, as in a chat | |
+ | Yes or no in a form, several of a few things | `Checkbox` | |
+ | A setting that acts at once | `Switch` | A switch that needs "Save" |
+ | One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |
+@@ -25,26 +25,26 @@
+ | A longer side task | `Sheet` | A dialog that scrolls |
+ | Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |
+ | Something attached to a control | `Popover` | |
+-| The name of an icon button | `Tooltip` inside it | Important information in it |
++| A few words about a control | `Tooltip` inside it. An `IconButton` shows its `label` by itself | Important information in it |
+ | It worked | `toasts.show("Saved", tone: .success)`, with one `Toasts()` in the app. `key: "cart"` replaces the one before | A dialog |
+-| Something on this page needs attention | `Callout(tone: .warning)` | |
++| Something on this page needs attention | `Callout("…", tone: .warning)` | |
+ | Loading, first time | `Skeleton(rows: 4)` | A spinner in an empty page |
+ | Loading after a press | `Button(busy: saving)` | |
+ | Nothing there yet | `EmptyState` with the action that changes it | An empty area |
+ | It failed | `ErrorNote(message: …, on retry => …)` | "Something went wrong" |
+ | Things with a title and a line of text | `RowList` with `ListRow`, and `selectable` if one can be chosen | A `Table` |
+ | Settings, or other rows written one by one | `RowGroup` with `ListRow`s, and each `Switch`, `Checkbox` or `Disclosure` straight in it | A `Card` with `Divider`s |
+-| Questions and answers, reports, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | A list of bare ones |
+-| What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | A `Row` for each, by hand |
+-| Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
++| Questions and answers, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | |
++| What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | |
++| Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | A second list for phones |
+ | One number that matters | `Stat` | A chart |
+-| Change over time, comparison | `Chart`, `Sparkline` | `Donut` for more than 5 parts |
+-| State of a thing | `Badge(tone: .success)`, `Dot` | Color alone |
++| Change over time, comparison, parts of a whole | `Chart`, `Sparkline`, `Donut` | `Donut` for more than 5 parts |
++| State of a thing | `Badge("Paid", tone: .success)`, `Dot` | Color alone |
+ | A frame around related things | `Card` | Cards in cards |
+ | The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
+-| A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom, …)` | A `Row` with a height and a border |
++| A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
+ 
+-**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone, `Steps`, `Tree` for folders.
++**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating`, `SplitPane`, `Steps`, `Tree` for folders. `Icon(.trash)`: `mosaic icons delete` finds the names. Tones are `.neutral .accent .success .warning .danger`.
+ 
+ **Names of controls.** Every control has a `label`. Where the name can be read already, `hide_label: true` keeps it for those who listen:
+ 
+@@ -54,20 +54,18 @@ state weeks = 2
+ 
+ RowGroup {
+   Switch(label: "Sounds", hint: "When a message comes", value: bind sounds)
+-  ListRow(title: "Weeks to keep") { NumberField(label: "Weeks to keep", hide_label: true, value: bind weeks, low: 1) }
++  ListRow(title: "Weeks to keep") {
++    NumberField(label: "Weeks to keep", hide_label: true, value: bind weeks, low: 1)
++  }
+   ListRow(title: "Language", href: "/language") { "English" }
+ }
+ ```
+ 
+ **Forms.** A button straight in a `Column`, `Section` or `Card` is as wide as it. For one of its own width, put it into a `Row`. Fields next to each other need `Row(align: .start)`, or one with an error moves the others. What may stay empty says so in its label: "Company (optional)". Every control takes a `hint` and an `error`, so nothing needs a `Field` around it, except your own and `Rating`.
+ 
+-A question without an answer yet is `state way: Way? = none` with `RadioGroup(label: "How do you arrive?", options: Way.cases, name: w => w.title, value: bind way)`. If `none` is itself one of the options, write the type: `RadioGroup<Light?>(…)`. Say a mistake after somebody has left the field, `on blur`, or on sending. Then `focus.to("email")` goes to the first one, by the `id` that you gave to the `TextField`. `form.mos` and `signup.mos` in [`screens/`](../screens) show all of it.
++A question without an answer yet is `state way: Way? = none` with `RadioGroup(label: "How do you arrive?", options: Way.cases, name: w => w.title, value: bind way)`. If `none` is itself one of the options, write the type: `RadioGroup<Light?>(…)`. Say a mistake after somebody has left the field, `on blur`, or on sending. Then `focus.to("email")` goes to the first one, by the `id` that you gave to the `TextField`.
+ 
+-**Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left. A `Spacer()` pushes what follows to the end.
+-
+-**Icons.** `Icon(.trash)`. `mosaic icons delete` finds them by meaning.
+-
+-**Tones.** `.neutral .accent .success .warning .danger`, for `Badge`, `Callout`, `Dot`, `toasts` and others.
++**Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left, so no `Spacer()` stands beside it.
+ 
+ **Slots.** An argument of type `View` takes one view, `Page(title: "Team", actions: Button(on click => invite()) { "Invite" }) { … }`, or several in a `Row(gap: space.sm) { … }`. For more than a few lines, write a `func details() -> View { … }`: in there, several views and an `if` are fine.
+ 
+diff --git a/skills/mosaic/references/input.md b/skills/mosaic/references/input.md
+index 31f5e7a8..29cfa730 100644
+--- a/skills/mosaic/references/input.md
++++ b/skills/mosaic/references/input.md
+@@ -4,7 +4,7 @@
+ 
+ - A view with `on click` is a control: it can be focused, reacts to Enter, Space and assistive technology, and shows a focus ring.
+ - It must have a name: the text inside, or `label: "Close"`. Pictures too: `label: "Ana smiling"`, or `label: .decorative`.
+-- Say so when it isn't a button: `role: .tab, selected: active`. Library components do.
++- Say so when it isn't a button: `role: .tab, selected: active`. Library components do. `mosaic docs Role` lists the roles.
+ 
+ ## Events
+ 
+@@ -28,12 +28,17 @@ component TaskCard {
+   state held: Point? = none
+ 
+   Box(
+-    pad: space.md, radius: radius.md, background: color.surface_raised, border: color.line,
+-    offset_x: held?.x ?? 0px, offset_y: held?.y ?? 0px, z: if held == none { 0 } else { 1 },
++    pad: space.md,
++    radius: radius.md,
++    background: color.surface_raised,
++    border: color.line,
++    offset_x: held?.x ?? 0px,
++    offset_y: held?.y ?? 0px,
++    z: if held == none { 0 } else { 1 },
+     on click => open(),
+     on drag(d) {
+       held = if d.phase is .started | .moved { d.offset } else { none }
+-      if d.phase is .ended { put(d.offset) }
++      if d.phase is .ended && d.offset.distance(Point.zero) > 10px { put(d.offset) }
+     },
+     on key(k) {
+       let to = way(k) else { return false }
+@@ -45,28 +50,22 @@ component TaskCard {
+ ```
+ 
+ - The innermost view with `on click` gets the click. The ones around it don't.
+-- A `drag` goes from `.started`, which comes with the press, to `.ended`, also when it was only a click. No click follows once a mouse has moved 3px, or a finger 10px. `d.x_ratio` is what a slider needs.
+-- A drag that ends isn't yet one that was meant: ask for more than 10px before you act on it, or a click with an unsteady hand does both.
+-- A `Drag` doesn't know which keys and which button are held. Where Shift, Alt or the right button mean something, use `pointer_down`, `pointer_move`, `pointer_up` and `pointer_cancel`, with a state for what is held.
++- A `drag` begins with the press and ends also when it was only a click, so ask how far it went. No click follows once a mouse has moved 3px, or a finger 10px. `d.x_ratio` is what a slider needs.
++- A `Drag` doesn't know which keys and which button are held. Where these mean something, use `pointer_down`, `pointer_move`, `pointer_up` and `pointer_cancel`, with a state for what is held.
+ - `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
+-- A view with `on context_menu` needs `focusable: true` and a `label` too, or the menu key of the keyboard doesn't reach it.
+ - A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
+-- `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there, so a shortcut that has to work in both is handled in both.
+-- Letters as shortcuts, such as `p` for the pencil, are also heard while somebody types into a field. Keep a state for "is typing" in a service, with `on focus` and `on blur` on a `Box` around the field that stays when the field goes, and ask it first in `on key`. Test it: type such a letter into every field.
+-- Enter and Space, too: an `on key` around buttons that uses both leaves nobody a way to press one with the keyboard. Let `on focus` and `on blur` around the rows of buttons say that the keyboard is there, and answer `false` to these two keys then. Test it: `find(.button, "Undo").focus()`, then `press(.enter)`.
++- `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere, `k.text == "p"` a letter. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there.
++- An `on key` around a field or a button hears each key before it. A letter as a shortcut would be missing in the field: `TextField(…, on focus => typing = true, on blur => typing = false)`, and `if typing { return false }` first. Enter and Space would never press the button: leave them alone, or do the same with `on focus` and `on blur` around the buttons.
+ - Whatever can be done with a pointer must also work with the keyboard. `mosaic tree` reports what can't.
+ 
+ ## Focus
+ 
+ - Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside.
+-- `autofocus: true` is for the first field of a dialog or a search page.
+-- `focus.to("name")` with `consume focus` moves it to the view with `id: "name"`, such as the first field with a mistake. The `id` stands in the same component: on `VisitCard(id: "visit-3")` where that is used, not on something inside of `VisitCard`. If there is no such view, nothing happens and nothing is said, so try it.
+-- Dialogs and sheets take the focus and give it back when they close. For another place then, or for a view that only comes with the same change, wait for the change: `watch visits { focus.to("visit-3") }`.
+-- `focusable: true` on a `Section` and `focus.to` bring its beginning into view. That is how a list of contents works. A `Link(href: "#part")` leads nowhere.
+-- A page that scrolls and listens to keys: `on key` on the `Column`, and `focusable: true, autofocus: true` on the `Scroll` in it. Keys don't scroll what is inside of the view with the focus.
+-- A button that turns itself off or goes away with its own press loses the focus, and then no handler of the page hears a key. Say where it goes, with `focus.to`. When a row is deleted, that is the next row, or the one before if it was the last, or what stands there instead when the list is empty.
++- `autofocus: true` is for the first field of a dialog or a search page. Dialogs and sheets take the focus and give it back when they close.
++- `focus.to("email")` with `consume focus` moves it to the view with `id: "email"`, such as the first field with a mistake. The `id` stands in the same component: on `VisitCard(id: "visit-3")` where that is used, not on something inside of `VisitCard`. If there is no such view, nothing happens and nothing is said.
++- `focus.to` also brings a `Section(…, id: …, focusable: true)` into view. That is how a list of contents works. A `Link(href: "#part")` leads nowhere.
+ - `focus_ring: .clear` also takes the ring from everything inside. Set `focus_ring: color.focus` again there.
+-- In a grid or a calendar with one stop for Tab, the cell with `tab_index: 0` must be there and not disabled. Clamp its position at the start, with each key and when the page turns, and try it with Tab.
++- A grid or a calendar of your own is one stop for Tab: the current cell has `tab_index: 0`, the others `-1`, arrow keys change which one it is, and `watch at { focus.to(at.iso) }` lets the focus follow. The current cell must be there and not disabled.
+ 
+ ## Words
+ 
+@@ -76,28 +75,4 @@ component TaskCard {
+ 
+ ## Gestures of your own
+ 
+-`drag` and `long_press` cover most needs. Offer another way too: not everyone can hold or swipe.
+-
+-```mosaic
+-gesture Hold {
+-  event done()
+-  consume clock
+-  state since: Instant = Instant(0.0)
+-  when idle { on pointer_down { since = clock.now(); go down } }
+-  when down {
+-    on pointer_up {
+-      if clock.now().since(since) > 500ms { done() }
+-      go idle
+-    }
+-  }
+-}
+-
+-component Safe {
+-  event open()
+-  Box(use Hold(on done => open()), role: .button, label: "Hold to open", pad: space.xl) { "Hold" }
+-}
+-```
+-
+-- The first `when` is where it starts, `go name` changes the phase and ends the handler.
+-- It sees every press on its view, as do clicks, drags and scrolling around it, until one of them takes it. `claim()` does that: a drawing surface in `pointer_down`, a swipe once the finger has moved 10px sideways.
+-- When something else takes the press, the gesture goes back to its first phase.
++`drag` and `long_press` cover most needs, and `mosaic docs gesture` shows how to write another one. Offer another way too: not everyone can hold or swipe. A gesture sees every press on its view, as do clicks, drags and scrolling around it, until one of them takes it. `claim()` does that: a drawing surface in `pointer_down`, a swipe once the finger has moved 10px sideways.
+diff --git a/skills/mosaic/references/language.md b/skills/mosaic/references/language.md
+index a09b6076..19c4c2e0 100644
+--- a/skills/mosaic/references/language.md
++++ b/skills/mosaic/references/language.md
+@@ -6,13 +6,13 @@ Assigning copies, so changing one list never changes another. `let` names a valu
+ 
+ ```mosaic
+ func demo() -> string {
+-  var names = ["Ana", "Ben"]             // List<string>
+-  let ages = ["Ana": 31, "Ben": 28]      // Map<string, int>
++  var names = ["Ana", "Ben"] // List<string>
++  let ages = ["Ana": 31, "Ben": 28] // Map<string, int>
+   names.push("Cleo")
+-  for i in names.indices { names[i] = names[i].upper() }   // `for name in names` gives copies
+-  let age = ages["Ana"] ?? 0             // a map gives an optional
+-  let first = names.get(9) ?? "nobody"   // names[9] would stop the program. Any whole number type is an index
+-  let point = (3, "three")               // tuple: point.0, point.1
++  for i in names.indices { names[i] = names[i].upper() } // `for name in names` gives copies
++  let age = ages["Ana"] ?? 0 // a map gives an optional
++  let first = names.get(9) ?? "nobody" // names[9] would stop the program
++  let point = (3, "three") // tuple: point.0, point.1
+   return "$first is not ${age + 1}, and ${point.1} costs \$5"
+ }
+ ```
+@@ -21,12 +21,12 @@ func demo() -> string {
+ |---|---|
+ | `int` (32 bits, overflow stops the program), `int64`, `float` | `42`, `1_000_000`, `2.5` |
+ | `string`, `char`, `bool` | `"a $name and ${a + b}"`, `#"\d+ "$5""#` where nothing is special, `'x'`, `true` |
+-| `px`, `Ratio`, `fr`, `deg`, `Duration`, `ByteSize` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min`, `4kb`, `0kb` (`0b…` begins a binary number) |
++| `px`, `Ratio`, `fr`, `deg`, `Duration`, `ByteSize` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min`, `4kb` |
+ | `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")` |
+ | `T?` | `none`, or any `T` |
+ | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
+ 
+-Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`.
++Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). `a / b` of two `int`s cuts. Their share is `float(done) / float(count) * 1x`.
+ 
+ ### Texts for people
+ 
+@@ -41,7 +41,7 @@ Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `
+ | `first.text_to(last)`, `day.ago(today)`, `duration.text()` | `Dec 24 – 26, 2026`, `in 3 days`, `1 hr, 30 min` |
+ | `names.listed()` | `Ana, Ben, and Cleo` |
+ 
+-`Date.at(clock.now(), offset)` is today. `mosaic docs Date` shows the styles.
++Views and `computed` can't ask the clock. With `consume clock`, today is `state today = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))`.
+ 
+ ## Functions and flow
+ 
+@@ -60,36 +60,23 @@ func grade(points: int) -> string {
+ }
+ 
+ func first_even(numbers: List<int>) -> int? {
+-  for n in numbers { if n % 2 == 0 { return n } }
++  for n in numbers {
++    if n % 2 == 0 { return n }
++  }
+   return none
+ }
+ ```
+ 
+-- One statement per line, or `;` between them.
+-- `1..5` includes 5, `0..<n` doesn't include `n`. `for (i, x) in xs.enumerated()`, `for (key, value) in map`.
++- One statement per line, or `;` between them, also in `{ … }` on one line.
++- `for (i, x) in xs.enumerated()`, `for (key, value) in map`, `0..<n` without `n` and `1..n` with it.
+ - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`. A pair is one value: `xs.enumerated().map(p => "${p.0}: ${p.1}")`.
+-- A lambda has its own copies of the `var`s around it. What it changes for good is a `state`.
+ - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
+-- Angles are `deg`: `angle.sin()`, `dy.atan2(dx)`. `angle.radians()` and `deg.radians(x)` are for numbers of radians.
+-- `match` takes several values at once, and an optional says "nothing yet". This is a table that people can read:
+-
+-  ```mosaic
+-  enum Status { case up  case down  case pending }
+-
+-  func is_news(before: Status?, now: Status) -> bool = match (before, now) {
+-    case (none, _) => true
+-    case (.up, .down) | (.down, .up) | (.pending, .down) => true
+-    case _ => false
+-  }
+-  ```
+-
+-- `text.chars()` and `text.lines()` are functions. `count`, `first`, `last` and `is_empty` of a list aren't.
+-- `??` is weaker than a comparison: `(items.last ?? 0.0) > 1.0` needs its parentheses.
+-- An `if` that gives a value has an `else`, also for a `T?` or a `View?`: `else { none }`.
+-- `text?.count` is `none` when `text` is. `page?.count += 1` and `page?.lines.push(x)` change what is in an optional, or in an entry of a map as in `pages[id]?.count += 1`, and do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
++- `text?.count` is `none` when `text` is. `page?.count += 1` and `pages[id]?.lines.push(x)` do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
++- `??` is weaker than a comparison: `(items.last ?? 0.0) > 1.0`.
+ - `.value` of a `Result` is what is in `ok`, or `none`. `.or(x)` gives the value or `x`. For a `Result<void, E>` the arm is `case ok => …`.
++- `match (before, after) { case (none, _) => …  case (.up, .down) | (.down, .up) => … }` takes several values at once.
+ - A value that needs several statements: `run(() => { … return x })`.
+-- List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.
++- List tools: `map filter find any all count_where fold sum join sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map concat insert(x, at: 0) remove_where`. `mosaic docs List` shows all.
+ 
+ ## Your own types
+ 
+@@ -115,19 +102,18 @@ func describe(step: Step, track: Track) -> string = match step {
+ }
+ ```
+ 
+-- Make one with `Track(id: 1, title: "Intro")`, and a changed copy with `track.with(title: "Outro")`.
+-- Write `.done` where the type is known, `Step.done` elsewhere. `step is .payment` tests a case, and `if let .payment(card) = step { … }` takes it apart.
+-- A line that begins with a dot goes on with the line above. At the end of a block write `return .ball(size)`, or `Shape.ball(size)` where the block is a value.
+-- `private` in front of a field or function keeps it to its file: `private uses: int = 0`. If a private field has no default, only that file can make the struct, so give it a `static func new(…)`. `extend Token: Codable { }` there allows JSON for it.
+-- `match` must cover every case.
+-- `match` on an optional enum uses the plain cases and `none`: `case top => …`, `case none => …`.
++- Make one with `Track(id: 1, title: "Intro")`, and a changed copy with `track.with(title: "Outro")`. `mutating func` may change the fields.
++- `.done` where the type is known, `Step.done` elsewhere. `step is .payment` tests a case, and `if let .payment(card) = step { … }` takes it apart.
++- A line that begins with a dot goes on with the line above, so write `return .done` at the end of a block.
++- `match` on an optional enum has the plain cases and `case none => …`.
+ - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.
+-- `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait. A trait that you give to `float` can't have functions called `times`, `plus` or `scaled`: the library has these names, and `pow` then gives wrong numbers without a message.
+ - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
++- `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
++- `private` keeps a field or function to its file. A struct with a private field that has no default needs a `static func new(…)`.
+ - `type Percent = int where self >= 0 && self <= 100` is checked when compiling. `Percent.from(x)` gives `Percent?`.
+ 
+ ## Files
+ 
+-A file is a module. `export` shows something, and the types in it, to others: `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import.
++A file is a module. `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import. `export` shows something to other files, and the types that it names need an `export` of their own.
+ 
+-Packages of others are folders or Git repositories, listed in `mosaic.toml`. `mosaic add github.com/ana/charts` adds one and names the modules to import, `mosaic update` takes newer versions, and `mosaic remove charts` takes it out. `mosaic docs` knows them, too. Look in the library first, and ask before you add code of somebody else.
++`mosaic add github.com/ana/charts` adds a package and names the modules to import, and `mosaic docs` knows it then. Look in the library first, and ask before you add code of somebody else.
+diff --git a/skills/mosaic/references/layout.md b/skills/mosaic/references/layout.md
+index ec79dd5a..1ff809fe 100644
+--- a/skills/mosaic/references/layout.md
++++ b/skills/mosaic/references/layout.md
+@@ -28,7 +28,7 @@ component Header {
+   property title: string
+   property children: View
+   Row(height: 56px, pad_x: space.lg, gap: space.md, border_bottom: color.line) {
+-    Text(title, font: font.heading, overflow: .ellipsis, fill: true)   // takes what the buttons leave
++    Text(title, font: font.heading, overflow: .ellipsis, fill: true) // takes what the buttons leave
+     children
+   }
+ }
+@@ -36,14 +36,25 @@ component Header {
+ 
+ - Push things to the ends with `Spacer()` between them, or `justify: .between`.
+ - Rows shrink text, never fixed sizes. Give a `Text`, `Heading` or `Link` in a tight row `overflow: .ellipsis`, and `max_lines: 2` if it may have two.
+-- A `Column(fill: true)` in a `Row` is at least as wide as its longest word. With texts from people, add `min_width: 0px`, or one long word pushes the buttons out.
+-- A window-sized screen: `Column(width: .fill, height: .fill)` with a fixed header and `Scroll(fill: true) { … }` below.
+-- Everything in a `Column` that isn't a `Scroll` keeps the height of its content, with `clip: true` too, and pushes what is below it out. `min_height: 0px` lets it get lower.
+-- `Page(title: …) { … }` has the outer padding and is at most 960px wide. `max_width: 720px` is right for forms and settings, and `600px` for long text: 75 letters of `font.body` are about 550px.
++- A `Column(fill: true)` in a `Row` is at least as wide as its longest word. With texts from people, add `min_width: 0px`.
++- `Page(title: …) { … }` has the outer padding and is at most 960px wide. `max_width: 720px` is right for forms and settings, and `600px` for long text.
++
++## A window in parts
++
++**What is as high as the window, or as its part of it, has `height: 100%`, and what scrolls in it has `fill: true`.** With `height: .fill` it gets as high as its content inside of a `SidebarLayout` or a `DetailLayout`, and the bar scrolls away with the rest.
++
++- A bar, and what scrolls below it: `Column(width: .fill, height: 100%) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. The same in each column of a `Row(width: .fill, height: 100%)`.
++- Such a screen below something else in a column stands in a `Box(fill: true, min_height: 0px) { … }`.
++- A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone, which scrolls by itself.
++- Something small in the middle, such as signing in: `Scroll(width: .fill, height: 100%) { Box(fill: true, pad: space.lg, align: .center) { Column(width: .fill, max_width: 360px) { … } } }`.
++- Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
++- Messages that come in at the bottom, as in a chat: `Scroll(fill: true, stick_to_end: true)`.
++
++[`screens/`](../screens) has them in full.
+ 
+ ## Different sizes of screens
+ 
+-`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children. A `min` wider than the grid still gives one column, which is as wide as the grid.
++`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children. In such a grid, `column_span: 2` is the whole line.
+ 
+ Otherwise ask for the space the component itself has, so it also works in a side panel:
+ 
+@@ -70,56 +81,29 @@ component ProductPage {
+ For small differences use a rule instead of two trees: `Row(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+ `self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout`, `DetailLayout` and `Page` already adapt.
+ 
+-What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. `self.width < 640px` in two components are two questions. Look at the widths between the usual ones, too.
+-
+-**A window in parts.** These four cover nearly every screen, and [`screens/`](../screens) has them in full:
+-
+-- A page that scrolls: `Scroll(width: .fill, height: .fill) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone, which scrolls by itself.
+-- A bar, and what scrolls below it: `Column(width: .fill, height: .fill) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. Inside a `SidebarLayout` or a `DetailLayout`, the column has `height: 100%`: with `.fill` it gets as high as its content, and everything scrolls. The same holds for a `SplitPane` there.
+-- Something small in the middle, such as signing in: in the `Scroll`, `Column(width: .fill, min_height: self.height, justify: .center, align: .center) { Column(width: .fill, max_width: 360px) { … } }`.
+-- Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
+-
+-## A layout of your own
+-
+-When no container fits: `arrange` places the children and gives the size of the whole.
+-
+-```mosaic
+-/// Puts each child into the column that is the shortest so far.
+-layout Masonry(columns: int, gap: px) {
+-  func arrange(children: Children, limits: Limits) -> Size {
+-    let width = (limits.width - gap * (columns - 1)) / columns
+-    var ends = List.filled(columns, 0px)
+-    for child in children {
+-      let i = ends.index_of_min()
+-      child.place(x: (width + gap) * i, y: ends[i], width: width)
+-      ends[i] += child.height + gap       // the height is known once it is placed
+-    }
+-    return Size(limits.width, ends.max() - gap)
+-  }
+-}
+-```
++What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. Look at the widths between the usual ones, too.
+ 
+-It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
++`mosaic docs layout` shows how to write a container of your own, for what none of these can place.
+ 
+ ## On top of things
+ 
+ - A badge on a picture: `Box { Image(…)  Badge("New", align_self: .top_end, offset_x: -8px, offset_y: 8px) }`.
+ - Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"  if open { Menu(on close => open = false) { … } } }`.
+ - Dialogs and sheets: anywhere, behind an `if`. Never build one from `Box` and `z`.
+-- `sticky: .top` keeps a heading visible inside its `Scroll`. It needs a `background`, or what goes by below it shows through. In a `Row(align: .start)`, a column that stays beside a long one needs `height: .hug`, and room at its top with `pad_top`.
++- `sticky: .top` keeps a heading visible inside its `Scroll`. It needs a `background` and `z: 1`, or what goes by shows. In a `Row(align: .start)`, a column that stays beside a long one needs `height: .hug`.
+ - A `Scroll` cuts off everything that reaches out of it: the ring of the focus (give it 4px of `pad`), shadows, and what is being dragged.
+ - Messages from `toasts` lie at the bottom, over the buttons there. Where these matter, as on a phone, say what happened in the row itself: "Removed. Put back".
+-- What lies in front takes every press, also where it is empty. Make a box for messages as small as the message. That is true for a `Column` that only arranges buttons over a map or a drawing, too: make each panel a child of the outermost `Box`, with its own `align_self`, `offset_x` and `offset_y`.
++- What lies in front takes every press, also where it is empty, as in a `Column` that only arranges buttons over a map. Make each panel a child of the outermost `Box`, with its own `align_self`, `offset_x` and `offset_y`.
+ - A cover, `Box(width: .fill, height: .fill, …)`, makes the `Box` around it as high as the window. Give that one `height: .hug`.
+ 
+ ## When it looks wrong
+ 
+-`mosaic tree Component --size 390x800` lists what overflows. `mosaic why file.mos:12:5 width` explains how a width came about.
++`mosaic tree` lists what is cut off, with a cure. What it doesn't say:
+ 
+ | Symptom | Usual cause |
+ |---|---|
+ | Something isn't as wide as expected | The parent is a `Row` or hugs. Add `fill: true` or `width: .fill` |
+-| A `Scroll` doesn't scroll | Its height isn't limited. `fill: true` in a column with a fixed or filling height |
++| A `Scroll` doesn't scroll, or everything does | A height that isn't limited. See "A window in parts". `clip: true` alone doesn't limit it, `fill: true, min_height: 0px` does |
+ | Children of a `Row` don't line up at the top | It centers; use `align: .start`, or `.baseline` for texts of different sizes |
+ | The cells of a `Grid` are narrow or cut off | `align: .start` in a `Grid` is for both directions. Leave it out |
+ | A child is stretched | `align: .start` on the `Column` or `Box`, or `align_self: .start` |
+diff --git a/skills/mosaic/references/state.md b/skills/mosaic/references/state.md
+index 55a3254d..26b52871 100644
+--- a/skills/mosaic/references/state.md
++++ b/skills/mosaic/references/state.md
+@@ -17,9 +17,9 @@ component Stepper {
+ 
+ component Order {
+   state count = 1
+-  computed price = 4.5 * float(count)       // derived, so not a state
++  computed price = 4.5 * float(count) // derived, so not a state
+   Column(gap: space.md) {
+-    Stepper(value: bind count)               // same as: value: count, on change(v) => count = v
++    Stepper(value: bind count) // same as: value: count, on change(v) => count = v
+     Text(price.money("EUR"))
+   }
+ }
+@@ -27,13 +27,11 @@ component Order {
+ 
+ - **Anything that can be calculated is `computed`**, so that nothing can disagree.
+ - `bind` works for `property x` with `event change(x: T)` or `event x_change(…)`, and into paths: `bind form.email`, `bind items[i].done`.
+-- Handlers always see the newest state.
+-- Change lists and structs in place: `items.push(x)`, `items[i].done = true`. An `item` from `for`, `find` or a parameter is a copy, and changing it does nothing to the list.
+-- Give a `for` a `key` when its items hold state, focus or transitions: an `id`, or whatever stays the same while the item changes.
++- Change lists and structs in place: `items.push(x)`, `items[i].done = true`, with `for (i, item) in items.enumerated() key item.id`. An `item` from `for` or `find` is a copy.
++- The `key` of a `for` stays the same while the item changes: an `id`, not a position.
+ - State is lost when its component goes away. To keep it, own it further out or in a service.
+ - A component keeps its state when it gets another item. To begin anew, give it a key: `for one in [shown] key one.id { Details(monitor: one) }`.
+ - `bind` doesn't go into a part of a property. A form owns its draft: `state draft = given`, `value: bind draft.title`, and `event save(draft: Person)` at the end.
+-- A state can't hold a `View`, but a function that makes one: `state body: (() -> View)? = none`.
+ 
+ ## Shared state: services
+ 
+@@ -53,9 +51,35 @@ component CartButton {
+ }
+ ```
+ 
+-A service can leave to its implementations what differs: `func logout()` without a body, and beside such a function `state token: string?` and `computed signed_in: bool` without a value. `service Local for session { … }` must have them all.
+-
+ Only its own functions change the state of a service. Use one for what belongs to the whole app (session, cart, settings), not to avoid passing two properties.
++
++What reaches a server is a service whose functions have no body, with an implementation that the `app` provides and another one for tests:
++
++```mosaic
++export struct NewAccount { email: string }
++
++export service accounts {
++  async func add(account: NewAccount) -> Result<void, HttpError>
++}
++
++service Remote for accounts {
++  consume http
++  async func add(account: NewAccount) -> Result<void, HttpError> {
++    await http.post(
++      "https://api.example.com/accounts",
++      body: json.encode(account),
++      headers: ["Content-Type": "application/json"],
++    )?
++    return .ok
++  }
++}
++
++app Shop {
++  provide accounts = Remote()
++  window Main { Text("Welcome") }
++}
++```
++
+ A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
+ 
+ ## Loading
+@@ -71,7 +95,7 @@ async func load_user(id: int) -> Result<User, HttpError> needs { http } {
+ component Profile {
+   property id: int
+   consume http
+-  async computed user = load_user(id)      // runs again when `id` changes, and drops the old call
++  async computed user = load_user(id) // runs again when `id` changes, and drops the old call
+ 
+   match user {
+     case loading => Skeleton(rows: 3)
+@@ -84,6 +108,22 @@ component Profile {
+ - Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
+ - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
+ - Functions outside of components say which services they use: `needs { http, clock }`.
++- `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
++- What somebody has typed needs this before it goes into an address, as in `"$url?q=${escaped(query)}"`. The library has no function for it:
++
++  ```mosaic
++  func escaped(text: string) -> string {
++    let hex = "0123456789ABCDEF".chars()
++    return text
++      .to_bytes()
++      .map(b => {
++        let c = char.from_code(int(b)) ?? ' '
++        if b < 128 && (c.is_letter() || c.is_digit() || "-._~".contains("$c")) { return "$c" }
++        return "%${hex[int(b) / 16]}${hex[int(b) % 16]}"
++      })
++      .join("")
++  }
++  ```
+ 
+ ## Doing things
+ 
+@@ -96,36 +136,37 @@ component Editor {
+ 
+   async func save() {
+     saving = true
+-    defer saving = false          // at the end, whatever happens
++    defer saving = false // at the end, whatever happens
+     if let .error(_) = await files.write(name, text) { toasts.show("$name isn't saved", tone: .danger) }
+   }
+-  mount {                         // once on the screen; a `defer` in it runs when the component goes away
++  mount { // once on the screen; a `defer` in it runs when the component goes away
+     if let .ok(old) = await files.read(name) { text = old }
+   }
+-  watch text {                    // after a change. The next one stops a run that still waits,
+-    await clock.sleep(300ms)      // which is all that debouncing needs
++  watch text { // after a change. The next one stops a run that still waits,
++    await clock.sleep(300ms) // which is all that debouncing needs
+     await save()
+   }
+-  Column(gap: space.md, on key(k) {
+-    if !k.shortcut("s") { return false }
+-    save()                        // goes on by itself: a `key` handler answers at once, so it can't `await`
+-    return true
+-  }) {
++  Column(
++    gap: space.md,
++    on key(k) {
++      if !k.shortcut("s") { return false }
++      save() // goes on by itself: a `key` handler answers at once, so it can't `await`
++      return true
++    },
++  ) {
+     TextArea(label: name, value: bind text)
+     Button(busy: saving, on click => save()) { "Save" }
+   }
+ }
+ ```
+ 
+-- A `watch` that changes what it watches starts again too, and so stops itself at the next `await`. Let it watch something else, such as a counter.
++- A handler starts an `async` function by calling it. In `async` code each call has `await`, or `spawn` to go on without waiting.
+ - A `watch` doesn't run at the beginning. For a loop that runs while something holds: `state on_screen = false`, `mount { on_screen = true }` and `watch on_screen && playing { while playing { … } }`.
+-- `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list. `spawn f()` doesn't wait.
+-- Everything a component started stops when it goes away.
+-- That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
+-- `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
++- `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list.
++- Everything a component started stops when it goes away, also inside an `async` function of a service. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
+ - Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
+-- A component that only does something needs a view that takes no place: `mount { … }` and `if false { Spacer() }`. A box of 0px counts for the `gap` around it.
+ - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
++- A component that only does something shows `if false { Spacer() }`.
+ 
+ ## Screens
+ 
+@@ -134,7 +175,7 @@ app Shop {
+   title = "Shop"
+   route "/" => Home()
+   route "/product/:id" => ProductScreen(id: route.id)
+-  route "/*rest" => EmptyState(title: "Nothing here")     // every other address
++  route "/*rest" => EmptyState(title: "Nothing here") // every other address
+   window Main(width: 1000px) { Router() }
+ }
+ 
+@@ -152,4 +193,4 @@ component ProductScreen {
+ 
+ ## The system
+ 
+-These are services too: `files.choose(types: ["png"])` and `files.save_as(name, data)` open the system's dialogs, `storage` keeps small texts, and `clipboard`, `notifications` and `share` do what they say.
++These are services too: `storage` keeps small texts between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+diff --git a/skills/mosaic/references/style.md b/skills/mosaic/references/style.md
+index 6db1b853..13dc9863 100644
+--- a/skills/mosaic/references/style.md
++++ b/skills/mosaic/references/style.md
+@@ -1,6 +1,6 @@
+ # Style
+ 
+-Look comes from the theme through tokens. `mosaic docs tokens` lists them all.
++Look comes from the theme through tokens. `mosaic docs tokens` says what each is for.
+ 
+ | Group | Tokens |
+ |---|---|
+@@ -12,37 +12,34 @@ Look comes from the theme through tokens. `mosaic docs tokens` lists them all.
+ | `motion` | `quick settle enter exit page` |
+ | `control` | `small 28 · height 36 · large 44 · icon 16 · target 24 · track 24 · entry 32 · line 40 · bar 56` |
+ 
+-`font.code` shows every character as itself. Other fonts may draw `!=` or `->` as one sign: `font.with(ligatures: false)` stops that.
+-
+-**Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark, also with your own colors. `mosaic tree` reports other combinations that can't be read.
++**Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark, also with your own colors.
+ 
+ ## A theme
+ 
+-A few knobs change the look:
+-
+ ```mosaic
+ theme Orchard {
+   look {
+-    hue = 140.0          // of grays and backgrounds
+-    accent_hue = 150.0   // of what stands out
++    hue = 140.0 // of grays and backgrounds
++    accent_hue = 150.0 // of what stands out
+     vividness = 0.9
+-    tint = 1.4           // how much of the hue the grays have
+-    roundness = 1.5      // 0 is square
+-    density = 1.0        // 0.8 for tools, 1.2 for calm pages
+-    depth = 0.6          // shadows
++    tint = 1.4 // how much of the hue the grays have
++    roundness = 1.5 // 0 is square
++    density = 1.0 // 0.8 for tools, 1.2 for calm pages
++    depth = 0.6 // shadows
+     title_font = "system_serif"
+   }
++  color { accent = oklch(0.62, 0.19, 30.0) } // what is made from it follows
++  space { gutter: px = 20px } // one of your own, `space.gutter`
+ }
+ 
+ app Garden {
+-  theme = Orchard        // the dark form is made from it
+-  window Main { Text("Hello") }
++  theme = Orchard // the dark form is made from it
++  window Main {
++    Column(pad: space.gutter) { "Hello" }
++  }
+ }
+ ```
+ 
+-Single tokens can be set too, `color { accent = oklch(0.62, 0.19, 30.0) }`, and everything made from them follows. Add your own with `space { gutter: px = 20px }`, then `space.gutter`.
+-One part of a screen can use another theme: `Column(theme: Orchard.dark) { … }`.
+-
+ ## States and variants
+ 
+ ```mosaic
+@@ -55,19 +52,16 @@ template Pill(tint: Color) for Button {
+ 
+ component Filter {
+   property name: string
+-  property active: bool
+   event toggle()
+-  Button(use Pill(if active { color.accent } else { color.surface_raised }), color: if active { color.on_accent } else { color.text }, on click => toggle()) { name }
++  Button(use Pill(color.accent), color: color.on_accent, on click => toggle()) { name }
+ }
+ ```
+ 
+-- `when` knows `hovered pressed focused focus_visible disabled selected checked`, `self.width < 480px`, `dark` and the component's properties, joined with `&& || !`.
++- `when` stands in templates and in the arguments of a view. It knows `hovered pressed focused focus_visible disabled selected checked`, `self.width < 480px`, `dark` and the component's properties, joined with `&& || !`.
+ - The call wins over templates, and templates win over the component itself.
+-- A look used twice is a template. A structure used twice is a component.
+-- Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
++- A look used twice is a template. A structure used twice is a component. Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
+ - Under the pointer, something neutral gets `color.hover` over its own ground, and something filled gets `…_strong`. Pressed is `color.press`.
+-- `color.fill` is the ground of marks, tracks and wells. It shows on every surface, and `surface_sunken` doesn't.
+-- The chosen one of a few things in such a well has `color.chosen` and `color.on_chosen`.
++- `color.fill` is the ground of marks, tracks and wells. It shows on every surface, and `surface_sunken` doesn't. The chosen one of a few things in such a well has `color.chosen` and `color.on_chosen`.
+ - What touches the edge of a `Scroll` or a card draws its ring inside: `when focus_visible { set focus_ring = color.focus_edge  set shadow = shadow.focus }`.
+ - `raw` in front of a color or spacing literal says "on purpose". Look for a token first.
+ 
+@@ -79,7 +73,14 @@ component Notice {
+   property text: string
+   Column(gap: space.sm) {
+     if open {
+-      Text(text, pad: space.md, background: color.accent_soft, color: color.on_accent_soft, radius: radius.md, enter: .slide_up, exit: .fade)
++      Text(
++        text,
++        pad: space.md,
++        background: color.accent_soft,
++        color: color.on_accent_soft,
++        enter: .slide_up,
++        exit: .fade,
++      )
+     }
+     Box(height: 4px, width: if open { 100% } else { 20% }, background: color.accent, animate: motion.settle)
+   }
+@@ -87,29 +88,14 @@ component Notice {
+ ```
+ 
+ - `animate:` moves changes of this view's own size, place and look, `enter:` and `exit:` views that come and go: `.fade .slide_up .slide_down .grow .expand`.
+-- `motion.quick` for answers to the pointer, `motion.settle`, a spring, for things that move. Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
++- `motion.quick` for answers to the pointer, `motion.settle` for things that move. Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
+ - `Transition(…, repeats: .forever)` runs without any code. People who prefer less motion automatically get none.
+ - What follows the pointer has `animate: if dragging { .instant } else { motion.settle }`, and glides when the finger lets go.
+ - `animate`, `enter` and `exit` have one motion for everything. Two speeds need two views, one in the other, and the inner one says `with_parent: true` in its `exit`.
+ 
+ ## Drawing
+ 
+-A `draw` paints what views can't show, and is used like a component. `mosaic docs Canvas` lists what it can paint.
+-
+-```mosaic
+-/// A ring that fills up.
+-draw Ring(part: Ratio, tint: Color) {
+-  func paint(canvas: Canvas, size: Size) {
+-    let line = Stroke(4px, tint, cap: .round)
+-    canvas.arc(center: size.center, radius: size.shortest / 2 - 2px, start: -90deg, sweep: 360deg * part, stroke: line)
+-  }
+-}
+-
+-component Upload {
+-  property part: Ratio
+-  Ring(part: part, tint: color.accent, size: 48px, label: "Uploading")
+-}
+-```
++A `draw` paints what views can't show, and is used like a component: `Ring(part: 40%, size: 48px, label: "Uploading")`. `mosaic docs draw` has it in full, and `mosaic docs Canvas` lists what it can paint.
+ 
+ - Shapes that should touch need whole pixels, `let left = (size.width / 10.0 * i).rounded()`, or a line shows between them.
+ - Text isn't exactly twice as wide at twice the size: measure and paint it at one size, and scale.
+diff --git a/skills/mosaic/references/targets.md b/skills/mosaic/references/targets.md
+index f398b7d0..74d91751 100644
+--- a/skills/mosaic/references/targets.md
++++ b/skills/mosaic/references/targets.md
+@@ -1,31 +1,10 @@
+-# Targets, size and speed, other languages
++# Terminal, speed, other languages
+ 
+-| Command | Makes |
+-|---|---|
+-| `mosaic run` | A window with hot reload. `--target web` serves a page, `--target terminal` runs here |
+-| `mosaic build --target web` | `dist/` with HTML, CSS and a little JavaScript, for any static server |
+-| `mosaic build` | A program for this machine, in one file |
+-| `mosaic build --target windows-x64` (`macos-arm64`, `linux-arm64`, `android`, `ios`, …) | One for another machine. Says what is missing here, and how to get it |
+-| `mosaic build --lib` | A web component, React component or C library from the exported components |
+-
+-```mosaic
+-app Notes {
+-  id = "com.example.notes"
+-  title = "Notes"
+-  fidelity = .balanced
+-  optimize = .size
+-  targets { web, linux, terminal }
+-  window Main(title: "Notes", width: 960px, height: 640px, min_width: 320px) { Text("Hello") }
+-}
+-```
+-
+-- **Fidelity**: `.native` has each platform's fonts and controls, `.balanced` the theme's look with text drawn by the platform, `.exact` the same pixels everywhere (on the web: a canvas), as `Exact { … }` does for one part.
+-- **Optimize**: `.balanced`, `.speed`, `.size`, `.memory`. `mosaic build --explain-size` lists what costs what.
+-- Prefer `self.width` to asking for the platform: `consume system`, `if system.platform() == "terminal" { … }`.
++Prefer `self.width` to asking for the platform. Where only a terminal needs something, `consume system` and `state in_terminal = system.platform() == "terminal"`.
+ 
+ ## Terminal
+ 
+-A cell is 8 by 16 px, colors stay, borders become lines, shadows and small radii go away. Keep heights in steps of 16px, and show the keys.
++A cell is 8 by 16 px, colors stay, borders become lines, shadows and small radii go away. Keep heights in steps of 16px, and show the keys. `mosaic new timer --template terminal` makes a program to begin with.
+ 
+ ## Speed
+ 
+@@ -34,7 +13,6 @@ A cell is 8 by 16 px, colors stay, borders become lines, shadows and small radii
+ - Put heavy work into a `computed`: it runs once per change. A large value that is only handed on is a `func`, because a `computed` is compared after each change.
+ - Writing an equal struct or list to a `state` still works out all that reads it. In a loop write `if next != smoke { smoke = next }`.
+ - `animate`, `enter` and `when` rules don't run program code. Don't animate with `clock.frame()` what they can do.
+-- For hot loops there is `kernel`: a simple `reference`, and faster versions that are checked against it.
+ 
+ ## Other languages
+ 
+@@ -50,6 +28,6 @@ extern c "sqlite3.h" link "sqlite3" {
+ }
+ ```
+ 
+-`mosaic check` compares C declarations with the real header. `pure` is for functions without effects. `platform` embeds a native view, such as a map.
++`pure` is for functions without effects. `mosaic check` doesn't compare the declarations with the header, so read it. `platform` embeds a native view, such as a map.
+ 
+ Put foreign code behind a `service` with a few functions and types of your own: tests can replace it, and C isn't there on the web. A text from C that isn't UTF-8 stops the program.
+diff --git a/skills/mosaic/references/testing.md b/skills/mosaic/references/testing.md
+index 0fe9686a..0dc5e58f 100644
+--- a/skills/mosaic/references/testing.md
++++ b/skills/mosaic/references/testing.md
+@@ -1,8 +1,6 @@
+-# Tests, specs and budgets
++# Tests
+ 
+-## Tests
+-
+-Tests stand in the same file as what they test. They find views by role and name, so they keep working when the layout changes.
++Tests stand in the same file as what they test. They find views by role and name, so they keep working when the layout changes. No command runs them: `mosaic check` finds mistakes in them, but not whether they pass. So read each one again, and don't say that it passes.
+ 
+ ```mosaic
+ component Search {
+@@ -30,17 +28,17 @@ test "searches once after typing stops" {
+ ```
+ 
+ - `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
+-- `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds`.
++- `view.text`, `view.find(role, name)`, `find_all(role)`, `by_id(id)`, `view.has(role, name)`, `view.press(.right, modifiers: Modifiers(alt: true))`, `view.shortcut("s")`, `view.type("p")`, `view.events`. On a found view: `click() type("…") focus() hover() drag(Point(200px, 0px)) scroll(…) text value checked disabled focused bounds`. `mosaic docs Role` lists the roles.
+ - Time stands still: `clock.advance(1s)` runs all that would happen in that second.
+-- What waits for `clock.frame()`, such as something that glides in, needs `clock.advance(16ms)` before it can be pressed.
+-- `find(role, name)` fails when two views match. Two rows with the same name are a mistake for a screen reader too.
++- `find(role, name)` fails when no view matches, or two. Role and whole name are what `mosaic tree` prints: `ListRow button "Tides Mira Schulz"` is `find(.button, "Tides Mira Schulz")`.
+ - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
+ - No network and no files in tests, but a fake:
+ 
+ ```mosaic
+ service FakeHttp for http {
+   property body: string
+-  async func send(request: Request) -> Result<Response, HttpError> = .ok(Response(status: 200, headers: [:], body: body))
++  async func send(request: Request) -> Result<Response, HttpError> =
++    .ok(Response(status: 200, headers: [:], body: body))
+ }
+ ```
+ 
+@@ -68,49 +66,20 @@ test "goes back to the list" {
+ func leave<E>(view: TestView<E>) { view.find(.button, "Back").click() }
+ ```
+ 
+-Test what a component shows for each state (loading, failed, empty, many), what it sends, and what the keyboard does. `mosaic diff` watches colors and positions.
++Test what a component shows for each state (loading, failed, empty, many), what it sends, and what the keyboard does. A test that expects that nothing has changed passes for wrong reasons, too: let it also expect a sign that something was tried, such as the message of the error.
+ 
+-### What goes wrong in tests that render
++## What goes wrong
+ 
+-| What you see | Why |
++| What fails | Why |
+ | --- | --- |
+ | A fake waits forever, or asks the real `http` | It was made before the `with`, so it has the services from outside. Write it in there: `with { clock, files: FakeFiles() }` |
+ | You have to make it before, to look into it later | Let it need no service. What it waits for can be a function: `property wait: async () -> void = async () => {}`, and in the test `Fake(wait: async () => await clock.sleep(1s))` |
+-| `view.type("…")` changes nothing | A click has moved the focus to a button. Click the field first |
+-| A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }` |
+-| `view.text.contains("…")` is false, though the words are on the screen | They are painted by a `draw` (give it `role: .text` and a `label`), or have no-break spaces (`==` shows them) |
+-| A stand-in that sleeps for `0s` never answers | That ends with `clock.advance(0s)`, too. Write `if delay > 0s { await clock.sleep(delay) }` in it |
++| `view.type("…")` changes nothing | A click has moved the focus to a button. Type into the field: `view.find(.text_field, "Name").type("…")` |
+ | `.button, "Save"` isn't there while it is busy | It is called "Save Loading" then |
+ | `find(.combo_box, "City")` finds no `Combobox` | It is a `.text_field`, because people type into it. A `Select` is a `.combo_box` |
+-| `find(.button, "1:00 – 2:00 PM")` finds nothing | Times and ranges have thin spaces. Make the name in the test with the same function, such as `first.text_to(last)` |
+-| `render List<Trip>()` doesn't know its types | Write a small component around it: `component Trips { List<Trip>() }` |
+-
+-A test that expects that nothing has changed passes for wrong reasons, too. Let it also expect a sign that something was tried, such as the message of the error.
+-
+-## Specs: things that must hold always
+-
+-```mosaic
+-component Toolbar {
+-  property title: string
+-  Row(width: .fill, height: 48px, pad_x: space.md, gap: space.sm) {
+-    Text(title, overflow: .ellipsis, fill: true)
+-    IconButton(icon: .search, label: "Search", on click {})
+-    IconButton(icon: .menu, label: "Menu", on click {})
+-  }
+-  spec {
+-    given self.width in 200px..2000px
+-    assert forall v in self.children { v.right <= self.right }
+-    assert forall c in self.controls { c.width >= 24px && c.height >= 24px }
+-  }
+-}
+-```
+-
+-The compiler proves an `assert` for every width and every text, or shows the smallest case where it fails. `mosaic prove` prints the results.
+-`assert forall s in self.states { s is .done || s.reaches(.done) }` proves that a component with several steps has no dead end.
+-
+-Write one where a mistake would hurt: layouts that must hold for any text, flows that must not get stuck.
+-**Don't weaken one to make it pass.** That is `spec.weakened`, and only a person can accept it.
++| `find(.button, "1:00 – 2:00 PM")` finds nothing | Times and ranges have thin spaces. Make the name with the same function, such as `first.text_to(last)` |
++| `view.text` doesn't have words that a `draw` paints | Give the `draw` `role: .text` and a `label`, and use `view.has(.text, …)` |
+ 
+-## Budgets
++## Specs
+ 
+-`budget self.update_time <= 2ms on .mid_android` inside a `spec` is measured by `mosaic bench`.
++A `spec { … }` in a component says what must hold for every width and every text. `mosaic docs spec` shows one. No command proves it, so where a mistake would hurt, look with `mosaic tree` at several sizes and with long words in `--props`.
+diff --git a/skills/mosaic/screens/article.mos b/skills/mosaic/screens/article.mos
+index 79404661..8b06c5c2 100644
+--- a/skills/mosaic/screens/article.mos
++++ b/skills/mosaic/screens/article.mos
+@@ -61,7 +61,7 @@ export component Article {
+   consume focus, toasts
+   state kept = false
+ 
+-  Column(width: .fill, height: .fill) {
++  Column(width: .fill, height: 100%) {
+     Bar(title: "The Coast Post", max_width: 600px) {
+       IconButton(
+         icon: .bookmark,
+diff --git a/skills/mosaic/screens/checkout.mos b/skills/mosaic/screens/checkout.mos
+index 44fbed82..7c965e19 100644
+--- a/skills/mosaic/screens/checkout.mos
++++ b/skills/mosaic/screens/checkout.mos
+@@ -65,7 +65,7 @@ export component Checkout {
+     paid = true
+   }
+ 
+-  Scroll(width: .fill, height: .fill) {
++  Scroll(width: .fill, height: 100%) {
+     if paid {
+       Page(title: "Thank you", subtitle: "We have sent the bill to $email.", max_width: 720px) {
+         Row {
+diff --git a/skills/mosaic/screens/form.mos b/skills/mosaic/screens/form.mos
+index ef7eb575..13b3b0e2 100644
+--- a/skills/mosaic/screens/form.mos
++++ b/skills/mosaic/screens/form.mos
+@@ -53,8 +53,8 @@ export component BookingForm {
+     toasts.show("Your table is booked", tone: .success)
+   }
+ 
+-  Column(width: .fill, height: .fill) {
+-    Scroll(width: .fill, height: .fill) {
++  Column(width: .fill, height: 100%) {
++    Scroll(width: .fill, height: 100%) {
+       Page(title: "Book a table", subtitle: "We answer within a day.", max_width: 640px) {
+         Section("You") {
+           TextField(
+diff --git a/skills/mosaic/screens/landing.mos b/skills/mosaic/screens/landing.mos
+index 4a9bbaa6..b48d0e4a 100644
+--- a/skills/mosaic/screens/landing.mos
++++ b/skills/mosaic/screens/landing.mos
+@@ -89,7 +89,7 @@ component Today {
+ component Home {
+   computed wide = self.width >= 800px
+ 
+-  Scroll(width: .fill, height: .fill) {
++  Scroll(width: .fill, height: 100%) {
+     Bar(title: "Furrow", lead: Icon(.sprout, size: 20px, color: color.accent), max_width: page_width) {
+       if wide {
+         Button(use Quiet, href: "/prices") { "Prices" }
+diff --git a/skills/mosaic/screens/settings.mos b/skills/mosaic/screens/settings.mos
+index 3840fcb3..d25a8095 100644
+--- a/skills/mosaic/screens/settings.mos
++++ b/skills/mosaic/screens/settings.mos
+@@ -35,8 +35,8 @@ export component Main {
+     toasts.show("The account is deleted")
+   }
+ 
+-  Column(width: .fill, height: .fill) {
+-    Scroll(width: .fill, height: .fill) {
++  Column(width: .fill, height: 100%) {
++    Scroll(width: .fill, height: 100%) {
+       Page(title: "Settings", max_width: 720px) {
+         Section("You") {
+           RowGroup {
+diff --git a/skills/mosaic/screens/signup.mos b/skills/mosaic/screens/signup.mos
+index 5998ca8f..1ece4431 100644
+--- a/skills/mosaic/screens/signup.mos
++++ b/skills/mosaic/screens/signup.mos
+@@ -28,8 +28,8 @@ export component Main {
+     failed = "There is an account with this address already."
+   }
+ 
+-  Scroll(width: .fill, height: .fill) {
+-    Column(width: .fill, min_height: self.height, pad: space.lg, justify: .center, align: .center) {
++  Scroll(width: .fill, height: 100%) {
++    Box(fill: true, pad: space.lg, align: .center) {
+       Column(width: .fill, max_width: 360px, gap: space.xl) {
+         Column(gap: space.xs) {
+           Heading("Make an account", level: 1)

@@ -1,0 +1,2086 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 30b86b31..5db69708 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -563,6 +563,7 @@ dependencies = [
+ name = "mosaic_mcp"
+ version = "0.1.0"
+ dependencies = [
++ "getrandom",
+  "mosaic_base",
+  "mosaic_package",
+  "mosaic_tools",
+diff --git a/crates/mosaic_base/src/base64.rs b/crates/mosaic_base/src/base64.rs
+new file mode 100644
+index 00000000..cc1c8853
+--- /dev/null
++++ b/crates/mosaic_base/src/base64.rs
+@@ -0,0 +1,74 @@
++//! Base64, for bytes in places that only take letters: `Zm9v` is `foo`.
++
++const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++
++/// Bytes as Base64, with `=` at the end where it belongs.
++pub fn encode(bytes: &[u8]) -> String {
++    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
++    for three in bytes.chunks(3) {
++        let at = |i: usize| u32::from(three.get(i).copied().unwrap_or(0));
++        let bits = at(0) << 16 | at(1) << 8 | at(2);
++        for i in 0..4 {
++            match i <= three.len() {
++                true => out.push(LETTERS[(bits >> (18 - 6 * i) & 63) as usize] as char),
++                false => out.push('='),
++            }
++        }
++    }
++    out
++}
++
++/// The bytes, or nothing if there is anything else in the text. It can do without `=`.
++pub fn decode(text: &str) -> Option<Vec<u8>> {
++    let text = text.trim_end_matches('=');
++    let mut out = Vec::with_capacity(text.len() * 3 / 4);
++    let (mut bits, mut count) = (0u32, 0);
++    for byte in text.bytes() {
++        let value = match byte {
++            b'A'..=b'Z' => byte - b'A',
++            b'a'..=b'z' => byte - b'a' + 26,
++            b'0'..=b'9' => byte - b'0' + 52,
++            b'+' => 62,
++            b'/' => 63,
++            _ => return None,
++        };
++        bits = bits << 6 | u32::from(value);
++        count += 6;
++        if count >= 8 {
++            count -= 8;
++            out.push((bits >> count) as u8);
++        }
++    }
++    Some(out)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn there_and_back() {
++        for (plain, coded) in [
++            ("", ""),
++            ("f", "Zg=="),
++            ("fo", "Zm8="),
++            ("foo", "Zm9v"),
++            ("foob", "Zm9vYg=="),
++            ("über", "w7xiZXI="),
++        ] {
++            assert_eq!(encode(plain.as_bytes()), coded);
++            assert_eq!(decode(coded).as_deref(), Some(plain.as_bytes()));
++            let bare = coded.trim_end_matches('=');
++            assert_eq!(decode(bare).as_deref(), Some(plain.as_bytes()));
++        }
++        let all: Vec<u8> = (0..=255).collect();
++        assert_eq!(decode(&encode(&all)), Some(all));
++    }
++
++    #[test]
++    fn something_else() {
++        for text in ["*", "Zm9v Zg", "Zg==Zg", "ü"] {
++            assert_eq!(decode(text), None, "{text}");
++        }
++    }
++}
+diff --git a/crates/mosaic_base/src/lib.rs b/crates/mosaic_base/src/lib.rs
+index 871a7949..6e71e9ab 100644
+--- a/crates/mosaic_base/src/lib.rs
++++ b/crates/mosaic_base/src/lib.rs
+@@ -1,6 +1,7 @@
+ //! Spans, symbols, sources and diagnostics shared by every Mosaic crate.
+ #![forbid(unsafe_code)]
+ 
++pub mod base64;
+ pub mod decompose;
+ pub mod diagnostic;
+ pub mod index;
+diff --git a/crates/mosaic_cli/src/commands.rs b/crates/mosaic_cli/src/commands.rs
+index bd77948d..a4c594fc 100644
+--- a/crates/mosaic_cli/src/commands.rs
++++ b/crates/mosaic_cli/src/commands.rs
+@@ -287,7 +287,9 @@ pub const COMMANDS: &[Command] = &[
+         about: "Runs the server for coding agents, which they start by themselves",
+         details: "It speaks the Model Context Protocol over standard input and output. An agent needs these lines, in the file where it \
+                   keeps its servers: `{\"mcpServers\": {\"mosaic\": {\"command\": \"mosaic\", \"args\": [\"mcp\"]}}}`\n\n\
+-                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.",
++                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.\n\n\
++                  With `--http` it is for agents on this computer that can only connect to an address. Who has the address can use the \
++                  server, so give it to nobody else.",
+         arguments: &[Argument {
+             name: "folder",
+             about: "The project. Without it, the current folder, or the package around it",
+@@ -295,12 +297,20 @@ pub const COMMANDS: &[Command] = &[
+             needed: false,
+             many: false,
+         }],
+-        options: &[Opt {
+-            name: "http",
+-            letter: None,
+-            about: "Serves everybody on this computer over HTTP at this port instead. 0 takes a free one",
+-            value: Some(Value::Word("port", Vec::new)),
+-        }],
++        options: &[
++            Opt {
++                name: "http",
++                letter: None,
++                about: "Serves over HTTP at this port instead, and prints the address. 0 takes a free port",
++                value: Some(Value::Word("port", Vec::new)),
++            },
++            Opt {
++                name: "key",
++                letter: None,
++                about: "The end of the address, so that it stays the same. Without it, it is a new random word each time",
++                value: Some(Value::Word("word", Vec::new)),
++            },
++        ],
+         example: "mosaic mcp",
+         run: agents::mcp,
+     },
+diff --git a/crates/mosaic_cli/src/commands/agents.rs b/crates/mosaic_cli/src/commands/agents.rs
+index e1fe625d..d4e51514 100644
+--- a/crates/mosaic_cli/src/commands/agents.rs
++++ b/crates/mosaic_cli/src/commands/agents.rs
+@@ -5,42 +5,67 @@ use std::io::ErrorKind;
+ use std::net::{Ipv4Addr, TcpListener};
+ use std::path::Path;
+ 
+-use mosaic_mcp::{Project, install};
++use mosaic_mcp::{Key, Project, install};
+ use mosaic_tools::files::describe;
+ use mosaic_tools::{Exit, Failure};
+ 
+ use crate::arguments::Call;
+ use crate::output::Output;
+ 
+-/// Serves an agent until it is done, or with `--http` everybody on this computer until somebody ends the program.
++/// Serves an agent until it is done, or with `--http` everybody on this computer who knows the address.
+ pub fn mcp(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+     let project = Project::new(&call.path())?;
+     // Paths in answers begin where the program works, and those that an agent sends begin in its project.
+     env::set_current_dir(project.root())
+         .map_err(|error| no_folder(project.root(), &describe(&error)))?;
+-    let Some(port) = call.value("http") else {
+-        return match mosaic_mcp::run(project) {
+-            Ok(()) => Ok(Exit::Fine),
+-            // The agent is gone.
+-            Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(Exit::Problem),
+-            Err(error) => {
+-                let reason = describe(&error);
+-                Err(Failure::tool(format!(
+-                    "the agent can't be reached: {reason}"
+-                )))
+-            }
+-        };
+-    };
++    let key = call.value("key");
++    if let Some(port) = call.value("http") {
++        return over_http(&port, key.as_deref(), project, output);
++    }
++    if key.is_some() {
++        let failure = Failure::usage("`--key` is a part of the address that `--http` serves at");
++        return Err(failure.hint("Write both: `mosaic mcp --http 8000 --key <word>`."));
++    }
++    match mosaic_mcp::run(project) {
++        Ok(()) => Ok(Exit::Fine),
++        // The agent is gone.
++        Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(Exit::Problem),
++        Err(error) => {
++            let reason = describe(&error);
++            Err(Failure::tool(format!(
++                "the agent can't be reached: {reason}"
++            )))
++        }
++    }
++}
++
++/// Prints the address, and serves there until somebody ends the program.
++fn over_http(
++    port: &str,
++    key: Option<&str>,
++    project: Project,
++    output: &mut Output,
++) -> Result<Exit, Failure> {
+     let port: u16 = port.parse().map_err(|_| {
+         Failure::usage(format!(
+             "`{port}` isn't a port, which is a number up to 65535"
+         ))
+     })?;
++    let key = match key {
++        Some(word) => Key::new(word).ok_or_else(|| {
++            Failure::usage(format!("`--key` can't be `{word}`"))
++                .hint("Take letters, digits, `-` and `_`.")
++        })?,
++        None => Key::random().map_err(|error| {
++            let reason = describe(&error);
++            Failure::tool(format!("the system gives no random numbers: {reason}"))
++        })?,
++    };
+     let failed = |error| Failure::tool(format!("port {port} can't be used: {}", describe(&error)));
+     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(failed)?;
+     let address = listener.local_addr().map_err(failed)?;
+-    output.write(&format!("http://{address}{}\n", mosaic_mcp::PATH))?;
+-    mosaic_mcp::serve_http(&listener, project).map_err(failed)?;
++    output.write(&format!("http://{address}/{key}\n"))?;
++    mosaic_mcp::serve_http(&listener, &key, project).map_err(failed)?;
+     Ok(Exit::Fine)
+ }
+ 
+diff --git a/crates/mosaic_cli/tests/program/agents.rs b/crates/mosaic_cli/tests/program/agents.rs
+index 1db1cf54..afa5618f 100644
+--- a/crates/mosaic_cli/tests/program/agents.rs
++++ b/crates/mosaic_cli/tests/program/agents.rs
+@@ -39,10 +39,11 @@ fn serves_an_agent() {
+     assert!(failure.contains("no folder `nowhere`"), "{failure}");
+ }
+ 
+-#[test]
+-fn serves_over_http() {
+-    let folder = Folder::package("func f() {}\n");
+-    let mut command = folder.command(&["mcp", "--http", "0"]);
++/// Starts a server over HTTP. Gives where it is and the word behind that, and what it answers there and without the word.
++fn over_http(folder: &Folder, options: &[&str]) -> (String, String, [String; 2]) {
++    let mut words = vec!["mcp", "--http", "0"];
++    words.extend(options);
++    let mut command = folder.command(&words);
+     let mut server = command
+         .stdout(Stdio::piped())
+         .spawn()
+@@ -51,33 +52,57 @@ fn serves_over_http() {
+     BufReader::new(server.stdout.take().expect("it is piped"))
+         .read_line(&mut line)
+         .expect("a line");
+-    let address = line
+-        .trim_end()
+-        .strip_prefix("http://")
+-        .and_then(|line| line.strip_suffix("/mcp"));
+-    let address = address.expect("an address");
+-    assert!(address.starts_with("127.0.0.1:"));
++    let address = line.trim_end().strip_prefix("http://");
++    let (address, key) = address
++        .and_then(|address| address.split_once('/'))
++        .expect("an address");
+     let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check"}}"#;
+-    let mut stream = TcpStream::connect(address).expect("it listens");
+-    let head = format!(
+-        "POST /mcp HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json"
+-    );
+-    write!(
+-        stream,
+-        "{head}\r\nContent-Length: {}\r\n\r\n{body}",
+-        body.len()
+-    )
+-    .expect("it reads");
+-    let mut answer = String::new();
+-    stream.read_to_string(&mut answer).expect("an answer");
++    let answers = [key, "mcp"].map(|path| {
++        let mut stream = TcpStream::connect(address).expect("it listens");
++        let head = format!(
++            "POST /{path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json"
++        );
++        write!(
++            stream,
++            "{head}\r\nContent-Length: {}\r\n\r\n{body}",
++            body.len()
++        )
++        .expect("it reads");
++        let mut answer = String::new();
++        stream.read_to_string(&mut answer).expect("an answer");
++        answer
++    });
+     server.kill().expect("it runs");
+     server.wait().expect("it ends");
++    (address.to_owned(), key.to_owned(), answers)
++}
++
++#[test]
++fn serves_over_http() {
++    let folder = Folder::package("func f() {}\n");
++    let (address, key, [answer, without]) = over_http(&folder, &[]);
++    assert!(address.starts_with("127.0.0.1:"), "{address}");
++    assert!(
++        key.len() == 32 && key.bytes().all(|byte| byte.is_ascii_hexdigit()),
++        "{key}"
++    );
+     assert!(
+         answer.starts_with("HTTP/1.1 200 OK") && answer.contains("no problems"),
+         "{answer}"
+     );
++    assert!(without.starts_with("HTTP/1.1 404 "), "{without}");
++    // Another one each time, unless somebody has chosen it.
++    assert_ne!(over_http(&folder, &[]).1, key);
++    let (_, key, [answer, _]) = over_http(&folder, &["--key", "a-Word_1"]);
++    assert_eq!(key, "a-Word_1");
++    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
++
+     let failure = folder.run(&["mcp", "--http", "x"]).ended(2);
+     assert!(failure.contains("isn't a port"), "{failure}");
++    let failure = folder.run(&["mcp", "--http", "0", "--key", "a/b"]).ended(2);
++    assert!(failure.contains("can't be `a/b`"), "{failure}");
++    let failure = folder.run(&["mcp", "--key", "a"]).ended(2);
++    assert!(failure.contains("--http 8000 --key"), "{failure}");
+ }
+ 
+ #[test]
+diff --git a/crates/mosaic_mcp/Cargo.toml b/crates/mosaic_mcp/Cargo.toml
+index e1c9e438..42f30595 100644
+--- a/crates/mosaic_mcp/Cargo.toml
++++ b/crates/mosaic_mcp/Cargo.toml
+@@ -11,6 +11,8 @@ repository.workspace = true
+ mosaic_base.workspace = true
+ mosaic_package.workspace = true
+ mosaic_tools.workspace = true
++# The random numbers of the system, for the key in the address of a server. `mosaic_bundle` has it, too.
++getrandom = "0.3"
+ 
+ [lints]
+ workspace = true
+diff --git a/crates/mosaic_mcp/README.md b/crates/mosaic_mcp/README.md
+index f24a43b5..322a920b 100644
+--- a/crates/mosaic_mcp/README.md
++++ b/crates/mosaic_mcp/README.md
+@@ -9,8 +9,8 @@ let project = mosaic_mcp::Project::new(".".as_ref())?;
+ mosaic_mcp::run(project)?;
+ ```
+ 
+-`serve(input, output, project)` does the same with any other pair of streams, which is what the tests use, and `serve_http(&listener, project)`
+-over HTTP.
++`serve(input, output, project)` does the same with any other pair of streams, which is what the tests use, and
++`serve_http(&listener, &key, project)` over HTTP.
+ 
+ ## Setting it up
+ 
+@@ -21,7 +21,8 @@ Most agents take these lines, each in a file of its own, such as `.mcp.json` in
+ ```
+ 
+ Agents that don't start their servers in the project need its folder after `mcp`. `mosaic mcp --http 8000` is for those that can only
+-connect to an address, and prints it.
++connect to an address, and prints it: `http://127.0.0.1:8000/` with a random word behind it, which is another one each time.
++`--key <word>` chooses the word, for an address that stays the same in the settings of an agent.
+ 
+ ## Parts
+ 
+@@ -31,6 +32,7 @@ connect to an address, and prints it.
+ | `server` | What each request gives, and the thread that does the work of the tools |
+ | `stdio`, `http` | How messages come and go |
+ | `tools` | The tools: descriptions, parameters, and which function of `mosaic_tools` does it |
++| `seeing` | What `tree` and `render` show, on a stage of `mosaic_tools` |
+ | `problems` | What `check` answers |
+ | `project` | Open packages, and the folder that nothing leaves |
+ | `skills` | The guides in `skills/`, which `build.rs` puts into the program |
+@@ -48,24 +50,29 @@ open. Before each call it is looked which files have changed.
+ 
+ **Words are expensive.** The descriptions of all tools are in every request that an agent makes, so they say only what a model can't guess:
+ 450 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
+-30 percent less. No answer has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
++30 percent less. No text has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
+ 
+ **Nothing from outside of the project** gets into an answer. An agent often may read less than the programs that it starts, and with HTTP
+-everybody on the computer can ask. So paths, links, and folders that a `mosaic.toml` names have to stay in the folder of the server;
++everybody who has the address can ask. So paths, links, and folders that a `mosaic.toml` names have to stay in the folder of the server;
+ otherwise the call fails and says that a person can choose a wider one. The exception are packages from repositories, which are copies.
+ Like `mosaic check`, a call can fetch those, and write `mosaic.lock`.
+ 
+-**HTTP** is only for programs on the same computer: the server listens at 127.0.0.1, wants its own name in `Host`, and refuses requests from
+-pages in a browser (`Origin`). It doesn't ask who somebody is, so everybody who has an account on the computer can use it while it runs.
++**HTTP** is only for programs on the same computer that know the address. The server listens at 127.0.0.1, and its address ends with a key:
++128 random bits from the system, or the word that somebody has chosen. Without it, every request gets the same 404, and how long that takes
++doesn't tell how much of the key was right. With it, the server also wants its own name in `Host`, and refuses requests from pages in a
++browser (`Origin`). Other people on the computer can often see the command lines of all programs, and so a key that comes with `--key`.
++
++**Pictures** have at most 2000 pixels on a side. A larger window gets fewer pixels for each px, and the answer says so, and that a part of
++it, as a `component` of its own, can be seen better. Before each picture is a text with its name, its problems, and what was made up.
+ 
+ **Mistakes in calls** are answers and not errors of the protocol, because only answers reach the model, which can then correct them.
+ Parameters that don't exist are such a mistake, too: who writes `limits` believes that it does something.
+ 
+ ## Adding a tool
+ 
+-Write its function and its entry in `TOOLS`. The places for those that show something, `tree`, `render` and `try`, are the same: a tool
+-gives a list of blocks, and a picture is one of them, `{"type": "image", "mimeType": "image/png", "data": "…"}`. Then run `npm run tokens`,
+-and shorten the description.
++Write its function and its entry in `TOOLS`. A tool gives a list of blocks: `text` makes one, and for a picture see `render`. One that runs
++the program, such as `try`, belongs into `seeing`, which has the parameters for what is around it. Then run `npm run tokens`, and shorten
++the description.
+ 
+ ## Tests
+ 
+diff --git a/crates/mosaic_mcp/src/http.rs b/crates/mosaic_mcp/src/http.rs
+index 61f37d81..10b50ed5 100644
+--- a/crates/mosaic_mcp/src/http.rs
++++ b/crates/mosaic_mcp/src/http.rs
+@@ -1,9 +1,12 @@
+ //! Messages over HTTP, for agents that can't start a program themselves, or several that share one server.
+ //!
+ //! The protocol needs very little of HTTP: one address that takes a message with `POST` and gives the answer. What is more work is not to
+-//! trust anybody. Only this computer is listened to, but every page in a browser on it can send requests, too: so a request has to name
+-//! this computer (`Host`), which one from a page that has made its own name lead here doesn't, and it can't come from a page (`Origin`).
++//! trust anybody. Only this computer is listened to, but everybody on it can send requests, and every page in a browser, too. So the
++//! address ends with a [`Key`], which only those know who were told. And a request has to name this computer (`Host`), which one from a
++//! page that has made its own name lead here doesn't, and it can't come from a page (`Origin`).
+ 
++use std::fmt;
++use std::hint::black_box;
+ use std::io::{self, Read, Write};
+ use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+ use std::sync::Arc;
+@@ -12,6 +15,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+ use std::thread;
+ use std::time::{Duration, Instant};
+ 
++use mosaic_base::base64;
+ use mosaic_base::json::Json;
+ 
+ use crate::LONGEST;
+@@ -21,9 +25,6 @@ use crate::protocol::{
+ };
+ use crate::server::{Job, Step, start_worker, step};
+ 
+-/// Where messages go to.
+-pub const PATH: &str = "/mcp";
+-
+ /// How many clients can be connected.
+ const CLIENTS: usize = 64;
+ /// How long the lines before a message can be together.
+@@ -37,8 +38,43 @@ const LOOK: Duration = Duration::from_millis(200);
+ /// How often a client that waits for changes gets a sign of life.
+ const ALIVE: Duration = Duration::from_secs(15);
+ 
+-/// Serves everybody who connects, for as long as the program runs. The listener has to be one of this computer alone.
+-pub fn serve(listener: &TcpListener, project: Project) -> io::Result<()> {
++/// The word in the address of a server, `http://127.0.0.1:8000/<key>`. Who doesn't know it learns nothing and can do nothing.
++#[derive(Clone, PartialEq, Eq)]
++pub struct Key(String);
++
++impl Key {
++    /// One that nobody can guess: 128 bits from the system.
++    pub fn random() -> io::Result<Self> {
++        let mut bytes = [0; 16];
++        getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
++        Ok(Self(
++            bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
++        ))
++    }
++
++    /// One that somebody has chosen, of letters, digits, `-` and `_`. Everything else could mean something in an address.
++    pub fn new(word: &str) -> Option<Self> {
++        let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-_".contains(&byte);
++        (!word.is_empty() && word.bytes().all(is_plain)).then(|| Self(word.to_owned()))
++    }
++
++    /// Whether a path is `/` and this word. How long that takes doesn't tell how much of it is right.
++    fn opens(&self, path: &str) -> bool {
++        let given = path.strip_prefix('/').unwrap_or_default();
++        let pairs = given.bytes().zip(self.0.bytes());
++        let different = pairs.fold(0, |all, (a, b)| black_box(all | (a ^ b)));
++        given.len() == self.0.len() && different == 0
++    }
++}
++
++impl fmt::Display for Key {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str(&self.0)
++    }
++}
++
++/// Serves everybody who knows the key, for as long as the program runs. The listener has to be one of this computer alone.
++pub fn serve(listener: &TcpListener, key: &Key, project: Project) -> io::Result<()> {
+     let address = listener.local_addr()?;
+     if !address.ip().is_loopback() {
+         let message = "only programs on this computer may connect";
+@@ -60,6 +96,7 @@ pub fn serve(listener: &TcpListener, project: Project) -> io::Result<()> {
+                 stream,
+                 start: Vec::new(),
+                 address,
++                key,
+             };
+             if count.fetch_add(1, Ordering::Relaxed) >= CLIENTS {
+                 count.fetch_sub(1, Ordering::Relaxed);
+@@ -81,12 +118,13 @@ pub fn serve(listener: &TcpListener, project: Project) -> io::Result<()> {
+ }
+ 
+ /// A connection.
+-struct Client {
++struct Client<'a> {
+     stream: TcpStream,
+     /// What was read of the next request already.
+     start: Vec<u8>,
+     /// Where this server is.
+     address: SocketAddr,
++    key: &'a Key,
+ }
+ 
+ /// What comes before a message.
+@@ -149,7 +187,13 @@ impl Head {
+     }
+ 
+     /// Checks everything that can be known without the message, and gives its length.
+-    fn check(&self, address: SocketAddr) -> Result<usize, Refusal> {
++    fn check(&self, address: SocketAddr, key: &Key) -> Result<usize, Refusal> {
++        if !key.opens(&self.path) {
++            return Err((
++                404,
++                "messages go to the address that `mosaic mcp` has printed",
++            ));
++        }
+         let host = self.get("host")?.ok_or((400, "`Host` is missing"))?;
+         if !is_here(host) {
+             return Err((403, "`Host` has to be this computer"));
+@@ -161,9 +205,6 @@ impl Head {
+                 return Err((403, "pages in a browser can't use this server"));
+             }
+         }
+-        if self.path != PATH {
+-            return Err((404, "messages go to `/mcp`"));
+-        }
+         if self.method != "POST" {
+             return Err((405, "messages come with `POST`"));
+         }
+@@ -197,7 +238,7 @@ fn is_here(host: &str) -> bool {
+     name.eq_ignore_ascii_case("localhost") || ["127.0.0.1", "[::1]"].contains(&name)
+ }
+ 
+-impl Client {
++impl Client<'_> {
+     /// Answers one request after the other until the client is done.
+     fn serve(&mut self, jobs: &SyncSender<Job<'_>>) -> io::Result<()> {
+         self.stream.set_nodelay(true)?;
+@@ -208,7 +249,7 @@ impl Client {
+                 Some(Err((status, reason))) => return self.refuse(status, reason),
+                 None => return Ok(()),
+             };
+-            let length = match head.check(self.address) {
++            let length = match head.check(self.address, self.key) {
+                 Ok(length) => length,
+                 Err((status, reason)) => return self.refuse(status, reason),
+             };
+@@ -455,30 +496,9 @@ fn decoded(value: &str) -> Vec<u8> {
+     let inside = value
+         .strip_prefix("=?base64?")
+         .and_then(|rest| rest.strip_suffix("?="));
+-    inside.and_then(from_base64).unwrap_or_else(|| value.into())
+-}
+-
+-fn from_base64(text: &str) -> Option<Vec<u8>> {
+-    let text = text.trim_end_matches('=');
+-    let mut out = Vec::new();
+-    for group in text.as_bytes().chunks(4) {
+-        let mut bits = 0u32;
+-        for byte in group {
+-            let value = match byte {
+-                b'A'..=b'Z' => byte - b'A',
+-                b'a'..=b'z' => byte - b'a' + 26,
+-                b'0'..=b'9' => byte - b'0' + 52,
+-                b'+' => 62,
+-                b'/' => 63,
+-                _ => return None,
+-            };
+-            bits = bits << 6 | u32::from(value);
+-        }
+-        bits <<= 6 * (4 - group.len());
+-        let bytes = bits.to_be_bytes();
+-        out.extend_from_slice(&bytes[1..group.len().max(1)]);
+-    }
+-    Some(out)
++    inside
++        .and_then(base64::decode)
++        .unwrap_or_else(|| value.into())
+ }
+ 
+ #[cfg(test)]
+@@ -512,33 +532,55 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn keys() {
++        let key = Key::new("a-Word_1").unwrap();
++        assert!(key.opens("/a-Word_1"));
++        for path in [
++            "",
++            "/",
++            "a-Word_1",
++            "//a-Word_1",
++            "/a-Word_1/",
++            "/a-Word_",
++            "/a-Word_12",
++            "/a-word_1",
++            "/a-Word%5F1",
++        ] {
++            assert!(!key.opens(path), "{path}");
++        }
++        for word in ["", "a b", "a/b", "..", "a?b", "a%20", "ü", "a\n"] {
++            assert!(Key::new(word).is_none(), "{word}");
++        }
++        let (one, other) = (Key::random().unwrap(), Key::random().unwrap());
++        assert!(one != other);
++        assert_eq!(Key::new(&one.to_string()).map(|key| key.0.len()), Some(32));
++    }
++
+     #[test]
+     fn heads() {
+-        let head = Head::read(b"POST /mcp?a HTTP/1.1\r\nHost: a\r\nX-A:  b c \r\nx-a: d").unwrap();
+-        assert_eq!((head.method.as_str(), head.path.as_str()), ("POST", "/mcp"));
++        let head = Head::read(b"POST /key?a HTTP/1.1\r\nHost: a\r\nX-A:  b c \r\nx-a: d").unwrap();
++        assert_eq!((head.method.as_str(), head.path.as_str()), ("POST", "/key"));
+         assert_eq!(head.get("host"), Ok(Some("a")));
+         assert_eq!(head.get("nothing"), Ok(None));
+         assert!(head.get("x-a").is_err() && head.stays);
+         for broken in [
+             "",
+-            "POST /mcp",
+-            "POST /mcp HTTP/2",
+-            "POST  /mcp HTTP/1.1",
+-            "POST /mcp HTTP/1.1\r\nno colon",
+-            "POST /mcp HTTP/1.1\r\nHost : a",
+-            "POST /mcp HTTP/1.1\r\nA: b\r\n folded: c",
+-            "POST /mcp HTTP/1.1\r\nA: b\nC: d",
++            "POST /key",
++            "POST /key HTTP/2",
++            "POST  /key HTTP/1.1",
++            "POST /key HTTP/1.1\r\nno colon",
++            "POST /key HTTP/1.1\r\nHost : a",
++            "POST /key HTTP/1.1\r\nA: b\r\n folded: c",
++            "POST /key HTTP/1.1\r\nA: b\nC: d",
+         ] {
+             assert!(Head::read(broken.as_bytes()).is_err(), "{broken}");
+         }
+     }
+ 
+     #[test]
+-    fn base64() {
++    fn values_in_base64() {
+         assert_eq!(decoded("=?base64?w7xiZXI=?="), "über".as_bytes());
+-        assert_eq!(decoded("=?base64?YQ==?="), b"a");
+-        assert_eq!(decoded("=?base64?YWI=?="), b"ab");
+-        assert_eq!(decoded("=?base64?YWJj?="), b"abc");
+         assert_eq!(decoded("=?base64??="), b"");
+         assert_eq!(decoded("=?base64?*?="), b"=?base64?*?=");
+         assert_eq!(decoded("plain"), b"plain");
+diff --git a/crates/mosaic_mcp/src/lib.rs b/crates/mosaic_mcp/src/lib.rs
+index c73d09ee..452e747e 100644
+--- a/crates/mosaic_mcp/src/lib.rs
++++ b/crates/mosaic_mcp/src/lib.rs
+@@ -12,6 +12,7 @@ pub mod install;
+ mod problems;
+ mod project;
+ mod protocol;
++mod seeing;
+ mod server;
+ mod skills;
+ mod stdio;
+@@ -21,7 +22,7 @@ use std::io::{self, Write};
+ use std::panic;
+ use std::sync::Mutex;
+ 
+-pub use http::{PATH, serve as serve_http};
++pub use http::{Key, serve as serve_http};
+ pub use project::Project;
+ pub use skills::{File, SKILLS, Skill};
+ pub use stdio::serve;
+diff --git a/crates/mosaic_mcp/src/seeing.rs b/crates/mosaic_mcp/src/seeing.rs
+new file mode 100644
+index 00000000..39a4c9db
+--- /dev/null
++++ b/crates/mosaic_mcp/src/seeing.rs
+@@ -0,0 +1,213 @@
++//! What a program looks like: as text with `tree`, and as pictures with `render`.
++
++use mosaic_base::base64;
++use mosaic_base::json::Json;
++use mosaic_base::obj;
++use mosaic_tools::stage::{Extent, Play, Refusal, Seen, Stage, Subject, Surroundings};
++use mosaic_tools::{Answer, Failure, Style, View, Workspace};
++
++use crate::problems;
++use crate::project::{Asked, Project};
++use crate::tools::{Arguments, Blocks, Kind, LIMIT, Parameter, ROOM, text};
++
++/// The longest side of a picture in pixels. A long conversation can't take larger ones, and most models only see less of them.
++const SIDE: f32 = 2000.0;
++/// How many pictures an answer has at most.
++const PICTURES: usize = 8;
++
++pub const COMPONENT: Parameter = Parameter {
++    name: "component",
++    about: "Or an address of the app: `/users/1`. Default: the app",
++    kind: Kind::Text,
++    needed: false,
++};
++pub const SIZE: Parameter = Parameter {
++    name: "size",
++    about: "`390x844`, `390` for as high as needed, `390,1280x800` for both",
++    kind: Kind::Text,
++    needed: false,
++};
++pub const DARK: Parameter = Parameter {
++    name: "dark",
++    about: "`true`, or `both` for light and dark",
++    kind: Kind::Dark,
++    needed: false,
++};
++pub const PROPS: Parameter = Parameter {
++    name: "props",
++    about: "Properties. The others get samples",
++    kind: Kind::Object,
++    needed: false,
++};
++pub const WITH: Parameter = Parameter {
++    name: "with",
++    about: "Stand-ins for services: `http=FakeHttp`",
++    kind: Kind::Text,
++    needed: false,
++};
++pub const LOCALE: Parameter = Parameter {
++    name: "locale",
++    about: "Such as `de`",
++    kind: Kind::Text,
++    needed: false,
++};
++pub const TEXT_SCALE: Parameter = Parameter {
++    name: "text_scale",
++    about: "Such as 1.5",
++    kind: Kind::Decimal,
++    needed: false,
++};
++pub const SCALE: Parameter = Parameter {
++    name: "scale",
++    about: "Pixels for each px. Default: 1",
++    kind: Kind::Decimal,
++    needed: false,
++};
++
++/// Everything that is shown, as `mosaic tree` writes it.
++pub fn tree(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
++    let all = surroundings(arguments)?;
++    let (workspace, subject) = shown(project, arguments)?;
++    let seen = Seen::look(workspace, &subject, &all);
++    let seen = seen.map_err(|refusal| refused(refusal, workspace))?;
++    let mut out = seen.text(Style::default());
++    if out.len() > ROOM {
++        // The end is left out, and that is where the problems are.
++        let problems = seen.sights.iter().map(|sight| {
++            let height = Some(sight.size.height);
++            let title = title(&sight.name, &sight.around, sight.size.width, height);
++            format!("{title}\n{}\n", sight.notes.problems_text(Style::default()))
++        });
++        out = problems.collect::<String>() + &out;
++    }
++    Ok(text(&out))
++}
++
++/// A picture of each window with each of the surroundings, and before it what it shows and what people have to know about it.
++pub fn render(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
++    let all = surroundings(arguments)?;
++    if all.len() > PICTURES {
++        let message = format!(
++            "these are {} pictures, and there is room for {PICTURES}",
++            all.len()
++        );
++        return Err(Failure::usage(message).hint("Ask for fewer sizes at once."));
++    }
++    let (workspace, subject) = shown(project, arguments)?;
++    let pictures = pictures(workspace, &subject, &all);
++    pictures.map_err(|refusal| refused(refusal, workspace))
++}
++
++fn pictures(
++    workspace: &Workspace,
++    subject: &Subject,
++    all: &[Surroundings],
++) -> Result<Blocks, Refusal> {
++    let mut blocks = Vec::new();
++    let mut last: Option<Play> = None;
++    for around in all {
++        let mut play = match &last {
++            Some(play) => play.with(workspace, around)?,
++            None => Play::new(workspace, subject, around)?,
++        };
++        let mut stage = Stage::of(play.clone())?;
++        // How high a window is can depend on what is in it, so only now it is known how large the picture gets.
++        let size = stage.session().scene().window_size();
++        let most = SIDE / size.width.max(size.height);
++        if around.scale > most {
++            let smaller = Surroundings {
++                size: Some(Extent {
++                    width: size.width,
++                    height: Some(size.height),
++                }),
++                scale: most,
++                ..around.clone()
++            };
++            play = play.with(workspace, &smaller)?;
++            stage = Stage::of(play.clone())?;
++        }
++        last = Some(play);
++        for window in stage.session().windows() {
++            stage.session().use_window(window);
++            let mut about = title(&stage.name(), around, size.width, Some(size.height));
++            if around.scale > most {
++                about.push_str(&format!(
++                    "\nscale {most:.2}, because a picture has at most {SIDE} pixels on a side. For more, take a smaller `size` or a \
++                     `component` that is a part of this"
++                ));
++            }
++            let notes = stage.notes();
++            about.push('\n');
++            about.push_str(&notes.problems_text(Style::default()));
++            about.push_str(&notes.rest_text(Style::default()));
++            blocks.extend(text(&about));
++            let data = base64::encode(&stage.session().png());
++            blocks.push(obj! { "type" => "image", "mimeType" => "image/png", "data" => data });
++        }
++    }
++    Ok(blocks)
++}
++
++/// `Inbox 390x844, dark`
++fn title(name: &str, around: &Surroundings, width: f32, height: Option<f32>) -> String {
++    let around = Surroundings {
++        size: Some(Extent { width, height }),
++        ..around.clone()
++    };
++    format!("{name} {}", around.describe())
++}
++
++/// What is around the program: several for several sizes, or for light and dark.
++fn surroundings(arguments: &Arguments) -> Result<Vec<Surroundings>, Failure> {
++    let mut given = Vec::new();
++    for parameter in [SIZE, DARK, PROPS, WITH, LOCALE, TEXT_SCALE, SCALE] {
++        let value = match arguments.get(parameter.name) {
++            None | Some(Json::Bool(false)) => continue,
++            Some(Json::Str(text)) if parameter.kind == Kind::Dark && text == "false" => continue,
++            Some(Json::Str(text)) => text.clone(),
++            Some(other) => other.to_string(),
++        };
++        given.push((parameter.name.replace('_', "-"), value));
++    }
++    Surroundings::read(
++        given
++            .iter()
++            .map(|(name, value)| (name.as_str(), value.as_str())),
++    )
++}
++
++/// The program, and what to show of it.
++fn shown<'a>(
++    project: &'a mut Project,
++    arguments: &Arguments,
++) -> Result<(&'a Workspace, Subject), Failure> {
++    let Asked { workspace, file } = project.ask(arguments.text("path"))?;
++    let workspace: &Workspace = workspace;
++    let subject = match (arguments.text("component"), file) {
++        (None, None) => Subject::of_package(workspace)?,
++        (None, Some(file)) => Subject::of_file(workspace, file)?,
++        // A name can come with its file, as in `cards.mos:Card`.
++        (Some(name), Some(file)) if !name.contains([':', '/']) => {
++            let path = &workspace.sources().file(file).path;
++            Subject::find(workspace, &format!("{path}:{name}"))?
++        }
++        (Some(name), _) => Subject::find(workspace, name)?,
++    };
++    Ok((workspace, subject))
++}
++
++fn refused(refusal: Refusal, workspace: &Workspace) -> Failure {
++    match refusal {
++        Refusal::Failure(failure) => failure,
++        Refusal::Errors(view) => {
++            let report = workspace.report(View {
++                limit: LIMIT,
++                ..view
++            });
++            let problems = problems::text(&report);
++            Failure::usage(format!(
++                "nothing is shown as long as the program has errors:\n\n{problems}"
++            ))
++        }
++    }
++}
+diff --git a/crates/mosaic_mcp/src/tools.rs b/crates/mosaic_mcp/src/tools.rs
+index f2e4c693..5a3c87ae 100644
+--- a/crates/mosaic_mcp/src/tools.rs
++++ b/crates/mosaic_mcp/src/tools.rs
+@@ -12,13 +12,14 @@ use mosaic_tools::{Answer, Failure, Style, View};
+ 
+ use crate::problems;
+ use crate::project::Project;
++use crate::seeing::{self, COMPONENT, DARK, LOCALE, PROPS, SCALE, SIZE, TEXT_SCALE, WITH};
+ use crate::skills;
+ 
+ /// How many problems `check` shows, and how many fixes `fix`. Those that come later often go away with the first ones.
+-const LIMIT: usize = 20;
++pub const LIMIT: usize = 20;
+ 
+ /// The longest answer in bytes, some 10,000 tokens. Clients put longer ones into a file or refuse them.
+-const ROOM: usize = 32_000;
++pub const ROOM: usize = 32_000;
+ 
+ /// The longest text that a tool takes, in bytes. Looking for something takes longer the more words there are.
+ const LONGEST: usize = 1000;
+@@ -38,30 +39,37 @@ pub struct Tool {
+     run: fn(&mut Project, &Arguments) -> Result<Blocks, Failure>,
+ }
+ 
+-/// What a tool answers: blocks in the form of the protocol. Those that show something come with a picture,
+-/// `{"type": "image", "mimeType": "image/png", "data": "…"}`, beside the text.
+-type Blocks = Vec<Json>;
++/// What a tool answers: blocks in the form of the protocol.
++pub type Blocks = Vec<Json>;
+ 
+-struct Parameter {
+-    name: &'static str,
+-    about: &'static str,
+-    kind: Kind,
+-    needed: bool,
++pub struct Parameter {
++    pub name: &'static str,
++    pub about: &'static str,
++    pub kind: Kind,
++    pub needed: bool,
+ }
+ 
+-#[derive(Clone, Copy)]
+-enum Kind {
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub enum Kind {
+     Text,
+     Number,
++    /// A number that doesn't have to be whole.
++    Decimal,
+     Flag,
++    /// A flag that can also be `both`.
++    Dark,
++    /// An object, or the text of one, which some models write.
++    Object,
+ }
+ 
+ impl Kind {
+     fn name(self) -> &'static str {
+         match self {
+-            Self::Text => "string",
++            Self::Text | Self::Dark => "string",
+             Self::Number => "integer",
++            Self::Decimal => "number",
+             Self::Flag => "boolean",
++            Self::Object => "object",
+         }
+     }
+ 
+@@ -69,7 +77,13 @@ impl Kind {
+         match self {
+             Self::Text => value.as_str().is_some(),
+             Self::Number => value.as_i64().is_some_and(|number| number > 0),
++            Self::Decimal => value.as_f64().is_some(),
+             Self::Flag => value.as_bool().is_some(),
++            Self::Dark => {
++                let words = ["true", "false", "both"];
++                Self::Flag.fits(value) || value.as_str().is_some_and(|word| words.contains(&word))
++            }
++            Self::Object => matches!(value, Json::Obj(_) | Json::Str(_)),
+         }
+     }
+ }
+@@ -134,6 +148,23 @@ pub const TOOLS: &[Tool] = &[
+         only_reads: false,
+         run: fix,
+     },
++    Tool {
++        name: "tree",
++        about: "Runs the app or a component without a window, and shows as text what is on the screen: each view with its place, \
++                size and words, and problems such as low contrast. Answers most questions about layout.",
++        parameters: &[PATH, COMPONENT, SIZE, DARK, PROPS, WITH, LOCALE, TEXT_SCALE],
++        only_reads: true,
++        run: seeing::tree,
++    },
++    Tool {
++        name: "render",
++        about: "The same as a picture, to see whether it looks good.",
++        parameters: &[
++            PATH, COMPONENT, SIZE, DARK, SCALE, PROPS, WITH, LOCALE, TEXT_SCALE,
++        ],
++        only_reads: true,
++        run: seeing::render,
++    },
+     Tool {
+         name: "explain",
+         about: "Explains a code from `check`, with a wrong and a right example.",
+@@ -236,11 +267,15 @@ impl Tool {
+                 let kind = match parameter.kind {
+                     Kind::Text => "a text",
+                     Kind::Number => "a whole number above 0",
++                    Kind::Decimal => "a number",
+                     Kind::Flag => "`true` or `false`",
++                    Kind::Dark => "`true`, `false` or `both`",
++                    Kind::Object => "an object",
+                 };
+                 return Err(Failure::usage(format!("`{name}` has to be {kind}")));
+             }
+-            if value.as_str().is_some_and(|text| text.len() > LONGEST) {
++            let is_long = value.as_str().is_some_and(|text| text.len() > LONGEST);
++            if is_long && parameter.kind != Kind::Object {
+                 let message = format!("`{name}` can have {LONGEST} letters at most");
+                 return Err(Failure::usage(message));
+             }
+@@ -259,20 +294,21 @@ impl Tool {
+ }
+ 
+ /// What a tool was called with, checked.
+-struct Arguments(Vec<(&'static str, Json)>);
++pub struct Arguments(Vec<(&'static str, Json)>);
+ 
+ impl Arguments {
+-    fn get(&self, name: &str) -> Option<&Json> {
++    pub fn get(&self, name: &str) -> Option<&Json> {
+         let found = self.0.iter().find(|(known, _)| *known == name);
+         found.map(|(_, value)| value)
+     }
+ 
+-    fn text(&self, name: &str) -> Option<&str> {
++    pub fn text(&self, name: &str) -> Option<&str> {
+         self.get(name)?.as_str()
+     }
+ }
+ 
+-fn text(text: &str) -> Blocks {
++/// A text as an answer, which ends where there is no more room.
++pub fn text(text: &str) -> Blocks {
+     let mut text = text.trim_end().to_owned();
+     if text.len() > ROOM {
+         // The last line that ends before.
+@@ -285,7 +321,7 @@ fn text(text: &str) -> Blocks {
+         }));
+         let count = rest.trim_start().lines().count();
+         text.push_str(&format!(
+-            "\n… {count} more lines. Ask for less, such as one file."
++            "\n… {count} more lines. Ask for less, such as one file or component."
+         ));
+     }
+     vec![obj! { "type" => "text", "text" => text }]
+diff --git a/crates/mosaic_mcp/tests/client/client.test.mjs b/crates/mosaic_mcp/tests/client/client.test.mjs
+index 1b32f364..4b8bb163 100644
+--- a/crates/mosaic_mcp/tests/client/client.test.mjs
++++ b/crates/mosaic_mcp/tests/client/client.test.mjs
+@@ -72,7 +72,7 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
+ 
+     test('lists the tools', async () => {
+       const { tools } = await client.listTools();
+-      assert.deepEqual(tools.map((tool) => tool.name), ['docs', 'outline', 'check', 'fix', 'explain', 'icons']);
++      assert.deepEqual(tools.map((tool) => tool.name), ['docs', 'outline', 'check', 'fix', 'tree', 'render', 'explain', 'icons']);
+       assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ['fix']);
+     });
+ 
+@@ -95,9 +95,20 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
+       const found = await call('check', {});
+       assert.match(found.text, /src\/main\.mos:6:12 error type\.mismatch/);
+       assert.match(found.text, /2 errors/);
++      const refused = await call('tree', {});
++      assert.ok(refused.failed);
++      assert.match(refused.text, /as long as the program has errors[^]*src\/main\.mos:6:12/);
+       assert.match((await call('fix', { all: true })).text, /no problems/);
+       const main = fs.readFileSync(path.join(small.folder, 'src/main.mos'), 'utf8');
+       assert.match(main, /name = "0"[^]*Button\(/);
++      assert.match((await call('tree', { size: '200' })).text, /^App 200x\d+\n[^]*button "Reset"[^]*\nproblems: none$/);
++      const { content } = await client.callTool({ name: 'render', arguments: { size: '200x100', dark: 'both' } });
++      assert.deepEqual(content.map(({ type }) => type), ['text', 'image', 'text', 'image']);
++      assert.match(content[2].text, /^App 200x100, dark\n/);
++      for (const { mimeType, data } of [content[1], content[3]]) {
++        assert.equal(mimeType, 'image/png');
++        assert.deepEqual(pixels(data), [200, 100]);
++      }
+     });
+ 
+     test('says what is wrong with a call', async () => {
+@@ -126,6 +137,13 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
+   });
+ }
+ 
++/** The width and height of a picture, which are at the start of the file. */
++const pixels = (data) => {
++  const file = Buffer.from(data, 'base64');
++  assert.equal(file.toString('latin1', 1, 4), 'PNG');
++  return [file.readUInt32BE(16), file.readUInt32BE(20)];
++};
++
+ /** The arguments that a signal comes in: the older client also wants to know the form of the result. */
+ const late = (client, signal) => (client instanceof OldClient ? [undefined, { signal }] : [{ signal }]);
+ 
+diff --git a/crates/mosaic_mcp/tests/client/tokens.mjs b/crates/mosaic_mcp/tests/client/tokens.mjs
+index fc5b3354..5753262f 100644
+--- a/crates/mosaic_mcp/tests/client/tokens.mjs
++++ b/crates/mosaic_mcp/tests/client/tokens.mjs
+@@ -9,6 +9,11 @@ import { encode } from 'gpt-tokenizer/encoding/o200k_base';
+ import { mosaic, project } from './server.mjs';
+ 
+ const count = (value) => encode(typeof value === 'string' ? value : JSON.stringify(value)).length;
++/** What a picture costs, about: a token for 750 pixels. */
++const picture = (data) => {
++  const file = Buffer.from(data, 'base64');
++  return Math.ceil((file.readUInt32BE(16) * file.readUInt32BE(20)) / 750);
++};
+ const show = (tokens, what) => console.log(`${String(tokens).padStart(6)}  ${what}`);
+ 
+ // Another folder, or a small package.
+@@ -40,9 +45,14 @@ for (const [name, args] of [
+   ['docs', { words: 'tokens' }],
+   ['explain', { code: 'type.mismatch' }],
+   ['icons', { words: 'delete' }],
++  ['tree', { component: 'Calendar' }],
++  ['render', { component: 'Calendar' }],
+ ]) {
+   const { content } = await client.callTool({ name, arguments: args });
+-  show(count(content.map((block) => block.text).join('\n')), `${name} ${JSON.stringify(args)}`);
++  const texts = content.filter((block) => block.type === 'text').map((block) => block.text);
++  const pictures = content.filter((block) => block.type === 'image').map((block) => picture(block.data));
++  const sum = pictures.reduce((sum, tokens) => sum + tokens, count(texts.join('\n')));
++  show(sum, `${name} ${JSON.stringify(args)}`);
+ }
+ 
+ console.log('\nGuides');
+diff --git a/crates/mosaic_mcp/tests/server/http.rs b/crates/mosaic_mcp/tests/server/http.rs
+index 5509e489..ab842c7e 100644
+--- a/crates/mosaic_mcp/tests/server/http.rs
++++ b/crates/mosaic_mcp/tests/server/http.rs
+@@ -8,16 +8,21 @@ use std::time::Duration;
+ 
+ use mosaic_base::json::Json;
+ use mosaic_base::obj;
++use mosaic_mcp::Key;
+ 
+ use crate::common::{Folder, call, code, old, request, said};
+ 
++/// The word in its address.
++const KEY: &str = "a-word_4711";
++
+ /// One server for all tests, as there would be for all agents. It ends with them.
+ static PORT: LazyLock<u16> = LazyLock::new(|| {
+     static FOLDER: LazyLock<Folder> = LazyLock::new(Folder::package);
+     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+     let port = listener.local_addr().expect("an address").port();
+     let project = FOLDER.project();
+-    thread::spawn(move || mosaic_mcp::serve_http(&listener, project));
++    let key = Key::new(KEY).expect("a word");
++    thread::spawn(move || mosaic_mcp::serve_http(&listener, &key, project));
+     port
+ });
+ 
+@@ -59,7 +64,7 @@ fn bytes(headers: &[(&str, String)], body: &str) -> String {
+         .map(|(name, value)| format!("{name}: {value}\r\n"))
+         .collect();
+     format!(
+-        "POST /mcp HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{body}",
++        "POST /{KEY} HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+         body.len()
+     )
+ }
+@@ -182,7 +187,7 @@ fn only_this_computer() {
+     // What a page can send without asking first.
+     assert_eq!(with(&message, &[("Content-Type", "text/plain")]).0, 415);
+     let options = format!(
+-        "OPTIONS /mcp HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: https://evil.example\r\n\r\n"
++        "OPTIONS /{KEY} HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: https://evil.example\r\n\r\n"
+     );
+     assert_eq!(send(options).0, 403);
+ }
+@@ -191,7 +196,9 @@ fn only_this_computer() {
+ fn never_on_other_addresses() {
+     let listener = TcpListener::bind(("0.0.0.0", 0)).expect("a port");
+     let folder = Folder::package();
+-    let error = mosaic_mcp::serve_http(&listener, folder.project()).expect_err("it doesn't start");
++    let key = Key::random().expect("the system has random numbers");
++    let error =
++        mosaic_mcp::serve_http(&listener, &key, folder.project()).expect_err("it doesn't start");
+     assert_eq!(error.kind(), ErrorKind::InvalidInput);
+ }
+ 
+@@ -231,17 +238,48 @@ fn statuses() {
+     assert_eq!((status, code(&answer)), (200, Some(-32601)));
+     let host = format!("Host: 127.0.0.1:{}\r\n", *PORT);
+     for method in ["GET", "DELETE", "PUT"] {
+-        assert_eq!(send(format!("{method} /mcp HTTP/1.1\r\n{host}\r\n")).0, 405);
+-    }
+-    for path in ["/", "/mcp/", "/../mcp", "/etc/passwd"] {
+         assert_eq!(
+-            send(format!("POST {path} HTTP/1.1\r\n{host}\r\n")).0,
+-            404,
+-            "{path}"
++            send(format!("{method} /{KEY} HTTP/1.1\r\n{host}\r\n")).0,
++            405
+         );
+     }
+ }
+ 
++/// Whoever doesn't know the word gets the same answer to everything.
++#[test]
++fn only_with_the_key() {
++    let message = call(1, "check", obj! {});
++    let text = bytes(&headers(&message), &message.to_string());
++    let expected = send(text.replace(KEY, "mcp"));
++    assert_eq!(expected.0, 404);
++    assert!(!expected.1.to_string().contains(KEY));
++    let start = &KEY[..KEY.len() - 1];
++    for path in [
++        "/",
++        "/mcp",
++        &format!("/{start}"),
++        &format!("/{start}2"),
++        &format!("/{KEY}/"),
++        &format!("/{KEY}{KEY}"),
++        &format!("//{KEY}"),
++        &format!("/../{KEY}"),
++        &format!("/?{KEY}"),
++        &format!("/{}", KEY.to_uppercase()),
++    ] {
++        let sent = text.replacen(&format!("/{KEY}"), path, 1);
++        assert_eq!(send(&sent), expected, "{path}");
++        // Nor does anybody learn what else would be wrong.
++        for (from, to) in [
++            ("Host: 127.0.0.1", "Host: evil.example"),
++            ("Host:", "Origin: https://evil.example\r\nHost:"),
++            ("POST", "GET"),
++            ("Content-Type", "Kind"),
++        ] {
++            assert_eq!(send(sent.replacen(from, to, 1)), expected, "{path}, {to}");
++        }
++    }
++}
++
+ #[test]
+ fn damaged_requests() {
+     let host = format!(
+@@ -266,7 +304,7 @@ fn damaged_requests() {
+         ("Content-Length: 0\r\n\r\n", 400),
+         ("no colon\r\n\r\n", 400),
+     ] {
+-        let sent = format!("POST /mcp HTTP/1.1\r\n{host}{rest}");
++        let sent = format!("POST /{KEY} HTTP/1.1\r\n{host}{rest}");
+         assert_eq!(send(&sent).0, status, "{rest}");
+     }
+     for start in [
+@@ -277,7 +315,7 @@ fn damaged_requests() {
+         assert_eq!(send(start).0, 400, "{start}");
+     }
+     let long = format!(
+-        "POST /mcp HTTP/1.1\r\n{host}X: {}\r\n\r\n",
++        "POST /{KEY} HTTP/1.1\r\n{host}X: {}\r\n\r\n",
+         "x".repeat(100_000)
+     );
+     assert_eq!(send(long).0, 431);
+diff --git a/crates/mosaic_mcp/tests/server/main.rs b/crates/mosaic_mcp/tests/server/main.rs
+index edaf3a37..a490a353 100644
+--- a/crates/mosaic_mcp/tests/server/main.rs
++++ b/crates/mosaic_mcp/tests/server/main.rs
+@@ -3,5 +3,6 @@
+ mod common;
+ mod http;
+ mod outside;
++mod seeing;
+ mod stdio;
+ mod tools;
+diff --git a/crates/mosaic_mcp/tests/server/outside.rs b/crates/mosaic_mcp/tests/server/outside.rs
+index 18860463..f2876ec3 100644
+--- a/crates/mosaic_mcp/tests/server/outside.rs
++++ b/crates/mosaic_mcp/tests/server/outside.rs
+@@ -10,7 +10,10 @@ const SECRET: &str = "secret_word_4711";
+ fn beside() -> Folder {
+     let folder = Folder::new(&[
+         ("project/mosaic.toml", MANIFEST),
+-        ("project/src/main.mos", "func f() {}\n"),
++        (
++            "project/src/main.mos",
++            "func f() {}\n\nexport component Shown {\n  \"shown\"\n}\n",
++        ),
+         (
+             "other/mosaic.toml",
+             "name = \"other\"\nversion = \"1.0.0\"\n",
+@@ -25,6 +28,9 @@ fn beside() -> Folder {
+     folder
+ }
+ 
++/// The call that has no path. Those before it have one.
++const DOCS: i32 = 6;
++
+ /// Uses every tool with a path, and gives what they say. None of it may have the secret.
+ #[track_caller]
+ fn all(folder: &Folder, path: Option<&str>) -> Vec<(bool, String)> {
+@@ -34,15 +40,17 @@ fn all(folder: &Folder, path: Option<&str>) -> Vec<(bool, String)> {
+         call(1, "check", arguments()),
+         call(2, "outline", arguments()),
+         call(3, "fix", arguments()),
+-        call(4, "docs", words),
++        call(4, "tree", arguments()),
++        call(5, "render", arguments()),
++        call(DOCS, "docs", words),
+     ];
+     let answers = talk(folder.project_in("project"), lines(&calls));
+-    let found = (1..=4).map(|id| {
++    let found = (1..=DOCS).map(|id| {
+         let (failed, text) = said(answer(&answers, id));
+         // Asking for a word brings the word back.
+-        assert!(id == 4 || !text.contains(SECRET), "{text}");
++        assert!(id == DOCS || !text.contains(SECRET), "{text}");
+         assert!(
+-            id != 4 || !text.contains(&format!("func {SECRET}")),
++            id != DOCS || !text.contains(&format!("func {SECRET}")),
+             "{text}"
+         );
+         (failed, text.to_owned())
+@@ -66,12 +74,12 @@ fn paths() {
+         "/etc/passwd",
+         &absolute,
+     ] {
+-        for (failed, text) in &all(&folder, Some(path))[..3] {
++        for (failed, text) in &all(&folder, Some(path))[..DOCS as usize - 1] {
+             assert!(failed & text.contains("is outside of"), "{path}: {text}");
+         }
+     }
+     // Nobody learns either whether something is there.
+-    for (_, text) in &all(&folder, Some("../nowhere"))[..3] {
++    for (_, text) in &all(&folder, Some("../nowhere"))[..DOCS as usize - 1] {
+         assert!(text.contains("is outside of"), "{text}");
+     }
+     let inside = folder.path().join("project/src/main.mos");
+@@ -83,12 +91,39 @@ fn paths() {
+     assert!(all(&folder, Some("a\0b"))[0].0);
+ }
+ 
++/// `component` can come with a file, too.
++#[test]
++fn components() {
++    let folder = beside();
++    folder.write(
++        "secret.mos",
++        &format!("export component Secret {{\n  \"{SECRET}\"\n}}\n"),
++    );
++    let absolute = folder.path().join("secret.mos");
++    for component in [
++        "../secret.mos",
++        "../secret.mos:Secret",
++        "src/../../secret.mos:Secret",
++        &absolute.to_string_lossy(),
++        "/etc/passwd",
++        "../other:Secret",
++    ] {
++        let arguments = || obj! { "component" => component };
++        let calls = [call(1, "tree", arguments()), call(2, "render", arguments())];
++        let answers = talk(folder.project_in("project"), lines(&calls));
++        for id in [1, 2] {
++            let (failed, text) = said(answer(&answers, id));
++            assert!(failed && !text.contains(SECRET), "{component}: {text}");
++        }
++    }
++}
++
+ #[test]
+ fn dependencies() {
+     let folder = beside();
+     let manifest = format!("{MANIFEST}\n[dependencies]\nother = {{ path = \"../other\" }}\n");
+     folder.write("project/mosaic.toml", &manifest);
+-    for (failed, text) in &all(&folder, None)[..3] {
++    for (failed, text) in &all(&folder, None)[..DOCS as usize - 1] {
+         assert!(failed & text.contains("outside"), "{text}");
+     }
+     // A wider folder has both.
+@@ -120,7 +155,7 @@ fn manifests() {
+             folder.write("other/mosaic.toml", other);
+         }
+         folder.write("project/mosaic.toml", &format!("{MANIFEST}{project}"));
+-        for (failed, text) in &all(&folder, None)[..3] {
++        for (failed, text) in &all(&folder, None)[..DOCS as usize - 1] {
+             assert!(!failed || text.contains("outside"), "{project}: {text}");
+         }
+     }
+@@ -143,7 +178,7 @@ fn a_linked_lock() {
+     );
+     std::os::unix::fs::symlink(secret, link).expect("a link");
+     let before = folder.read("secret.mos");
+-    for (failed, text) in &all(&folder, None)[..3] {
++    for (failed, text) in &all(&folder, None)[..DOCS as usize - 1] {
+         assert!(failed & text.contains("is outside of"), "{text}");
+     }
+     assert_eq!(folder.read("secret.mos"), before);
+@@ -172,7 +207,7 @@ fn links() {
+         let folder = beside();
+         symlink(folder.path().join(from), folder.path().join(to)).expect("a link");
+         let path = to.strip_prefix("project/");
+-        for (failed, text) in &all(&folder, path)[..3] {
++        for (failed, text) in &all(&folder, path)[..DOCS as usize - 1] {
+             assert!(failed & text.contains("is outside of"), "{to}: {text}");
+         }
+         // As a part of the program, too.
+@@ -186,10 +221,10 @@ fn links() {
+         folder.path().join("project/mosaic.toml"),
+     )
+     .expect("a link");
+-    for (failed, _) in &all(&folder, None)[..3] {
++    for (failed, _) in &all(&folder, None)[..DOCS as usize - 1] {
+         assert!(failed);
+     }
+-    for (failed, _) in &all(&folder, Some("src/main.mos"))[..3] {
++    for (failed, _) in &all(&folder, Some("src/main.mos"))[..DOCS as usize - 1] {
+         assert!(failed);
+     }
+ }
+diff --git a/crates/mosaic_mcp/tests/server/seeing.rs b/crates/mosaic_mcp/tests/server/seeing.rs
+new file mode 100644
+index 00000000..d390af44
+--- /dev/null
++++ b/crates/mosaic_mcp/tests/server/seeing.rs
+@@ -0,0 +1,260 @@
++//! What `tree` and `render` answer.
++
++use mosaic_base::base64;
++use mosaic_base::json::Json;
++use mosaic_base::obj;
++
++use crate::common::{Folder, MANIFEST, answer, call, lines, said};
++
++const CARDS: &str = "\
++export component Card {
++  property name: string
++  property count: int = 1
++  \"$name has $count\"
++}
++
++export component Low {
++  Button(on click {}, height: 10px) { \"Save\" }
++}
++
++export component Cells {
++  Column {
++    for i in 0..<900 { Text(\"cell $i\", key: i, width: float(i % 300 + 1) * 1px) }
++  }
++}
++";
++
++const MAIN: &str = "\
++app Small {
++  route \"/\" => Page(name: \"start\")
++  route \"/users/:id\" => Page(name: route.id)
++  window Main(width: 300px, height: 200px) { Router() }
++}
++
++component Page {
++  property name: string
++  \"This is $name\"
++}
++";
++
++fn package() -> Folder {
++    Folder::new(&[
++        ("mosaic.toml", MANIFEST),
++        ("src/main.mos", MAIN),
++        ("src/cards.mos", CARDS),
++    ])
++}
++
++/// All blocks of an answer: texts as they are, and pictures as their width and height.
++fn ask(folder: &Folder, tool: &str, arguments: Json) -> (bool, Vec<String>) {
++    let answers = folder.talk(lines(&[call(1, tool, arguments)]));
++    let answer = answer(&answers, 1);
++    let blocks = answer.at("result.content").and_then(Json::as_arr);
++    let blocks = blocks.expect("blocks").iter().map(|block| {
++        let get = |name: &str| block.get(name).and_then(Json::as_str);
++        if let Some(text) = get("text") {
++            return text.to_owned();
++        }
++        assert_eq!(
++            (get("type"), get("mimeType")),
++            (Some("image"), Some("image/png"))
++        );
++        let file = get("data").and_then(base64::decode).expect("Base64");
++        assert!(file.starts_with(b"\x89PNG"));
++        let number = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().expect("four"));
++        format!("{}x{}", number(16), number(20))
++    });
++    (said(answer).0, blocks.collect())
++}
++
++#[test]
++fn shows_as_text() {
++    let folder = package();
++    let tree = |arguments: Json| {
++        let (failed, blocks) = ask(&folder, "tree", arguments);
++        assert!(!failed && blocks.len() == 1, "{blocks:?}");
++        blocks[0].clone()
++    };
++    // The app where it starts, at an address, and components with their file or without.
++    let text = tree(obj! {});
++    assert!(
++        text.starts_with("Small 300x200\n") && text.contains("\"This is start\""),
++        "{text}"
++    );
++    let text = tree(obj! { "component" => "/users/7" });
++    assert!(text.starts_with("Small /users/7 300x200\n"), "{text}");
++    assert!(text.contains("\"This is 7\""), "{text}");
++    let text = tree(obj! { "component" => "Card" });
++    assert!(
++        text.contains(" has 1\"") && text.contains("\nmade up: name = "),
++        "{text}"
++    );
++    for arguments in [
++        obj! { "path" => "src/cards.mos", "component" => "Card" },
++        obj! { "path" => "src/cards.mos", "component" => "src/cards.mos:Card" },
++        obj! { "component" => "src/cards.mos:Card" },
++    ] {
++        assert_eq!(tree(arguments), text);
++    }
++    let text = tree(obj! { "component" => "Low" });
++    assert!(text.contains("\nproblems:\n  small target: "), "{text}");
++    // Something of the library.
++    assert!(tree(obj! { "component" => "Calendar" }).starts_with("Calendar 390x"));
++}
++
++#[test]
++fn takes_what_is_around() {
++    let folder = package();
++    let tree = |arguments: Json| ask(&folder, "tree", arguments).1.concat();
++    let props = obj! { "name" => "Ana", "count" => 3 };
++    // Some models write the text of an object.
++    for props in [props.clone(), props.to_string().into()] {
++        let text = tree(obj! { "component" => "Card", "props" => props, "size" => "200,100x50" });
++        assert_eq!(text.matches("\"Ana has 3\"").count(), 2, "{text}");
++        assert!(
++            text.starts_with("Card 200x") && text.contains("\n\nCard 100x50\n"),
++            "{text}"
++        );
++        assert!(!text.contains("made up"), "{text}");
++    }
++    let heading = |arguments: Json| {
++        tree(arguments)
++            .lines()
++            .next()
++            .unwrap_or_default()
++            .to_owned()
++    };
++    assert_eq!(
++        heading(
++            obj! { "size" => "200x100", "dark" => true, "locale" => "de", "text_scale" => 1.5 }
++        ),
++        "Small 200x100, dark, de, text 1.5x"
++    );
++    for (dark, count) in [
++        (Json::from(false), 0),
++        ("false".into(), 0),
++        ("true".into(), 1),
++        ("both".into(), 1),
++    ] {
++        let text = tree(obj! { "dark" => dark.clone() });
++        assert_eq!(text.matches(", dark").count(), count, "{dark}: {text}");
++    }
++}
++
++#[test]
++fn paints() {
++    let folder = package();
++    let render = |arguments: Json| ask(&folder, "render", arguments).1;
++    let blocks = render(obj! { "size" => "200x100, 120x80", "dark" => "both" });
++    let texts: Vec<_> = blocks.iter().step_by(2).collect();
++    assert_eq!(
++        texts,
++        [
++            "Small 200x100\nproblems: none",
++            "Small 120x80\nproblems: none",
++            "Small 200x100, dark\nproblems: none",
++            "Small 120x80, dark\nproblems: none",
++        ]
++    );
++    let pictures: Vec<_> = blocks.iter().skip(1).step_by(2).collect();
++    assert_eq!(pictures, ["200x100", "120x80", "200x100", "120x80"]);
++    let blocks = render(obj! { "component" => "Card", "size" => "100x50", "scale" => 3 });
++    assert!(blocks[0].contains("\nmade up: name = "), "{blocks:?}");
++    assert_eq!(blocks[1], "300x150");
++    // As high as needed.
++    let blocks = render(obj! { "component" => "Low", "size" => "100" });
++    assert_eq!(blocks[1], "100x10");
++    assert!(blocks[0].contains("small target"), "{blocks:?}");
++}
++
++/// What nobody could look at, or has no room.
++#[test]
++fn too_much() {
++    let folder = package();
++    for (arguments, picture, scale) in [
++        (obj! { "size" => "4000x1000" }, "2000x500", "\nscale 0.50, "),
++        (
++            obj! { "size" => "500x1000", "scale" => 4 },
++            "1000x2000",
++            "\nscale 2.00, ",
++        ),
++    ] {
++        let (_, blocks) = ask(&folder, "render", arguments);
++        assert_eq!(blocks[1], picture);
++        assert!(blocks[0].contains(scale), "{blocks:?}");
++    }
++    let sizes = "10,20,30,40,50";
++    let (failed, blocks) = ask(
++        &folder,
++        "render",
++        obj! { "size" => sizes, "dark" => "both" },
++    );
++    assert!(
++        failed && blocks[0].starts_with("these are 10 pictures"),
++        "{blocks:?}"
++    );
++
++    // The problems of a long tree are at its end, and have to be seen.
++    let (_, blocks) = ask(
++        &folder,
++        "tree",
++        obj! { "component" => "Cells", "size" => "100" },
++    );
++    let text = &blocks[0];
++    assert!((30_000..33_000).contains(&text.len()), "{}", text.len());
++    assert!(
++        text.starts_with("Cells 100x") && text.contains("\nproblems:"),
++        "{text}"
++    );
++    assert!(
++        text.ends_with(" more lines. Ask for less, such as one file or component."),
++        "{text}"
++    );
++}
++
++#[test]
++fn says_why_nothing_is_shown() {
++    let folder = package();
++    folder.write("src/alone.mos", "export component Alone {\n  Text(1)\n}\n");
++    // The app doesn't need it.
++    let (failed, blocks) = ask(&folder, "tree", obj! {});
++    assert!(
++        !failed && blocks[0].contains("left out for their errors: src/alone.mos"),
++        "{blocks:?}"
++    );
++    for tool in ["tree", "render"] {
++        let refused = |arguments: Json| {
++            let (failed, blocks) = ask(&folder, tool, arguments);
++            assert!(failed && blocks.len() == 1, "{blocks:?}");
++            blocks[0].clone()
++        };
++        let text = refused(obj! { "component" => "Alone" });
++        assert!(text.starts_with("nothing is shown as long as"), "{text}");
++        assert!(text.contains("src/alone.mos:2:8 error "), "{text}");
++        for (arguments, expected) in [
++            (obj! { "component" => "Crad" }, "Is it `Card`?"),
++            (obj! { "component" => "/nowhere" }, "`/users/:id`"),
++            (obj! { "path" => "src/cards.mos" }, "several components"),
++            (
++                obj! { "component" => "Card", "props" => "name" },
++                "isn't JSON",
++            ),
++            (
++                obj! { "component" => "Card", "props" => 1 },
++                "has to be an object",
++            ),
++            (
++                obj! { "component" => "Card", "props" => obj! { "nam" => "a" } },
++                "nam",
++            ),
++            (obj! { "size" => "big" }, "`390x844`"),
++            (obj! { "dark" => "yes" }, "`both`"),
++            (obj! { "text_scale" => 100 }, "from 0.5 to 4"),
++            (obj! { "with" => "http" }, "http=FakeHttp"),
++            (obj! { "locale" => "german" }, "`pt-BR`"),
++        ] {
++            let text = refused(arguments);
++            assert!(text.contains(expected), "{expected}: {text}");
++        }
++    }
++}
+diff --git a/crates/mosaic_mcp/tests/server/stdio.rs b/crates/mosaic_mcp/tests/server/stdio.rs
+index f33ae72a..622d4707 100644
+--- a/crates/mosaic_mcp/tests/server/stdio.rs
++++ b/crates/mosaic_mcp/tests/server/stdio.rs
+@@ -50,7 +50,7 @@ fn newer_clients() {
+     let tools = answer(&answers, "two")
+         .at("result.tools")
+         .and_then(Json::as_arr);
+-    assert_eq!(tools.map(<[Json]>::len), Some(6));
++    assert_eq!(tools.map(<[Json]>::len), Some(8));
+     let guide = answer(&answers, 3)
+         .at("result.contents.0.text")
+         .and_then(Json::as_str);
+diff --git a/crates/mosaic_tools/src/icons.rs b/crates/mosaic_tools/src/icons.rs
+index 3cbf4b8b..366eef7a 100644
+--- a/crates/mosaic_tools/src/icons.rs
++++ b/crates/mosaic_tools/src/icons.rs
+@@ -6,72 +6,179 @@ use mosaic_check::Project;
+ use mosaic_syntax::ast::{ArgKind, Expr, ExprKind, ItemKind, StrPart, TypeMember};
+ 
+ use crate::answer::{Answer, Failure};
+-use crate::search::Index;
++use crate::search::{Index, words};
+ use crate::style::{Style, table};
+ 
+ /// How many icons are shown.
+ const RESULTS: usize = 12;
+ 
+-/// What interfaces usually show for something, where that isn't what the icon shows by itself.
++/// What interfaces usually show for something, where that isn't what the icon shows by itself, and what other sets of icons call it.
+ const USUAL: &[(&str, &str)] = &[
+     ("arrow_left", "back previous"),
+     ("arrow_right", "next forward continue"),
++    ("at_sign", "mention"),
++    ("badge_check", "verified"),
++    ("ban", "block forbidden prohibited"),
+     ("banknote", "money cash"),
+     ("bell", "notification notifications"),
+     ("bookmark", "read later"),
+-    ("chart_column", "chart statistics analytics"),
+-    ("check", "done ok confirm accept success"),
+-    ("chevron_down", "expand dropdown"),
+-    ("circle_question_mark", "help support"),
+-    ("clock", "time recent"),
+-    ("copy", "duplicate copy"),
++    ("bot", "robot assistant"),
++    ("building_complex", "apartment office"),
++    ("calendar", "event schedule"),
++    ("calendar_clock", "schedule"),
++    ("captions", "subtitles"),
++    ("chart_column", "chart graph statistics analytics"),
++    ("chart_line", "graph"),
++    ("check", "done ok confirm accept success tick checkmark"),
++    ("chevron_down", "expand dropdown caret more"),
++    ("chevron_left", "caret"),
++    ("chevron_right", "caret"),
++    ("chevron_up", "collapse caret less"),
++    ("chevrons_up_down", "unfold more selector"),
++    ("circle_question_mark", "help support question questionmark"),
++    ("circle_stop", "stop"),
++    ("circle_user", "avatar account profile person"),
++    ("clipboard_paste", "paste content"),
++    ("clock", "time recent schedule"),
++    ("cloud_sun", "weather"),
++    ("cog", "tooth"),
++    ("copy", "duplicate copy content"),
+     ("credit_card", "pay payment billing"),
+-    ("ellipsis", "more options actions overflow"),
+-    ("external_link", "new tab window"),
+-    ("eye", "show preview visible"),
+-    ("eye_off", "hide hidden invisible"),
++    ("database", "storage"),
++    ("diamond", "premium"),
++    (
++        "ellipsis",
++        "more options actions overflow menu dots horizontal",
++    ),
++    ("ellipsis_vertical", "more options menu dots vertical kebab"),
++    ("external_link", "new tab window open launch"),
++    ("eye", "show preview visible visibility"),
++    ("eye_off", "hide hidden invisible visibility slash"),
++    ("face_slightly_smiling", "emoji smiley"),
++    ("file_text", "document description article pdf"),
++    ("flame", "fire hot"),
+     ("folder", "directory"),
+     ("funnel", "filter"),
+     ("globe", "language web website public"),
++    ("hammer", "build construction"),
++    ("hard_drive", "storage disk"),
++    ("hash", "hashtag number"),
++    ("headset", "support"),
+     ("heart", "like love favorite"),
++    ("heart_pulse", "health"),
+     ("house", "home start"),
+     ("image", "picture photo"),
++    ("image_off", "broken missing picture"),
++    ("inbox", "empty"),
+     ("info", "about information details"),
++    ("landmark", "bank"),
++    ("languages", "language translate"),
++    ("life_buoy", "support"),
++    ("lightbulb", "idea hint"),
+     ("link", "url"),
++    ("link_broken", "unlink"),
++    ("loader_circle", "loading spinner progress"),
+     ("lock", "secure private password"),
+-    ("log_in", "sign in login"),
+-    ("log_out", "sign out logout leave"),
+-    ("mail", "email inbox message"),
++    ("log_in", "sign in login enter"),
++    ("log_out", "sign out logout leave exit"),
++    ("mail", "email inbox message envelope"),
+     ("map_pin", "location place address"),
+-    ("menu", "hamburger navigation"),
+-    ("message_circle", "chat comment"),
++    ("maximize", "fullscreen enlarge"),
++    ("menu", "hamburger navigation bars 3"),
++    ("message_circle", "chat comment bubble"),
++    ("messages_square", "forum discussion"),
++    ("minus", "subtract"),
++    ("monitor", "desktop screen"),
+     ("moon", "dark mode night"),
+     ("palette", "theme colors"),
+-    ("pause", "stop"),
+     ("pencil", "edit change rename write"),
++    ("person_arms_spread", "accessibility"),
++    ("pin_off", "unpin"),
++    ("plane", "flight airplane travel"),
+     ("play", "start run music video"),
+     ("plus", "add create new"),
++    ("puzzle", "extension plugin"),
++    ("radio", "live broadcast"),
++    ("receipt", "invoice bill"),
+     ("refresh_cw", "refresh reload sync retry update"),
+-    ("search", "find look search"),
+-    ("send", "submit send"),
+-    ("settings", "preferences configuration options"),
++    ("rotate_ccw_clock", "history recent"),
++    ("save", "floppy disk"),
++    (
++        "search",
++        "find look search magnifying glass magnifyingglass",
++    ),
++    ("send", "submit send paperplane paper airplane plane"),
++    (
++        "settings",
++        "preferences configuration options gear gearshape",
++    ),
+     ("share_2", "share"),
+-    ("shopping_cart", "buy cart basket shop"),
+-    ("sliders_horizontal", "filters adjust controls"),
++    ("shield_check", "security protected"),
++    ("shopping_cart", "buy cart basket"),
++    ("signpost", "directions"),
++    (
++        "sliders_horizontal",
++        "filters adjust controls tune adjustments equalizer",
++    ),
++    ("smartphone", "mobile phone"),
++    ("sparkles", "ai magic generate"),
++    ("square", "stop"),
++    ("square_pen", "edit compose write pencil"),
+     ("star", "favorite rating"),
++    ("sticky_note", "note memo"),
++    ("store", "shop"),
+     ("sun", "light mode day"),
+     ("tag", "label price"),
+-    ("trash", "delete remove bin"),
++    ("terminal", "console shell"),
++    ("ticket_percent", "coupon voucher"),
++    ("trash", "delete remove bin garbage rubbish"),
++    ("trending_up", "trending growth"),
+     (
+         "triangle_exclamation_point",
+-        "warning danger caution alert error",
++        "warning danger caution alert error exclamationmark",
+     ),
++    ("truck", "shipping delivery"),
+     ("undo", "undo revert"),
+     ("upload", "upload import"),
+-    ("user", "person account profile"),
++    ("user", "person account profile avatar"),
++    ("user_cog", "account settings manage"),
++    ("user_plus", "invite add person"),
+     ("users", "people team group members"),
++    ("utensils", "restaurant food eat"),
+     ("volume_2", "sound volume audio"),
+-    ("x", "close cancel dismiss clear"),
++    ("volume_x", "mute silent"),
++    ("wifi_off", "offline no internet connection"),
++    ("wrench", "tools build repair"),
++    ("x", "close cancel dismiss clear xmark cross"),
++    ("zap", "bolt lightning flash"),
++];
++
++/// How other sets end the names of variants: `heart.fill`, `error_outline`, `TrashIcon`.
++const VARIANTS: &[&str] = &[
++    "fill", "filled", "icon", "icons", "outline", "outlined", "rounded", "solid",
++];
++
++/// Whose logos people look for. There are none.
++const LOGOS: &[&str] = &[
++    "android",
++    "discord",
++    "facebook",
++    "figma",
++    "github",
++    "gitlab",
++    "google",
++    "instagram",
++    "linkedin",
++    "microsoft",
++    "paypal",
++    "reddit",
++    "slack",
++    "spotify",
++    "telegram",
++    "tiktok",
++    "twitter",
++    "whatsapp",
++    "youtube",
+ ];
+ 
+ /// Icons that fit some words.
+@@ -134,20 +241,38 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
+                 .hint("For example: `mosaic icons delete`."),
+         );
+     }
++    let mut asked = words(question);
++    if let Some(name) = asked.iter().find(|word| LOGOS.contains(&word.as_str())) {
++        let hint = format!(
++            "Make one from the path of its SVG: `Icon(IconData(\"{name}\", path: \"…\", stroke: 0))`."
++        );
++        return Err(Failure::usage(format!("there is no logo of `{name}`")).hint(hint));
++    }
++    let name = asked.join("_");
++    while asked.len() > 1 && VARIANTS.contains(&asked[asked.len() - 1].as_str()) {
++        asked.pop();
++    }
++    // `Trash2` and `trash-2` are the same.
++    let bare = |name: &str| name.replace('_', "");
++    let short = asked.concat();
+     let icons = all(project);
+     let mut index = Index::default();
+-    let name = question
+-        .trim_start_matches('.')
+-        .to_lowercase()
+-        .replace([' ', '-'], "_");
++    // How exactly the question is the name of an icon, and of which.
+     let mut exact = None;
+     for (i, icon) in icons.iter().enumerate() {
+         let words = icon.words.split([',', ';']).map(str::trim);
+         let mut old_names = words
+             .clone()
+             .filter_map(|word| word.strip_prefix("formerly "));
+-        if icon.name == name || exact.is_none() && old_names.any(|old| old == name) {
+-            exact = Some(i);
++        let exactness = if icon.name == name {
++            3
++        } else if bare(&icon.name) == short {
++            2
++        } else {
++            u8::from(old_names.any(|old| bare(old) == short))
++        };
++        if exactness > exact.map_or(0, |(best, _)| best) {
++            exact = Some((exactness, i));
+         }
+         // `file` is the plain one, `file_minus` a variant.
+         let parts = icon.name.split('_').count();
+@@ -162,7 +287,8 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
+             index.add(i, uses, 12.0 * plainness);
+         }
+     }
+-    let mut hits = index.search(question);
++    let exact = exact.map(|(_, icon)| icon);
++    let mut hits = index.search(&asked.join(" "));
+     if let Some(exact) = exact {
+         hits.retain(|hit| hit.thing != exact);
+     }
+@@ -300,4 +426,110 @@ mod tests {
+         assert!(icons(&project, "qqqqqqqq").is_err());
+         assert!(icons(&project, " ").is_err());
+     }
++
++    /// The names in Material, SF Symbols, Font Awesome, Feather, Heroicons and Lucide, as people and agents write them, find the same
++    /// picture here before anything else.
++    #[test]
++    fn names_of_other_sets() {
++        let project = Project::new();
++        let mut wrong = Vec::new();
++        for (expected, questions) in [
++            ("ban", "block"),
++            ("bell", "notifications"),
++            ("bell_off", "notifications_off"),
++            ("bot", "robot"),
++            ("calendar", "event"),
++            ("chart_column", "BarChart3 analytics"),
++            ("check", "checkmark tick success"),
++            ("chevron_down", "expand_more caret-down dropdown"),
++            ("chevron_up", "expand_less"),
++            ("circle_check", "CheckCircle2"),
++            (
++                "circle_question_mark",
++                "help questionmark.circle help-circle",
++            ),
++            (
++                "circle_user",
++                "account_circle person.crop.circle user-circle",
++            ),
++            ("circle_x", "x-circle"),
++            ("clipboard_paste", "content_paste"),
++            ("clock", "time"),
++            ("copy", "content_copy"),
++            ("ellipsis", "more_horiz MoreHorizontal"),
++            ("ellipsis_vertical", "kebab more_vert"),
++            ("external_link", "open_in_new"),
++            ("eye", "visibility"),
++            ("eye_off", "visibility_off eye-slash"),
++            ("face_slightly_smiling", "emoji"),
++            ("file_text", "document description article"),
++            ("flame", "fire"),
++            ("funnel", "filter filter_alt"),
++            ("grid_2x2", "Grid2x2 squares-2x2"),
++            ("headset", "support"),
++            ("heart", "favorite heart.fill"),
++            ("house", "home house.fill HomeIcon"),
++            ("info", "information"),
++            ("languages", "translate"),
++            ("lightbulb", "idea"),
++            ("loader_circle", "spinner loading Loader2"),
++            ("lock_open", "unlock"),
++            ("log_in", "login sign-in"),
++            ("log_out", "logout sign-out"),
++            ("mail", "envelope email"),
++            ("map_pin", "location_on location-dot"),
++            ("menu", "bars bars-3"),
++            ("message_circle", "chat bubble.left"),
++            ("palette", "theme"),
++            ("paperclip", "attachment attach_file"),
++            ("plane", "flight"),
++            ("plus", "add"),
++            ("refresh_cw", "refresh sync"),
++            ("rotate_ccw_clock", "history"),
++            ("save", "floppy-disk"),
++            ("scissors", "cut"),
++            ("search", "magnifyingglass magnifying-glass"),
++            ("send", "paperplane.fill paper-plane"),
++            ("settings", "gear gearshape preferences"),
++            ("shield_check", "security"),
++            ("shopping_cart", "cart"),
++            ("sliders_horizontal", "tune adjustments-horizontal"),
++            ("smartphone", "mobile"),
++            ("sparkles", "ai magic"),
++            ("square_pen", "edit pen-to-square square.and.pencil"),
++            ("star", "star.fill"),
++            ("sun", "light_mode"),
++            ("terminal", "console"),
++            ("thumbs_up", "thumb_up"),
++            ("trash", "garbage Trash2 trash.fill delete_forever"),
++            (
++                "triangle_exclamation_point",
++                "AlertTriangle exclamation-triangle error_outline",
++            ),
++            ("truck", "local_shipping"),
++            ("user", "avatar profile UserIcon"),
++            ("user_plus", "person_add"),
++            ("users", "people"),
++            ("utensils", "restaurant"),
++            ("volume_x", "mute"),
++            ("wifi_off", "offline"),
++            ("wrench", "tools"),
++            ("x", "close xmark"),
++            ("zap", "lightning flash_on"),
++        ] {
++            for question in questions.split(' ') {
++                let found = icons(&project, question).map(|icons| icons.found[0].name.clone());
++                if found.as_deref() != Ok(expected) {
++                    wrong.push(format!("{question:?} should find {expected}: {found:?}"));
++                }
++            }
++        }
++        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
++        let failure = icons(&project, "github").unwrap_err();
++        assert!(failure.message.contains("no logo"), "{failure:?}");
++        // The names here come before those that only look alike.
++        for name in ["letters", "letter_s", "import_icon", "apple"] {
++            assert_eq!(icons(&project, name).unwrap().found[0].name, name);
++        }
++    }
+ }

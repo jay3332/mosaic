@@ -1,0 +1,364 @@
+diff --git a/docs/guide/04-values.md b/docs/guide/04-values.md
+index 850e7979..c7375a14 100644
+--- a/docs/guide/04-values.md
++++ b/docs/guide/04-values.md
+@@ -28,7 +28,7 @@ export component App {
+ 
+ A function says which kind of value it wants and which it gives: `(pages: int, per_day: int) -> int`. In a block, `return` gives the result. A function that is only one expression is written with `=`.
+ 
+-You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is.
++You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is. What stands behind `//` is a note for people, and Mosaic skips it.
+ 
+ ## Kinds of values
+ 
+@@ -41,7 +41,7 @@ You may write the name of an argument, `per_day: 25`, and should when a number a
+ | `px`, `Duration`, `Ratio`, `deg` | `16px`, `2s`, `50%`, `90deg` | Sizes, times, parts, angles |
+ | `Color` | `#1f2937` | Colors, when they don't come from the theme |
+ 
+-Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether you want 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
++Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether 3 should become 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
+ 
+ If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one.
+ 
+@@ -64,11 +64,11 @@ export component App {
+ 
+ ![Three lines about four books, and two buttons](book-names.png)
+ 
+-`title => title.count > 5` is a small function without a name: it takes a title, and says whether it has more than five letters. `filter` asks it about each title and keeps those with a yes. Lists can do much more: `map` changes each item, `find` looks for one, `any` and `all` ask about all of them, `sum` adds up. `mosaic docs List` shows everything.
++`title => title.count > 5` is a small function without a name: it takes a title, and says whether it has more than five letters. `filter` asks it about each title and keeps those with a yes. Lists can do much more: `map` changes each item, `find` looks for one, `any` and `all` ask about all of them, `sum` adds up. `mosaic docs List` shows everything. When a function has to do something for each item, there is `for title in titles { … }`.
+ 
+ `titles[0]` is the first item, because counting begins at 0. If there is none, the program stops. `titles.first` and `titles.get(0)` are careful: they give *maybe* a title.
+ 
+-A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once.
++A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once: `let seen: Set<string> = ["Emma", "Dune"]`.
+ 
+ ## Maybe
+ 
+@@ -101,7 +101,7 @@ export component App {
+ There are four ways to deal with it:
+ 
+ - `a ?? b` takes `b` if `a` is nothing: `titles.first ?? "missing"`.
+-- `if let pages = … { … }` does something only if there is a value, and calls it `pages`.
++- `if let pages = … { … }` does something only if there is a value, and calls it `pages`. Behind a comma, you can ask more about it.
+ - `let pages = … else { return … }` leaves the function if there is none. After that, `pages` is certain.
+ - `title?.count` asks further only if there is something, and gives nothing otherwise. In the same way, `book?.pages += 1` changes a `var` or a state only if there is something in it.
+ 
+@@ -146,10 +146,11 @@ export component App {
+ 
+ - You make a value with the name of the struct: `Book(title: "Kindred", pages: 264)`. What has a value in the declaration, like `status`, may be left out.
+ - Case `reading` has something with it, the page. The others have nothing. So a book that is waiting can't have a page by mistake. An enum is often better than several `bool`s, of which only some combinations make sense.
+-- `match` looks which case it is and gives the value behind it. It must have an answer for each. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it.
+-- Where it is clear which enum is meant, a dot and the case are enough: `.finished`.
++- `match` looks which case it is and gives the value behind it. The first line that fits counts, so the one with `if` stands before the one without. There must be an answer for each case. If you add a case to `Status` next month, `mosaic check` shows every place that has to know about it.
++- Where it is clear which enum is meant, a dot and the case are enough: `.finished`. `book.status is .finished` asks for one case alone.
++- If no case has anything with it, as in `enum Genre { case novel  case essay }`, then `genre.name` is its name as a text, `"novel"`, and `genre.name.capitalized()` is `"Novel"`. In [chapter 6](06-lists.md#one-of-several), an enum gives its cases words of their own.
+ 
+-To get a book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
++In a `var` or a `state`, you can change a part of a value: `book.status = .finished`. To get a second book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
+ 
+ ## Numbers and dates for people
+ 
+diff --git a/docs/guide/07-layout.md b/docs/guide/07-layout.md
+index 1cb92a06..30cc8d08 100644
+--- a/docs/guide/07-layout.md
++++ b/docs/guide/07-layout.md
+@@ -16,7 +16,9 @@ The main axis of a `Row` goes sideways, that of a `Column` down.
+ | `Column` | below each other | as wide as the column, `.stretch` |
+ | `Box` | on top of each other | as large as the box, `.stretch` |
+ 
+-`align:` changes the last column for all children, and `align_self:` on a child only for this one.
++`align:` changes the last column for all children, and `align_self:` on a child only for this one. In a `Box`, `align` says both directions: `.top_end` is a corner, and `.start` the middle of the edge where text begins.
++
++If there is space left along the main axis, `justify:` says where: `.end` moves the children to the end, `.center` to the middle, and `.between` puts the space between them.
+ 
+ ## Sizes
+ 
+@@ -28,7 +30,7 @@ The main axis of a `Row` goes sideways, that of a `Column` down.
+ | `.fill` | All the space that is left |
+ | `.hug` | As large as what is inside, never stretched |
+ 
+-`min_width`, `max_width` and the same for heights are limits. The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is.
++`min_width`, `max_width` and the same for heights are limits. The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it.
+ 
+ A usual screen: something fixed at the top, and below it something that takes the rest and scrolls.
+ 
+@@ -54,6 +56,28 @@ export component App {
+ - The title fills, so the icons are pushed to the right end. `Spacer()` between two views does the same.
+ - The `Scroll` fills what the bar leaves. If nothing limited its height, it would be as high as its content, and there would be nothing to scroll.
+ 
++Another usual screen has one thing in the middle. Put a `Scroll` around that too:
++
++```mosaic
++export component App {
++  state email = ""
++
++  Scroll(height: .fill) {
++    Box(fill: true, align: .center) {
++      Column(width: .fill, max_width: 400px, pad: space.xl, gap: space.lg) {
++        Heading("Welcome back", level: 1)
++        TextField(label: "Email", value: bind email)
++        Button(use Primary, on click {}) { "Send me a link" }
++      }
++    }
++  }
++}
++```
++
++![A title, a field and a blue button in the middle of the window](in-the-middle.png)
++
++The `Box` is as high as the window, and higher if its content needs more. With the `Box` alone, the button would be below the edge of a low window, and nobody could get there.
++
+ ## When space is short
+ 
+ In a `Row` that is too narrow, texts become narrower first and wrap. Sizes in `px` never shrink. So give the text that may be cut `fill: true` and `overflow: .ellipsis`, and leave the rest alone:
+@@ -77,6 +101,8 @@ export component App {
+ 
+ ![The same row twice in a narrow place: first the title ends in dots, then it wraps onto three lines](short-of-space.png)
+ 
++`fill: true` makes nothing narrower than its longest word, so a long name or address can push the rest out of the row. With `min_width: 0px` it gets narrower, and the word breaks.
++
+ If something doesn't fit at all, it sticks out at the end. It is never cut silently, and `mosaic tree` tells you about it.
+ 
+ ## In cells
+@@ -155,36 +181,13 @@ export component App {
+ 
+ For a small difference a rule is enough: `Column(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+ 
+-## One component decides
+-
+-Each component asks for its *own* width, and that is another one than that of the component around it. So two components with the same limit don't switch at the same moment. In this program, a button belongs into the head of a wide window, and below the text of a narrow one. **It is wrong:**
+-
+-```mosaic
+-component Head {
+-  event add()
+-
+-  Row(width: .fill, gap: space.md) {
+-    Heading("Books", fill: true)
+-    if self.width >= 640px {
+-      Button(use Primary, on click => add()) { "Add a book" }
+-    }
+-  }
+-}
++`self.height` is its height. A component that shows as many rows as fit into it needs a `Scroll` around them. Without one, the rows hold it as high as it was, and their number stays when the window gets lower.
+ 
+-export component App {
+-  state count = 0
++## One component decides
+ 
+-  Column(width: .fill, pad: space.group, gap: space.lg) {
+-    Head(on add => count += 1)
+-    Text("$count books")
+-    if self.width < 640px {
+-      Button(use Primary, on click => count += 1) { "Add a book" }
+-    }
+-  }
+-}
+-```
++Each component asks for its *own* width, and that is another one than that of the component around it. So two components with the same limit don't switch at the same moment.
+ 
+-At 500px the button is below, and at 760px in the head. At 700px there is none. `App` is 700px wide, and leaves the button to the head. But the head stands inside of `pad`, 48px on each side, so it is only 604px wide, and leaves the button to `App`. Nothing warns, because each of the two is right about itself, and on a phone and on a large display everything looks fine.
++Say that a button belongs into the head of a wide window, and below the text of a narrow one. `Head` shows it `if self.width >= 640px`, and `App` `if self.width < 640px`. At 500px the button is below, and at 760px in the head. At 700px there is none: `App` is 700px wide and leaves the button to the head, but the head stands inside of `pad`, 48px on each side, so it is only 604px wide and leaves the button to `App`. Nothing warns, because each of the two is right about itself.
+ 
+ Let one component decide, and tell the other:
+ 
+@@ -248,8 +251,8 @@ When something isn't where you expected it, don't guess:
+ | What you see | Usual reason |
+ |---|---|
+ | Something is narrower than you want | It stands in a `Row`, or in something that hugs. Add `fill: true` |
+-| Text pushes a button out | The text needs `fill: true` and `overflow: .ellipsis` |
+-| A `Scroll` doesn't scroll | Nothing limits its height. Add `fill: true`, in a column that has a height |
++| Text pushes a button out | The text needs `fill: true`, and `overflow: .ellipsis` or `min_width: 0px` |
++| A `Scroll` doesn't scroll | It stands in another `Scroll`, in a `Grid` or in a `Flow`, which let it be as high as its content. Give it a `height` |
+ | Something is wider than you want | `Column` and `Box` stretch. Add `align: .start` to them, or `align_self: .start` to the child |
+ | At some widths, something is missing or there twice | Two components ask for `self.width`. [One decides](#one-component-decides), and tells the other |
+ 
+diff --git a/docs/guide/08-look.md b/docs/guide/08-look.md
+index 9e14d307..59141322 100644
+--- a/docs/guide/08-look.md
++++ b/docs/guide/08-look.md
+@@ -1,6 +1,6 @@
+ # 8 Look
+ 
+-You have used `color.accent` and `space.lg` since the first chapter. These names are **tokens**, and a **theme** gives them their values. The theme that comes with Mosaic is made with care: every text is readable, light and dark. In this chapter you make your own out of it.
++You have used `color.accent` and `space.lg` since the first chapters. These names are **tokens**, and a **theme** gives them their values. The theme that comes with Mosaic is made with care: every text is readable, light and dark. In this chapter you make your own out of it.
+ 
+ ## Tokens
+ 
+@@ -9,6 +9,7 @@ You have used `color.accent` and `space.lg` since the first chapter. These names
+ | `color` | `surface`, `surface_raised`, `surface_sunken` for grounds; `text`, `text_muted`, `text_accent`, `text_danger`, `text_success`, `text_warning` for texts; `line`; `fill` for quiet marks and tracks; `accent`, `danger`, `success`, `warning`, each with `on_…` and `…_soft` |
+ | `space` | `xxs`, `xs`, `sm`, `md`, `lg`, `xl`, `xxl`, `group`, `section`: from 2 to 96 pixels |
+ | `font` | `caption`, `small`, `body`, `label`, `lead`, `subheading`, `heading`, `title`, `display`, `code` |
++| `control` | `small`, `height`, `large`: how high buttons and fields are |
+ | `radius`, `shadow` | `sm`, `md`, `lg` and some more |
+ | `motion` | `quick`, `settle`, `enter`, `exit`, `page` |
+ 
+@@ -57,9 +58,11 @@ component Home {
+ - `tint` says how much color there is in grounds and grays, `vividness` how strong the accent is.
+ - `roundness`, `density` and `depth` change corners, space and shadows. 1 is normal.
+ 
+-`app` describes the program as a whole: its title, its windows, its theme. We didn't need it so far, because a program without it shows the component `App`.
++`app` describes the program as a whole: its title, its windows, its theme. We didn't need it so far, because a program without it shows the component `App`. `Page` is a column from the library for all of a screen, with a title.
+ 
+-**Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. Give a theme of its own with `dark_theme = …` if you want to decide more.
++**Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. If you want to decide more, make a theme that begins with yours, `theme Night: Library { look { dark = true  hue = 260.0 } }`, and give it to the app with `dark_theme = Night`. Without `dark = true` it would be a light one. The argument `theme: Night` at a view gives it to this part of the screen alone.
++
++**A terminal has a theme of its own,** because a line there is as high as 16 pixels, and a button is one line. So `theme` changes nothing in a terminal. Make one from the library's `TerminalTheme`, `theme InTerminal: TerminalTheme { look { hue = 80.0 } }`, and write `terminal_theme = InTerminal` into the app.
+ 
+ You can also set single tokens, and add new ones:
+ 
+@@ -107,7 +110,7 @@ component Cover {
+   event click()
+ 
+   Box(
+-    width: 120px,
++    width: 96px,
+     aspect: 0.7,
+     align: .center,
+     radius: radius.md,
+@@ -138,7 +141,7 @@ export component App {
+ 
+ `hovered`, `pressed`, `focused`, `disabled`, `selected` and `checked` are there for every view. You can ask for the width with `self.width < 480px`, for a dark theme with `dark`, and combine all of them with `&&` (and), `||` (or) and `!` (not). When two rules change the same thing, the later one wins.
+ 
+-If your component has a property or a state with one of these names, `when` means that one. With `property selected: bool`, the same as `chosen` here, that is what you want. But don't call a state `hovered`: then nobody asks for the pointer any more.
++If your component has a property or a state with one of these names, `when` means that one. For `property selected: bool` that is what you want. But don't call a state `hovered`: then nobody asks for the pointer any more, and `mosaic check` warns you.
+ 
+ `animate: motion.quick` lets the changes happen softly instead of at once.
+ 
+@@ -175,7 +178,7 @@ export component App {
+ 
+ ![Two rows of small round buttons, the second one with a red and a blue one](pills.png)
+ 
+-`use Primary` on a button is just that: a template from the library. Others are `Quiet`, `Danger`, `Small` and `Large`, and you can use several at once.
++`use Primary` on a button is just that: a template from the library. Others are `Quiet`, `Danger`, `Small` and `Large`, and you can use several at once: `Button(use Danger, use Small, …)`. If two set the same thing, the later one wins.
+ 
+ What you write at a view itself wins over its templates, and templates win over what the component does by itself. A template can also be the rule for a whole theme: `use Pill for Button` in a theme makes all buttons round.
+ 
+diff --git a/docs/guide/09-input.md b/docs/guide/09-input.md
+index 459c1029..16e6ac40 100644
+--- a/docs/guide/09-input.md
++++ b/docs/guide/09-input.md
+@@ -37,8 +37,7 @@ export component App {
+       label: "Genre",
+       options: ["Novel", "Essay", "Poetry"],
+       name: genre => genre,
+-      value: draft.genre,
+-      on change(genre) => draft.genre = genre,
++      value: bind draft.genre,
+     )
+     Checkbox(label: "I have it at home", value: bind draft.is_owned)
+     Row(justify: .end) {
+@@ -64,14 +63,20 @@ export component App {
+ | `click`, `double_click`, `long_press` | The view is pressed: once, twice, for half a second |
+ | `context_menu` | With the right button, or a long press |
+ | `hover(inside)` | The pointer comes or goes |
+-| `drag(d)` | Something is pressed and moved |
++| `drag(d)` | The view is pressed, and the pointer moves |
++| `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)` | The pointer goes down, moves (pressed or not), goes up |
++| `wheel(w)` | The wheel or a trackpad moves over it |
+ | `drop(items)` | Files or text are dropped on it |
+-| `focus`, `blur` | The keyboard comes to it, or leaves |
+-| `appear`, `resize(size)` | It is on the screen for the first time, or has another size |
++| `increment`, `decrement` | One step more or less is wanted, by an arrow key or a screen reader |
++| `focus`, `blur` | The keyboard comes to it or to something inside, or leaves |
++| `appear`, `disappear` | It is on the screen for the first time, or is taken away |
++| `resize(size)` | It has another size, also the first time |
+ 
+ What is in parentheses comes with the event. Leave it out when you don't need it.
+ 
+-A `drag` tells where the pointer is, also as a part of the view. That is enough for a slider of your own:
++If views stand in each other, only the innermost one with an `on click` is clicked. Most events work like that. `hover`, `focus`, `blur` and those that begin with `pointer_` go to all of them.
++
++A `drag` begins with the press, and tells where the pointer is, also as a part of the view. That is enough for a slider of your own:
+ 
+ ```mosaic
+ component PageSlider {
+@@ -91,16 +96,8 @@ component PageSlider {
+     focusable: true,
+     cursor: .pointer,
+     on drag(d) => go((float(pages) * d.x_ratio).round()),
+-    on key(k) {
+-      if k.is(.right) {
+-        go(page + 1)
+-      } else if k.is(.left) {
+-        go(page - 1)
+-      } else {
+-        return false
+-      }
+-      return true
+-    },
++    on increment => go(page + 1),
++    on decrement => go(page - 1),
+   ) {
+     Box(width: 100%, height: 8px, radius: radius.full, background: color.surface_sunken)
+     Box(width: part, height: 8px, radius: radius.full, background: color.accent)
+@@ -118,13 +115,15 @@ export component App {
+ 
+ ![The words "Page 80" above a bar that is a little filled](page-slider.png)
+ 
+-`d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse, and the next two sections explain it.
++`d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. A screen reader says `role`, `label` and `value_text`.
+ 
+ ## Keyboard
+ 
+ One view has the **focus**, and gets what is typed. Tab goes to the next one, in the order of your program. Everything with an `on click` can have the focus, and reacts to Enter and Space.
+ 
+-`on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. The handler gives `true` when it has used the key. Otherwise the key goes on to the view around it. So shortcuts for the whole program belong to its outermost view:
++`on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. The handler of the view with the focus is asked first, then those of the views around it. The first one that gives `true` has used the key. Only if none has does the key do what it usually does: type a letter, press the button, go to the next field.
++
++If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
+ 
+ ```mosaic
+ export component App {
+@@ -136,14 +135,12 @@ export component App {
+     height: .fill,
+     pad: space.xl,
+     gap: space.xs,
+-    focusable: true,
+-    autofocus: true,
+     on key(k) {
+       if k.is(.down) {
+         chosen = min(chosen + 1, books.count - 1)
+       } else if k.is(.up) {
+         chosen = max(chosen - 1, 0)
+-      } else if k.shortcut("n") {
++      } else if k.shortcut("b") {
+         books.push("New book ${books.count + 1}")
+       } else {
+         return false
+@@ -155,26 +152,31 @@ export component App {
+       Row(
+         pad: space.sm,
+         radius: radius.sm,
+-        background: if i == chosen { color.accent_soft } else { .clear },
+-        color: if i == chosen { color.on_accent_soft } else { color.text },
++        selected: i == chosen,
++        when selected {
++          set background = color.accent_soft
++          set color = color.on_accent_soft
++        },
+       ) { Text(book) }
+     }
+-    Text("Arrow keys choose, Ctrl+N adds one", font: font.caption, color: color.text_muted)
++    Text("Arrow keys choose, Ctrl+B adds one", font: font.caption, color: color.text_muted)
+   }
+ }
+ ```
+ 
+ ![Three titles below each other, the first one on a blue ground, and a small gray line about keys](book-keys.png)
+ 
++- A handler around a field gets a letter before it is typed. If it answers `true` to `k.text == "b"`, nobody can write a "b" in that field. Take a `k.shortcut(…)` there.
++- A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
+ - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that.
+-- `focus.to("name")` moves the focus to the view with `id: "name"`, for instance to the first field with a mistake. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
++- `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
+ - The ring around what has the focus is there for a reason. Don't take it away.
+ 
+ ## For everybody
+ 
+ About one person in six has a disability, and everybody has one sometimes: a broken arm, bright sun, a child asleep. Mosaic insists on the most important things and does others by itself.
+ 
+-- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A button with only an icon and no name is a mistake, and the program isn't built.
++- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. An `IconButton` or a view with an `on click` that has none is a mistake, and the program isn't built.
+ - **Pictures have a `label`,** or say `label: .decorative`.
+ - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
+ - **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud.

@@ -1,0 +1,2902 @@
+diff --git a/crates/mosaic_check/tests/described.rs b/crates/mosaic_check/tests/described.rs
+new file mode 100644
+index 00000000..f9406932
+--- /dev/null
++++ b/crates/mosaic_check/tests/described.rs
+@@ -0,0 +1,77 @@
++//! Every enum of the library says what it is for, and what each of its cases does.
++
++use mosaic_check::Project;
++use mosaic_syntax::Parsed;
++use mosaic_syntax::ast::ItemKind;
++
++/// Enums whose cases say all that the comment of the enum leaves open.
++const PLAIN: [&str; 3] = ["Direction", "Measure", "Weekday"];
++/// The same for some cases of others.
++const PLAIN_CASES: [(&str, &[&str]); 1] = [(
++    "NamedKey",
++    &[
++        "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
++    ],
++)];
++
++/// The exported enums of a file and their cases that have no comment, and how many enums there are.
++fn undescribed(file: &Parsed) -> (Vec<String>, usize) {
++    let (mut missing, mut count) = (Vec::new(), 0);
++    for item in file.module.items.iter().filter(|item| item.exported) {
++        let ItemKind::Enum(decl) = &item.kind else {
++            continue;
++        };
++        count += 1;
++        let name = decl.name.name.as_str();
++        let docs = item.docs.as_deref().unwrap_or_default();
++        // A word for those who work on the library.
++        let said = docs
++            .strip_suffix("(abi)")
++            .or(docs.strip_suffix("abi"))
++            .unwrap_or(docs);
++        if said.trim().is_empty() {
++            missing.push(name.to_owned());
++        }
++        let plain = PLAIN_CASES.iter().find(|(of, _)| *of == name);
++        let is_plain = |case| PLAIN.contains(&name) || plain.is_some_and(|p| p.1.contains(&case));
++        for case in &decl.cases {
++            let (case, docs) = (case.name.name.as_str(), case.docs.as_deref());
++            if docs.unwrap_or_default().trim().is_empty() && !is_plain(case) {
++                missing.push(format!("{name}.{case}"));
++            }
++        }
++    }
++    (missing, count)
++}
++
++#[test]
++fn enums_are_described() {
++    let project = Project::new();
++    let (mut missing, mut count) = (Vec::new(), 0);
++    for file in project.files() {
++        let (more, enums) = undescribed(project.parsed(file));
++        missing.extend(more);
++        count += enums;
++    }
++    assert!(count > 40, "only {count} enums");
++    assert!(missing.is_empty(), "without a comment: {missing:?}");
++}
++
++#[test]
++fn what_is_missing_is_found() {
++    let source = "/// abi
++export enum Align {
++  /// At the start.
++  case start
++  case end
++}
++/// Which day it is. (abi)
++export enum Weekday { case monday }
++export enum NamedKey { case f1  case up }
++enum Inside { case a }
++";
++    let file = mosaic_syntax::parse(mosaic_base::FileId(0), source);
++    let (missing, count) = undescribed(&file);
++    assert_eq!(missing, ["Align", "Align.end", "NamedKey", "NamedKey.up"]);
++    assert_eq!(count, 3);
++}
+diff --git a/std/core/collections.mos b/std/core/collections.mos
+index 587973fc..8f31cfb8 100644
+--- a/std/core/collections.mos
++++ b/std/core/collections.mos
+@@ -184,6 +184,7 @@ export extend<T> List<T> {
+   func min_by<K: Comparable>(key: (T) -> K) -> T? = sorted_pick(key, .less)
+   /// The item with the largest key.
+   func max_by<K: Comparable>(key: (T) -> K) -> T? = sorted_pick(key, .greater)
++  /// The item with the least key for `.less`, or with the greatest for `.greater`. The first of several.
+   func sorted_pick<K: Comparable>(key: (T) -> K, want: Order) -> T? {
+     let start = first else { return none }
+     var best = start
+@@ -245,7 +246,9 @@ export extend<T: Comparable> List<T> {
+ 
+ /// Values that can be added up.
+ export trait Summable {
++  /// Adding this one changes nothing. It is the sum of an empty list.
+   static func zero() -> Self
++  /// Both together.
+   func adding(other: Self) -> Self
+ }
+ extend int: Summable {
+diff --git a/std/core/dates.mos b/std/core/dates.mos
+index 00d66861..d7dd9611 100644
+--- a/std/core/dates.mos
++++ b/std/core/dates.mos
+@@ -52,6 +52,7 @@ export enum DateStyle {
+   /// `2026`
+   case year
+ 
++  /// Its place among the cases, from 0 on.
+   computed number: int = match self {
+     case short => 0
+     case medium => 1
+@@ -69,6 +70,7 @@ export enum DateStyle {
+ 
+ /// A day, without a time or a time zone.
+ export struct Date {
++  /// Such as 2026.
+   year: int
+   /// 1 to 12.
+   month: int
+@@ -105,6 +107,7 @@ export struct Date {
+   static func month_name(month: int, length: TextLength = .long) -> string =
+     month_text(month, length.number, Locale.current().tag)
+ 
++  /// Whether February has 29 days in this year.
+   static func is_leap(year: int) -> bool = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+ 
+   /// How many days a month has.
+@@ -140,9 +143,11 @@ export struct Date {
+     return era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719468
+   })
+ 
++  /// Which day of the week it is.
+   computed weekday: Weekday = Weekday.cases[(day_number + 3).modulo(7)]
+   /// `2026-03-31`, the same everywhere.
+   computed iso: string = "${year.padded(4)}-${month.padded(2)}-${day.padded(2)}"
++  /// The first day of the same month.
+   computed first_of_month: Date = Date(year, month, 1)
+ 
+   /// As people write it: `Dec 24, 2026`, `24.12.2026`, `2026/12/24`.
+@@ -155,6 +160,7 @@ export struct Date {
+   func ago(today: Date, length: TextLength = .long) -> string =
+     days_ago_text(year, month, day, today.year, today.month, today.day, length.number, Locale.current().tag)
+ 
++  /// The day this many days later, or earlier with less than 0.
+   func plus_days(days: int) -> Date = Date.from_day_number(day_number + days)
+   /// The same day some months later, or the last day of that month when it is shorter.
+   func plus_months(months: int) -> Date {
+@@ -174,6 +180,7 @@ export struct Time {
+   hour: int
+   /// 0 to 59.
+   minute: int = 0
++  /// 0 to 59.
+   second: int = 0
+ 
+   /// The time at a moment, where clocks are `offset` from UTC.
+diff --git a/std/core/drawing.mos b/std/core/drawing.mos
+index 22fb8019..56d13acc 100644
+--- a/std/core/drawing.mos
++++ b/std/core/drawing.mos
+@@ -2,25 +2,41 @@
+ 
+ /// How a line is drawn.
+ export struct Stroke {
++  /// How thick it is, half of it on each side.
+   width: px
++  /// Its color. For a gradient, fill a shape instead.
+   color: Color
++  /// How its ends look.
+   cap: LineCap = .butt
+   /// Lengths of dashes and gaps; empty is a continuous line.
+   dash: List<px> = []
+ }
+ /// Ends of a line. (abi)
+-export enum LineCap { case butt  case round  case square }
++export enum LineCap {
++  /// Ends exactly where the line does.
++  case butt
++  /// Ends in a half circle around the last point.
++  case round
++  /// Goes on behind the last point by half of its width.
++  case square
++}
+ 
+ /// A shape made of lines and curves.
+ export struct Path {
++  /// The steps that draw it, in order.
+   commands: List<PathCommand> = []
+ 
++  /// Goes to a place without drawing, to begin there.
+   mutating func move_to(p: Point) { commands.push(.move(p)) }
++  /// A straight line from the last place to `p`.
+   mutating func line_to(p: Point) { commands.push(.line(p)) }
++  /// A curve from the last place to `p`, pulled toward `control` on its way.
+   mutating func quad_to(control: Point, p: Point) { commands.push(.quad(control, p)) }
++  /// A curve from the last place to `p`. It leaves toward `control1`, and arrives from `control2`.
+   mutating func cubic_to(control1: Point, control2: Point, p: Point) {
+     commands.push(.cubic(control1, control2, p))
+   }
++  /// A straight line back to where this part of it began, without ends there.
+   mutating func close() { commands.push(.close) }
+ 
+   /// Reads the `d` of a path in SVG, such as `M4 12h16`, with every command that SVG has. Arcs become curves. Gives `none` for anything
+@@ -32,10 +48,15 @@ export struct Path {
+ }
+ /// One step of a [Path].
+ export enum PathCommand {
++  /// As `move_to`.
+   case move(Point)
++  /// As `line_to`.
+   case line(Point)
++  /// As `quad_to`: the control point, and then the end.
+   case quad(Point, Point)
++  /// As `cubic_to`: both control points, and then the end.
+   case cubic(Point, Point, Point)
++  /// As `close`.
+   case close
+ }
+ 
+@@ -249,26 +270,39 @@ func arc_curves(
+ /// What a `draw` paints on. Later calls cover earlier ones.
+ export intrinsic type Canvas
+ export extend Canvas {
++  /// A filled rectangle, with round corners if there is a `radius`.
+   intrinsic func fill_rect(rect: Rect, paint: Paint, radius: px = 0px)
++  /// A line around a rectangle, half of it inside and half outside.
+   intrinsic func stroke_rect(rect: Rect, stroke: Stroke, radius: px = 0px)
++  /// A filled circle.
+   intrinsic func fill_circle(center: Point, radius: px, paint: Paint)
++  /// A line around a circle, half of it inside and half outside.
+   intrinsic func stroke_circle(center: Point, radius: px, stroke: Stroke)
++  /// A straight line.
+   intrinsic func line(from: Point, to: Point, stroke: Stroke)
+   /// Part of a circle. 0deg points right and angles grow clockwise.
+   intrinsic func arc(center: Point, radius: px, start: deg, sweep: deg, stroke: Stroke)
++  /// Fills what is inside of a path.
+   intrinsic func fill_path(path: Path, paint: Paint)
++  /// A line along a path.
+   intrinsic func stroke_path(path: Path, stroke: Stroke)
+   /// Text with its baseline starting at `at`.
+   intrinsic func text(text: string, at: Point, font: Font, color: Color, align: TextAlign = .start)
+   /// Width of a line of text.
+   intrinsic func measure(text: string, font: Font) -> px
++  /// A picture that covers a rectangle, as with `.cover`. What sticks out is cut.
+   intrinsic func image(source: image, rect: Rect)
+   /// Saves position, turn, size and clip until `restore`.
+   intrinsic func save()
++  /// Goes back to how it was at the last `save`.
+   intrinsic func restore()
++  /// Moves everything that is painted after this.
+   intrinsic func translate(by: Point)
++  /// Turns everything that is painted after this, clockwise around where `Point.zero` is.
+   intrinsic func rotate(by: deg)
++  /// Makes everything that is painted after this larger or smaller. `Point.zero` stays where it is.
+   intrinsic func scale(by: float)
++  /// Cuts everything that is painted after this at the edges of a rectangle, until `restore`.
+   intrinsic func clip(rect: Rect, radius: px = 0px)
+ }
+ 
+@@ -305,7 +339,9 @@ export extend Layer {
+ 
+ /// The size a `layout` may use. A side without a limit is `px.unlimited`.
+ export struct Limits {
++  /// How wide it may get.
+   width: px
++  /// How high it may get. Mostly without a limit, because the result says how high it is.
+   height: px
+ }
+ 
+diff --git a/std/core/input.mos b/std/core/input.mos
+index d08c1a97..84c2171a 100644
+--- a/std/core/input.mos
++++ b/std/core/input.mos
+@@ -1,14 +1,31 @@
+ //! What event handlers receive.
+ 
+ /// What is pointing. (abi)
+-export enum PointerKind { case mouse  case touch  case pen }
+-/// abi
+-export enum PointerButton { case primary  case secondary  case middle }
++export enum PointerKind {
++  /// A mouse or a trackpad. It can be over something without pressing it.
++  case mouse
++  /// A finger. It is only there while it touches, so nothing is ever `hovered` by it.
++  case touch
++  /// A pen on a screen or a tablet.
++  case pen
++}
++/// Which button is pressed. Fingers and the tip of a pen are always `.primary`. (abi)
++export enum PointerButton {
++  /// Usually the left one. Only this one makes `on click`, `on long_press` and `on drag`.
++  case primary
++  /// Usually the right one. It is for menus: `on context_menu` gets it.
++  case secondary
++  /// The wheel, when it is pressed down. Only `on pointer_down` and the like get it.
++  case middle
++}
+ 
+ /// Modifier keys held down.
+ export struct Modifiers {
++  /// Shift, as for choosing everything up to a place.
+   shift: bool = false
++  /// Control. For shortcuts, `Key.command` is Command where people expect that.
+   control: bool = false
++  /// Alt, or Option on Apple systems.
+   alt: bool = false
+   /// Command on Apple systems, the Windows key elsewhere.
+   meta: bool = false
+@@ -22,10 +39,13 @@ export struct Pointer {
+   window_position: Point
+   /// The view's size.
+   view_size: Size
++  /// Whether it is a mouse, a finger or a pen.
+   kind: PointerKind = .mouse
++  /// Which button of the mouse this is about.
+   button: PointerButton = .primary
+   /// 0 to 1.
+   pressure: float = 1.0
++  /// Whether Shift, Control and so on are held down.
+   modifiers: Modifiers = Modifiers()
+   /// Tells fingers apart.
+   id: int = 0
+@@ -33,11 +53,21 @@ export struct Pointer {
+   clicks: int = 1
+ }
+ 
+-/// abi
+-export enum DragPhase { case started  case moved  case ended  case cancelled }
++/// How far a drag is. (abi)
++export enum DragPhase {
++  /// Pressed, but not moved yet: the time to remember where something was.
++  case started
++  /// Moved again.
++  case moved
++  /// Let go: the time to keep what the drag has changed.
++  case ended
++  /// Taken away, as by a `Scroll` that moves with the finger. `.ended` doesn't come: put everything back.
++  case cancelled
++}
+ 
+ /// A press that moves.
+ export struct Drag {
++  /// Whether it begins, goes on or is over.
+   phase: DragPhase
+   /// Where it began, relative to the view.
+   start: Point
+@@ -60,29 +90,47 @@ export struct Drag {
+ 
+ /// Wheel or trackpad movement.
+ export struct Wheel {
++  /// How far to go. More than `0px` in `y` is down, toward the end of a page.
+   delta: Point
++  /// Whether Shift, Control and so on are held down.
+   modifiers: Modifiers = Modifiers()
+ }
+ 
+-/// Keys that don't type a character. (abi)
++/// Keys that don't type a character. `.f1` to `.f12` are those at the top, of which the system may keep some. (abi)
+ export enum NamedKey {
+   /// The key types `Key.text`.
+   case character
++  /// Enter, or Return on some keyboards.
+   case enter
++  /// Tab. Unless `on key` gives `true` for it, the focus goes on to the next control.
+   case tab
++  /// The space bar. It also types: `Key.text` is `" "`.
+   case space
++  /// Escape, for leaving something. A `Layer` gets `on dismiss` for it.
+   case escape
++  /// Deletes what is before the caret.
+   case backspace
++  /// Deletes what is behind the caret.
+   case delete
++  /// The arrow up.
+   case up
++  /// The arrow down.
+   case down
++  /// The arrow to the left. Where one writes from right to left, it goes forward.
+   case left
++  /// The arrow to the right. Where one writes from right to left, it goes back.
+   case right
++  /// To the start of a line or a list.
+   case home
++  /// To the end of a line or a list.
+   case end
++  /// Up by as much as can be seen.
+   case page_up
++  /// Down by as much as can be seen.
+   case page_down
++  /// Insert, which many keyboards don't have.
+   case insert
++  /// Opens the menu for what has the focus: `on context_menu` gets it.
+   case menu
+   case f1
+   case f2
+@@ -96,14 +144,17 @@ export enum NamedKey {
+   case f10
+   case f11
+   case f12
++  /// A key that has no name here, such as one for the volume.
+   case other
+ }
+ 
+ /// A key press.
+ export struct Key {
++  /// Which key it is. `.character` for all that type something, which is in `text`.
+   named: NamedKey
+   /// What it types, in lower case when a shortcut key is held.
+   text: string = ""
++  /// Whether Shift, Control and so on are held down.
+   modifiers: Modifiers = Modifiers()
+   /// Sent again because it is held.
+   repeated: bool = false
+@@ -119,6 +170,7 @@ export struct Key {
+ 
+ /// Where a `Scroll` is.
+ export struct ScrollPosition {
++  /// How far it is scrolled: down in `y`, and sideways in `x`.
+   offset: Point
+   /// Size of the visible part.
+   viewport: Size
+@@ -133,7 +185,9 @@ export struct ScrollPosition {
+ 
+ /// Something dropped onto a view.
+ export enum DropItem {
++  /// Text, such as what was selected in another app.
+   case text(string)
++  /// A file with its name and all that is in it.
+   case file(name: string, data: Bytes)
+ }
+ 
+diff --git a/std/core/json.mos b/std/core/json.mos
+index f8b4c556..90ff01ec 100644
+--- a/std/core/json.mos
++++ b/std/core/json.mos
+@@ -5,6 +5,7 @@
+ 
+ /// Why a text could not be read as a value.
+ export struct JsonError {
++  /// What is wrong, for people.
+   message: string
+   /// Where in the value, such as `items.3.price`.
+   path: string
+diff --git a/std/core/locale.mos b/std/core/locale.mos
+index b0cc1a75..fe089191 100644
+--- a/std/core/locale.mos
++++ b/std/core/locale.mos
+@@ -47,6 +47,7 @@ export enum TextLength {
+   /// `M`, `3km`, `2h`, where nothing else fits.
+   case narrow
+ 
++  /// Its place among the cases, from 0 on.
+   computed number: int = match self {
+     case long => 0
+     case short => 1
+diff --git a/std/core/math.mos b/std/core/math.mos
+index aa24ced7..895c009e 100644
+--- a/std/core/math.mos
++++ b/std/core/math.mos
+@@ -7,6 +7,7 @@
+ //! The polynomials and the way ranges are reduced come from FreeBSD's msun (Copyright 1993 Sun Microsystems, freely usable).
+ 
+ export extend float {
++  /// The base of `ln` and `exp`, about 2.718.
+   const e: float = 2.718281828459045
+ 
+   /// Sine of an angle in radians. Precise for angles up to about 1e15.
+diff --git a/std/core/numbers.mos b/std/core/numbers.mos
+index 746940d6..a1b9f6cb 100644
+--- a/std/core/numbers.mos
++++ b/std/core/numbers.mos
+@@ -4,7 +4,9 @@
+ //! gives the same bits.
+ 
+ export extend int {
++  /// The least number that an `int` can be.
+   const least: int = -2147483648
++  /// The greatest number that an `int` can be.
+   const greatest: int = 2147483647
+ 
+   /// Parses a whole number with an optional sign. Gives `none` for anything else, including values out of range.
+@@ -81,7 +83,9 @@ export extend int {
+ }
+ 
+ export extend int64 {
++  /// The least number that an `int64` can be.
+   const least: int64 = -9223372036854775808
++  /// The greatest number that an `int64` can be.
+   const greatest: int64 = 9223372036854775807
+ 
+   /// Parses a whole number with an optional sign.
+@@ -131,7 +135,9 @@ export extend uint64 {
+ }
+ 
+ export extend float {
++  /// Half a turn as an angle in radians, about 3.14159.
+   const pi: float = 3.141592653589793
++  /// More than any other number, as `1.0 / 0.0` gives it.
+   const infinity: float = 1.0 / 0.0
+ 
+   /// Parses a decimal number, with an optional sign and exponent. `5.` and `.5` are numbers, too, as people type them.
+diff --git a/std/core/regex.mos b/std/core/regex.mos
+index 3a2661a6..82c5cbb9 100644
+--- a/std/core/regex.mos
++++ b/std/core/regex.mos
+@@ -149,6 +149,7 @@ export struct Regex {
+     return out
+   }
+ 
++  /// All matches in these characters, each as the positions of its groups. Only for this module.
+   func all(chars: List<char>) -> List<List<int>> =
+     search(plan, chars.map(c => plan.kind(c)), 0, chars.count, only_first: false)
+ }
+@@ -163,6 +164,7 @@ export struct RegexMatch {
+   end: int
+   /// What each group has caught, in the order of [Regex.names], so that the first is the whole match. `none` for a group that wasn't needed.
+   groups: List<RegexGroup?>
++  /// The names of the groups, as [Regex.names].
+   names: List<string>
+ 
+   /// What a group has caught, by its number from 1 on. Stops when the pattern has fewer groups.
+@@ -174,7 +176,7 @@ export struct RegexMatch {
+     group(names.index_of(name) ?? panic("the pattern has no group with this name"))
+ }
+ 
+-/// What a group has caught: the last time, if it was repeated.
++/// What a group has caught: the last time, if it was repeated. Its fields are as in [RegexMatch].
+ export struct RegexGroup {
+   text: string
+   start: int
+@@ -239,11 +241,17 @@ export enum RegexStep {
+ 
+ /// A place between two characters.
+ export enum RegexPlace {
++  /// Before the first character: `^`.
+   case text_start
++  /// Behind the last character: `$`.
+   case text_end
++  /// Before the first character of a line: `^` with `by_line`.
+   case line_start
++  /// Behind the last character of a line: `$` with `by_line`.
+   case line_end
++  /// Where a word begins or ends: `\b`.
+   case word_edge
++  /// Anywhere else: `\B`.
+   case no_word_edge
+ 
+   /// Whether it is between these two sides.
+diff --git a/std/core/services.mos b/std/core/services.mos
+index b0382590..bf87c0c6 100644
+--- a/std/core/services.mos
++++ b/std/core/services.mos
+@@ -2,9 +2,12 @@
+ 
+ /// A moment in time: milliseconds since 1970-01-01 00:00 UTC.
+ export struct Instant {
++  /// The number of milliseconds, less than 0 before 1970.
+   ms: float
+ 
++  /// The moment `time` later, or earlier if that is less than `0s`.
+   func plus(time: Duration) -> Instant = Instant(ms + time / 1ms)
++  /// The time from `earlier` until this moment.
+   func since(earlier: Instant) -> Duration = 1ms * (ms - earlier.ms)
+ }
+ 
+@@ -38,9 +41,11 @@ export service random {
+ export enum HttpError {
+   /// No connection.
+   case offline
++  /// The answer wasn't complete within the `timeout` of the request.
+   case timeout
+   /// The server answered with a status outside 200 to 299.
+   case status(code: int, body: string)
++  /// Anything else, such as an address that isn't one.
+   case failed(message: string)
+ 
+   /// For people.
+@@ -52,22 +57,43 @@ export enum HttpError {
+   }
+ }
+ 
+-/// abi
+-export enum Method { case get  case post  case put  case patch  case delete  case head }
++/// What a request asks a server to do. (abi)
++export enum Method {
++  /// Gives what is at the address, and changes nothing. The default.
++  case get
++  /// Takes the body as something new, such as an order.
++  case post
++  /// Keeps the body as what is at the address from then on.
++  case put
++  /// Changes a part of what is at the address.
++  case patch
++  /// Removes what is at the address.
++  case delete
++  /// Like `.get`, but the answer has no body: only the status and the headers.
++  case head
++}
+ 
+ /// A request.
+ export struct Request {
++  /// The whole address, with `https://` or `http://` in front.
+   url: string
++  /// What the server is asked to do.
+   method: Method = .get
++  /// More about the request, such as `["Accept": "application/json"]`.
+   headers: Map<string, string> = [:]
++  /// What is sent with it, as `json.encode(…)` gives it. Not for `.get` and `.head`.
+   body: string = ""
++  /// How long the whole answer may take. After that it is `HttpError.timeout`.
+   timeout: Duration = 30s
+ }
+ 
+ /// An answer.
+ export struct Response {
++  /// From 200 to 299, because everything else is an `HttpError.status`.
+   status: int
++  /// More about the answer, by names in lower case, such as `"content-type"`.
+   headers: Map<string, string>
++  /// What the server has sent, as text. `json.decode` reads it if it is JSON.
+   body: string
+ }
+ 
+@@ -75,8 +101,10 @@ export struct Response {
+ export service http {
+   /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
+   async intrinsic func send(request: Request) -> Result<Response, HttpError>
++  /// Reads what is at an address.
+   async func get(url: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
+     await send(Request(url, headers: headers))
++  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`.
+   async func post(
+     url: string,
+     body: string,
+@@ -86,15 +114,21 @@ export service http {
+ 
+ /// Small values kept between runs.
+ export service storage {
++  /// The text that was kept under this key, or `none`.
+   intrinsic func get(key: string) -> string?
++  /// Keeps a text under a key, in place of the one before. It is still there when the app is opened again.
+   intrinsic func set(key: string, value: string)
++  /// Forgets what was kept under a key.
+   intrinsic func remove(key: string)
+ }
+ 
+ /// Why a file operation failed.
+ export enum FileError {
++  /// There is nothing with this path.
+   case not_found
++  /// The app isn't allowed to read or change it.
+   case denied
++  /// Anything else, such as a disk that is full.
+   case failed(message: string)
+ 
+   /// For people.
+@@ -106,12 +140,19 @@ export enum FileError {
+ }
+ 
+ /// Files. On the web these live in the browser's private storage for the site.
++/// A path such as `notes/today.txt` starts in the folder of the app.
+ export service files {
++  /// All of a file as text. Bytes that aren't UTF-8 are an error: those are for `read_bytes`.
+   async intrinsic func read(path: string) -> Result<string, FileError>
++  /// All of a file, whatever is in it.
+   async intrinsic func read_bytes(path: string) -> Result<Bytes, FileError>
++  /// Writes a whole file, in place of the one that is there. It makes the folders on the way.
+   async intrinsic func write(path: string, text: string) -> Result<void, FileError>
++  /// Like `write`, for what isn't text, such as a picture.
+   async intrinsic func write_bytes(path: string, data: Bytes) -> Result<void, FileError>
++  /// Removes a file.
+   async intrinsic func remove(path: string) -> Result<void, FileError>
++  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app.
+   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
+   /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't.
+   async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<DropItem>
+@@ -133,7 +174,9 @@ export service share {
+ 
+ /// Copy and paste.
+ export service clipboard {
++  /// The text that was copied last. `none` if there is none, or if the person doesn't allow it.
+   async intrinsic func read_text() -> string?
++  /// Copies a text, so that it can be pasted here and in other apps.
+   intrinsic func write_text(text: string)
+ }
+ 
+@@ -159,7 +202,9 @@ export service router {
+ 
+ /// The app's window.
+ export service window {
++  /// Changes what is written on the window, or on its tab in a browser.
+   intrinsic func set_title(title: string)
++  /// Closes the window. A browser may ignore it for a page that the person has opened.
+   intrinsic func close()
+   /// Opens a web address in the browser.
+   intrinsic func open_url(url: string)
+@@ -183,6 +228,8 @@ export service system {
+ 
+ /// Diagnostic output.
+ export service log {
++  /// Writes a line for developers, about something that is as it should be.
+   func info(message: string) { print(message) }
++  /// Writes a line for developers, about something that went wrong. It begins with `error: `.
+   func error(message: string) { print("error: $message") }
+ }
+diff --git a/std/core/simd.mos b/std/core/simd.mos
+index f739bc9c..76d2f06e 100644
+--- a/std/core/simd.mos
++++ b/std/core/simd.mos
+@@ -8,9 +8,13 @@ export intrinsic type Lanes<T>
+ export extend<T> Lanes<T> {
+   /// The same value in every lane.
+   static intrinsic func all(value: T) -> Lanes<T>
++  /// The smaller value of both, in each lane.
+   intrinsic func min(other: Lanes<T>) -> Lanes<T>
++  /// The larger value of both, in each lane.
+   intrinsic func max(other: Lanes<T>) -> Lanes<T>
++  /// `true` in lanes where both are the same.
+   intrinsic func equals(other: Lanes<T>) -> Lanes<bool>
++  /// `true` in lanes where this value is less than the other.
+   intrinsic func is_less(than: Lanes<T>) -> Lanes<bool>
+   /// Each value between `low` and `high`.
+   func clamp(low: Lanes<T>, high: Lanes<T>) -> Lanes<T> = max(low).min(high)
+@@ -19,13 +23,18 @@ export extend<T> Lanes<T> {
+ export extend Lanes<bool> {
+   /// `yes` in lanes that hold `true`, `no` in the others.
+   intrinsic func select<T>(yes: Lanes<T>, no: Lanes<T>) -> Lanes<T>
++  /// `true` in lanes where both are.
+   intrinsic func and(other: Lanes<bool>) -> Lanes<bool>
++  /// `true` in lanes where at least one is.
+   intrinsic func or(other: Lanes<bool>) -> Lanes<bool>
++  /// `true` in lanes that hold `false`.
+   intrinsic func not() -> Lanes<bool>
+ }
+ 
+ export extend Lanes<uint8> {
++  /// Goes on from 0 after 255.
+   intrinsic func wrapping_add(other: Lanes<uint8>) -> Lanes<uint8>
++  /// Goes on from 255 after 0.
+   intrinsic func wrapping_sub(other: Lanes<uint8>) -> Lanes<uint8>
+   /// Stops at 255.
+   intrinsic func saturating_add(other: Lanes<uint8>) -> Lanes<uint8>
+@@ -33,39 +42,59 @@ export extend Lanes<uint8> {
+   intrinsic func saturating_sub(other: Lanes<uint8>) -> Lanes<uint8>
+   /// `(a + b + 1) / 2` without overflow.
+   intrinsic func average(other: Lanes<uint8>) -> Lanes<uint8>
++  /// The bits that both have.
+   intrinsic func bit_and(other: Lanes<uint8>) -> Lanes<uint8>
++  /// The bits that at least one has.
+   intrinsic func bit_or(other: Lanes<uint8>) -> Lanes<uint8>
++  /// The bits that only one has.
+   intrinsic func bit_xor(other: Lanes<uint8>) -> Lanes<uint8>
++  /// The same values, with more room.
+   intrinsic func to_int16() -> Lanes<int16>
++  /// The same values, with more room.
+   intrinsic func to_int() -> Lanes<int>
+ }
+ 
+ export extend Lanes<int16> {
++  /// Keeps the lower 16 bits of the sum.
+   intrinsic func wrapping_add(other: Lanes<int16>) -> Lanes<int16>
++  /// Keeps the lower 16 bits of the difference.
+   intrinsic func wrapping_sub(other: Lanes<int16>) -> Lanes<int16>
++  /// Keeps the lower 16 bits of the product.
+   intrinsic func wrapping_mul(other: Lanes<int16>) -> Lanes<int16>
++  /// Stops at the ends of `int16`.
+   intrinsic func saturating_add(other: Lanes<int16>) -> Lanes<int16>
++  /// Stops at the ends of `int16`.
+   intrinsic func saturating_sub(other: Lanes<int16>) -> Lanes<int16>
+   /// The upper 16 bits of the 32-bit product.
+   intrinsic func multiply_high(other: Lanes<int16>) -> Lanes<int16>
++  /// Moves the bits up by this many places. What goes beyond is lost.
+   intrinsic func shift_left(by: int) -> Lanes<int16>
+   /// Keeps the sign.
+   intrinsic func shift_right(by: int) -> Lanes<int16>
++  /// The same values, with more room.
+   intrinsic func to_int() -> Lanes<int>
+   /// 0 for negative values, 255 for values above.
+   intrinsic func to_uint8_clamped() -> Lanes<uint8>
+ }
+ 
+ export extend Lanes<int> {
++  /// Keeps the lower 32 bits of the sum.
+   intrinsic func wrapping_add(other: Lanes<int>) -> Lanes<int>
++  /// Keeps the lower 32 bits of the difference.
+   intrinsic func wrapping_sub(other: Lanes<int>) -> Lanes<int>
++  /// Keeps the lower 32 bits of the product.
+   intrinsic func wrapping_mul(other: Lanes<int>) -> Lanes<int>
++  /// The bits that both have.
+   intrinsic func bit_and(other: Lanes<int>) -> Lanes<int>
++  /// The bits that at least one has.
+   intrinsic func bit_or(other: Lanes<int>) -> Lanes<int>
++  /// The bits that only one has.
+   intrinsic func bit_xor(other: Lanes<int>) -> Lanes<int>
++  /// Moves the bits up by this many places. What goes beyond is lost.
+   intrinsic func shift_left(by: int) -> Lanes<int>
+   /// Keeps the sign.
+   intrinsic func shift_right(by: int) -> Lanes<int>
++  /// The nearest `float32` to each value.
+   intrinsic func to_float32() -> Lanes<float32>
+   /// Values outside of `int16` become its nearest end.
+   intrinsic func to_int16_clamped() -> Lanes<int16>
+@@ -74,11 +103,17 @@ export extend Lanes<int> {
+ }
+ 
+ export extend Lanes<float32> {
++  /// The sum in each lane.
+   intrinsic func add(other: Lanes<float32>) -> Lanes<float32>
++  /// This value without the other, in each lane.
+   intrinsic func sub(other: Lanes<float32>) -> Lanes<float32>
++  /// The product in each lane.
+   intrinsic func mul(other: Lanes<float32>) -> Lanes<float32>
++  /// This value divided by the other, in each lane.
+   intrinsic func div(other: Lanes<float32>) -> Lanes<float32>
++  /// The square root in each lane.
+   intrinsic func sqrt() -> Lanes<float32>
++  /// The value without its sign, in each lane.
+   intrinsic func abs() -> Lanes<float32>
+   /// To the nearest whole number, halves to the even one. NaN becomes 0, values outside of `int` its nearest end.
+   intrinsic func to_int_clamped() -> Lanes<int>
+diff --git a/std/core/style.mos b/std/core/style.mos
+index 383aa21c..bb8da98e 100644
+--- a/std/core/style.mos
++++ b/std/core/style.mos
+@@ -15,10 +15,11 @@ export enum Extent {
+   /// Part of the parent. Write `50%`.
+   case part(Ratio)
+ 
++  /// A share of 1 of the free space, as `1fr`: all of it, if nothing else in the parent takes a share.
+   const fill: Extent = .weight(1fr)
+ }
+ 
+-/// Space inside the edges of a container.
++/// Space inside the edges of a container. The start is on the left where one writes from left to right, and the end opposite.
+ export struct Insets {
+   top: px = 0px
+   end: px = 0px
+@@ -31,7 +32,7 @@ export struct Insets {
+   static func xy(x: px, y: px) -> Insets = Insets(top: y, end: x, bottom: y, start: x)
+ }
+ 
+-/// Corner radii.
++/// Corner radii. The start is on the left where one writes from left to right, and the end opposite.
+ export struct Corners {
+   top_start: px = 0px
+   top_end: px = 0px
+@@ -48,10 +49,14 @@ export struct Corners {
+ 
+ /// A line around a view, or along one edge.
+ export struct Border {
++  /// A color with an opacity, such as `#00000020`, lets the background show through.
+   color: Color
++  /// How thick it is. The content moves in by this much.
+   width: px = 1px
++  /// Solid, or with gaps.
+   style: LineStyle = .solid
+ 
++  /// No line.
+   const off: Border = Border(#00000000, 0px)
+ }
+ 
+@@ -78,12 +83,14 @@ export enum Paint {
+   /// A picture covering the box.
+   case picture(image)
+ 
++  /// Nothing: what is behind shows through.
+   const clear: Paint = .solid(#00000000)
+ }
+ 
+ /// A color at a position along a gradient.
+ export struct Stop {
+   color: Color
++  /// How far along: `0%` is where the gradient starts, `100%` where it ends.
+   at: Ratio
+ }
+ 
+@@ -95,8 +102,10 @@ export func gradient(colors: List<Color>, angle: deg = 180deg) -> Paint = .linea
+ 
+ /// Shadow layers, drawn behind a view.
+ export struct Shadow {
++  /// The first is in front.
+   layers: List<ShadowLayer>
+ 
++  /// No shadow.
+   const off: Shadow = Shadow([])
+   /// One soft shadow.
+   static func soft(y: px, blur: px, color: Color, spread: px = 0px) -> Shadow =
+@@ -105,9 +114,13 @@ export struct Shadow {
+ 
+ /// One layer of a [Shadow].
+ export struct ShadowLayer {
++  /// How far it is moved to the right, whichever way one writes.
+   x: px
++  /// How far it is moved down.
+   y: px
++  /// How soft its edge is. With `0px` it is sharp.
+   blur: px
++  /// How much larger than the view it is on every side. Less than `0px` makes it smaller.
+   spread: px = 0px
+   color: Color
+   /// Drawn inside the edge instead of outside.
+@@ -118,6 +131,7 @@ export struct ShadowLayer {
+ export struct Font {
+   /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`.
+   family: string = "system"
++  /// Size of the letters.
+   size: px = 16px
+   /// Height of a line.
+   line: px = 24px
+@@ -125,6 +139,7 @@ export struct Font {
+   weight: int = 400
+   /// Extra space between characters.
+   tracking: px = 0px
++  /// Slanted letters.
+   italic: bool = false
+   /// Digits of equal width, for tables and counters.
+   tabular: bool = false
+@@ -185,6 +200,7 @@ export func linear(duration: Duration, delay: Duration = 0ms) -> Motion =
+ 
+ /// Whether an `enter` transition runs again. (abi)
+ export enum Repeat {
++  /// Runs once. The default.
+   case once
+   /// Starts over. For spinners.
+   case forever
+@@ -194,10 +210,15 @@ export enum Repeat {
+ 
+ /// How a view appears or goes away: where it starts from (or ends), relative to its normal look.
+ export struct Transition {
++  /// How visible it is, as a part of the view's own `opacity`.
+   opacity: Ratio = 100%
++  /// How far toward the end it is moved, or toward the start with less than `0px`.
+   offset_x: px = 0px
++  /// How far down it is moved, or up with less than `0px`.
+   offset_y: px = 0px
++  /// How large it is painted, `1.0` being its normal size.
+   scale: float = 1.0
++  /// How far it is turned, clockwise.
+   rotate: deg = 0deg
+   /// Also grows from nothing, so neighbors make room gradually.
+   collapse: bool = false
+@@ -205,14 +226,20 @@ export struct Transition {
+   motion: Motion? = none
+   /// Waits before it starts.
+   delay: Duration = 0ms
++  /// Whether `enter` runs again and again. It does nothing for `exit`.
+   repeats: Repeat = .once
+   /// Also runs when the view arrives or leaves together with its surroundings.
+   with_parent: bool = false
+ 
++  /// Only gets visible, without moving. The calmest one.
+   const fade: Transition = Transition(opacity: 0%)
++  /// Gets visible while it moves up a little. As `exit` it goes back down.
+   const slide_up: Transition = Transition(opacity: 0%, offset_y: 12px)
++  /// Gets visible while it moves down a little. As `exit` it goes back up.
+   const slide_down: Transition = Transition(opacity: 0%, offset_y: -12px)
++  /// Gets visible while it grows a little, as a dialog does.
+   const grow: Transition = Transition(opacity: 0%, scale: 0.96)
++  /// Gets visible while its neighbors make room, as a row that is added to a list. As `exit` they close the gap.
+   const expand: Transition = Transition(opacity: 0%, collapse: true)
+ 
+   /// The same, starting after `delay`. Useful for lists: `enter: .slide_up.after(30ms * index)`.
+@@ -251,149 +278,353 @@ export enum FillRule {
+   case evenodd
+ }
+ 
+-/// abi
++/// Where children stand in the room that their parent has: up and down in a `Row`, sideways in a `Column`, both ways in a
++/// `Box` or `Grid`. Along a `Row` or `Column` it is `Justify`.
++/// Where one writes from right to left, start and end change places. (abi)
+ export enum Align {
++  /// The top in a `Row`, the left in a `Column`. In a `Box`, the middle of the left edge: the corner is `.top_start`.
+   case start
++  /// In the middle. In a `Box` or `Grid`, both ways.
+   case center
++  /// The bottom in a `Row`, the right in a `Column`. In a `Box`, the middle of the right edge: the corner is `.bottom_end`.
+   case end
++  /// As large as the room, unless the view has a size of its own. The default of `Column`, `Box` and `Grid`.
+   case stretch
++  /// In a `Row`, puts texts of different sizes on one line, as a price beside its unit.
+   case baseline
++  /// The upper left corner of a `Box` or a cell. Also the top in a `Row`, and the left in a `Column`.
+   case top_start
++  /// The middle of the upper edge.
+   case top
++  /// The upper right corner, as for a button that closes something.
+   case top_end
++  /// The lower left corner.
+   case bottom_start
++  /// The middle of the lower edge.
+   case bottom
++  /// The lower right corner, as for a button that floats above a page.
+   case bottom_end
+ }
+-/// abi
+-export enum Justify { case start  case center  case end  case between  case around  case evenly }
+-/// abi
+-export enum Axis { case vertical  case horizontal  case both }
+-/// abi
+-export enum Sticky { case off  case top  case bottom  case start  case end }
+-/// abi
+-export enum Overflow { case wrap  case ellipsis  case clip }
+-/// abi
+-export enum TextAlign { case start  case center  case end  case justify }
+-/// abi
+-export enum LineStyle { case solid  case dashed  case dotted }
+-/// abi
++
++/// Where the children of a `Row`, `Column` or `Flow` go along it if there is space left. Across it is `Align`. (abi)
++export enum Justify {
++  /// Together at the start, with the space left after the last. The default.
++  case start
++  /// Together in the middle.
++  case center
++  /// Together at the end, as the buttons of a dialog.
++  case end
++  /// The first at the start, the last at the end, and the same space between all. A single one is at the start.
++  case between
++  /// The same space around each, so that there is half as much at both ends as between two.
++  case around
++  /// The same space everywhere, also before the first and after the last.
++  case evenly
++}
++
++/// The direction in which a `Scroll` scrolls, or in which the arrow keys move in a `focus_group`. (abi)
++export enum Axis {
++  /// Up and down.
++  case vertical
++  /// Sideways.
++  case horizontal
++  /// Up, down and sideways, as in a grid or a large picture.
++  case both
++}
++
++/// The edge of the `Scroll` around it where a view stays while its place is scrolled out. (abi)
++export enum Sticky {
++  /// Scrolls away with everything else. The default.
++  case off
++  /// Stays at the top, as the heading of a section.
++  case top
++  /// Stays at the bottom, as a row with the sum.
++  case bottom
++  /// Stays at the start while one scrolls sideways, as the first column of a wide table.
++  case start
++  /// Stays at the end while one scrolls sideways.
++  case end
++}
++
++/// What a `Text` does if there isn't enough room for it. (abi)
++export enum Overflow {
++  /// Goes on in the next line. The default. `max_lines` can end it, without a sign that something is missing.
++  case wrap
++  /// Stays on one line, or on up to `max_lines`, and ends with "…" if something is missing.
++  case ellipsis
++  /// Breaks only where the text itself does, and is cut at the edge without a sign.
++  case clip
++}
++
++/// Where the lines of a text stand within its width. It moves nothing in a text that is only as wide as its words. (abi)
++export enum TextAlign {
++  /// On the left where one writes from left to right, otherwise on the right. The default.
++  case start
++  /// Each line in the middle.
++  case center
++  /// On the right where one writes from left to right, as for numbers in a column.
++  case end
++  /// Both edges are straight, with wider spaces between the words. The last line stays as `.start`.
++  case justify
++}
++
++/// How a `Border` is drawn. (abi)
++export enum LineStyle {
++  /// One line without gaps. The default.
++  case solid
++  /// Short lines with gaps between them, as around a place where files can be dropped.
++  case dashed
++  /// Dots with gaps between them.
++  case dotted
++}
++
++/// What the pointer of the mouse looks like. It says what a press would do, and does nothing itself. Fingers have none. (abi)
+ export enum Cursor {
++  /// The default: `.text` over a field or a text that can be selected. For a hand over what can be pressed, say `.pointer`.
+   case auto
++  /// The normal arrow, also over a text or a link.
+   case arrow
++  /// A hand, as over a link.
+   case pointer
++  /// A line between letters: here one can type or select text.
+   case text
++  /// An open hand: this can be dragged.
+   case grab
++  /// A closed hand, while something is dragged.
+   case grabbing
++  /// A thin cross, for picking an exact place.
+   case crosshair
++  /// Arrows in all four directions: this can be moved anywhere.
+   case move
++  /// Arrows to the left and right, as over the line between two columns.
+   case resize_horizontal
++  /// Arrows up and down, as over the line between two rows.
+   case resize_vertical
++  /// A crossed circle: this can't be used now.
+   case not_allowed
++  /// Nothing can be done until something is finished. Rarely right: a `Spinner` shows what is waited for.
+   case wait
++  /// No pointer at all, as over a film.
+   case hidden
+ }
+-/// abi
++
++/// How the colors of a view mix with what is behind it. (abi)
+ export enum Blend {
++  /// Covers what is behind. The default.
+   case normal
++  /// Darker, like two slides on top of each other. White vanishes, and black stays.
+   case multiply
++  /// Lighter, like two lamps on one wall. Black vanishes, and white stays.
+   case screen
++  /// More contrast: `.multiply` where it is dark behind, and `.screen` where it is light.
+   case overlay
++  /// The darker of both, for red, green and blue by themselves.
+   case darken
++  /// The lighter of both, for red, green and blue by themselves.
+   case lighten
++  /// Adds up the light of both, for glows. It gets white faster than `.screen`.
+   case plus
++  /// How far both are apart. White turns what is behind into its opposite, and black changes nothing.
+   case difference
+ }
+-/// abi
+-export enum Fit { case cover  case contain  case fill  case natural }
+-/// abi
++
++/// How a picture fills its place if that has another shape. (abi)
++export enum Fit {
++  /// Fills all of it, and cuts what sticks out. The default.
++  case cover
++  /// Shows the whole picture, with room left at two sides.
++  case contain
++  /// Stretches the picture, so that things in it get wider or higher than they are.
++  case fill
++  /// In the middle at its own size, cut if that is larger than the place.
++  case natural
++}
++
++/// Where a `Layer` goes. If there is no room beside the view that it is written in, it takes the opposite side.
++/// Where one writes from right to left, start and end change places. (abi)
+ export enum Anchor {
++  /// The middle of the window, as a dialog. The default.
+   case window
++  /// The upper edge of the window, in the middle.
+   case window_top
++  /// The lower edge of the window, in the middle, as a message that goes away by itself.
+   case window_bottom
++  /// The left edge of the window, as a menu that slides in.
+   case window_start
++  /// The right edge of the window, as details of what was chosen.
+   case window_end
++  /// The lower right corner of the window.
+   case window_bottom_end
++  /// The upper right corner of the window.
+   case window_top_end
++  /// Under the view that it is written in, with their left edges in line, as a menu under its button.
+   case below
++  /// Under the view, with their right edges in line, as a menu under a button at the right of a page.
+   case below_end
++  /// Under the middle of the view.
+   case below_center
++  /// Over the view, with their left edges in line.
+   case above
++  /// Over the middle of the view, as a tooltip.
+   case above_center
++  /// To the right of the view, with their upper edges in line, as a menu that opens from a row of another.
+   case after
++  /// To the left of the view, with their upper edges in line.
+   case before
++  /// At the pointer, as the menu of `on context_menu`. It doesn't follow the pointer.
+   case pointer
+ }
+-/// abi
++
++/// What a view is, for screen readers, tests and tools. It changes neither how the view looks nor what it does. The finished
++/// components have theirs, so it is for views of your own. (abi)
+ export enum Role {
++  /// Nothing special. With `on click` it is a `.button` by itself, with `href` a `.link`, and with only a `label` a `.group`.
+   case generic
++  /// Does something when it is pressed. A view with `on click` is one unless it says otherwise.
+   case button
++  /// Leads to another page. A view with `href` is one unless it says otherwise.
+   case link
++  /// The title of what follows. `level` says how deep. `Heading` has it, and a `Text` with a `level`.
+   case heading
++  /// Words to read. A `Text` has it by itself.
+   case text
++  /// A picture, with a `label` that says what is on it. `Image`, `Avatar` and the charts have it.
+   case image
++  /// Somebody types into it. `TextInput` has it, and so has `TextField`.
+   case text_field
++  /// A field that finds something. `SearchField` has it, and a `TextInput` with `input: .search`.
+   case search_field
++  /// Is on, off or partly on: say so with `checked`. For one thing of several, or before something is sent. `Checkbox` has it.
+   case checkbox
++  /// Turns something on or off at once: say so with `checked`. `Switch` has it.
+   case switch
++  /// One choice of a `.radio_group`, of which one at a time is on: say so with `checked`. `RadioGroup` and `Segments` have it.
+   case radio
++  /// Around `.radio`s that belong together, with the question as its `label`. `RadioGroup` and `Segments` have it.
+   case radio_group
++  /// A value that is pulled between two ends: give it `value_now`, `value_min` and `value_max`. `Slider` has it.
+   case slider
++  /// A number that goes up and down in steps, with `on increment` and `on decrement`. `NumberField` has it.
+   case stepper
++  /// How much is done, as a number: give it `value_now` and `value_max`. `Progress` has it. A `Spinner` is a `.status`.
+   case progress
++  /// Shows what was chosen, and opens a `.list_box` to choose something else. `Select` has it.
+   case combo_box
++  /// A list to choose from, around `.option`s. `ListBox` has it, and a `RowList` that is `selectable`. To read, it is a `.list`.
+   case list_box
++  /// Something to choose in a `.list_box`: say with `selected` whether it is chosen.
+   case option
++  /// Things of one kind, around `.list_item`s. `RowList` has it. One in which something is chosen is a `.list_box`.
+   case list
++  /// One thing of a `.list`. Screen readers say which of how many it is.
+   case list_item
++  /// A list whose rows can open and show more rows, around `.tree_item`s. `Tree` has it.
+   case tree
++  /// A row of a `.tree`: `level` says how deep it is, and `expanded` whether it is open.
+   case tree_item
++  /// Values in rows and columns, around `.table_row`s. `Table` has it. A `Grid` that is only a layout needs no role.
+   case table
++  /// A row of a `.table`, around `.cell`s or `.column_header`s.
+   case table_row
++  /// One value in a `.table_row`.
+   case cell
++  /// What stands above a column of a `.table`, and says what is in it.
+   case column_header
++  /// Around `.tab`s, of which one at a time shows what belongs to it. `Tabs` has it.
+   case tab_list
++  /// Shows its part of a page: say with `selected` whether it does. `Tabs` has it. Links to other pages are `.navigation`.
+   case tab
++  /// What belongs to the chosen `.tab`. `Tabs` has it.
+   case tab_panel
++  /// Things to do, around `.menu_item`s, that a button or a right click opens. `Menu` has it. For values it is a `.list_box`.
+   case menu
++  /// A row of menus that is always there, as at the top of a program for desktops.
+   case menu_bar
++  /// Something to do in a `.menu`. `MenuItem` has it.
+   case menu_item
++  /// Something in front of the page that is dealt with and closed. `Dialog`, `Sheet` and `Popover` have it.
+   case dialog
++  /// A `.dialog` that interrupts, because something is wrong or about to be lost.
+   case alert_dialog
++  /// Something is wrong. Screen readers say it at once, as with `live: .assertive`. `ErrorNote` has it.
+   case alert
++  /// How things stand. Screen readers say changes in a pause, as with `live: .polite`. `Spinner` and `Callout` have it.
+   case status
++  /// A few words about what the pointer is on. `Tooltip` is hidden from screen readers instead: they need a `label`.
+   case tooltip
++  /// Things that belong together, with a `label` that says what they are. `RowGroup` has it.
+   case group
++  /// Buttons that belong together. With `focus_group: .horizontal` they are one stop for Tab.
+   case toolbar
++  /// Fields that are filled in and sent together.
+   case form
++  /// A line between two parts. `Divider` has it.
+   case separator
++  /// What the page is for. There is one, and people can jump to it. `SidebarLayout` has it.
+   case main
++  /// Links to pages, or to parts of one. `SidebarLayout`, `Breadcrumbs` and `Pagination` have it.
+   case navigation
++  /// What stands above a page: a title, and what is always at hand. A `Bar` at the top has it.
+   case banner
++  /// What stands below a page. A `Bar` at the bottom has it.
+   case footer
++  /// Stands beside the main part and goes with it, as details of what was chosen. `DetailLayout` has it.
+   case aside
++  /// Is complete by itself, such as one post of many.
+   case article
++  /// A part of the page that people may want to jump to, and that is nothing else here. It needs a `label`.
+   case region
++  /// Around a `.search_field` and what belongs to it, such as filters.
+   case search
+ }
+-/// abi
+-export enum Tristate { case unset  case off  case on  case mixed }
+-/// abi
+-export enum Live { case off  case polite  case assertive }
++
++/// Yes, no or neither, for `checked` and `expanded`. Instead of `.on` and `.off`, one can write `true` and `false`. (abi)
++export enum Tristate {
++  /// It has no such state at all. The default.
++  case unset
++  /// Not checked, or closed.
++  case off
++  /// Checked, or open.
++  case on
++  /// Partly checked, as a box for a whole list of which only some things are chosen.
++  case mixed
++}
++
++/// Whether screen readers say what changes in a view, although nobody went there. (abi)
++export enum Live {
++  /// They say it when somebody gets there. The default.
++  case off
++  /// They say it in the next pause, such as "3 results". Nearly always the right one.
++  case polite
++  /// They say it at once, in the middle of another sentence. Only for what can't wait, such as a lost connection.
++  case assertive
++}
++
+ /// What is typed into a field. It chooses the keyboard on phones and what the system offers to fill in. `.password` is for signing in, and
+ /// `.new_password` for choosing one: both hide what is typed, and `TextField` has a button that shows it.
+ /// abi
+ export enum InputKind {
++  /// Anything. The default.
+   case text
++  /// An address for mail. Phones show a keyboard with `@`.
+   case email
++  /// An address of a page. Phones show a keyboard with `/`.
+   case url
++  /// A phone number. Phones show large digits.
+   case phone
++  /// A whole number. Phones show digits. For an amount, a `NumberField` also reads it and has steps.
+   case number
++  /// A number that can have a part after the point. Phones show digits and the sign for it.
+   case decimal
++  /// Something to look for. It makes the field a `.search_field`.
+   case search
++  /// For signing in. What is typed is hidden, and the system can fill in the saved one.
+   case password
++  /// For choosing one. What is typed is hidden, and the system can suggest one and save it.
+   case new_password
++  /// A code from a message, which phones can fill in by themselves.
+   case one_time_code
++  /// The name of a person, which the system can fill in.
+   case name
+ }
+ 
+@@ -409,8 +640,11 @@ export func rgb(red: int, green: int, blue: int, alpha: Ratio = 100%) -> Color =
+ )
+ 
+ export extend Color {
++  /// Pure white. A `theme` says better which color belongs where, such as `color.surface`.
+   const white: Color = #ffffff
++  /// Pure black.
+   const black: Color = #000000
++  /// Nothing to see: black with no opacity.
+   const clear: Color = #00000000
+ 
+   /// A color from four channels, each 0 to 255.
+diff --git a/std/core/test.mos b/std/core/test.mos
+index 794e49be..afba6d44 100644
+--- a/std/core/test.mos
++++ b/std/core/test.mos
+@@ -34,22 +34,35 @@ export extend<E> TestView<E> {
+ }
+ 
+ export extend Found {
++  /// Presses it in the middle of the part that can be seen, with a mouse. If something is in front, the test fails.
+   intrinsic func click()
++  /// Clicks twice in a row.
+   intrinsic func double_click()
++  /// Moves the mouse there.
+   intrinsic func hover()
+   /// Replaces the text of a field.
+   intrinsic func type(text: string)
++  /// Gives it the keyboard focus. If it can't have that, the test fails.
+   intrinsic func focus()
++  /// Presses it in the middle, moves by this much in ten steps, and lets go.
+   intrinsic func drag(by: Point)
++  /// Turns the wheel over it. More than `0px` in `y` is down.
+   intrinsic func scroll(by: Point)
+   /// Text inside it.
+   intrinsic computed text: string
++  /// Its name for screen readers: the `label`, or the texts inside of a button, a link and the like.
+   intrinsic computed label: string
++  /// What screen readers say as its value, such as the text of a field.
+   intrinsic computed value: string
++  /// Whether it is on. Partly on is `false`.
+   intrinsic computed checked: bool
++  /// Whether it is the chosen one.
+   intrinsic computed selected: bool
++  /// Whether it can't be used, also because of a view around it.
+   intrinsic computed disabled: bool
++  /// Whether it has the keyboard focus.
+   intrinsic computed focused: bool
++  /// Its place in the window, and its size.
+   intrinsic computed bounds: Rect
+ }
+ 
+@@ -59,20 +72,28 @@ export service TestClock for clock {
+   property at: Instant = Instant(0.0)
+   /// Lets time pass, running everything that was waiting for it in order.
+   intrinsic func advance(time: Duration)
++  /// The time that it shows.
+   intrinsic func now() -> Instant
++  /// Goes on when `advance` has let this much time pass.
+   async intrinsic func sleep(time: Duration)
++  /// Goes on after 16ms of its time.
+   async intrinsic func frame() -> Duration
++  /// Always `0s`.
+   intrinsic func utc_offset(at: Instant) -> Duration
+ }
+ 
+ /// Remembers what happened, for functions that are given to the tested code.
+ export service TestLog {
++  /// What was added, the oldest first.
+   state lines: List<string> = []
++  /// Adds a line at the end.
+   func add(line: string) { lines.push(line) }
+ }
+ 
+ /// `random` numbers that are the same every time.
+ export service TestRandom for random {
++  /// Another number gives others.
+   property seed: int = 1
++  /// 0 up to but not including 1.
+   intrinsic func float() -> float
+ }
+diff --git a/std/core/types.mos b/std/core/types.mos
+index fe84edb8..690232b8 100644
+--- a/std/core/types.mos
++++ b/std/core/types.mos
+@@ -2,7 +2,9 @@
+ 
+ /// The result of something that can fail.
+ export enum Result<T, E> {
++  /// It worked, and gave this value.
+   case ok(T)
++  /// It failed, for this reason.
+   case error(E)
+ 
+   /// The value, or `none` after a failure.
+@@ -24,10 +26,31 @@ export enum Result<T, E> {
+   }
+ }
+ 
+-/// Something being loaded, as given by `async computed`.
++/// Something being loaded, as given by `async computed`. Each case has a view of its own:
++///
++/// ```mosaic
++/// component Note {
++///   property path: string
++///   consume files
++///   async computed text = files.read(path)
++///
++///   match text {
++///     case loading => Skeleton(rows: 3)
++///     case failed(e) => ErrorNote(message: e.message, on retry => text.reload())
++///     case ready(text) => Text(text)
++///   }
++/// }
++/// ```
++///
++/// In the component with the `async computed`, its name has two members more. `text.reload()` loads it again. `text.value` is
++/// what was loaded last, or `none` before that. It stays while it is loaded again and after a failure, so that a view with
++/// `text.value ?? ""` doesn't get empty in between. A `Load` that is given to another component has only its cases.
+ export enum Load<T, E> {
++  /// On its way, for the first time or again.
+   case loading
++  /// It couldn't be loaded, for this reason. Impossible if the function doesn't give a `Result`.
+   case failed(E)
++  /// It is there.
+   case ready(T)
+ 
+   /// Changes a loaded value and keeps the other cases as they are.
+@@ -40,8 +63,11 @@ export enum Load<T, E> {
+ 
+ /// How two values are ordered.
+ export enum Order {
++  /// The first belongs before the second.
+   case less
++  /// Neither belongs before the other.
+   case equal
++  /// The first belongs after the second.
+   case greater
+ 
+   /// The opposite order.
+@@ -57,19 +83,22 @@ export enum Order {
+ 
+ /// Values that can be sorted and compared with `<`.
+ export trait Comparable {
++  /// `.less` if this one belongs before `other`.
+   func compare(other: Self) -> Order
+ }
+ 
+ /// Values that can appear in string interpolation.
+ export trait Describable {
++  /// What stands in a text for `"$value"`.
+   func describe() -> string
+ }
+ 
+-/// A position, or a movement.
++/// A position, or a movement. `y` grows downward.
+ export struct Point {
+   x: px
+   y: px
+ 
++  /// The corner that positions are counted from, or no movement.
+   const zero: Point = Point(0px, 0px)
+ 
+   /// Straight-line distance to `other`.
+@@ -89,6 +118,7 @@ export struct Size {
+   width: px
+   height: px
+ 
++  /// No width and no height.
+   const zero: Size = Size(0px, 0px)
+   /// The middle.
+   computed center: Point = Point(width / 2, height / 2)
+@@ -98,7 +128,9 @@ export struct Size {
+ 
+ /// A rectangle.
+ export struct Rect {
++  /// Left edge.
+   x: px
++  /// Top edge.
+   y: px
+   width: px
+   height: px
+@@ -135,7 +167,9 @@ export enum Direction {
+ 
+ /// Where lines of text start. `dark`, `direction` and `reduced_motion` are set like contexts in tests.
+ export enum TextDirection {
++  /// As in English. The start is on the left.
+   case left_to_right
++  /// As in Arabic and Hebrew. The start is on the right, and layouts are the other way round.
+   case right_to_left
+ }
+ 
+@@ -149,11 +183,15 @@ export enum Fidelity {
+   case exact
+ }
+ 
+-/// What a finished app favors: the setting `optimize`.
++/// What a finished app favors: the setting `optimize`. It never changes what the app does.
+ export enum Optimize {
++  /// Some of each. The default.
+   case balanced
++  /// Runs faster, even if the app gets larger.
+   case speed
++  /// Gets smaller, even if some things take longer.
+   case size
++  /// Needs less memory while it runs.
+   case memory
+ }
+ 
+diff --git a/std/ui/basics.mos b/std/ui/basics.mos
+index 18a15824..786d81e4 100644
+--- a/std/ui/basics.mos
++++ b/std/ui/basics.mos
+@@ -9,6 +9,7 @@ export component Spacer {
+ export component Divider {
+   /// `.horizontal` separates what is above and below. Use `.vertical` in a `Row`.
+   property axis: Axis = .horizontal
++  /// A word in the middle of the line, such as "or".
+   property label: string = ""
+   if axis is .vertical {
+     Box(width: 1px, align_self: .stretch, background: color.line, role: .separator)
+@@ -25,9 +26,11 @@ export component Divider {
+ 
+ /// A title in the outline of the page. The level gives its size, unless `font` is set.
+ export component Heading {
++  /// The title.
+   property text: string
+   /// 1 for the page, 2 for its parts, 3 for parts of those.
+   property level: int = 2
++  /// What happens if there isn't enough room, as in a `Text`.
+   property overflow: Overflow = .wrap
+   /// 0 is unlimited, except that `.ellipsis` alone means 1.
+   property max_lines: int = 0
+@@ -47,11 +50,15 @@ context link_color: Color? = none
+ 
+ /// Text that leads somewhere: a route of the app such as `/settings`, or a web address. In the middle of a sentence, use a `Span` with `href`.
+ export component Link {
++  /// The words to press. They say where it leads, also when they are read alone.
+   property text: string
++  /// A route of the app such as `/settings`, or an address with `https:`, `mailto:` or `tel:`.
+   property href: string
++  /// What happens if there isn't enough room, as in a `Text`.
+   property overflow: Overflow = .wrap
+   /// 0 is unlimited, except that `.ellipsis` alone means 1.
+   property max_lines: int = 0
++  /// It was pressed. This runs before it leads anywhere.
+   event click?()
+   consume link_color
+   Text(
+@@ -76,6 +83,7 @@ export component Link {
+ 
+ /// A piece of code next to words in a `Row` or a `Flow`, or a block of it. Inside of a `Text`, use a `Span` with `font: font.code`.
+ export component Code {
++  /// The piece of code.
+   property text: string
+   /// Shows it on its own background and keeps its lines, scrolling sideways when they are long.
+   property block: bool = false
+@@ -99,6 +107,7 @@ export component Code {
+ 
+ /// A key to press, as in `Keys("⌘K")`.
+ export component Keys {
++  /// What is written on the key, or on several.
+   property text: string
+   Text(
+     text,
+@@ -120,17 +129,25 @@ export component Keys {
+ 
+ /// What something means, which decides its colors.
+ export enum Tone {
++  /// Nothing special, in gray.
+   case neutral
++  /// Worth a look, but neither good nor bad.
+   case accent
++  /// Something went well.
+   case success
++  /// Something needs a look before it goes wrong.
+   case warning
++  /// Something is wrong. `Callout` and messages of `toasts` are said at once then.
+   case danger
+ }
+ 
+ /// A short status, such as "New" or "Overdue".
+ export component Badge {
++  /// One or two words, or a number.
+   property text: string
++  /// What it means. The words have to say it, too.
+   property tone: Tone = .neutral
++  /// A small one before the words.
+   property icon: IconData? = none
+   Row(
+     width: .hug,
+@@ -168,6 +185,7 @@ export component Badge {
+ 
+ /// A small dot with a meaning, always next to words that say the same.
+ export component Dot {
++  /// What it means.
+   property tone: Tone = .neutral
+   Box(
+     size: 8px,
+@@ -186,8 +204,11 @@ export component Dot {
+ /// A person or thing: a photo, or initials on a color of their own. Below 24px there is room for one letter. It is round for people. For an
+ /// album or a company, say `radius: radius.md`.
+ export component Avatar {
++  /// Its initials stand in for a missing photo, and screen readers say it.
+   property name: string
++  /// It fills the shape. Without one there are initials.
+   property photo: image? = none
++  /// How large it is.
+   property diameter: px = 36px
+   /// The same name always has the same color. Between amber and lime, every quiet color looks like mud, so there is none.
+   computed hue = float((120 + name.chars().fold(7, (h, c) => (h * 31 + c.code) % 315)) % 360)
+@@ -237,9 +258,11 @@ export context card_pad: px? = none
+ /// A surface that holds things that belong together. A `RowList`, a `RowGroup` and a `Table` in it use this surface, not one of their own.
+ /// For a picture up to the edges, use `Card(pad: 0px, gap: 0px, clip: true)` and give what is below it a `pad` of its own.
+ export component Card {
++  /// Between the edges and what is in it.
+   property pad: px = space.lg
+   /// Between the children: less for a title and its line, 0px below a picture that goes up to the edges.
+   property gap: px = space.md
++  /// What stands in it, from top to bottom.
+   property children: View
+   Column(
+     pad: pad,
+@@ -261,7 +284,9 @@ export component CardButton {
+   property href: string = ""
+   /// For one that can be chosen, or whose details are open: outlined while it is `true`. Leave it out for all others.
+   property active: bool? = none
++  /// What stands in it, from top to bottom. All of it is one button, so there can be no other in it.
+   property children: View
++  /// It was pressed.
+   event click()
+   Column(
+     pad: space.lg,
+@@ -296,6 +321,7 @@ export component CardButton {
+ 
+ /// Turns while something without a known length is going on. Takes the text color.
+ export component Spinner {
++  /// What is going on, for screen readers.
+   property label: string = "Loading"
+   Icon(
+     .loader_circle,
+@@ -308,6 +334,7 @@ export component Spinner {
+ 
+ /// How much of something is done.
+ export component Progress {
++  /// What is going on, for screen readers. It isn't on the screen.
+   property label: string
+   /// From 0% to 100%.
+   property value: Ratio
+@@ -344,6 +371,7 @@ export component Progress {
+ export component Skeleton {
+   /// How many lines.
+   property rows: int = 1
++  /// How high each line is.
+   property row_height: px = 12px
+   if rows == 1 {
+     SkeletonBar(width: .fill, height: row_height, role: .status, label: "Loading")
+@@ -377,8 +405,11 @@ component SkeletonBar {
+ 
+ /// Says that there is nothing yet, and what to do about it.
+ export component EmptyState {
++  /// What there will be, such as "No messages yet".
+   property title: string
++  /// What it is good for, or how to begin.
+   property text: string = ""
++  /// A picture for it, above the title.
+   property icon: IconData? = none
+   /// Usually one `Button(use Primary)`.
+   property children: View
+@@ -400,8 +431,11 @@ export component EmptyState {
+ 
+ /// A message set apart from what is around it.
+ export component Callout {
++  /// What there is to say.
+   property text: string
++  /// A few words above it.
+   property title: string = ""
++  /// What it means, which gives its color and its icon.
+   property tone: Tone = .accent
+   /// Buttons or links that help.
+   property children: View
+@@ -451,7 +485,9 @@ export component Callout {
+ 
+ /// Says that something failed, and offers to try again.
+ export component ErrorNote {
++  /// What went wrong, such as `e.message`.
+   property message: string
++  /// "Try again" was pressed.
+   event retry?()
+   /// Leave it off when trying again can't help.
+   property can_retry: bool = true
+@@ -464,7 +500,9 @@ export component ErrorNote {
+ 
+ /// A number that matters, with its name and how it changed.
+ export component Stat {
++  /// What the number counts.
+   property label: string
++  /// The number as people read it, such as "$1.2 M".
+   property value: string
+   /// Such as "+12%".
+   property change: string = ""
+diff --git a/std/ui/buttons.mos b/std/ui/buttons.mos
+index c2165129..82161081 100644
+--- a/std/ui/buttons.mos
++++ b/std/ui/buttons.mos
+@@ -5,7 +5,9 @@
+ ///
+ /// `Button(use Primary, href: "/pricing") { "See the prices" }`
+ export component Button {
++  /// What it says, usually one or two words that begin with a verb.
+   property children: View
++  /// Before the words.
+   property icon: IconData? = none
+   /// After the words, such as an arrow for what leads on.
+   property icon_end: IconData? = none
+@@ -25,6 +27,7 @@ export component Button {
+   property active: bool? = none
+   /// Shows a spinner in place of the icon or the words, as wide as before, and ignores presses.
+   property busy: bool = false
++  /// It was pressed.
+   event click()
+ 
+   Row(
+@@ -143,6 +146,7 @@ export template Quiet for Button {
+   }
+ }
+ 
++/// For tools, rows and cards.
+ export template Small for Button {
+   set height = control.small
+   set room = space.md
+@@ -151,6 +155,7 @@ export template Small for Button {
+   set icon_size = 14px
+ }
+ 
++/// For the one action of a page, and for fingers.
+ export template Large for Button {
+   set height = control.large
+   set room = space.xl
+@@ -160,11 +165,15 @@ export template Large for Button {
+ 
+ /// A button that is only an icon. `label` says what it does, to assistive technology and in a tooltip.
+ export component IconButton {
++  /// The only thing that is seen of it.
+   property icon: IconData
++  /// What it does, for the tooltip and for screen readers.
+   property label: string
+   /// For what can be switched on and off: highlighted while it is on. Leave it out for all other buttons.
+   property active: bool? = none
++  /// `use Small` and `use Large` set it.
+   property icon_size: px = 18px
++  /// It was pressed.
+   event click()
+ 
+   Box(
+@@ -191,18 +200,21 @@ export component IconButton {
+   }
+ }
+ 
++/// For tools and rows.
+ export template Small for IconButton {
+   set size = control.small
+   set radius = radius.sm
+   set icon_size = control.icon
+ }
+ 
++/// For fingers.
+ export template Large for IconButton {
+   set size = control.large
+   set icon_size = 20px
+ }
+ 
+ // A `MenuButton` looks like a `Button`.
++/// For the main action of a screen, as with a `Button`.
+ export template Primary for MenuButton {
+   set background = color.accent
+   set color = color.on_accent
+@@ -211,6 +223,7 @@ export template Primary for MenuButton {
+   when pressed && !disabled { set background = color.accent_strong  set color = color.on_accent_strong }
+ }
+ 
++/// Without a surface until the pointer is over it, for tools and rows.
+ export template Quiet for MenuButton {
+   set background = .clear
+   set border = .off
+@@ -219,6 +232,7 @@ export template Quiet for MenuButton {
+   when pressed && !disabled { set background = color.press }
+ }
+ 
++/// For tools, rows and cards.
+ export template Small for MenuButton {
+   set height = control.small
+   set room = space.md
+@@ -227,6 +241,7 @@ export template Small for MenuButton {
+   set icon_size = 14px
+ }
+ 
++/// For fingers.
+ export template Large for MenuButton {
+   set height = control.large
+   set room = space.xl
+diff --git a/std/ui/charts.mos b/std/ui/charts.mos
+index 46797b81..1119183e 100644
+--- a/std/ui/charts.mos
++++ b/std/ui/charts.mos
+@@ -2,7 +2,9 @@
+ 
+ /// Values that belong together.
+ export struct Series {
++  /// What they are, in the legend.
+   name: string
++  /// One for each place along the bottom.
+   values: List<float>
+ }
+ 
+@@ -98,7 +100,9 @@ func turns_sharply(from: Point, at: Point, to: Point) -> bool {
+ 
+ /// A small line without axes, for use beside a number.
+ export component Sparkline {
++  /// From left to right.
+   property values: List<float>
++  /// The color of the line.
+   property tint: Color = color.data_1
+   /// What it shows, such as "Visitors this week". Without it, assistive technology skips the line.
+   property label: string = ""
+@@ -331,9 +335,11 @@ layout BesideValue(index: int, count: int, kind: ChartKind) {
+ export component Chart {
+   /// What it shows, such as "Visitors per day". It is said and not shown, so put a `Heading` above.
+   property label: string
++  /// Each has a color of its own.
+   property series: List<Series>
+   /// Words along the bottom, one per value. Where there is no room for all of them, some are left out.
+   property names: List<string>
++  /// Lines for what changes over time, bars for amounts.
+   property kind: ChartKind = .lines
+   /// The words for a value.
+   property format: (float) -> string = short_number
+@@ -526,7 +532,9 @@ layout RingAndList(gap: px) {
+ 
+ /// Parts of a whole, with a legend. Best for two to five parts.
+ export component Donut {
++  /// What it shows, such as "Costs by team". It is said and not shown.
+   property label: string
++  /// Names and amounts. What part of the whole each is follows from them.
+   property parts: List<(string, float)>
+   /// The words for a value.
+   property format: (float) -> string = short_number
+diff --git a/std/ui/dates.mos b/std/ui/dates.mos
+index c20161cb..f89dd182 100644
+--- a/std/ui/dates.mos
++++ b/std/ui/dates.mos
+@@ -2,11 +2,14 @@
+ 
+ /// One month, for choosing a day. Its title leads to other months and years.
+ export component Calendar {
++  /// What the day is for, for screen readers.
+   property label: string = "Date"
++  /// The chosen day, or `none`.
+   property value: Date?
+   /// Days before and after these can't be chosen. Where all of them are long ago or go back many years,
+   /// as with a date of birth, it begins with the years as long as there is no value.
+   property earliest: Date? = none
++  /// The last day that can be chosen.
+   property latest: Date? = none
+   /// The day in the first column. Without it, the one that weeks begin with where the person lives.
+   property week_starts: Weekday? = none
+@@ -14,6 +17,7 @@ export component Calendar {
+   property marked: (Date) -> bool = _ => false
+   /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
+   property allowed: (Date) -> bool = _ => true
++  /// A day was chosen. `value: bind day` stores it.
+   event change(value: Date)
+ 
+   MonthView(
+@@ -505,10 +509,13 @@ component Shown {
+ 
+ /// A date, chosen from a calendar that opens. With `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
+ export component DateField {
++  /// What the day is for, above the field.
+   property label: string
++  /// The chosen day, or `none`.
+   property value: Date?
+   /// As in a `Calendar`. With both of them a date of birth begins with the years.
+   property earliest: Date? = none
++  /// The last day that can be chosen.
+   property latest: Date? = none
+   /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
+   property allowed: (Date) -> bool = _ => true
+@@ -516,11 +523,15 @@ export component DateField {
+   property week_starts: Weekday? = none
+   /// Takes the date away. With it, there is a button for that below the calendar: `clear: () => due = none`.
+   property clear: (() -> void)? = none
++  /// Shown while there is no value.
+   property placeholder: string = "Choose"
++  /// A line of help below it.
+   property hint: string = ""
++  /// What is wrong with the value; empty when it is fine. It replaces the hint.
+   property error: string = ""
+   /// Keeps the label for assistive technology only.
+   property hide_label: bool = false
++  /// A day was chosen. `value: bind day` stores it.
+   event change(value: Date)
+   consume focus
+   state open = false
+@@ -585,20 +596,27 @@ export component DateField {
+ 
+ /// A time of day, chosen from hours and minutes that open. With `hide_label` it is only as wide as it has to be.
+ export component TimeField {
++  /// What the time is for, above the field.
+   property label: string
++  /// The chosen time, or `none`.
+   property value: Time?
+   /// Times before and after these can't be chosen.
+   property earliest: Time? = none
++  /// The last time that can be chosen.
+   property latest: Time? = none
+   /// How far the minutes to choose from are apart.
+   property step: Duration = 5min
+   /// Takes the time away. With it, there is a button for that below the times: `clear: () => reminder = none`.
+   property clear: (() -> void)? = none
++  /// Shown while there is no value.
+   property placeholder: string = "Choose"
++  /// A line of help below it.
+   property hint: string = ""
++  /// What is wrong with the value; empty when it is fine. It replaces the hint.
+   property error: string = ""
+   /// Keeps the label for assistive technology only.
+   property hide_label: bool = false
++  /// A time was chosen. `value: bind time` stores it.
+   event change(value: Time)
+   consume focus
+   state open = false
+diff --git a/std/ui/fields.mos b/std/ui/fields.mos
+index 8440b608..ec05f91d 100644
+--- a/std/ui/fields.mos
++++ b/std/ui/fields.mos
+@@ -2,12 +2,15 @@
+ 
+ /// The name of a control above it, and help or a problem below.
+ export component Field {
++  /// The name of the control, above it.
+   property label: string
++  /// A line of help below it.
+   property hint: string = ""
+   /// What is wrong; empty when it is fine. It replaces the hint.
+   property error: string = ""
+   /// The control in it has the same name, which isn't said twice then. Without it, the field is a group with this name.
+   property named: bool = false
++  /// The control.
+   property children: View
+   /// The label was pressed. The control should get the focus then.
+   event label_click?()
+@@ -100,19 +103,27 @@ export template Outline(
+ ///
+ /// `on blur` runs when somebody leaves it, which is the moment to say what is wrong.
+ export component TextField {
++  /// What to type, above the field. A placeholder can't replace it, because it goes away.
+   property label: string
++  /// What is in it. It only changes if you store what `change` gives, as `value: bind name` does.
+   property value: string
++  /// An example, shown while it is empty.
+   property placeholder: string = ""
++  /// A line of help below it.
+   property hint: string = ""
+   /// What is wrong with the value; empty when it is fine.
+   property error: string = ""
++  /// Before the text.
+   property icon: IconData? = none
++  /// What kind of text it is, such as `.email`: for the keyboard of phones, and for what the system offers to fill in.
+   property input: InputKind = .text
+   /// Keeps the label for assistive technology only.
+   property hide_label: bool = false
+   /// Shown at the end, inside the outline: a unit, or a small button.
+   property children: View
++  /// Somebody has typed, pasted or deleted something. This is the whole text then.
+   event change(value: string)
++  /// Enter was pressed.
+   event submit?()
+   consume focus
+   /// What is typed into a field for a password can be read.
+@@ -179,9 +190,13 @@ export component TextField {
+ ///
+ /// For a page to write on, without an outline: `TextInput(multiline: true, focus_ring: .clear, label: "Chapter", value: bind text)`.
+ export component TextArea {
++  /// What to type, above the field.
+   property label: string
++  /// What is in it. It only changes if you store what `change` gives, as `value: bind text` does.
+   property value: string
++  /// An example, shown while it is empty.
+   property placeholder: string = ""
++  /// A line of help below it.
+   property hint: string = ""
+   /// What is wrong with the value; empty when it is fine.
+   property error: string = ""
+@@ -191,6 +206,7 @@ export component TextArea {
+   property enter_submits: bool = false
+   /// Keeps the label for assistive technology only.
+   property hide_label: bool = false
++  /// Somebody has typed, pasted or deleted something. This is the whole text then.
+   event change(value: string)
+   /// Command+Enter or Control+Enter was pressed, or Enter with `enter_submits`.
+   event submit?()
+@@ -242,10 +258,13 @@ export component TextArea {
+ 
+ /// A `TextField` for searching, with a button that clears it.
+ export component SearchField {
++  /// What is searched. `value: bind query` stores what somebody types.
+   property value: string
+   /// Says what is searched. It is the placeholder too.
+   property label: string = "Search"
++  /// Somebody has typed something, or cleared it.
+   event change(value: string)
++  /// Enter was pressed.
+   event submit?()
+   consume focus
+ 
+@@ -332,8 +351,11 @@ component Words {
+ 
+ /// Something that is on or off, in a form. In a `RowGroup` it is a row by itself, pressed anywhere, for several out of a few things.
+ export component Checkbox {
++  /// What is on or off, beside it. A press on the words counts, too.
+   property label: string
++  /// Whether it is on. `value: bind agreed` stores a press.
+   property value: bool
++  /// More about it, below the label.
+   property hint: string = ""
+   /// What is wrong, such as that somebody has to agree; empty when it is fine.
+   property error: string = ""
+@@ -341,6 +363,7 @@ export component Checkbox {
+   property mixed: bool = false
+   /// Keeps the label, the hint and what is wrong for assistive technology only, for where they can be read already, such as in a table.
+   property hide_label: bool = false
++  /// It was pressed. This is the other value.
+   event change(value: bool)
+   consume in_row_group
+   state over = false
+@@ -405,11 +428,15 @@ export component Checkbox {
+ /// Something that turns on or off at once, such as a setting. In a `RowGroup` it is a row by itself, as high as a `ListRow` and pressed
+ /// anywhere, so nothing has to be around it.
+ export component Switch {
++  /// What is on or off, beside it. A press on the words counts, too.
+   property label: string
++  /// Whether it is on. `value: bind wifi` stores a press.
+   property value: bool
++  /// More about it, below the label.
+   property hint: string = ""
+   /// Keeps the label for assistive technology only, for where it can be read already, such as in a `ListRow`.
+   property hide_label: bool = false
++  /// It was pressed. This is the other value.
+   event change(value: bool)
+   consume in_row_group
+   state over = false
+@@ -505,7 +532,9 @@ component SwitchTrack {
+ ///
+ /// `state way: Way? = none` and `value: bind way` make a question that isn't answered yet.
+ export component RadioGroup<T: Equatable> {
++  /// The question, above the options.
+   property label: string
++  /// What can be chosen, in this order.
+   property options: List<T>
+   /// The words for an option.
+   property name: (T) -> string
+@@ -514,11 +543,13 @@ export component RadioGroup<T: Equatable> {
+   property row: ((T) -> View)? = none
+   /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `RadioGroup<Light?>(…)`.
+   property value: T?
++  /// A line of help below it.
+   property hint: string = ""
+   /// What is wrong with the choice, or that there is none; empty when it is fine.
+   property error: string = ""
+   /// Keeps the label for assistive technology only.
+   property hide_label: bool = false
++  /// Another option was chosen. `value: bind size` stores it.
+   event change(value: T)
+   /// An arrow key is about to move the focus. The choice follows it, as in every group of this kind.
+   state by_arrow = false
+@@ -600,7 +631,9 @@ component RadioLine {
+ ///
+ /// Its label is for assistive technology only. A `Field` around it shows a name.
+ export component Segments<T: Equatable> {
++  /// The question, for screen readers. It isn't on the screen.
+   property label: string
++  /// What can be chosen, in this order.
+   property options: List<T>
+   /// The words for an option.
+   property name: (T) -> string
+@@ -610,9 +643,11 @@ export component Segments<T: Equatable> {
+   property count: ((T) -> int)? = none
+   /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `Segments<Light?>(…)`.
+   property value: T?
++  /// A line of help below it.
+   property hint: string = ""
+   /// What is wrong with the choice, or that there is none; empty when it is fine.
+   property error: string = ""
++  /// Another option was chosen. `value: bind view` stores it.
+   event change(value: T)
+   /// An arrow key is about to move the focus. The choice follows it, as in every group of this kind.
+   state by_arrow = false
+@@ -689,7 +724,9 @@ export component Segments<T: Equatable> {
+ 
+ /// Numbers that a `Slider` can choose.
+ export trait Steppable {
++  /// This value as a number, such as `16px` as 16.
+   func as_float() -> float
++  /// The value for a number, as the way back.
+   static func from_float(value: float) -> Self
+   /// What a `Slider` without a `name` shows.
+   func slider_text() -> string = "${as_float().round()}"
+@@ -717,9 +754,13 @@ extend Duration: Steppable {
+ ///
+ /// `Slider(label: "Position", high: 48min, value: bind at)`
+ export component Slider<T: Steppable> {
++  /// What the value is, above it.
+   property label: string
++  /// Where it stands. `value: bind volume` stores a move.
+   property value: T
++  /// The value at the start.
+   property low: T = T.from_float(0.0)
++  /// The value at the end.
+   property high: T = T.from_float(100.0)
+   /// Distance between values; 0 allows any.
+   property step: T = T.from_float(1.0)
+@@ -727,6 +768,7 @@ export component Slider<T: Steppable> {
+   property name: (T) -> string = v => v.slider_text()
+   /// Shows only the track. The label and the value are still said to assistive technology.
+   property hide_label: bool = false
++  /// It was moved. While somebody pulls it, this comes again and again.
+   event change(value: T)
+   state held = false
+   /// It has the focus, and was last used with a key.
+@@ -840,15 +882,21 @@ export component Slider<T: Steppable> {
+ /// A whole number that is typed, or changed with buttons for one less and one more. With `hide_label` it is only as wide as the digits of `low`
+ /// and `high` need, for the end of a `ListRow` or a toolbar.
+ export component NumberField {
++  /// What the number counts, above the field.
+   property label: string
++  /// The number that it shows.
+   property value: int
++  /// The least number that is possible.
+   property low: int = 0
++  /// The greatest number that is possible.
+   property high: int = 999999
++  /// A line of help below it.
+   property hint: string = ""
+   /// What is wrong with the value; empty when it is fine.
+   property error: string = ""
+   /// Keeps the label for assistive technology only, for where it can be read already, such as in a `ListRow`.
+   property hide_label: bool = false
++  /// There is another number, from `low` to `high`. `value: bind count` stores it.
+   event change(value: int)
+   consume focus
+   /// What is being typed. It may be no number yet, or none that is possible.
+diff --git a/std/ui/lists.mos b/std/ui/lists.mos
+index e09b5449..35baf22e 100644
+--- a/std/ui/lists.mos
++++ b/std/ui/lists.mos
+@@ -52,7 +52,9 @@ template RowLook(pressable: bool, chosen: bool) for View {
+ ///
+ /// It doesn't scroll by itself, and makes all rows at once. For more than a thousand, show pages with `Pagination`.
+ export component RowList<T> {
++  /// One row for each.
+   property items: List<T>
++  /// What tells an item from the others, such as its `id`. Its row keeps its state when the order changes.
+   property key: (T) -> string
+   /// What stands in a row, usually a `ListRow`. The list adds no padding, so a row of your own brings it:
+   /// `Row(pad_x: space.lg, pad_y: space.row) { … }`.
+@@ -63,6 +65,7 @@ export component RowList<T> {
+   property selectable: bool = false
+   /// The key of the chosen row, which stands out.
+   property selected: string = ""
++  /// A row was pressed. Rows can only be pressed with `selectable: true`.
+   event select?(item: T)
+ 
+   ListSurface(
+@@ -155,7 +158,9 @@ component Nothing {
+ /// Rows that can be pressed have an `href`, or stand in a `RowList` with `selectable`. Then they answer to the pointer, too. A row
+ /// brings its own padding.
+ export component ListRow {
++  /// What it is.
+   property title: string
++  /// More about it, smaller and below the title.
+   property text: string = ""
+   /// At the start, such as an `Avatar` or `Icon(.globe, size: control.icon)`.
+   property lead: View? = none
+@@ -309,7 +314,9 @@ layout SideBySide(gap: px) {
+ 
+ /// One thing in a `Timeline`.
+ export struct TimelineItem {
++  /// What happened, or will.
+   title: string
++  /// More about it, below the title.
+   text: string = ""
+   /// Before the title, as short as it can be: `08:12`, or `12 March`.
+   time: string = ""
+@@ -335,6 +342,7 @@ export struct TimelineItem {
+ export component Timeline {
+   /// What it is about, for assistive technology.
+   property label: string
++  /// What happened, from top to bottom.
+   property items: List<TimelineItem>
+   computed has_icons = items.any(i => i.icon != none)
+   /// The marks are as wide as they are high, and stand in the middle of the first line.
+@@ -477,9 +485,13 @@ export struct TableColumn<T> {
+ /// Pagination(page: bind page, count: (invoices.count + 24) / 25)
+ /// ```
+ export component Table<T> {
++  /// What it shows, for screen readers.
+   property label: string
++  /// One line for each.
+   property rows: List<T>
++  /// What tells a row from the others, such as its `id`.
+   property key: (T) -> string
++  /// What is said about each row, from the start to the end.
+   property columns: List<TableColumn<T>>
+   /// Where there is less room than this, it scrolls sideways, or becomes a list if there is a `row`.
+   property least_width: px = 112px * columns.count
+@@ -496,6 +508,7 @@ export component Table<T> {
+   property sorted_by: string = ""
+   /// Whether `sorted_by` begins with the greatest.
+   property descending: bool = false
++  /// A row was pressed. Rows can only be pressed with `selectable: true`.
+   event select?(row: T)
+   /// The title of a column was pressed. The table has sorted its rows already. This is for a list that has more of them, here or on a
+   /// server. `order` is what `sorted_with` takes, and goes in the right direction.
+diff --git a/std/ui/navigation.mos b/std/ui/navigation.mos
+index 4c2f96ae..c178e5a8 100644
+--- a/std/ui/navigation.mos
++++ b/std/ui/navigation.mos
+@@ -3,15 +3,19 @@
+ /// Parts of a page, one shown at a time. Tabs that don't fit scroll sideways, and the chosen one may be out of sight at first. With so
+ /// many, a `Select` is better.
+ export component Tabs<T: Equatable> {
++  /// What all the tabs are about, for screen readers.
+   property label: string
++  /// One tab for each, in this order.
+   property options: List<T>
+   /// The words for an option.
+   property name: (T) -> string
+   /// A number after the words, such as how many things are behind it: `count: t => people_in(t).count`.
+   property count: ((T) -> int)? = none
++  /// The one that is shown. `value: bind tab` stores a press.
+   property value: T
+   /// What the chosen one shows.
+   property children: View
++  /// Another tab was chosen.
+   event change(value: T)
+ 
+   Column(gap: space.lg) {
+@@ -68,8 +72,11 @@ context in_side_panel: bool = false
+ 
+ /// An entry of a `SidebarLayout`. Highlighted while the app is at `href` or below it, and `href: "/"` only at the start itself.
+ export component NavItem {
++  /// The name of the place.
+   property text: string
++  /// The route of the app that it leads to, such as `/songs`.
+   property href: string
++  /// Before the words.
+   property icon: IconData? = none
+   /// Instead of an icon, such as `Avatar(name: "Ana de Vries", diameter: 24px)`. It stands in the column of the icons, so that all words
+   /// begin at the same place, and may be up to 28px wide.
+@@ -133,7 +140,12 @@ layout LeadPlace(most: px) {
+ context in_pane: bool = false
+ 
+ /// Where a `Bar` stands. Its line is on the other side.
+-export enum BarEdge { case top  case bottom }
++export enum BarEdge {
++  /// Above everything else, as the bar with the title of a page.
++  case top
++  /// Below everything else, as a bar with the state of a document.
++  case bottom
++}
+ 
+ /// A line at the top or the bottom of a window or a pane: what it is about, and what can be done.
+ ///
+@@ -142,6 +154,7 @@ export enum BarEdge { case top  case bottom }
+ /// It stands in a `Column` before or after what scrolls, and doesn't scroll itself. The title gets shorter first. Where less than some
+ /// letters of it are left, the actions go onto a line of their own. It is as wide as there is room.
+ export component Bar {
++  /// What the window or the pane is about.
+   property title: string = ""
+   /// How many lines the title may have. What is longer ends with "…".
+   property max_lines: int = 1
+@@ -155,6 +168,7 @@ export component Bar {
+   /// At the end, such as buttons. A field with `fill: true` takes the room that the title leaves, and between two `Spacer()`s something
+   /// stands in the middle of it.
+   property children: View
++  /// Whether it stands at the top or at the bottom.
+   property edge: BarEdge = .top
+   /// At least. `control.line` is right for a line of small things, such as the number of words.
+   property height: px = control.bar
+@@ -302,11 +316,13 @@ layout TextAfter(gap: px) {
+ ///
+ /// What stands below everything, such as a player: `Column(width: .fill, height: .fill) { SidebarLayout(…) { … }  Bar(edge: .bottom) { … } }`.
+ export component SidebarLayout {
++  /// The name of the app, above the places.
+   property title: string
+   /// `NavItem`s. A `Section(title: "Projects") { … }` around some of them puts a small title above them.
+   property navigation: View
+   /// Below the places, such as the signed-in person.
+   property footer: View? = none
++  /// The page that is shown, usually a `Router()`.
+   property children: View
+   state open = false
+   consume router
+@@ -409,6 +425,7 @@ export component DetailLayout {
+   property details: View
+   /// Stays below the details: buttons, the main one last, or a field to answer in.
+   property actions: View? = none
++  /// The content that the details are about.
+   property children: View
+   /// The cross or Escape was pressed, or what is beside a sheet.
+   event close()
+@@ -557,7 +574,9 @@ export component Breadcrumbs {
+ ///
+ /// It is as high as what is in it. `SidebarLayout` scrolls it; without one, `Scroll(width: .fill, height: .fill) { Page(…) { … } }` does.
+ export component Page {
++  /// The name of the page. It is a `Heading` of level 1.
+   property title: string
++  /// One line about it, below the title.
+   property subtitle: string = ""
+   /// Shows an arrow before the title, and says what it does, such as `back: () => router.push("/albums")`.
+   property back: (() -> void)? = none
+@@ -566,6 +585,7 @@ export component Page {
+   /// Of the page with the room at its sides, `space.xl` each: `960px` leaves 912px for what is in it. It stays in the middle. Forms and text
+   /// are easier to read in a narrower one, such as `720px`.
+   property max_width: px = 960px
++  /// What stands on it, from top to bottom.
+   property children: View
+ 
+   Column(align: .center, width: .fill) {
+@@ -621,12 +641,15 @@ component PageHead {
+ 
+ /// A part of a page with a title, and `space.lg` between its children.
+ export component Section {
++  /// The name of the part, which is a heading.
+   property title: string
++  /// More about it, below the title.
+   property text: string = ""
+   /// 2 for a part of a page, 3 for a part of that, or of a `Dialog` or a `Sheet`.
+   property level: int = 2
+   /// Beside the title, such as `Link("All orders", href: "/orders")` or a small button. For several, put them into a `Row(gap: space.sm)`.
+   property actions: View? = none
++  /// What stands in it, from top to bottom.
+   property children: View
+   consume in_side_panel
+ 
+@@ -689,11 +712,13 @@ layout SideActions(high: px, gap: px) {
+ /// }
+ /// ```
+ export component Disclosure {
++  /// What there is to see, also while it is closed.
+   property title: string
+   /// Below the title, also while it is closed.
+   property text: string = ""
+   /// At the end of the line: a `Badge`, a number, a date.
+   property end: View? = none
++  /// What it shows when it is open.
+   property children: View
+   /// Open at first.
+   property start_open: bool = false
+diff --git a/std/ui/overlays.mos b/std/ui/overlays.mos
+index 98afa8f0..e836df52 100644
+--- a/std/ui/overlays.mos
++++ b/std/ui/overlays.mos
+@@ -6,7 +6,9 @@
+ ///
+ /// `Button(on click => save()) { "Save" Tooltip("Saves to this device") }`
+ export component Tooltip {
++  /// A few words. Say the same with a `label`, because screen readers don't get this.
+   property text: string
++  /// A shortcut for the same thing, such as "⌘C".
+   property keys: string = ""
+   Layer(
+     anchor: .above_center,
+@@ -37,7 +39,9 @@ export component Tooltip {
+ 
+ /// Anything attached to the view it is written in. Show it with `if`.
+ export component Popover {
++  /// What stands in it, from top to bottom.
+   property children: View
++  /// Escape, or a press beside it. Make the condition of the `if` false here, or it stays.
+   event close()
+   Layer(
+     role: .dialog,
+@@ -104,8 +108,11 @@ context menu: MenuHost = MenuHost()
+ /// Commands attached to the view it is written in: `MenuItem`s, with a `MenuLine` between groups. Show it with `if`, or use
+ /// `MenuButton`. For fields and other controls there is `Popover`.
+ export component Menu {
++  /// What all of it is about, for screen readers.
+   property label: string = "Menu"
++  /// `MenuItem`s, and `MenuLine`s between groups of them.
+   property children: View
++  /// Something was chosen, or Escape or a press beside it. Make the condition of the `if` false here, or it stays.
+   event close()
+   consume clock, focus
+   state entries: List<MenuEntry> = []
+@@ -198,7 +205,9 @@ export component Menu {
+ 
+ /// A command in a `Menu`.
+ export component MenuItem {
++  /// What it does, beginning with a verb.
+   property text: string
++  /// Before the words.
+   property icon: IconData? = none
+   /// Its shortcut, such as "⌘C". Handling the shortcut is up to the app.
+   property keys: string = ""
+@@ -206,7 +215,9 @@ export component MenuItem {
+   property danger: bool = false
+   /// For what can be switched on and off, or is one of several to choose from. `none` for everything else.
+   property checked: bool? = none
++  /// Shown, but it can't be chosen now.
+   property disabled: bool = false
++  /// It was chosen. The menu gets `close` before.
+   event click()
+   consume menu, focus
+   Row(
+@@ -281,6 +292,7 @@ export component MenuLine {
+ export component MenuButton {
+   /// What it says. With `shows`, only assistive technology says it.
+   property label: string
++  /// Before the words.
+   property icon: IconData? = none
+   /// Shows only the icon, for toolbars and rows.
+   property hide_label: bool = false
+@@ -292,6 +304,7 @@ export component MenuButton {
+   property icon_size: px = control.icon
+   /// As in a `Button`. `use Small` and `use Large` set it.
+   property room: px = space.lg
++  /// What is in the menu: `MenuItem`s, and `MenuLine`s between groups of them.
+   property children: View
+   state open = false
+   state width = 0px
+@@ -354,13 +367,16 @@ export component MenuButton {
+ /// }
+ /// ```
+ export component Dialog {
++  /// What it is about, or the question.
+   property title: string
++  /// What stands between the title and the buttons.
+   property children: View
+   /// Buttons at the end, the main one last. A way to cancel is added before them. Several go into a `Row`, or into a function that returns
+   /// them, and then they stand below each other where the window is too narrow. Without any, there is a cross beside the title.
+   property actions: View? = none
+   /// The words on the button that closes it.
+   property cancel: string = "Cancel"
++  /// It was cancelled, with the button, the cross, Escape or a press beside it. Make the condition of the `if` false here.
+   event close()
+ 
+   Layer(
+@@ -502,13 +518,16 @@ layout Endings(gap: px) {
+ /// It is 420px wide, or as wide as you say with `width`, and leaves some of the window free. Between its children is `space.lg`, and they
+ /// scroll while the title and the buttons stay.
+ export component Sheet {
++  /// What it is about.
+   property title: string
++  /// What stands below the title.
+   property children: View
+   /// `.window_end`, `.window_start` or `.window_bottom`. Unless it is given, a sheet comes from the end, and from below where the window is
+   /// too narrow for something beside it.
+   property edge: Anchor? = none
+   /// Buttons at the end, the main one last.
+   property actions: View? = none
++  /// The cross, Escape or a press beside it. Make the condition of the `if` false here.
+   event close()
+ 
+   computed at: Anchor = edge ?? if window.width < 600px { .window_bottom } else { .window_end }
+@@ -547,13 +566,17 @@ export component Sheet {
+ 
+ /// A short message about something that just happened.
+ export struct Toast {
++  /// Its number. `toasts.close(id)` takes it away.
+   id: int
+   /// One with the same key takes its place.
+   key: string = ""
++  /// What happened, in one sentence.
+   text: string
++  /// Whether that is good or bad.
+   tone: Tone = .neutral
+   /// A button that undoes it or leads further.
+   action: string = ""
++  /// What the button does.
+   run: () -> void = () => {}
+ 
+   /// It stays for longer than a moment, so there is a cross.
+@@ -562,7 +585,9 @@ export struct Toast {
+ 
+ /// Shows messages from anywhere: `toasts.show("Saved")`. The app needs one `Toasts()` view.
+ export service toasts {
++  /// The messages that are on the screen, the oldest first.
+   state shown: List<Toast> = []
++  /// The number that the next message gets.
+   state next_id = 1
+   /// Somebody is at them, so none goes away.
+   state held = false
+@@ -593,6 +618,7 @@ export service toasts {
+   }
+   /// Keeps all messages until it is called with `false`.
+   func hold(on: bool) { held = on }
++  /// Takes a message away after some time. `show` calls it.
+   async func expire(id: int, after: Duration) {
+     await clock.sleep(after)
+     while held { await clock.sleep(1s) }
+diff --git a/std/ui/panes.mos b/std/ui/panes.mos
+index 9e484ace..119925c2 100644
+--- a/std/ui/panes.mos
++++ b/std/ui/panes.mos
+@@ -3,7 +3,9 @@
+ /// Two parts with a line between them that can be dragged. What is too large for a part is cut off at its edge, so put a `Scroll` into it.
+ /// A phone has no room for two parts side by side: show one of them there, or use `.vertical`.
+ export component SplitPane {
++  /// On the left or at the top. It keeps its size when the window gets another one.
+   property first: View
++  /// On the right or at the bottom. It gets the rest.
+   property second: View
+   /// `.horizontal` puts them side by side.
+   property axis: Axis = .horizontal
+@@ -11,6 +13,7 @@ export component SplitPane {
+   property size: px = 280px
+   /// The first part is never smaller, and never leaves less than this to the second.
+   property least: px = 120px
++  /// The first part is never larger.
+   property greatest: px = 720px
+   /// The person let go of the line.
+   event change?(size: px)
+@@ -149,9 +152,13 @@ component PaneLine {
+ 
+ /// Something with things inside it, for a `Tree`.
+ export struct TreeItem {
++  /// What tells it from all others in the tree.
+   id: string
++  /// Its name.
+   title: string
++  /// Before the name.
+   icon: IconData? = none
++  /// What is in it. If there is something, it can be opened.
+   children: List<TreeItem> = []
+ }
+ 
+@@ -165,11 +172,15 @@ struct TreeRow {
+ 
+ /// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
+ export component Tree {
++  /// What it shows, for screen readers.
+   property label: string
++  /// The outermost ones, in this order.
+   property items: List<TreeItem>
++  /// The `id` of the chosen one, which stands out.
+   property selected: string = ""
+   /// Ids of the items that are open at first.
+   property open: Set<string> = []
++  /// One was pressed. This is its `id`.
+   event select(id: string)
+   consume focus
+   state opened = open
+@@ -288,7 +299,9 @@ export component Tree {
+ export component Pagination {
+   /// The page shown, from 1.
+   property page: int
++  /// How many pages there are.
+   property count: int
++  /// Another page was chosen, from 1. `page: bind page` stores it.
+   event change(page: int)
+ 
+   PageRow(gap: space.xxs, role: .navigation, label: "Pages") {
+@@ -401,6 +414,7 @@ layout EqualCells(gap: px, count: int) {
+ 
+ /// Where someone is in a task of several steps. Where there is no room for all titles, only the one of the current step is shown.
+ export component Steps {
++  /// One for each step, in order.
+   property titles: List<string>
+   /// The step being done, from 0. The ones before it are finished.
+   property current: int
+@@ -458,12 +472,17 @@ layout StepTitles(gap: px) {
+ 
+ /// Stars from 1 to `high`.
+ export component Rating {
++  /// What is rated, for screen readers.
+   property label: string = "Rating"
++  /// How many stars, or 0 for none yet. `value: bind stars` stores a press.
+   property value: int = 0
+   /// What all people gave together, such as 4.3. It is shown with parts of stars, and can only be read.
+   property average: float? = none
++  /// How many stars there can be.
+   property high: int = 5
++  /// Shows it only: nobody can change it.
+   property read_only: bool = false
++  /// A star was pressed. This is how many there are up to it.
+   event change?(value: int)
+   consume focus
+ 
+@@ -540,10 +559,13 @@ component RatingStar {
+ 
+ /// Takes files that are dropped on it, or chosen with its button.
+ export component DropZone {
++  /// What to do.
+   property title: string = "Drop files here"
++  /// More about it, such as which files are right.
+   property text: string = ""
+   /// Below the words. Without it there is a button that opens the dialog for files, so that it works without a mouse too.
+   property children: View? = none
++  /// Files were dropped or chosen, with all that is in them. Text that was dropped comes here, too.
+   event files(items: List<DropItem>)
+   /// The pointer is over it without files. Nothing happens then, but the view is `hovered`.
+   state idle = false
+diff --git a/std/ui/pickers.mos b/std/ui/pickers.mos
+index 0e8d3db4..055e6683 100644
+--- a/std/ui/pickers.mos
++++ b/std/ui/pickers.mos
+@@ -258,12 +258,15 @@ func jump(names: List<string>, typed: string, at: int) -> int? {
+ export component ListBox<T: Equatable> {
+   /// What is chosen here, for assistive technology.
+   property label: string
++  /// What can be chosen, in this order.
+   property items: List<T>
+   /// The words for an item.
+   property name: (T) -> string
++  /// The chosen one, or `none`.
+   property value: T?
+   /// Something else than words, such as a flag or a picture beside the name.
+   property row: ((T) -> View)? = none
++  /// Another one was chosen, with a press or an arrow key. `value: bind name` stores it.
+   event change(value: T)
+   /// Somebody has decided, with a press or with Enter. `change` comes first, and also with every arrow key.
+   event choose?(item: T)
+@@ -284,15 +287,21 @@ export component ListBox<T: Equatable> {
+ ///
+ /// `use Quiet` leaves the outline out until the pointer is over it, for one in each row of a table or a list. `use Small` makes it lower.
+ export component Select<T: Equatable> {
++  /// What is chosen here, above it.
+   property label: string
++  /// What can be chosen, in this order.
+   property options: List<T>
+   /// The words for an option.
+   property name: (T) -> string
++  /// The chosen one, or `none`.
+   property value: T?
+   /// Something else than words, such as a flag or a picture beside the name.
+   property row: ((T) -> View)? = none
++  /// Shown while there is no value.
+   property placeholder: string = "Choose"
++  /// A line of help below it.
+   property hint: string = ""
++  /// What is wrong with the choice; empty when it is fine. It replaces the hint.
+   property error: string = ""
+   /// Keeps the label for assistive technology only.
+   property hide_label: bool = false
+@@ -300,6 +309,7 @@ export component Select<T: Equatable> {
+   property height: px = control.height
+   /// `use Quiet` sets it.
+   property quiet: bool = false
++  /// Another option was chosen. `value: bind city` stores it.
+   event change(value: T)
+   consume focus
+   /// Where the open list begins.
+@@ -418,10 +428,12 @@ export component Select<T: Equatable> {
+   }
+ }
+ 
++/// Without an outline, for places where many of them stand, such as rows and tables.
+ export template Quiet for Select {
+   set quiet = true
+ }
+ 
++/// As high as a small `Button`.
+ export template Small for Select {
+   set height = control.small
+ }
+@@ -455,20 +467,27 @@ layout QuietPlace(by: px) {
+ 
+ /// One choice out of many, found by typing.
+ export component Combobox<T: Equatable> {
++  /// What is chosen here, above the field.
+   property label: string
++  /// What can be found and chosen.
+   property options: List<T>
+   /// The words for an option.
+   property name: (T) -> string
++  /// The chosen one, or `none`.
+   property value: T?
+   /// Something else than words in the list, such as a flag or a picture beside the name.
+   property row: ((T) -> View)? = none
++  /// Shown while there is no value.
+   property placeholder: string = "Search"
++  /// A line of help below it.
+   property hint: string = ""
++  /// What is wrong with the choice; empty when it is fine. It replaces the hint.
+   property error: string = ""
+   /// Keeps the label for assistive technology only.
+   property hide_label: bool = false
+   /// Most options shown at once.
+   property limit: int = 50
++  /// Another option was chosen. `value: bind city` stores it.
+   event change(value: T)
+   consume focus
+   /// What was typed while the list is open.
+@@ -620,21 +639,27 @@ export component Combobox<T: Equatable> {
+ 
+ /// Something a `CommandPalette` can do.
+ export struct Command {
++  /// What it does, beginning with a verb.
+   title: string
+   /// Commands with the same group are shown together.
+   group: string = ""
++  /// Before the words.
+   icon: IconData? = none
+   /// Its shortcut, such as "⌘K".
+   keys: string = ""
+   /// More words to find it by.
+   words: string = ""
++  /// Does it. The palette gets `close` before.
+   run: () -> void
+ }
+ 
+ /// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
+ export component CommandPalette {
++  /// All that can be found.
+   property commands: List<Command>
++  /// Shown while nothing is typed.
+   property placeholder: string = "What do you want to do?"
++  /// A command was chosen, or Escape or a press beside it. Make the condition of the `if` false here.
+   event close()
+   consume focus
+   state query = ""
+diff --git a/std/ui/theme.mos b/std/ui/theme.mos
+index 3ab11cd9..2802a1e6 100644
+--- a/std/ui/theme.mos
++++ b/std/ui/theme.mos
+@@ -8,6 +8,7 @@
+ //!
+ //! Any hue gives readable text in light and dark. Single tokens can still be replaced, and whatever is made from them follows.
+ 
++/// The standard theme. Every other theme begins with it, and replaces only what it names.
+ export theme Base {
+   /// What everything else is made from.
+   look {
+@@ -61,40 +62,55 @@ export theme Base {
+ 
+     /// The main action, and what is switched on. Without `vividness` it is close to the text, since a middle gray looks disabled.
+     accent: Color = if look.dark { tone(plain(0.55, 0.93), 0.18) } else { tone(plain(0.545, 0.25), 0.19) }
++    /// Text and icons on `accent`.
+     on_accent: Color = color.accent.readable()
+     /// `accent` under the pointer. Darker in both forms, so that the text on it stays as it is.
+     accent_strong: Color = color.accent.darker(0.05)
++    /// Text and icons on `accent_strong`.
+     on_accent_strong: Color = color.accent_strong.readable()
+     /// A quiet background in the accent's hue.
+     accent_soft: Color = soft(look.accent_hue, vividness: look.vividness)
++    /// Text and icons on `accent_soft`.
+     on_accent_soft: Color = on_soft(look.accent_hue, vividness: look.vividness)
+ 
+     /// The chosen one of a few things next to each other, in a well of `fill`.
+     chosen: Color = if look.dark { neutral(0.38, 0.014) } else { color.surface_raised }
++    /// Text and icons on `chosen`.
+     on_chosen: Color = color.text
+ 
+     /// Destroying things, and failures.
+     danger: Color = oklch(0.55, 0.20, 27.0)
++    /// Text and icons on `danger`.
+     on_danger: Color = color.danger.readable()
++    /// `danger` under the pointer.
+     danger_strong: Color = color.danger.darker(0.05)
++    /// Text and icons on `danger_strong`.
+     on_danger_strong: Color = color.danger_strong.readable()
++    /// A quiet background for what is wrong.
+     danger_soft: Color = soft(27.0)
++    /// Text and icons on `danger_soft`.
+     on_danger_soft: Color = on_soft(27.0)
+     /// Problems in text on a surface.
+     text_danger: Color = if look.dark { oklch(0.76, 0.13, 27.0) } else { oklch(0.50, 0.19, 27.0) }
+ 
+     /// Things that went well.
+     success: Color = if look.dark { oklch(0.70, 0.16, 152.0) } else { oklch(0.52, 0.14, 152.0) }
++    /// Text and icons on `success`.
+     on_success: Color = color.success.readable()
++    /// A quiet background for good news.
+     success_soft: Color = soft(152.0)
++    /// Text and icons on `success_soft`.
+     on_success_soft: Color = on_soft(152.0)
+     /// Good news in text on a surface.
+     text_success: Color = if look.dark { oklch(0.78, 0.14, 152.0) } else { oklch(0.46, 0.12, 152.0) }
+ 
+     /// Things to look at before they go wrong.
+     warning: Color = if look.dark { oklch(0.82, 0.16, 80.0) } else { oklch(0.67, 0.16, 62.0) }
++    /// Text and icons on `warning`.
+     on_warning: Color = color.warning.readable()
++    /// A quiet background for a warning.
+     warning_soft: Color = soft(80.0)
++    /// Text and icons on `warning_soft`.
+     on_warning_soft: Color = on_soft(80.0)
+     /// Warnings in text on a surface.
+     text_warning: Color = if look.dark { oklch(0.82, 0.13, 80.0) } else { oklch(0.48, 0.11, 70.0) }
+@@ -114,21 +130,33 @@ export theme Base {
+ 
+     /// Colors for kinds of data. The first is the accent. Neighbors differ for people who are color-blind too, whatever the accent is.
+     data_1: Color = if look.dark { tone(0.68, 0.15) } else { tone(0.60, 0.17) }
++    /// The second kind of data. A chart takes them in this order.
+     data_2: Color = data(1)
++    /// The third.
+     data_3: Color = data(2)
++    /// The fourth.
+     data_4: Color = data(3)
++    /// The fifth.
+     data_5: Color = data(4)
++    /// The sixth.
+     data_6: Color = data(5)
+   }
+ 
+   /// Between and around things. Related things are close, and unrelated things are far.
+   space {
++    /// Between a small title and the text below it.
+     xxs: px = 2px
++    /// Between a large title and the text below it, and between small things.
+     xs: px = 4px
++    /// Between an icon and its words, and between buttons that belong together.
+     sm: px = 8px
++    /// Between the things in a card.
+     md: px = room(12px)
++    /// Around what is in a card or a row, and between the things in a `Section`.
+     lg: px = room(16px)
++    /// Around what is in a dialog, and between the parts of a page.
+     xl: px = room(24px)
++    /// Above and below what is on a page, and around an `EmptyState`.
+     xxl: px = room(32px)
+     /// Above and below what is in a row of a list.
+     row: px = space.md
+@@ -140,8 +168,11 @@ export theme Base {
+ 
+   /// Sizes of controls.
+   control {
++    /// Height of a small `Button`, for tools and rows.
+     small: px = max(room(28px), 24px)
++    /// Height of a `Button` and of a field.
+     height: px = room(36px)
++    /// Height of a large `Button`, for fingers.
+     large: px = room(44px)
+     /// Icons inside controls.
+     icon: px = 16px
+@@ -176,14 +207,20 @@ export theme Base {
+     title: Font = Font(look.title_font, size: 28px, line: 34px, weight: 650, tracking: -0.5px)
+     /// The largest words, once per page.
+     display: Font = Font(look.title_font, size: 52px, line: 56px, weight: 680, tracking: -1.4px)
++    /// Programs, and what people type exactly.
+     code: Font = Font(look.code_font, size: 13px, line: 20px, ligatures: false)
+   }
+ 
+   radius {
++    /// Small marks, such as a `Checkbox`.
+     xs: px = 4px * look.roundness
++    /// Small buttons and tooltips.
+     sm: px = 6px * look.roundness
++    /// Buttons, fields and rows.
+     md: px = 8px * look.roundness
++    /// Cards, lists and menus.
+     lg: px = 12px * look.roundness
++    /// Dialogs, and round ends, as of a `Badge`.
+     xl: px = 18px * look.roundness
+     /// Fully round ends.
+     full: px = 999px

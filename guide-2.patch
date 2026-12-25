@@ -1,0 +1,439 @@
+diff --git a/docs/guide/11-async.md b/docs/guide/11-async.md
+index f59910ad..270c20f9 100644
+--- a/docs/guide/11-async.md
++++ b/docs/guide/11-async.md
+@@ -82,8 +82,8 @@ export component App {
+ ![Two long numbers to choose from, and below them a title and a number of pages](book-facts.png)
+ 
+ - `async func` is a function that may wait.
+-- The `?` after the call means: if it failed, give the failure to whoever called me. After it, `answer` is certain.
+-- `json.decode<Book>` makes a `Book` of the text that came. It takes the parts whose names it knows, and ignores the rest.
++- The `?` after the call means: if it failed, give the failure to whoever called me. After it, `answer` is certain. An answer with a status such as 404 has failed, too.
++- `json.decode<Book>` makes a `Book` of the text that came. It takes the parts whose names it knows, and ignores the rest. If the text can't be read, `map_error` makes an `HttpError` of the reason, so there is only one kind of error to show.
+ - **`async computed`** is a value that has to be fetched. It has three cases, and `match` makes sure that you show something for each of them. When `isbn` changes, it is fetched again, and an answer that is still on its way for the old one is dropped. The right book is always shown, no matter which answer comes first.
+ - `book.reload()` tries again.
+ 
+@@ -138,34 +138,42 @@ export component App {
+ 
+ ## Wait until somebody has finished typing
+ 
+-A search shouldn't ask the server for every letter. `watch` runs when a value changes, and **stops its last run** when it changes again:
++A search shouldn't ask the server for every letter. So its function begins with a pause:
+ 
+ ```mosaic
+-const all = ["Emma", "Dune", "Kindred", "Beloved", "Middlemarch", "The Dispossessed"]
++const titles = ["Emma", "Dune", "Kindred", "Beloved", "Middlemarch", "The Dispossessed"]
++
++async func search(words: string) -> List<string> needs { clock } {
++  if words == "" { return titles }
++  await clock.sleep(300ms)
++  // A server would be asked here.
++  return titles.filter(title => title.lower().contains(words.lower()))
++}
+ 
+ export component App {
+   consume clock
+   state query = ""
+-  state found = all
++  async computed found = search(query)
+ 
+   Column(pad: space.xl, gap: space.lg, max_width: 480px) {
+     SearchField(value: bind query)
+-    for title in found { Text(title) }
+-    if found.is_empty { EmptyState(title: "Nothing found", icon: .search) }
+-  }
+-
+-  watch query {
+-    await clock.sleep(300ms)
+-    found = all.filter(title => title.lower().contains(query.lower()))
++    if let titles = found.value {
++      for title in titles { Text(title) }
++      if titles.is_empty { EmptyState(title: "Nothing found", icon: .search) }
++    }
+   }
+ }
+ ```
+ 
+ ![A field for searching with six titles below](search.png)
+ 
+-While you type, each letter stops the pause that the one before has begun. Only when there is no new letter for 300 milliseconds, the search happens.
++Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only when there is no new letter for 300 milliseconds, one gets further. `found.value` still has the last titles while this goes on, so the list doesn't disappear with every letter. A server can fail, so add `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }` then.
++
++## When a value changes
++
++`async computed` is for something that you show. If something has to *happen* when a value changes, use `watch`, as in [chapter 10](10-shared-state.md#keep-it-for-the-next-time). It can wait, too, and **a new change stops its last run**. So `watch text { await clock.sleep(1s); storage.set("draft", text) }` keeps a draft as soon as nobody has typed for a second.
+ 
+-`mount { … }` is similar. It runs once, when the component appears on the screen.
++`mount { … }` is similar. It runs once, when the component appears on the screen. With a loop in it, such as `while true { await clock.sleep(1s); seconds += 1 }`, something happens every second for as long as the component is there. A `defer` in it is done when the component goes away.
+ 
+ ## Several at once
+ 
+@@ -173,7 +181,7 @@ While you type, each letter stops the pause that the one before has begun. Only
+ - `await isbns.map_async(isbn => load_book(isbn), at_once: 4)` does it for a whole list, four at a time.
+ - `spawn send()` starts something and doesn't wait. In a handler that doesn't wait for anything else, `send()` alone does the same.
+ 
+-> **If you know React:** there is no `useEffect`. What was fetched is `async computed`, what follows is `computed`, and what happens because of a click is in the handler. `watch` is left for the few other cases.
++> **If you know React:** there is no `useEffect`. What was fetched is `async computed`, what follows is `computed`, and what happens because of a click is in the handler. `watch` and `mount` are left for the few other cases.
+ 
+ ---
+ 
+diff --git a/docs/guide/14-tests.md b/docs/guide/14-tests.md
+index fd81842b..5b39254d 100644
+--- a/docs/guide/14-tests.md
++++ b/docs/guide/14-tests.md
+@@ -37,11 +37,13 @@ test "stops at the last page" {
+ mosaic test
+ ```
+ 
++`mosaic test` is being written. Until it is there, `mosaic check` finds mistakes in the code of a test, but doesn't run it.
++
+ - `render App()` makes the component, on a screen that nobody sees.
+ - `view.find(.button, "Read")` looks for a button with this name, the way a person would. If there is none, or more than one, the test fails and lists what there is.
+ - `expect` says what must be true. If it isn't, you see both sides of the comparison.
+ 
+-Since a test looks for things by their role and name, it goes on working when you change the layout or the colors. And if it can't find a button, somebody with a screen reader can't either.
++Since a test looks for things by their role and name, it goes on working when you change the layout or the colors. And if it can't find a button, somebody with a screen reader can't either. `mosaic tree` shows the role and the name of everything on the screen.
+ 
+ | On the screen | On a view that was found |
+ |---|---|
+@@ -51,6 +53,8 @@ Since a test looks for things by their role and name, it goes on working when yo
+ | `spoken`, what is read aloud | `bounds`, where it is |
+ | `events`, what it told its parent | |
+ 
++`mosaic docs TestView` and `mosaic docs Found` have the rest.
++
+ ## What a component says
+ 
+ A component is a promise: give me these properties, and I tell you these events. Test exactly that:
+@@ -93,21 +97,22 @@ Why 5 and then 3, and not 4? The component only asks for a change. Nobody in the
+ In a test no time passes, unless you say so. So a test for something that takes an hour is as fast as any other, and has the same result every time:
+ 
+ ```mosaic
+-const all = ["Emma", "Dune", "Kindred", "Beloved"]
++const titles = ["Emma", "Dune", "Kindred", "Beloved"]
++
++async func search(words: string) -> List<string> needs { clock } {
++  if words == "" { return titles }
++  await clock.sleep(300ms)
++  return titles.filter(title => title.lower().contains(words.lower()))
++}
+ 
+ export component Search {
+   consume clock
+   state query = ""
+-  state found = all
++  async computed found = search(query)
+ 
+   Column(pad: space.xl, gap: space.md) {
+     SearchField(value: bind query)
+-    for title in found { Text(title) }
+-  }
+-
+-  watch query {
+-    await clock.sleep(300ms)
+-    found = all.filter(title => title.lower().contains(query.lower()))
++    for title in found.value ?? [] { Text(title) }
+   }
+ }
+ 
+@@ -170,17 +175,45 @@ test "says when there is no connection" {
+ 
+ `FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough.
+ 
+-You need this for what is outside of the program. Storage, files and the clipboard are empty at the beginning of each test, and nothing of them stays, so a test never touches those of your computer.
+-
+ Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
+ 
++## What was kept the last time
++
++Storage, files and the clipboard need no other service. A test has its own, which are empty at the beginning and gone at the end, so it never touches those of your computer. If the program should find something there, put it in before `render`:
++
++```mosaic
++struct Book { title: string }
++
++export component Shelf {
++  consume storage
++  state books = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
++
++  Column(pad: space.xl, gap: space.md) {
++    for book in books { Text(book.title) }
++    Button(disabled: books.is_empty, on click => books = []) { "Remove all" }
++  }
++
++  watch books { storage.set("books", json.encode(books)) }
++}
++
++test "still has the books of yesterday" {
++  storage.set("books", json.encode([Book(title: "Emma")]))
++  let view = render Shelf()
++  expect view.text.contains("Emma")
++  view.find(.button, "Remove all").click()
++  expect storage.get("books") == "[]"
++}
++```
++
++A test may use services directly, without `consume`.
++
+ ## Other sizes
+ 
+ `render App() at (390px, 844px)` makes a screen of the size of a phone. If there are services too, they come first: `render App() with { clock } at (390px, 844px)`. Without a size it is 1280 by 800.
+ 
+ ## What not to test
+ 
+-- **Not the look.** `mosaic diff` compares pictures and layout with the last version that you saved in Git, and shows what has changed. A test for "the title is 28 pixels high" only says that you have written 28.
++- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff`, which is being written too, compares pictures and layout with the last version in Git, and shows what has changed.
+ - **Not every line.** Test what the program promises to people.
+ 
+ Some promises can't be tested, because there are too many cases: "no text sticks out, at any width". They can be *proved*, and that is the next chapter.
+diff --git a/docs/guide/15-specs.md b/docs/guide/15-specs.md
+index c31467d8..f97bf4a7 100644
+--- a/docs/guide/15-specs.md
++++ b/docs/guide/15-specs.md
+@@ -1,6 +1,8 @@
+ # 15 Promises
+ 
+-A test tries one case. But a title can have any length, and a window any width. In a `spec` you write what must hold in *every* case, and Mosaic proves it or shows you a case in which it doesn't. No other tool for interfaces can do that, so take a little time for this chapter.
++A test tries one case. But a title can have any length, and a window any width. In a `spec` you write what must hold in *every* case, and Mosaic proves it or shows you a case in which it doesn't.
++
++`mosaic prove`, `mosaic bench`, `mosaic approve` and `mosaic check --strict` are being written. Until they are there, `mosaic check` finds mistakes in the code of a `spec`, but doesn't prove it.
+ 
+ ## Nothing sticks out
+ 
+@@ -42,7 +44,7 @@ mosaic prove
+ 
+ All three are **proved**. That doesn't mean that some widths and titles were tried. It holds for every width, every title and every note, in every font.
+ 
+-Now take away `overflow: .ellipsis` from the note, which is easy to forget, and ask again:
++Now take away `overflow: .ellipsis` from the note, which is easy to forget, and ask again. This is the first answer:
+ 
+ ```
+ error[spec.refuted]: `v.right <= self.right` is false for `Text` when `self.width` is 320px and `note` is 298px wide
+@@ -118,25 +120,25 @@ export component Borrow {
+ 
+ `self.states` are all states that this component can ever be in, by clicks, by answers, by time. The promise says: from each of them, there is a way to `done`. It is proved.
+ 
+-Take away the button "Try again", and you read how somebody gets stuck: *click "Borrow", then `desk.lend` answers `.error(.offline)`*. A form that hangs after an error is among the most frequent mistakes in programs, and nobody sees it while everything works.
++Take away the button "Try again", and you read how somebody gets stuck: *click button "Borrow …", then desk.lend answers .error(.offline)*. A form that hangs after an error is easy to miss, because nobody sees it while everything works.
+ 
+-You can also look at the changes from one state to the next. `assert forall t in self.transitions where t.calls(desk.lend) { t.from is asking || t.from is failed }` says that a book is only borrowed from these two states, and so never twice.
++You can also look at the changes from one state to the next. `assert forall t in self.transitions where t.calls(desk.lend) { t.from is asking || t.from is failed }` says that a book is only borrowed from these two states, so nobody borrows it a second time while the first answer is on its way.
+ 
+ ## What you can talk about
+ 
+ | About | You can ask for |
+ |---|---|
+-| A view | `left`, `right`, `top`, `bottom`, `width`, `height`, `natural_width`, `overflow`, `contrast`, `visible`, `label`, `role`, `index` |
++| A view | `left`, `right`, `top`, `bottom`, `width`, `height`, `natural_width`, `overflow`, `contrast`, `visible`, `label`, `role`, `index`, `reachable_by_keyboard` |
+ | Two views | `a.overlaps(b)`, `a.inside(b)` |
+ | Several | `self.children`, `self.descendants`, `self.texts`, `self.controls`, `self.images` |
+ | A state | `s is …`, `s.reaches(…)`, `s.handles(event)` |
+-| A change | `t.from`, `t.to`, `t.event`, `t.calls(function)` |
++| A change | `t.from`, `t.to`, `t.event == "click"`, `t.calls(function)` |
+ 
+ - `forall x in … { … }` means "for all", `exists x in … { … }` "there is at least one".
+ - `where` takes only some of them: `forall c in self.controls where c.width < 44px { … }`.
+-- Three promises are ready to use: `assert fits(self)`, nothing sticks out and no text is cut without a sign; `assert accessible(self)`, everything has a name and can be reached with the keyboard; `assert no_dead_ends(self)`.
++- Three promises are ready to use: `assert fits(self)`, nothing sticks out and no text is cut without a sign; `assert accessible(self)`, every control has a name and can be reached with the keyboard, and every text stands out from its background; `assert no_dead_ends(self)`, from every state something leads to another one. The last isn't for something that ends, such as `Borrow`.
+ 
+-Some things are always checked, without a spec: names for buttons and pictures, contrast in themes, that `match` covers all cases, and that no event is forgotten. `mosaic check --strict` asks of every component whether it fits.
++`mosaic check` looks at some things without a `spec`: names for pictures and for boxes that can be pressed, contrast in themes, that `match` covers all cases, and that no event is forgotten. `mosaic tree` also finds buttons without a name. `mosaic check --strict` asks of every component whether it fits.
+ 
+ ## Quick enough
+ 
+@@ -146,7 +148,7 @@ A `budget` is a promise about time. It is measured, not proved: `budget self.upd
+ 
+ Write a promise where a mistake would hurt: rows with texts from people, everything about money, steps in which somebody could get stuck. Three good ones are better than twenty that only repeat the code.
+ 
+-If a promise doesn't hold, it is tempting to make it weaker. Mosaic notices that, and says so: `spec.weakened`. Only a person can allow it, with `mosaic approve`. That is meant for programs that help you write code, which like to take the short way.
++If a promise doesn't hold, it is tempting to make it weaker. `mosaic prove` notices that, and says so: `spec.weakened`. Only a person can allow it, with `mosaic approve`. That is meant for programs that help you write code, which like to take the short way.
+ 
+ ---
+ 
+diff --git a/docs/guide/18-other-languages.md b/docs/guide/18-other-languages.md
+index 873e4f68..743f8890 100644
+--- a/docs/guide/18-other-languages.md
++++ b/docs/guide/18-other-languages.md
+@@ -2,6 +2,8 @@
+ 
+ There is much code in the world that you don't want to write again. Mosaic can call functions in C, Rust and JavaScript, and programs in these languages can show interfaces written in Mosaic. You can skip this chapter until you need it.
+ 
++`mosaic run` and `mosaic build` are being written, and nothing here runs without them. `mosaic check` reads the programs of this chapter, but doesn't look into the libraries.
++
+ ## Call something
+ 
+ `extern` says which functions there are, where they come from, and which types they have:
+@@ -23,7 +25,7 @@ export component App {
+ 
+ ![A field with some text in Markdown, and below it the HTML that was made of it](markdown.png)
+ 
+-This function from a package for JavaScript is now one like any other. In a browser it is called directly. Elsewhere a small engine for JavaScript is built into the program.
++`marked` is a package from npm, and its function is one like any other here. In a browser it is called directly. Elsewhere a small engine for JavaScript is built into the program.
+ 
+ `pure` is a promise by you: the function only calculates, and always gives the same for the same input. Then it may be used anywhere, also in a `computed`. Leave the word out if the function does something, such as writing a file. Then it can only be called where things may happen, in handlers for instance.
+ 
+@@ -33,7 +35,7 @@ What comes back is checked. If the function gives a number where you have promis
+ 
+ For C there is a header, and Mosaic compares your declaration with it:
+ 
+-```mosaic
++```mosaic src/main.mos
+ extern c "zlib.h" link "z" {
+   pure func crc32(start: uint64, data: Bytes, count: uint32) -> uint64
+ }
+@@ -55,14 +57,19 @@ export component App {
+ 
+ ![A field with "Emma" and a long number below it](checksum.png)
+ 
+-Where the library is on your computer, or its source files, stands in `mosaic.toml`:
++The folders with headers, and the C files that become part of your program, stand in `mosaic.toml`:
++
++```toml mosaic.toml
++name = "checksum"
++version = "1.0.0"
+ 
+-```toml
+ [link.z]
+-include = "vendor/zlib"
+-sources = ["vendor/zlib/*.c"]
++include = ["vendor/zlib"]
++sources = ["vendor/zlib/crc32.c"]
+ ```
+ 
++Without `sources`, the library of the system is used. C works everywhere except in a browser.
++
+ For Rust it is the same with `extern rust "image" version "0.25"`, and Mosaic builds the package for you.
+ 
+ ## Show something that is already there
+@@ -76,8 +83,8 @@ platform MapView {
+   property center: Coordinate
+   property zoom: float = 12.0
+   event move(center: Coordinate)
+-  impl ios "MapKit.MKMapView"
+-  impl web "maplibre-gl.Map"
++  impl ios "Places.MapAdapter"
++  impl web "./map.js"
+ }
+ 
+ export component App {
+@@ -92,11 +99,13 @@ export component App {
+ 
+ ![A map, and below it two numbers](map.png)
+ 
+-There is an `impl` for each system on which it exists. For the others you need another way, such as a picture or a list of addresses: `match system.platform() { … }` chooses.
++There is an `impl` for each system on which it exists. It names a class of yours that stands between the map and Mosaic: for the web one in JavaScript, in a file beside this one, and for iOS one in Swift. It makes the map, takes new values of the properties, and sends the events. The [specification](../../spec) says which functions it has to have.
++
++On the other systems you see an empty box with its `label`. Show something else there, such as a picture or a list of addresses: with `consume system`, `match system.platform() { … }` chooses.
+ 
+ ## The other way round
+ 
+-You don't have to write a whole program in Mosaic. `mosaic build --lib` makes something of the components that you `export` that others can use:
++You don't have to write a whole program in Mosaic. `mosaic build --lib` turns the components that you `export` into something that others can use:
+ 
+ - a **web component** or a component for **React**, with your properties and events;
+ - a **library for C** with a header, and so for nearly every language: create the view, set properties, get events.
+diff --git a/docs/guide/19-shipping.md b/docs/guide/19-shipping.md
+index 2458ee87..5f5c1779 100644
+--- a/docs/guide/19-shipping.md
++++ b/docs/guide/19-shipping.md
+@@ -2,6 +2,8 @@
+ 
+ `mosaic run` is for you. `mosaic build` makes something for others.
+ 
++Both are being written, and so are `mosaic test`, `prove`, `bench`, `why` and `diff`. `mosaic check` reads the settings of the `app`, and `mosaic doctor` and `mosaic tree` work.
++
+ ## Describe the program
+ 
+ ```mosaic
+@@ -23,6 +25,8 @@ component Home {
+ 
+ `id` is a name that no other program in the world has. Take a web address of yours and turn it around. Phones and computers use it to know that a new version belongs to the old one, so don't change it later.
+ 
++`targets` are the systems on which it should run. `mosaic check` warns you if something can't work on one of them, such as a map that exists only for the web.
++
+ ## Build
+ 
+ | Command | Makes |
+@@ -43,15 +47,13 @@ A program can look like the system that it runs on, or the same on all of them.
+ | `.balanced` | Your theme everywhere, with letters drawn by the system. The usual choice |
+ | `.exact` | The same pixels everywhere. For charts, games and drawings. On the web, everything is on a canvas then |
+ 
+-If only one part has to be exact, put it into `Exact { … }`.
+-
+-What a program *does* is the same in all three, on all systems.
++For one part alone, `Exact { … }` is planned. What a program *does* is the same in all three, on all systems.
+ 
+ If you must know on what you are running, `system.platform()` says so. You need it rarely. Ask for the width with `self.width` rather than for a phone, because windows on large screens can be narrow too.
+ 
+ ## In a terminal
+ 
+-Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors stay, round corners and shadows go away. If your program can be used with the keyboard alone, it is ready for this.
++Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this.
+ 
+ ## Small or fast
+ 
+@@ -61,13 +63,14 @@ Programs are fast without much thought, because only what depends on a change is
+ 
+ 1. Measure. `mosaic bench` shows how long a frame takes, and `mosaic why App --updates 'click button "Add"'` which views are updated and why.
+ 2. Is a list long? Then `Column(lazy: true)` in a `Scroll`, as in [chapter 6](06-lists.md).
+-3. Is something calculated in the middle of a view? Make a `computed` of it, so it is only done when something has changed.
++3. Is something calculated in the middle of a view? Make a `computed` of it, so it is only done again when what it reads has changed.
+ 4. Is it really a calculation over many numbers, such as a filter for pictures? That is what a `kernel` is for: a simple formula, and a fast version that is checked against it. See [section 15 of the language](../design/language.md#15-kernels).
+ 
+ ## Before you give it away
+ 
+-- `mosaic check --strict`, `mosaic test` and `mosaic prove`.
+-- Try it once with the keyboard alone, once in the dark, once as narrow as it goes, and once with a text twice as large: `mosaic run --text-scale 2`.
++- `mosaic check`, `mosaic test` and `mosaic prove`.
++- `mosaic tree --size 320,1280x800 --dark both`, and once more with `--text-scale 2`. It lists what people will have trouble with in a narrow window, in the dark, and with a text twice as large.
++- Try it once with the keyboard alone.
+ - `mosaic diff` shows what behaves differently since the last version. At the top are things that changed although you didn't touch them.
+ 
+ ---
+diff --git a/docs/guide/README.md b/docs/guide/README.md
+index a5c62a2e..f24d68fe 100644
+--- a/docs/guide/README.md
++++ b/docs/guide/README.md
+@@ -1,10 +1,10 @@
+ # The guide
+ 
+-Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and `mosaic run` shows it.
++Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and try it.
+ 
+-> **What exists today.** Mosaic is being built in the open, and this guide describes how it will be when it is done. Today, `mosaic new`, `check`, `fix`, `fmt`, `add`, `remove`, `update`, `outline`, `docs`, `icons`, `explain` and `doctor` work. `run`, `render`, `test`, `prove`, `build`, `diff`, `why` and `bench` are being written. `mosaic help` lists those that your version has.
++> **What exists today.** Mosaic is being built in the open, and this guide describes all of it. What `mosaic help` lists works. These commands are being written: `run`, `test`, `prove`, `build`, `render`, `diff`, `why`, `bench` and `approve`. So is the option `check --strict`.
+ >
+-> Every program here is checked with `mosaic check` and `mosaic fmt`. The pictures come as soon as `mosaic render` exists; until then, you read what they show.
++> Until there is a window, `mosaic tree` shows what a program has on the screen, as text. Every program here is checked with `mosaic check` and `mosaic fmt`. In place of the pictures, which `mosaic render` will make, you read what they show.
+ 
+ **Do you come from somewhere else?** Read the first two chapters, then [from React](from-react.md), [from SwiftUI](from-swiftui.md), [from Flutter and Jetpack Compose](from-flutter-and-compose.md), or [from Vue and Svelte](from-vue-and-svelte.md).
+ 
+@@ -13,9 +13,9 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
+ 1. [Your first program](01-first-program.md): get the tool, show something, change it
+ 2. [Views](02-views.md): text, pictures, buttons, rows and columns
+ 3. [State](03-state.md): what changes, and what follows from it
+-4. [Values](04-values.md): numbers, texts, lists, structs, enums and functions
++4. [Values and functions](04-values.md): numbers, texts, lists, structs and enums
+ 5. [Components](05-components.md): pieces of your own, with properties, events and slots
+-6. [Lists](06-lists.md): show many things, move them, search in them
++6. [Lists and choices](06-lists.md): show many things, move them, choose one
+ 
+ ## Make it good
+ 
+@@ -23,7 +23,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
+ 8. [Look](08-look.md): colors, fonts, styles and themes, in the light and in the dark
+ 9. [Input](09-input.md): fields, forms, keys, fingers and focus
+ 10. [Shared state](10-shared-state.md): services, storage and contexts
+-11. [Things that take time](11-async.md): waiting, loading, failing
++11. [Time and network](11-async.md): waiting, loading, failing
+ 12. [Screens](12-screens.md): routes, dialogs, menus and windows
+ 13. [Motion](13-motion.md): what moves, appears and goes away
+ 
+@@ -45,7 +45,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
+ - `mosaic docs` explains every component, every function and every word of the language, with examples.
+ - [The language](../design/language.md) has every rule. The [specification](../../spec) says the same exactly.
+ - [`examples/`](../../examples) are larger programs to read.
+-- [`skills/`](../../skills) teaches Mosaic to programs that write code.
++- [`skills/`](../../skills) teaches Mosaic to programs that write code. `mosaic skills --install .` puts it into your project, and `mosaic mcp` gives them documentation and checks.
+ 
+ ---
+ 
