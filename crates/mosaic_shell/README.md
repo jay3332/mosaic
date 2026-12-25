@@ -90,8 +90,8 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 | | |
 | --- | --- |
 | X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens. |
-| GNOME 46 to 51 | Its real shell without a display: exact pictures at scales 1, 1.25, 1.5 and 2, mouse, keys and fingers, our title bar, a window that is dragged to a display with another scale. Only in 46 and by hand: light and dark, contrast, less motion, a file dialog, ibus, an X11 program. |
-| KDE's KWin 5.27, 6.5 and 6.6 | The same without a display, with KWin's title bar. Only in 5.27 and by hand: light and dark, a file dialog, fcitx5. Never with Plasma's panel, and never in KWin 6.7 or later. |
+| GNOME 46 to 51 | Its real shell without a display: exact pictures at scales 1, 1.25, 1.5 and 2, mouse, keys and fingers, our title bar, a window that is dragged to a display with another scale. In 46 also: the clipboard and what is dragged from GTK windows, a composition of ibus, the places that a screen reader gets. Only in 46 and by hand: light and dark, contrast, less motion, file dialogs, Qt programs, Chinese and Japanese input, what Orca would say, X11 programs, also with ibus. |
+| KDE's KWin 5.27, 6.5 and 6.6 | The same without a display, with KWin's title bar. In 5.27 also: the clipboard with Klipper, dragging, Chinese input with fcitx5, keyboard layouts, the places that a screen reader gets. Only in 5.27 and by hand: light and dark, file dialogs, Qt programs. Never with Plasma's panel, and never in KWin 6.7 or later. |
 | Windows Server 2025, which has the desktop of Windows 11 | Everything below. Also in Wine 9 with 100 % and 150 % scale. Never on Windows 10. |
 | macOS 26 on arm64 | Everything below. Never on Intel or on older versions, so the timer for macOS 11 to 13 has not run. |
 | iOS 26 simulators, an iPhone and an iPad | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, files that are saved and chosen, accessibility. Never on real ones. |
@@ -114,7 +114,7 @@ lines list the environment variables that make it run by itself, and its keys.
   gets to 70; a computer that sleeps and wakes, displays that are plugged in and out, dragging files in, and listening to the screen reader: the tests
   only read what it would.
 - **Linux**: GNOME and KDE with a graphics card and real displays, KWin 6.8, touch and pens of real devices, fractional scales on X11 that change
-  while a window moves between displays, kdialog.
+  while a window moves between displays, locking the screen, logging out.
 - **Windows**: the on-screen keyboard of a tablet, pens and fingers of real devices, flicker while resizing, two displays with different scales.
 - **macOS**: accents by holding a key, a trackpad with its phases, logging out with a window that asks about unsaved changes, macOS 11 to 13.
 - **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, an iPad with several windows, a mouse and
@@ -150,10 +150,11 @@ On Debian or Ubuntu everything is there after
 ```sh
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \
     dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n \
-    gnome-shell pipewire gir1.2-gdkpixbuf-2.0 kwin-wayland kwin-wayland-backend-virtual breeze
+    gnome-shell pipewire gir1.2-gdkpixbuf-2.0 kwin-wayland kwin-wayland-backend-virtual breeze \
+    gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace
 ```
 
-The last line is for GNOME and KDE.
+The last two lines are for GNOME and KDE. `plasma-workspace` is only there for Klipper, KDE's clipboard manager.
 
 In Wine, with an X server of its own:
 
@@ -202,6 +203,7 @@ go back to: then the program closes its window.
 | --- | --- |
 | Wayland | No position of windows, neither to ask nor to set, and no icon. Only the first seat is used. Where the desktop leaves title bars to programs (GNOME), one is drawn, and `App::title` draws its text. |
 | X11 | Transparency needs a compositor. |
+| Linux | `run` returns an error when the display server ends, also when the user logs out. A copied text stays after the program ends if the desktop has a clipboard manager (KDE) or keeps it itself (GNOME). For that the program waits up to half a second at its end. |
 | macOS | Control and a click is a secondary click. The title bar becomes light and dark with the system. A hidden or covered window gets no frames. A click that starts a move, a dialog or a menu goes on after the call. |
 | Phones | One window. Its size, limits, maximizing, focus and moving do nothing. `Suspended` means that the surface goes away, `Resumed` that it is back. |
 | iOS | Keys that type arrive as text and as `Process` keys without a character, because the system's keyboards decide what they mean. Files that are dropped are copies. `quit` ends the process, which users take for a crash. |

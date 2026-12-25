@@ -1,6 +1,6 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-24 22:04 UTC
+Updated: 2026-12-25 00:23 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 ## Done
@@ -9,6 +9,13 @@ Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 - Three tests in each: a window opens, hears a pointer, a click, a key and a finger, and closes with the button in its title bar; pictures are exact at 1, 1.25, 1.5 and 2, for a window that is open while the scale changes and for new ones, and the pointer is where it should be; a window is dragged by its title bar to a display with another scale and is exact there.
 - **Corrected: the first picture of a window in KDE was slanted** when its width wasn't a multiple of 64 pixels, until something in it was painted again. KWin before Plasma 6.2 doesn't look at the length of rows when it reads the first picture. Rows have no space at their end any more (`wayland/buffer.rs`).
 - **Corrected: the test of input methods in sway**, which failed once in a run of everything. It spoke about the old text before the program had told the new one. The program was right.
+- **Tests for data and services in GNOME and KDE**: `tests/exchange.rs` (clipboard, Klipper, files, links and text dragged from GTK windows) and `tests/writing.rs` (ibus, fcitx5, dead keys, layouts, repeated keys), and for GNOME and KDE in `tests/access.rs`.
+- **Corrected in the clipboard**: what is copied in the moment in which the program ends was lost. It now waits up to half a second until a clipboard manager has it. Names of text in capitals are understood.
+- **Corrected in dragging**: links that are dropped arrive as text, before nothing came. A program in a Flatpak gets files through the portal (`application/vnd.portal.filetransfer`). In GNOME a drag no longer fails when the window before answers late.
+- **Corrected in typing**: the caret in compositions in GNOME, which counts it wrongly beyond ASCII. Keys no longer repeat because their release was only late.
+- **Corrected in dialogs**: they end with an empty answer when the portal ends, close when our program ends (zenity, kdialog), and don't wait forever for a portal that hangs. KDE gets kdialog before zenity. Programs we start no longer inherit the token for the focus that was ours.
+- **Corrected: X11 ended the whole process** with a message of libX11 when the server was stopped. `run` now returns the error.
+- **Corrected for screen readers**: places are counted as the desktop does, from the corner of the window with our title bar and not in pixels of the display. Before, GNOME's magnifier looked at the wrong place at every scale but 1, and 36 too high at 1. The caret after the last letter has a place, too.
 - README: packages, variables, what was tested where, what still needs a person.
 
 ## How it was tested
@@ -42,12 +49,42 @@ Tried by hand means: seen once in GNOME 46 and KWin 5.27, not in a test yet.
 
 **Clipboard, dragging, input methods, portals, notifications, screen reader, sleep**
 
-- ibus works in GNOME (`m17n:vi:telex`: two times "a" becomes "â"). **The caret disappears there when the composition isn't ASCII**: Mutter 46 sends `preedit_string("â", 2, 1)`, the end is in the middle of the letter, and `wayland/text.rs` then says that there is no caret. Using the place of the valid number would help.
-- fcitx5 works in KWin with `--inputmethod /usr/bin/fcitx5`, with the same input method out of `fcitx5-m17n`.
-- File dialogs through the real portals open in both, and Escape gives an empty answer. The portal needs `XDG_SESSION_TYPE=wayland`, which the harness sets, and for GNOME a file `config/xdg-desktop-portal/gnome-portals.conf` with `[preferred]` and `default=gnome;gtk;`. Start the backend first, then `xdg-desktop-portal`. Choosing a file, saving and folders: not tried.
+What has a test is in `tests/exchange.rs`, `writing.rs`, `access.rs`, `desktop.rs`, `wayland.rs` and `x11.rs`. The rest was tried by hand in GNOME 46 and KWin 5.27.
+
+*Clipboard.* Right in both directions with wl-clipboard, xclip, GTK 3 and 4, Qt 5, and with GTK and Qt programs of X11, also 4 MB.
+
+- KWin gives the clipboard of X11 programs only to and from the X11 window that is active. xclip without a window gets nothing there. That is KWin's rule.
+- Klipper 5.27 ended by itself several times when it read 1.7 MB while the next copy came. Our program had done nothing wrong.
+- Somebody who doesn't answer costs 5 s, then the answer is empty. Everything else goes on meanwhile. Somebody who ends in the middle of a text can't be told from the end of the text.
+
+*Dragging.* Files, links and text from GTK 3, GTK 4 and Qt, also leaving, Escape, and dropping elsewhere.
+
+- In GNOME a file or a text from a Qt program that runs in X11 arrives empty. A GTK window of Wayland gets nothing from it either, so it isn't ours.
+- In GNOME, Escape doesn't end a drag that began in a GTK 3 program of X11. In KDE it does. A GTK window as the target wasn't tried.
+- Mutter takes the answer of the window that was left before for that of the new one when it comes late. So we answer again whenever the pointer moves.
+
+*Input methods.* GNOME: libpinyin, kkc, m17n and the test's own engine. KDE: pinyin and anthy of fcitx5. The list of candidates was at the right place at 1, 1.25, 1.5 and 2.
+
+- Mozc stayed in its mode for Latin letters in GNOME, and nobody looked for the reason.
+- Twice letters came uncomposed in KDE: once "wo" after the focus had changed quickly, once right after `fcitx5-remote -r`. More than 100 syllables afterwards were right, so it could not be looked at.
+- X11 programs in GNOME compose with ibus, too (`XMODIFIERS=@im=ibus`), tried with m17n. fcitx5 for X11 programs in KDE: not tried.
+
+*Dialogs.* The real back ends of GNOME and KDE: opening several, saving, filters, a parent, Escape. The real kdialog: several, saving, Escape. The real zenity: only Escape. Choosing a folder or a single file wasn't tried, because the probe has no key for it. Only the word for the portal differs.
+
+- The one of KDE 5.27 doesn't look at the folder for opening files, only for saving.
+- A portal that hangs for 25 s is given up, and zenity or kdialog asks instead. By hand, because a test would take that long. zenity asks the same portal for its settings, so it needs its own time then.
 - After a dialog was closed with Escape, the window hears that Escape is released, though it never heard that it was pressed.
-- Clipboard, dragging and the screen reader: not tried in GNOME or KDE. In sway and on X11 they have tests.
-- Notifications and sleep: the crate has nothing for either. See question 1.
+
+*Screen reader.* Orca 46 reads our windows in GNOME. Its log says "Probe frame", "Press me push button", "Text entry h", "2 letters" for a text that speaks for itself. It says nothing for single keys, because GNOME 46 doesn't tell it about keys of Wayland programs. GNOME's magnifier follows the focus and the caret exactly at 1.5. Orca in KDE, and hearing it: not tried. In X11 places are still counted in pixels of the display. GNOME's magnifier multiplies them there with the scale of the desktop, so with 2 it would look at a wrong place. That comes from its code, not from a try.
+
+*Sleep, locking, logging out.*
+
+- When the display server ends, `run` returns an error in Wayland and in X11, tested with sway and Xvfb, and by hand with KWin. Nothing connects again, though KWin 6 can start again below Qt programs.
+- When the message bus ends, everything else goes on and the program doesn't wake up for it.
+- Times come from `CLOCK_MONOTONIC`, which stands still during sleep, as in GTK and Qt: a timer of ten minutes counts only the minutes awake. Read in the code: a container can't sleep.
+- Locking wasn't tried: GNOME's lock needs its login manager. A window that can't be seen gets no frames, which has a test.
+
+*Notifications, badges, the primary selection, pictures on the clipboard, starting a drag*: the crate has none of them. See question 1.
 
 **The harness**
 
@@ -58,8 +95,13 @@ Tried by hand means: seen once in GNOME 46 and KWin 5.27, not in a test yet.
 
 ## Questions
 
-1. The board names notifications and sleep. Should the crate get notifications (through the portal, or `org.freedesktop.Notifications`), and tell programs when a computer sleeps and wakes (`PrepareForSleep` of logind)? Both would be new in its interface on all systems. Until there is an answer, nothing is built, and only what happens to windows is looked at.
+1. The board names notifications and sleep. The crate has neither, and both would be new in its interface on all systems, so nothing is built. This is what an interface could be, the first ones first:
+   - `Backend::write_clipboard` and `read_clipboard` with a list of `(type, bytes)` besides text, for pictures and files.
+   - The primary selection: `write_selection(text)` when text is selected, and an event for a click with the middle button that brings its text. Users of Linux expect it from text fields, and other systems do nothing.
+   - `start_drag(window, content, picture)`, with an event that says how it ended.
+   - `notify(id, title, text, actions)` and `Notice::Notification(id, action)`, through `org.freedesktop.portal.Notification`, else `org.freedesktop.Notifications`. A badge is only possible for docks that know `com.canonical.Unity.LauncherEntry`.
+   - `Notice::Sleep` and `Notice::Wake` from `PrepareForSleep` of logind, and `Notice::Ending` from the session manager, so that a program can save.
 
 ## For others
 
-- `.github/workflows/shell.yml`: the last line of the README's package list has to be added to the `apt-get install` there, or the new tests say `skipped`: `gnome-shell pipewire gir1.2-gdkpixbuf-2.0 kwin-wayland kwin-wayland-backend-virtual breeze`. It takes about a minute and a half. The file isn't in the paths of this task, so it is unchanged.
+- `.github/workflows/shell.yml`: the last two lines of the README's package list have to be added to the `apt-get install` there, or the new tests say `skipped`: `gnome-shell pipewire gir1.2-gdkpixbuf-2.0 kwin-wayland kwin-wayland-backend-virtual breeze gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace`. Without the last four it takes about a minute and a half. The file isn't in the paths of this task, so it is unchanged.
