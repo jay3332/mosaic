@@ -167,13 +167,15 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.go_on_with_known() || {
-                let finished = self.platform.finished();
-                finished.is_some_and(|(id, answer)| {
-                    self.finished(id, answer);
-                    true
-                })
-            };
+            let answered = self.go_on_with_known()
+                || {
+                    let finished = self.platform.finished();
+                    finished.is_some_and(|(id, answer)| {
+                        self.finished(id, answer);
+                        true
+                    })
+                }
+                || self.go_on_with_work(None);
             if answered {
                 answers += 1;
                 frames = 0;
