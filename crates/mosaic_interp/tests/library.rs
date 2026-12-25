@@ -386,8 +386,8 @@ over after 2
 over after 1
 over after 102
 over after 1
-one ends with 3 lines
-3 steps are over
+one ends with 4 lines
+4 steps are over
 one ends with 0 lines
 0 steps are over
 one ends with 1 lines
