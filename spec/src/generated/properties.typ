@@ -77,7 +77,7 @@
     [`max_width`], [`px`], [_unset_], [every view], [layout, moves], [Greatest width. There is none unless it is set. `width: .fill, max_width: 640px, align_self: .center` keeps a page readable in a wide window.],
     [`min_height`], [`px`], [_unset_], [every view], [layout, moves], [Least height. It wins over `max_height`.],
     [`min_width`], [`px`], [_unset_], [every view], [layout, moves], [Least width. It wins over `max_width`. Once it is set, a text in a `Row` can also get narrower than its longest word.],
-    [`mirror`], [`bool`], [`true`], [`Icon`], [paint], [Icons that point sideways, such as `.arrow_right`, are shown the other way round where the layout runs from right to left. `false` keeps this one as it is.],
+    [`mirror`], [`bool`], [`true`], [`Icon`], [paint], [Icons that point along a line, such as `.arrow_forward`, `.send` and `.undo`, are shown the other way round where the layout runs from right to left. `false` keeps this one as it is. What is called left or right, such as `.arrow_right`, always shows that side.],
     [`modal`], [`bool`], [`false`], [`Layer`], [meaning], [Blocks what is behind, and keeps the keyboard focus inside. To darken what is behind, there is `scrim`.],
     [`multiline`], [`bool`], [`false`], [`TextInput`], [layout], [Allows line breaks. Enter then makes one, and only Enter with Command or Control submits.],
     [`offset_x`], [`px`], [`0px`], [every view], [paint, moves], [Moves the view toward the end, or with less than `0px` toward the start. Nothing else moves, and no room is made for it.],

@@ -119,18 +119,20 @@ export extend IconData {
   const armchair: IconData = IconData("armchair", path: "M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0zM5 18v2M19 18v2")
   /// currency, money, cash, banknote, funds, finance, payment, balance
   const armenian_dram: IconData = IconData("armenian-dram", path: "M11 10h8M11 14h8M17 20V10a6 6 0 0 0-12 0")
+  /// Back along the line, such as to the page before this one: `.arrow_left`, and `.arrow_right` where lines begin on the right.
+  const arrow_back: IconData = IconData("arrow-back", path: "M12 19l-7-7 7-7M19 12H5", mirrored: true)
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const arrow_big_down: IconData = IconData("arrow-big-down", path: "M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const arrow_big_down_dash: IconData = IconData("arrow-big-down-dash", path: "M14 8a1 1 0 0 1 1 1v2a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-6.939 6.939a1.207 1.207 0 0 1-1.708 0l-6.94-6.94a.707.707 0 0 1 .5-1.206H8a1 1 0 0 0 1-1V9a1 1 0 0 1 1-1zM9 4h6")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
-  const arrow_big_left: IconData = IconData("arrow-big-left", path: "M10.793 19.793a.707.707 0 0 0 1.207-.5V16a1 1 0 0 1 1-1h6a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1h-6a1 1 0 0 1-1-1V4.707a.707.707 0 0 0-1.207-.5l-6.94 6.94a1.207 1.207 0 0 0 0 1.707z", mirrored: true)
+  const arrow_big_left: IconData = IconData("arrow-big-left", path: "M10.793 19.793a.707.707 0 0 0 1.207-.5V16a1 1 0 0 1 1-1h6a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1h-6a1 1 0 0 1-1-1V4.707a.707.707 0 0 0-1.207-.5l-6.94 6.94a1.207 1.207 0 0 0 0 1.707z")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
-  const arrow_big_left_dash: IconData = IconData("arrow-big-left-dash", path: "M13 9a1 1 0 0 1-1-1V4.707a.707.707 0 0 0-1.207-.5l-6.94 6.94a1.207 1.207 0 0 0 0 1.707l6.94 6.94a.707.707 0 0 0 1.207-.5V16a1 1 0 0 1 1-1h2a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1zM20 9v6", mirrored: true)
+  const arrow_big_left_dash: IconData = IconData("arrow-big-left-dash", path: "M13 9a1 1 0 0 1-1-1V4.707a.707.707 0 0 0-1.207-.5l-6.94 6.94a1.207 1.207 0 0 0 0 1.707l6.94 6.94a.707.707 0 0 0 1.207-.5V16a1 1 0 0 1 1-1h2a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1zM20 9v6")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
-  const arrow_big_right: IconData = IconData("arrow-big-right", path: "M13.207 19.793a.707.707 0 0 1-1.207-.5V16a1 1 0 0 0-1-1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h6a1 1 0 0 0 1-1V4.707a.707.707 0 0 1 1.207-.5l6.94 6.94a1.207 1.207 0 0 1 0 1.707z", mirrored: true)
+  const arrow_big_right: IconData = IconData("arrow-big-right", path: "M13.207 19.793a.707.707 0 0 1-1.207-.5V16a1 1 0 0 0-1-1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h6a1 1 0 0 0 1-1V4.707a.707.707 0 0 1 1.207-.5l6.94 6.94a1.207 1.207 0 0 1 0 1.707z")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
-  const arrow_big_right_dash: IconData = IconData("arrow-big-right-dash", path: "M11 9a1 1 0 0 0 1-1V4.707a.707.707 0 0 1 1.207-.5l6.94 6.94a1.207 1.207 0 0 1 0 1.707l-6.94 6.94a.707.707 0 0 1-1.207-.5V16a1 1 0 0 0-1-1H9a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM4 9v6", mirrored: true)
+  const arrow_big_right_dash: IconData = IconData("arrow-big-right-dash", path: "M11 9a1 1 0 0 0 1-1V4.707a.707.707 0 0 1 1.207-.5l6.94 6.94a1.207 1.207 0 0 1 0 1.707l-6.94 6.94a.707.707 0 0 1-1.207-.5V16a1 1 0 0 0-1-1H9a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM4 9v6")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
   const arrow_big_up: IconData = IconData("arrow-big-up", path: "M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
@@ -146,11 +148,11 @@ export extend IconData {
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const arrow_down_from_line: IconData = IconData("arrow-down-from-line", path: "M19 3H5M12 21V7M6 15l6 6 6-6")
   /// direction, movement, diagonal, southwest, south-west, south west
-  const arrow_down_left: IconData = IconData("arrow-down-left", path: "M17 7 7 17M17 17H7V7", mirrored: true)
+  const arrow_down_left: IconData = IconData("arrow-down-left", path: "M17 7 7 17M17 17H7V7")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const arrow_down_narrow_wide: IconData = IconData("arrow-down-narrow-wide", path: "M3 16l4 4 4-4M7 20V4M11 4h4M11 8h7M11 12h10", mirrored: true)
   /// direction, movement, diagonal, southeast, south-east, south east
-  const arrow_down_right: IconData = IconData("arrow-down-right", path: "M7 7l10 10M17 7v10H7", mirrored: true)
+  const arrow_down_right: IconData = IconData("arrow-down-right", path: "M7 7l10 10M17 7v10H7")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const arrow_down_to_dot: IconData = IconData("arrow-down-to-dot", path: "M12 2v14M19 9l-7 7-7-7M11 21a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
@@ -161,22 +163,24 @@ export extend IconData {
   const arrow_down_wide_narrow: IconData = IconData("arrow-down-wide-narrow", path: "M3 16l4 4 4-4M7 20V4M11 4h10M11 8h7M11 12h4", mirrored: true)
   /// alphabet, character, text, font, typography, direction, movement, vertical; formerly arrow_down_za
   const arrow_down_z_a: IconData = IconData("arrow-down-z-a", path: "M3 16l4 4 4-4M7 4v16M15 4h5l-5 6h5M15 20v-3.5a2.5 2.5 0 0 1 5 0V20M20 18h-5")
+  /// On along the line, such as to the next page: `.arrow_right`, and `.arrow_left` where lines begin on the right.
+  const arrow_forward: IconData = IconData("arrow-forward", path: "M5 12h14M12 5l7 7-7 7", mirrored: true)
+  /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding; points to this side in every language, while `.arrow_back` follows the direction of the writing
+  const arrow_left: IconData = IconData("arrow-left", path: "M12 19l-7-7 7-7M19 12H5")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
-  const arrow_left: IconData = IconData("arrow-left", path: "M12 19l-7-7 7-7M19 12H5", mirrored: true)
-  /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
-  const arrow_left_from_line: IconData = IconData("arrow-left-from-line", path: "M9 6l-6 6 6 6M3 12h14M21 19V5", mirrored: true)
+  const arrow_left_from_line: IconData = IconData("arrow-left-from-line", path: "M9 6l-6 6 6 6M3 12h14M21 19V5")
   /// direction, movement, horizontal, leftward, leftwards, west, rightward, rightwards
   const arrow_left_right: IconData = IconData("arrow-left-right", path: "M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
-  const arrow_left_to_line: IconData = IconData("arrow-left-to-line", path: "M3 19V5M13 6l-6 6 6 6M7 12h14", mirrored: true)
+  const arrow_left_to_line: IconData = IconData("arrow-left-to-line", path: "M3 19V5M13 6l-6 6 6 6M7 12h14")
+  /// direction, movement, horizontal, rightward, rightwards, east, navigation, following; points to this side in every language, while `.arrow_forward` follows the direction of the writing
+  const arrow_right: IconData = IconData("arrow-right", path: "M5 12h14M12 5l7 7-7 7")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
-  const arrow_right: IconData = IconData("arrow-right", path: "M5 12h14M12 5l7 7-7 7", mirrored: true)
-  /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
-  const arrow_right_from_line: IconData = IconData("arrow-right-from-line", path: "M3 5v14M21 12H7M15 18l6-6-6-6", mirrored: true)
+  const arrow_right_from_line: IconData = IconData("arrow-right-from-line", path: "M3 5v14M21 12H7M15 18l6-6-6-6")
   /// direction, movement, horizontal, rightward, rightwards, east, leftward, leftwards
   const arrow_right_left: IconData = IconData("arrow-right-left", path: "M16 3l4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
-  const arrow_right_to_line: IconData = IconData("arrow-right-to-line", path: "M17 12H3M11 18l6-6-6-6M21 5v14", mirrored: true)
+  const arrow_right_to_line: IconData = IconData("arrow-right-to-line", path: "M17 12H3M11 18l6-6-6-6M21 5v14")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
   const arrow_up: IconData = IconData("arrow-up", path: "M5 12l7-7 7 7M12 19V5")
   /// digit, number, numeral, numeric, numerical, direction, movement, vertical; formerly arrow_up_01
@@ -192,11 +196,11 @@ export extend IconData {
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
   const arrow_up_from_line: IconData = IconData("arrow-up-from-line", path: "M18 9l-6-6-6 6M12 3v14M5 21h14")
   /// direction, movement, diagonal, northwest, north-west, north west
-  const arrow_up_left: IconData = IconData("arrow-up-left", path: "M7 17V7h10M17 17 7 7", mirrored: true)
+  const arrow_up_left: IconData = IconData("arrow-up-left", path: "M7 17V7h10M17 17 7 7")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up; formerly sort_asc
   const arrow_up_narrow_wide: IconData = IconData("arrow-up-narrow-wide", path: "M3 8l4-4 4 4M7 4v16M11 12h4M11 16h7M11 20h10", mirrored: true)
   /// direction, movement, diagonal, northeast, north-east, north east
-  const arrow_up_right: IconData = IconData("arrow-up-right", path: "M7 7h10v10M7 17 17 7", mirrored: true)
+  const arrow_up_right: IconData = IconData("arrow-up-right", path: "M7 7h10v10M7 17 17 7")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
   const arrow_up_to_line: IconData = IconData("arrow-up-to-line", path: "M5 3h14M18 13l-6-6-6 6M12 7v14")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
@@ -614,9 +618,9 @@ export extend IconData {
   /// day, date, month, year, timestamp, event, birthday, birthdate
   const calendar_arrow_down: IconData = IconData("calendar-arrow-down", path: "M15 18l3 3v-6M16 2v3M18 21l3-3M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.37M3 9h18M8 2v3")
   /// day, date, month, year, timestamp, event, birthday, birthdate
-  const calendar_arrow_left: IconData = IconData("calendar-arrow-left", path: "M16 2v3M21 9H3M3 12.34V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7.35M3 18h6M6 21l-3-3 3-3M8 2v3", mirrored: true)
+  const calendar_arrow_left: IconData = IconData("calendar-arrow-left", path: "M16 2v3M21 9H3M3 12.34V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7.35M3 18h6M6 21l-3-3 3-3M8 2v3")
   /// day, date, month, year, timestamp, event, birthday, birthdate
-  const calendar_arrow_right: IconData = IconData("calendar-arrow-right", path: "M16 2v3M18 21l3-3h-6M21 12.34V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.35M21 18l-3-3M3 9h18M8 2v3", mirrored: true)
+  const calendar_arrow_right: IconData = IconData("calendar-arrow-right", path: "M16 2v3M18 21l3-3h-6M21 12.34V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.35M21 18l-3-3M3 9h18M8 2v3")
   /// day, date, month, year, timestamp, event, birthday, birthdate
   const calendar_arrow_up: IconData = IconData("calendar-arrow-up", path: "M15 18l3-3 3 3M16 2v3M18 21v-6M21 12.343V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7M3 9h18M8 2v3")
   /// day, date, month, year, timestamp, event, birthday, birthdate
@@ -624,9 +628,9 @@ export extend IconData {
   /// day, date, month, year, timestamp, event, birthday, birthdate
   const calendar_check_2: IconData = IconData("calendar-check-2", path: "M19 3H5M21 13V5M21 5a2 2 0 0 0-2-2M3 19a2 2 0 0 0 2 2M3 5v14M5 3a2 2 0 0 0-2 2M16 19l2 2 4-4M16 2v3M3 9h18M5 21h7.5M8 2v3")
   /// day, date, month, year, timestamp, event, birthday, birthdate
-  const calendar_chevrons_left: IconData = IconData("calendar-chevrons-left", path: "M11 21l-3-3 3-3M16 2v3M21 9H3M3 11.5V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M5 21l-3-3 3-3M8 2v3", mirrored: true)
+  const calendar_chevrons_left: IconData = IconData("calendar-chevrons-left", path: "M11 21l-3-3 3-3M16 2v3M21 9H3M3 11.5V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M5 21l-3-3 3-3M8 2v3")
   /// day, date, month, year, timestamp, event, birthday, birthdate
-  const calendar_chevrons_right: IconData = IconData("calendar-chevrons-right", path: "M13 21l3-3-3-3M16 2v3M19 21l3-3-3-3M21 11.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4M3 9h18M8 2v3", mirrored: true)
+  const calendar_chevrons_right: IconData = IconData("calendar-chevrons-right", path: "M13 21l3-3-3-3M16 2v3M19 21l3-3-3-3M21 11.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4M3 9h18M8 2v3")
   /// day, date, month, year, timestamp, event, birthday, birthdate
   const calendar_clock: IconData = IconData("calendar-clock", path: "M16 2v3M17 15.5v1.7l1 .625M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935M3 9h9.873M8 2v3M12 17a5 5 0 1 0 10 0a5 5 0 1 0 -10 0z")
   /// day, date, month, year, timestamp, event, birthday, birthdate
@@ -829,16 +833,20 @@ export extend IconData {
   const chess_queen: IconData = IconData("chess-queen", path: "M10.68 5.499l-.996 4.982a.65.65 0 0 1-1.131.295L5.885 7.663M13.32 5.5l.995 4.98a.65.65 0 0 0 1.131.296l2.668-3.113M20.428 8.952 17.5 18M4 20a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM6.5 18 3.571 8.952M10 4a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM18 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM2 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z")
   /// castle, piece, board game
   const chess_rook: IconData = IconData("chess-rook", path: "M5 20a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1zM10 2v2M14 2v2M17 18l-1-9M6 2v5a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V2M6 4h12M7 18l1-9")
+  /// Back along the line, such as to the month before this one: `.chevron_left`, and `.chevron_right` where lines begin on the right.
+  const chevron_back: IconData = IconData("chevron-back", path: "M15 18l-6-6 6-6", mirrored: true)
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const chevron_down: IconData = IconData("chevron-down", path: "M6 9l6 6 6-6")
   /// previous, music
   const chevron_first: IconData = IconData("chevron-first", path: "M17 18l-6-6 6-6M7 6v12", mirrored: true)
+  /// On along the line, such as into what a row of a list leads to: `.chevron_right`, and `.chevron_left` where lines begin on the right.
+  const chevron_forward: IconData = IconData("chevron-forward", path: "M9 18l6-6-6-6", mirrored: true)
   /// skip, next, music
   const chevron_last: IconData = IconData("chevron-last", path: "M7 18l6-6-6-6M17 6v12", mirrored: true)
-  /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding
-  const chevron_left: IconData = IconData("chevron-left", path: "M15 18l-6-6 6-6", mirrored: true)
-  /// direction, movement, horizontal, rightward, rightwards, east, navigation, following
-  const chevron_right: IconData = IconData("chevron-right", path: "M9 18l6-6-6-6", mirrored: true)
+  /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding; points to this side in every language, while `.chevron_back` follows the direction of the writing
+  const chevron_left: IconData = IconData("chevron-left", path: "M15 18l-6-6 6-6")
+  /// direction, movement, horizontal, rightward, rightwards, east, navigation, following; points to this side in every language, while `.chevron_forward` follows the direction of the writing
+  const chevron_right: IconData = IconData("chevron-right", path: "M9 18l6-6-6-6")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
   const chevron_up: IconData = IconData("chevron-up", path: "M18 15l-6-6-6 6")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
@@ -856,13 +864,13 @@ export extend IconData {
   /// expand, unfold
   const chevrons_from_axis_vertical: IconData = IconData("chevrons-from-axis-vertical", path: "M12 2v20M17 8l4 4-4 4M7 8l-4 4 4 4")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, initial
-  const chevrons_left: IconData = IconData("chevrons-left", path: "M11 17l-5-5 5-5M18 17l-5-5 5-5", mirrored: true)
+  const chevrons_left: IconData = IconData("chevrons-left", path: "M11 17l-5-5 5-5M18 17l-5-5 5-5")
   /// direction, movement, horizontal, leftward, leftwards, west, rightward, rightwards
   const chevrons_left_right: IconData = IconData("chevrons-left-right", path: "M9 7l-5 5 5 5M15 7l5 5-5 5")
   /// direction, movement, horizontal, leftward, leftwards, west, rightward, rightwards
   const chevrons_left_right_ellipsis: IconData = IconData("chevrons-left-right-ellipsis", path: "M12 12h.01M16 12h.01M17 7l5 5-5 5M7 7l-5 5 5 5M8 12h.01")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, final
-  const chevrons_right: IconData = IconData("chevrons-right", path: "M6 17l5-5-5-5M13 17l5-5-5-5", mirrored: true)
+  const chevrons_right: IconData = IconData("chevrons-right", path: "M6 17l5-5-5-5M13 17l5-5-5-5")
   /// direction, movement, horizontal, rightward, rightwards, east, leftward, leftwards
   const chevrons_right_left: IconData = IconData("chevrons-right-left", path: "M20 17l-5-5 5-5M4 17l5-5-5-5")
   /// direction, movement, horizontal, rightward, rightwards, east, leftward, leftwards
@@ -894,19 +902,19 @@ export extend IconData {
   /// direction, movement, vertical, downward, downwards, south, descend, page down; formerly arrow_down_circle
   const circle_arrow_down: IconData = IconData("circle-arrow-down", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM12 8v8M8 12l4 4 4-4")
   /// direction, movement, diagonal, southwest, south-west, south west, out, outside; formerly arrow_down_left_from_circle, circle_arrow_out_down_left
-  const circle_arrow_down_left_exit: IconData = IconData("circle-arrow-down-left-exit", path: "M2 12a10 10 0 1 1 10 10M2 22l10-10M8 22H2v-6", mirrored: true)
+  const circle_arrow_down_left_exit: IconData = IconData("circle-arrow-down-left-exit", path: "M2 12a10 10 0 1 1 10 10M2 22l10-10M8 22H2v-6")
   /// direction, movement, diagonal, southeast, south-east, south east, out, outside; formerly arrow_down_right_from_circle, circle_arrow_out_down_right
-  const circle_arrow_down_right_exit: IconData = IconData("circle-arrow-down-right-exit", path: "M12 22a10 10 0 1 1 10-10M22 22 12 12M22 16v6h-6", mirrored: true)
+  const circle_arrow_down_right_exit: IconData = IconData("circle-arrow-down-right-exit", path: "M12 22a10 10 0 1 1 10-10M22 22 12 12M22 16v6h-6")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding; formerly arrow_left_circle
-  const circle_arrow_left: IconData = IconData("circle-arrow-left", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM12 8l-4 4 4 4M16 12H8", mirrored: true)
+  const circle_arrow_left: IconData = IconData("circle-arrow-left", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM12 8l-4 4 4 4M16 12H8")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following; formerly arrow_right_circle
-  const circle_arrow_right: IconData = IconData("circle-arrow-right", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM12 16l4-4-4-4M8 12h8", mirrored: true)
+  const circle_arrow_right: IconData = IconData("circle-arrow-right", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM12 16l4-4-4-4M8 12h8")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up; formerly arrow_up_circle
   const circle_arrow_up: IconData = IconData("circle-arrow-up", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM16 12l-4-4-4 4M12 16V8")
   /// direction, movement, diagonal, northwest, north-west, north west, out, outside; formerly arrow_up_left_from_circle, circle_arrow_out_up_left
-  const circle_arrow_up_left_exit: IconData = IconData("circle-arrow-up-left-exit", path: "M2 8V2h6M2 2l10 10M12 2A10 10 0 1 1 2 12", mirrored: true)
+  const circle_arrow_up_left_exit: IconData = IconData("circle-arrow-up-left-exit", path: "M2 8V2h6M2 2l10 10M12 2A10 10 0 1 1 2 12")
   /// direction, movement, diagonal, northeast, north-east, north east, out, outside; formerly arrow_up_right_from_circle, circle_arrow_out_up_right
-  const circle_arrow_up_right_exit: IconData = IconData("circle-arrow-up-right-exit", path: "M22 12A10 10 0 1 1 12 2M22 2 12 12M16 2h6v6", mirrored: true)
+  const circle_arrow_up_right_exit: IconData = IconData("circle-arrow-up-right-exit", path: "M22 12A10 10 0 1 1 12 2M22 2 12 12M16 2h6v6")
   /// ball, trajectory, rebound, motion, physics, animation, easing, analytics
   const circle_bounce: IconData = IconData("circle-bounce", path: "M2 13c2.5.5 5 4 5 8 0-2.16 1.813-7.536 6-11.293M16 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// checkmark, done, completed, finished, successful, confirmed, verified, validated; formerly check_circle_2
@@ -916,17 +924,17 @@ export extend IconData {
   /// direction, movement, vertical, downward, downwards, south, descend, page down; formerly chevron_down_circle
   const circle_chevron_down: IconData = IconData("circle-chevron-down", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM16 10l-4 4-4-4")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding; formerly chevron_left_circle
-  const circle_chevron_left: IconData = IconData("circle-chevron-left", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM14 16l-4-4 4-4", mirrored: true)
+  const circle_chevron_left: IconData = IconData("circle-chevron-left", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM14 16l-4-4 4-4")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following; formerly chevron_right_circle
-  const circle_chevron_right: IconData = IconData("circle-chevron-right", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM10 8l4 4-4 4", mirrored: true)
+  const circle_chevron_right: IconData = IconData("circle-chevron-right", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM10 8l4 4-4 4")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up; formerly chevron_up_circle
   const circle_chevron_up: IconData = IconData("circle-chevron-up", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM8 14l4-4 4 4")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const circle_chevrons_down: IconData = IconData("circle-chevrons-down", path: "M9 14l3 3 3-3M9 8l3 3 3-3M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, initial
-  const circle_chevrons_left: IconData = IconData("circle-chevrons-left", path: "M10 9l-3 3 3 3M16 9l-3 3 3 3M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z", mirrored: true)
+  const circle_chevrons_left: IconData = IconData("circle-chevrons-left", path: "M10 9l-3 3 3 3M16 9l-3 3 3 3M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, final
-  const circle_chevrons_right: IconData = IconData("circle-chevrons-right", path: "M14 15l3-3-3-3M8 15l3-3-3-3M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z", mirrored: true)
+  const circle_chevrons_right: IconData = IconData("circle-chevrons-right", path: "M14 15l3-3-3-3M8 15l3-3-3-3M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
   const circle_chevrons_up: IconData = IconData("circle-chevrons-up", path: "M15 10l-3-3-3 3M15 16l-3-3-3 3M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z")
   /// dashed, dotted, broken line, pending, dot, progress, issue, draft
@@ -1126,9 +1134,9 @@ export extend IconData {
   /// clock, time, hour, minute, second, timestamp, timer, duration
   const clock_arrow_down: IconData = IconData("clock-arrow-down", path: "M12 6v6l2.422 1.211M18 21l-3-3M21 18l-3 3v-6M21.83 13.849a10 10 0 1 0-8.565 8.073")
   /// clock, time, hour, minute, second, timestamp, timer, duration
-  const clock_arrow_left: IconData = IconData("clock-arrow-left", path: "M12 6v6l2.229 1.114M13.265 21.92a10 10 0 1 1 8.565-8.073M15 18h6M18 15l-3 3 3 3", mirrored: true)
+  const clock_arrow_left: IconData = IconData("clock-arrow-left", path: "M12 6v6l2.229 1.114M13.265 21.92a10 10 0 1 1 8.565-8.073M15 18h6M18 15l-3 3 3 3")
   /// clock, time, hour, minute, second, timestamp, timer, duration
-  const clock_arrow_right: IconData = IconData("clock-arrow-right", path: "M12 6v6l2.422 1.211M13.85 21.83a10 10 0 1 1 8.07-8.566M18 15l3 3-3 3M21 18h-6", mirrored: true)
+  const clock_arrow_right: IconData = IconData("clock-arrow-right", path: "M12 6v6l2.422 1.211M13.85 21.83a10 10 0 1 1 8.07-8.566M18 15l3 3-3 3M21 18h-6")
   /// clock, time, hour, minute, second, timestamp, timer, duration
   const clock_arrow_up: IconData = IconData("clock-arrow-up", path: "M12 6v6l2.229 1.114M18 15v6M21 18l-3-3-3 3M21.92 13.265a10 10 0 1 0-8.073 8.565")
   /// clock, time, hour, minute, second, timestamp, timer, duration
@@ -1202,9 +1210,9 @@ export extend IconData {
   /// lines, list, queue, preview, panel, parallel, series, split; formerly columns
   const columns_2: IconData = IconData("columns-2", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM12 3v18")
   /// lines, list, queue, preview, panel, parallel, series, split
-  const columns_2_plus_left: IconData = IconData("columns-2-plus-left", path: "M12 3v18M3 5.536V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-.535M5 15V9M8 12H2", mirrored: true)
+  const columns_2_plus_left: IconData = IconData("columns-2-plus-left", path: "M12 3v18M3 5.536V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-.535M5 15V9M8 12H2")
   /// lines, list, queue, preview, panel, parallel, series, split
-  const columns_2_plus_right: IconData = IconData("columns-2-plus-right", path: "M12 3v18M16 12h6M19 15V9M21 5.536V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-.535", mirrored: true)
+  const columns_2_plus_right: IconData = IconData("columns-2-plus-right", path: "M12 3v18M16 12h6M19 15V9M21 5.536V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-.535")
   /// lines, list, queue, preview, parallel, series, split, vertical; formerly panels_left_right
   const columns_3: IconData = IconData("columns-3", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18M15 3v18")
   /// lines, list, queue, preview, parallel, series, split, vertical; formerly columns_settings, table_config
@@ -1254,21 +1262,21 @@ export extend IconData {
   /// alphabet, character, text, font, typography, licence
   const copyleft: IconData = IconData("copyleft", path: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM9.17 14.83a4 4 0 1 0 0-5.66")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
-  const corner_down_left: IconData = IconData("corner-down-left", path: "M20 4v7a4 4 0 0 1-4 4H4M9 10l-5 5 5 5", mirrored: true)
+  const corner_down_left: IconData = IconData("corner-down-left", path: "M20 4v7a4 4 0 0 1-4 4H4M9 10l-5 5 5 5")
   /// direction, movement, vertical, downward, downwards, south, descend, page down
-  const corner_down_right: IconData = IconData("corner-down-right", path: "M15 10l5 5-5 5M4 4v7a4 4 0 0 0 4 4h12", mirrored: true)
+  const corner_down_right: IconData = IconData("corner-down-right", path: "M15 10l5 5-5 5M4 4v7a4 4 0 0 0 4 4h12")
   /// direction, movement, horizontal, leftward, leftwards, west, vertical, downward
-  const corner_left_down: IconData = IconData("corner-left-down", path: "M14 15l-5 5-5-5M20 4h-7a4 4 0 0 0-4 4v12", mirrored: true)
+  const corner_left_down: IconData = IconData("corner-left-down", path: "M14 15l-5 5-5-5M20 4h-7a4 4 0 0 0-4 4v12")
   /// direction, movement, horizontal, leftward, leftwards, west, vertical, upward
-  const corner_left_up: IconData = IconData("corner-left-up", path: "M14 9 9 4 4 9M20 20h-7a4 4 0 0 1-4-4V4", mirrored: true)
+  const corner_left_up: IconData = IconData("corner-left-up", path: "M14 9 9 4 4 9M20 20h-7a4 4 0 0 1-4-4V4")
   /// direction, movement, horizontal, rightward, rightwards, east, vertical, downward
-  const corner_right_down: IconData = IconData("corner-right-down", path: "M10 15l5 5 5-5M4 4h7a4 4 0 0 1 4 4v12", mirrored: true)
+  const corner_right_down: IconData = IconData("corner-right-down", path: "M10 15l5 5 5-5M4 4h7a4 4 0 0 1 4 4v12")
   /// direction, movement, horizontal, rightward, rightwards, east, vertical, upward
-  const corner_right_up: IconData = IconData("corner-right-up", path: "M10 9l5-5 5 5M4 20h7a4 4 0 0 0 4-4V4", mirrored: true)
+  const corner_right_up: IconData = IconData("corner-right-up", path: "M10 9l5-5 5 5M4 20h7a4 4 0 0 0 4-4V4")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
-  const corner_up_left: IconData = IconData("corner-up-left", path: "M20 20v-7a4 4 0 0 0-4-4H4M9 14 4 9l5-5", mirrored: true)
+  const corner_up_left: IconData = IconData("corner-up-left", path: "M20 20v-7a4 4 0 0 0-4-4H4M9 14 4 9l5-5")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
-  const corner_up_right: IconData = IconData("corner-up-right", path: "M15 14l5-5-5-5M4 20v-7a4 4 0 0 1 4-4h12", mirrored: true)
+  const corner_up_right: IconData = IconData("corner-up-right", path: "M15 14l5-5-5-5M4 20v-7a4 4 0 0 1 4-4h12")
   /// processor, cores, technology, computer, chip, circuit, memory, ram
   const cpu: IconData = IconData("cpu", path: "M12 20v2M12 2v2M17 20v2M17 2v2M2 12h2M2 17h2M2 7h2M20 12h2M20 17h2M20 7h2M7 20v2M7 2v2M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2zM9 8h6a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1z")
   /// alphabet, character, text, font, typography, ai, artificial intelligence, machine learning
@@ -1672,9 +1680,9 @@ export extend IconData {
   /// report, marker, notification, warning, milestone, goal, notice, signal
   const flag_off: IconData = IconData("flag-off", path: "M16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528M2 2l20 20M4 22V4M7.656 2H8c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10.347")
   /// direction, movement, horizontal, leftward, leftwards, west, report, timeline
-  const flag_triangle_left: IconData = IconData("flag-triangle-left", path: "M18 22V2.8a.8.8 0 0 0-1.17-.71L5.45 7.78a.8.8 0 0 0 0 1.44L18 15.5", mirrored: true)
+  const flag_triangle_left: IconData = IconData("flag-triangle-left", path: "M18 22V2.8a.8.8 0 0 0-1.17-.71L5.45 7.78a.8.8 0 0 0 0 1.44L18 15.5")
   /// direction, movement, horizontal, rightward, rightwards, east, report, timeline
-  const flag_triangle_right: IconData = IconData("flag-triangle-right", path: "M6 22V2.8a.8.8 0 0 1 1.17-.71l11.38 5.69a.8.8 0 0 1 0 1.44L6 15.5", mirrored: true)
+  const flag_triangle_right: IconData = IconData("flag-triangle-right", path: "M6 22V2.8a.8.8 0 0 1 1.17-.71l11.38 5.69a.8.8 0 0 1 0 1.44L6 15.5")
   /// heat, burn, light, glow, ignite, passion, ember, fire
   const flame: IconData = IconData("flame", path: "M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4")
   /// campfire, camping, wilderness, outdoors, lit, warmth, wood, twigs
@@ -1970,7 +1978,7 @@ export extend IconData {
   /// bag, baggage, carry, clutch, fashion, luggage, purse, tote
   const handbag: IconData = IconData("handbag", path: "M2.048 18.566A2 2 0 0 0 4 21h16a2 2 0 0 0 1.952-2.434l-2-9A2 2 0 0 0 18 8H6a2 2 0 0 0-1.952 1.566zM8 11V6a4 4 0 0 1 8 0v5")
   /// position, placement, bottom, bottommost, bottom edge, lower edge, lower, below
-  const handle_bottom_right: IconData = IconData("handle-bottom-right", path: "M21 8 8 21M21 15l-6 6", mirrored: true)
+  const handle_bottom_right: IconData = IconData("handle-bottom-right", path: "M21 8 8 21M21 15l-6 6")
   /// prayer, namaste, anjali mudra, blessing, worship, spiritual, religious, please
   const hands_folded: IconData = IconData("hands-folded", path: "M12 14V4a2 2 0 0 0-4 0v3c0 1.5-1 3-1 4v1c0 1-.667 1.667-1 2l-3.5 3.5M12 4a2 2 0 0 1 4 0v3c0 1.5 1 3 1 4v1c0 1 .667 1.667 1 2l3.5 3.5M17.5 21.5l-4.328-4.328A4 4 0 0 1 12 14.343a4 4 0 0 1-1.172 2.829L6.5 21.5M2 17l5 5M22 17l-5 5")
   /// agreement, partnership, deal, business, assistance, cooperation, friendship, union
@@ -2058,9 +2066,9 @@ export extend IconData {
   /// home, living, building, residence, architecture, homepage; formerly home
   const house: IconData = IconData("house", path: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
   /// home, living, building, residence, architecture, homepage, direction, movement
-  const house_arrow_left: IconData = IconData("house-arrow-left", path: "M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354M18 15l-3 3M21 18h-6l3 3M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485", mirrored: true)
+  const house_arrow_left: IconData = IconData("house-arrow-left", path: "M12.343 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v2.354M18 15l-3 3M21 18h-6l3 3M9 21v-8a1 1 0 0 1 1-.999h4a1 1 0 0 1 .857.485")
   /// home, living, building, residence, architecture, homepage, direction, movement
-  const house_arrow_right: IconData = IconData("house-arrow-right", path: "M12.353 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v2.344M14.87 12.508A1 1 0 0 0 14 12h-4a1 1 0 0 0-1 1v8M17.999 21l3-3h-6M20.999 18l-3-3", mirrored: true)
+  const house_arrow_right: IconData = IconData("house-arrow-right", path: "M12.353 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v2.344M14.87 12.508A1 1 0 0 0 14 12h-4a1 1 0 0 0-1 1v8M17.999 21l3-3h-6M20.999 18l-3-3")
   /// home, living, building, residence, architecture, homepage, cog, cogwheel
   const house_cog: IconData = IconData("house-cog", path: "M10.584 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.527l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10.001v.583M14 12h-4a1 1 0 0 0-1 1v8M14.305 19.53l.923-.382M15.229 16.852l-.924-.383M16.852 15.228l-.383-.923M16.852 20.773l-.383.924M19.148 15.228l.383-.923M19.53 21.697l-.382-.924M20.773 16.852l.922-.383M20.773 19.148l.922.383M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// home, living, building, residence, architecture, homepage, earthquake, quake
@@ -2208,7 +2216,7 @@ export extend IconData {
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const layout_arrow_down: IconData = IconData("layout-arrow-down", path: "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM18 3v18M21 18l-3 3-3-3")
   /// direction, movement, horizontal, rightward, rightwards, east, layout, flex
-  const layout_arrow_right: IconData = IconData("layout-arrow-right", path: "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM3 18h18M18 21l3-3-3-3", mirrored: true)
+  const layout_arrow_right: IconData = IconData("layout-arrow-right", path: "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM3 18h18M18 21l3-3-3-3")
   /// masonry, brick
   const layout_dashboard: IconData = IconData("layout-dashboard", path: "M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1zM15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1zM4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z")
   /// layout, freeform, free, absolute, position, auto layout, unaligned, scattered
@@ -2222,7 +2230,7 @@ export extend IconData {
   /// text, typography, typesetting, formatting, writing, lines, paragraph, todo
   const layout_list: IconData = IconData("layout-list", path: "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM14 4h7M14 9h7M14 15h7M14 20h7", mirrored: true)
   /// position, placement, left, left edge, leftmost, left side, horizontal, inline
-  const layout_panel_left: IconData = IconData("layout-panel-left", path: "M4 3h5a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-16a1 1 0 0 1 1 -1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1z", mirrored: true)
+  const layout_panel_left: IconData = IconData("layout-panel-left", path: "M4 3h5a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-16a1 1 0 0 1 1 -1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1z")
   /// position, placement, top, topmost, top edge, upper edge, upper, above
   const layout_panel_top: IconData = IconData("layout-panel-top", path: "M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1z")
   /// window, webpage, block, section
@@ -2316,9 +2324,9 @@ export extend IconData {
   /// code, version, control, station, waypoint, start, first
   const line_dot_bottom_vertical: IconData = IconData("line-dot-bottom-vertical", path: "M12 3v12M9 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// direction, movement, horizontal, leftward, leftwards, west, line, left
-  const line_dot_left_horizontal: IconData = IconData("line-dot-left-horizontal", path: "M9 12h12M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", mirrored: true)
+  const line_dot_left_horizontal: IconData = IconData("line-dot-left-horizontal", path: "M9 12h12M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// direction, movement, horizontal, rightward, rightwards, east, code, version control
-  const line_dot_right_horizontal: IconData = IconData("line-dot-right-horizontal", path: "M3 12h12M15 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", mirrored: true)
+  const line_dot_right_horizontal: IconData = IconData("line-dot-right-horizontal", path: "M3 12h12M15 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// arrow, pointer, direction, indicator, code, version, control, waypoint
   const line_dot_top_vertical: IconData = IconData("line-dot-top-vertical", path: "M12 9v12M9 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// alphabet, character, text, font, typography, leading, letters, characters
@@ -2498,9 +2506,9 @@ export extend IconData {
   /// margin, design, style, padding, spacing, gap, outer spacing, box model
   const margin_horizontal: IconData = IconData("margin-horizontal", path: "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM21 3v18M3 3v18")
   /// margin, design, style, padding, spacing, gap, outer spacing, box model
-  const margin_left: IconData = IconData("margin-left", path: "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM3 3v18", mirrored: true)
+  const margin_left: IconData = IconData("margin-left", path: "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM3 3v18")
   /// margin, design, style, padding, spacing, gap, outer spacing, box model
-  const margin_right: IconData = IconData("margin-right", path: "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM21 3v18", mirrored: true)
+  const margin_right: IconData = IconData("margin-right", path: "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM21 3v18")
   /// margin, design, style, padding, spacing, gap, outer spacing, box model
   const margin_top: IconData = IconData("margin-top", path: "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM3 3h18")
   /// margin, design, style, padding, spacing, gap, outer spacing, box model
@@ -2714,21 +2722,21 @@ export extend IconData {
   /// arrows, direction, movement, vertical, downward, downwards, south, descend
   const move_down: IconData = IconData("move-down", path: "M8 18l4 4 4-4M12 2v20")
   /// arrows, direction, movement, diagonal, southwest, south-west, south west
-  const move_down_left: IconData = IconData("move-down-left", path: "M11 19H5v-6M19 5 5 19", mirrored: true)
+  const move_down_left: IconData = IconData("move-down-left", path: "M11 19H5v-6M19 5 5 19")
   /// arrows, direction, movement, diagonal, southeast, south-east, south east
-  const move_down_right: IconData = IconData("move-down-right", path: "M19 13v6h-6M5 5l14 14", mirrored: true)
+  const move_down_right: IconData = IconData("move-down-right", path: "M19 13v6h-6M5 5l14 14")
   /// double, arrow
   const move_horizontal: IconData = IconData("move-horizontal", path: "M18 8l4 4-4 4M2 12h20M6 8l-4 4 4 4")
   /// arrows, direction, movement, horizontal, leftward, leftwards, west, back
-  const move_left: IconData = IconData("move-left", path: "M6 8l-4 4 4 4M2 12h20", mirrored: true)
+  const move_left: IconData = IconData("move-left", path: "M6 8l-4 4 4 4M2 12h20")
   /// arrows, direction, movement, horizontal, rightward, rightwards, east, trend flat
-  const move_right: IconData = IconData("move-right", path: "M18 8l4 4-4 4M2 12h20", mirrored: true)
+  const move_right: IconData = IconData("move-right", path: "M18 8l4 4-4 4M2 12h20")
   /// arrows, direction, movement, vertical, upward, upwards, north, ascend
   const move_up: IconData = IconData("move-up", path: "M8 6l4-4 4 4M12 2v20")
   /// arrows, direction, movement, diagonal, northwest, north-west, north west
-  const move_up_left: IconData = IconData("move-up-left", path: "M5 11V5h6M5 5l14 14", mirrored: true)
+  const move_up_left: IconData = IconData("move-up-left", path: "M5 11V5h6M5 5l14 14")
   /// arrows, direction, movement, diagonal, northeast, north-east, north east
-  const move_up_right: IconData = IconData("move-up-right", path: "M13 5h6v6M19 5 5 19", mirrored: true)
+  const move_up_right: IconData = IconData("move-up-right", path: "M13 5h6v6M19 5 5 19")
   /// double, arrow
   const move_vertical: IconData = IconData("move-vertical", path: "M12 2v20M8 18l4 4 4-4M8 6l4-4 4 4")
   /// location, travel
@@ -2796,7 +2804,7 @@ export extend IconData {
   /// box, container, storage, sealed, delivery, undelivered, unopened, packed
   const package_2: IconData = IconData("package-2", path: "M12 3v6M16.76 3a2 2 0 0 1 1.8 1.1l2.23 4.479a2 2 0 0 1 .21.891V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9.472a2 2 0 0 1 .211-.894L5.45 4.1A2 2 0 0 1 7.24 3zM3.054 9.013h17.893")
   /// box, container, storage, sealed, delivery, undelivered, unopened, packed
-  const package_arrow_bend_up_left: IconData = IconData("package-arrow-bend-up-left", path: "M12 15.343V12l8.71-5M17 22l-3-3 3-3M21 15V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4M22 22v-1a2 2 0 0 0-2-2h-6M3.29 7 12 12M7.5 4.27l9 5.15", mirrored: true)
+  const package_arrow_bend_up_left: IconData = IconData("package-arrow-bend-up-left", path: "M12 15.343V12l8.71-5M17 22l-3-3 3-3M21 15V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4M22 22v-1a2 2 0 0 0-2-2h-6M3.29 7 12 12M7.5 4.27l9 5.15")
   /// box, container, storage, sealed, delivery, undelivered, unopened, packed
   const package_check: IconData = IconData("package-check", path: "M12 22V12M16 17l2 2 4-4M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753M3.29 7 12 12l8.71-5M7.5 4.27l8.997 5.148")
   /// box, container, storage, sealed, delivery, undelivered, unopened, packed
@@ -2836,23 +2844,23 @@ export extend IconData {
   /// position, placement, bottom, bottommost, bottom edge, lower edge, lower, below
   const panel_bottom_open: IconData = IconData("panel-bottom-open", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM3 15h18M9 10l3-3 3 3")
   /// position, placement, left, left edge, leftmost, left side, horizontal, inline; formerly sidebar
-  const panel_left: IconData = IconData("panel-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18", mirrored: true)
+  const panel_left: IconData = IconData("panel-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18")
   /// position, placement, left, left edge, leftmost, left side, horizontal, inline; formerly sidebar_close
-  const panel_left_close: IconData = IconData("panel-left-close", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18M16 15l-3-3 3-3", mirrored: true)
+  const panel_left_close: IconData = IconData("panel-left-close", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18M16 15l-3-3 3-3")
   /// position, placement, left, left edge, leftmost, left side, horizontal, inline; formerly panel_left_inactive
-  const panel_left_dashed: IconData = IconData("panel-left-dashed", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 14v1M9 19v2M9 3v2M9 9v1", mirrored: true)
+  const panel_left_dashed: IconData = IconData("panel-left-dashed", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 14v1M9 19v2M9 3v2M9 9v1")
   /// position, placement, left, left edge, leftmost, left side, horizontal, inline; formerly sidebar_open
-  const panel_left_open: IconData = IconData("panel-left-open", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18M14 9l3 3-3 3", mirrored: true)
+  const panel_left_open: IconData = IconData("panel-left-open", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18M14 9l3 3-3 3")
   /// position, placement, left, left edge, leftmost, left side, horizontal, inline
   const panel_left_right_dashed: IconData = IconData("panel-left-right-dashed", path: "M15 10V9M15 15v-1M15 21v-2M15 5V3M9 10V9M9 15v-1M9 21v-2M9 5V3M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// position, placement, right, right edge, rightmost, right side, horizontal, inline
-  const panel_right: IconData = IconData("panel-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM15 3v18", mirrored: true)
+  const panel_right: IconData = IconData("panel-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM15 3v18")
   /// position, placement, right, right edge, rightmost, right side, horizontal, inline
-  const panel_right_close: IconData = IconData("panel-right-close", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM15 3v18M8 9l3 3-3 3", mirrored: true)
+  const panel_right_close: IconData = IconData("panel-right-close", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM15 3v18M8 9l3 3-3 3")
   /// position, placement, right, right edge, rightmost, right side, horizontal, inline; formerly panel_right_inactive
-  const panel_right_dashed: IconData = IconData("panel-right-dashed", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM15 14v1M15 19v2M15 3v2M15 9v1", mirrored: true)
+  const panel_right_dashed: IconData = IconData("panel-right-dashed", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM15 14v1M15 19v2M15 3v2M15 9v1")
   /// position, placement, right, right edge, rightmost, right side, horizontal, inline
-  const panel_right_open: IconData = IconData("panel-right-open", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM15 3v18M10 15l-3-3 3-3", mirrored: true)
+  const panel_right_open: IconData = IconData("panel-right-open", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM15 3v18M10 15l-3-3 3-3")
   /// position, placement, top, topmost, top edge, upper edge, upper, above
   const panel_top: IconData = IconData("panel-top", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM3 9h18")
   /// position, placement, top, topmost, top edge, upper edge, upper, above
@@ -2864,11 +2872,11 @@ export extend IconData {
   /// position, placement, top, topmost, top edge, upper edge, upper, above
   const panel_top_open: IconData = IconData("panel-top-open", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM3 9h18M15 14l-3 3-3-3")
   /// position, placement, bottom, bottommost, bottom edge, lower edge, lower, below
-  const panels_left_bottom: IconData = IconData("panels-left-bottom", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18M9 15h12", mirrored: true)
+  const panels_left_bottom: IconData = IconData("panels-left-bottom", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18M9 15h12")
   /// position, placement, bottom, bottommost, bottom edge, lower edge, lower, below
-  const panels_right_bottom: IconData = IconData("panels-right-bottom", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM3 15h12M15 3v18", mirrored: true)
+  const panels_right_bottom: IconData = IconData("panels-right-bottom", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM3 15h12M15 3v18")
   /// position, placement, top, topmost, top edge, upper edge, upper, above; formerly layout
-  const panels_top_left: IconData = IconData("panels-top-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM3 9h18M9 21V9", mirrored: true)
+  const panels_top_left: IconData = IconData("panels-top-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM3 9h18M9 21V9")
   /// storage, package, lunch, takeout, eco-friendly, kraft, retail, doggy bag
   const paper_bag: IconData = IconData("paper-bag", path: "M5.364 3.848C4 6 3 9.652 3 12.652V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5c0-2.334-1.816-4.668-2.622-7.002M7 3h11.379a2 2 0 0 1 1.789 1.106l.723 1.447A1 1 0 0 1 19.997 7h-8.525a2 2 0 0 1-1.789-1.106L8.79 4.105a2 2 0 1 0-3.579 1.789l2.261 4.522A5 5 0 0 1 8 12.652V21")
   /// attachment, file
@@ -3200,7 +3208,7 @@ export extend IconData {
   /// path, journey, planner, points, stops, stations, direction, right
   const route: IconData = IconData("route", path: "M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15M15 19a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM3 5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// path, journey, planner, points, stops, stations, direction, right
-  const route_arrow_right: IconData = IconData("route-arrow-right", path: "M18 22l3-3-3-3M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H21M3 5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", mirrored: true)
+  const route_arrow_right: IconData = IconData("route-arrow-right", path: "M18 22l3-3-3-3M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H21M3 5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// path, journey, planner, points, stops, stations, direction, right
   const route_off: IconData = IconData("route-off", path: "M3 19a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM9 19h8.5c.4 0 .9-.1 1.3-.2M5.2 5.2A3.5 3.53 0 0 0 6.5 12H12M2 2l20 20M21 15.3a3.5 3.5 0 0 0-3.3-3.3M15 5h-4.3M15 5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z")
   /// computer, server, cloud
@@ -3358,7 +3366,7 @@ export extend IconData {
   /// shield, privacy, safeguard, security, cybersecurity, secure, safety, protection
   const shield: IconData = IconData("shield", path: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z")
   /// shield, privacy, safeguard, security, cybersecurity, secure, safety, protection
-  const shield_arrow_right_enter: IconData = IconData("shield-arrow-right-enter", path: "M4 12h8M4 8V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01c-3.231-1.116-6.06-2.868-7.17-5.927M9 15l3-3-3-3", mirrored: true)
+  const shield_arrow_right_enter: IconData = IconData("shield-arrow-right-enter", path: "M4 12h8M4 8V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01c-3.231-1.116-6.06-2.868-7.17-5.927M9 15l3-3-3-3")
   /// shield, privacy, safeguard, security, cybersecurity, secure, safety, protection
   const shield_ban: IconData = IconData("shield-ban", path: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM4.243 5.21l14.39 12.472")
   /// shield, privacy, safeguard, security, cybersecurity, secure, safety, protection
@@ -3528,29 +3536,29 @@ export extend IconData {
   /// direction, movement, vertical, downward, downwards, south, descend, page down
   const square_arrow_down_exit: IconData = IconData("square-arrow-down-exit", path: "M12 11v10M17.67 21H19a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h1.33M8 17l4 4 4-4")
   /// direction, movement, diagonal, southwest, south-west, south west, sign, keyboard; formerly arrow_down_left_square
-  const square_arrow_down_left: IconData = IconData("square-arrow-down-left", path: "M15 15H9l6-6M9 15V9M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z", mirrored: true)
+  const square_arrow_down_left: IconData = IconData("square-arrow-down-left", path: "M15 15H9l6-6M9 15V9M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// direction, movement, diagonal, southwest, south-west, south west, in, inside
-  const square_arrow_down_left_enter: IconData = IconData("square-arrow-down-left-enter", path: "M11 7v6h6M20 4l-9 9M21 8.67V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.33", mirrored: true)
+  const square_arrow_down_left_enter: IconData = IconData("square-arrow-down-left-enter", path: "M11 7v6h6M20 4l-9 9M21 8.67V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.33")
   /// direction, movement, diagonal, southwest, south-west, south west, out, outside; formerly arrow_down_left_from_square, square_arrow_out_down_left
-  const square_arrow_down_left_exit: IconData = IconData("square-arrow-down-left-exit", path: "M13 21h6a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6M3 21l9-9M9 21H3v-6", mirrored: true)
+  const square_arrow_down_left_exit: IconData = IconData("square-arrow-down-left-exit", path: "M13 21h6a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6M3 21l9-9M9 21H3v-6")
   /// direction, movement, diagonal, southeast, south-east, south east, sign, keyboard; formerly arrow_down_right_square
-  const square_arrow_down_right: IconData = IconData("square-arrow-down-right", path: "M15 15 9 9M9 15h6V9M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z", mirrored: true)
+  const square_arrow_down_right: IconData = IconData("square-arrow-down-right", path: "M15 15 9 9M9 15h6V9M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// direction, movement, diagonal, southeast, south-east, south east, in, inside
-  const square_arrow_down_right_enter: IconData = IconData("square-arrow-down-right-enter", path: "M13 7v6H7M4 4l9 9M8.67 3H19a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.67", mirrored: true)
+  const square_arrow_down_right_enter: IconData = IconData("square-arrow-down-right-enter", path: "M13 7v6H7M4 4l9 9M8.67 3H19a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.67")
   /// direction, movement, diagonal, southeast, south-east, south east, out, outside; formerly arrow_down_right_from_square, square_arrow_out_down_right
-  const square_arrow_down_right_exit: IconData = IconData("square-arrow-down-right-exit", path: "M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6M21 21l-9-9M21 15v6h-6", mirrored: true)
+  const square_arrow_down_right_exit: IconData = IconData("square-arrow-down-right-exit", path: "M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6M21 21l-9-9M21 15v6h-6")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding; formerly arrow_left_square
-  const square_arrow_left: IconData = IconData("square-arrow-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM12 8l-4 4 4 4M16 12H8", mirrored: true)
+  const square_arrow_left: IconData = IconData("square-arrow-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM12 8l-4 4 4 4M16 12H8")
   /// direction, movement, horizontal, leftward, leftwards, west, in, inside
-  const square_arrow_left_enter: IconData = IconData("square-arrow-left-enter", path: "M15 8l-4 4 4 4M21 12H11M21 16v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3", mirrored: true)
+  const square_arrow_left_enter: IconData = IconData("square-arrow-left-enter", path: "M15 8l-4 4 4 4M21 12H11M21 16v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3")
   /// direction, movement, horizontal, leftward, leftwards, west, out, outside
-  const square_arrow_left_exit: IconData = IconData("square-arrow-left-exit", path: "M13 12H3M3 17.67V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v1.33M7 8l-4 4 4 4", mirrored: true)
+  const square_arrow_left_exit: IconData = IconData("square-arrow-left-exit", path: "M13 12H3M3 17.67V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v1.33M7 8l-4 4 4 4")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following; formerly arrow_right_square
-  const square_arrow_right: IconData = IconData("square-arrow-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM8 12h8M12 16l4-4-4-4", mirrored: true)
+  const square_arrow_right: IconData = IconData("square-arrow-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM8 12h8M12 16l4-4-4-4")
   /// direction, movement, horizontal, rightward, rightwards, east, in, inside
-  const square_arrow_right_enter: IconData = IconData("square-arrow-right-enter", path: "M3 12h10M3 8V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3M9 16l4-4-4-4", mirrored: true)
+  const square_arrow_right_enter: IconData = IconData("square-arrow-right-enter", path: "M3 12h10M3 8V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3M9 16l4-4-4-4")
   /// direction, movement, horizontal, rightward, rightwards, east, out, outside
-  const square_arrow_right_exit: IconData = IconData("square-arrow-right-exit", path: "M11 12h10M17 16l4-4-4-4M21 6.33V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-1.33", mirrored: true)
+  const square_arrow_right_exit: IconData = IconData("square-arrow-right-exit", path: "M11 12h10M17 16l4-4-4-4M21 6.33V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-1.33")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up; formerly arrow_up_square
   const square_arrow_up: IconData = IconData("square-arrow-up", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM16 12l-4-4-4 4M12 16V8")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
@@ -3558,17 +3566,17 @@ export extend IconData {
   /// direction, movement, vertical, upward, upwards, north, ascend, page up
   const square_arrow_up_exit: IconData = IconData("square-arrow-up-exit", path: "M12 13V3M16 7l-4-4-4 4M6.33 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1.33")
   /// direction, movement, diagonal, northwest, north-west, north west, sign, keyboard; formerly arrow_up_left_square
-  const square_arrow_up_left: IconData = IconData("square-arrow-up-left", path: "M15 15 9 9M9 15V9h6M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z", mirrored: true)
+  const square_arrow_up_left: IconData = IconData("square-arrow-up-left", path: "M15 15 9 9M9 15V9h6M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// direction, movement, diagonal, northwest, north-west, north west, in, inside
-  const square_arrow_up_left_enter: IconData = IconData("square-arrow-up-left-enter", path: "M15.33 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10.33M17 11h-6v6M20 20l-9-9", mirrored: true)
+  const square_arrow_up_left_enter: IconData = IconData("square-arrow-up-left-enter", path: "M15.33 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10.33M17 11h-6v6M20 20l-9-9")
   /// direction, movement, diagonal, northwest, north-west, north west, out, outside; formerly arrow_up_left_from_square, square_arrow_out_up_left
-  const square_arrow_up_left_exit: IconData = IconData("square-arrow-up-left-exit", path: "M13 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6M3 3l9 9M3 9V3h6", mirrored: true)
+  const square_arrow_up_left_exit: IconData = IconData("square-arrow-up-left-exit", path: "M13 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6M3 3l9 9M3 9V3h6")
   /// direction, movement, diagonal, northeast, north-east, north east, sign, keyboard; formerly arrow_up_right_square
-  const square_arrow_up_right: IconData = IconData("square-arrow-up-right", path: "M15 15V9H9M9 15l6-6M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z", mirrored: true)
+  const square_arrow_up_right: IconData = IconData("square-arrow-up-right", path: "M15 15V9H9M9 15l6-6M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// direction, movement, diagonal, northeast, north-east, north east, in, inside
-  const square_arrow_up_right_enter: IconData = IconData("square-arrow-up-right-enter", path: "M13 17v-6H7M3 15.33V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8.67M4 20l9-9", mirrored: true)
+  const square_arrow_up_right_enter: IconData = IconData("square-arrow-up-right-enter", path: "M13 17v-6H7M3 15.33V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8.67M4 20l9-9")
   /// direction, movement, diagonal, northeast, north-east, north east, out, outside; formerly arrow_up_right_from_square, square_arrow_out_up_right
-  const square_arrow_up_right_exit: IconData = IconData("square-arrow-up-right-exit", path: "M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6M21 3l-9 9M15 3h6v6", mirrored: true)
+  const square_arrow_up_right_exit: IconData = IconData("square-arrow-up-right-exit", path: "M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6M21 3l-9 9M15 3h6v6")
   /// password, secret, access, key, multiply, multiplication, glob pattern, wildcard; formerly asterisk_square
   const square_asterisk: IconData = IconData("square-asterisk", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM12 8v8M8.5 14l7-4M8.5 10l7 4")
   /// dashed, dotted, broken line, reflect, flip, mirror, alignment, centerline; formerly flip_vertical, square_centerline_dashed_vertical
@@ -3592,17 +3600,17 @@ export extend IconData {
   /// direction, movement, vertical, downward, downwards, south, descend, page down; formerly chevron_down_square
   const square_chevron_down: IconData = IconData("square-chevron-down", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM16 10l-4 4-4-4")
   /// direction, movement, horizontal, leftward, leftwards, west, navigation, preceding; formerly chevron_left_square
-  const square_chevron_left: IconData = IconData("square-chevron-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM14 16l-4-4 4-4", mirrored: true)
+  const square_chevron_left: IconData = IconData("square-chevron-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM14 16l-4-4 4-4")
   /// direction, movement, horizontal, rightward, rightwards, east, navigation, following; formerly chevron_right_square
-  const square_chevron_right: IconData = IconData("square-chevron-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM10 8l4 4-4 4", mirrored: true)
+  const square_chevron_right: IconData = IconData("square-chevron-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM10 8l4 4-4 4")
   /// direction, movement, vertical, upward, upwards, north, ascend, page up; formerly chevron_up_square
   const square_chevron_up: IconData = IconData("square-chevron-up", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM8 14l4-4 4 4")
   /// bottom, descend, page, page down, scroll, jump, south, caret
   const square_chevrons_down: IconData = IconData("square-chevrons-down", path: "M9 14l3 3 3-3M9 8l3 3 3-3M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// previous, back, rewind, backward, first, beginning, start, west
-  const square_chevrons_left: IconData = IconData("square-chevrons-left", path: "M10 9l-3 3 3 3M16 9l-3 3 3 3M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z", mirrored: true)
+  const square_chevrons_left: IconData = IconData("square-chevrons-left", path: "M10 9l-3 3 3 3M16 9l-3 3 3 3M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// next, forward, skip, fast forward, last, end, east, music
-  const square_chevrons_right: IconData = IconData("square-chevrons-right", path: "M14 15l3-3-3-3M8 15l3-3-3-3M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z", mirrored: true)
+  const square_chevrons_right: IconData = IconData("square-chevrons-right", path: "M14 15l3-3-3-3M8 15l3-3-3-3M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// top, ascend, page, page up, back to top, scroll, jump, north
   const square_chevrons_up: IconData = IconData("square-chevrons-up", path: "M15 10l-3-3-3 3M15 16l-3-3-3 3M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2z")
   /// coding, programming, development, developer, dev, gist, source, html; formerly code_square
@@ -3718,9 +3726,9 @@ export extend IconData {
   /// padding, design, style, margin, spacing, gap, inner spacing, box model
   const square_padding_horizontal: IconData = IconData("square-padding-horizontal", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM17 16V8M7 16V8")
   /// padding, design, style, margin, spacing, gap, inner spacing, box model
-  const square_padding_left: IconData = IconData("square-padding-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM7 16V8", mirrored: true)
+  const square_padding_left: IconData = IconData("square-padding-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM7 16V8")
   /// padding, design, style, margin, spacing, gap, inner spacing, box model
-  const square_padding_right: IconData = IconData("square-padding-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM17 16V8", mirrored: true)
+  const square_padding_right: IconData = IconData("square-padding-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM17 16V8")
   /// padding, design, style, margin, spacing, gap, inner spacing, box model
   const square_padding_top: IconData = IconData("square-padding-top", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM8 7h8")
   /// padding, design, style, margin, spacing, gap, inner spacing, box model
@@ -3770,21 +3778,21 @@ export extend IconData {
   /// text, typography, typesetting, formatting, writing, lines, paragraph, position
   const square_text_align_bottom_center: IconData = IconData("square-text-align-bottom-center", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM8 13h8M10 17h4")
   /// text, typography, typesetting, formatting, writing, lines, paragraph, position
-  const square_text_align_bottom_left: IconData = IconData("square-text-align-bottom-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM7 13h8M7 17h3", mirrored: true)
+  const square_text_align_bottom_left: IconData = IconData("square-text-align-bottom-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM7 13h8M7 17h3")
   /// text, typography, typesetting, formatting, writing, lines, paragraph, position
-  const square_text_align_bottom_right: IconData = IconData("square-text-align-bottom-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 13h8M13 17h4", mirrored: true)
+  const square_text_align_bottom_right: IconData = IconData("square-text-align-bottom-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 13h8M13 17h4")
   /// text, typography, typesetting, formatting, writing, lines, paragraph, center
   const square_text_align_middle_center: IconData = IconData("square-text-align-middle-center", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM8 10h8M10 14h4")
   /// text, typography, typesetting, formatting, writing, lines, paragraph, center
-  const square_text_align_middle_left: IconData = IconData("square-text-align-middle-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM7 10h8M7 14h3", mirrored: true)
+  const square_text_align_middle_left: IconData = IconData("square-text-align-middle-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM7 10h8M7 14h3")
   /// text, typography, typesetting, formatting, writing, lines, paragraph, center
-  const square_text_align_middle_right: IconData = IconData("square-text-align-middle-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 10h8M13 14h4", mirrored: true)
+  const square_text_align_middle_right: IconData = IconData("square-text-align-middle-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 10h8M13 14h4")
   /// text, typography, typesetting, formatting, writing, lines, paragraph, position
   const square_text_align_top_center: IconData = IconData("square-text-align-top-center", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM8 7h8M10 11h4")
   /// text, typography, typesetting, formatting, writing, lines, paragraph, position
-  const square_text_align_top_left: IconData = IconData("square-text-align-top-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM7 7h8M7 11h3", mirrored: true)
+  const square_text_align_top_left: IconData = IconData("square-text-align-top-left", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM7 7h8M7 11h3")
   /// text, typography, typesetting, formatting, writing, lines, paragraph, position
-  const square_text_align_top_right: IconData = IconData("square-text-align-top-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 7h8M13 11h4", mirrored: true)
+  const square_text_align_top_right: IconData = IconData("square-text-align-top-right", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 7h8M13 11h4")
   /// user, people, identity, individual, personal, person, account, contact; formerly user_square
   const square_user: IconData = IconData("square-user", path: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 10a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM7 21v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2")
   /// user, people, identity, individual, personal, person, account, contact; formerly user_square_2
@@ -3806,9 +3814,9 @@ export extend IconData {
   /// animal, rodent, pet, pest, nuts, retrieve, updates, storage
   const squirrel: IconData = IconData("squirrel", path: "M15.236 22a3 3 0 0 0-2.2-5M16 20a3 3 0 0 1 3-3h1a2 2 0 0 0 2-2v-2a4 4 0 0 0-4-4V4M18 13h.01M18 6a4 4 0 0 0-4 4 7 7 0 0 0-7 7c0-5 4-5 4-10.5a4.5 4.5 0 1 0-9 0 2.5 2.5 0 0 0 5 0C7 10 3 11 3 17c0 2.8 2.2 5 5 5h10")
   /// steps, stairwell, staircase, descending, downstairs, floor, level, wayfinding
-  const stairs_arrow_down_left: IconData = IconData("stairs-arrow-down-left", path: "M2 21h4a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1h3a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1h3a1 1 0 0 0 1-1V7a1 1 0 0 1 1-1h4M3 9l6-6M7 9H3V5", mirrored: true)
+  const stairs_arrow_down_left: IconData = IconData("stairs-arrow-down-left", path: "M2 21h4a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1h3a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1h3a1 1 0 0 0 1-1V7a1 1 0 0 1 1-1h4M3 9l6-6M7 9H3V5")
   /// steps, stairwell, staircase, ascending, upstairs, floor, level, wayfinding
-  const stairs_arrow_up_right: IconData = IconData("stairs-arrow-up-right", path: "M2 21h4a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1h3a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1h3a1 1 0 0 0 1-1V7a1 1 0 0 1 1-1h4M5 3h4v4M9 3 3 9", mirrored: true)
+  const stairs_arrow_up_right: IconData = IconData("stairs-arrow-up-right", path: "M2 21h4a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1h3a1 1 0 0 0 1-1v-3a1 1 0 0 1 1-1h3a1 1 0 0 0 1-1V7a1 1 0 0 1 1-1h4M5 3h4v4M9 3 3 9")
   /// mark, print, clone, loyalty, library
   const stamp: IconData = IconData("stamp", path: "M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1zM5 22h14")
   /// starred, featured, favorite, favourite, save, wishlist, bookmark, highlight
@@ -4040,9 +4048,9 @@ export extend IconData {
   /// clock, time, hour, minute, second, timestamp, timer, duration
   const timer_reset: IconData = IconData("timer-reset", path: "M10 2h4M12 14v-4M4 13a8 8 0 0 1 8-7 8 8 0 1 1-5.3 14L4 17.6M9 17H4v5")
   /// position, placement, left, left edge, leftmost, left side, horizontal, inline
-  const toggle_left: IconData = IconData("toggle-left", path: "M6 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM9 5h6a7 7 0 0 1 7 7v0a7 7 0 0 1 -7 7h-6a7 7 0 0 1 -7 -7v0a7 7 0 0 1 7 -7z", mirrored: true)
+  const toggle_left: IconData = IconData("toggle-left", path: "M6 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM9 5h6a7 7 0 0 1 7 7v0a7 7 0 0 1 -7 7h-6a7 7 0 0 1 -7 -7v0a7 7 0 0 1 7 -7z")
   /// position, placement, right, right edge, rightmost, right side, horizontal, inline
-  const toggle_right: IconData = IconData("toggle-right", path: "M12 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM9 5h6a7 7 0 0 1 7 7v0a7 7 0 0 1 -7 7h-6a7 7 0 0 1 -7 -7v0a7 7 0 0 1 7 -7z", mirrored: true)
+  const toggle_right: IconData = IconData("toggle-right", path: "M12 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM9 5h6a7 7 0 0 1 7 7v0a7 7 0 0 1 -7 7h-6a7 7 0 0 1 -7 -7v0a7 7 0 0 1 7 -7z")
   /// toilet, potty, bathroom, washroom
   const toilet: IconData = IconData("toilet", path: "M7 12h13a1 1 0 0 1 1 1 5 5 0 0 1-5 5h-.598a.5.5 0 0 0-.424.765l1.544 2.47a.5.5 0 0 1-.424.765H5.402a.5.5 0 0 1-.424-.765L7 18M8 18a5 5 0 0 1-5-5V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8")
   /// grave, gravestone, headstone, cemetery, graveyard, death, memorial, funeral
@@ -4192,7 +4200,7 @@ export extend IconData {
   /// user, people, identity, individual, personal, person, account, contact; formerly user_2
   const user_round: IconData = IconData("user-round", path: "M7 8a5 5 0 1 0 10 0a5 5 0 1 0 -10 0zM20 21a8 8 0 0 0-16 0")
   /// user, people, identity, individual, personal, person, account, contact
-  const user_round_arrow_left: IconData = IconData("user-round-arrow-left", path: "M19 16l-3 3M2 21a8 8 0 0 1 12.664-6.5M22 19h-6l3 3M5 8a5 5 0 1 0 10 0a5 5 0 1 0 -10 0z", mirrored: true)
+  const user_round_arrow_left: IconData = IconData("user-round-arrow-left", path: "M19 16l-3 3M2 21a8 8 0 0 1 12.664-6.5M22 19h-6l3 3M5 8a5 5 0 1 0 10 0a5 5 0 1 0 -10 0z")
   /// user, people, identity, individual, personal, person, account, contact; formerly user_check_2
   const user_round_check: IconData = IconData("user-round-check", path: "M2 21a8 8 0 0 1 13.292-6M5 8a5 5 0 1 0 10 0a5 5 0 1 0 -10 0zM16 19l2 2 4-4")
   /// user, people, identity, individual, personal, person, account, contact

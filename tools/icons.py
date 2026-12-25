@@ -20,46 +20,33 @@ MEMBERS = {"name", "size", "path", "stroke", "fill_rule", "mirrored"}
 
 # Icons that are shown the other way round where the layout runs from right to left. Each one was looked at both ways.
 #
-# In: what points to a side, or has a side in its name, because Mosaic only knows start and end; undo, reply and send; the sound of a
-# loudspeaker; lists and lines of text that begin at one side.
-# Out: what looks wrong the other way round, even beside something that points, such as letters, digits, check marks, notes and clocks;
-# the signs of players, which are the same everywhere; pictures of things, such as a page or a truck; the buttons of a mouse; `pilcrow_left`
-# and `pilcrow_right`, which stand for the two directions themselves; `decimals_…`, because numbers run from left to right in every language.
-# `clock_arrow_left` and the like are in, because the arrow says what is meant.
+# In: what points along a line; undo, reply and send; the sound of a loudspeaker; lists and lines of text that begin at one side.
+# Out: what has `left` or `right` in its name, because it shows that side everywhere; what looks wrong the other way round, even beside
+# something that points, such as letters, digits, check marks, notes and clocks; the signs of players, which are the same everywhere; pictures
+# of things, such as a page or a truck; `decimals_…`, because numbers run from left to right in every language.
 MIRRORED = set(
     """
     align_end_vertical align_horizontal_distribute_end align_horizontal_distribute_start align_horizontal_justify_end
-    align_horizontal_justify_start align_start_vertical arrow_big_left arrow_big_left_dash arrow_big_right arrow_big_right_dash
-    arrow_down_left arrow_down_narrow_wide arrow_down_right arrow_down_wide_narrow arrow_left arrow_left_from_line
-    arrow_left_to_line arrow_right arrow_right_from_line arrow_right_to_line arrow_up_left arrow_up_narrow_wide arrow_up_right
-    arrow_up_wide_narrow between_horizontal_end between_horizontal_start calendar_arrow_left calendar_arrow_right
-    calendar_chevrons_left calendar_chevrons_right chevron_first chevron_last chevron_left chevron_right chevrons_left
-    chevrons_right circle_arrow_down_left_exit circle_arrow_down_right_exit circle_arrow_left circle_arrow_right
-    circle_arrow_up_left_exit circle_arrow_up_right_exit circle_chevron_left circle_chevron_right circle_chevrons_left
-    circle_chevrons_right circle_list clipboard_list clock_arrow_left clock_arrow_right columns_2_plus_left columns_2_plus_right
-    corner_down_left corner_down_right corner_left_down corner_left_up corner_right_down corner_right_up corner_up_left
-    corner_up_right delete diagram_flow_horizontal external_link file_input file_output file_symlink flag_triangle_left
-    flag_triangle_right folder_input folder_output folder_symlink forward gallery_horizontal_end handle_bottom_right
-    house_arrow_left house_arrow_right layout_arrow_right layout_list layout_panel_left line_dot_left_horizontal
-    line_dot_right_horizontal list list_chevrons_down_up list_chevrons_up_down list_collapse list_end list_indent_decrease
-    list_indent_increase list_minus list_plus list_sort_ascending list_sort_descending list_start list_tree list_x list_x_corner
-    log_in log_out logs mail_send margin_left margin_right message_circle_reply message_square_reply message_square_share milestone
-    move_down_left move_down_right move_left move_right move_up_left move_up_right package_arrow_bend_up_left panel_left
-    panel_left_close panel_left_dashed panel_left_open panel_right panel_right_close panel_right_dashed panel_right_open
-    panels_left_bottom panels_right_bottom panels_top_left phone_forwarded phone_incoming phone_missed phone_outgoing redo redo_2
-    redo_dot reply reply_all route_arrow_right send send_horizontal shield_arrow_right_enter square_arrow_down_left
-    square_arrow_down_left_enter square_arrow_down_left_exit square_arrow_down_right square_arrow_down_right_enter
-    square_arrow_down_right_exit square_arrow_left square_arrow_left_enter square_arrow_left_exit square_arrow_right
-    square_arrow_right_enter square_arrow_right_exit square_arrow_up_left square_arrow_up_left_enter square_arrow_up_left_exit
-    square_arrow_up_right square_arrow_up_right_enter square_arrow_up_right_exit square_chevron_left square_chevron_right
-    square_chevrons_left square_chevrons_right square_list square_padding_left square_padding_right square_text_align_bottom_left
-    square_text_align_bottom_right square_text_align_middle_left square_text_align_middle_right square_text_align_top_left
-    square_text_align_top_right stairs_arrow_down_left stairs_arrow_up_right table_of_contents text_align_end text_align_justify_end
-    text_align_justify_start text_align_start text_cursor_input text_initial text_quote text_wrap toggle_left toggle_right
-    trending_down trending_up trending_up_down undo undo_2 undo_dot user_round_arrow_left volume volume_1 volume_2 volume_off
-    volume_x
+    align_horizontal_justify_start align_start_vertical arrow_down_narrow_wide arrow_down_wide_narrow arrow_up_narrow_wide
+    arrow_up_wide_narrow between_horizontal_end between_horizontal_start chevron_first chevron_last circle_list clipboard_list
+    delete diagram_flow_horizontal external_link file_input file_output file_symlink folder_input folder_output folder_symlink
+    forward gallery_horizontal_end layout_list list list_chevrons_down_up list_chevrons_up_down list_collapse list_end
+    list_indent_decrease list_indent_increase list_minus list_plus list_sort_ascending list_sort_descending list_start
+    list_tree list_x list_x_corner log_in log_out logs mail_send message_circle_reply message_square_reply
+    message_square_share milestone phone_forwarded phone_incoming phone_missed phone_outgoing redo redo_2 redo_dot reply
+    reply_all send send_horizontal square_list table_of_contents text_align_end text_align_justify_end
+    text_align_justify_start text_align_start text_cursor_input text_initial text_quote text_wrap trending_down trending_up
+    trending_up_down undo undo_2 undo_dot volume volume_1 volume_2 volume_off volume_x
     """.split()
 )
+
+# Drawings of Lucide with a second name, which says where they point along a line and not to which side. These are mirrored, too.
+ALONG_A_LINE = {
+    "arrow_back": ("arrow-left", "Back along the line, such as to the page before this one"),
+    "arrow_forward": ("arrow-right", "On along the line, such as to the next page"),
+    "chevron_back": ("chevron-left", "Back along the line, such as to the month before this one"),
+    "chevron_forward": ("chevron-right", "On along the line, such as into what a row of a list leads to"),
+}
 
 
 def num(value) -> str:
@@ -163,14 +150,28 @@ def main():
     unknown = MIRRORED - {identifier(name) for name in nodes}
     if unknown:
         raise SystemExit(f"these icons are gone, so look for their new names: {', '.join(sorted(unknown))}")
+    for name, second in ALONG_A_LINE.items():
+        if name in {identifier(name) for name in nodes}:
+            raise SystemExit(f"Lucide has an icon called {name} now")
+        nodes[name.replace("_", "-")] = nodes[second[0]]
+    follows = {side: name for name, (side, _) in ALONG_A_LINE.items()}
     for name, shapes in sorted(nodes.items()):
         path = "".join(shape(tag, attributes) for tag, attributes, *_ in shapes)
         path = re.sub(r"\s+", " ", path).strip()
         ident = identifier(name)
-        about = ", ".join(tags.get(name, [])[:8])
-        also = ", ".join(n.replace("-", "_") for n in other_names.get(name, []))
-        lines.append(f"  /// {about}{'; ' if about and also else ''}{f'formerly {also}' if also else ''}")
-        lines.append(f'  const {ident}: IconData = IconData("{name}", path: "{path}"{', mirrored: true' if ident in MIRRORED else ''})')
+        if ident in ALONG_A_LINE:
+            side, about = ALONG_A_LINE[ident]
+            other = side.replace("left", "?").replace("right", "left").replace("?", "right")
+            lines.append(f"  /// {about}: `.{identifier(side)}`, and `.{identifier(other)}` where lines begin on the right.")
+        else:
+            about = ", ".join(tags.get(name, [])[:8])
+            also = ", ".join(n.replace("-", "_") for n in other_names.get(name, []))
+            text = f"{about}{'; ' if about and also else ''}{f'formerly {also}' if also else ''}"
+            if name in follows:
+                text += f"; points to this side in every language, while `.{follows[name]}` follows the direction of the writing"
+            lines.append(f"  /// {text}")
+        is_mirrored = ident in MIRRORED or ident in ALONG_A_LINE
+        lines.append(f'  const {ident}: IconData = IconData("{name}", path: "{path}"{', mirrored: true' if is_mirrored else ''})')
     lines.append("}")
     out.write_text("\n".join(lines) + "\n")
     print(f"{len(nodes)} icons, {out.stat().st_size} bytes")

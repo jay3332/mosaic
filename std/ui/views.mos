@@ -423,8 +423,9 @@ export intrinsic component Icon {
   property data: IconData
   /// Thickness of its lines; the icon's own unless set. It grows and shrinks with the icon.
   property stroke_width: float = 0.0
-  /// Icons that point sideways, such as `.arrow_right`, are shown the other way round where the layout runs from right
-  /// to left. `false` keeps this one as it is.
+  /// Icons that point along a line, such as `.arrow_forward`, `.send` and `.undo`, are shown the other way round where the
+  /// layout runs from right to left. `false` keeps this one as it is. What is called left or right, such as
+  /// `.arrow_right`, always shows that side.
   property mirror: bool = true
 }
 

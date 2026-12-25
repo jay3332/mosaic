@@ -13,7 +13,7 @@ component Page {
   Scroll(size: .fill) {
     Column(pad: space.lg, pad_end: space.group, gap: space.lg, width: 480px) {
       Row(gap: space.sm) {
-        Button(icon: .arrow_right, on click => page += 1) { "Next" }
+        Button(icon: .arrow_forward, on click => page += 1) { "Next" }
         Text("Page $page")
         Spacer()
         Text(if direction is .right_to_left { "from the right" } else { "from the left" })

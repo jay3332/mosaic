@@ -358,7 +358,7 @@ component Rows {
     for item in items key item.id {
       let expanded = open == item.id
       Row(gap: space.sm, on click => open = if expanded { none } else { item.id }) {
-        Icon(if expanded { .chevron_down } else { .chevron_right })
+        Icon(if expanded { .chevron_down } else { .chevron_forward })
         item.name
       }
       if expanded { Text(item.detail) }
