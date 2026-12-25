@@ -81,6 +81,5 @@ pub fn through(wrap: impl FnOnce(Box<dyn Device>) -> Box<dyn Device>) -> Option<
     };
     #[cfg(any(target_arch = "wasm32", target_vendor = "apple"))]
     let made = Gpu::offscreen_through(wrap);
-    made.inspect_err(|reason| left_out(reason))
-        .ok()
+    made.inspect_err(|reason| left_out(reason)).ok()
 }
