@@ -1,7 +1,7 @@
 # Corrections for chapters 12 and 13: carets in wrapped lines, keys in gestures, passwords, and the sentences
 Status: working
-Updated: 2026-12-25 18:15 UTC
-Paths: `crates/mosaic_text/src/paragraph` and `src/style.rs`, `crates/mosaic_check/src/body` (`gesture.rs`, `assigned.rs`, `async_.rs`, `view/answer.rs`, `view/handler.rs`, `view/sheet.rs`, one line in `view/call.rs`), `crates/mosaic_scene/src/edit/texts.rs`, their tests, `spec/src/chapters/12-text.typ` and `13-input.typ`, sentences in `docs/design/language.md`, `std/core/style.mos` and `std/ui/views.mos`, and this report
+Updated: 2026-12-25 18:46 UTC
+Paths: `crates/mosaic_text/src/paragraph` and `src/style.rs`, `crates/mosaic_check/src/body` (`gesture.rs`, `assigned.rs`, `async_.rs`, `view/answer.rs`, `view/handler.rs`, `view/sheet.rs`, one line in `view/call.rs`), `crates/mosaic_scene/src/edit/texts.rs`, their tests, `spec/src/chapters/12-text.typ` and `13-input.typ`, one line in `crates/mosaic_js/runtime/src/event.js`, a few in `crates/mosaic_shell/src/windows/input.rs`, sentences in `docs/design/language.md`, `std/core/style.mos` and `std/ui/views.mos`, and this report
 
 *Taken over by the fourth machine on 25 December, 18:05 UTC.*
 
@@ -18,6 +18,7 @@ The findings are those of [`attack-12-13.md`](attack-12-13.md). Here are the sev
 | 12-13.8 | For `claim` as a statement, the certain fix wrote a function that nobody calls | `claim()` where the value would be lost: as a statement, after `=>`, in `defer`, and as all that a lambda does. Where a function is expected it is still `() => claim()` |
 | 12-13.59, 60 | In a wrapped text, Left and Right went round in a circle or left out places, if the text has both directions or a line ends without a space | Each arrow goes to the nearest place on its side, then to the line before or after. So it comes past every place once |
 | 12-13.62 | `TextInput(input: .password)` showed the password | It hides it, on every target, unless `secure` is given. See below |
+| 12-13.54 | A line of a wheel was 20px in pages and 33.3px in windows, and a page 20 lines on Windows | A line is a third of 100px everywhere, and a page the height of the window |
 | 12-13.65 | Control A and Control C, and dragging, also took text that is `inert` | Such text is left out. What was selected of it before is not selected any longer |
 | 12-13.76 | A line break in a larger font didn't make its line higher | It does |
 | 12-13.77 | If a word was cut to fit, the space at the end of the line counted for its width | It hangs, as in other lines |
@@ -45,7 +46,7 @@ A field for something else gets no new property.
 
 These differ from what the report proposed:
 
-- **12-13.54** follows the board: "A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window." Two targets don't do this yet, see below.
+- **12-13.54** follows the board: "A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window." Pages and Windows do this now too.
 - **12-13.20:** "The last call in a turn wins. If it finds no view, it is as if the turn had no call."
 - **12-13.19:** a finger gives the focus when a long press does something, or else when it is lifted. If something claims the press before, the focus stays where it is.
 - **12-13.24:** how far keys scroll stands in the table of keys.
@@ -64,3 +65,13 @@ These differ from what the report proposed:
 | 12-13.62 | `mosaic tree` shows `TextInput "Password" value "secret"`, and all fields of a test with rules and templates show what is typed | `fields_for_passwords` in `mosaic_interp/tests/library.rs`, "fields for passwords hide them, and `secure` is stronger" in `lowered.txt` |
 | 12-13.65 | Control A and Control C copy "first" and "second", where "second" is `inert` | `inert_texts` and `texts_that_get_inert` in `mosaic_scene/src/edit/tests/texts.rs` |
 
+**With the shared branch of 18:20 UTC, on the fourth machine** (4 cores, Linux, other builds beside it): `cargo test -p mosaic_text -p mosaic_scene -p mosaic_interp --features mosaic_interp/check` and `cargo test -p mosaic_check` are green, `cargo clippy --all-targets -- -D warnings` for these four and `cargo fmt --check` too. `mosaic_shell` is checked for Windows with `cargo check --target x86_64-pc-windows-msvc`. The wheel was not tried by hand: no machine here has one.
+
+## Questions
+
+None.
+
+## For others
+
+- **Not begun, all from [`chapter-12-13.md`](../findings/chapter-12-13.md):** the serious ones 12-13.2, 4, 32, 57 and 63, then 12-13.5 to 7, 9 to 13, 15, 16, 18, 28 to 31, 33 to 35, 51, 56, 58, 61, 66 and 67. That is a second branch, in this order, for the machine that takes this over.
+- **Proposals for passwords:** a field with `input: .password` needs no `secure` any longer. The library, the examples and the guide have none that is too much.
