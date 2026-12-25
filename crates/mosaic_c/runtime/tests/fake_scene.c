@@ -589,10 +589,10 @@ void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_str
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *font, mos_color color, uint32_t align) {
   draws(c, "text", &p.x, 2), printf(" "), out_text(text), filled = 0, put_font(font), printf(" %s ", buffer), out_color(color), printf(" %s\n", text_align_names[align]);
 }
-// Letters are half as wide as they are high, and lines break anywhere.
+// As in a terminal: letters are half as wide as they are high, lines break anywhere, and a width is the nearest one in whole letters.
 void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int32_t max_lines, mos_text_size *size) {
   double letter = font->size / 2, whole = text->chars * letter;
-  int32_t in_line = width.has && width.value < whole ? (int32_t)(width.value / letter) : (int32_t)text->chars;
+  int32_t in_line = width.has && width.value < whole ? (int32_t)(width.value / letter + 0.5) : (int32_t)text->chars;
   if (in_line < 1) in_line = 1;
   int32_t lines = ((int32_t)text->chars + in_line - 1) / in_line;
   if (lines < 1) lines = 1;
