@@ -7,16 +7,17 @@ Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_
 Step 1 is built on this branch. **Step 2, the renderer, is on `local/space-3d`** and has a report of its own there, `space-3d.md`.
 
 ### Step 1, a thin way through everything
-Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built, and the whole workspace compiles with its tests. They run now, crate by crate.
+Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built. [How it was tested](#step-1-1) says what passes and what is left.
 
 - **Two kinds of views.** `mosaic_ir` has `Ty::ScenePart` beside `Ty::View`, and `ViewKind { Flat, Thing }`. Every component says in `shows` which one it is. After `mono`, every slot is a `View` again, so nothing behind it has to know the second type. `TextPart` adds a case to both, and a name in `lang.every`.
 - **Which kind a component is** gets found from the names in its root statement, before any code is checked (`mosaic_check/src/comps/kinds.rs`).
 - **Numbers.** A place, a shape, a material, a camera and an environment are one kind of value, `ValueKind::Numbers`: the fields of a struct one after the other, for an enum the number of the case and then its parts, four numbers from 0 to 1 for a color, degrees for an angle. No layer between the language and `mosaic_space` knows what a material is.
 - **`mosaic_space`**, new, keeps the things of a scene, finds the cylinder around them, and paints. `mosaic_scene` knows it by a trait in `mosaic_abi/src/space.rs`, and gets it from the interpreter with `Scene::use_space`. A program without a scene has only a pointer to a function that is never set.
 - **`mosaic_scene`** keeps things as nodes like all others, but never lays them out, paints or hits them as boxes. `Scene::frame` paints a scene when something of it is new, at once and with the middle quality.
-- **`scene3d` needs an import**, as the board has decided. A name that is only known there gets the certain fix to import it (`mosaic_check/src/library.rs`).
+- **`scene3d` needs an import**, as the board has decided. A name that is only known there gets the certain fix to import it (`mosaic_check/src/library.rs`), and everything else is checked as if the import was there, so that a program without it gets all of its messages at once. People from other toolkits write a `Group` around flat views. Among those it gets the hint that nothing is needed, and no import.
 - **Messages**: `space.outside`, `space.flat`, `space.mixed` and `space.argument`, with their fixes, in `tests/cases/space.txt`.
-- **What can't show it says so**: `mosaic_ir::first_scene` finds the first scene that a program shows, and `run` and `build` refuse it for terminals, native programs and the web, with `program.unsupported`. `mosaic test` runs in the interpreter, which paints scenes.
+- **What can show it:** the interpreter. So `mosaic test`, `mosaic tree`, `mosaic render`, `mosaic try` and `mosaic run` in a window (`mosaic_preview`) have scenes.
+- **What can't show it says so**: `mosaic_ir::first_scene` finds the first scene that a program shows. `mosaic build` and `mosaic run` refuse it for terminals, native programs and the web, and so does the playground, with `program.unsupported`.
 - **The language server** offers the names with their import, and a `Group` around a thing. **`mosaic docs`** says what to import, and leads from a thing to what all things take.
 - **The specification** has chapter 21 as far as this step goes, a table in appendix B that `spec/properties.py` makes from `std/ui/scene3d.mos`, and the sentences in the chapters 7, 8, 9, 11, 14 and 19.
 
@@ -28,12 +29,21 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 | --- | --- |
 | A `Layer` among things is `space.flat` for now | It needs the box of the picture of a thing, which comes with step 4 |
 | A flat view among things gets the fix to stand in front of the scene, in a `Box` | `Pin(at: …)` takes this place in step 4 |
+| A `ScenePart` as the root of a component is `component.root`, as a `View` is. `Group { children }` is right | It can hold several views or none |
+| The lamp: from the upper left with a strength of 1.5 for `.studio` and `.even`, from the direction of the sun with 3 for `.sky` (`mosaic_space/src/made.rs:106`) | Chosen by looking at the pictures of the chart. In the studio, shadows and reflections come from the same side |
+| Glass is the color mixed with white, as much as the color lets through | One color has to say both |
+| `.stretch` and `.baseline` as an `origin` are errors where they are written, and the middle where a value brings them | A shape has no such places |
+| A scene with a label has the role of an image | It is one, until things can be reached by themselves in step 4 |
+| A scene is 320 px wide and 240 px high if nothing else says so, for `mosaic prove` too | As the design says for the picture |
 | `space.argument` is the code for every argument, event and state that things don't have, and for `self.width` | One text for `mosaic explain` says what things take |
 | Things in a scene are lines in `mosaic tree`, such as `Mesh in space`, without a box | Boxes of pictures come with step 4 |
 | The cylinder around everything becomes smaller only when something goes | So the design says it. It is forgotten then |
 | When the order of things changes, `mosaic_space` adds them all again | `mosaic_3d` has no function for an order (below) |
 | Padding that isn't equal: a larger picture is painted and cut | `mosaic_3d` has no offset for the projection (below) |
 | A picture has at most 16 million pixels, and is stretched above that | A window of 8K has 33 million, which take seconds without a card |
+| Each new picture is a new image. The plan says one image whose pixels are replaced | No image changes anywhere in `mosaic_scene`, and the old one goes as soon as nothing shows it. A painter on a card fills a new texture for each, so step 3 decides, when scenes move |
+| The chart isn't in `examples/` | Terminals, C and JavaScript run every example in their tests |
+| The guide and the skill don't know scenes yet | A program can't be built with one yet |
 
 ## Done
 The design, [`space.md`](../../design/space.md), is corrected after two reviews and the answers on the board. One reviewer wrote four programs with it, the other one read it as somebody who has to build it. Beside it are:
