@@ -4,9 +4,9 @@ Look comes from the theme through tokens. `mosaic docs tokens` lists them all.
 
 | Group | Tokens |
 |---|---|
-| `color` | `surface surface_raised surface_sunken`, `text text_muted text_accent text_danger`, `line line_strong`, `accent on_accent accent_strong accent_soft on_accent_soft`, the same for `danger`, `success` and `warning`, `hover press focus selection scrim`, `data_1` … `data_6` |
+| `color` | `surface surface_raised surface_sunken`, `text text_muted text_accent text_danger text_success text_warning`, `line line_strong fill`, `accent on_accent accent_strong accent_soft on_accent_soft`, the same for `danger`, `success` and `warning`, `hover press focus selection scrim`, `data_1` … `data_6` |
 | `space` | `xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · group 48 · section 96` |
-| `font` | `caption small body label lead heading title display code`, each with `.bold .semibold .medium .numeric` |
+| `font` | `caption small body label lead subheading heading title display code`, each with `.bold .semibold .medium .numeric` |
 | `radius` | `xs sm md lg xl full` |
 | `shadow` | `sm md lg` |
 | `motion` | `quick settle enter exit page` |
