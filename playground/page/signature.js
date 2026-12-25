@@ -7,6 +7,8 @@ import { textIn, written } from './words.js';
 
 /** With more letters than this, only the argument that is being written has its type. */
 const SHORT = 84;
+/** Longer names are cut, because everybody can read them in the text. */
+const NAME = 28;
 
 export class Signature {
   #editor;
@@ -86,7 +88,7 @@ export class Signature {
     card.hidden = false;
     card.replaceChildren(make('p.call', {}, callOf(label, parameters, now)), first ?? '');
     if (!putNear(card, where, options).isWhole) {
-      card.replaceChildren(make('p.call', {}, now ? [label.slice(0, parameters[0].label[0]), now === parameters[0] ? '' : '… ', make('strong', {}, label.slice(...now.label)), now === parameters.at(-1) ? '' : ' …', ')'] : label));
+      card.replaceChildren(make('p.call', {}, now ? [nameIn(label, parameters), now === parameters[0] ? '' : '… ', make('strong', {}, label.slice(...now.label)), now === parameters.at(-1) ? '' : ' …', ')'] : label));
       putNear(card, where, options);
     }
   }
@@ -113,8 +115,10 @@ const callOf = (label, parameters, now) => {
   let at = 0;
   for (const parameter of parameters) {
     const [from, to] = parameter.label, text = label.slice(from, to);
-    nodes.push(label.slice(at, from), parameter === now ? make('strong', {}, text) : label.length > SHORT ? text.split(':', 1)[0] : text);
+    nodes.push(at ? label.slice(at, from) : nameIn(label, parameters), parameter === now ? make('strong', {}, text) : label.length > SHORT ? text.split(':', 1)[0] : text);
     at = to;
   }
   return [...nodes, label.slice(at)];
 };
+/** The name with its parenthesis. @param {string} label @param {any[]} parameters */
+const nameIn = (label, [{ label: [end] }]) => end > NAME ? `${label.slice(0, NAME - 4)}…(` : label.slice(0, end);

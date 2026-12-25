@@ -168,7 +168,7 @@ main { display: grid; grid-row: 3; grid-template-columns: minmax(0, var(--left))
 
 /* Cards next to a line. `near.js` puts them there, and says how much room there is. */
 .card { position: fixed; z-index: 4; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow-lg); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
-.tip { max-width: min(32rem, 100vw - 1rem, var(--width, 100vw)); max-height: min(20rem, var(--room, 100vh)); padding: .5rem .75rem; }
+.tip { max-width: min(32rem, 100vw - 1rem, var(--width, 100vw)); max-height: min(26rem, var(--room, 100vh)); padding: .5rem .75rem; }
 .tip > * + *, .words > * + * { margin-top: .5rem; }
 .tip p, .tip li { text-wrap: pretty; }
 .tip pre { font: var(--code); white-space: pre-wrap; }
@@ -215,8 +215,9 @@ main { display: grid; grid-row: 3; grid-template-columns: minmax(0, var(--left))
 .entry[aria-selected=true] { background: var(--accent-soft); }
 
 /* The keyboard of a phone covers what is under the caret, so there it is a row right above it. It covers the head of the problems, and nothing moves. */
-.suggestion-row { position: absolute; inset: auto 0 0; z-index: 4; display: flex; gap: .375rem; height: 3rem; padding: .375rem .5rem; overflow-x: auto; border-top: 1px solid var(--line); background: var(--surface-raised); scrollbar-width: none; overscroll-behavior: contain; user-select: none; }
-.suggestion-row .entry { flex: none; max-width: 75vw; padding: 0 .75rem; border: 1px solid var(--line); border-radius: 8px; font-size: .875rem; }
+.suggestion-row { position: absolute; inset: auto 0 0; z-index: 4; display: flex; gap: .375rem; height: calc(var(--head) + 1px); padding: .25rem .5rem; overflow-x: auto; border-top: 1px solid var(--line); background: var(--surface-raised); scrollbar-width: none; overscroll-behavior: contain; user-select: none; }
+.suggestion-row .entry { position: relative; flex: none; max-width: 75vw; padding: 0 .75rem; border: 1px solid var(--line); border-radius: 8px; font-size: .875rem; }
+.suggestion-row .entry::after { content: ""; position: absolute; inset: -.3125rem -.25rem; }
 .suggestion-row .entry[data-now] { border-color: var(--line-strong); background: none; }
 .suggestion-row .entry[aria-selected=true] { border-color: var(--accent); background: var(--accent-soft); }
 .suggestion-row small { display: none; }

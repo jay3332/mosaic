@@ -152,7 +152,7 @@ export class Hover {
 
 /** What is read aloud: the first line of the code, and the first sentences. @param {string} text */
 const spoken = text => {
-  const [, code = ''] = /^```\w*\n(.*)/.exec(text) ?? [], [words = ''] = text.replace(/```[^]*?```/g, '').split('\n\n').map(part => part.replace(/!\[.*?\]\(.*?\)/g, '').trim()).filter(Boolean);
+  const [, code = ''] = /^```\w*\n(.*)/.exec(text) ?? [], [words = ''] = text.replace(/```[^]*?```/g, '').split('\n\n').map(part => part.replace(/!\[.*?\]\(.*?\)|\*+/g, '').trim()).filter(Boolean);
   return `${code.replace(/ \{$/, '')}. ${words.replaceAll('\n', ' ')}`;
 };
 
