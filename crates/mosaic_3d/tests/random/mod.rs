@@ -252,7 +252,9 @@ impl Random {
         ];
         let skin = Skin {
             bones: vec![1, 2],
-            back: [1.0, -1.0].map(|x| Place::at(x, 0.0, 0.0).matrix()).to_vec(),
+            back: [1.0, -1.0]
+                .map(|x| Place::at(x, 0.0, 0.0).matrix())
+                .to_vec(),
             root: Some(0),
         };
         let waves = [0.0, 100.0, -70.0].map(|v| Turn::y(v).0);

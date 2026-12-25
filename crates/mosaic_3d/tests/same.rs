@@ -8,8 +8,8 @@ mod ways;
 use std::sync::Arc;
 
 use mosaic_3d::{
-    Camera, Cover, Environment, Lens, Light, Look, Many, Material, Mesh, Painter,
-    Parts, Picture, Pictures, Place, Quality, Scene, Textures, Thing, Turn, Vec3, View, vec3,
+    Camera, Cover, Environment, Lens, Light, Look, Many, Material, Mesh, Painter, Parts, Picture,
+    Pictures, Place, Quality, Scene, Textures, Thing, Turn, Vec3, View, vec3,
 };
 use mosaic_gpu::Gpu;
 use ways::{compare, gpu, save};

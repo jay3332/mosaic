@@ -1004,7 +1004,8 @@ mod tests {
         for from in points {
             for to in points {
                 let m = Place::rod(from, to, 0.25).matrix();
-                let near = |a: Vec3, b: Vec3| (a - b).length() <= 1e-6 * (from.length() + to.length());
+                let near =
+                    |a: Vec3, b: Vec3| (a - b).length() <= 1e-6 * (from.length() + to.length());
                 assert!(near(m.point(vec3(0.0, -0.5, 0.0)), from), "{from:?} {to:?}");
                 assert!(near(m.point(vec3(0.0, 0.5, 0.0)), to), "{from:?} {to:?}");
                 assert!((m.x.length() - 0.25).abs() < 1e-6 && (m.z.length() - 0.25).abs() < 1e-6);

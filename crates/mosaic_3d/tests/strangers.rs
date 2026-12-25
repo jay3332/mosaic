@@ -203,15 +203,15 @@ fn pictures_that_would_take_forever() {
     let camera = Camera::looking(vec3(0.0, 0.0, 5.0), Vec3::ZERO);
     let view = View::new(320, 240, camera);
     let mut painter = Painter::new();
-    for after in [0, 1, 20, 300] {
+    for after in [0, 1, 20, 300, 2000] {
         let until = Duration::from_millis(after);
         let start = Instant::now();
-        let picture = painter.paint_until(&mut scene, &view, 2, &|| start.elapsed() > until);
+        let picture = quickly("a picture that was stopped", || {
+            painter.paint_until(&mut scene, &view, 2, &|| start.elapsed() > until)
+        });
         assert!(picture.is_none());
-        // One thread may just have begun with something, and others work here too.
         let late = start.elapsed().saturating_sub(until);
         println!("stopped {late:.1?} after {until:?}");
-        assert!(late < Duration::from_secs(1), "{late:?} after {until:?}");
     }
 }
 

@@ -6,7 +6,6 @@
 //! for sure, and what may be true.
 
 use super::*;
-use crate::math::vec3;
 use crate::paint::Painter;
 use crate::view::{Background, Camera, Lens};
 
@@ -195,11 +194,16 @@ impl One<'_> {
             return (true, true);
         };
         let vertices = self.item.vertices();
-        let corners: [_; 3] = std::array::from_fn(|k| {
-            &vertices[self.item.mesh.indices()[triangle * 3 + k] as usize]
-        });
+        let corners: [_; 3] =
+            std::array::from_fn(|k| &vertices[self.item.mesh.indices()[triangle * 3 + k] as usize]);
         let stamp = self.item.stamps.as_ref().map_or(1.0, |s| s[self.copy].1[3]);
-        let near = [[0.0, 0.0], [2e-3, 0.0], [-2e-3, 0.0], [0.0, 2e-3], [0.0, -2e-3]];
+        let near = [
+            [0.0, 0.0],
+            [2e-3, 0.0],
+            [-2e-3, 0.0],
+            [0.0, 2e-3],
+            [0.0, -2e-3],
+        ];
         let there = near.map(|[x, y]| {
             let s = [shares[0] - x - y, shares[1] + x, shares[2] + y].map(|v| v as f32);
             let opacity = stamp * self.item.material.opacity(corners, s, 0.0);
@@ -339,14 +343,10 @@ fn shown(view: &View, corners: [V; 3]) -> Option<[f64; 4]> {
         })
         .collect();
     let (w, h) = (f64::from(view.width), f64::from(view.height));
-    let sides: [&dyn Fn(&[f64; 4]) -> f64; 5] = [
-        &|p| p[3],
-        &|p| p[0],
-        &|p| p[1],
-        &|p| p[2] * w - p[0],
-        &|p| p[2] * h - p[1],
-    ];
-    for side in sides {
+    // Above 0 for what is ahead, and on the inner side of each edge.
+    let inside = |[x, y, one, depth]: [f64; 4]| [depth, x, y, one * w - x, one * h - y];
+    for k in 0..5 {
+        let side = |p: &[f64; 4]| inside(*p)[k];
         let mut cut = Vec::new();
         for (i, p) in shape.iter().enumerate() {
             let q = &shape[(i + 1) % shape.len()];
@@ -355,7 +355,9 @@ fn shown(view: &View, corners: [V; 3]) -> Option<[f64; 4]> {
                 cut.push(*p);
             }
             if (a >= 0.0) != (b >= 0.0) {
-                cut.push(std::array::from_fn(|k| p[k] + (q[k] - p[k]) * (a / (a - b))));
+                cut.push(std::array::from_fn(|k| {
+                    p[k] + (q[k] - p[k]) * (a / (a - b))
+                }));
             }
         }
         shape = cut;
@@ -477,7 +479,10 @@ fn boxes_hold_every_pixel() {
             let picture = painter.paint_with(&mut alone, &view, 2);
             let area = alone.area_in(id, &view);
             // It may be in something that is there itself, but nothing else is.
-            if scene.parent(id).is_some_and(|p| !scene.get(p).unwrap().items.is_empty()) {
+            if scene
+                .parent(id)
+                .is_some_and(|p| !scene.get(p).unwrap().items.is_empty())
+            {
                 continue;
             }
             for (i, pixel) in picture.pixels().iter().enumerate() {
@@ -517,11 +522,7 @@ fn is_seen(scene: &Scene, at: Vec3, view: &View) -> Option<bool> {
     };
     let from: V = std::array::from_fn(|i| wide(at)[i] - to[i]);
     // Those that face the viewer do so from the place.
-    let toward = if view.is_wide() {
-        camera.at - at
-    } else {
-        back
-    };
+    let toward = if view.is_wide() { camera.at - at } else { back };
     let all = scene.all_of(Turn::looking(toward, Vec3::Y), &|_| true);
     let off = largest(&all, camera.at) * 2e-6;
     let mut is_sure = true;
@@ -548,32 +549,31 @@ fn is_seen(scene: &Scene, at: Vec3, view: &View) -> Option<bool> {
             continue;
         }
         let closed = one.item.mesh.is_closed() && m.cover == Cover::Whole;
-        // Whether the place is in it, as three rays in different directions say.
-        let mut inside = Vec::new();
-        for to in [[0.31, 0.52, 0.81], [-0.7, 0.11, 0.33], [0.05, -0.9, -0.4]] {
-            let (mut sum, mut clear) = (0, true);
-            for &corners in one.corners.iter().filter(|_| closed) {
-                if let Some(c) = crossing(wide(at), to, corners, one.mirrored, off) {
-                    clear &= c.sure;
-                    sum += if c.front { -1 } else { 1 };
+        // Whether the place is in it, and as far from its surface as something has to be before it: 1 % nearer to the viewer it
+        // is in it too, and 1 % farther. For each of both, rays in different directions have to say the same.
+        let is_in = |place: f64| {
+            let from: V = std::array::from_fn(|i| wide(at)[i] + to[i] * place);
+            let mut inside = Vec::new();
+            for to in [[0.31, 0.52, 0.81], [-0.7, 0.11, 0.33], [0.05, -0.9, -0.4]] {
+                let (mut sum, mut clear) = (0, true);
+                for &corners in one.corners.iter().filter(|_| closed) {
+                    if let Some(c) = crossing(from, to, corners, one.mirrored, off) {
+                        clear &= c.sure;
+                        sum += if c.front { -1 } else { 1 };
+                    }
+                }
+                if clear {
+                    inside.push(sum > 0);
                 }
             }
-            if clear {
-                inside.push(sum > 0);
-            }
-        }
-        match inside[..] {
-            [first, ref rest @ ..] if rest.iter().all(|&r| r == first) => {
-                if first {
-                    continue;
-                }
-            }
+            let first = *inside.first()?;
+            inside.iter().all(|&i| i == first).then_some(first)
+        };
+        match (is_in(-0.01), is_in(0.01)) {
+            (Some(true), Some(true)) => {}
+            (Some(false), _) | (_, Some(false)) if before.contains(&true) => return Some(false),
             _ => is_sure = false,
         }
-        if before.contains(&true) && is_sure {
-            return Some(false);
-        }
-        is_sure = false;
     }
     is_sure.then_some(true)
 }

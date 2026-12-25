@@ -3,14 +3,15 @@
 //! - `speed [<name>]` paints with the processor.
 //! - `speed card` shows what this crate itself needs to paint with graphics cards: a device takes all calls and does nothing.
 //! - `speed find` shows how long it takes to find what is at a point, and where a thing is in a picture.
+//! - `speed stop` shows how long the processor goes on with a picture after it was told to stop.
 //! - `speed driver [<name>]` paints with the card that is there, which says itself how long it worked where it can, in turns with the processor.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mosaic_3d::{
-    Camera, Environment, Id, Light, Material, Mesh, Painter, Place, Quality, Scene, Thing, View,
-    vec3,
+    Camera, Cover, Environment, Id, Light, Many, Material, Mesh, Painter, Place, Quality, Scene,
+    Thing, View, vec3,
 };
 
 #[cfg(feature = "gpu")]
@@ -106,10 +107,7 @@ fn find() {
         };
         let ray = |i: usize| {
             let (x, y) = ((i % 16) as f32 + 0.5, (i / 16) as f32 + 0.5);
-            view.ray(
-                x / 16.0 * view.width as f32,
-                y / 16.0 * view.height as f32,
-            )
+            view.ray(x / 16.0 * view.width as f32, y / 16.0 * view.height as f32)
         };
         let hit = |scene: &mut Scene, i: usize| {
             std::hint::black_box(scene.hit(&ray(i)));
@@ -130,6 +128,57 @@ fn find() {
             "{name:15} {:7}  {first:7.1}  {each:11.2}  {pin:5.2}  {area:20.2}  {copy:6.0}",
             scene.len()
         );
+    }
+}
+
+/// Panes that can be seen through, each of which covers the picture, in four lights. All of it would take minutes.
+fn panes() -> (Scene, View) {
+    let mut scene = Scene::new();
+    let glass = Material {
+        cover: Cover::Partly,
+        color: [1.0, 1.0, 1.0, 0.5],
+        ..Material::default()
+    };
+    let places = (0..30_000).map(|i| (Place::at(0.0, 0.0, i as f32 * -1e-4), [1.0; 4]));
+    let many = Many {
+        mesh: Arc::new(Mesh::panel(60.0, 60.0)),
+        material: Arc::new(glass),
+        places: places.collect(),
+        facing: false,
+    };
+    scene.add(Thing::Many(Arc::new(many)), Place::ORIGIN);
+    for i in 0..4 {
+        scene.add(Light::point(9.0), vec3(i as f32, 0.0, 9.0));
+    }
+    let camera = Camera::looking(vec3(0.0, 0.0, 5.0), vec3(0.0, 0.0, 0.0));
+    (scene, View::new(960, 600, camera))
+}
+
+/// Stops pictures of four threads at 60 moments, and says how long they went on after that.
+fn stop() {
+    println!("scene         goes on for (ms): middle  longest");
+    let mut all: Vec<(&str, (Scene, View))> = Vec::new();
+    all.extend(scenes::ALL.iter().map(|(name, make)| (*name, make())));
+    let (boxes, view, _) = boxes(100);
+    all.push(("10,000 boxes", (boxes, view)));
+    all.push(("30,000 panes", panes()));
+    for (name, (mut scene, view)) in all {
+        // What is computed once for everything.
+        Painter::new().paint_until(&mut scene, &view, 4, &|| true);
+        let mut late: Vec<f64> = Vec::new();
+        for i in 0..60 {
+            let until = Duration::from_millis(i * 5);
+            let start = Instant::now();
+            let stop = || start.elapsed() > until;
+            // One that has painted nothing yet needs all shadows.
+            let picture = Painter::new().paint_until(&mut scene, &view, 4, &stop);
+            if picture.is_none() {
+                late.push((start.elapsed() - until).as_secs_f64() * 1000.0);
+            }
+        }
+        late.sort_by(f64::total_cmp);
+        let (middle, longest) = (late[late.len() / 2], late[late.len() - 1]);
+        println!("{name:12} {middle:26.1} {longest:8.1}");
     }
 }
 
@@ -431,6 +480,7 @@ fn main() {
     match only.as_deref() {
         Some("card") => return card(),
         Some("find") => return find(),
+        Some("stop") => return stop(),
         #[cfg(feature = "gpu")]
         Some("driver") => return driver::scenes(std::env::args().nth(2).as_deref()),
         _ => {}

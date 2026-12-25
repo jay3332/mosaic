@@ -288,9 +288,6 @@ impl Spot {
         sheet: &[Vec3],
         shadows: &Shadows,
     ) -> f32 {
-        if m.plain {
-            return 0.0;
-        }
         let paper = Surface {
             roughness: 1.0,
             metal: 0.0,

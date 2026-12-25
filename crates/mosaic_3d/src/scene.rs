@@ -8,7 +8,7 @@ use crate::environment::Environment;
 use crate::hit::{Prepared, Ray, Tree};
 use crate::light::Light;
 use crate::material::{Cover, Material};
-use crate::math::{Bounds, Matrix, Place, Turn, Vec3, order};
+use crate::math::{Bounds, Matrix, Place, Turn, Vec3, order, vec3};
 use crate::mesh::{Mesh, Vertex, new_id};
 use crate::model::{Model, Playing, Pose};
 use crate::outline::Outline;
@@ -693,7 +693,7 @@ impl Scene {
 
     /// Whether the viewer can see a place, because it is ahead and nothing is before it: nothing that is at least 1 % nearer,
     /// because numbers aren't exact enough to say more. What can be seen through hides nothing, and neither does something
-    /// closed that the place is in. The place may be beside the picture.
+    /// closed that the place is in, if it is as far from the surface. The place may be beside the picture.
     pub fn is_seen(&mut self, at: Vec3, view: &View) -> bool {
         let Some(point) = view.point(at) else {
             return false;
@@ -795,12 +795,12 @@ impl Item {
     /// Finds its place in the world, where its thing has this matrix.
     fn settle(&mut self, thing: &Matrix) {
         self.world = *thing * self.own;
-        let own = self.any_bounds();
         self.bounds = match &self.stamps {
-            None => placed(&own, &self.world),
-            Some(stamps) => stamps.iter().fold(Bounds::EMPTY, |b, (m, _)| {
-                b.union(placed(&own, &(self.world * *m)))
-            }),
+            None => self.around(&self.world),
+            Some(stamps) => {
+                let all = stamps.iter().map(|(m, _)| self.around(&(self.world * *m)));
+                all.fold(Bounds::EMPTY, Bounds::union)
+            }
         };
     }
 
@@ -809,14 +809,27 @@ impl Item {
         self.pose.as_ref().map_or(self.mesh.bounds(), |p| p.bounds)
     }
 
-    /// The same, but large enough for every turn if it faces the viewer.
-    fn any_bounds(&self) -> Bounds {
+    /// The box around a copy that has this matrix in the world. If it faces the viewer, it is large enough for all of them. It is
+    /// empty where numbers end, because nothing is painted there.
+    fn around(&self, world: &Matrix) -> Bounds {
         let own = self.own_bounds();
-        if !self.facing {
-            return own;
+        let b = if self.facing {
+            // [`facing`] keeps the lengths of the axes. How they are turned isn't known, so this is a ball.
+            let far = own.min.abs().max(own.max.abs());
+            let size = vec3(world.x.length(), world.y.length(), world.z.length());
+            let r = Vec3::splat((far * size).length());
+            Bounds {
+                min: world.at - r,
+                max: world.at + r,
+            }
+        } else {
+            own.transformed(world)
+        };
+        if b.min.is_finite() && b.max.is_finite() {
+            b
+        } else {
+            Bounds::EMPTY
         }
-        let r = Vec3::splat(own.min.length().max(own.max.length()));
-        Bounds { min: -r, max: r }
     }
 
     /// How many of it there are.
@@ -837,12 +850,7 @@ impl Item {
         let own = &stamps[copy].0;
         let world = self.world * *own;
         if self.facing {
-            facing(
-                &world,
-                own,
-                toward.apply(Vec3::X),
-                toward.apply(Vec3::Y),
-            )
+            facing(&world, own, toward.apply(Vec3::X), toward.apply(Vec3::Y))
         } else {
             world
         }
@@ -852,7 +860,7 @@ impl Item {
     fn bounds_of(&self, copy: usize) -> Bounds {
         match &self.stamps {
             None => self.bounds,
-            Some(stamps) => placed(&self.any_bounds(), &(self.world * stamps[copy].0)),
+            Some(stamps) => self.around(&(self.world * stamps[copy].0)),
         }
     }
 
@@ -991,16 +999,6 @@ impl<'a> Near<'a> {
     }
 }
 
-/// The box around another one after it was moved by a matrix. It is empty where numbers end, because nothing is painted there.
-fn placed(own: &Bounds, world: &Matrix) -> Bounds {
-    let b = own.transformed(world);
-    if b.min.is_finite() && b.max.is_finite() {
-        b
-    } else {
-        Bounds::EMPTY
-    }
-}
-
 /// A matrix that keeps its size and its turn around Z, but whose X and Y are those of a viewer. `own` is the part of it
 /// that says how it is turned.
 pub(crate) fn facing(world: &Matrix, own: &Matrix, right: Vec3, up: Vec3) -> Matrix {
@@ -1093,7 +1091,6 @@ mod slow;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::math::vec3;
     use crate::view::Camera;
 
     fn ball() -> Thing {

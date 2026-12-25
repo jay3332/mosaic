@@ -248,35 +248,16 @@ impl<'a> Frame<'a> {
     pub fn shadows_id(&self) -> u64 {
         let mut h = DefaultHasher::new();
         h.write_u32(self.shadow_size);
+        // Most things are on several shadows.
+        let mut known: Vec<Option<u64>> = vec![None; self.all.len()];
         for (s, casters) in self.shadows.iter().zip(&self.casters) {
             for row in [s.right, s.up, s.ahead, s.scale, s.tile] {
                 count(&mut h, &row);
             }
             h.write_usize(casters.len());
-            for &d in casters {
-                let d = &self.all[d as usize];
-                h.write_u64(d.mesh.id());
-                h.write_u64(d.pose.map_or(0, |p| p.id));
-                for row in d.world.rows() {
-                    count(&mut h, &row);
-                }
-                let m = d.material;
-                h.write_i32(d.casting());
-                if !d.casts_holes() {
-                    continue;
-                }
-                let least = match m.cover {
-                    Cover::Whole => 0.0,
-                    Cover::Cut(least) => least,
-                    _ => -1.0,
-                };
-                count(&mut h, &[least, m.color[3] * d.color[3], d.fade]);
-                if let Some(t) = &m.textures.color {
-                    h.write_u64(t.texture.id());
-                    count(&mut h, t.rows.as_flattened());
-                    let has = [t.second, m.textures.color_has_occlusion];
-                    h.write(&has.map(u8::from));
-                }
+            for &i in casters {
+                let own = known[i as usize].get_or_insert_with(|| self.all[i as usize].caster_id());
+                h.write_u64(*own);
             }
         }
         h.finish()
@@ -317,7 +298,10 @@ impl<'a> Frame<'a> {
         let sides: Vec<[f32; 4]> = planes(&view.projection(1.0, 2.0))[..4].to_vec();
         let (mut all, mut near, mut far) = (Vec::new(), f32::INFINITY, 0.0_f32);
         let mut visible = Vec::new();
-        for (item, fade) in scene.items().filter(|(_, fade)| fade.part > 0.0) {
+        // What ignores light has no shadows on it either.
+        let shows = |m: &Material| m.cover != Cover::Shadow || !m.plain;
+        let items = scene.items();
+        for (item, fade) in items.filter(|(i, fade)| fade.part > 0.0 && shows(&i.material)) {
             item.draws(fade.part, origin, &toward, |draw| {
                 if !draw.bounds.min.is_finite() || !draw.bounds.max.is_finite() {
                     return;
@@ -394,6 +378,33 @@ impl<'a> Frame<'a> {
 }
 
 impl Draw<'_> {
+    /// A number that stays the same as long as its shadows do, if the light does.
+    fn caster_id(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        h.write_u64(self.mesh.id());
+        h.write_u64(self.pose.map_or(0, |p| p.id));
+        for row in self.world.rows() {
+            count(&mut h, &row);
+        }
+        let m = self.material;
+        h.write_i32(self.casting());
+        if self.casts_holes() {
+            let least = match m.cover {
+                Cover::Whole => 0.0,
+                Cover::Cut(least) => least,
+                _ => -1.0,
+            };
+            count(&mut h, &[least, m.color[3] * self.color[3], self.fade]);
+            if let Some(t) = &m.textures.color {
+                h.write_u64(t.texture.id());
+                count(&mut h, t.rows.as_flattened());
+                let has = [t.second, m.textures.color_has_occlusion];
+                h.write(&has.map(u8::from));
+            }
+        }
+        h.finish()
+    }
+
     /// The same with only as many corners as it needs where a unit takes so many pixels.
     fn sized(self, size: f32) -> Self {
         let mesh = if self.pose.is_some() {
@@ -806,20 +817,21 @@ fn around(lamp: &Lamp, receivers: &[Bounds], casters: &[(u32, Bounds)]) -> Vec<(
             ],
             tile: [0.0, 0.0, 0.0, limit],
         };
-        let there = |s: &Shadow, b: &Bounds| {
-            let p = planes(&s.projection());
-            meets(&p[..4], b) && along(b, ahead).1 > at.dot(ahead)
+        // What may be on a shadow that is blurred this much.
+        let on = |limit: f32| {
+            let sides = planes(&shadow(limit, 1.0, 2.0).projection());
+            move |b: &Bounds| meets(&sides[..4], b) && along(b, ahead).1 > at.dot(ahead)
         };
-        let widest = shadow(0.0, 1.0, 2.0);
+        let is_on = on(0.0);
         let far = receivers
             .iter()
-            .filter(|b| there(&widest, b))
+            .filter(|b| is_on(b))
             .fold(0.0_f32, |far, b| far.max(along(b, ahead).1 - at.dot(ahead)));
         let mut own: Vec<u32> = Vec::new();
         let mut near = far;
         if far > 0.0 {
-            let widest = shadow(WIDEST, 1.0, 2.0);
-            for (i, c) in casters.iter().filter(|(_, c)| there(&widest, c)) {
+            let is_on = on(WIDEST);
+            for (i, c) in casters.iter().filter(|(_, c)| is_on(c)) {
                 let front = along(c, ahead).0 - at.dot(ahead);
                 if front < far {
                     near = near.min(front);

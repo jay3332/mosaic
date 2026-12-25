@@ -1,6 +1,6 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 11:17 UTC
+Updated: 2026-12-25 11:41 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
@@ -25,7 +25,12 @@ What there is now, by the numbers of the list:
 **What changed for those who use it already:** `Mesh::disc` has a second number, the radius of the hole (0 for none). `Camera::matrix`, `centered` and `projection` are gone; they weren't public. `Hit`s don't depend on opacity any more: what is nearly invisible is met too, as the design says.
 
 ## How it was tested
-`cargo test --profile quick -p mosaic_3d` on the NVIDIA card: 86 tests pass, among them 40 random scenes with groups in groups that are partly there, things that show only shadows, lights that don't fade, discs with holes and boxes in larger pictures. Both painters agree in them within the old limits.
+`cargo test --profile quick -p mosaic_3d` on the NVIDIA card, at 11:36 UTC: 98 tests passed, among them 40 random scenes that both painters paint alike, with groups in groups that are partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes and boxes in larger pictures. **Five tests failed**, all of them new. What they found, corrected since then but not run again:
+
+- **The box of many things that face the viewer was too small**, if their mesh isn't around its middle or if they are stretched. So rays missed them. It was so before the nine points, too.
+- On cards, something that shows only shadows and ignores light was painted with its color.
+- A picture was only stopped after everything that casts shadows was sorted, which takes long for hundreds of thousands of things.
+- Two tests expected too much: the same byte from both painters, and a tenth of the triangles where a quarter is right.
 
 ## To go on
 Written, but not compiled when this was pushed, because of a long queue for builds:

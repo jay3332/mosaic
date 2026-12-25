@@ -15,7 +15,7 @@ use crate::raster::{Area, MIDDLE, SAMPLES, Screen, Shares, TILE, Triangle, corne
 use crate::scene::Scene;
 use crate::shadow::Shadows;
 use crate::surface::{Spot, Varying, background};
-use crate::threads::{Work, threads};
+use crate::threads::{Steps, Work, threads};
 use crate::view::{Background, View};
 
 /// Paints scenes on the processor.
@@ -32,9 +32,6 @@ pub struct Painter {
 /// How many triangles and things of shadows are kept before they are painted. With many lights, all of them would take
 /// much more memory than the scene.
 const MANY: usize = 1 << 21;
-/// How many triangles are taken to the picture, and how many pixels are painted, until somebody asks whether the picture is
-/// still wanted: less than some milliseconds of work.
-const OFTEN: usize = 1 << 14;
 
 /// Where a triangle comes from.
 #[derive(Clone, Copy)]
@@ -180,6 +177,7 @@ impl Painter {
             };
             let screen = Screen::new(area);
             let to_tile = shadow.projection();
+            let mut steps = work.steps();
             for &i in casters {
                 if bins.triangles.len() + draws.len() > MANY {
                     self.cast(&bins, &draws, size, work);
@@ -189,7 +187,9 @@ impl Painter {
                 let draw = frame.caster(shadow, i);
                 let (from, side) = (bins.triangles.len(), draw.casting());
                 let number = draws.len() as u32;
-                if !add(&mut bins, &draw, number, &screen, &to_tile, side, work) {
+                if !add(
+                    &mut bins, &draw, number, &screen, &to_tile, side, &mut steps,
+                ) {
                     return;
                 }
                 bins.sort(from, area);
@@ -213,10 +213,8 @@ impl Painter {
         work.share(bands.len(), |i| {
             let mut band = bands[i].lock().unwrap_or_else(|e| e.into_inner());
             let y0 = (i * TILE) as i32;
-            for (count, &t) in bins.parts[i].iter().enumerate() {
-                if count % OFTEN == OFTEN - 1 && !work.goes_on() {
-                    return;
-                }
+            let mut steps = work.steps();
+            for &t in &bins.parts[i] {
                 let (triangle, origin) = (&bins.triangles[t as usize], bins.origins[t as usize]);
                 let Caster {
                     draw,
@@ -229,6 +227,10 @@ impl Painter {
                     x1: size as i32,
                     y1: y0 + TILE as i32,
                 });
+                let texels = triangle.area().and(area).pixels();
+                if !steps.go_on(1 + texels / if draw.casts_holes() { 4 } else { 64 }) {
+                    return;
+                }
                 let holes = draw.casts_holes().then(|| {
                     let at = draw.corners(origin.index).map(|v| draw.world.point(v.at));
                     Shares::new(screen, corners(to_tile, at))
@@ -263,8 +265,11 @@ fn add(
     screen: &Screen,
     to_screen: &Projection,
     side: i32,
-    work: &Work,
+    steps: &mut Steps,
 ) -> bool {
+    if !steps.go_on(1 + draw.vertices().len() / 16) {
+        return false;
+    }
     let points: Vec<[f32; 4]> = draw
         .vertices()
         .iter()
@@ -272,7 +277,7 @@ fn add(
         .collect();
     let (triangles, _) = draw.mesh.indices().as_chunks::<3>();
     for (index, t) in triangles.iter().enumerate() {
-        if index % OFTEN == OFTEN - 1 && !work.goes_on() {
+        if index % 16 == 15 && !steps.go_on(1) {
             return false;
         }
         let c = t.map(|i| points[i as usize]);
@@ -313,9 +318,7 @@ fn casts(draw: &Draw, index: u32, shares: [f32; 3], x: i32, y: i32) -> bool {
 /// One square of a picture, while it is painted.
 struct Tile<'a> {
     frame: &'a Frame<'a>,
-    work: &'a Work<'a>,
-    /// How many pixels are left until somebody has to ask whether to go on.
-    left: usize,
+    steps: Steps<'a>,
     shadows: &'a Shadows<'a>,
     sheet: &'a [Vec3],
     screen: &'a Screen,
@@ -346,7 +349,7 @@ fn picture(frame: &Frame, shadows: &Shadows, work: &Work) -> Option<Pixmap> {
     };
     let screen = Screen::new(all);
     let mut bins = Bins::new(width, height, (TILE, TILE));
-    let mut number = 0;
+    let (mut number, mut steps) = (0, work.steps());
     let mut add_all = |bins: &mut Bins, draws: &[Draw]| {
         for draw in draws {
             let front = if draw.is_mirrored() { -1 } else { 1 };
@@ -359,7 +362,8 @@ fn picture(frame: &Frame, shadows: &Shadows, work: &Work) -> Option<Pixmap> {
             };
             for &side in sides {
                 let from = bins.triangles.len();
-                if !add(bins, draw, number, &screen, &frame.to_screen, side, work) {
+                let to_screen = &frame.to_screen;
+                if !add(bins, draw, number, &screen, to_screen, side, &mut steps) {
                     return;
                 }
                 bins.sort(from, all);
@@ -392,8 +396,7 @@ fn picture(frame: &Frame, shadows: &Shadows, work: &Work) -> Option<Pixmap> {
         let count = TILE * TILE * samples.len();
         let mut tile = Tile {
             frame,
-            work,
-            left: OFTEN,
+            steps: work.steps(),
             shadows,
             sheet,
             screen: &screen,
@@ -451,16 +454,6 @@ impl<'a> Frame<'a> {
 }
 
 impl Tile<'_> {
-    /// Counts pixels that will be painted, and says whether they are still wanted.
-    fn goes_on(&mut self, pixels: usize) -> bool {
-        if pixels < self.left {
-            self.left -= pixels;
-            return !self.work.is_stopped();
-        }
-        self.left = OFTEN;
-        self.work.goes_on()
-    }
-
     /// The part of the square in which a triangle can be.
     fn around(&self, t: &Triangle) -> Area {
         t.area().and(self.area)
@@ -481,12 +474,16 @@ impl Tile<'_> {
     /// Notes where a triangle that covers everything is the nearest one so far.
     fn find(&mut self, bins: &Bins, t: u32) {
         let (triangle, origin) = (&bins.triangles[t as usize], bins.origins[t as usize]);
-        // This is much less work than painting it.
-        if !self.goes_on(8) {
+        let draw = self.frame.draw(origin.draw);
+        let has_holes = matches!(draw.material.cover, Cover::Cut(_));
+        let pixels = self.around(triangle).pixels();
+        if !self
+            .steps
+            .go_on(1 + pixels / if has_holes { 2 } else { 16 })
+        {
             return;
         }
-        let draw = self.frame.draw(origin.draw);
-        if let Cover::Cut(_) = draw.material.cover {
+        if has_holes {
             let mut last = None;
             self.pixels_of(triangle, |tile, x, y, mask| {
                 let spot = tile.spot(bins, t, x, y, mask, &mut last);
@@ -610,7 +607,7 @@ impl Tile<'_> {
         let mut last = None;
         let n = self.samples.len();
         for y in within.y0..within.y1 {
-            if !self.goes_on((within.x1 - within.x0) as usize) {
+            if !self.steps.go_on((within.x1 - within.x0) as usize) {
                 return;
             }
             for x in within.x0..within.x1 {
@@ -674,7 +671,7 @@ impl Tile<'_> {
     /// Puts a triangle over what is there already.
     fn blend(&mut self, bins: &Bins, t: u32) {
         let triangle = &bins.triangles[t as usize];
-        if !self.goes_on(16 + self.around(triangle).pixels()) {
+        if !self.steps.go_on(1 + self.around(triangle).pixels()) {
             return;
         }
         let mut last = None;

@@ -1,7 +1,7 @@
 //! Both ways to paint a scene, for tests.
 #![allow(dead_code)]
 
-use mosaic_3d::{GpuPainter, Painter, Scene, View};
+use mosaic_3d::{GpuPainter, Painter, Scene, Stats, View};
 use mosaic_gpu::device::{Format, TextureInfo};
 use mosaic_gpu::{Device, Gpu, Target};
 use mosaic_paint::{IRect, Pixmap};
@@ -14,8 +14,8 @@ pub fn gpu() -> Option<Gpu> {
 }
 
 /// Paints with the device, reads the picture, and gives everything back: a painter that is dropped leaves it on the device,
-/// and many scenes would fill that.
-fn paint(d: &mut dyn Device, scene: &mut Scene, view: &View) -> Pixmap {
+/// and many scenes would fill that. Also says what it took.
+fn paint(d: &mut dyn Device, scene: &mut Scene, view: &View) -> (Pixmap, Stats) {
     let mut painter = GpuPainter::new();
     let target = d.texture(&TextureInfo::new(view.width, view.height, Format::Rgba8));
     painter.begin_frame(d);
@@ -30,11 +30,17 @@ fn paint(d: &mut dyn Device, scene: &mut Scene, view: &View) -> Pixmap {
     d.free_texture(target);
     painter.trim(d);
     assert_eq!(d.check(), None);
-    Pixmap::from_pixels(view.width, view.height, pixels).unwrap()
+    let picture = Pixmap::from_pixels(view.width, view.height, pixels).unwrap();
+    (picture, painter.stats())
 }
 
 /// A picture that the card paints.
 pub fn on_card(gpu: &Gpu, scene: &mut Scene, view: &View) -> Pixmap {
+    with_stats(gpu, scene, view).0
+}
+
+/// The same, and what it took.
+pub fn with_stats(gpu: &Gpu, scene: &mut Scene, view: &View) -> (Pixmap, Stats) {
     gpu.with_renderer(|r| paint(r.device(), scene, view))
         .unwrap()
 }

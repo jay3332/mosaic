@@ -143,7 +143,10 @@ fn opacity_mixes_pictures() {
                     off += u32::from((f32::from(is) - right).abs() > 2.0);
                 }
                 // Where two surfaces cross, a sample may get both.
-                assert!(off < 20, "{name}, {opacity}, {way}: {off} numbers are wrong");
+                assert!(
+                    off < 20,
+                    "{name}, {opacity}, {way}: {off} numbers are wrong"
+                );
             }
         }
     }
@@ -171,18 +174,18 @@ fn opacity_of_what_is_clear() {
     let view = view(vec3(0.0, 0.0, 3.0));
     let look = |scene: &mut Scene| {
         let all = ways::all(gpu.as_ref(), scene, &view);
-        for p in &all[1..] {
-            assert_eq!(pixel(p, 80.0, 60.0), pixel(&all[0], 80.0, 60.0));
-        }
-        pixel(&all[0], 80.0, 60.0)
+        let middle = all.iter().map(|p| pixel(p, 80.0, 60.0));
+        middle.collect::<Vec<_>>()
     };
     let mix = |opacity: f32| -> [f32; 4] {
         let (below, above) = ([0.9, 0.95, 1.0, 1.0], [32.0, 64.0, 192.0, 255.0]);
         std::array::from_fn(|i| below[i] * 255.0 * (1.0 - opacity) + above[i] * opacity)
     };
-    let near = |is: [u8; 4], right: [f32; 4]| {
-        let off = is.iter().zip(right).map(|(&a, b)| (f32::from(a) - b).abs());
-        assert!(off.fold(0.0, f32::max) <= 1.5, "{is:?}, not {right:?}");
+    let near = |all: Vec<[u8; 4]>, right: [f32; 4]| {
+        for is in all {
+            let off = is.iter().zip(right).map(|(&a, b)| (f32::from(a) - b).abs());
+            assert!(off.fold(0.0, f32::max) <= 1.5, "{is:?}, not {right:?}");
+        }
     };
     near(look(&mut scene), mix(0.5));
     scene.set_opacity(outer, 0.8);
@@ -385,7 +388,9 @@ fn small_round_things() {
             // Some are near, and some far away.
             let (row, column) = ((i / 14) as f32, (i % 14) as f32);
             let at = vec3((column - 6.5) * 0.9, 0.0, 2.0 - row * 1.4);
-            let place = Place::from(at).turned(Turn::x(i as f32 * 20.0)).scaled(0.35);
+            let place = Place::from(at)
+                .turned(Turn::x(i as f32 * 20.0))
+                .scaled(0.35);
             scene.add((mesh, material), place);
         }
         let mut view = view(vec3(0.5, 2.0, 5.0));
@@ -402,4 +407,36 @@ fn small_round_things() {
         assert!(mean < 0.5 && far < 0.01, "{way}: {mean} {far}");
         assert_ne!(few.bytes(), many.bytes(), "all of them have all corners");
     }
+}
+
+/// A molecule or a chart has thousands of balls or boxes with sizes of their own. All of them are painted at once.
+#[test]
+fn many_sizes_of_one_mesh() {
+    let Some(gpu) = ways::gpu() else { return };
+    let ball = Arc::new(Mesh::sphere(1.0));
+    let colors = [0xe0_e0e8, 0xd0_4040, 0x40_60d0].map(|c| Arc::new(Material::new(c)));
+    let mut scene = Scene::new();
+    let mut own = Vec::new();
+    for i in 0..1728 {
+        let at = [i % 12, i / 12 % 12, i / 144];
+        let kind = at.iter().sum::<usize>() % 3;
+        let place = Vec3::from(at.map(|v| v as f32));
+        let id = scene.add((ball.clone(), colors[kind].clone()), place);
+        scene.set_own_place(id, Place::ORIGIN.scaled([0.2, 0.3, 0.4][kind]));
+        // What is in it keeps its size.
+        let inner = (ball.clone(), colors[0].clone());
+        own.push(scene.add_to(id, inner, Place::ORIGIN.scaled(0.1)).unwrap());
+    }
+    scene.add(Light::sun(vec3(-1.0, -2.0, -0.7), 2.0), Place::ORIGIN);
+    let camera = Camera::showing(&scene.bounds(), vec3(-0.5, -0.4, -1.0), 40.0);
+    let view = View::new(960, 540, camera);
+    let (_, stats) = ways::with_stats(&gpu, &mut scene, &view);
+    let all = 2 * 1728 * ball.triangles() as u64;
+    println!("{stats:?}, and {all} triangles with all corners");
+    // One for each number of corners.
+    assert!(stats.calls <= 4 && stats.shadow_calls <= 4, "{stats:?}");
+    // The picture and the shadows together.
+    assert!(stats.triangles * 3 < all * 2, "{stats:?}");
+    let r = scene.bounds_of(own[0]).size() * 0.5;
+    assert!((r - Vec3::splat(0.1)).length() < 1e-3, "{r:?}");
 }

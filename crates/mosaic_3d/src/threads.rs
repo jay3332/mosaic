@@ -9,6 +9,10 @@ pub(crate) fn threads() -> usize {
     all.map_or(1, NonZero::get).min(8)
 }
 
+/// After so many steps a thread asks again whether to go on. A step is about as much as shading one pixel, so this takes a
+/// few milliseconds.
+const OFTEN: usize = 1 << 14;
+
 /// Threads for a picture, and who says whether it is still wanted.
 pub(crate) struct Work<'a> {
     threads: usize,
@@ -26,7 +30,7 @@ impl<'a> Work<'a> {
     }
 
     /// Asks whether to go on. After the first no, it is no for all threads.
-    pub fn goes_on(&self) -> bool {
+    fn goes_on(&self) -> bool {
         if self.is_stopped() {
             return false;
         }
@@ -40,6 +44,14 @@ impl<'a> Work<'a> {
     /// Whether something was left out.
     pub fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::Relaxed)
+    }
+
+    /// For what one thread does.
+    pub fn steps(&self) -> Steps<'_> {
+        Steps {
+            work: self,
+            left: OFTEN,
+        }
     }
 
     /// Lets the threads do numbered jobs. Asks before each of them.
@@ -64,5 +76,23 @@ impl<'a> Work<'a> {
             }
             run();
         });
+    }
+}
+
+/// Counts what one thread does, so that it asks whether to go on every few milliseconds, whatever it does.
+pub(crate) struct Steps<'a> {
+    work: &'a Work<'a>,
+    left: usize,
+}
+
+impl Steps<'_> {
+    /// Counts what comes next, and says whether to do it.
+    pub fn go_on(&mut self, steps: usize) -> bool {
+        if steps < self.left {
+            self.left -= steps;
+            return true;
+        }
+        self.left = OFTEN;
+        self.work.goes_on()
     }
 }

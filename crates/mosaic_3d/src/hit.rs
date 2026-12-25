@@ -225,8 +225,7 @@ impl Tree {
             let first = first as usize;
             let b = if count > 0 {
                 let own = &self.things[first..first + count as usize];
-                own.iter()
-                    .fold(Bounds::EMPTY, |b, &t| b.union(bounds(t)))
+                own.iter().fold(Bounds::EMPTY, |b, &t| b.union(bounds(t)))
             } else {
                 let [a, b] = [&nodes[first], &nodes[first + 1]];
                 Bounds {
@@ -252,12 +251,7 @@ impl Tree {
 
     /// Calls `look` with all things whose box a ray goes through nearer than a distance, roughly in the order in which it gets
     /// there. `look` gets this distance, and returns it or a smaller one for the rest.
-    pub fn along(
-        &self,
-        ray: &Prepared,
-        mut farthest: f32,
-        mut look: impl FnMut(u32, f32) -> f32,
-    ) {
+    pub fn along(&self, ray: &Prepared, mut farthest: f32, mut look: impl FnMut(u32, f32) -> f32) {
         // Each cut leaves one box for later, and after `DEEP` cuts there can be no more than 32.
         let mut later = [(0.0, 0_u32); DEEP + 33];
         let mut left = 0;
@@ -319,7 +313,8 @@ impl Tree {
                     by.look(thing);
                 }
             } else if !self.things.is_empty() {
-                let wants = |n: u32| by.wants(self.nodes[n as usize].min, self.nodes[n as usize].max);
+                let wants =
+                    |n: u32| by.wants(self.nodes[n as usize].min, self.nodes[n as usize].max);
                 let (a, b) = (wants(first), wants(first + 1));
                 open.extend(if a > b {
                     [first + 1, first]
