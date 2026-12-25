@@ -137,6 +137,8 @@ pub struct Generic {
 pub struct Func {
     /// `///` lines, for functions inside other declarations.
     pub docs: Option<String>,
+    /// Has `private` in front: only its module knows it.
+    pub is_private: bool,
     /// The whole declaration.
     pub span: Span,
     /// `async func`
@@ -205,6 +207,8 @@ pub struct Struct {
 pub struct Field {
     /// `///` lines.
     pub docs: Option<String>,
+    /// Has `private` in front.
+    pub is_private: bool,
     /// Its name.
     pub name: Ident,
     /// Its type.
@@ -217,11 +221,20 @@ pub struct Field {
 #[derive(Clone, Debug)]
 pub enum TypeMember {
     /// `const zero: Point = …`
-    Const(Option<String>, Const),
+    Const {
+        /// `///` lines.
+        docs: Option<String>,
+        /// Has `private` in front.
+        is_private: bool,
+        /// The constant.
+        decl: Const,
+    },
     /// `computed count: int = e`: read without parentheses.
     Computed {
         /// `///` lines.
         docs: Option<String>,
+        /// Has `private` in front.
+        is_private: bool,
         /// Has `intrinsic`; then there is no value.
         is_intrinsic: bool,
         /// Its name.
@@ -233,6 +246,25 @@ pub enum TypeMember {
     },
     /// `func`, `static func` or `mutating func`
     Func(Func),
+}
+
+impl TypeMember {
+    /// Its name.
+    pub fn name(&self) -> Ident {
+        match self {
+            Self::Const { decl, .. } => decl.name,
+            Self::Computed { name, .. } => *name,
+            Self::Func(func) => func.name,
+        }
+    }
+
+    /// Whether it has `private` in front.
+    pub fn is_private(&self) -> bool {
+        match self {
+            Self::Const { is_private, .. } | Self::Computed { is_private, .. } => *is_private,
+            Self::Func(func) => func.is_private,
+        }
+    }
 }
 
 /// `enum E<T> { cases, methods }`
@@ -314,6 +346,8 @@ pub struct Component {
 pub struct Member {
     /// `///` lines.
     pub docs: Option<String>,
+    /// Has `private` in front, in a service: only its module knows it.
+    pub is_private: bool,
     /// The whole member.
     pub span: Span,
     /// What it is.
@@ -914,6 +948,9 @@ pub enum ExprKind {
     Await(Box<Expr>),
     /// `spawn e`
     Spawn(Box<Expr>),
+    /// `raw "GitHub"`: a text that is the same in every language. `raw` before any other argument is an
+    /// [`ArgMode::Raw`].
+    Raw(Box<Expr>),
     /// `x => e`, `(a, b: T) => { … }`
     Lambda(Box<Lambda>),
     /// `if c { … } else { … }`; `else if` is an `else` block holding one `if` expression.
@@ -961,8 +998,10 @@ pub enum Unit {
     H,
     Percent,
     Times,
+    B,
     Kb,
     Mb,
+    Gb,
 }
 
 /// A piece of a string literal.
@@ -1221,6 +1260,17 @@ impl BinaryOp {
 }
 
 impl Unit {
+    /// How many bytes one is, as a power of ten. `None` for units of anything else.
+    pub const fn bytes(self) -> Option<u32> {
+        match self {
+            Self::B => Some(0),
+            Self::Kb => Some(3),
+            Self::Mb => Some(6),
+            Self::Gb => Some(9),
+            _ => None,
+        }
+    }
+
     /// The suffix as written.
     pub const fn text(self) -> &'static str {
         match self {
@@ -1233,8 +1283,10 @@ impl Unit {
             Self::H => "h",
             Self::Percent => "%",
             Self::Times => "x",
+            Self::B => "b",
             Self::Kb => "kb",
             Self::Mb => "mb",
+            Self::Gb => "gb",
         }
     }
 }

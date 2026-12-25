@@ -21,7 +21,7 @@ use crate::event::{
     Button, Drop, Event, Key, Pointer, PointerKind, PointerPhase, Wheel, WheelPhase, WheelUnit,
 };
 use crate::geometry::Point;
-use crate::key::{Modifiers, from_usage};
+use crate::key::{Modifiers, base_without_shift, from_usage};
 
 /// Set once, right after both were made.
 pub(super) type Owner = OnceCell<Weak<Window>>;
@@ -348,11 +348,15 @@ pub(super) fn key(mtm: MainThreadMarker, press: &UIPress, pressed: bool) -> Opti
             pressed,
             press.timestamp() * 1000.0,
         );
-        let (typed, own) = (
-            key.characters().to_string(),
-            key.charactersIgnoringModifiers().to_string(),
-        );
-        Some(keys::with_text(plain, &typed, &own))
+        let shift = key.charactersIgnoringModifiers().to_string();
+        let typed = keys::Typed {
+            all: key.characters().to_string(),
+            base: base_without_shift(&keys::only_text(&shift), plain.modifiers.shift, physical),
+            // It doesn't say what Option chooses while Command is held.
+            option: shift.clone(),
+            shift,
+        };
+        Some(keys::with_text(plain, typed))
     }
 }
 

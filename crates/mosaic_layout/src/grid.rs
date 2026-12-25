@@ -74,15 +74,24 @@ fn shares(list: &[Extent]) -> bool {
     list.iter().any(|e| matches!(e, Extent::Fill(_)))
 }
 
-/// What a grid tells its parent. Columns that divide its width make it fill the parent, and a scroll in a row that gives way makes it one that
-/// can be lower than its content. The children know what they want.
+/// What a grid tells its parent. Columns that divide its width make it fill the parent. With a row that gives way it can be lower than its content
+/// if something inside can. The children know what they want.
 pub(crate) fn facts<T: Tree>(tree: &T, id: T::Id, style: &LayoutStyle) -> Flags {
     let fills = match &style.columns {
         Tracks::Count(_) | Tracks::Fit { .. } => true,
         Tracks::List(list) => shares(list),
     };
-    let shrinks = shares(style.rows()) && inside(tree, id).any(|child| child.can_shrink());
-    if_so(fills, Flags::FILLS_X).and(if_so(shrinks, Flags::SHRINKS_Y))
+    let mut facts = if_so(fills, Flags::FILLS_X);
+    if shares(style.rows()) {
+        let align = align_of(Model::Grid, style);
+        for child in inside(tree, id) {
+            let scrolls = child.holds_scroll();
+            let shrinks = scrolls || child.can_shrink() && child.place_y(align) == Place::Stretch;
+            facts = facts.and(if_so(scrolls, Flags::HOLDS_SCROLL));
+            facts = facts.and(if_so(shrinks, Flags::SHRINKS_Y));
+        }
+    }
+    facts
 }
 
 /// Columns a child covers. Where their number isn't known in advance, more than one means all of them.

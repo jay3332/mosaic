@@ -153,6 +153,42 @@ fn code_ligatures() {
     }
 }
 
+/// Inter itself has an arrow for `->` and a multiplication sign for the x in `5x5`. The bundled one shows what is written.
+#[test]
+#[cfg(feature = "shaping")]
+fn signs_stay_as_they_are_written() {
+    let mut db = FontDb::bundled();
+    let ids = |p: &Paragraph| glyphs(p, 0).iter().map(|g| g.0).collect::<Vec<_>>();
+    for italic in [false, true] {
+        let style = TextStyle {
+            italic,
+            ..TextStyle::default()
+        };
+        let mut alone = |text: &str| -> Vec<_> {
+            text.chars()
+                .flat_map(|c| ids(&styled(&mut db, &c.to_string(), style)))
+                .collect()
+        };
+        let texts = [
+            "a->b",
+            "-->",
+            "<->",
+            "=>",
+            "<=>",
+            "5x5",
+            "1920 x 1080",
+            "photo-2x3.png",
+        ];
+        let written = texts.map(&mut alone);
+        let colon = alone("12:30");
+        for (text, written) in texts.iter().zip(written) {
+            assert_eq!(ids(&styled(&mut db, text, style)), written, "{text}");
+        }
+        // The colon between digits stands at their height, which is another glyph for the same sign.
+        assert_ne!(ids(&styled(&mut db, "12:30", style)), colon);
+    }
+}
+
 #[test]
 fn wrapping() {
     let mut db = FontDb::bundled();
@@ -278,16 +314,22 @@ fn ellipsis() {
     );
 
     // Nothing is cut when it fits.
-    let mut p = with(PANGRAM, |s| s.overflow = Overflow::Ellipsis);
+    let one = |s: &mut ParagraphStyle| (s.overflow, s.max_lines) = (Overflow::Ellipsis, 1);
+    let mut p = with(PANGRAM, one);
     p.layout(&mut db, 470.0);
     assert!(!p.is_truncated());
     assert_eq!(p.least_width(&mut db), 0.0);
     // More hard lines than can be shown.
-    let mut p = with("one\ntwo", |s| s.overflow = Overflow::Ellipsis);
+    let mut p = with("one\ntwo", one);
     let natural = p.natural_width(&mut db);
     assert_eq!(p.layout(&mut db, natural).width, natural);
     assert_eq!(lines(&p, "one\ntwo"), ["0.0..41.6 \"one\""]);
     assert!(p.is_truncated());
+    // Without a limit it is broken like any text, but can still get as narrow as it must.
+    let mut p = with(PANGRAM, |s| s.overflow = Overflow::Ellipsis);
+    p.layout(&mut db, 100.0);
+    assert!(p.lines().len() > 4 && !p.is_truncated());
+    assert_eq!(p.least_width(&mut db), 0.0);
 }
 
 fn db_font(p: &Paragraph) -> mosaic_text::FontId {

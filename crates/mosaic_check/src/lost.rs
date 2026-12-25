@@ -13,6 +13,7 @@ use mosaic_ir::{
 
 use crate::checker::Checker;
 use crate::lang::Lang;
+use crate::text::is_inside;
 
 impl Checker<'_> {
     /// Warns about changes that come to nothing. Needs to know which cells each function writes.
@@ -70,8 +71,31 @@ fn lost_in(program: &Program, lang: &Lang, id: FuncId, code: &Expr) -> Vec<Diagn
         walk.after.live.insert(func.captures as usize);
         walk.end.live.insert(func.captures as usize);
     }
-    Defers(&mut walk.always).expr(code);
+    let mut defers = Defers {
+        reads: &mut walk.always,
+        code: Vec::new(),
+    };
+    defers.expr(code);
+    let mut deferred = defers.code;
     walk.expr(code);
+    // Code after `defer` runs at another time, when everything around it can still be read.
+    while let Some(code) = deferred.pop() {
+        let mut inner = Walk::new(program, lang);
+        for (id, local) in func.locals.iter().enumerate() {
+            if !is_inside(local.span, code.span) {
+                inner.always.insert(id);
+            }
+        }
+        let mut defers = Defers {
+            reads: &mut inner.always,
+            code: Vec::new(),
+        };
+        defers.expr(&code);
+        deferred.append(&mut defers.code);
+        inner.expr(&code);
+        walk.lost.append(&mut inner.lost);
+        walk.copies.append(&mut inner.copies);
+    }
     let mut lost = walk.lost;
     lost.reverse();
     let diagnostics = lost.into_iter().filter_map(|(local, span)| {
@@ -236,6 +260,10 @@ struct Walk<'p> {
     restarts: Vec<Restart>,
     /// The functions around, while the code of one is looked at for a call of it.
     funcs: Vec<FuncId>,
+    /// The expression that is a statement here, so that nothing uses its value.
+    dropped: Option<Span>,
+    /// A call such as `xs?.pop()` whose value is used. It stores the rest in a statement of its own.
+    used: Option<Span>,
 }
 
 impl<'p> Walk<'p> {
@@ -254,6 +282,8 @@ impl<'p> Walk<'p> {
             watched: None,
             restarts: Vec::new(),
             funcs: Vec::new(),
+            dropped: None,
+            used: None,
         }
     }
 
@@ -334,9 +364,13 @@ impl<'p> Walk<'p> {
                 if let Some(value) = value {
                     self.expr(value);
                 }
+                let result = value.as_ref().and_then(|_| result_of_change(stmts));
+                let outer = self.used;
+                self.used = result.filter(|call| self.dropped != Some(*call)).or(outer);
                 for stmt in stmts.iter().rev() {
                     self.stmt(stmt);
                 }
+                self.used = outer;
             }
             ExprKind::If(condition, then, or_else) => {
                 let after = self.after.clone();
@@ -476,7 +510,7 @@ impl<'p> Walk<'p> {
                 self.expr(value);
             }
             StmtKind::Assign(place, value) => {
-                self.changed(place, s.span, true);
+                self.changed(place, s.span, self.used != Some(s.span));
                 if let (PlaceRoot::Local(local), []) = (place.root, &place.path[..]) {
                     self.set(local);
                 }
@@ -495,7 +529,11 @@ impl<'p> Walk<'p> {
                     self.all(values);
                     self.steps(place);
                 }
-                _ => self.expr(e),
+                _ => {
+                    let outer = self.dropped.replace(e.span);
+                    self.expr(e);
+                    self.dropped = outer;
+                }
             },
             StmtKind::Expect(e) => self.expr(e),
             StmtKind::Return(value) => {
@@ -624,6 +662,14 @@ impl<'p> Walk<'p> {
     }
 }
 
+/// The call in `let result = copy.pop()`, which starts what `xs?.pop()` does when there is something to change.
+fn result_of_change(stmts: &[Stmt]) -> Option<Span> {
+    stmts.iter().find_map(|stmt| match &stmt.kind {
+        StmtKind::Let(_, value) if matches!(value.kind, ExprKind::CallMut(..)) => Some(value.span),
+        _ => None,
+    })
+}
+
 /// Collects the variables that are read.
 struct Reads<'s>(&'s mut BitSet);
 
@@ -642,8 +688,11 @@ impl Visitor for Names {
     }
 }
 
-/// Collects the variables that are read by code after `defer`, except for its own.
-struct Defers<'s>(&'s mut BitSet);
+/// Collects the code after each `defer`, and the variables that it reads, except for its own.
+struct Defers<'s> {
+    reads: &'s mut BitSet,
+    code: Vec<Expr>,
+}
 
 impl Visitor for Defers<'_> {
     fn stmt(&mut self, stmt: &Stmt) {
@@ -655,9 +704,10 @@ impl Visitor for Defers<'_> {
             for local in own.iter() {
                 found.remove(local);
             }
-            self.0.union_with(&found);
+            self.reads.union_with(&found);
+            self.code.push(e.clone());
+            return;
         }
-        // Inside of it there can be another one, which reads what this one makes.
         read::walk_stmt(self, stmt);
     }
 }

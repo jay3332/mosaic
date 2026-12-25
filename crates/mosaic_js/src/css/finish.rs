@@ -295,6 +295,8 @@ impl Page<'_, '_, '_> {
                 }
             }
         }
+        // The page itself, which windows are in.
+        used.add(Classes::COLUMN, rules::Place::default());
         for view in &self.web.boxed {
             for around in &self.web.parents[view] {
                 used.add(AROUND, self.cascade.place_by_classes(*around));

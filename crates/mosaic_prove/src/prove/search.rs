@@ -14,6 +14,7 @@ use crate::boxes::{Content, Lines, NodeId};
 use crate::exec::{IssueKind, Limits};
 use crate::math::{is_false, is_true};
 use crate::replay::{Example, Replay};
+use crate::text::Kind;
 
 /// The most views of which it matters that only one can be pointed at.
 const MOST_POINTED_AT: usize = 48;
@@ -250,7 +251,7 @@ impl<'p> Prover<'p> {
         }
         let more = self.options.more.clone();
         let mut replay = Replay::new(self.program, comp, example, more, &self.names)?;
-        if self.assumed.passed_fits && !is_true(&replay.machine.passed_fits()) {
+        if self.assumed.used_well && !is_true(&replay.machine.is_used_well()) {
             return Err(None);
         }
         for given in givens {
@@ -325,9 +326,12 @@ impl<'p> Case<'p> {
                 if let Some((_, does)) = does {
                     let id = NodeId(index as u32);
                     who.push((id, does.clone() & m.g.there(id)));
-                    if what != Interaction::Hovered {
-                        all.push(does.clone().implies(!&seen.disabled));
-                    }
+                    // The pointer can be over what is disabled.
+                    let is_free = match what {
+                        Interaction::Hovered => !&seen.inert,
+                        _ => !seen.is_off(),
+                    };
+                    all.push(does.clone().implies(is_free));
                 }
             }
             if who.len() > MOST_POINTED_AT {
@@ -370,6 +374,14 @@ impl<'p> Case<'p> {
                         .map(|case| case.when.clone()),
                 ),
                 Some(Value::Num(number)) => sizes.push(number.clone()),
+                // The program's own language is the simplest.
+                Some(Value::Str(tag)) if m.is_tag(&later.path) => {
+                    let mut rest = tag;
+                    while let Kind::Either(when, _, otherwise, _) = rest.kind() {
+                        special.push(when.clone());
+                        rest = otherwise;
+                    }
+                }
                 _ => {}
             }
         }

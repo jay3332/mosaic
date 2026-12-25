@@ -368,6 +368,6 @@ impl Parser<'_> {
             .next()
             .map_or(0, |line| line.chars().count())
             + 1;
-        format!("unexpected {found:?} in line {line}, column {column}")
+        format!("unexpected '{found}' in line {line}, column {column}")
     }
 }

@@ -16,10 +16,14 @@ pub(crate) mod attr {
     pub const REVERSE: u16 = 32;
     /// Selected: only matters without colors.
     pub const MARK: u16 = 64;
+    /// Mostly transparent, as what is disabled: only matters with few colors.
+    pub const FADED: u16 = 128;
+    /// A part of an area, so that both of its colors are what something is filled with: only matters with few colors.
+    pub const AREA: u16 = 256;
     /// What terminals are told.
     pub const SHOWN: u16 = BOLD | DIM | ITALIC | UNDERLINE | STRIKE | REVERSE;
     /// The rest tells which layer a line belongs to, so that only lines of one join. 0: not a line.
-    pub const LAYER: u32 = 8;
+    pub const LAYER: u32 = 9;
 }
 
 /// What a cell holds.

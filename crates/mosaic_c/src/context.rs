@@ -13,6 +13,7 @@ use mosaic_ir::uses::Calls;
 use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
 
 use crate::analysis::Analysis;
+use crate::circles::Circles;
 use crate::code::value::Fx;
 use crate::code::{closure, function};
 use crate::names::{self, Names};
@@ -38,6 +39,10 @@ pub struct Options {
     pub exports: Vec<FuncId>,
     /// Versions of kernels that measuring has shown to be not worth having: functions of [`mosaic_ir::Kernel::impls`].
     pub without: Vec<FuncId>,
+    /// For WebAssembly: a page runs the program, which paints into a canvas there.
+    pub page: bool,
+    /// A program that runs its tests: what [`crate::testing::prepare`] gave is among the roots.
+    pub tests: bool,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
     pub show_results: bool,
 }
@@ -53,6 +58,8 @@ impl Options {
             check_core: false,
             exports: Vec::new(),
             without: Vec::new(),
+            page: false,
+            tests: false,
             show_results: false,
         }
     }
@@ -86,6 +93,10 @@ pub struct Cx<'p> {
     pub options: &'p Options,
     /// Types in C.
     pub layouts: Layouts,
+    /// Every name that is taken.
+    pub(crate) names: Names,
+    /// Types that stand in JSON in a way of their own.
+    pub json_forms: mosaic_ir::json::JsonForms,
     /// Names of functions.
     pub funcs: IndexVec<FuncId, String>,
     /// Names of constants.
@@ -100,6 +111,8 @@ pub struct Cx<'p> {
     pub analysis: Analysis,
     /// Services that are only functions.
     pub services: Services,
+    /// Values that can refer to themselves.
+    pub(crate) circles: Circles,
     /// Calls of foreign and library functions, for those that are used as values.
     pub wrappers: HashMap<FuncId, Code>,
     /// What calling a value of each function type can do.
@@ -112,9 +125,16 @@ pub struct Cx<'p> {
 
 /// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
 const MADE: &[&str] = &[
+    "answer",
+    "appear",
+    "arrange",
+    "as_view",
+    "ask",
     "at",
     "call",
     "called",
+    "calls",
+    "cells",
     "change",
     "close",
     "concat",
@@ -123,11 +143,15 @@ const MADE: &[&str] = &[
     "cut",
     "data",
     "decode",
+    "disappear",
     "done",
+    "dress",
+    "dress_cx",
     "drop",
     "drop_all",
     "drop_at",
     "drop_entries",
+    "drop_fn",
     "drop_result",
     "drop_some",
     "each",
@@ -135,12 +159,19 @@ const MADE: &[&str] = &[
     "entry",
     "eq",
     "eq_at",
+    "events",
+    "fetch",
     "find",
+    "fn",
     "free",
+    "function",
     "get",
+    "given",
+    "global",
     "hash",
     "hash_at",
     "insert",
+    "item",
     "item_type",
     "keep",
     "keep_all",
@@ -149,20 +180,34 @@ const MADE: &[&str] = &[
     "keep_some",
     "keys",
     "kind",
+    "leave",
     "list",
+    "loading",
+    "made",
+    "make",
+    "mounted",
     "names",
     "new",
+    "nodes",
+    "of",
+    "on",
     "op_kind",
     "open",
     "order",
     "own",
     "pack",
+    "paint",
+    "places",
+    "props",
+    "provided",
     "push",
     "put",
     "read",
     "read_key",
     "remove",
+    "resized",
     "result",
+    "rules",
     "same",
     "same_at",
     "same_key",
@@ -172,9 +217,23 @@ const MADE: &[&str] = &[
     "show",
     "slice",
     "some_type",
+    "spread",
+    "start",
+    "tell",
+    "theme",
+    "tokens",
+    "told",
     "type",
     "unpack",
+    "update",
+    "use",
+    "value",
     "values",
+    "view",
+    "see",
+    "visit",
+    "waiting",
+    "watch",
     "write",
     "write_key",
 ];
@@ -183,11 +242,16 @@ impl<'p> Cx<'p> {
     /// Looks at a program that went through [`mosaic_ir::mono`] and [`mosaic_ir::opt`].
     pub fn new(program: &'p Program, sources: &'p SourceMap, options: &'p Options) -> Self {
         // Four that need nothing of each other, and take most of the time for large programs.
-        let (proofs, calls, effects, services, (layouts, funcs, globals)) =
+        let (proofs, calls, effects, services, (layouts, funcs, globals, names)) =
             std::thread::scope(|scope| {
                 let proofs = beside(scope, || Known::of(program, !options.develop));
                 let calls = beside(scope, || Calls::of(program));
-                let effects = beside(scope, || (effects::analyze(program), Services::of(program)));
+                let effects = beside(scope, || {
+                    (
+                        effects::analyze(program),
+                        Services::of(program, options.tests),
+                    )
+                });
                 let mut names = Names::default();
                 let layouts = Layouts::new(program, &mut names);
                 let funcs = func_names(program, &mut names);
@@ -197,7 +261,7 @@ impl<'p> Cx<'p> {
                     .map(|g| names.unique(func_name(g.name.as_str())))
                     .collect();
                 let (effects, services) = effects();
-                let named = (layouts, funcs, globals);
+                let named = (layouts, funcs, globals, names);
                 (proofs(), calls(), effects, services, named)
             });
         let analysis = Analysis::of(
@@ -209,12 +273,15 @@ impl<'p> Cx<'p> {
             &options.exports,
         );
         let wrappers = function::wrappers(program, &analysis);
+        let circles = Circles::of(program, &layouts, &services);
         let values_fx = HashMap::default();
         let mut cx = Self {
             program,
             sources,
             options,
+            json_forms: mosaic_ir::json::JsonForms::of(program),
             layouts,
+            names,
             funcs,
             globals,
             calls,
@@ -222,6 +289,7 @@ impl<'p> Cx<'p> {
             effects,
             analysis,
             services,
+            circles,
             wrappers,
             values_fx,
             lane_names: HashSet::default(),
@@ -241,7 +309,7 @@ impl<'p> Cx<'p> {
 
     /// Whether a function gets the instance of the component or service that it belongs to.
     pub fn has_instance(&self, func: FuncId) -> bool {
-        self.services.has_instance(&self.program.funcs[func])
+        self.services.has_instance(func)
     }
 
     /// Whether a function is the built-in one with this name.

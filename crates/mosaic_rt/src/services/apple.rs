@@ -6,8 +6,15 @@ use std::time::Duration;
 use block2::RcBlock;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, Bool};
+#[cfg(all(feature = "desktop", target_os = "macos"))]
+use objc2::{ClassType, DeclaredClass, declare_class, mutability};
 use objc2::{class, msg_send, msg_send_id};
+#[cfg(all(feature = "desktop", target_os = "macos"))]
+use objc2_foundation::{MainThreadMarker, NSObject};
 use objc2_foundation::{NSArray, NSBundle, NSError, NSString, NSURL};
+
+#[cfg(feature = "desktop")]
+use crate::ops::{Answer, Arrival, Sharing, Ticket, arrive};
 
 #[link(name = "UserNotifications", kind = "framework")]
 unsafe extern "C" {}
@@ -93,9 +100,70 @@ fn items(text: &str, url: &str) -> Retained<NSArray<AnyObject>> {
     NSArray::from_vec(items)
 }
 
+/// Whoever waits for what becomes of something that is shared. When this ends without an answer, nothing was.
+#[cfg(feature = "desktop")]
+struct Asked(std::cell::Cell<Option<Ticket>>);
+
+#[cfg(feature = "desktop")]
+impl Asked {
+    fn answer(&self, how: Sharing) {
+        if let Some(ticket) = self.0.take() {
+            arrive(Arrival::Answer(ticket, Answer::Shared(how)));
+        }
+    }
+}
+
+#[cfg(feature = "desktop")]
+impl Drop for Asked {
+    fn drop(&mut self) {
+        self.answer(Sharing::Cancelled);
+    }
+}
+
+#[cfg(all(feature = "desktop", target_os = "macos"))]
+declare_class!(
+    /// Hears from the sheet what was chosen.
+    struct Chosen;
+
+    // SAFETY: an object is only used on the thread that made it, which its type says.
+    unsafe impl ClassType for Chosen {
+        type Super = NSObject;
+        type Mutability = mutability::MainThreadOnly;
+        const NAME: &'static str = "MosaicSharingDelegate";
+    }
+
+    impl DeclaredClass for Chosen {
+        type Ivars = Asked;
+    }
+
+    unsafe impl Chosen {
+        #[method(sharingServicePicker:didChooseSharingService:)]
+        fn chosen(&self, _: &AnyObject, service: Option<&AnyObject>) {
+            self.ivars().answer(match service {
+                Some(_) => Sharing::Shared,
+                None => Sharing::Cancelled,
+            });
+        }
+    }
+);
+
+#[cfg(all(feature = "desktop", target_os = "macos"))]
+impl Chosen {
+    fn new(ticket: Ticket) -> Retained<Self> {
+        let thread = MainThreadMarker::new().expect("windows are on the main thread");
+        let this = thread.alloc().set_ivars(Asked(Some(ticket).into()));
+        // SAFETY: the way to make an `NSObject`.
+        unsafe { msg_send_id![super(this), init] }
+    }
+}
+
 /// Shows the system's sheet. Only on the main thread.
 #[cfg(all(feature = "desktop", target_os = "macos"))]
-pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
+pub(crate) fn share(ticket: Ticket, _: &str, text: &str, url: &str) -> bool {
+    thread_local! {
+        /// The sheet doesn't keep whom it tells. A new sheet closes the one before.
+        static LAST: std::cell::RefCell<Option<Retained<Chosen>>> = const { std::cell::RefCell::new(None) };
+    }
     use objc2_foundation::{NSPoint, NSRect, NSSize};
     // SAFETY: the classes are those of AppKit, which the shell uses, and this is the main thread.
     unsafe {
@@ -107,6 +175,9 @@ pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
         };
         let picker = msg_send_id![class!(NSSharingServicePicker), alloc];
         let picker: Retained<AnyObject> = msg_send_id![picker, initWithItems: &*items(text, url)];
+        let chosen = Chosen::new(ticket);
+        let _: () = msg_send![&picker, setDelegate: &*chosen];
+        LAST.set(Some(chosen));
         let bounds: NSRect = msg_send![&view, bounds];
         let middle = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
         let spot = NSRect::new(middle, NSSize::new(1.0, 1.0));
@@ -119,7 +190,7 @@ pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
 
 /// Shows the system's sheet. Only on the main thread.
 #[cfg(all(feature = "desktop", target_os = "ios"))]
-pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
+pub(crate) fn share(ticket: Ticket, _: &str, text: &str, url: &str) -> bool {
     use objc2_foundation::{CGPoint, CGRect, CGSize};
     // SAFETY: the classes are those of UIKit, which the shell uses, and this is the main thread.
     unsafe {
@@ -133,6 +204,17 @@ pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
         let nothing: *const NSArray<AnyObject> = std::ptr::null();
         let sheet = msg_send_id![class!(UIActivityViewController), alloc];
         let sheet: Retained<AnyObject> = msg_send_id![sheet, initWithActivityItems: &*items(text, url), applicationActivities: nothing];
+        let asked = Asked(Some(ticket).into());
+        let ended = RcBlock::new(
+            move |_: *mut AnyObject, done: Bool, _: *mut AnyObject, _: *mut NSError| {
+                asked.answer(if done.as_bool() {
+                    Sharing::Shared
+                } else {
+                    Sharing::Cancelled
+                });
+            },
+        );
+        let _: () = msg_send![&sheet, setCompletionWithItemsHandler: &*ended];
         // An iPad shows it as a bubble, which needs a place.
         let bubble: Option<Retained<AnyObject>> =
             msg_send_id![&sheet, popoverPresentationController];
@@ -153,6 +235,25 @@ pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
+    #[test]
+    #[cfg(feature = "desktop")]
+    fn what_was_shared_is_told_once() {
+        use super::{Answer, Arrival, Asked, Sharing};
+        let _alone = crate::ops::ALONE.lock();
+        let answers = || {
+            let all = crate::ops::arrivals().into_iter().map(|a| match a {
+                Arrival::Answer(ticket, Answer::Shared(how)) => (ticket, how),
+                _ => panic!("nothing else happens here"),
+            });
+            all.collect::<Vec<_>>()
+        };
+        let asked = Asked(Some(1).into());
+        asked.answer(Sharing::Shared);
+        drop(asked);
+        drop(Asked(Some(2).into()));
+        assert_eq!(answers(), [(1, Sharing::Shared), (2, Sharing::Cancelled)]);
+    }
+
     #[test]
     fn the_script_for_messages_has_no_mistakes() {
         // Only looks at it: a message would be seen by whoever runs the tests.

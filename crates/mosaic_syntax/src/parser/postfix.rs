@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 use super::Parser;
 use super::expr::starts_operand;
 use super::naming::to_upper;
-use crate::ast::{Block, Call, Expr, ExprKind, Ident, If, Type};
+use crate::ast::{Call, Expr, ExprKind, Ident, Type};
 use crate::token::TokenKind as T;
 
 /// Views of the library with children, whose names nobody gives to a value in front of a `{`.
@@ -45,7 +45,7 @@ impl Parser<'_> {
                         self.children_after(expr, types)
                     };
                 }
-                T::Question if self.same_line() && !self.at_ternary() => {
+                T::Question if self.same_line() && !self.at_elvis() && !self.at_ternary() => {
                     self.bump();
                     if self.wrap() {
                         expr = Expr {
@@ -311,6 +311,9 @@ impl Parser<'_> {
             format!("only names in UpperCamelCase take children, so `{{` can't follow `{text}`"),
         );
         let upper = to_upper(text);
+        if text == "when" && matches!(callee.kind, ExprKind::Call(_)) {
+            return self.kotlin_when(callee);
+        }
         let called = match &callee.kind {
             ExprKind::Call(call) => &call.callee.kind,
             kind => kind,
@@ -495,23 +498,7 @@ impl Parser<'_> {
             )
             .fix_edits(FixStatus::Certain, "write `if`", edits),
         );
-        let block = |expr: Expr| Block {
-            span: expr.span,
-            stmts: vec![crate::ast::Stmt {
-                span: expr.span,
-                kind: crate::ast::StmtKind::Expr(expr),
-            }],
-        };
-        Expr {
-            span: self.span_from(start),
-            kind: ExprKind::If(Box::new(If {
-                cond: crate::ast::Condition {
-                    parts: vec![crate::ast::ConditionPart::Expr(cond)],
-                },
-                then: block(yes),
-                or_else: Some(block(no)),
-            })),
-        }
+        super::foreign::choice(self.span_from(start), cond, yes, no)
     }
 
     /// `x!`, from Swift and TypeScript.

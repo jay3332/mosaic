@@ -48,7 +48,7 @@ xcrun simctl shutdown layout && xcrun simctl delete layout
 
 `wkwebview` and `ios` have no driver: the page asks a server in `browser.js` for scripts and sends back what they give.
 
-Only Chromium has to agree in every tree. In version 161 it doesn't in seeds 15096, 35071 and 46975, which nobody has looked into. The others differ in some, for the reasons that the document gives under "Where a browser differs". After a change they shouldn't differ in more: of the first 3,000 trees, 21 in Firefox 162, 82 in Safari 26.3 on macOS and 83 in 26.5 on iOS.
+Only Chromium has to agree in every tree. In version 159 it does in all from 100000 to 147999 but three: 123178 (a stretched image with `aspect` and `max_width`), 123673 (a `Flow` that fits exactly) and 145027 (a text with `max_width` that is wider than its place). The document gives the reasons under "Where a browser differs", also for those in which the others differ. After a change they shouldn't differ in more. Before the trees had `clip`, fields with several lines and the new sizes of icons, these were, of the first 3,000 trees, 21 in Firefox 162, 82 in Safari 26.3 on macOS and 83 in 26.5 on iOS.
 
 | Option | Meaning |
 |---|---|

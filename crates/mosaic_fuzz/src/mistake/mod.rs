@@ -289,7 +289,8 @@ impl Rule {
             }
             text.split("--- ")
                 .skip(1)
-                .map(|part| part.split_once('\n').expect("a file has a text"))
+                // The last one can be empty: a language without translations.
+                .map(|part| part.split_once('\n').unwrap_or((part, "")))
                 .map(|(path, text)| File::new(&path.replace([OPEN, CLOSE], ""), text))
                 .collect()
         };
@@ -389,7 +390,8 @@ impl Change for Put {
 
     fn views(&mut self, views: &mut Vec<View>) {
         // One view alone can be the root of a component, where nothing can stand next to it.
-        if views.len() > 1
+        let is_view = |view: &&View| !matches!(view, View::Let(..));
+        if views.iter().filter(is_view).count() > 1
             && let Some(text) = self.views.next()
         {
             views.insert(self.inner.below(views.len() + 1), View::Raw(text));

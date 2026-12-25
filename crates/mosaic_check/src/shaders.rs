@@ -3,11 +3,14 @@
 //! What such a function may use is decided by [`mosaic_shader`], which translates it. Here is what the checker itself has to know: the type
 //! of what is behind an effect, which nothing but its last parameter has.
 
+use std::collections::HashSet;
+
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    BlockId, CompId, CompKind, Expr, ExprKind, FuncBody, FuncId, Local, Program, TyId, TypeTable,
+    BlockId, CompId, CompKind, Expr, ExprKind, Func, FuncBody, FuncId, Local, Program, TyId,
+    TypeTable,
 };
 use mosaic_shader::{OnStop, Pixel};
 use mosaic_syntax::ast::{self, ItemKind};
@@ -172,6 +175,7 @@ impl<'a> Checker<'a> {
     /// Checks that each shader can run on a graphics card, and that effects don't keep what is behind them.
     pub fn shaders(&mut self) {
         self.keep_no_layers();
+        self.read_no_pictures();
         let mut shaders = self.with_pixel();
         // A function that isn't right has its message, and would only get a second one.
         shaders.retain(|shader| {
@@ -229,6 +233,88 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Checks that only `pixel` and what it calls read pictures.
+    fn read_no_pictures(&mut self) {
+        // The library has no function that does.
+        let own = |func: &Func| !self.project.is_std(func.span.file);
+        let mut readers = HashSet::new();
+        for (id, func) in self.program.funcs.iter_enumerated() {
+            if let FuncBody::Intrinsic(name) = &func.body
+                && ["image.at", "image.value"].contains(&name.as_str())
+            {
+                readers.insert(id);
+            }
+        }
+        let comps = &self.program.comps;
+        let pixels: HashSet<_> = comps
+            .iter()
+            .filter_map(|comp| Some(comp.pixel.as_ref()?.func))
+            .collect();
+        let mut calls = Vec::new();
+        for (id, func) in self.program.funcs.iter_enumerated() {
+            if own(func) && !pixels.contains(&id) {
+                let mut called = Called(Vec::new());
+                read::walk_func(&mut called, func);
+                calls.push((id, called.0));
+            }
+        }
+        loop {
+            let before = readers.len();
+            for (id, called) in &calls {
+                if called.iter().any(|func| readers.contains(func)) {
+                    readers.insert(*id);
+                }
+            }
+            if readers.len() == before {
+                break;
+            }
+        }
+        // All code that isn't in a function, and the functions that something else than a call starts.
+        let mut reads = Reads {
+            program: &self.program,
+            readers,
+            entered: HashSet::new(),
+            found: Vec::new(),
+        };
+        for comp in comps {
+            if self.project.is_std(comp.span.file) {
+                continue;
+            }
+            let mut comp = comp.clone();
+            // Those that are called are found where that is.
+            comp.funcs.clear();
+            comp.pixel = None;
+            reads.component(&comp);
+        }
+        self.program
+            .globals
+            .iter()
+            .for_each(|g| reads.code(&g.value));
+        self.program
+            .contexts
+            .iter()
+            .for_each(|c| reads.code(&c.default));
+        let derived = self
+            .program
+            .tokens
+            .iter()
+            .filter_map(|t| t.derived.as_ref());
+        derived.for_each(|value| reads.expr(value));
+        let themes = self.program.themes.iter();
+        themes.for_each(|theme| theme.values.iter().for_each(|value| reads.expr(value)));
+        self.program
+            .tests
+            .iter()
+            .for_each(|test| reads.func_id(&test.func, None));
+        for span in reads.found {
+            self.report(
+                Diagnostic::error("gpu.unsupported", span, "pictures can only be read in `pixel`").note(
+                    "`at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls",
+                ),
+            );
+        }
+    }
+
     /// Puts what is wrong with a function of the library where the program calls it.
     fn outside_of_library(&self, mut diagnostic: Diagnostic) -> Diagnostic {
         let is_std = |span: Span| self.project.is_std(span.file);
@@ -255,6 +341,45 @@ struct Shader {
     comp: CompId,
     /// The whole declaration.
     span: Span,
+}
+
+/// The functions that something mentions.
+struct Called(Vec<FuncId>);
+
+impl Visitor for Called {
+    fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+        self.0.push(*id);
+    }
+}
+
+/// Finds where pictures are read, or functions called that do.
+struct Reads<'a> {
+    program: &'a Program,
+    readers: HashSet<FuncId>,
+    entered: HashSet<FuncId>,
+    found: Vec<Span>,
+}
+
+impl Visitor for Reads<'_> {
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Call(func, _, args) if self.readers.contains(func) => {
+                self.found.push(e.span);
+                args.iter().for_each(|arg| self.expr(arg));
+            }
+            _ => read::walk_expr(self, e),
+        }
+    }
+
+    /// A lambda, or a function that starts by itself such as `paint`.
+    fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+        if self.readers.contains(id)
+            && self.entered.insert(*id)
+            && let FuncBody::Expr(body) = &self.program.funcs[*id].body
+        {
+            self.expr(body);
+        }
+    }
 }
 
 /// Finds where a function does something else with what is behind it than asking for a color.

@@ -4,7 +4,7 @@ use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, PropId, Sticky};
 use mosaic_ir::{Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
-use crate::boxes::{Cases, Ext, Limit, Sides, Style, Tracks};
+use crate::boxes::{Cases, Ext, Limit, Sides, Style, Tracks, gaps_around};
 use crate::exec::Machine;
 use crate::math::{Range, is_false, is_true};
 use crate::text::Text;
@@ -359,6 +359,7 @@ impl Machine<'_> {
             align_self: self.align(s, P::AlignSelf, some(Align::from_u8)),
             sticky: self.choice_of(s, P::Sticky, Sticky::from_u8, Sticky::Off),
             offset_x: self.number_of(s, P::OffsetX, Term::zero()),
+            clip: self.flag(s, P::Clip),
             offset_y: self.number_of(s, P::OffsetY, Term::zero()),
             ..Style::default()
         };
@@ -368,6 +369,7 @@ impl Machine<'_> {
             style.justify = self.choice_of(s, P::Justify, Justify::from_u8, Justify::Start);
             style.axis = self.choice_of(s, P::Axis, Axis::from_u8, Axis::Vertical);
             style.anchor = self.choice_of(s, P::Anchor, Anchor::from_u8, Anchor::Window);
+            style.beside = style.anchor.is(|anchor| gaps_around(*anchor) == (0, 0));
             style.columns = self.tracks_of(s);
             style.rows = self.rows_of(s);
         }

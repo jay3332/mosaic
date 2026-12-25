@@ -137,6 +137,13 @@ pub(crate) struct Inside {
     pub fills_x: bool,
     pub fills_y: bool,
     pub holds_scroll: bool,
+    /// It can be less high than what is in it.
+    pub cut_short: bool,
+    /// The same, if what it is in stretches it.
+    pub cut_stretched: bool,
+    /// Something in a `Box` doesn't fill it, and so says how wide it is.
+    pub others_x: bool,
+    pub others_y: bool,
 }
 
 /// How large a view is along one axis.
@@ -165,6 +172,8 @@ pub(crate) struct State<'a, 'p> {
     pub inside: Inside,
     /// Whether a child fills the height. What the content of a scroll does is something else.
     pub children_fill_y: bool,
+    /// Whether a child can be cut short if this view stretches it.
+    pub children_cut_stretched: bool,
     pub place: Place,
 }
 
@@ -175,6 +184,7 @@ impl<'a, 'p> State<'a, 'p> {
             values: vec![None; PropId::ALL.len()],
             inside: Inside::default(),
             children_fill_y: false,
+            children_cut_stretched: false,
             place: Place::default(),
         }
     }

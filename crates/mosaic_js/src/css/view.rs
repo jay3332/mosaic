@@ -219,6 +219,10 @@ pub(crate) enum Change {
     FillsX,
     FillsY,
     HoldsScroll,
+    CutShort,
+    CutStretched,
+    OthersX,
+    OthersY,
     /// The place is this one of those that are known for the view.
     Place(usize),
 }

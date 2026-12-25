@@ -1,7 +1,7 @@
 //! Styles of layout trees as the IR has them.
 
 use mosaic_abi::{Align, Extent, NodeKind, Overflow, PropId};
-use mosaic_ir::builder::{float, int, make, string};
+use mosaic_ir::builder::{boolean, float, int, make, string};
 use mosaic_ir::style::{Constant, Style, StyleValue};
 use mosaic_ir::{Expr, ExprKind, TypeTable};
 use mosaic_js::css::Static;
@@ -130,6 +130,12 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
             .filter(|(_, n)| *n > 0)
             .map(|(prop, n)| (prop, variant(n, vec![]))),
     );
+    if style.clip {
+        out.push((P::Clip, boolean(true)));
+    }
+    if node.one_line.is_some() {
+        out.push((P::Multiline, boolean(true)));
+    }
     match node.kind {
         Some(NodeKind::Grid) => {
             out.push((P::Columns, tracks(&style.columns)));
@@ -195,6 +201,9 @@ fn content(node: &Node) -> String {
             )
         }
         Some(NodeKind::Icon) => "viewBox=\"0 0 24 24\"".into(),
+        Some(NodeKind::TextInput) if node.one_line.is_some() => {
+            vec!["a"; node.words.widths.len()].join("\n")
+        }
         _ => String::new(),
     }
 }

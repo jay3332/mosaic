@@ -358,19 +358,23 @@ pub(crate) fn named_from_physical(key: Physical) -> Option<NamedKey> {
     })
 }
 
-/// The character a shortcut is named after. On a Greek or Russian layout Control+C has to work too, so a character
-/// that shortcuts never use is replaced by the one on a US keyboard.
-pub(crate) fn shortcut_character(character: &str, physical: Physical) -> String {
-    let mut chars = character.chars();
-    if let (Some(c), None) = (chars.next(), chars.next())
-        && (c.is_ascii_graphic() || c == ' ')
-    {
-        return c.to_ascii_lowercase().to_string();
-    }
+/// The character that shortcuts are named after, from the one that a key types without any other key. On a Greek or Russian
+/// layout Control+C has to work too, so what no Latin keyboard has is replaced by the character on a US keyboard.
+pub(crate) fn base_character(plain: &str, physical: Physical) -> String {
+    let is_latin = |c: char| c < '\u{250}' || ('\u{1e00}'..='\u{1eff}').contains(&c);
     match physical.us_character() {
-        Some(c) => c.to_string(),
-        None => character.to_lowercase(),
+        Some(c) if plain.is_empty() || !plain.chars().all(is_latin) => c.to_string(),
+        _ => plain.to_lowercase(),
     }
+}
+
+/// The same where the system only says what a key types with the Shift that is held. For a letter that is enough. For a sign
+/// it is the one on a US keyboard.
+#[cfg(any(target_os = "ios", test))]
+pub(crate) fn base_without_shift(typed: &str, shift: bool, physical: Physical) -> String {
+    let small = typed.to_lowercase();
+    let is_letter = small != typed;
+    base_character(if shift && !is_letter { "" } else { &small }, physical)
 }
 
 /// The meaning of an X11 key symbol, which xkbcommon uses too, except for characters.
@@ -497,13 +501,20 @@ mod tests {
 
     #[test]
     fn shortcuts_work_in_every_layout() {
-        assert_eq!(shortcut_character("S", Physical::KeyS), "s");
+        assert_eq!(base_character("S", Physical::KeyS), "s");
         // French layouts have "a" where "q" is on a US keyboard: the character counts.
-        assert_eq!(shortcut_character("a", Physical::KeyQ), "a");
-        assert_eq!(shortcut_character("с", Physical::KeyC), "c");
-        assert_eq!(shortcut_character("ß", Physical::Minus), "-");
-        assert_eq!(shortcut_character("é", Physical::Digit2), "2");
-        assert_eq!(shortcut_character("", Physical::KeyZ), "z");
+        assert_eq!(base_character("a", Physical::KeyQ), "a");
+        assert_eq!(base_character("с", Physical::KeyC), "c");
+        assert_eq!(base_character("ß", Physical::Minus), "ß");
+        assert_eq!(base_character("é", Physical::Digit2), "é");
+        assert_eq!(base_character("", Physical::KeyZ), "z");
+        assert_eq!(base_character("ั", Physical::Numpad0), "0");
+        assert_eq!(base_character("ั", Physical::IntlBackslash), "ั");
+        // Where only Shift is known.
+        assert_eq!(base_without_shift("Ä", true, Physical::Quote), "ä");
+        assert_eq!(base_without_shift("С", true, Physical::KeyC), "c");
+        assert_eq!(base_without_shift(">", true, Physical::Period), ".");
+        assert_eq!(base_without_shift(">", false, Physical::IntlBackslash), ">");
     }
 
     #[test]

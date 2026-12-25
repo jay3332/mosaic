@@ -131,6 +131,11 @@ pub struct LayoutStyle {
     pub axis: Axis,
     /// Edge of the enclosing `Scroll` to stick to.
     pub sticky: Sticky,
+    /// What doesn't fit is cut, so the node can be smaller than its content. Means nothing for pictures.
+    pub clip: bool,
+    /// A `Layer` that belongs to a view, or to the pointer, and not to the window. Such a layer doesn't fill the window because something in it
+    /// fills.
+    pub beside: bool,
 }
 
 impl Default for LayoutStyle {
@@ -157,6 +162,8 @@ impl Default for LayoutStyle {
             justify: Justify::Start,
             axis: Axis::Vertical,
             sticky: Sticky::Off,
+            clip: false,
+            beside: false,
         }
     }
 }

@@ -157,11 +157,11 @@ These are implemented by each target. Everything else in the standard library is
   [`Layer`], [Children in front of everything else in the window], [#sec("layout-layer")],
 )
 
-Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer, in the order in which they were made.
+Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer. The `z` of a `Layer` is compared with that of all layers of the window, also of those inside of other layers. Of layers with the same `z`, one that was made later is in front.
 
 A `Span` can only stand directly in a `Text`. #Sec("text-spans") says what else can.
 
-*Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. An item that is far from it is removed again, with its state, its tasks and its watches, but without a transition. When it comes near again, it is made anew: its `mount` runs again. What must survive that belongs outside of the item. In all other places `lazy` has no effect.
+*Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. An item that is far from it is removed again, with its state, its tasks and its watches, but without a transition. One that has the focus, a press or a gesture in it, or in which a drag has begun, stays however far away it is, until that is over: it alone, and not the items between it and the visible part. The list is laid out as if all items existed. When it comes near again, it is made anew: its `mount` runs again. What must survive that belongs outside of the item. In all other places `lazy` has no effect.
 
 An item stays, however far away it is, while it or something in it has the focus, holds a press or a gesture, or is the item that a drag started from.
 
@@ -180,7 +180,7 @@ Every view, built in or not, accepts the #term("universal argument")[universal a
   [Look], [`background`, `border`, `border_top`, `border_bottom`, `border_start`, `border_end`, `radius`, `shadow`, `opacity`, `blur`, `backdrop_blur`, `clip`, `cursor`, `blend`, `scale`, `rotate`, `transform_origin`],
   [Text], [`color`, `font`, `text_align`],
   [Motion], [`animate`, `enter`, `exit`, `shared`],
-  [Meaning], [`role`, `label`, `hint`, `value_text`, `value_now`, `value_min`, `value_max`, `level`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden`, `href`],
+  [Meaning], [`role`, `label`, `hint`, `value_text`, `value_now`, `value_min`, `value_max`, `level`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden`, `inert`, `href`],
   [Focus], [`focusable`, `autofocus`, `tab_index`, `focus_group`, `focus_ring`],
   [Theme], [`theme`],
   [Tools], [`id`],
@@ -283,6 +283,8 @@ A `Transition` describes a look: `opacity` and `scale` are multiplied with the v
 
 *`exit`* goes from the look that the view has to that of the transition, when the view is removed. It runs only if the view that it is directly in stays, or with `with_parent: true`. Meanwhile the view is painted at the place, relative to its parent, and with the size and contents that it had last. It takes part neither in layout nor in input nor in the accessibility tree. Then it is gone.
 
+The code of `exit` runs once more when the view leaves, with the values that the cells have then. So one handler can say how a view goes and take it away: the view knows it already. The names that a `for`, an `if` or a `match` binds keep the values that they had last, because there is no new item for them.
+
 - The motion is `motion` of the transition. If that is `none`, it is the token `motion.enter` or `motion.exit`. `delay` is added to the motion's own.
 - With `collapse: true`, the view's size along the main axis of its parent, and one gap next to it, are multiplied by the progress, and its contents are clipped. A leaving view with `collapse` keeps its place among its siblings until it is gone. In a parent without a main axis this is the height.
 - With `.forever`, `enter` starts over as soon as it ends. With `.back_and_forth`, it runs forward and backward in turn. It stops when the view is removed.
@@ -301,6 +303,27 @@ component Tasks {
   Column(gap: space.xs) {
     for task in tasks key task {
       Row(enter: .expand, exit: .expand, animate: motion.settle) { task }
+    }
+  }
+}
+```]
+
+#example[What is archived goes to the right, and what is deleted to the left. `goes` is set in the same handler that removes the item.
+```mosaic
+component Inbox {
+  state mails = ["one", "two"]
+  state goes = 0px
+  func remove(mail: string, to: px) {
+    goes = to
+    mails = mails.filter(m => m != mail)
+  }
+  Column {
+    for mail in mails key mail {
+      Row(exit: Transition(offset_x: goes)) {
+        mail
+        Button(on click => remove(mail, 300px)) { "Archive" }
+        Button(on click => remove(mail, -300px)) { "Delete" }
+      }
     }
   }
 }

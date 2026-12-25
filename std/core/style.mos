@@ -15,10 +15,11 @@ export enum Extent {
   /// Part of the parent. Write `50%`.
   case part(Ratio)
 
+  /// A share of 1 of the free space, as `1fr`: all of it, if nothing else in the parent takes a share.
   const fill: Extent = .weight(1fr)
 }
 
-/// Space inside the edges of a container.
+/// Space inside the edges of a container. The start is on the left where one writes from left to right, and the end opposite.
 export struct Insets {
   top: px = 0px
   end: px = 0px
@@ -31,7 +32,7 @@ export struct Insets {
   static func xy(x: px, y: px) -> Insets = Insets(top: y, end: x, bottom: y, start: x)
 }
 
-/// Corner radii.
+/// Corner radii. The start is on the left where one writes from left to right, and the end opposite.
 export struct Corners {
   top_start: px = 0px
   top_end: px = 0px
@@ -48,17 +49,21 @@ export struct Corners {
 
 /// A line around a view, or along one edge.
 export struct Border {
+  /// A color with an opacity, such as `#00000020`, lets the background show through.
   color: Color
+  /// How thick it is. The content moves in by this much.
   width: px = 1px
+  /// Solid, or with gaps.
   style: LineStyle = .solid
 
+  /// No line.
   const off: Border = Border(#00000000, 0px)
 }
 
 /// The name of a view for assistive technology.
 export enum Label {
   /// Write a string.
-  case text(string)
+  case text(Words)
   /// Carries no information, and is skipped.
   case decorative
 }
@@ -78,12 +83,14 @@ export enum Paint {
   /// A picture covering the box.
   case picture(image)
 
+  /// Nothing: what is behind shows through.
   const clear: Paint = .solid(#00000000)
 }
 
 /// A color at a position along a gradient.
 export struct Stop {
   color: Color
+  /// How far along: `0%` is where the gradient starts, `100%` where it ends.
   at: Ratio
 }
 
@@ -95,8 +102,10 @@ export func gradient(colors: List<Color>, angle: deg = 180deg) -> Paint = .linea
 
 /// Shadow layers, drawn behind a view.
 export struct Shadow {
+  /// The first is in front.
   layers: List<ShadowLayer>
 
+  /// No shadow.
   const off: Shadow = Shadow([])
   /// One soft shadow.
   static func soft(y: px, blur: px, color: Color, spread: px = 0px) -> Shadow =
@@ -105,9 +114,13 @@ export struct Shadow {
 
 /// One layer of a [Shadow].
 export struct ShadowLayer {
+  /// How far it is moved to the right, whichever way one writes.
   x: px
+  /// How far it is moved down.
   y: px
+  /// How soft its edge is. With `0px` it is sharp.
   blur: px
+  /// How much larger than the view it is on every side. Less than `0px` makes it smaller.
   spread: px = 0px
   color: Color
   /// Drawn inside the edge instead of outside.
@@ -118,6 +131,7 @@ export struct ShadowLayer {
 export struct Font {
   /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`.
   family: string = "system"
+  /// Size of the letters.
   size: px = 16px
   /// Height of a line.
   line: px = 24px
@@ -125,6 +139,7 @@ export struct Font {
   weight: int = 400
   /// Extra space between characters.
   tracking: px = 0px
+  /// Slanted letters.
   italic: bool = false
   /// Digits of equal width, for tables and counters.
   tabular: bool = false
@@ -185,6 +200,7 @@ export func linear(duration: Duration, delay: Duration = 0ms) -> Motion =
 
 /// Whether an `enter` transition runs again. (abi)
 export enum Repeat {
+  /// Runs once. The default.
   case once
   /// Starts over. For spinners.
   case forever
@@ -194,10 +210,15 @@ export enum Repeat {
 
 /// How a view appears or goes away: where it starts from (or ends), relative to its normal look.
 export struct Transition {
+  /// How visible it is, as a part of the view's own `opacity`.
   opacity: Ratio = 100%
+  /// How far toward the end it is moved, or toward the start with less than `0px`.
   offset_x: px = 0px
+  /// How far down it is moved, or up with less than `0px`.
   offset_y: px = 0px
+  /// How large it is painted, `1.0` being its normal size.
   scale: float = 1.0
+  /// How far it is turned, clockwise.
   rotate: deg = 0deg
   /// Also grows from nothing, so neighbors make room gradually.
   collapse: bool = false
@@ -205,14 +226,20 @@ export struct Transition {
   motion: Motion? = none
   /// Waits before it starts.
   delay: Duration = 0ms
+  /// Whether `enter` runs again and again. It does nothing for `exit`.
   repeats: Repeat = .once
   /// Also runs when the view arrives or leaves together with its surroundings.
   with_parent: bool = false
 
+  /// Only gets visible, without moving. The calmest one.
   const fade: Transition = Transition(opacity: 0%)
+  /// Gets visible while it moves up a little. As `exit` it goes back down.
   const slide_up: Transition = Transition(opacity: 0%, offset_y: 12px)
+  /// Gets visible while it moves down a little. As `exit` it goes back up.
   const slide_down: Transition = Transition(opacity: 0%, offset_y: -12px)
+  /// Gets visible while it grows a little, as a dialog does.
   const grow: Transition = Transition(opacity: 0%, scale: 0.96)
+  /// Gets visible while its neighbors make room, as a row that is added to a list. As `exit` they close the gap.
   const expand: Transition = Transition(opacity: 0%, collapse: true)
 
   /// The same, starting after `delay`. Useful for lists: `enter: .slide_up.after(30ms * index)`.
@@ -264,152 +291,356 @@ export enum FillRule {
   /// All it goes around, except where another part of it goes the other way round.
   case nonzero
   /// What it goes around an odd number of times: a shape in another one is a hole.
-  case evenodd
+  case even_odd
 }
 
-/// abi
+/// Where children stand in the room that their parent has: up and down in a `Row`, sideways in a `Column`, both ways in a
+/// `Box` or `Grid`. Along a `Row` or `Column` it is `Justify`.
+/// Where one writes from right to left, start and end change places. (abi)
 export enum Align {
+  /// The top in a `Row`, the left in a `Column`. In a `Box`, the middle of the left edge: the corner is `.top_start`.
   case start
+  /// In the middle. In a `Box` or `Grid`, both ways. The default of `Row` and `Flow`.
   case center
+  /// The bottom in a `Row`, the right in a `Column`. In a `Box`, the middle of the right edge: the corner is `.bottom_end`.
   case end
+  /// As large as the room, unless the view has a size of its own. The default of `Column`, `Box` and `Grid`.
   case stretch
+  /// In a `Row`, puts texts of different sizes on one line, as a price beside its unit.
   case baseline
+  /// The upper left corner of a `Box` or a cell. Also the top in a `Row`, and the left in a `Column`.
   case top_start
+  /// The middle of the upper edge.
   case top
+  /// The upper right corner, as for a button that closes something.
   case top_end
+  /// The lower left corner.
   case bottom_start
+  /// The middle of the lower edge.
   case bottom
+  /// The lower right corner, as for a button that floats above a page.
   case bottom_end
 }
-/// abi
-export enum Justify { case start  case center  case end  case between  case around  case evenly }
-/// abi
-export enum Axis { case vertical  case horizontal  case both }
-/// abi
-export enum Sticky { case off  case top  case bottom  case start  case end }
-/// abi
-export enum Overflow { case wrap  case ellipsis  case clip }
-/// abi
-export enum TextAlign { case start  case center  case end  case justify }
-/// abi
-export enum LineStyle { case solid  case dashed  case dotted }
-/// abi
+
+/// Where the children of a `Row`, `Column` or `Flow` go along it if there is space left. Across it is `Align`. (abi)
+export enum Justify {
+  /// Together at the start, with the space left after the last. The default.
+  case start
+  /// Together in the middle.
+  case center
+  /// Together at the end, as the buttons of a dialog.
+  case end
+  /// The first at the start, the last at the end, and the same space between all. A single one is at the start.
+  case between
+  /// The same space around each, so that there is half as much at both ends as between two.
+  case around
+  /// The same space everywhere, also before the first and after the last.
+  case evenly
+}
+
+/// The direction in which a `Scroll` scrolls, or in which the arrow keys move in a `focus_group`. (abi)
+export enum Axis {
+  /// Up and down.
+  case vertical
+  /// Sideways.
+  case horizontal
+  /// Up, down and sideways, as in a grid or a large picture.
+  case both
+}
+
+/// The edge of the `Scroll` around it where a view stays while its place is scrolled out. (abi)
+export enum Sticky {
+  /// Scrolls away with everything else. The default.
+  case off
+  /// Stays at the top, as the heading of a section.
+  case top
+  /// Stays at the bottom, as a row with the sum.
+  case bottom
+  /// Stays at the start while one scrolls sideways, as the first column of a wide table.
+  case start
+  /// Stays at the end while one scrolls sideways.
+  case end
+}
+
+/// What a `Text` does if there isn't enough room for it. (abi)
+export enum Overflow {
+  /// Goes on in the next line. The default. `max_lines` can end it, without a sign that something is missing.
+  case wrap
+  /// Stays on one line, or on up to `max_lines`, and ends with "…" if something is missing.
+  case ellipsis
+  /// Breaks only where the text itself does, and is cut at the edge without a sign.
+  case clip
+}
+
+/// Where the lines of a text stand within its width. It moves nothing in a text that is only as wide as its words. (abi)
+export enum TextAlign {
+  /// On the left where one writes from left to right, otherwise on the right. The default.
+  case start
+  /// Each line in the middle.
+  case center
+  /// On the right where one writes from left to right, as for numbers in a column.
+  case end
+  /// Both edges are straight, with wider spaces between the words. The last line stays as `.start`.
+  case justify
+}
+
+/// How a `Border` is drawn. (abi)
+export enum LineStyle {
+  /// One line without gaps. The default.
+  case solid
+  /// Short lines with gaps between them, as around a place where files can be dropped.
+  case dashed
+  /// Dots with gaps between them.
+  case dotted
+}
+
+/// What the pointer of the mouse looks like. It says what a press would do, and does nothing itself. Fingers have none. (abi)
 export enum Cursor {
+  /// The default: `.text` over a field or a text that can be selected. For a hand over what can be pressed, say `.pointer`.
   case auto
+  /// The normal arrow, also over a text or a link.
   case arrow
+  /// A hand, as over a link.
   case pointer
+  /// A line between letters: here one can type or select text.
   case text
+  /// An open hand: this can be dragged.
   case grab
+  /// A closed hand, while something is dragged.
   case grabbing
+  /// A thin cross, for picking an exact place.
   case crosshair
+  /// Arrows in all four directions: this can be moved anywhere.
   case move
+  /// Arrows to the left and right, as over the line between two columns.
   case resize_horizontal
+  /// Arrows up and down, as over the line between two rows.
   case resize_vertical
+  /// A crossed circle: this can't be used now.
   case not_allowed
+  /// Nothing can be done until something is finished. Rarely right: a `Spinner` shows what is waited for.
   case wait
+  /// No pointer at all, as over a film.
   case hidden
 }
-/// abi
+
+/// How the colors of a view mix with what is behind it. (abi)
 export enum Blend {
+  /// Covers what is behind. The default.
   case normal
+  /// Darker, like two slides on top of each other. White vanishes, and black stays.
   case multiply
+  /// Lighter, like two lamps on one wall. Black vanishes, and white stays.
   case screen
+  /// More contrast: `.multiply` where it is dark behind, and `.screen` where it is light.
   case overlay
+  /// The darker of both, for red, green and blue by themselves.
   case darken
+  /// The lighter of both, for red, green and blue by themselves.
   case lighten
+  /// Adds up the light of both, for glows. It gets white faster than `.screen`.
   case plus
+  /// How far both are apart. White turns what is behind into its opposite, and black changes nothing.
   case difference
 }
-/// abi
-export enum Fit { case cover  case contain  case fill  case natural }
-/// abi
+
+/// How a picture fills its place if that has another shape. (abi)
+export enum Fit {
+  /// Fills all of it, and cuts what sticks out. The default.
+  case cover
+  /// Shows the whole picture, with room left at two sides.
+  case contain
+  /// Stretches the picture, so that things in it get wider or higher than they are.
+  case fill
+  /// In the middle at its own size, cut if that is larger than the place.
+  case natural
+}
+
+/// Where a `Layer` goes. If there is no room beside the view that it is written in, it takes the opposite side.
+/// Where one writes from right to left, start and end change places. (abi)
 export enum Anchor {
+  /// The middle of the window, as a dialog. The default.
   case window
+  /// The upper edge of the window, in the middle.
   case window_top
+  /// The lower edge of the window, in the middle, as a message that goes away by itself.
   case window_bottom
+  /// The left edge of the window, as a menu that slides in.
   case window_start
+  /// The right edge of the window, as details of what was chosen.
   case window_end
+  /// The lower right corner of the window.
   case window_bottom_end
+  /// The upper right corner of the window.
   case window_top_end
+  /// Under the view that it is written in, with their left edges in line, as a menu under its button.
   case below
+  /// Under the view, with their right edges in line, as a menu under a button at the right of a page.
   case below_end
+  /// Under the middle of the view.
   case below_center
+  /// Over the view, with their left edges in line.
   case above
+  /// Over the middle of the view, as a tooltip.
   case above_center
+  /// To the right of the view, with their upper edges in line, as a menu that opens from a row of another.
   case after
+  /// To the left of the view, with their upper edges in line.
   case before
+  /// At the pointer, as the menu of `on context_menu`. It doesn't follow the pointer.
   case pointer
 }
-/// abi
+
+/// What a view is, for screen readers, tests and tools. It changes neither how the view looks nor what it does. The finished
+/// components have theirs, so it is for views of your own. (abi)
 export enum Role {
+  /// Nothing special. With `on click` it is a `.button` by itself, with `href` a `.link`, and with only a `label` a `.group`.
   case generic
+  /// Does something when it is pressed. A view with `on click` is one unless it says otherwise.
   case button
+  /// Leads to another page. A view with `href` is one unless it says otherwise.
   case link
+  /// The title of what follows. `level` says how deep. `Heading` has it, and a `Text` with a `level`.
   case heading
+  /// Words to read. A `Text` has it by itself.
   case text
+  /// A picture, with a `label` that says what is on it. `Image`, `Avatar` and the charts have it.
   case image
+  /// Somebody types into it. `TextInput` has it, and so has `TextField`.
   case text_field
+  /// A field that finds something. `SearchField` has it, and a `TextInput` with `input: .search`.
   case search_field
+  /// Is on, off or partly on: say so with `checked`. For one thing of several, or before something is sent. `Checkbox` has it.
   case checkbox
+  /// Turns something on or off at once: say so with `checked`. `Switch` has it.
   case switch
+  /// One choice of a `.radio_group`, of which one at a time is on: say so with `checked`. `RadioGroup` and `Segments` have it.
   case radio
+  /// Around `.radio`s that belong together, with the question as its `label`. `RadioGroup` and `Segments` have it.
   case radio_group
+  /// A value that is pulled between two ends: give it `value_now`, `value_min` and `value_max`. `Slider` has it.
   case slider
+  /// A number that goes up and down in steps, with `on increment` and `on decrement`. `NumberField` has it.
   case stepper
+  /// How much is done, as a number: give it `value_now` and `value_max`. `Progress` has it. A `Spinner` is a `.status`.
   case progress
+  /// Shows what was chosen, and opens a `.list_box` to choose something else. `Select` has it.
   case combo_box
+  /// A list to choose from, around `.option`s, as a `ListBox` or a `RowList` that is `selectable`. To read, it is a `.list`.
   case list_box
+  /// Something to choose in a `.list_box`: say with `selected` whether it is chosen.
   case option
+  /// Things of one kind, around `.list_item`s. `RowList` has it. One in which something is chosen is a `.list_box`.
   case list
+  /// One thing of a `.list`. Screen readers say which of how many it is.
   case list_item
+  /// A list whose rows can open and show more rows, around `.tree_item`s. `Tree` has it.
   case tree
+  /// A row of a `.tree`: `level` says how deep it is, and `expanded` whether it is open.
   case tree_item
+  /// Values in rows and columns, around `.table_row`s. `Table` has it. A `Grid` that is only a layout needs no role.
   case table
+  /// A row of a `.table`, around `.cell`s or `.column_header`s.
   case table_row
+  /// One value in a `.table_row`.
   case cell
+  /// What stands above a column of a `.table`, and says what is in it.
   case column_header
+  /// Around `.tab`s, of which one at a time shows what belongs to it. `Tabs` has it.
   case tab_list
+  /// Shows its part of a page: say with `selected` whether it does. `Tabs` has it. Links to other pages are `.navigation`.
   case tab
+  /// What belongs to the chosen `.tab`. `Tabs` has it.
   case tab_panel
+  /// Things to do, around `.menu_item`s, that a button or a right click opens. `Menu` has it. For values it is a `.list_box`.
   case menu
+  /// A row of menus that is always there, as at the top of a program for desktops.
   case menu_bar
+  /// Something to do in a `.menu`. `MenuItem` has it.
   case menu_item
+  /// Something in front of the page that is dealt with and closed. `Dialog`, `Sheet` and `Popover` have it.
   case dialog
+  /// A `.dialog` that interrupts, because something is wrong or about to be lost.
   case alert_dialog
+  /// Something is wrong. Screen readers say it at once, as with `live: .assertive`. `ErrorNote` has it.
   case alert
+  /// How things stand. Screen readers say changes in a pause, as with `live: .polite`. `Spinner` and `Callout` have it.
   case status
+  /// A few words about what the pointer is on. `Tooltip` is hidden from screen readers instead: they need a `label`.
   case tooltip
+  /// Things that belong together, with a `label` that says what they are. `RowGroup` has it.
   case group
+  /// Buttons that belong together. With `focus_group: .horizontal` they are one stop for Tab.
   case toolbar
+  /// Fields that are filled in and sent together.
   case form
+  /// A line between two parts. `Divider` has it.
   case separator
+  /// What the page is for. There is one, and people can jump to it. `SidebarLayout` has it.
   case main
+  /// Links to pages, or to parts of one. `SidebarLayout`, `Breadcrumbs` and `Pagination` have it.
   case navigation
+  /// What stands above a page: a title, and what is always at hand. A `Bar` at the top has it.
   case banner
+  /// What stands below a page. A `Bar` at the bottom has it.
   case footer
+  /// Stands beside the main part and goes with it, as details of what was chosen. `DetailLayout` has it.
   case aside
+  /// Is complete by itself, such as one post of many.
   case article
+  /// A part of the page that people may want to jump to, and that is nothing else here. It needs a `label`.
   case region
+  /// Around a `.search_field` and what belongs to it, such as filters.
   case search
 }
-/// abi
-export enum Tristate { case unset  case off  case on  case mixed }
-/// abi
-export enum Live { case off  case polite  case assertive }
+
+/// Yes, no or neither, for `checked` and `expanded`. Instead of `.on` and `.off`, one can write `true` and `false`. (abi)
+export enum Tristate {
+  /// It has no such state at all. The default.
+  case unset
+  /// Not checked, or closed.
+  case off
+  /// Checked, or open.
+  case on
+  /// Partly checked, as a box for a whole list of which only some things are chosen.
+  case mixed
+}
+
+/// Whether screen readers say what changes in a view, although nobody went there. (abi)
+export enum Live {
+  /// They say it when somebody gets there. The default.
+  case off
+  /// They say it in the next pause, such as "3 results". Nearly always the right one.
+  case polite
+  /// They say it at once, in the middle of another sentence. Only for what can't wait, such as a lost connection.
+  case assertive
+}
+
 /// What is typed into a field. It chooses the keyboard on phones and what the system offers to fill in. `.password` is for signing in, and
 /// `.new_password` for choosing one: both hide what is typed, and `TextField` has a button that shows it.
 /// abi
 export enum InputKind {
+  /// Anything. The default.
   case text
+  /// An address for mail. Phones show a keyboard with `@`.
   case email
+  /// An address of a page. Phones show a keyboard with `/`.
   case url
+  /// A phone number. Phones show large digits.
   case phone
+  /// A whole number. Phones show digits. For an amount, a `NumberField` also reads it and has steps.
   case number
+  /// A number that can have a part after the point. Phones show digits and the sign for it.
   case decimal
+  /// Something to look for. It makes the field a `.search_field`.
   case search
+  /// For signing in. What is typed is hidden, and the system can fill in the saved one.
   case password
+  /// For choosing one. What is typed is hidden, and the system can suggest one and save it.
   case new_password
+  /// A code from a message, which phones can fill in by themselves.
   case one_time_code
+  /// The name of a person, which the system can fill in.
   case name
 }
 
@@ -425,8 +656,11 @@ export func rgb(red: int, green: int, blue: int, alpha: Ratio = 100%) -> Color =
 )
 
 export extend Color {
+  /// Pure white. A `theme` says better which color belongs where, such as `color.surface`.
   const white: Color = #ffffff
+  /// Pure black.
   const black: Color = #000000
+  /// Nothing to see: black with no opacity.
   const clear: Color = #00000000
 
   /// A color from four channels, each 0 to 255.
@@ -499,4 +733,14 @@ export extend image {
   /// alpha, not multiplied with each other. `image.pixels([255, 0, 0, 255, 0, 0, 255, 255], width: 2)` is a red pixel beside
   /// a blue one. If `data` isn't a number of whole rows, there is nothing to see, as with a file that is broken.
   static intrinsic func pixels(data: Bytes, width: int) -> image
+  /// A picture with one number for each pixel, row by row from the top: heights, temperatures, light that is brighter than
+  /// white. `pixel` reads them with [value]. Where the picture is shown, it is gray, from 0 for black to 1 for white.
+  static intrinsic func values(data: List<float32>, width: int) -> image
+  /// The color at a place of the picture, which `pixel` reads. `x` and `y` are parts of its width and height, from 0 to 1,
+  /// and beyond its edges the outermost pixels go on. It is mixed from the pixels around the place, or with `smooth: false`
+  /// it is that of the pixel there. A picture that isn't loaded yet is clear.
+  intrinsic func at(x: float, y: float, smooth: bool = true) -> Color
+  /// The number at a place of a picture made with [values], read in the same way as [at]. For other pictures it is how much
+  /// red there is, from 0 to 1, which for a gray is how light it is.
+  intrinsic func value(x: float, y: float, smooth: bool = true) -> float32
 }

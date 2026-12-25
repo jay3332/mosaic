@@ -195,15 +195,15 @@ impl Styles {
     /// Whether instances of a component use their size: in code, or in a condition that the scene checks. If so, the scene has to watch the size of
     /// the root node.
     pub fn uses_size(&self, comp: crate::CompId) -> bool {
-        self.widths.uses_size(comp)
+        self.uses_width(comp) || self.uses_height(comp)
     }
 
-    /// Whether they use their width.
+    /// Whether they use the width. If they don't, one with another width has no new size.
     pub fn uses_width(&self, comp: crate::CompId) -> bool {
         self.widths.uses_width(comp)
     }
 
-    /// Whether they use their height.
+    /// The same for the height.
     pub fn uses_height(&self, comp: crate::CompId) -> bool {
         self.widths.uses_height(comp)
     }
@@ -318,7 +318,7 @@ impl<'p> Split<'p> {
 
     fn attrs(&mut self, attrs: &'p [Attr]) {
         // The theme isn't part of a style: a backend sets it for the node, and what is in it.
-        for attr in attrs.iter().filter(|attr| attr.prop.name() != "theme") {
+        for attr in attrs.iter().filter(|attr| attr.prop != PropId::Theme) {
             match self.given(attr, self.lowest) {
                 Given::Nothing => {}
                 Given::Value(value) => self.style.base.push((attr.prop, value)),

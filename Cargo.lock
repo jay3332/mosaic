@@ -412,6 +412,8 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_locale",
+ "mosaic_paint",
+ "mosaic_scene",
 ]
 
 [[package]]
@@ -432,9 +434,12 @@ dependencies = [
 name = "mosaic_cli"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "mosaic_base",
  "mosaic_lsp",
  "mosaic_mcp",
+ "mosaic_paint",
+ "mosaic_text",
  "mosaic_tools",
 ]
 
@@ -460,9 +465,11 @@ version = "0.1.0"
 dependencies = [
  "mosaic_abi",
  "mosaic_base",
+ "mosaic_c",
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_js",
  "mosaic_scene",
  "mosaic_syntax",
  "unicode-ident",
@@ -528,6 +535,7 @@ dependencies = [
  "mosaic_ir",
  "mosaic_layout",
  "mosaic_locale",
+ "mosaic_scene",
  "mosaic_syntax",
 ]
 
@@ -563,6 +571,7 @@ dependencies = [
 name = "mosaic_mcp"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "mosaic_base",
  "mosaic_package",
  "mosaic_tools",
@@ -756,6 +765,8 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",
+ "mosaic_text",
+ "mosaic_tui",
  "terminal_size",
  "unicode-width",
 ]

@@ -378,9 +378,14 @@ impl Gen {
 
     /// `a ?? b`.
     fn default_expr(&mut self, ty: &Type, d: u32) -> Expr {
-        if matches!(ty, Type::Optional(_)) && self.chance(50) {
+        if matches!(ty, Type::Optional(_)) && (self.chance(50) || !self.has.nested_none) {
             let a = self.alone_of(ty, d);
-            let b = self.fixed_of(ty, d);
+            let mut b = self.fixed_of(ty, d);
+            if !self.has.nested_none
+                && !matches!(b.kind, Kind::None | Kind::Var(_) | Kind::Member(_))
+            {
+                b = self.keep(b);
+            }
             return Expr::new(Kind::Default(boxed(a), boxed(b)), ty.clone());
         }
         let a = self.alone_of(&ty.clone().optional(), d);
@@ -450,11 +455,20 @@ impl Gen {
             .collect()
     }
 
+    /// Whether this is a refinement type, or an optional of one.
+    fn is_refined(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Optional(inner) => self.is_refined(inner),
+            Type::Named(def, _) => matches!(self.p.types[*def].shape, Shape::Refined(..)),
+            _ => false,
+        }
+    }
+
     /// The block of an `if` or arm that has a value.
     pub(crate) fn value_block(&mut self, ty: &Type, d: u32) -> Block {
         self.scoped(|g| {
             let mut block = Vec::new();
-            if g.chance(12) && d > 0 {
+            if g.chance(12) && d > 0 && (g.has.refined_blocks || !g.is_refined(ty)) {
                 block.push(g.let_stmt(d - 1));
             }
             let value = g.expr(ty, d);

@@ -7,7 +7,7 @@ use mosaic_layout::{
     Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Point, Rect, SLACK, Size, Tracks, Tree,
     Widths, place_layer, sticky_shift,
 };
-use mosaic_solver::{Rational, Term};
+use mosaic_solver::{Formula, Rational, Term};
 
 use crate::boxes::{self, Cases, Child, Content, Ext, Limit, NodeId, TextBox, gaps_around};
 use crate::exec::Machine;
@@ -91,6 +91,8 @@ struct Item {
     children: Vec<u32>,
     cache: NodeCache,
     shown: Shown,
+    /// The height of a line, if it is a field with several of them.
+    one_line: Option<f32>,
 }
 
 /// A view in an example, with everything that layout needs.
@@ -121,6 +123,16 @@ fn limit(limit: &Limit, what: &str) -> Result<f32> {
         Ok(f32::NAN)
     } else {
         Err(format!("it isn't known whether there is {what}"))
+    }
+}
+
+fn truth(holds: &Formula, what: &str) -> Result<bool> {
+    if is_true(holds) {
+        Ok(true)
+    } else if is_false(holds) {
+        Ok(false)
+    } else {
+        Err(format!("it isn't known whether {what}"))
     }
 }
 
@@ -184,6 +196,8 @@ fn layout_style(s: &boxes::Style) -> Result<LayoutStyle> {
         justify: *only(&s.justify, "an alignment")?,
         axis: *only(&s.axis, "the axis of a scroll")?,
         sticky: *only(&s.sticky, "an edge")?,
+        clip: truth(&s.clip, "a view cuts what doesn't fit")?,
+        beside: truth(&s.beside, "a layer belongs to a view")?,
     })
 }
 
@@ -232,7 +246,7 @@ impl Arena {
         }
         let shown = match &node.content {
             Content::Nothing => Shown::Nothing,
-            Content::Text(text) | Content::Field(text) => Shown::Text(paragraph(text)?),
+            Content::Text(text) | Content::Field(text, _) => Shown::Text(paragraph(text)?),
             Content::Image {
                 loaded,
                 width,
@@ -258,6 +272,12 @@ impl Arena {
         if node.kind == NodeKind::Custom {
             return Err("there is a `layout`".into());
         }
+        let one_line = match &node.content {
+            Content::Field(text, several) if truth(several, "a field has several lines")? => {
+                Some(number(&text.line, "the height of a line")?)
+            }
+            _ => None,
+        };
         let style = layout_style(&node.style)?;
         let at = self.items.len() as u32;
         let offset = |t| number(t, "an offset");
@@ -272,6 +292,7 @@ impl Arena {
             children: Vec::new(),
             cache: NodeCache::default(),
             shown,
+            one_line,
         });
         if let Some(parent) = parent {
             self.items[parent as usize].children.push(at);
@@ -444,6 +465,9 @@ impl Tree for Arena {
             Shown::Picture(size) => size,
             _ => Size::default(),
         }
+    }
+    fn one_line(&self, id: u32) -> Option<f32> {
+        self.items[id as usize].one_line
     }
     fn arrange(&self, _: u32, _: &mut Children<'_, Self>, limits: Size) -> Size {
         // Not reached: a view with a `layout` isn't laid out here.

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use arena::{Arena, Choices, Words, random_tree};
 use mosaic_abi::{Extent, NodeKind};
-use mosaic_layout::{LayoutStyle, Size};
+use mosaic_layout::{LayoutStyle, Size, Tree};
 use mosaic_prove::boxes::{
     self, Cases, Content, Ext, Geometry, Lines, NodeId, Sides, Style, TextBox,
 };
@@ -77,6 +77,8 @@ fn style(s: &LayoutStyle) -> Style {
         align_self: Cases::one(s.align_self),
         justify: Cases::one(s.justify),
         axis: Cases::one(s.axis),
+        clip: s.clip.into(),
+        beside: s.beside.into(),
         ..Style::default()
     }
 }
@@ -147,13 +149,26 @@ fn model(tree: &Arena, window: Size, symbolic: bool) -> Model {
                     lines,
                 )))
             }
-            NodeKind::TextInput => Content::Field(Rc::new(TextBox::new(
-                Term::zero(),
-                Term::zero(),
-                number(node.words.height),
-                number(node.words.ascent),
-                Lines::One,
-            ))),
+            NodeKind::TextInput => {
+                let words = &node.words;
+                // As many lines as it has at the width that it got.
+                let (pad, border) = (&node.style.pad, &node.style.border);
+                let around = pad.start + pad.end + border.start + border.end;
+                let width = (tree.rect(id).width - around).max(0.0);
+                let count = tree.content_lines(id, width).height / words.height;
+                let lines = match node.one_line {
+                    Some(_) => Lines::Fixed(number(count)),
+                    None => Lines::One,
+                };
+                let shown = TextBox::new(
+                    Term::zero(),
+                    Term::zero(),
+                    number(words.height),
+                    number(words.ascent),
+                    lines,
+                );
+                Content::Field(Rc::new(shown), node.one_line.is_some().into())
+            }
             NodeKind::Image => Content::Image {
                 loaded: Formula::from(node.picture.width > 0.0 && node.picture.height > 0.0),
                 width: number(node.picture.width),
@@ -235,9 +250,7 @@ fn check(tree: &Arena, window: Size, symbolic: bool, seed: u64) -> Result<(), St
         let Some(&node) = model.nodes.get(&id) else {
             continue;
         };
-        if tree.nodes[id as usize].kind == Some(NodeKind::Layer) {
-            continue;
-        }
+        let is_layer = tree.nodes[id as usize].kind == Some(NodeKind::Layer);
         let cache = &tree.nodes[id as usize].cache;
         let rect = cache.rect();
         let mut measured = vec![
@@ -254,7 +267,8 @@ fn check(tree: &Arena, window: Size, symbolic: bool, seed: u64) -> Result<(), St
                 cache.natural_height(),
             ),
         ];
-        if id != 0 {
+        // Where a layer goes is up to the scene.
+        if id != 0 && !is_layer {
             // Positions relative to the parent.
             let parent = g.node(node).parent.unwrap();
             let left = g.left(node) - g.left(parent);
@@ -314,7 +328,10 @@ fn run(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool) {
     let mut failures = Vec::new();
     let count = seeds.end - seeds.start;
     for seed in seeds {
-        let tree = random_tree(seed, choices);
+        let mut tree = random_tree(seed, choices);
+        for (at, node) in tree.nodes.iter_mut().enumerate() {
+            node.style.beside = node.kind == Some(NodeKind::Layer) && (seed + at as u64) % 2 == 0;
+        }
         let width = [0.0, 120.0, 320.0, 333.0, 800.0][seed as usize % 5];
         let height = [600.0, 200.0, 50.0][seed as usize % 3];
         if let Err(text) = check(&tree, Size::new(width, height), symbolic, seed) {

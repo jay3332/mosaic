@@ -82,7 +82,7 @@ kernel wrapping_word(x: int16, y: int16) -> int16 {
 }
 
 kernel wrapping_int(x: int, y: int) -> int {
-  reference = wrapping_sub(wrapping_add(wrapping_mul(x, y), x), y)
+  reference = x.wrapping_mul(y).wrapping_add(x).wrapping_sub(y)
   impl simd = x.wrapping_mul(y).wrapping_add(x).wrapping_sub(y)  // proved
   verify solver
 }

@@ -68,3 +68,8 @@ export const motionText = motion => {
   const m = motionOf(motion);
   return `${m._ms}ms ${m._ease} ${m._wait}ms`;
 };
+/** The drawing of an icon that can change. How its lines look is in the style sheet. */
+export const setIcon = (svg, path, { $size: size, $path: lines }) => {
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  path.setAttribute('d', lines);
+};

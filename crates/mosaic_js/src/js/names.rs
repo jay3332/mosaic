@@ -13,7 +13,10 @@ use super::tree::{Binding, Expr, Func, Name, Prop, Stmt, StmtKind, Var, Vars};
 use super::walk::{Visit, declared, read};
 
 /// Property names that elements have, so that ours can't be the same: `x`, `y`, `r`, `d` and `z` of SVG shapes.
-const ELEMENT_NAMES: [&str; 5] = ["x", "y", "z", "r", "d"];
+const ELEMENT_NAMES: [&str; 26] = [
+    "x", "y", "z", "r", "d", "x1", "x2", "y1", "y2", "cx", "cy", "dx", "dy", "rx", "ry", "fx",
+    "fy", "fr", "k1", "k2", "k3", "k4", "id", "as", "at", "ch",
+];
 
 /// Words that can't be names of variables, sorted.
 const KEYWORDS: &[&str] = &[
@@ -371,9 +374,12 @@ impl<'a> Found<'a> {
     }
 
     fn declare(&mut self, var: Var) {
-        if self.declared_in[var.0 as usize] != NONE {
-            eprintln!("TWICE {var:?} {}", self.vars.name(var).as_str());
-        }
+        debug_assert_eq!(
+            self.declared_in[var.0 as usize],
+            NONE,
+            "`{}` is declared twice, which happens when a part of a script is copied",
+            self.vars.name(var).as_str()
+        );
         let scope = self.scope();
         self.declared_in[var.0 as usize] = scope as u32;
         self.scopes[scope].declared.push(var);
@@ -597,5 +603,19 @@ impl Visit for Found<'_> {
             read::stmts(found, &f.body);
         });
         self.labels = labels;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ELEMENT_NAMES;
+
+    #[test]
+    fn keeps_the_names_that_the_runtime_lists() {
+        let list = include_str!("../../runtime/names.js");
+        let from = list.find("reserved = '").expect("the list is there") + "reserved = '".len();
+        let len = list[from..].find('\'').expect("it ends");
+        let names: Vec<&str> = list[from..from + len].split(' ').collect();
+        assert_eq!(names, ELEMENT_NAMES);
     }
 }

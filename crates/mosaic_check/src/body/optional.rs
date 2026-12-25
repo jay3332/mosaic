@@ -9,6 +9,7 @@ use mosaic_syntax::ast;
 
 use super::behind::{Held, Link};
 use super::call::after;
+use super::ops::is_test;
 use super::{Body, Ret, Want};
 
 const VALUE_OF: &str = "use the value, which is `none` after an error";
@@ -456,13 +457,20 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         want: Want,
     ) -> Expr {
-        // Only what has no type of its own takes on what is expected.
-        let want = want.filter(|_| self.is_flexible(a));
-        let optional = want.map(|w| match self.c.kind(w) {
-            Ty::Optional(_) => w,
-            _ => self.c.optional(w),
-        });
-        let left = self.value(a, optional);
+        // The type of the left side is its own, and only what has none takes it from the place.
+        let left = match want.filter(|w| !self.c.has_error(*w)) {
+            Some(want) => {
+                let optional = match self.c.kind(want) {
+                    Ty::Optional(_) => want,
+                    _ => self.c.optional(want),
+                };
+                self.first_right(
+                    a.span,
+                    &[&|b| b.value(a, None), &|b| b.value(a, Some(optional))],
+                )
+            }
+            None => self.value(a, want),
+        };
         let left = self.without_refinement(left);
         if self.c.has_error(left.ty) {
             self.value(b, Some(TypeTable::ERROR));
@@ -508,6 +516,17 @@ impl<'a> Body<'_, 'a> {
             inner
         };
         let mut right = self.value(b, Some(first));
+        if let Some(tested) = tested_first(b)
+            && self.c.underlying(right.ty) == TypeTable::BOOL
+            && !self.fits(right.ty, inner)
+        {
+            self.report(coalesced_last(a, b, tested, &self.show(inner)));
+            return self.error(span);
+        }
+        if self.c.has_error(right.ty) {
+            // Whether the whole is an optional depends on it.
+            return self.error(span);
+        }
         let has_value = is_choice && has_value(&right, is_double);
         if has_value {
             take_value(&mut right, inner);
@@ -782,4 +801,39 @@ fn take_value(e: &mut Expr, ty: TyId) {
         }
         _ => {}
     }
+}
+
+/// What a test starts with that isn't in parentheses: `b` in `b > 3 && c`.
+fn tested_first(e: &ast::Expr) -> Option<Span> {
+    let mut first = e;
+    while let ast::ExprKind::Is(a, _) | ast::ExprKind::Binary(_, a, _) = &first.kind {
+        if let ast::ExprKind::Binary(op, ..) = &first.kind
+            && !is_test(*op)
+            && !matches!(op, ast::BinaryOp::And | ast::BinaryOp::Or)
+        {
+            break;
+        }
+        first = a;
+    }
+    (first.span != e.span).then_some(first.span)
+}
+
+/// `a ?? b > 3`, where `(a ?? b) > 3` is meant.
+fn coalesced_last(a: &ast::Expr, b: &ast::Expr, tested: Span, inner: &str) -> Diagnostic {
+    let edits = vec![
+        Edit {
+            span: a.span.at_start(),
+            text: "(".into(),
+        },
+        Edit {
+            span: tested.at_end(),
+            text: ")".into(),
+        },
+    ];
+    Diagnostic::error(
+        "type.mismatch",
+        b.span,
+        format!("`??` takes all of this as the other value, which is a `bool` and not a `{inner}`"),
+    )
+    .fix_edits(FixStatus::Certain, "replace `none` first", edits)
 }

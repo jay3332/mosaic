@@ -11,6 +11,7 @@ use crate::effects::EffectKind;
 impl<'a> Body<'_, 'a> {
     /// `"a $b ${c}"`
     pub(super) fn string(&mut self, parts: &'a [StrPart], span: Span) -> Expr {
+        self.c.notes.string(span, parts);
         let constant = |text: &str| {
             let kind = ExprKind::Const(Const::Str(Symbol::new(text)));
             Expr::new(kind, TypeTable::STR, span)
@@ -159,13 +160,18 @@ impl<'a> Body<'_, 'a> {
         {
             diagnostic =
                 self.wrap_in_string(diagnostic, at, "put its items in a row", ".join(\", \")");
+        } else if let Ty::List(item) = *self.c.kind(ty)
+            && self.c.is_describable(item, &self.env)
+        {
+            let row = ".map(item => \"$item\").join(\", \")";
+            diagnostic = self.wrap_in_string(diagnostic, at, "put its items in a row", row);
         } else if let Some(of) = self.c.lang.describable
             && matches!(
                 self.c.kind(ty),
                 Ty::Struct(..) | Ty::Enum(..) | Ty::Param(..)
             )
         {
-            diagnostic = self.c.with_trait(diagnostic, ty, of, at, &self.env);
+            diagnostic = self.c.with_trait(diagnostic, ty, (of, &[]), at, &self.env);
         }
         self.report(diagnostic);
     }

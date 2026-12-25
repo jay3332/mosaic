@@ -2,6 +2,8 @@
 
 use std::rc::Rc;
 
+use mosaic_abi::Address;
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::{CellId, CompId, ContextId, ServiceId};
 
 use super::{Props, Runtime};
@@ -42,12 +44,13 @@ impl Runtime {
 
     fn service_at(&mut self, level: &Rc<Level>, service: ServiceId) -> Result<Rc<Scope>, Trap> {
         if let Some((provided, at)) = level.service(service) {
-            return self.provided(service, &provided, at.without(service));
+            return self.provided(service, &provided, &at, Some(service));
         }
         // An implementation that the program doesn't replace sees everything that the program provides, any other everything but itself.
         let (inside, defaults) = level.defaults();
-        if let Some(provided) = service_in(&defaults.borrow(), service) {
-            return self.provided(service, &provided, inside);
+        let found = service_in(&defaults.borrow(), service);
+        if let Some(provided) = found {
+            return self.provided(service, &provided, inside, None);
         }
         let stand_in = self
             .stand_ins
@@ -65,14 +68,16 @@ impl Runtime {
         defaults
             .borrow_mut()
             .push(Entry::Service(service, provided.clone()));
-        self.provided(service, &provided, inside)
+        self.provided(service, &provided, inside, None)
     }
 
+    /// The instance of what a level provides. It is made if this is the first time, and doesn't see the service `hidden` then.
     fn provided(
         &mut self,
         service: ServiceId,
         provided: &Rc<Provided>,
-        inside: Rc<Level>,
+        level: &Level,
+        hidden: Option<ServiceId>,
     ) -> Result<Rc<Scope>, Trap> {
         if provided.is_making.get() {
             let name = self.program.services[service].name;
@@ -106,16 +111,18 @@ impl Runtime {
             How::Values(comp, values) => (*comp, Props::Values(values)),
             How::Made => unreachable!("it is there"),
         };
-        let instance = self.new_service(comp, inside, window)?;
-        match &above {
-            Some(scope) => *instance.above.borrow_mut() = Rc::downgrade(scope),
-            None => self.services.push(instance.clone()),
+        let instance = self.new_service(comp, level.hiding(hidden), window)?;
+        if let Some(scope) = &above {
+            *instance.above.borrow_mut() = Rc::downgrade(scope);
         }
         provided.is_making.set(true);
-        // It is in the tree at once.
         let _ = provided.instance.set(instance.clone());
         let done = self.create(&instance, props, None);
         provided.is_making.set(false);
+        if above.is_none() {
+            // It takes its place after those that it uses.
+            self.services.push(instance.clone());
+        }
         done.map(|()| instance)
     }
 
@@ -145,9 +152,47 @@ impl Runtime {
     ) -> Result<Rc<Scope>, Trap> {
         let level = self.root.clone();
         let instance = self.new_service(comp, level, 0)?;
+        let done = self.create(&instance, Props::Values(&values), None);
         self.services.push(instance.clone());
-        self.create(&instance, Props::Values(&values), None)?;
-        Ok(instance)
+        done.map(|()| instance)
+    }
+
+    /// Calls a function that whoever runs the program calls, in a turn: the one of the implementation that a window has. False if the program
+    /// doesn't use the service.
+    pub(super) fn call_from_outside(
+        &mut self,
+        what: FromOutside,
+        window: u32,
+        args: &mut [Value],
+    ) -> bool {
+        let Some((service, method)) = what.find(&self.program) else {
+            return false;
+        };
+        let (_, name) = what.names();
+        self.turn(name, |rt| {
+            let top = rt.windows.get(window as usize).and_then(|w| w.top.clone());
+            let level = top.map_or_else(|| rt.root.clone(), |top| top.instance().level.clone());
+            let instance = rt.service_at(&level, service)?;
+            let func = rt.method(&instance, method as usize)?;
+            rt.call_func(func, Some(&instance), args).map(drop)
+        });
+        true
+    }
+
+    /// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it from outside. False if the address isn't one of a
+    /// place, or the program has no routes. Links in the program do this by themselves.
+    pub fn open_place(&mut self, address: &str) -> bool {
+        let Some(Address::Inside(path)) = Address::read(address) else {
+            return false;
+        };
+        self.enter();
+        self.call_from_outside(FromOutside::Push, 0, &mut [Value::Str(path.into())])
+    }
+
+    /// This place has other clocks now: the person went to another time zone, or chose one. What shows the time of clocks follows.
+    pub fn travelled(&mut self) {
+        self.enter();
+        self.call_from_outside(FromOutside::Travelled, 0, &mut []);
     }
 
     /// The cell with the value of a context, as an instance sees it.
@@ -194,7 +239,8 @@ impl Runtime {
 
     /// Gives a context another value, for everything that reads it.
     pub(super) fn set_context(&mut self, context: ContextId, cell: &ContextCell, value: Value) {
-        if crate::value::identical(&cell.value.borrow(), &value) {
+        let is_opaque = self.facts.opaque[self.program.contexts[context].ty];
+        if crate::value::identical_in(is_opaque, &cell.value.borrow(), &value) {
             return;
         }
         let old = cell.value.replace(value);

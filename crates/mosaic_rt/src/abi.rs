@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 5;
+pub const INTERFACE: u32 = 10;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -286,10 +286,19 @@ pub struct Shadow {
 /// `mos_motion`
 #[repr(C)]
 pub struct Motion {
-    /// `instant`, `curve`, `spring`, or [`NO_CASE`].
+    /// `instant`, `curve` or `spring`.
     pub tag: u8,
     /// `curve`: duration, x1, y1, x2, y2, delay. `spring`: stiffness, damping, mass, delay.
     pub parts: [f64; 6],
+}
+
+/// `mos_opt_motion`
+#[repr(C)]
+pub struct OptMotion {
+    /// Only means something if there is one.
+    pub value: Motion,
+    /// Whether there is one.
+    pub has: bool,
 }
 
 /// `mos_transition`
@@ -302,7 +311,7 @@ pub struct Transition {
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,
-    pub motion: Motion,
+    pub motion: OptMotion,
     pub delay: f64,
     pub repeats: u8,
     pub with_parent: bool,
@@ -349,7 +358,7 @@ pub struct Icon {
     pub path: TextRef,
     /// Thickness of lines; 0 fills the path.
     pub stroke: f64,
-    /// `FillRule`: 1 is `evenodd`.
+    /// `FillRule`: 1 is `even_odd`.
     pub fill_rule: u8,
 }
 
@@ -399,6 +408,7 @@ pub struct Drag {
     pub delta: Point,
     pub velocity: Point,
     pub size: Size,
+    pub claimed: bool,
 }
 
 /// `mos_wheel`
@@ -418,6 +428,7 @@ pub struct Key {
     pub modifiers: Modifiers,
     pub repeated: bool,
     pub command: bool,
+    pub base: TextRef,
 }
 
 /// `mos_scroll_position`
@@ -450,8 +461,8 @@ pub struct Prop {
     pub from: u8,
     /// Kind of an extent.
     pub tag: u8,
-    /// Always 0.
-    pub unused: u8,
+    /// For ids, with `tag` as the lower part: the number of the component whose code gives it, or 0.
+    pub more: u8,
     /// A `float`, an `int32_t` or a `uint32_t`.
     pub bits: u32,
 }
@@ -634,7 +645,7 @@ pub union HttpValue {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FileError {
-    /// Not found, denied, failed.
+    /// Not found, denied, failed, already exists.
     pub tag: u8,
     /// Why, for tag 2.
     pub failed: TextRef,
@@ -719,6 +730,7 @@ pub struct App {
     pub light_theme: u8,
     pub dark_theme: u8,
     pub terminal_theme: u8,
+    pub terminal_dark_theme: u8,
     pub fidelity: u8,
     pub optimize: u8,
     pub renderer: u8,
@@ -726,6 +738,11 @@ pub struct App {
     pub exit_motion: u16,
     pub surface_token: u16,
     pub settle_token: u16,
+    pub color_token: u16,
+    pub font_token: u16,
+    pub focus_token: u16,
+    pub push: Option<unsafe extern "C" fn(TextRef)>,
+    pub travelled: Option<unsafe extern "C" fn()>,
 }
 
 /// `mos_surroundings`

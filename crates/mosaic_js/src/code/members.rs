@@ -3,87 +3,30 @@
 //! The function that makes an instance is generated between [`Gen::open`] and [`Gen::close`]. In between, [`Gen::declare_cell`] introduces
 //! cells, and functions that something uses are declared by [`Gen::declare_functions`]. Components with views are made in the same way.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+mod cells;
+mod services;
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Idx, Span, Symbol};
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, CompKind, Component, ContextId, Expr, ExprKind, FuncBody,
-    FuncId, Program, ServiceId, Ty, TyId,
+    CellId, CellKind, Code, CompId, Component, ContextId, Expr, ExprKind, FuncBody, FuncId,
+    LoadText, Program, ServiceId, Ty,
 };
 
+use super::calls::cells_of;
 use super::expr::Held;
+use super::view::plan::is_view;
+use super::view::take_bit;
 use super::{Body, Gen, Want};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Name, Stmt, Var};
-
-/// The cells that code can see. Copies are the same cells.
-#[derive(Clone, Default)]
-pub struct Cells(Option<Rc<Scope>>);
-
-struct Scope {
-    comp: CompId,
-    owner: js::Expr,
-    cells: RefCell<Vec<Entry>>,
-    funcs: RefCell<HashMap<FuncId, Var>>,
-    /// Functions that something uses and that aren't declared yet.
-    waiting: RefCell<Vec<FuncId>>,
-}
-
-#[derive(Clone)]
-struct Entry {
-    ty: TyId,
-    /// How it is read.
-    read: js::Expr,
-    /// How the instance is told that it has changed. 0 if nobody wants to know.
-    bits: u32,
-}
-
-impl Cells {
-    /// The component whose cells these are.
-    pub fn comp(&self) -> Option<CompId> {
-        self.0.as_ref().map(|scope| scope.comp)
-    }
-
-    fn scope(&self) -> &Scope {
-        self.0
-            .as_deref()
-            .expect("only the code of an instance uses its cells")
-    }
-
-    /// The variable of a function that has been asked for.
-    fn func(&self, id: FuncId) -> Option<Var> {
-        self.0.as_ref()?.funcs.borrow().get(&id).copied()
-    }
-
-    /// An expression for the value of a cell.
-    pub fn read(&self, id: CellId) -> js::Expr {
-        self.scope().cells.borrow()[id.index()].read.clone()
-    }
-
-    /// Says how a cell is read from now on.
-    pub fn bind(&self, id: CellId, read: js::Expr) {
-        self.scope().cells.borrow_mut()[id.index()].read = read;
-    }
-
-    /// Says which bits stand for a cell.
-    pub fn set_bits(&self, id: CellId, bits: u32) {
-        self.scope().cells.borrow_mut()[id.index()].bits = bits;
-    }
-
-    pub(super) fn ty(&self, id: CellId) -> TyId {
-        self.scope().cells.borrow()[id.index()].ty
-    }
-
-    /// The instance, and what stands for a cell in it, if somebody wants to know about its changes.
-    pub(super) fn bits(&self, id: CellId) -> Option<(js::Expr, u32)> {
-        let scope = self.scope();
-        let bits = scope.cells.borrow()[id.index()].bits;
-        (bits != 0).then(|| (scope.owner.clone(), bits))
-    }
-}
+pub use cells::Cells;
+use cells::{Entry, Scope};
 
 /// What is used of services and instances from outside.
 pub(super) struct Facts {
@@ -94,8 +37,6 @@ pub(super) struct Facts {
     /// Functions and cells of instances that code holds in its hands.
     held_funcs: HashSet<FuncId>,
     held_cells: HashSet<(CompId, CellId)>,
-    /// Services whose changes somebody follows.
-    followed: BitSet,
 }
 
 impl Facts {
@@ -106,10 +47,16 @@ impl Facts {
                 for cell in &comp.cells {
                     if let CellKind::Service(service, i) = &cell.kind {
                         self.1.read.insert((*service, *i));
-                        self.1.followed.insert(service.index());
                     }
                 }
                 walk::walk_component(self, comp);
+            }
+            fn attr(&mut self, attr: &mosaic_ir::Attr) {
+                // Links call it, whether the program does or not.
+                if attr.prop == mosaic_abi::PropId::Href {
+                    self.1.called.extend(FromOutside::Push.find(self.0));
+                }
+                self.code(&attr.value);
             }
             fn expr(&mut self, e: &Expr) {
                 match &e.kind {
@@ -137,7 +84,6 @@ impl Facts {
             read: HashSet::new(),
             held_funcs: HashSet::new(),
             held_cells: HashSet::new(),
-            followed: BitSet::new(),
         };
         let mut search = Search(program, facts);
         walk::walk_program(&mut search, program);
@@ -166,6 +112,7 @@ impl<'p> Gen<'p> {
         let cells = cells.map(|cell| Entry {
             ty: cell.ty,
             read: js::Expr::Undefined,
+            later: None,
             bits: 0,
         });
         let scope = Scope {
@@ -174,6 +121,17 @@ impl<'p> Gen<'p> {
             cells: RefCell::new(cells.collect()),
             funcs: RefCell::default(),
             waiting: RefCell::default(),
+            events: RefCell::default(),
+            dress: Cell::default(),
+            blocks: RefCell::default(),
+            late: RefCell::default(),
+            size: Cell::default(),
+            watches: RefCell::default(),
+            theme_bits: Cell::default(),
+            theme: Cell::default(),
+            asks_theme: Cell::default(),
+            services: RefCell::default(),
+            followed: RefCell::default(),
         };
         let body = Body {
             owner: Some(owner.into()),
@@ -194,8 +152,10 @@ impl<'p> Gen<'p> {
     /// Ends the function and gives its statements.
     pub fn close(&mut self, outer: Outer<'p>) -> Vec<Stmt> {
         self.declare_functions();
-        self.body = outer.body;
-        std::mem::replace(&mut self.out, outer.out)
+        let body = std::mem::replace(&mut self.body, outer.body);
+        let mut stmts = std::mem::replace(&mut self.out, outer.out);
+        super::declare(&mut stmts, &body.first);
+        stmts
     }
 
     /// The variable of a function of the instance.
@@ -235,9 +195,79 @@ impl<'p> Gen<'p> {
         }
     }
 
+    /// Declares the cells of the instance: first what it gets from around it, which the others can use whatever their order is.
+    pub fn declare_cells(&mut self, comp: CompId) {
+        let program = self.program;
+        let mut done = BitSet::new();
+        // One load can use another one that comes after it, and its functions can start it again.
+        let cells = self.cells();
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            if matches!(cell.kind, CellKind::Async { .. }) {
+                cells.bind(
+                    id,
+                    js::Expr::from(self.var(cell.name.as_str())).member("_v"),
+                );
+            }
+        }
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            if let CellKind::LastValue(of) = cell.kind
+                && let js::Expr::Member(load, ..) = cells.read(of)
+            {
+                cells.bind(id, load.member("_last"));
+            }
+        }
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            let is_around = matches!(
+                cell.kind,
+                CellKind::Context(_) | CellKind::Service(..) | CellKind::Environment(_)
+            );
+            if cell.block.is_none() && is_around {
+                done.insert(id.index());
+                self.declare_cell(id);
+            }
+        }
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            if cell.block.is_none() {
+                self.declare_after(id, &mut done, false);
+            }
+        }
+    }
+
+    /// Declares a cell after those that it reads: a `state` can begin with something that is computed further down. `is_now` if its value is needed at once.
+    fn declare_after(&mut self, id: CellId, done: &mut BitSet, is_now: bool) {
+        if done.contains(id.index()) {
+            return;
+        }
+        let comp = self.body.cells.scope().comp;
+        let cells = &self.program.comps[comp].cells;
+        let (code, is_now) = match &cells[id].kind {
+            CellKind::State(code) => (Some(code), true),
+            CellKind::Computed(code) => (Some(code), is_now),
+            CellKind::Async { call, .. } => (Some(call), false),
+            CellKind::LastValue(of) if is_now => return self.declare_after(*of, done, false),
+            _ => (None, false),
+        };
+        done.insert(id.index());
+        if let Some(code) = code {
+            let mut read = BitSet::new();
+            self.reads(code, &mut read);
+            for other in read.iter().map(CellId::new) {
+                // Those start when all are there, in the order of the source.
+                let is_load = matches!(
+                    cells[other].kind,
+                    CellKind::Async { .. } | CellKind::LastValue(_)
+                );
+                if cells[other].block.is_none() && (is_now || !is_load) {
+                    self.declare_after(other, done, is_now);
+                }
+            }
+        }
+        self.declare_cell(id);
+    }
+
     /// Declares a cell that is a member of the instance: `state`, `computed`, `async computed`, or something that comes from outside.
     /// Properties are parameters, and those about the size of the instance belong to its views.
-    pub fn declare_cell(&mut self, id: CellId) {
+    fn declare_cell(&mut self, id: CellId) {
         let comp = self.body.cells.scope().comp;
         let program = self.program;
         let cell = &program.comps[comp].cells[id];
@@ -245,8 +275,12 @@ impl<'p> Gen<'p> {
         let name = cell.name.as_str();
         match &cell.kind {
             CellKind::State(code) => {
-                let value = self.code(Some(comp), code, Want::Keep);
+                let (stmts, value) = match self.history_of(comp) == Some(id) {
+                    true => (Vec::new(), self.call("visited", Vec::new(), cell.span)),
+                    false => self.apart(|g| g.code(Some(comp), code, Want::Keep)),
+                };
                 self.declare_functions();
+                self.out.extend(stmts);
                 let var = self.changing_var(name);
                 self.out.push(Stmt {
                     kind: Stmt::variable(var, Some(value)).kind,
@@ -275,23 +309,31 @@ impl<'p> Gen<'p> {
                     at: cell.span,
                 });
             }
-            CellKind::Async { call, fallible, .. } => {
-                let (func, inputs, same) = self.apart_code(comp, call);
+            CellKind::Async {
+                call,
+                fallible,
+                text,
+            } => {
+                let text = text.as_deref().expect("`mono` has written it down");
+                let (func, inputs, same) = self.apart_code(comp, call, text);
                 let owner = self.owner();
                 let bit = js::Expr::int(cells.bits(id).map_or(0, |(_, bits)| bits).into());
                 let mut args = vec![owner, bit, js::Expr::Bool(*fallible), inputs, func];
                 args.extend(same);
                 let load = self.call("load", args, cell.span);
                 self.declare_functions();
-                let load = self.save(name, load);
-                cells.bind(id, load.member("_v"));
-            }
-            CellKind::LastValue(of) => {
-                let js::Expr::Member(load, ..) = cells.read(*of) else {
-                    unreachable!("an `async computed` comes before its last value");
+                let js::Expr::Member(var, ..) = cells.read(id) else {
+                    unreachable!("it has a variable from the beginning");
                 };
-                cells.bind(id, load.member("_last"));
+                let js::Expr::Var(var) = *var else {
+                    unreachable!("nothing else has a `Load`");
+                };
+                self.out.push(Stmt {
+                    kind: Stmt::constant(var, load).kind,
+                    at: cell.span,
+                });
             }
+            CellKind::LastValue(_) => {}
             CellKind::Context(context) => {
                 let owner = self.owner();
                 let from = self.context(owner.clone(), *context);
@@ -305,9 +347,9 @@ impl<'p> Gen<'p> {
                 };
                 cells.bind(id, at.member("_v"));
             }
-            CellKind::Service(service, i) => {
-                let value = self.service_cell(*service, *i);
-                cells.bind(id, value);
+            CellKind::Service(service, _) => {
+                let bit = cells.bits(id).map_or(0, |(_, bits)| bits);
+                self.follow_service(comp, *service, 0, bit);
             }
             CellKind::Environment(fact) if *fact == "locale" => {
                 let value = self.locale_cell(id, cell.ty, name);
@@ -321,6 +363,72 @@ impl<'p> Gen<'p> {
             | CellKind::SelfWidth
             | CellKind::SelfHeight
             | CellKind::Environment(_) => {}
+        }
+    }
+
+    /// Asks for the services that an instance uses, in the order in which they are made: those that it follows, because its code reads what they have,
+    /// and those of which somebody can notice when they are made. Others are asked for where they are used.
+    pub(super) fn follow_services(&mut self, comp: CompId, next_bit: &mut u32) {
+        let of = &self.program.comps[comp];
+        let used = self.services.in_component(of);
+        for service in (of.consumes.iter()).chain(used.keys()) {
+            let is_cell = |id: &CellId| matches!(of.cells[*id].kind, CellKind::Service(from, _) if from == *service);
+            let known = (of.cells.indices().filter(is_cell))
+                .find_map(|id| Some(self.body.cells.bits(id)?.1));
+            match (used.get(service), known) {
+                (mask, Some(bit)) => {
+                    self.follow_service(comp, *service, mask.copied().unwrap_or(0), bit);
+                }
+                (Some(mask), None) => {
+                    let bit = take_bit(next_bit);
+                    self.follow_service(comp, *service, *mask, bit);
+                }
+                _ if self.services.is_noticed(*service) => {
+                    self.follow_service(comp, *service, 0, 0);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Asks for a service that the instance reads, and follows it if somebody wants to know about changes: `mask` are the bits of what its functions
+    /// read, and `bit` is what stands for all of it here. Then its cells can be read.
+    fn follow_service(&mut self, comp: CompId, service: ServiceId, mask: u32, bit: u32) {
+        let cells = self.cells();
+        if cells.scope().services.borrow().contains_key(&service) {
+            return;
+        }
+        let program = self.program;
+        let mut mask = mask;
+        let mut own = Vec::new();
+        for (id, cell) in program.comps[comp].cells.iter_enumerated() {
+            let CellKind::Service(of, i) = cell.kind else {
+                continue;
+            };
+            if of != service {
+                continue;
+            }
+            own.push((id, i));
+            if cells.bits(id).is_some() {
+                mask |= self.services.cell(service, i);
+                cells.set_bits(id, bit);
+            }
+        }
+        cells.scope().followed.borrow_mut().insert(service, bit);
+        let mut found = self.service_of(service);
+        if bit != 0 {
+            let owner = self.owner();
+            let mask = js::Expr::int(i64::from(mask as i32));
+            let args = vec![owner, found, mask, js::Expr::int(bit.into())];
+            found = self.call("follow", args, Span::default());
+        }
+        let var = self.var(program.services[service].name.as_str());
+        self.out.push(Stmt::constant(var, found));
+        cells.scope().services.borrow_mut().insert(service, var);
+        for (id, i) in own {
+            let name = program.services[service].cells[i as usize].0;
+            let read = js::Expr::from(var).named(Name::field(name.as_str()));
+            cells.bind(id, js::Expr::call(read, Vec::new(), Span::default()));
         }
     }
 
@@ -345,7 +453,7 @@ impl<'p> Gen<'p> {
     }
 
     /// The holder of a context's value for an owner.
-    fn context(&mut self, owner: js::Expr, id: ContextId) -> js::Expr {
+    pub(super) fn context(&mut self, owner: js::Expr, id: ContextId) -> js::Expr {
         let context = &self.program.contexts[id];
         let name = self.context_name(id);
         let found = js::Expr::Member(Box::new(owner.member("_scope")), name, false);
@@ -359,20 +467,29 @@ impl<'p> Gen<'p> {
         &mut self,
         comp: CompId,
         call: &'p Code,
+        text: &LoadText,
     ) -> (js::Expr, js::Expr, Option<js::Expr>) {
         let (mut stmts, steps) =
             self.apart(|g| g.with_code(Some(comp), call, |g| g.steps(&call.expr)));
         stmts.push(Stmt::new(Js::Return(Some(steps))));
         let func = js::Func::arrow(Vec::new(), stmts).into();
-        let mut cells = BitSet::new();
-        self.reads(comp, call, &mut cells);
-        let inputs: Vec<CellId> = cells.iter().map(CellId::new).collect();
-        let (values, same) = self.inputs(&inputs);
+        // Functions and views never count as changed.
+        let is_compared = |id: &CellId| {
+            let ty = self.program.comps[comp].cells[*id].ty;
+            !matches!(self.types.get(ty), Ty::Func { .. }) && !is_view(self.program, ty)
+        };
+        let inputs: Vec<CellId> = text.inputs.iter().copied().filter(is_compared).collect();
+        let (mut values, same) = self.inputs(&inputs);
+        if let Some(size) = self.body.cells.size()
+            && call.needs_size
+        {
+            values = js::Expr::cond(size.known.into(), values, self.of_runtime("unknown"));
+        }
         (func, js::Func::giving(Vec::new(), values).into(), same)
     }
 
     /// The values of cells for a `watch` or `load`: one, or a list, and a function that compares them where `===` doesn't do.
-    fn inputs(&mut self, cells: &[CellId]) -> (js::Expr, Option<js::Expr>) {
+    pub(super) fn inputs(&mut self, cells: &[CellId]) -> (js::Expr, Option<js::Expr>) {
         let mut values = Vec::with_capacity(cells.len());
         for id in cells {
             let (value, ty) = (self.body.cells.read(*id), self.body.cells.ty(*id));
@@ -398,24 +515,24 @@ impl<'p> Gen<'p> {
     }
 
     /// Cells that a code reads, also through functions, without going into computed ones.
-    fn reads(&self, comp: CompId, code: &Code, into: &mut BitSet) {
-        struct Reads<'a>(&'a Program, &'a mut BitSet);
-        impl Visitor for Reads<'_> {
-            fn cell(&mut self, id: &CellId) {
-                self.1.insert(id.index());
-            }
-            fn expr(&mut self, e: &Expr) {
-                if let ExprKind::Call(id, ..) | ExprKind::CallMut(id, ..) | ExprKind::Closure(id, _) =
-                    &e.kind
-                    && self.0.funcs[*id].owner.is_some()
-                {
-                    self.1.union_with(&self.0.funcs[*id].reads);
-                }
-                walk::walk_expr(self, e);
-            }
-        }
-        let _ = comp;
-        Reads(self.program, into).code(code);
+    pub(super) fn reads(&self, code: &Code, into: &mut BitSet) {
+        into.union_with(&cells_of(self.program, code));
+    }
+
+    /// The bits of the services in the instance whose functions a code calls.
+    pub(super) fn bits_of_calls(&self, code: &Code) -> u32 {
+        self.bits_of_services(self.services.in_expr(&code.expr))
+    }
+
+    /// The bits that stand for services in the instance.
+    pub(super) fn bits_of_services(&self, found: BTreeMap<ServiceId, u32>) -> u32 {
+        let Some(scope) = &self.body.cells.0 else {
+            return 0;
+        };
+        let bits = scope.followed.borrow();
+        found
+            .keys()
+            .fold(0, |all, id| all | bits.get(id).copied().unwrap_or(0))
     }
 
     /// The bits of the cells that a computed cell depends on in the end.
@@ -426,10 +543,10 @@ impl<'p> Gen<'p> {
         seen.insert(id.index());
         match &self.program.comps[comp].cells[id].kind {
             CellKind::Computed(code) | CellKind::Let(code) => {
-                let mut read = BitSet::new();
-                self.reads(comp, code, &mut read);
-                let read: Vec<_> = read.iter().map(CellId::new).collect();
-                (read.into_iter()).fold(0, |bits, id| bits | self.sources(comp, id, seen))
+                let read = cells_of(self.program, code);
+                (read.iter().map(CellId::new)).fold(self.bits_of_calls(code), |bits, id| {
+                    bits | self.sources(comp, id, seen)
+                })
             }
             CellKind::LastValue(of) => self.sources(comp, *of, seen),
             _ => self.body.cells.bits(id).map_or(0, |(_, bits)| bits),
@@ -460,7 +577,7 @@ impl<'p> Gen<'p> {
 
     /// A function that runs the block of a `mount` or `watch`, as a task if it waits. A `mount` with `defer`s stays until the instance is
     /// removed.
-    fn effect(&mut self, id: FuncId, is_mount: bool) -> js::Expr {
+    pub(super) fn effect(&mut self, id: FuncId, is_mount: bool) -> js::Expr {
         let program = self.program;
         let func = &program.funcs[id];
         let FuncBody::Expr(body) = &func.body else {
@@ -470,6 +587,7 @@ impl<'p> Gen<'p> {
         let defers = is_mount && has_defer(body);
         let mut waits = false;
         mosaic_ir::visit::each_expr(body, &mut |e| waits |= matches!(e.kind, ExprKind::Await(_)));
+        self.parks = defers;
         let mut made = self.function(id, &[], Some(owner.clone()));
         if !waits && !defers {
             made.kind = js::tree::FuncKind::Arrow;
@@ -483,267 +601,9 @@ impl<'p> Gen<'p> {
         js::Func::giving(Vec::new(), start).into()
     }
 
-    // Services
-
-    /// The function that makes a service: `(up, …properties) => instance`.
-    pub(super) fn service_maker(&mut self, comp: CompId) -> Var {
-        if let Some(var) = self.makers.get(&comp) {
-            return *var;
-        }
-        let var = self.var(self.program.comps[comp].name.as_str());
-        self.makers.insert(comp, var);
-        self.todo.push_back(super::Todo::Service(comp));
-        var
-    }
-
-    pub(super) fn service(&mut self, comp: CompId) -> js::Func {
-        let program = self.program;
-        let of = &program.comps[comp];
-        assert!(matches!(of.kind, CompKind::Service), "only services");
-        // What is used from outside.
-        let (mut funcs, mut cells) = (Vec::new(), Vec::new());
-        let mut is_followed = false;
-        if let Some(of) = &of.implements {
-            let service = of.service;
-            is_followed = self.members.followed.contains(service.index());
-            let called = |i| self.members.called.contains(&(service, i));
-            let read = |i| self.members.read.contains(&(service, i));
-            funcs.extend(
-                (0..)
-                    .zip(&of.methods)
-                    .filter(|(i, _)| called(*i))
-                    .map(|(_, id)| *id),
-            );
-            cells.extend(
-                (0..)
-                    .zip(&of.cells)
-                    .filter(|(i, _)| read(*i))
-                    .map(|(_, id)| *id),
-            );
-        }
-        for (id, func) in program.funcs.iter_enumerated() {
-            let is_own = func.owner.is_some_and(|(owner, _)| owner == comp);
-            if is_own && self.members.held_funcs.contains(&id) && !funcs.contains(&id) {
-                funcs.push(id);
-            }
-        }
-        for id in of.cells.indices() {
-            if self.members.held_cells.contains(&(comp, id)) && !cells.contains(&id) {
-                cells.push(id);
-            }
-        }
-        self.instance(comp, &funcs, &cells, is_followed)
-    }
-
-    /// A function `(up, …properties) => instance` for a component without its views and the cells that views have. `funcs` and `cells` are what others
-    /// use of it, as `o.$name(…)`.
-    /// `is_followed` if somebody wants to know about its changes.
-    pub fn instance(
-        &mut self,
-        comp: CompId,
-        funcs: &[FuncId],
-        cells: &[CellId],
-        is_followed: bool,
-    ) -> js::Func {
-        let program = self.program;
-        let of = &program.comps[comp];
-        let up = self.var("up");
-        let o = self.var("o");
-        let outer = self.open(comp, o);
-        let made = self.call("child", vec![up.into()], Span::default());
-        self.out.push(Stmt::constant(o, made));
-        let is_own = |cell: &mosaic_ir::Cell| cell.block.is_none();
-        let mut own = of.cells.iter().filter(|cell| is_own(cell));
-        // Changes matter where somebody follows them, and for what the instance computes itself.
-        let notices = is_followed
-            || !of.watches.is_empty()
-            || own.any(|cell| match &cell.kind {
-                CellKind::Async { .. } => true,
-                CellKind::Computed(code) => !is_cheap(&code.expr, 12),
-                _ => false,
-            });
-        if notices {
-            let mut bit = 1_u32;
-            for (id, cell) in of.cells.iter_enumerated() {
-                let is_derived =
-                    matches!(cell.kind, CellKind::Computed(_) | CellKind::LastValue(_));
-                if is_own(cell) && !is_derived {
-                    self.body.cells.set_bits(id, bit);
-                    // The last one is for all the rest.
-                    bit = if bit == 1 << 30 { bit } else { bit << 1 };
-                }
-            }
-        }
-        let mut params = vec![up];
-        for prop in &of.props {
-            let cell = &of.cells[prop.cell];
-            let var = self.changing_var(cell.name.as_str());
-            params.push(var);
-            self.body.cells.bind(prop.cell, var.into());
-            if let Some(default) = &prop.default
-                && reads_cells(default)
-            {
-                let (mut stmts, value) = self.apart(|g| g.code(Some(comp), default, Want::Keep));
-                stmts.push(Stmt::expr(js::Expr::assign(var.into(), value)));
-                let is_missing = js::Expr::binary(Binary::Eq, var.into(), js::Expr::Null);
-                self.out
-                    .push(Stmt::new(Js::If(is_missing, stmts, Vec::new())));
-            }
-        }
-        for (id, cell) in of.cells.iter_enumerated() {
-            if is_own(cell) {
-                self.declare_cell(id);
-            }
-        }
-        if (of.cells.iter()).any(|cell| matches!(cell.kind, CellKind::Async { .. })) {
-            let start = self.call("startLoads", vec![o.into()], Span::default());
-            self.out.push(Stmt::expr(start));
-        }
-        let expose = |g: &mut Self, name: &str, value: js::Expr| {
-            let member = js::Expr::from(o).named(Name::field(name));
-            let set = js::Expr::assign(member, value);
-            g.out.push(Stmt::expr(set));
-        };
-        for id in cells {
-            let read = js::Func::giving(Vec::new(), self.body.cells.read(*id));
-            expose(self, of.cells[*id].name.as_str(), read.into());
-        }
-        for id in funcs {
-            let var = self.member_func(*id).expect("a function of the instance");
-            self.declare_functions();
-            let name = super::short_name(program.funcs[*id].name.as_str());
-            expose(self, name, var.into());
-        }
-        self.declare_effects(comp);
-        self.declare_functions();
-        self.out.push(Stmt::new(Js::Return(Some(o.into()))));
-        let stmts = self.close(outer);
-        js::Func::arrow(params, stmts)
-    }
-
-    /// A function that makes a service without giving it any properties: `up => instance`.
-    pub fn default_maker(&mut self, comp: CompId) -> js::Expr {
-        let maker = self.service_maker(comp);
-        if self.program.comps[comp].props.is_empty() {
-            return maker.into();
-        }
-        let up = self.var("up");
-        let mut args = vec![up.into()];
-        args.extend(self.properties(comp, &mut Vec::new()));
-        js::Func::giving(vec![up], js::Expr::call(maker.into(), args, self.at)).into()
-    }
-
-    /// The implementation of a service in the scope of the code.
-    pub(super) fn service_of(&mut self, id: ServiceId) -> js::Expr {
-        let owner = self.owner();
-        let mut args = vec![owner, js::Expr::Str(self.service_name(id).text)];
-        if let Some(default) = self.defaults[id] {
-            args.push(self.default_maker(default));
-        }
-        self.call("service", args, self.at)
-    }
-
-    /// Calls a function of the service in scope. An async one gives its steps.
-    pub(super) fn call_service(
-        &mut self,
-        id: ServiceId,
-        method: u32,
-        args: &'p [Expr],
-    ) -> js::Expr {
-        let service = &self.program.services[id];
-        if self.tasks.is_direct(id) {
-            let default = self.defaults[id].expect("those have one");
-            let of = self.program.comps[default].implements.as_ref();
-            let func = of.expect("it implements the service").methods[method as usize];
-            let parts = self.arguments(func, args);
-            let values = self.values(&parts);
-            return self.call_with(func, values, self.program.funcs[func].ret, self.at);
-        }
-        let parts: Vec<_> = args.iter().map(|arg| (arg, Want::Keep)).collect();
-        let values = self.values(&parts);
-        let instance = self.service_of(id);
-        let name = super::short_name(
-            self.program.funcs[service.methods[method as usize]]
-                .name
-                .as_str(),
-        );
-        js::Expr::call(instance.named(Name::field(name)), values, self.at)
-    }
-
-    /// Reads a cell of the service in scope.
-    pub(super) fn service_cell(&mut self, id: ServiceId, cell: u32) -> js::Expr {
-        let name = self.program.services[id].cells[cell as usize].0;
-        let instance = self.service_of(id);
-        js::Expr::call(
-            instance.named(Name::field(name.as_str())),
-            Vec::new(),
-            Span::default(),
-        )
-    }
-
-    /// Reads a cell of an instance that code holds in its hands.
-    pub(super) fn cell_of(&self, instance: js::Expr, comp: CompId, cell: u32) -> js::Expr {
-        let name = self.program.comps[comp].cells[CellId(cell)].name;
-        js::Expr::call(
-            instance.named(Name::field(name.as_str())),
-            Vec::new(),
-            Span::default(),
-        )
-    }
-
-    /// Calls a function of an instance that code holds in its hands.
-    pub(super) fn call_member(
-        &self,
-        instance: js::Expr,
-        id: FuncId,
-        args: Vec<js::Expr>,
-    ) -> js::Expr {
-        let name = super::short_name(self.program.funcs[id].name.as_str());
-        js::Expr::call(instance.named(Name::field(name)), args, self.at)
-    }
-
-    /// `FakePayments(limit: 3)`
-    pub(super) fn make_service(&mut self, comp: CompId, given: &'p [(CellId, Expr)]) -> js::Expr {
-        let parts: Vec<_> = given.iter().map(|(_, e)| (e, Want::Keep)).collect();
-        let values = self.values(&parts);
-        let mut values: Vec<_> = given.iter().map(|(cell, _)| *cell).zip(values).collect();
-        self.instance_with(comp, &mut values)
-    }
-
-    /// The same with the values of some properties.
-    pub(super) fn instance_with(
-        &mut self,
-        comp: CompId,
-        given: &mut Vec<(CellId, js::Expr)>,
-    ) -> js::Expr {
-        let maker = self.service_maker(comp);
-        let mut args = vec![self.owner()];
-        args.extend(self.properties(comp, given));
-        js::Expr::call(maker.into(), args, self.at)
-    }
-
-    /// The values of all properties, from those that are given or their defaults. `null` is one that the instance computes itself.
-    fn properties(&mut self, comp: CompId, given: &mut Vec<(CellId, js::Expr)>) -> Vec<js::Expr> {
-        let program = self.program;
-        let mut values = Vec::with_capacity(program.comps[comp].props.len());
-        for prop in &program.comps[comp].props {
-            let at = given.iter().position(|(cell, _)| *cell == prop.cell);
-            values.push(match (at, &prop.default) {
-                (Some(i), _) => given.swap_remove(i).1,
-                (None, Some(default)) if !reads_cells(default) => {
-                    self.code(None, default, Want::Keep)
-                }
-                _ => js::Expr::Null,
-            });
-        }
-        values
-    }
-
     /// Sends an event of the component to its user.
     pub(super) fn emit(&mut self, event: u32, args: Vec<js::Expr>) -> js::Expr {
-        let comp = self.body.cells.scope().comp;
-        let name = self.program.comps[comp].events[event as usize].name;
-        let handler = self.event_handler(event, name.as_str());
+        let handler = self.event_handler(event);
         let mut all = vec![self.owner(), handler];
         all.extend(args);
         self.call("emit", all, self.at)
@@ -759,17 +619,26 @@ impl<'p> Gen<'p> {
     }
 }
 
-/// Whether a code uses other cells.
-fn reads_cells(code: &Code) -> bool {
-    let mut found = false;
+/// Whether a default has to be computed in the instance, because it uses other cells or has views in it.
+pub(super) fn reads_cells(code: &Code) -> bool {
+    let mut found = has_views(code);
     mosaic_ir::visit::each_expr(&code.expr, &mut |e| {
         found |= matches!(e.kind, ExprKind::Cell(_));
     });
     found
 }
 
+/// Whether there are views in a value.
+pub(super) fn has_views(code: &Code) -> bool {
+    let mut found = false;
+    mosaic_ir::visit::each_expr(&code.expr, &mut |e| {
+        found |= matches!(e.kind, ExprKind::ViewBlock(_) | ExprKind::MakeView(_));
+    });
+    found
+}
+
 /// Whether computing something again costs about as much as remembering it.
-fn is_cheap(e: &Expr, most: u32) -> bool {
+pub(super) fn is_cheap(e: &Expr, most: u32) -> bool {
     let mut size = 0;
     let mut is_cheap = true;
     mosaic_ir::visit::each_expr(e, &mut |e| {

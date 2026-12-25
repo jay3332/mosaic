@@ -9,7 +9,7 @@ use mosaic_abi::{Interaction, PropId, ValueKind};
 use mosaic_scene::{Cond, Motion, Scene, StyleDef, StyleId, StyleRule, StyleValue, Value};
 
 use crate::abi::{self, App, Prop};
-use crate::convert::{large, motion, small, transition};
+use crate::convert::{large, small, transition};
 
 /// What a scene looks up in a theme.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -46,6 +46,8 @@ pub(crate) struct Known {
     pub themes: Vec<(u8, mosaic_scene::ThemeId)>,
     /// The theme of the window.
     pub theme: u8,
+    /// The root of the window has the style for everything in it.
+    has_outermost: bool,
     /// How many uses the scene has values for.
     uses: usize,
 }
@@ -175,7 +177,7 @@ impl Sheet {
     fn wants_motion(&self, constant: u32) -> bool {
         let at = self.constant_at(constant).cast::<abi::Transition>();
         // SAFETY: the caller knows that the constant is a transition.
-        unsafe { at.as_ref() }.is_some_and(|t| motion(&t.motion).is_none())
+        unsafe { at.as_ref() }.is_some_and(|t| !t.motion.has)
     }
 
     /// The parts of a style as the scene takes them.
@@ -220,6 +222,26 @@ impl Sheet {
         *id
     }
 
+    /// The component whose code gives nodes with this style their id, if it does: 0 when nobody asks.
+    pub fn giver_of_id(&self, style: u32) -> Option<u16> {
+        let style = self.styles.get((style as usize).checked_sub(1)?)?;
+        // SAFETY: the program lent it for good, and it has as many of each as it says.
+        let (props, rules) = unsafe {
+            let style = &*style.at;
+            (
+                abi::slice(style.props, usize::from(style.prop_count)),
+                abi::slice(style.rules, usize::from(style.rule_count)),
+            )
+        };
+        // SAFETY: the same.
+        let in_rules = rules
+            .iter()
+            .map(|rule| unsafe { abi::slice(rule.props, usize::from(rule.count)) });
+        let mut all = std::iter::once(props).chain(in_rules).flatten();
+        let id = all.find(|prop| prop_id(prop.prop) == Some(PropId::Id))?;
+        Some(u16::from_le_bytes([id.tag, id.more]))
+    }
+
     /// What a slot is for. The root of a window has no style, which is number 0.
     pub fn slot(&self, style: u32, slot: u8) -> Option<PropId> {
         let style = self.styles.get((style as usize).checked_sub(1)?)?;
@@ -260,9 +282,32 @@ impl Sheet {
         }
     }
 
+    /// What the root of a window says for everything in it.
+    fn outermost(&mut self) -> StyleDef {
+        let values = [
+            (PropId::Color, self.app.color_token),
+            (PropId::Font, self.app.font_token),
+            (PropId::FocusRing, self.app.focus_token),
+        ];
+        let base = (values.into_iter())
+            .filter_map(|(prop, token)| {
+                let wanted = Use::Token(token.checked_sub(1)?, prop.kind());
+                Some((prop, StyleValue::Token(self.number(wanted))))
+            })
+            .collect();
+        StyleDef {
+            base,
+            rules: Vec::new(),
+        }
+    }
+
     /// Changes the theme of a window.
     pub fn use_theme(&mut self, theme: u8, known: &mut Known, scene: &mut Scene) {
         known.theme = theme;
+        if !std::mem::replace(&mut known.has_outermost, true) {
+            let style = scene.define_style(self.outermost());
+            scene.add_layer(scene.root(), style);
+        }
         known.uses = self.uses.len();
         scene.set_theme(self.values(theme), self.is_dark(theme));
         let (surface, settle) = (self.app.surface_token, self.app.settle_token);

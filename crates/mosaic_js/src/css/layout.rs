@@ -5,7 +5,7 @@ use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Stick
 use super::form::{Form, has_plain_height};
 use super::length::Length;
 use super::rules::{BORDER_WIDTHS, Classes};
-use super::slot::{Format, Part};
+use super::slot::{Format, Part, Test};
 use super::state::{Columns, Inside, Size, State, Val, plain};
 
 type C = Classes;
@@ -37,7 +37,12 @@ pub(crate) fn has_ratio(kind: NodeKind, state: &State<'_, '_>) -> bool {
     state.is_positive(PropId::Aspect) || matches!(kind, NodeKind::Image | NodeKind::Icon)
 }
 
-/// What a view fills, and whether it holds a scroll, as a container with this main axis sees it.
+/// What a view cuts by itself. Pictures are always cut.
+pub(crate) fn clips(kind: NodeKind, state: &State<'_, '_>) -> bool {
+    state.flag(PropId::Clip) && !matches!(kind, NodeKind::Image | NodeKind::Icon)
+}
+
+/// What a view fills, whether it holds a scroll and whether it can be cut short, as a container with this main axis sees it.
 pub(crate) fn as_child(kind: NodeKind, state: &State<'_, '_>, main: Main) -> Inside {
     if kind == NodeKind::Layer {
         return Inside::default();
@@ -48,33 +53,71 @@ pub(crate) fn as_child(kind: NodeKind, state: &State<'_, '_>, main: Main) -> Ins
     let fills_width = filled_x || matches!(width, Size::Fill(_));
     let fills_height = filled_y || matches!(height, Size::Fill(_));
     if kind == NodeKind::Image && (fills_height || matches!(height, Size::Part(..))) {
+        let fills_x = fills_width || width.is_own();
         return Inside {
-            fills_x: main == Main::X && (fills_width || width.is_own()),
+            fills_x: main == Main::X && fills_x,
             fills_y: main == Main::Y && fills_height,
-            holds_scroll: false,
+            others_x: main == Main::Both && !fills_x,
+            others_y: main == Main::Both && !fills_height,
+            ..Inside::default()
         };
     }
     let has_ratio = has_ratio(kind, state);
     let by_ratio = has_ratio && height.is_own() && !filled_y;
     let is_px = matches!(height, Size::Px(_));
     let inside = state.inside;
+    let fills_x = fills_width || width == Size::Auto && inside.fills_x && !(has_ratio && is_px);
+    let fills_y = fills_height || height == Size::Auto && inside.fills_y && !by_ratio;
+    let bends = !by_ratio && (filled_y || !matches!(height, Size::Px(_) | Size::Part(..)));
+    let holds_scroll = inside.holds_scroll && bends;
+    let cuts = inside.cut_short && bends;
+    // Beside others, only what gets its height from there passes on that it is low.
+    let align = state.case(PropId::AlignSelf);
+    let is_auto = height == Size::Auto;
+    let gets_height = main == Main::Y
+        || fills_y
+        || holds_scroll
+        || is_auto && align == Some(Align::Stretch as u8);
     Inside {
-        fills_x: fills_width || width == Size::Auto && inside.fills_x && !(has_ratio && is_px),
-        fills_y: fills_height || height == Size::Auto && inside.fills_y && !by_ratio,
-        holds_scroll: inside.holds_scroll
-            && !by_ratio
-            && (filled_y || !matches!(height, Size::Px(_) | Size::Part(..))),
+        fills_x,
+        fills_y,
+        holds_scroll,
+        cut_short: cuts && gets_height,
+        cut_stretched: cuts && !gets_height && is_auto && align.is_none(),
+        others_x: main == Main::Both && !fills_x,
+        others_y: main == Main::Both && !fills_y,
     }
 }
 
 /// What the content of a view fills and holds, from what its children do.
 pub(crate) fn of_content(kind: NodeKind, state: &State<'_, '_>, children: Inside) -> Inside {
-    match kind {
-        NodeKind::Row | NodeKind::Column | NodeKind::Box | NodeKind::Layer => children,
+    let align = state.case(PropId::Align).and_then(Align::from_u8);
+    let stretches = match kind {
+        NodeKind::Row => align == Some(Align::Stretch),
+        _ => align.is_none_or(|align| align == Align::Stretch),
+    };
+    let children = Inside {
+        cut_short: children.cut_short || children.cut_stretched && stretches,
+        cut_stretched: false,
+        ..children
+    };
+    let mut inside = match kind {
+        NodeKind::Row | NodeKind::Column => children,
+        NodeKind::Box => Inside {
+            fills_x: children.fills_x && !children.others_x,
+            fills_y: children.fills_y && !children.others_y,
+            ..children
+        },
+        NodeKind::Layer => Inside {
+            fills_x: children.fills_x && is_in_window(state),
+            fills_y: children.fills_y && is_in_window(state),
+            ..children
+        },
         NodeKind::Grid => Inside {
             fills_x: state.columns_fill(),
-            fills_y: false,
             holds_scroll: children.holds_scroll && state.rows_fill(),
+            cut_short: children.cut_short && state.rows_fill(),
+            ..Inside::default()
         },
         NodeKind::Flow => Inside {
             fills_x: children.fills_x,
@@ -86,10 +129,34 @@ pub(crate) fn of_content(kind: NodeKind, state: &State<'_, '_>, children: Inside
                 fills_x: children.fills_x && axis == Axis::Vertical,
                 fills_y: children.fills_y && axis == Axis::Horizontal,
                 holds_scroll: children.holds_scroll || axis != Axis::Horizontal,
+                cut_short: children.cut_short || axis != Axis::Horizontal,
+                ..Inside::default()
             }
         }
         _ => Inside::default(),
-    }
+    };
+    let has_lines = kind == NodeKind::TextInput && state.flag(PropId::Multiline);
+    inside.cut_short |= has_lines || clips(kind, state);
+    inside
+}
+
+/// Whether a layer belongs to the window, and not to a view.
+fn is_in_window(state: &State<'_, '_>) -> bool {
+    matches!(
+        anchor(state),
+        Anchor::Window
+            | Anchor::WindowTop
+            | Anchor::WindowBottom
+            | Anchor::WindowStart
+            | Anchor::WindowEnd
+            | Anchor::WindowTopEnd
+            | Anchor::WindowBottomEnd
+    )
+}
+
+fn anchor(state: &State<'_, '_>) -> Anchor {
+    let anchor = state.case(PropId::Anchor).and_then(Anchor::from_u8);
+    anchor.unwrap_or(Anchor::Window)
 }
 
 /// Classes and values of one element. The values are longhands.
@@ -198,8 +265,12 @@ fn set_edges(look: &mut Look, state: &State<'_, '_>, names: [&'static str; 4], p
 }
 
 /// A length on the other side of 0.
+fn negated(length: &Length) -> Length {
+    length.clone().times(Length::Px(-1.0))
+}
+
 fn negative(length: &Length) -> String {
-    length.clone().times(Length::Px(-1.0)).text()
+    negated(length).text()
 }
 
 /// Padding and border together, across and down. The padding of a scroll is inside of what scrolls.
@@ -245,12 +316,13 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
         view.set("grid-row", "1");
         view.set("grid-column", "1");
     }
+    let clips = clips(kind, state);
     match (kind, form) {
-        (NodeKind::Grid, Form::Limited) => {
-            view.add(C::LIMIT);
-            let mut grid = Look::default();
-            arranges(&mut grid, kind, state);
-            vec![view, grid]
+        (_, Form::Limited) => {
+            view.add(if clips { C::CL } else { C::LIMIT });
+            let mut container = Look::default();
+            arranges(&mut container, kind, state);
+            vec![view, container]
         }
         (NodeKind::Text, _) => text(view, form, state),
         (NodeKind::TextInput, _) => {
@@ -295,6 +367,11 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
         (NodeKind::Scroll, _) => scroll(view, form, state),
         _ => {
             arranges(&mut view, kind, state);
+            if kind == NodeKind::Box {
+                view.add(C::CL.when(clips));
+            } else if clips && kind != NodeKind::Layer && state.limit(PropId::MinWidth).is_none() {
+                view.set("min-width", "0");
+            }
             vec![view]
         }
     }
@@ -308,6 +385,17 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let limit = |prop| state.limit(prop);
     let given_aspect = state.is_positive(PropId::Aspect);
     let has_ratio = has_ratio(kind, state);
+    let [frame_x, frame_y] = frame(kind, state);
+    // The size of an icon is that of its drawing.
+    let [width, height] = match (width, height) {
+        (width, height) if !icon => [width, height],
+        (width, height) => {
+            [(width, &frame_x), (height, &frame_y)].map(|(size, frame)| match size {
+                Size::Px(v) => Size::Px(Length::sum([v, frame.clone()])),
+                size => size,
+            })
+        }
+    };
     let covers = image && matches!(height, Size::Fill(_) | Size::Part(..));
     let filled = state.is_positive(PropId::Fill);
 
@@ -316,18 +404,22 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
             look.add(C::W.with(C::WR));
             let in_cell = state.place.parent.has(C::CELLS);
             if !image || given_aspect {
-                let [_, frame] = frame(kind, state);
                 let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
-                let height = limited(h.clone(), most, least, frame);
-                look.set_length("width", &height.times(aspect(state)));
+                let height = limited(h.clone(), most, least, frame_y.clone());
+                let width = if given_aspect {
+                    height.times(aspect(state))
+                } else {
+                    Length::sum([height, negated(&frame_y), frame_x.clone()])
+                };
+                look.set_length("width", &width);
             } else if in_cell && state.limit(PropId::MinWidth).is_some() {
                 look.set("width", "max-content");
             }
         }
         (Size::Auto | Size::Hug, _) if icon => {
             look.add(C::W);
-            let [frame, _] = frame(kind, state);
-            look.set_length("width", &Length::sum([state.icon_size(), frame]));
+            let width = Length::sum([state.icon_size(), frame_x.clone()]);
+            look.set_length("width", &width);
         }
         (Size::Auto | Size::Hug, _) if covers => look.add(C::FX),
         (Size::Auto, _) if state.inside.fills_x => look.add(C::FX),
@@ -346,22 +438,34 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let icon_width = match &width {
         _ if !icon || filled || !height.is_own() => None,
         Size::Px(width) => Some(width.clone()),
-        width if width.is_own() => {
-            let [frame, _] = frame(kind, state);
-            Some(Length::sum([state.icon_size(), frame]))
-        }
+        width if width.is_own() => Some(Length::sum([state.icon_size(), frame_x.clone()])),
         _ => None,
     };
     if let Some(width) = icon_width {
         look.add(C::H);
-        let [frame, _] = frame(kind, state);
         let (most, least) = (limit(PropId::MaxWidth), limit(PropId::MinWidth));
-        let width = limited(width, most, least, frame);
-        look.set_length("height", &width.over(aspect(state)));
+        let width = limited(width, most, least, frame_x.clone());
+        let height = if given_aspect {
+            width.over(aspect(state))
+        } else {
+            Length::sum([width, negated(&frame_x), frame_y.clone()])
+        };
+        look.set_length("height", &height);
     } else {
         set_height(&mut look, kind, &height, state);
     }
-    look.add(C::S.when(state.inside.holds_scroll));
+    look.add(C::S.when(state.inside.cut_short));
+    if kind == NodeKind::TextInput && state.flag(PropId::Multiline) {
+        let line = Length::sum([Length::Text("1lh".into()), frame_y]);
+        let most = limit(PropId::MaxHeight);
+        look.set_length("--line", &Length::min([line].into_iter().chain(most)));
+    }
+    let breaks = kind == NodeKind::Text && width.is_own() && !look.classes.has(C::W);
+    look.add(C::TX.when(breaks && limit(PropId::MaxWidth).is_none()));
+    if kind == NodeKind::Box {
+        look.add(C::OX.when(state.inside.others_x));
+        look.add(C::OY.when(state.inside.others_y));
+    }
     if filled {
         look.add(C::FL);
         let weight = state.number(PropId::Fill).unwrap_or(Length::Px(1.0));
@@ -383,6 +487,19 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
             look.set_length(name, &limit);
         }
     }
+    let parent = state.place.parent;
+    let fills = |class| filled || look.classes.has(class);
+    let along = [
+        (parent.has(C::OX) && fills(C::FX), OTHERS_X),
+        (parent.has(C::OY) && fills(C::FY), OTHERS_Y),
+    ];
+    for (_, names) in along.into_iter().filter(|(is_so, _)| *is_so) {
+        for (name, prop) in names {
+            if let Some(limit) = limit(prop) {
+                look.set(name, inner_text(&limit));
+            }
+        }
+    }
     place(&mut look, kind, state, &width, &height);
     set_edges(&mut look, state, BORDER_WIDTHS, BORDERS);
     if kind != NodeKind::Scroll {
@@ -401,15 +518,23 @@ fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
         if height.is_own() && (in_row || !filled) {
             look.add(C::BY);
             let [x, y] = frame(NodeKind::Icon, state);
-            let minus = |length: &Length| length.clone().times(Length::Px(-1.0));
-            let by = |width| Length::sum([width, x.clone()]).over(aspect(state));
-            look.set_length("--by", &Length::sum([by(Length::Part(1.0)), minus(&y)]));
             // Limits of the height count for the natural width too.
             let limit = |prop| state.limit(prop);
             let (most, least) = (limit(PropId::MaxHeight), limit(PropId::MinHeight));
-            let height = limited(by(size), most, least, y);
-            let natural = Length::sum([height.times(aspect(state)), minus(&x)]);
-            size = Length::max([natural, Length::ZERO]);
+            if state.is_positive(PropId::Aspect) {
+                let by = |width| Length::sum([width, x.clone()]).over(aspect(state));
+                let height = Length::sum([by(Length::Part(1.0)), negated(&y)]);
+                look.set_length("--by", &height);
+                let height = limited(by(size), most, least, y);
+                let natural = Length::sum([height.times(aspect(state)), negated(&x)]);
+                size = Length::max([natural, Length::ZERO]);
+            } else {
+                // The drawing is as high as it is wide.
+                look.set_length("--by", &Length::Part(1.0));
+                let height = Length::sum([size, y.clone()]);
+                let height = limited(height, most, least, y.clone());
+                size = Length::sum([height, negated(&y)]);
+            }
         }
         // One that fills a row gives way, unless a limit in px takes the place of the one in percent.
         let fills_row = in_row && (filled || matches!(width, Size::Fill(_)));
@@ -434,6 +559,10 @@ fn least_height(state: &State<'_, '_>, height: &Length) -> Option<Length> {
         _ => Some(Length::max(least.into_iter().chain([frame]))),
     }
 }
+
+/// Where others say how large a `Box` is, `!important` rules for what fills it look at these limits.
+const OTHERS_X: [(&str, PropId); 2] = [("--nx", PropId::MinWidth), ("--xx", PropId::MaxWidth)];
+const OTHERS_Y: [(&str, PropId); 2] = [("--ny", PropId::MinHeight), ("--xy", PropId::MaxHeight)];
 
 pub(crate) const LIMITS: [(&str, PropId); 4] = [
     ("min-width", PropId::MinWidth),
@@ -550,8 +679,7 @@ fn layer(state: &State<'_, '_>) -> Look {
         look.set("align-items", x_word(align));
         look.add(C::AL.when(x_word(align) != "stretch"));
     }
-    let anchor = state.case(PropId::Anchor).and_then(Anchor::from_u8);
-    let (x, y) = match anchor.unwrap_or(Anchor::Window) {
+    let (x, y) = match anchor(state) {
         Anchor::Window => (2.0, 2.0),
         Anchor::WindowTop | Anchor::WindowBottom => (0.0, 1.0),
         Anchor::WindowStart | Anchor::WindowEnd => (1.0, 0.0),
@@ -769,6 +897,7 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     }
     match overflow {
         Overflow::Wrap => {
+            view.add(C::CUT.when(clips(NodeKind::Text, state)));
             if let Some(lines) = &lines {
                 inner.set("overflow-x", "clip");
                 inner.set("overflow-y", "clip");
@@ -778,8 +907,11 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
         Overflow::Ellipsis => {
             view.add(C::CUT);
             inner.add(C::ELL);
-            if let Some(lines) = lines.filter(|lines| lines.known() != Some(1.0)) {
-                inner.set("-webkit-line-clamp", plain(&lines));
+            let is_any = state.test(PropId::MaxLines) == Some(Test::Zero);
+            let lines = lines.filter(|lines| lines.known() != Some(1.0));
+            let most = lines.map(|lines| plain(&lines));
+            if let Some(most) = most.or(is_any.then(|| "none".into())) {
+                inner.set("-webkit-line-clamp", most);
                 inner.set("word-break", "normal");
             }
         }
@@ -826,7 +958,8 @@ fn scroll(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     if form.scroller() == Some(0) {
         view.add(scroller);
     } else {
-        view.add(C::SCROLL.with(C::CUT.when(axis != Axis::Vertical)));
+        let cuts = axis != Axis::Vertical || clips(NodeKind::Scroll, state);
+        view.add(C::SCROLL.with(C::CUT.when(cuts)));
     }
     let scroller = Look::new(scroller);
     match form {

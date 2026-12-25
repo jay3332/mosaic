@@ -10,12 +10,12 @@ A program at run time is a tree of **instances**. Each has a component from the 
 - A **block instance** is one appearance of an IR `Block`: it has a value for each cell with `Cell::block` equal to that block, and the nodes, component instances and nested block instances made by its views.
   A block belongs to the component it is written in, wherever it is shown: children passed to `Card { … }` read and update with the parent's cells. So an instance keeps, for each of its blocks, the list of its live block instances, and updating walks those lists.
 - A **scope** is a chain of `provide`d contexts and services. An instance uses the scope of the place where it is created; a block passed to another component uses the scope of the place where it is *shown*, so `provide` inside a component reaches components among the children it was given. Code always uses the services of the instance it is written in. Services provided at one level (`with { a, b }`) see each other; an implementation of a service that uses the same service gets the one outside of it; a circle is the error `service.cycle`.
-- A **service instance** is made when first needed: a default implementation once per program, in the outermost scope; a provided one once per `provide` instance, and removed with it. Its functions run in it. Its `watch`es behave like those of a component, and its `mount`s run with those of the components, before them, in the frame after it was made.
+- A **service instance** is made when first needed: a default implementation once per program, in the outermost scope; a provided one once per `provide` instance, and removed with it. Its functions run in it. One of the whole program takes its place in the tree when it is complete: after the services that it uses, and before the windows. Its `watch`es behave like those of a component, and its `mount`s run with those of the components, before them, in the frame after it was made.
 
 **Creating** an instance: (1) properties are set; (2) contexts and service cells are connected; (3) `state` cells get their first values in declaration order; (4) `async computed` cells start, in declaration order; (5) the root block is made: `let`s, then
 views from first to last, each completely before the next; (6) `watch`es remember their current value. `mount` and `appear` wait until after layout.
 
-**Removing** an instance, or a block instance: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
+**Removing** an instance, or a block instance. If an `if`, `match`, `for` or slot removes it, the code of `exit` of the views in it runs once more first, in tree order, with the cells as they are now. Then: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
 as far as the program is concerned; the scene shows an `exit` transition from what it last painted.
 
 ## 2 Cells
@@ -53,7 +53,7 @@ turn(cause):
     if nothing was started and nothing changed since: stop
 ```
 
-A handler for one scene event is one turn. Turns never nest: what the scene, a timer or the platform reports during a turn is a later turn. Closing a window is a turn of its own, and when the program ends, each window that is left and each service gets one.
+A handler for one scene event is one turn. Turns never nest: what the scene, a timer or the platform reports during a turn is a later turn. Closing a window is a turn of its own. When the program ends, each window that is left gets one, from the last to the first, and then all services of the program together get one, in which they are removed from the last to the first.
 
 Several turns may pass before a **frame**:
 
@@ -72,12 +72,12 @@ frame(now):
 An instance or node that is removed before its `mount` or `appear` ran gets neither, and no `disappear`.
 
 **Tasks.** Calling an async function runs it at once, up to its first wait. `await f()` continues without waiting when `f` finished during the call. `await (f(), g())` starts `f`, then `g`, and continues when both are done. When a task finishes, whoever
-awaits it goes to the end of the ready queue. A call that is not awaited, and `spawn`, start a task owned by the current instance.
+awaits it goes to the end of the ready queue. A call that is not awaited, and `spawn`, start a task that belongs to the instance whose function it runs: of a service, for a function of a service, and of the caller, for a function outside of any instance. The call of an `async computed` counts as awaited by the instance that has it.
 
 **Cancelling** a waiting task: the innermost awaited call first: its pending timer or operation is dropped, its `defer`s run (last first), and so on outward. Nothing else in it runs again. A task that starts when its owner is already removed runs to its first wait and is then cancelled, with all calls that it awaits. Cancelling never touches a running task, because it only happens while a watch or async cell restarts, on
 `reload()`, and while views are removed.
 
-**The clock** stands still during a turn: `clock.now()` gives the time at which its cause happened. **Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each.
+**The clock** stands still during a turn: `clock.now()` gives the time at which its cause happened. `clock.frame()` gives the time from its turn to the next frame, never below 0, and the turn after it has the time of that frame. A frame of another window at the same time as the last one isn't the next one. **Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each.
 
 **Stopping.** `panic`, overflow, and the other causes listed in the language definition stop the whole program: development builds show the message, source line and turn; tests fail. Every stop has a code (`int.overflow`, `list.index`, …; appendix E of the specification), which is the same on every target.
 
@@ -125,10 +125,12 @@ impl Scene {
     pub fn insert(&mut self, parent: NodeId, child: NodeId, before: Option<NodeId>);
     pub fn remove(&mut self, node: NodeId);
     pub fn set_items(&mut self, node: NodeId, count: u32);               // lazy containers; `splice_items` says where items came and went
+    pub fn name_items(&mut self, node: NodeId, numbers: impl IntoIterator<Item = u32>); // which items its children are
     pub fn input(&mut self, input: Input, host: &mut dyn Host);          // sends events to the program
     pub fn frame(&mut self, now: f64, host: &mut dyn Host) -> Frame;     // section 3; pixels to move, then areas to repaint, and when to call again
     pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect);     // in pixels of the screen, one call for each area
     pub fn take_asks(&mut self) -> Vec<Ask>;                             // what only the platform can do: pointer shapes, links, the keyboard
+    pub fn take_places(&mut self) -> Vec<Str>;                           // links that begin with `/`, for `router.push`, each in a turn of its own
 }
 
 pub trait Host {
@@ -138,11 +140,12 @@ pub trait Host {
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size;
     /// `paint` of a `draw`.
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
-    /// The width or the height of a component root changed. `watch_size` on a node asks for this, for those that the component uses. The answer says
-    /// whether somebody knows it now, or has to wait for the next frame. `again`: the node had another new size in this frame.
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size, again: bool) -> Heard;
+    /// A component root has a new size. `watch_size(node, width, height)` asks for this, once for each instance that has the node as its root and
+    /// with what that uses. `watcher` counts these calls from 0. A change of the other side alone is no new size.
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size);
     /// A lazy container needs these items to exist, and no others. An item that has the focus, a press, a gesture or a drag is always among them.
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>);
+    /// Those can be anywhere, so there are several ranges, in the order of the list. After that the host names its children with `name_items`.
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]);
     /// Finishes the current turn: watches, tasks and view updates.
     fn settle(&mut self, scene: &mut Scene, now: f64);
     /// `mount` and `appear` of what is new.

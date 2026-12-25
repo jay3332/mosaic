@@ -193,6 +193,7 @@ impl Small {
                         name: f.name.name,
                         ty: self.ty_or(&f.ty, quietly),
                         default: None,
+                        is_private: f.is_private,
                     });
                     let fields = fields.collect();
                     self.b.program.structs[id].fields = fields;
@@ -230,6 +231,21 @@ impl Small {
         self.ty_or(ty, false)
     }
 
+    /// A type of which nothing is known but its name.
+    fn opaque(&mut self, name: Symbol) -> TyId {
+        if let Some(ty) = self.types.get(&name) {
+            return *ty;
+        }
+        let id = self.b.program.opaques.push(mosaic_ir::Opaque {
+            name: name.as_str().into(),
+            foreign: None,
+            close: None,
+        });
+        let ty = self.b.ty(Ty::Opaque(id));
+        self.types.insert(name, ty);
+        ty
+    }
+
     fn find_ty(&mut self, ty: &ast::Type) -> Option<TyId> {
         Some(match &ty.kind {
             ast::TypeKind::Named(path, args) => {
@@ -243,7 +259,7 @@ impl Small {
                     ("bool", _) => T::BOOL,
                     ("int", _) => T::INT,
                     ("float", _) => T::FLOAT,
-                    ("string", _) => T::STR,
+                    ("string" | "Words", _) => T::STR,
                     ("char", _) => T::CHAR,
                     ("void", _) => T::VOID,
                     ("Color", _) => T::COLOR,
@@ -260,16 +276,7 @@ impl Small {
                     ("List", [item]) => self.b.list(*item),
                     ("Set", [item]) => self.b.ty(Ty::Set(*item)),
                     ("Map", [key, value]) => self.b.ty(Ty::Map(*key, *value)),
-                    ("image", _) => {
-                        let id = self.b.program.opaques.push(mosaic_ir::Opaque {
-                            name: "image".into(),
-                            foreign: None,
-                            close: None,
-                        });
-                        let ty = self.b.ty(Ty::Opaque(id));
-                        self.types.insert(name, ty);
-                        ty
-                    }
+                    ("image" | "Theme", _) => self.opaque(name),
                     _ => return None,
                 }
             }

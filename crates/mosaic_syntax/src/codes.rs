@@ -275,7 +275,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("syntax.unexpected", "This doesn't belong here."),
     (
         "syntax.unit",
-        "The units are `px fr deg ms s min h % x kb mb`, right after the number.",
+        "The units are `px fr deg ms s min h % x b kb mb gb`, right after the number.",
     ),
     (
         "syntax.unwrap",
@@ -283,7 +283,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.visibility",
-        "Everything is private to its file unless it has `export`.",
+        "Items are private to their file unless they have `export`, and members are as visible as their type unless they have `private`.",
     ),
     (
         "syntax.watch",

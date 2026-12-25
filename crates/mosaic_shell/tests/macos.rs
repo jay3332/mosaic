@@ -133,8 +133,10 @@ fn animation_follows_the_display() {
     // Displays have 60 to 240 pictures a second. Virtual machines may be slower.
     let rate = rate(&lines);
     assert!((20.0..250.0).contains(&rate), "{rate} frames per second");
-    let last = lines.iter().rfind(|l| l.starts_with("frame 1 ")).unwrap();
-    assert!(!last.contains("age=0"), "{last}");
+    // Nearly all of them go into a picture that was there before. When the compositor is late, it can take another one at any time.
+    let frames: Vec<_> = lines.iter().filter(|l| l.starts_with("frame 1 ")).collect();
+    let new = frames.iter().filter(|l| l.contains("age=0")).count();
+    assert!(new * 4 < frames.len(), "{new} of {frames:#?}");
 }
 
 #[test]
@@ -284,7 +286,7 @@ fn keys_accents_and_repetition() {
     probe.wait_for(&[
         "Key",
         "pressed: true",
-        "character: \"c\", text: \"\"",
+        "character: \"c\", base: \"c\", text: \"\"",
         "shortcut: true",
     ]);
     probe.wait_for(&["Key", "pressed: false", "character: \"c\""]);

@@ -121,7 +121,8 @@ static void removed_before_the_first_layout(void) {
 //   service counter { consume last  state count = 0  func add(n: int) { count += n }  watch count { print("count $count"); last.add(100) } }
 //   service last { state sum = 0  func add(n: int) { sum += n }  watch sum { print("sum $sum") }  … }
 //
-// Closing a window is a turn, so the watches see both changes at its end, and the services are still there. Then each service is removed in a turn.
+// Closing a window is a turn, so the watches see both changes at its end, and the services are still there. Then the services
+// are removed in one turn, `counter` first: `last` is gone too when watches could hear what `counter` has added to it.
 
 typedef struct Counter { mos_inst inst; int32_t count, watched, number; struct Counter *next; } Counter;
 static Counter *counters[2]; // `last`, `counter`
@@ -410,7 +411,7 @@ static void Provider_update(mos_frame *f, uint32_t dirty) {
   mos_walk(f, 1);
   if (self->open && !self->reader) {
     Reader *r = self->reader = mos_frame_new(&Reader_kind, MOS_FRAME_INST, f, 2, f->root);
-    r->level = mos_frame_keep(f), r->window = mos_around_of(f);
+    r->level = mos_frame_keep(f), r->window = mos_around_of(f, 0);
     mos_follow_start(&r->link_level, &self->level_source, &r->inst, Reader_level_cells);
     mos_follow_start(&r->link_window, &r->window->source, &r->inst, Reader_window_cells);
     r->inst.frame.stale = READER_SUM | READER_TWICE;

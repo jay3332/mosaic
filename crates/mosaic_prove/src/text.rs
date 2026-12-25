@@ -5,246 +5,26 @@
 //! any string as wide as they want.
 
 use std::collections::HashMap;
-use std::fmt;
 use std::rc::Rc;
 
-use mosaic_ir::{Dim, const_intrinsics};
+use mosaic_ir::const_intrinsics;
 use mosaic_solver::{Formula, Model, Rational, Term};
 
-use crate::math::{Cx, LONGEST_INPUT, Range, is_false, is_true};
+use crate::math::{Cx, LONGEST_INPUT, Range, is_false};
 use crate::prove::{Measure, UsedFont, widths_of};
+use crate::value::same_formula;
 use letters::Widest;
 pub use letters::widest;
+pub use string::{Key, Kind, Shown, Text};
 
 mod letters;
+mod string;
 
 /// How wide a word of usual length is at most, in sizes of the font. That is about 20 letters.
 const USUAL_WORD: i64 = 10;
 
-/// A string.
-#[derive(Clone)]
-pub struct Text(Rc<Kind>);
-
-/// What a string is made of.
-pub enum Kind {
-    /// These characters.
-    Const(Rc<str>),
-    /// Any characters. The number says which unknown it is.
-    Unknown(u32),
-    /// One after another, never empty.
-    Joined(Vec<Text>),
-    /// A number as text.
-    Number(Term, Shown),
-    /// The first if the condition holds, otherwise the second. The number is how often such a choice is inside of another one.
-    Either(Formula, Text, Text, u32),
-}
-
-/// How a number is written.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Shown {
-    /// An integer.
-    Int,
-    /// A `float`.
-    Float,
-    /// A `float32`.
-    Float32,
-    /// A dimension, with its unit.
-    Dim(Dim),
-    /// The character with this number.
-    Char,
-    /// `#rrggbbaa`
-    Color,
-}
-
-/// Identifies a string that has no alternatives. Equal keys are equal strings.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub enum Key {
-    /// These characters.
-    Const(Rc<str>),
-    /// An unknown string.
-    Unknown(u32),
-    /// Parts.
-    Joined(Vec<Key>),
-    /// A number.
-    Number(Term, Shown),
-}
-
-impl fmt::Debug for Text {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &*self.0 {
-            Kind::Const(s) => write!(f, "{s:?}"),
-            Kind::Unknown(id) => write!(f, "text{id}"),
-            Kind::Joined(parts) => f.debug_list().entries(parts).finish(),
-            Kind::Number(term, _) => write!(f, "{term:?}"),
-            Kind::Either(when, a, b, _) => write!(f, "({when:?} ? {a:?} : {b:?})"),
-        }
-    }
-}
-
-impl Text {
-    /// Exactly this string.
-    pub fn constant(text: &str) -> Self {
-        Self(Rc::new(Kind::Const(text.into())))
-    }
-
-    /// A number as text.
-    pub fn number(value: Term, shown: Shown) -> Self {
-        if let Some(text) = value.as_constant().and_then(|v| shown.write(v)) {
-            return Self::constant(&text);
-        }
-        Self(Rc::new(Kind::Number(value, shown)))
-    }
-
-    /// One of two strings.
-    pub fn either(when: &Formula, then: Self, otherwise: Self) -> Self {
-        if is_true(when) || then.is_same(&otherwise) {
-            return then;
-        }
-        if is_false(when) {
-            return otherwise;
-        }
-        let depth = 1 + then.depth().max(otherwise.depth());
-        Self(Rc::new(Kind::Either(when.clone(), then, otherwise, depth)))
-    }
-
-    /// How often one choice is inside of another one.
-    pub fn depth(&self) -> u32 {
-        match &*self.0 {
-            Kind::Either(.., depth) => *depth,
-            _ => 0,
-        }
-    }
-
-    /// Strings one after another.
-    pub fn joined(parts: impl IntoIterator<Item = Self>) -> Self {
-        let mut all: Vec<Self> = Vec::new();
-        for part in parts {
-            let more = match &*part.0 {
-                Kind::Joined(parts) => parts.clone(),
-                _ => vec![part],
-            };
-            for part in more {
-                if let Some(next) = part.as_const() {
-                    if next.is_empty() {
-                        continue;
-                    }
-                    if let Some(before) = all.last().and_then(|t| t.as_const().map(String::from)) {
-                        *all.last_mut().expect("there is one") = Self::constant(&(before + next));
-                        continue;
-                    }
-                }
-                all.push(part);
-            }
-        }
-        match all.len() {
-            0 => Self::constant(""),
-            1 => all.remove(0),
-            _ => Self(Rc::new(Kind::Joined(all))),
-        }
-    }
-
-    /// What it is made of.
-    pub fn kind(&self) -> &Kind {
-        &self.0
-    }
-
-    /// The characters, if they are known.
-    pub fn as_const(&self) -> Option<&str> {
-        match &*self.0 {
-            Kind::Const(text) => Some(text),
-            _ => None,
-        }
-    }
-
-    /// Certainly the same string. `false` says nothing.
-    pub fn is_same(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
-            || match (&*self.0, &*other.0) {
-                (Kind::Const(a), Kind::Const(b)) => a == b,
-                (Kind::Unknown(a), Kind::Unknown(b)) => a == b,
-                (Kind::Number(a, x), Kind::Number(b, y)) => a == b && x == y,
-                (Kind::Joined(a), Kind::Joined(b)) => {
-                    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.is_same(b))
-                }
-                _ => false,
-            }
-    }
-
-    /// The strings that it can be, each with its condition.
-    pub fn alternatives(&self) -> Vec<(Formula, Key)> {
-        match &*self.0 {
-            Kind::Const(text) => vec![(Formula::TRUE, Key::Const(text.clone()))],
-            Kind::Unknown(id) => vec![(Formula::TRUE, Key::Unknown(*id))],
-            Kind::Number(term, shown) => vec![(Formula::TRUE, Key::Number(term.clone(), *shown))],
-            Kind::Either(when, a, b, _) => {
-                let mut all = Vec::new();
-                for (when, text) in [(when.clone(), a), (!when, b)] {
-                    for (inner, key) in text.alternatives() {
-                        let both = when.clone() & inner;
-                        if !is_false(&both) {
-                            all.push((both, key));
-                        }
-                    }
-                }
-                all
-            }
-            Kind::Joined(parts) => {
-                let mut all = vec![(Formula::TRUE, Vec::new())];
-                for part in parts {
-                    let mut next = Vec::new();
-                    for (inner, key) in part.alternatives() {
-                        for (when, before) in &all {
-                            let both = when.clone() & &inner;
-                            if !is_false(&both) {
-                                let mut keys: Vec<Key> = before.clone();
-                                keys.push(key.clone());
-                                next.push((both, keys));
-                            }
-                        }
-                    }
-                    all = next;
-                }
-                all.into_iter()
-                    .map(|(when, keys)| (when, Key::joined(keys)))
-                    .collect()
-            }
-        }
-    }
-}
-
-impl Key {
-    fn joined(parts: Vec<Self>) -> Self {
-        let mut all: Vec<Self> = Vec::new();
-        for part in parts {
-            match (all.last_mut(), &part) {
-                (_, Self::Const(text)) if text.is_empty() => {}
-                (Some(Self::Const(before)), Self::Const(text)) => {
-                    *before = format!("{before}{text}").into();
-                }
-                _ => all.push(part),
-            }
-        }
-        match all.len() {
-            0 => Self::Const("".into()),
-            1 => all.remove(0),
-            _ => Self::Joined(all),
-        }
-    }
-}
-
-impl Shown {
-    /// The number as a program would write it. `None` for something that isn't a value of its kind.
-    pub fn write(self, value: &Rational) -> Option<String> {
-        Some(match self {
-            Self::Int | Self::Dim(Dim::Bytes) => value.to_string(),
-            Self::Float => const_intrinsics::float_to_string(value.to_f64()),
-            Self::Float32 => const_intrinsics::float32_to_string(value.to_f64() as f32),
-            Self::Dim(dim) => const_intrinsics::dimension_to_string(dim, value.to_f64()),
-            Self::Char => char::from_u32(value.to_i64()?.try_into().ok()?)?.to_string(),
-            Self::Color => const_intrinsics::color_hex(value.to_i64()?.try_into().ok()?),
-        })
-    }
-}
+/// The most pairs of alternatives that are compared to find out whether two strings are equal.
+const MOST_PAIRS: u32 = 1024;
 
 /// How wide a string is in a font.
 #[derive(Clone, Debug)]
@@ -319,7 +99,7 @@ impl Texts {
             count,
             breaks: None,
         });
-        Text(Rc::new(Kind::Unknown(self.unknown.len() as u32 - 1)))
+        Text::new(Kind::Unknown(self.unknown.len() as u32 - 1))
     }
 
     /// What an unknown string is called.
@@ -435,6 +215,16 @@ impl Texts {
     pub fn equal(&mut self, cx: &mut Cx, a: &Text, b: &Text) -> Formula {
         if a.is_same(b) {
             return Formula::TRUE;
+        }
+        if a.leaves().saturating_mul(b.leaves()) > MOST_PAIRS {
+            if let (Kind::Either(when, a, b, _), Kind::Either(same, x, y, _)) = (a.kind(), b.kind())
+                && same_formula(when, same)
+            {
+                let (then, otherwise) = (self.equal(cx, a, x), self.equal(cx, b, y));
+                return Formula::ite(when.clone(), then, otherwise);
+            }
+            let why = cx.note("whether two of many strings are equal");
+            return cx.loose_truth(why);
         }
         let mut any = Vec::new();
         for (x, a) in a.alternatives() {
@@ -801,7 +591,7 @@ impl Texts {
 impl Font {
     /// Read by [`UsedFont::read`] if all its parts are known.
     fn name(&self) -> String {
-        use fmt::Write;
+        use std::fmt::Write;
         let mut name = match &self.family {
             Key::Const(family) => family.to_string(),
             other => format!("{other:?}"),
@@ -826,15 +616,21 @@ fn given_width(
     parts: Option<&Font>,
 ) -> Widths {
     let mut id = (text.to_owned(), font.to_owned(), visible.to_owned());
+    let first = |same: &dyn Fn(&str) -> bool| {
+        let all = given.keys().filter(|id| id.1 == font && same(&id.0));
+        given.get(all.min()?)
+    };
     let known = given.get(&id).or_else(|| {
         // How lines are left out only matters to a text with line breaks.
         id.2.clear();
-        let same = |other: &&(String, String, String)| other.0 == text && other.1 == font;
-        given.get(&id).or_else(|| {
-            let mut all: Vec<_> = given.keys().filter(same).collect();
-            all.sort();
-            given.get(*all.first()?)
-        })
+        given.get(&id).or_else(|| first(&|other| other == text))
+    });
+    // A number in a text may be another one than expected, since the model doesn't know exactly how it is rounded.
+    let known = known.or_else(|| {
+        let digits = |text: &str| text.replace(|c: char| c.is_ascii_digit(), "0");
+        let shape = digits(text);
+        let has_digits = shape.contains('0');
+        has_digits.then(|| first(&|other| digits(other) == shape))?
     });
     if let Some((natural, least)) = known {
         return Widths {

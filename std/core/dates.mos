@@ -52,6 +52,7 @@ export enum DateStyle {
   /// `2026`
   case year
 
+  /// Its place among the cases, from 0 on.
   computed number: int = match self {
     case short => 0
     case medium => 1
@@ -69,6 +70,7 @@ export enum DateStyle {
 
 /// A day, without a time or a time zone.
 export struct Date {
+  /// Such as 2026.
   year: int
   /// 1 to 12.
   month: int
@@ -88,14 +90,8 @@ export struct Date {
       none
     }
 
-  /// Reads `2026-03-31`.
-  static func parse(text: string) -> Date? {
-    let parts = text.split("-")
-    if parts.map(p => p.count) != [4, 2, 2] || !parts.all(p => p.chars().all(c => c.is_digit())) {
-      return none
-    }
-    return Date.of(int.parse(parts[0])?, int.parse(parts[1])?, int.parse(parts[2])?)
-  }
+  /// Reads `2026-03-31`, as it is in JSON.
+  static func parse(text: string) -> Date? = Date.from_day_number(date_parse(text)?)
 
   /// The day at a moment, where clocks are `offset` from UTC.
   static func at(moment: Instant, offset: Duration = 0s) -> Date =
@@ -105,6 +101,7 @@ export struct Date {
   static func month_name(month: int, length: TextLength = .long) -> string =
     month_text(month, length.number, Locale.current().tag)
 
+  /// Whether February has 29 days in this year.
   static func is_leap(year: int) -> bool = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 
   /// How many days a month has.
@@ -140,9 +137,11 @@ export struct Date {
     return era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719468
   })
 
+  /// Which day of the week it is.
   computed weekday: Weekday = Weekday.cases[(day_number + 3).modulo(7)]
-  /// `2026-03-31`, the same everywhere.
-  computed iso: string = "${year.padded(4)}-${month.padded(2)}-${day.padded(2)}"
+  /// `2026-03-31`, the same everywhere, and in JSON. Before the year 0 and after 9999, the year has a sign and six digits.
+  computed iso: string = date_iso(year, month, day)
+  /// The first day of the same month.
   computed first_of_month: Date = Date(year, month, 1)
 
   /// As people write it: `Dec 24, 2026`, `24.12.2026`, `2026/12/24`.
@@ -155,6 +154,7 @@ export struct Date {
   func ago(today: Date, length: TextLength = .long) -> string =
     days_ago_text(year, month, day, today.year, today.month, today.day, length.number, Locale.current().tag)
 
+  /// The day this many days later, or earlier with less than 0.
   func plus_days(days: int) -> Date = Date.from_day_number(day_number + days)
   /// The same day some months later, or the last day of that month when it is shorter.
   func plus_months(months: int) -> Date {
@@ -174,6 +174,7 @@ export struct Time {
   hour: int
   /// 0 to 59.
   minute: int = 0
+  /// 0 to 59.
   second: int = 0
 
   /// The time at a moment, where clocks are `offset` from UTC.
@@ -182,8 +183,13 @@ export struct Time {
     let seconds = ((ms - (ms / 86400000.0).floored() * 86400000.0) / 1000.0).floor()
     return Time(seconds / 3600, seconds / 60 % 60, seconds % 60)
   }
-  /// `18:05`, the same everywhere.
-  computed iso: string = "${hour.padded(2)}:${minute.padded(2)}"
+  /// Reads `18:05:30` or `18:05`. Decimals of the seconds don't count.
+  static func parse(text: string) -> Time? {
+    let seconds = time_parse(text)?
+    return Time(seconds / 3600, seconds / 60 % 60, seconds % 60)
+  }
+  /// `18:05:30`, the same everywhere, and in JSON.
+  computed iso: string = time_iso(hour, minute, second)
   /// As people write it: `6:05 PM`, `18:05`.
   func text(seconds: bool = false) -> string = time_text(hour, minute, second, seconds, Locale.current().tag)
   /// From this time to another one: `6:05 – 8:00 PM`.
@@ -191,6 +197,11 @@ export struct Time {
 }
 
 export extend Instant {
+  /// Reads a moment as services write it: `2026-12-25T09:30:00.250Z`, also with a space for the `T`, with an offset such as `+02:00` for the
+  /// `Z`, without seconds, or with more decimals, of which three count. Without a `Z` or an offset it isn't a moment, but a day and a time.
+  static func parse(text: string) -> Instant? = Instant(instant_parse(text)?)
+  /// `2026-12-25T09:30:00.250Z`, the same everywhere, and in JSON. Always in UTC, and to the millisecond.
+  computed iso: string = instant_iso(ms)
   /// The day and the time, where clocks are `offset` from UTC: `Dec 24, 2026, 6:05 PM`.
   func text(style: DateStyle = .medium, offset: Duration = 0s) -> string {
     let (day, time) = (Date.at(self, offset), Time.at(self, offset))
@@ -259,6 +270,14 @@ intrinsic func moment_text(
   style: int,
   tag: string,
 ) -> string
+intrinsic func instant_iso(ms: float) -> string
+intrinsic func instant_parse(text: string) -> float?
+intrinsic func date_iso(year: int, month: int, day: int) -> string
+/// The day's number.
+intrinsic func date_parse(text: string) -> int?
+intrinsic func time_iso(hour: int, minute: int, second: int) -> string
+/// Seconds since midnight.
+intrinsic func time_parse(text: string) -> int?
 intrinsic func weekday_text(weekday: int, length: int, tag: string) -> string
 intrinsic func month_text(month: int, length: int, tag: string) -> string
 /// `seconds` are negative for the past. After them come the day and today.

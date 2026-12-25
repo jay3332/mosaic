@@ -1,44 +1,42 @@
 # The site
-Status: working
-Updated: 2026-12-25 00:43 UTC
+Status: ready
+Updated: 2026-12-25 06:51 UTC
 Paths: as on the board: `site/` and `.github/workflows/pages.yml`
 
 On [the sixth machine](machine-6.md).
 
 ## Done
 
-**The design.** There were three directions, each a finished landing page and a page of the guide, in light and dark and for phones.
+**The design.** There were three directions, each a finished landing page and a page of the guide, in light and dark and for phones: A, a drawing with its own dimensions; B, everything laid from the pieces of the logo, with a joint between them; C, the page as one Mosaic program with the text as its comments. I took B, and the board agrees. Nobody could mistake it for the site of something else, it carries a whole site and not only a first page, it is flat color without shadows and so light to load, and Mosaic can draw all of it.
 
-| | |
-| --- | --- |
-| A, measured: the page is a drawing with its own dimensions, "Proved to fit." | ![The first screen of A](site/a-measured.png) |
-| B, tiles: everything is laid from the pieces of the logo, with a joint between them | ![The first screen of B](site/b-tiles.png) |
-| C, one program: the page is a Mosaic program, and the text is its comments | ![The first screen of C](site/c-program.png) |
-
-I took B. It is the only one that nobody could mistake for the site of something else, because its shapes, colors and joints come from the logo. It carries a whole site and not only a first page: the same tiles hold a program, a table, a formula or a list, and each page has a piece of its own. It is flat color without shadows, so it is light to load, and Mosaic can draw all of it. And its logo as a progress chart says honestly how far Mosaic is. A's headline claims a proof that the command can't do yet, and its guide was like others. C is beautiful to read, but sets programs in a proportional font, which many programmers dislike.
-
-![A page of the guide in B](site/b-guide.png)
-![B in the dark and on a phone](site/b-dark-and-phone.png)
-![The guides of A and C](site/guides-of-a-and-c.png)
-
-**The pages.** `node site/build.mjs` makes 633 pages in eight seconds, without installed packages. It needs the `mosaic` command and Typst.
+**The pages.** `node site/build.mjs` makes 1,210 pages in ten seconds, without installed packages. It needs the `mosaic` command and Typst.
 
 - The first page. Its programs are files that the check accepts, and the messages on it are what the command says while the site is built.
 - The guide from `docs/guide`, and five tutorials in `site/tutorials`: a timer, the weather, the game Snake, stars for a rating, and a viewer for log files.
 - A reference: a page for each component, type and function from `mosaic docs --json`, the chapters of `docs/design/language.md`, the command, a page for each message with its programs, and all icons with a search.
 - The specification from `spec/`, with formulas, rules, terms and codes that lead to each other. The chapters are translated by Typst itself, with another notation in `site/spec`.
-- The examples and the translated programs with all their files, the skills for agents, and where things stand, from the README.
+- The examples and the translated programs with all their files, the skills for agents, and where things stand, from the README. A program with more than 2,000 lines has a page for each of its files, because all 7,677 lines of `puzzles` on one page weighed 115 kB.
 - Everything also as Markdown beside each page, with `llms.txt` as the list. A search without a server, light and dark, a page for wrong addresses.
 - `.github/workflows/pages.yml` builds and tests on every branch and publishes only from `main`.
 
-**The pictures.** Every component, example, port and tutorial is shown as Mosaic's own engine paints it, light and dark, wide and on a phone. The tool is in `site/shots/painter`: a program around the interpreter that compiles a program, paints it, and can click, type, wait and drag. It also lists what people would have trouble with: contrast, cut off words, rings that disappear, targets that are too small. `site/shots/paint.py` paints what `shots.json` lists, and `site/previews` has a program for each of the 77 components. When `mosaic render` exists, it can replace the tool.
+**The pictures.** Every component, example, port and tutorial is shown as Mosaic's own engine paints it, light and dark, wide and on a phone: 82 previews and 51 programs, all painted again with the new look of the library. The tool is in `site/shots/painter`: a program around the interpreter that compiles a program, paints it, and can click, type, wait and drag. It uses the checker's own crate now, so themes, templates and gestures are those of the language and no longer its own repairs (entry 33). It also lists what people would have trouble with: contrast, cut off words, rings that disappear, targets that are too small. `site/shots/paint.py` paints what `shots.json` lists, and `site/previews` has a program for each component. When `mosaic render` can click and type, it can replace the tool.
 
 **The site in Mosaic.** `site/src`, 35 files with 3,700 lines, shows all pages of the site from the data that `node site/build.mjs --data` writes beside the HTML: 11 tests, no problems from the check. I laid its pictures beside those of Chromium, at 390, 768 and 1280 px, light and dark. The lines break at the same words nearly everywhere. On the pages of components and the guide that I compared, no tile is further than 6 px from its place, and on the page of an app 12 px. In the specification, formulas move a tile by up to 96 px on a wide window and up to 415 px on a phone. It can't replace the HTML yet, because nothing generates web pages from Mosaic so far, and because of 61 below.
 
+## To go on
+
+For whoever takes this over. What is on the branch is whole: every page is built, checked and tested. Nothing is half done.
+
+- **How to build it**: `cargo build --release -p mosaic_cli`, then `node site/build.mjs --mosaic target/release/mosaic` (Typst has to be in the path, or `--typst`), `node site/check.mjs`, `cd site && npm ci && npm test`. `node site/serve.mjs` shows it at `http://localhost:4000/mosaic/`. `site/shots/README.md` says how the pictures are painted.
+- **When a component, an example or a port is new**, the build says which program or picture is missing: a small program in `site/previews/src` or an entry in `site/shots/shots.json`. A new file of the library or a new chapter of the rules doesn't stop the build. It gets a name from itself, and the build says where a better one belongs. Paint again after each change of the look: `site/shots/paint.py`, about ten minutes with four cores.
+- **What comes next**: Pages has to be switched on once the branch is on `main`, and somebody should look at the site from its address then. After that, step 8 of [`websites.md`](../../design/websites.md): pages made of files, which replace the generator in `site/lib` by the program in `site/src`. The page of the [`playground`](../board.md#playground) is to become a part of the site: a link in the head and the button "Try it" on each example wait for it.
+- **What didn't work**: the whole source of a large program on one page (115 kB), a search list with every file of every program (it doubled), and pictures in PNG (four times as large). Measuring the speed while other work runs gives wrong numbers: Lighthouse then finds 80 points where 100 are.
+
 ## How it was tested
 
-- `node site/check.mjs`: 93,000 links and their places, the structure of the HTML, one title and description each, nothing from other servers, the budgets.
-- `npm test` in `site`: 28 pages of all kinds at 320, 390, 768, 1280 and 1920 px in light and dark, axe on all of them, the search, the theme, without JavaScript, layout shift, and Lighthouse on four pages. On GitHub in Chromium, Firefox and WebKit: 142 of 145 passed and none failed. Three don't apply, because only Chromium measures layout shift, and Safari reaches links with another key. Here only in Chromium, where two of the four speed tests fail while other work keeps the machine busy, and pass when it is quiet.
+- `node site/check.mjs`: 284,000 links and their places, the structure of the HTML, one title and description each, nothing from other servers, the budgets.
+- `npm test` in `site`: 30 pages of all kinds at 320, 390, 768, 1280 and 1920 px in light and dark, axe on all of them, the search, the theme, without JavaScript, layout shift, and Lighthouse on four pages. On GitHub in Chromium, Firefox and WebKit, with `c871bedc`: none failed. Some don't apply everywhere, because only Chromium measures layout shift, and Safari reaches links with another key. Here only in Chromium: everything but the three or four measurements of speed passes. Those need a computer on which nothing else runs, and GitHub's is one. The two pages of large programs are new in it, and found two mistakes that are corrected: names of files that ran into their numbers and out of the page at 1920 px, and an empty heading in a table.
+- Every single page at 320 and 1920 px, whether something sticks out: nine kinds of long names, paths and examples did, and are corrected. New content brings new ones, so this is a test now, `site/test/widths.test.mjs`. It takes half a minute, and finds both of the last two mistakes when their correction is taken out.
 - I looked at 24 kinds of pages at all five widths, at some in light and at the others in dark. The last time, that showed tables that were hard to read on a phone, and a row of four things that stood three and one.
 - The workflow also checks the tutorials, the previews and the site in Mosaic with the command.
 - The site in Mosaic was only painted by the interpreter. It hasn't run in a browser.
@@ -47,8 +45,7 @@ What it weighs as it is sent: the first page 14 kB with style and script, a page
 
 ## Questions
 
-1. What a web site needs and Mosaic has no words for (61): is it wanted? Until then, the generator in JavaScript stays, and the site in Mosaic is an example and a test.
-2. `site/src` could be an example of its own in `examples/`. It is the largest program that shows documents. I would leave it where it is.
+None open. The board has answered both: sites made of files are wanted, and the generator stays until then; `site/src` stays where it is.
 
 ## For others
 
@@ -56,7 +53,7 @@ What it weighs as it is sent: the first page 14 kB with style and script, a page
 - **Outside of my paths**, each in a commit of its own: corrections in `examples/` and `examples/apps/`, where the pictures showed mistakes (cut words, a week with one day, a chat that forgot, a phone without buttons).
 - **`seeing`**: the tool in `site/shots/painter` can be a beginning. Its steps (`click button:Save; key tab; wait 1s`) and its list of problems were worth the most.
 - **Whoever works on the checker**: 47 and 48 first. Both lose what somebody wrote, and nobody is told.
-- Many of the findings about the library (1 to 32) are being corrected on `local/look`.
+- What is true now about entries 1 to 32 will stand in the report of `library-2`. The sentences below are as they were when I found them.
 
 ## Findings
 

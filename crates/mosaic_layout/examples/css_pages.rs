@@ -25,6 +25,8 @@ struct Facts {
     fills_x: bool,
     fills_y: bool,
     holds_scroll: bool,
+    /// Can be less high than its content.
+    cut_short: bool,
 }
 
 /// The main axis of a container: `x`, `y`, or `b` when each child has a cell.
@@ -45,6 +47,14 @@ fn has_weight(list: &[Extent]) -> bool {
     list.iter().any(|e| matches!(e, Extent::Fill(_)))
 }
 
+/// Whether what is in a `Grid` can become lower with it.
+fn shares_height(node: &Node) -> bool {
+    node.style
+        .rows
+        .as_ref()
+        .is_some_and(|rows| has_weight(rows))
+}
+
 fn own(extent: Extent) -> bool {
     matches!(extent, Extent::Auto | Extent::Hug)
 }
@@ -61,11 +71,13 @@ fn child_facts(node: &Node, inside: Facts, main: char) -> Facts {
         return Facts {
             fills_x: x && main == 'x',
             fills_y: y && main == 'y',
-            holds_scroll: false,
+            ..Facts::default()
         };
     }
     let height_px = matches!(style.height, Extent::Px(_));
     let by_ratio = has_ratio(node) && own(style.height) && !filled_y;
+    let bends =
+        !by_ratio && (filled_y || !matches!(style.height, Extent::Px(_) | Extent::Ratio(_)));
     Facts {
         fills_x: filled_x
             || matches!(style.width, Extent::Fill(_))
@@ -73,10 +85,48 @@ fn child_facts(node: &Node, inside: Facts, main: char) -> Facts {
         fills_y: filled_y
             || matches!(style.height, Extent::Fill(_))
             || (style.height == Extent::Auto && inside.fills_y && !by_ratio),
-        holds_scroll: inside.holds_scroll
-            && !by_ratio
-            && (filled_y || !matches!(style.height, Extent::Px(_) | Extent::Ratio(_))),
+        holds_scroll: inside.holds_scroll && bends,
+        cut_short: inside.cut_short && bends,
     }
+}
+
+/// Whether the children of a `Box` say how wide and how high it is, because some don't fill it.
+fn others(arena: &Arena, node: &Node) -> [bool; 2] {
+    let mut others = [false; 2];
+    if node.kind == Some(NodeKind::Box) {
+        for &id in &node.children {
+            let child = &arena.nodes[id as usize];
+            let style = &child.style;
+            let facts = child_facts(child, facts(arena, id), 'b');
+            let filled = style.fill > 0.0;
+            let covers = child.kind == Some(NodeKind::Image)
+                && matches!(style.height, Extent::Fill(_) | Extent::Ratio(_));
+            others[0] |= !(filled
+                || facts.fills_x
+                || matches!(style.width, Extent::Fill(_))
+                || (covers && own(style.width)));
+            others[1] |= !(filled || facts.fills_y || matches!(style.height, Extent::Fill(_)));
+        }
+    }
+    others
+}
+
+/// What a view cuts by itself. Pictures are always cut.
+fn clips(node: &Node) -> bool {
+    node.style.clip && !matches!(node.kind, Some(NodeKind::Image | NodeKind::Icon))
+}
+
+/// Whether a parent gives this child its own height, which is less if that has to be.
+fn is_stretched(node: &Node, parent: &Node) -> bool {
+    let style = &node.style;
+    let filled = style.fill > 0.0 && main_axis(parent) != 'x';
+    let usual = parent.style.align.unwrap_or(match parent.kind {
+        Some(NodeKind::Row | NodeKind::Flow) => Align::Center,
+        _ => Align::Stretch,
+    });
+    filled
+        || matches!(style.height, Extent::Fill(_))
+        || (style.height == Extent::Auto && style.align_self.unwrap_or(usual) == Align::Stretch)
 }
 
 fn facts(arena: &Arena, id: u32) -> Facts {
@@ -89,16 +139,22 @@ fn facts(arena: &Arena, id: u32) -> Facts {
         found.fills_x |= inside.fills_x;
         found.fills_y |= inside.fills_y;
         found.holds_scroll |= inside.holds_scroll;
+        found.cut_short |= inside.cut_short
+            && (main == 'y'
+                || inside.fills_y
+                || inside.holds_scroll
+                || is_stretched(&arena.nodes[child as usize], node));
     }
-    match kind {
+    let cuts = clips(node) || node.one_line.is_some();
+    let mut found = match kind {
         NodeKind::Grid => Facts {
             fills_x: match &node.style.columns {
                 Tracks::List(list) => has_weight(list),
                 _ => true,
             },
-            fills_y: false,
-            holds_scroll: found.holds_scroll
-                && node.style.rows.as_ref().is_some_and(|r| has_weight(r)),
+            holds_scroll: found.holds_scroll && shares_height(node),
+            cut_short: found.cut_short && shares_height(node),
+            ..Facts::default()
         },
         NodeKind::Flow => Facts {
             fills_x: found.fills_x,
@@ -108,9 +164,25 @@ fn facts(arena: &Arena, id: u32) -> Facts {
             fills_x: found.fills_x && node.style.axis == Axis::Vertical,
             fills_y: found.fills_y && node.style.axis == Axis::Horizontal,
             holds_scroll: found.holds_scroll || node.style.axis != Axis::Horizontal,
+            cut_short: found.cut_short || node.style.axis != Axis::Horizontal,
+        },
+        NodeKind::Box => {
+            let [x, y] = others(arena, node);
+            Facts {
+                fills_x: found.fills_x && !x,
+                fills_y: found.fills_y && !y,
+                ..found
+            }
+        }
+        NodeKind::Layer if node.style.beside => Facts {
+            fills_x: false,
+            fills_y: false,
+            ..found
         },
         _ => found,
-    }
+    };
+    found.cut_short |= cuts;
+    found
 }
 
 fn x_word(align: Align) -> &'static str {
@@ -212,6 +284,9 @@ impl Look {
         self.class.push(' ');
         self.class.push_str(class);
     }
+    fn has_class(&self, class: &str) -> bool {
+        self.class.split(' ').any(|name| name == class)
+    }
     fn set(&mut self, property: &str, value: impl std::fmt::Display) {
         let _ = write!(self.css, "{property}:{value};");
     }
@@ -262,7 +337,7 @@ fn height(node: &Node, inside: Facts, look: &mut Look) {
 }
 
 /// Size, limits, place in the parent and space inside of one view.
-fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
+fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Facts) -> Look {
     let style: &LayoutStyle = &node.style;
     let kind = node.kind.unwrap_or(NodeKind::Box);
     let mut look = Look::new("m");
@@ -270,7 +345,9 @@ fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
     let icon = kind == NodeKind::Icon;
     let ratio = has_ratio(node);
     let frame_x = style.pad.start + style.pad.end + style.border.start + style.border.end;
-    // `aspect`, or that of an icon.
+    let frame_y = style.pad.top + style.pad.bottom + style.border.top + style.border.bottom;
+    // `aspect`, or that of an icon, which is that of the drawing alone.
+    let drawing = icon && style.aspect <= 0.0;
     let aspect = if style.aspect > 0.0 {
         style.aspect
     } else {
@@ -289,7 +366,11 @@ fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
                     frame += style.pad.top + style.pad.bottom;
                 }
                 let h = h.min(style.max_height).max(style.min_height).max(frame);
-                look.set("width", format_args!("calc({h}px * {aspect})"));
+                if drawing {
+                    look.set("width", format_args!("{}px", h - frame_y + frame_x));
+                } else {
+                    look.set("width", format_args!("calc({h}px * {aspect})"));
+                }
             } else if !style.min_width.is_nan() && in_cell {
                 look.set("width", "max-content");
             }
@@ -326,12 +407,24 @@ fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
         (Extent::Auto | Extent::Hug, Some(width)) if icon && style.fill <= 0.0 => {
             look.add("h");
             let width = width.min(style.max_width).max(style.min_width).max(frame_x);
-            look.set("height", format_args!("calc({width}px / {aspect})"));
+            if drawing {
+                look.set("height", format_args!("{}px", width - frame_x + frame_y));
+            } else {
+                look.set("height", format_args!("calc({width}px / {aspect})"));
+            }
         }
         _ => height(node, inside, &mut look),
     }
-    if inside.holds_scroll {
+    if inside.cut_short {
         look.add("s");
+    }
+    let is_own = own(style.width) && !look.has_class("w");
+    if kind == NodeKind::Text && is_own && style.max_width.is_nan() {
+        look.add("tx");
+    }
+    if let Some(line) = node.one_line {
+        let least = (line + frame_y).min(style.max_height).max(frame_y);
+        look.set("--line", format_args!("{least}px"));
     }
     if style.fill > 0.0 {
         look.add("fl");
@@ -357,6 +450,35 @@ fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
     ] {
         if !limit.is_nan() {
             look.set(name, format_args!("{limit}px"));
+        }
+    }
+    if parent == Some(NodeKind::Box) {
+        let filled = style.fill > 0.0;
+        for (is_set, name, limit) in [
+            (
+                others[0] && (filled || look.has_class("fx")),
+                "--nx",
+                style.min_width,
+            ),
+            (
+                others[0] && (filled || look.has_class("fx")),
+                "--xx",
+                style.max_width,
+            ),
+            (
+                others[1] && (filled || look.has_class("fy")),
+                "--ny",
+                style.min_height,
+            ),
+            (
+                others[1] && (filled || look.has_class("fy")),
+                "--xy",
+                style.max_height,
+            ),
+        ] {
+            if is_set && !limit.is_nan() {
+                look.set(name, format_args!("{limit}px"));
+            }
         }
     }
 
@@ -671,9 +793,13 @@ fn asks_height(arena: &Arena, id: u32, main: char, direct: bool) -> bool {
         }
     }
     let given = !filled && (matches!(style.height, Extent::Px(_)) || has_ratio(node));
-    if given {
-        return false;
-    }
+    !given && asks_inside(arena, id)
+}
+
+/// Whether the same holds for something in a row, column or flow, which has no height of its own.
+fn asks_inside(arena: &Arena, id: u32) -> bool {
+    let node = &arena.nodes[id as usize];
+    let children = || node.children.iter().copied();
     match node.kind {
         Some(NodeKind::Column) => {
             // Shares of what is left differ from shares of everything, unless one view gets all of it.
@@ -747,6 +873,7 @@ fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size)
     let parent = node.parent.and_then(|p| arena.nodes[p as usize].kind);
     // Three are right everywhere, so some scrolls have them although two would do.
     let short = !one
+        && !style.clip
         && !id.is_multiple_of(4)
         && style.axis == Axis::Vertical
         && !children.is_empty()
@@ -780,7 +907,7 @@ fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size)
         look.add(scroller);
     } else {
         look.add("scroll");
-        if style.axis != Axis::Vertical {
+        if style.axis != Axis::Vertical || style.clip {
             look.add("cut");
         }
     }
@@ -856,6 +983,7 @@ fn is_plain_column(arena: &Arena, children: &[u32]) -> bool {
             _ => true,
         }
         && !filled
+        && !style.clip
         && style.aspect <= 0.0
         && style.align_self.is_none()
         && style.sticky == Sticky::Off
@@ -875,9 +1003,15 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
     let mut look = if kind == NodeKind::Layer {
         layer(node, inside, gaps)
     } else {
-        let parent = node.parent.and_then(|p| arena.nodes[p as usize].kind);
-        outside(node, parent, inside)
+        let parent = node.parent.map(|p| &arena.nodes[p as usize]);
+        let others = parent.map_or([false; 2], |parent| others(arena, parent));
+        outside(node, parent.and_then(|p| p.kind), others, inside)
     };
+    for (told, class) in others(arena, node).into_iter().zip(["ox", "oy"]) {
+        if told {
+            look.add(class);
+        }
+    }
     // Some views are two elements: the outer one has the size, the inner one the children.
     let mut inner = None;
     match kind {
@@ -920,17 +1054,24 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
                 let (pad, border) = (style.pad, style.border);
                 let x = pad.start + pad.end + border.start + border.end;
                 let y = pad.top + pad.bottom + border.top + border.bottom;
-                look.set(
-                    "--by",
-                    format_args!("calc((100% + {x}px) / {aspect} - {y}px)"),
-                );
                 // Limits of the height count for the natural width too.
-                let natural = (node.picture.width + x) / aspect;
-                let natural = natural.min(style.max_height).max(style.min_height).max(y);
-                look.set(
-                    "--icon",
-                    format_args!("{}px", (natural * aspect - x).max(0.0)),
-                );
+                let limited = |h: f32| h.min(style.max_height).max(style.min_height).max(y);
+                if style.aspect > 0.0 {
+                    look.set(
+                        "--by",
+                        format_args!("calc((100% + {x}px) / {aspect} - {y}px)"),
+                    );
+                    let natural = limited((node.picture.width + x) / aspect);
+                    look.set(
+                        "--icon",
+                        format_args!("{}px", (natural * aspect - x).max(0.0)),
+                    );
+                } else {
+                    // The drawing is as high as it is wide.
+                    look.set("--by", "100%");
+                    let natural = limited(node.picture.width + y) - y;
+                    look.set("--icon", format_args!("{natural}px"));
+                }
             }
             // An icon that fills a row gives way, unless a limit in px takes the place of the one in percent.
             let fills_row =
@@ -954,14 +1095,25 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
         NodeKind::Grid
             if matches!(style.columns, Tracks::Fit { .. }) && has_width_limits(style) =>
         {
-            look.add("limit");
+            look.add(if clips(node) { "cl" } else { "limit" });
             let mut grid = Look::default();
             arranges(&mut grid, kind, style);
             inner = Some(grid);
         }
+        NodeKind::TextInput if node.one_line.is_some() => look.add("cut area"),
         NodeKind::TextInput => look.add("cut"),
         NodeKind::Canvas => look.add("rel"),
-        NodeKind::Text if node.words.cut => look.add("cut"),
+        NodeKind::Text if node.words.cut || clips(node) => look.add("cut"),
+        NodeKind::Row | NodeKind::Column | NodeKind::Flow | NodeKind::Grid if clips(node) => {
+            look.add("cl");
+            let mut container = Look::default();
+            arranges(&mut container, kind, style);
+            inner = Some(container);
+        }
+        NodeKind::Box if clips(node) => {
+            arranges(&mut look, kind, style);
+            look.add("cl");
+        }
         _ => arranges(&mut look, kind, style),
     }
     *html += &look.open("div", "");
@@ -973,6 +1125,11 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
             // The two kinds of `overflow` have the same sizes.
             let class = if id.is_multiple_of(2) { "ell" } else { "clip" };
             *html += &Look::new(class).open("div", "");
+            words(html, &node.words);
+            *html += "</div>";
+        }
+        NodeKind::Text if clips(node) => {
+            *html += "<div>";
             words(html, &node.words);
             *html += "</div>";
         }
@@ -988,7 +1145,13 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
                 end: -pad.end,
             };
             edges(&mut input.css, "margin", "", around);
-            *html += &input.open("input", "");
+            if node.one_line.is_some() {
+                *html += &input.open("textarea", " rows=1");
+                *html += &vec!["a"; node.words.widths.len()].join("\n");
+                *html += "</textarea>";
+            } else {
+                *html += &input.open("input", "");
+            }
         }
         _ => {
             for &child in &node.children {
@@ -1167,6 +1330,59 @@ fn tree(seed: u64, grids: bool) -> Arena {
         if matches!(root.kind, Some(NodeKind::Column)) {
             root.kind = Some(NodeKind::Layer);
             root.style.align_self = None;
+            root.style.beside = seed % 16 == 7;
+        }
+    }
+    for id in 0..arena.nodes.len() as u32 {
+        // Where a height in % or a weight depends on it, a view that cuts is one element, and views further out count the least width of its content.
+        let depends = asks_inside(&arena, id);
+        let node = &mut arena.nodes[id as usize];
+        // Without children it would stand on the inner edge of its padding, and it has nothing to cut.
+        let is_empty = node.children.is_empty() && node.kind != Some(NodeKind::Text);
+        if depends || is_empty {
+            node.style.clip = false;
+        }
+        // Lines that end where the text says so, because its letters have no width here.
+        if node.one_line.is_some() {
+            node.words.widths = vec![1e5; node.words.widths.len().max(1)];
+            node.words.height = 20.0;
+            node.words.ascent = 10.0;
+            node.one_line = Some(20.0);
+        }
+    }
+    arena
+}
+
+/// Whether a text with a `max_width` sticks out of its place, because a word is longer. CSS can't say that without changing how wide the text is by
+/// nature.
+fn word_sticks_out(arena: &Arena) -> bool {
+    arena.nodes.iter().enumerate().any(|(id, node)| {
+        let style = &node.style;
+        let frame = style.pad.start + style.pad.end + style.border.start + style.border.end;
+        node.kind == Some(NodeKind::Text)
+            && !style.max_width.is_nan()
+            && own(style.width)
+            && node.parent.is_some_and(|parent| {
+                let parent = &arena.nodes[parent as usize];
+                !matches!(parent.kind, Some(NodeKind::Row | NodeKind::Flow))
+            })
+            && node.words.widths().least + frame > arena.rect(id as u32).width + 0.5
+    })
+}
+
+/// The size of an `Icon` in px is that of its drawing. In a page it is that of the whole box, like for everything else.
+fn with_frames(arena: &Arena) -> Arena {
+    let mut arena = arena.clone();
+    for node in &mut arena.nodes {
+        if node.kind == Some(NodeKind::Icon) {
+            let style = &mut node.style;
+            let (pad, border) = (style.pad, style.border);
+            if let Extent::Px(width) = &mut style.width {
+                *width += pad.start + pad.end + border.start + border.end;
+            }
+            if let Extent::Px(height) = &mut style.height {
+                *height += pad.top + pad.bottom + border.top + border.bottom;
+            }
         }
     }
     arena
@@ -1195,7 +1411,7 @@ fn main() {
         // Text is made of boxes of a known size, so that the comparison doesn't depend on fonts.
         html += "body{margin:0;font-size:0;line-height:0;word-spacing:4px}\n.window{position:absolute;left:0;top:0}\n";
         html += ".window i{display:inline-block}\n.window .L{position:absolute;inset-inline-start:60px;inset-block-start:30px}\n";
-        html += "input{height:20px;font-size:0}\n";
+        html += "input,textarea{height:20px;font-size:0;line-height:20px}\ntextarea{height:auto;resize:none}\n";
         html += "</style>\n";
         let mut expected = String::from("[");
         for seed in page..end {
@@ -1217,7 +1433,7 @@ fn main() {
                 },
                 if rtl { " dir=rtl" } else { "" }
             );
-            element(&arena, 0, gaps, &mut html);
+            element(&with_frames(&arena), 0, gaps, &mut html);
             html += "</div>\n";
             let _ = write!(expected, "{{\"seed\":{seed},\"windows\":[");
             let mut layout = Layout::new();
@@ -1250,7 +1466,7 @@ fn main() {
                 }
                 // A view that sticks may move even where nothing is scrolled.
                 skip &= arena.nodes.iter().any(|n| n.style.sticky != Sticky::Off);
-                skip |= lower;
+                skip |= lower || word_sticks_out(&arena);
                 seen.add(0, 0.0, 0.0, None);
                 let _ = write!(
                     expected,

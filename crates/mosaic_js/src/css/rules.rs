@@ -76,7 +76,7 @@ macro_rules! classes {
 
 classes! {
     M = "m", ROW = "R", COLUMN = "C", CELLS = "B", FLOW = "flow", BOX = "box", GRID = "grid", SPAN = "sp", FIT = "fit", LIMIT = "limit",
-    CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
+    OX = "ox", OY = "oy", TX = "tx", CL = "cl", CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
     AS = "as", AM = "am", AB = "ab", W = "w", FX = "fx", HX = "hx", FL = "fl", H = "h", FY = "fy", HY = "hy", P = "p", ST = "st", S = "s",
     PIC = "pic", RATIO = "ratio", COVER = "cover", ICON = "icon", BY = "by", REL = "rel", OVER = "over", WR = "wr", L = "L", LX = "lx", LY = "ly",
     KT = "kt", KB = "kb", KS = "ks", KE = "ke", AL = "al", AV = "av", AC = "ac", STR = "str", BL = "bl",
@@ -245,12 +245,16 @@ impl Compound {
             && (!self.any_columns || classes.columns > 0)
     }
 
-    /// Classes, then elements, as CSS counts them. A `:not` counts as one class.
+    /// Classes, then elements, as CSS counts them. A `:not` counts as one of what is in it.
     fn weight(&self) -> (u32, u32) {
         let elements = (self.has.bits & Classes::ELEMENTS.bits).count_ones();
         let classes = self.has.bits.count_ones() - elements;
-        let not = u32::from(self.not.bits != 0);
-        (classes + not + u32::from(self.any_columns), elements)
+        let not_class = self.not.bits & !Classes::ELEMENTS.bits != 0;
+        let not_element = !not_class && self.not.bits != 0;
+        (
+            classes + u32::from(not_class) + u32::from(self.any_columns),
+            elements + u32::from(not_element),
+        )
     }
 }
 
@@ -275,10 +279,13 @@ type Weighted = (String, String, bool);
 struct LayoutRule {
     rule: Rule,
     selectors: Vec<Selector>,
-    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element, and for
-    /// one with `:has()`, because what an element has in it changes.
+    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element,
+    /// or with `:has()`, because classes don't say what is inside of an element.
     decls: Vec<Weighted>,
 }
+
+/// What a selector can end with that says nothing about most of the elements it is for.
+const APART: [&str; 2] = ["::before", ":has("];
 
 static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     let rules = parse(LAYOUT).into_iter();
@@ -287,12 +294,11 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     rules
         .map(|rule| {
             let texts: Vec<&str> = split_list(&rule.selector).collect();
-            let depends = |text: &&str| text.ends_with("::before") || text.contains(":has(");
-            let is_apart = texts.iter().any(depends);
+            let before = |text: &str| APART.iter().find_map(|end| text.find(end));
+            let is_apart = texts.iter().any(|text| before(text).is_some());
             let each = texts.iter().flat_map(|text| alternatives(text));
             let selectors = each.map(|text| {
-                let text = text.trim_end_matches("::before");
-                let text = text.split_once(":has(").map_or(text, |(text, _)| text);
+                let text = before(&text).map_or(text.as_str(), |end| &text[..end]);
                 let mut parts = text.rsplit('>').map(Compound::new);
                 Selector {
                     this: parts.next().unwrap_or_default(),
@@ -537,10 +543,8 @@ pub(crate) fn longhands(name: &str, value: &str) -> Vec<Decl> {
             let mut out: Vec<Decl> = BORDER_WIDTHS
                 .map(|name| (name.to_string(), words[0].to_string()))
                 .into();
-            out.push((
-                "border-style".into(),
-                (*words.get(1).unwrap_or(&"none")).into(),
-            ));
+            let style = *words.get(1).unwrap_or(&"none");
+            out.extend(BORDER_STYLES.map(|name| (name.into(), style.into())));
             out
         }
         "grid-template" => match value.split_once('/') {
@@ -566,6 +570,20 @@ pub(crate) const BORDER_WIDTHS: [&str; 4] = [
     "border-inline-end-width",
     "border-block-end-width",
     "border-inline-start-width",
+];
+
+pub(crate) const BORDER_COLORS: [&str; 4] = [
+    "border-block-start-color",
+    "border-inline-end-color",
+    "border-block-end-color",
+    "border-inline-start-color",
+];
+
+pub(crate) const BORDER_STYLES: [&str; 4] = [
+    "border-block-start-style",
+    "border-inline-end-style",
+    "border-block-end-style",
+    "border-inline-start-style",
 ];
 
 #[cfg(test)]

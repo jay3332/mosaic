@@ -98,14 +98,17 @@ pub enum Program {
     Turned,
     /// Below each other. Asks for other widths before and after it places something.
     Asks,
+    /// Only the first child, as large as possible, and says that it is that large itself.
+    Whole,
 }
 
 /// Those that look at more than a width. Not in random trees, whose numbers are in reports and in other tests.
-pub const CURIOUS: [Program; 4] = [
+pub const CURIOUS: [Program; 5] = [
     Program::Bottom,
     Program::Turned,
     Program::Asks,
     Program::Stack,
+    Program::Whole,
 ];
 
 #[derive(Clone, Debug, Default)]
@@ -120,6 +123,10 @@ pub struct Node {
     pub program: Program,
     /// See [`Tree::room`]. All of it if there is none.
     pub room: Option<f32>,
+    /// See [`Tree::apart`].
+    pub apart: Option<f32>,
+    /// See [`Tree::one_line`].
+    pub one_line: Option<f32>,
     /// The limits of each run of the program.
     pub runs: RefCell<Vec<Size>>,
 }
@@ -231,6 +238,12 @@ impl Tree for Arena {
     fn room(&self, id: u32) -> f32 {
         self.nodes[id as usize].room.unwrap_or(1.0)
     }
+    fn apart(&self, id: u32) -> Option<f32> {
+        self.nodes[id as usize].apart
+    }
+    fn one_line(&self, id: u32) -> Option<f32> {
+        self.nodes[id as usize].one_line
+    }
     fn arrange(&self, id: u32, children: &mut Children<'_, Self>, limits: Size) -> Size {
         let node = &self.nodes[id as usize];
         node.runs.borrow_mut().push(limits);
@@ -302,6 +315,10 @@ impl Tree for Arena {
                     size.height += placed.height;
                 }
                 size
+            }
+            Program::Whole => {
+                children.place(0, 0.0, 0.0, Some(limits.width), Some(limits.height));
+                limits
             }
             Program::Skips => {
                 let mut at = 0.0;
@@ -596,5 +613,18 @@ pub fn random_tree(seed: u64, choices: Choices) -> Arena {
         choices
     };
     random_node(&mut arena, &mut rng, None, 0, choices);
+    // From other numbers, so that the trees of a seed that was looked at before are still nearly the same.
+    let mut rng = Rng(seed ^ 0xC1_1B);
+    for node in &mut arena.nodes {
+        node.style.clip = rng.chance(8);
+        if node.kind == Some(NodeKind::TextInput) && rng.chance(50) {
+            node.words = random_words(&mut rng);
+            node.words.cut = false;
+            node.one_line = Some(node.words.height);
+        }
+        if node.kind == Some(NodeKind::Custom) && rng.chance(20) {
+            node.program = Program::Whole;
+        }
+    }
     arena
 }

@@ -244,7 +244,10 @@ impl Types {
             P::TextAlign => one_of(rng, 4),
             P::Fit => one_of(rng, Fit::ALL.len()),
             P::StrokeWidth => float(rng.pick(&[1.0, 1.5, 3.0])),
-            P::BorderStyle | P::Overflow | P::Axis => one_of(rng, 3),
+            P::BorderTopStyle | P::BorderEndStyle | P::BorderBottomStyle | P::BorderStartStyle => {
+                one_of(rng, 3)
+            }
+            P::Overflow | P::Axis => one_of(rng, 3),
             P::ColumnSpan => int(rng.pick(&[1, 2, 3, i32::MAX])),
             P::RowSpan => int(1 + rng.below(3) as i32),
             P::MaxLines => int(rng.below(3) as i32),
@@ -271,7 +274,10 @@ impl Types {
             P::Blur | P::BackdropBlur => px(rng.pick(&[0.0, 0.0, 2.0])),
             P::Scale => float(rng.pick(&[1.0, 0.9, 1.1])),
             P::Rotate => float(rng.pick(&[0.0, 10.0, -45.0])),
-            P::BorderColor | P::Color | P::FocusRing => self.colors(rng),
+            P::BorderTopColor | P::BorderEndColor | P::BorderBottomColor | P::BorderStartColor => {
+                self.colors(rng)
+            }
+            P::Color | P::FocusRing => self.colors(rng),
             P::Clip | P::Underline | P::Strikethrough => boolean(rng.chance(50)),
             P::Background => match rng.below(6) {
                 0..3 => of(0, vec![self.colors(rng)], self.paint),
@@ -566,8 +572,14 @@ impl Maker<'_> {
             P::Background,
             P::Background,
             P::Background,
-            P::BorderColor,
-            P::BorderStyle,
+            P::BorderTopColor,
+            P::BorderEndColor,
+            P::BorderBottomColor,
+            P::BorderStartColor,
+            P::BorderTopStyle,
+            P::BorderEndStyle,
+            P::BorderBottomStyle,
+            P::BorderStartStyle,
             P::RadiusTopStart,
             P::RadiusTopEnd,
             P::RadiusBottomEnd,

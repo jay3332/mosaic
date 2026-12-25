@@ -33,7 +33,11 @@ const SLOTS: &[PropId] = &[
     PropId::BorderEnd,
     PropId::BorderBottom,
     PropId::BorderStart,
-    PropId::BorderColor,
+    PropId::BorderTopColor,
+    PropId::BorderEndColor,
+    PropId::BorderBottomColor,
+    PropId::BorderStartColor,
+    PropId::BorderBottomStyle,
     PropId::RadiusTopStart,
     PropId::RadiusBottomEnd,
     PropId::Shadow,
@@ -83,7 +87,8 @@ struct View {
     parent: Option<usize>,
     /// When it came into the tree. Layers are painted in this order.
     since: u32,
-    watched: bool,
+    /// Whether someone uses its width, and its height.
+    watched: Option<(bool, bool)>,
     extra: Option<Extra>,
     theme: Option<ThemeId>,
     node: NodeId,
@@ -168,7 +173,13 @@ fn value(random: &mut Random, prop: PropId, kind: NodeKind) -> Value {
         PropId::BorderTop | PropId::BorderEnd | PropId::BorderBottom | PropId::BorderStart => {
             f(r.below(4) as f32)
         }
-        PropId::BorderColor | PropId::Color | PropId::FocusRing => Value::Color(pick(r, &COLORS)),
+        PropId::BorderTopColor
+        | PropId::BorderEndColor
+        | PropId::BorderBottomColor
+        | PropId::BorderStartColor
+        | PropId::Color
+        | PropId::FocusRing => Value::Color(pick(r, &COLORS)),
+        PropId::BorderBottomStyle => Value::Enum(r.below(3) as u8),
         PropId::RadiusTopStart | PropId::RadiusBottomEnd => f(r.below(20) as f32),
         PropId::Shadow => Value::Shadow(
             vec![ShadowLayer {
@@ -325,6 +336,7 @@ fn picture() -> Picture {
     Picture {
         image: Rc::new(image),
         size: Size::new(40.0, 40.0),
+        numbers: None,
     }
 }
 
@@ -390,8 +402,8 @@ impl Model {
         for (n, value) in view.values.iter().enumerate() {
             scene.set(node, layer, n as u8, value.clone());
         }
-        if view.watched {
-            scene.watch_size(node, true, true);
+        if let Some((width, height)) = view.watched {
+            scene.watch_size(node, width, height);
         }
         scene.use_theme(node, view.theme);
         node
@@ -605,7 +617,12 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                         children: Vec::new(),
                         parent,
                         since: 0,
-                        watched: r.below(6) == 0,
+                        watched: match r.below(12) {
+                            0 => Some((true, true)),
+                            1 => Some((true, false)),
+                            2 => Some((false, true)),
+                            _ => None,
+                        },
                         extra: None,
                         theme: (r.below(12) == 0).then(|| pick(r, &themes)),
                         node: world.scene.root(),
@@ -800,7 +817,10 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                     .is_some_and(|e| (e.scale, e.stretch) != (1.0, (1.0, 1.0)));
                 node.look.transforms() || more
             };
-            if !frame.moves.is_empty() && world.scene.nodes.alive().any(turned) {
+            // Those of large blurs lie on a grid that is fixed to the window, and what is moved comes from another place on it.
+            let is_soft = |ix| world.scene.nodes[ix].look.blur * model.scale >= 6.0;
+            let about = |ix| turned(ix) || is_soft(ix);
+            if !frame.moves.is_empty() && world.scene.nodes.alive().any(about) {
                 world.allowed = 1;
             }
             whole = world.whole();

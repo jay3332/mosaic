@@ -328,6 +328,11 @@ impl Small {
                 return Some(at(ExprKind::Cell(cell), T::BOOL, span));
             }
         }
+        let mut themes = self.b.program.themes.iter();
+        if let Some(theme) = themes.position(|theme| theme.name == name) {
+            let ty = self.opaque(Symbol::new("Theme"));
+            return Some(at(ExprKind::Const(Const::Int(theme as i128)), ty, span));
+        }
         let global = *self.globals.get(&name)?;
         let ty = self.b.program.globals[global].ty;
         Some(at(ExprKind::Global(global), ty, span))

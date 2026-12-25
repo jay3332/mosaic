@@ -4,7 +4,8 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
 
-use super::flexible::{is_flexible, is_int_arithmetic};
+use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
+use super::ops::is_test;
 use super::{Body, Part, Want};
 use crate::comps::CodeRole;
 use crate::text::is_inside;
@@ -183,6 +184,10 @@ impl<'a> Body<'_, 'a> {
             K::Color(c) => constant(Const::Color(*c), TypeTable::COLOR),
             K::None => self.none(span, want),
             K::Str(parts) => self.string(parts, span),
+            K::Raw(text) => {
+                self.c.notes.raw(text);
+                self.expr(text, want)
+            }
             K::Name(name) => {
                 let name = Ident { name: *name, span };
                 let target = self.named(name);
@@ -198,13 +203,21 @@ impl<'a> Body<'_, 'a> {
             K::Map(entries) => self.map(entries, span, want),
             K::Tuple(parts) => self.tuple(parts, span, want),
             K::Unary(op, operand) => self.unary(*op, operand, span, want),
-            K::Binary(op, a, b) => self.binary(*op, a, b, span, want),
+            K::Binary(op, a, b) => {
+                if is_test(*op) {
+                    self.not_first(a, span);
+                }
+                self.binary(*op, a, b, span, want)
+            }
             K::Range {
                 exclusive,
                 start,
                 end,
             } => self.range_list(*exclusive, start, end, span, want),
-            K::Is(value, pattern) => self.is(value, pattern, span),
+            K::Is(value, pattern) => {
+                self.not_first(value, span);
+                self.is(value, pattern, span)
+            }
             K::Member { .. } | K::Call(_) | K::Index(..) => self.link(e, want),
             K::Try(value) => self.try_(value, span),
             K::Await(value) => self.await_(value, span, want),
@@ -300,8 +313,13 @@ impl<'a> Body<'_, 'a> {
         if let Some(unit) = number.unit {
             let (ty, one) = unit_of(unit);
             if ty == TypeTable::BYTES {
-                let bytes = (as_float * one).round() * sign;
-                return make(Const::Int(bytes as i128), ty);
+                // Whole numbers are exact. The lexer has made sure that the others give whole bytes.
+                let bytes = match number.value {
+                    NumberValue::Int(n) => i128::from(n) * one as i128,
+                    NumberValue::Float(f) => (f * one).round() as i128,
+                };
+                let bytes = if negative { -bytes } else { bytes };
+                return self.whole_number(bytes, IntTy::I64, ty, span);
             }
             let value = match unit {
                 // `50%` is the number that is nearest to 0.5, not a product.
@@ -385,14 +403,19 @@ impl<'a> Body<'_, 'a> {
             Some(want) => {
                 if !self.c.has_error(want) && !self.c.is_open(want) {
                     let shown = self.show(want);
-                    self.report(
-                        Diagnostic::error(
-                            "type.mismatch",
-                            span,
-                            format!("a `{shown}` is always there, so it can't be `none`"),
-                        )
-                        .note(format!("`{shown}?` is the type of a `{shown}` or `none`")),
+                    let diagnostic = Diagnostic::error(
+                        "type.mismatch",
+                        span,
+                        format!("a `{shown}` is always there, so it can't be `none`"),
                     );
+                    let like = self.constant_like(want, "none");
+                    self.report(match like {
+                        Some(new) => {
+                            diagnostic.fix(FixStatus::Certain, format!("use `{new}`"), span, new)
+                        }
+                        None => diagnostic
+                            .note(format!("`{shown}?` is the type of a `{shown}` or `none`")),
+                    });
                 }
                 self.error(span)
             }
@@ -463,6 +486,17 @@ impl<'a> Body<'_, 'a> {
         result.unwrap_or(TypeTable::NEVER)
     }
 
+    /// Whether there are `float32`s and nothing else, so that a float literal beside them is one as well.
+    pub(super) fn is_all_float32(&self, parts: &[Part]) -> bool {
+        let mut types = parts
+            .iter()
+            .map(|p| p.ty)
+            .filter(|ty| *ty != TypeTable::NEVER)
+            .peekable();
+        types.peek().is_some()
+            && types.all(|ty| self.c.underlying(self.c.below_optionals(ty)) == TypeTable::FLOAT32)
+    }
+
     /// Whether a number literal can become a value of a type, or the literal decides the type.
     pub(super) fn takes_numbers(&mut self, ty: TyId) -> bool {
         let below = self.c.below_optionals(ty);
@@ -510,7 +544,7 @@ impl<'a> Body<'_, 'a> {
         let mut found: Vec<Option<Expr>> = Vec::with_capacity(values.len());
         let mut parts = Vec::new();
         for value in values {
-            if is_flexible(value) {
+            if is_flexible(value) || is_float_literal(value) {
                 found.push(None);
                 continue;
             }
@@ -520,6 +554,19 @@ impl<'a> Body<'_, 'a> {
                 span: value.span,
             });
             found.push(Some(expr));
+        }
+        if !self.is_all_float32(&parts) {
+            for (value, found) in values.iter().zip(&mut found) {
+                if is_float_literal(value) {
+                    let expr = self.value(value, None);
+                    parts.push(Part {
+                        ty: expr.ty,
+                        span: value.span,
+                    });
+                    *found = Some(expr);
+                }
+            }
+            parts.sort_by_key(|p| p.span.start);
         }
         let mut ty = self.join(&parts);
         if !self.takes_numbers(ty) && values.iter().any(|v| is_int_arithmetic(v)) {
@@ -686,8 +733,10 @@ fn unit_of(unit: Unit) -> (TyId, f64) {
         Unit::H => (TypeTable::DURATION, 3_600_000.0),
         Unit::Percent => (TypeTable::RATIO, 0.01),
         Unit::Times => (TypeTable::RATIO, 1.0),
+        Unit::B => (TypeTable::BYTES, 1.0),
         Unit::Kb => (TypeTable::BYTES, 1000.0),
         Unit::Mb => (TypeTable::BYTES, 1_000_000.0),
+        Unit::Gb => (TypeTable::BYTES, 1_000_000_000.0),
     }
 }
 

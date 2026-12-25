@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
-use super::func::Modifiers;
+use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{ArgMode, Style, StyleKind, Template, Theme, ThemeEntry, ThemeToken};
 use crate::token::TokenKind as T;
@@ -235,7 +235,10 @@ impl Parser<'_> {
     fn theme_entry(&mut self, open: usize, outer: bool, out: &mut Vec<ThemeEntry>) {
         let docs = self.docs();
         let first = self.nth(1);
-        let mut modifiers = Modifiers::default();
+        let mut modifiers = Modifiers {
+            hiding: Hiding::Public,
+            ..Modifiers::default()
+        };
         // A token or a group can be called `static`.
         if !matches!(first, T::Eq | T::Colon | T::LBrace) {
             modifiers = self.modifiers(modifiers);
@@ -295,7 +298,7 @@ impl Parser<'_> {
             out.push(ThemeEntry::Use(template, target));
             return;
         }
-        self.member_words(false);
+        self.member_words(Hiding::Public);
         let modifiers = self.modifiers(modifiers);
         self.foreign_func_word();
         if self.at(T::Func) {

@@ -110,6 +110,7 @@ fn structs_are_the_same_in_c() {
     );
     same!(out, abi::Shadow, "mos_shadow", layers);
     same!(out, abi::Motion, "mos_motion", tag, parts = "as");
+    same!(out, abi::OptMotion, "mos_opt_motion", value, has);
     same!(
         out,
         abi::Transition,
@@ -294,13 +295,19 @@ fn structs_are_the_same_in_c() {
         light_theme,
         dark_theme,
         terminal_theme,
+        terminal_dark_theme,
         fidelity,
         optimize,
         renderer,
         enter_motion,
         exit_motion,
         surface_token,
-        settle_token
+        settle_token,
+        color_token,
+        font_token,
+        focus_token,
+        push,
+        travelled
     );
     same!(
         out,

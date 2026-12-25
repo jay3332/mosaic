@@ -174,7 +174,7 @@ theme A: b.C { d { e = 1 f: px = 2px } use G(1) for
 const a = forall b, c in d where e { b
 }
 ---
-const a = 1kb + 0.001kb + 1.5mb + 00x
+const a = 1kb + 0.001kb + 1.5mb + 00x + 0b + 1b - 1.001gb
 ---
 const a = #"\d+ "quoted" $5 ${b} {c}"#
 ---
@@ -187,3 +187,10 @@ const a = #"""
 func f() { match a { case #"\d"# => b case (c, #"""#"""#) => d } }
 ---
 test #"a "b""# { }
+---
+struct A { private a: int, private: int; private const b = 1 private private: int private static async func c() {} }
+---
+enum E { case a private computed b: int = 1 } extend E { private mutating func private() {} }
+---
+service s { private property a: int private state private = 1; private state b: int private async computed c = 1
+private computed d: int private func e() consume private }

@@ -474,18 +474,29 @@ class KdeInSway(Kde):
         }
 
     def displays(self, scales):
-        def attempt():
-            # KWin only looks at the scale when the size changes, and sway doesn't always say the scale first. Then it takes another change.
-            for wanted in [1.0] * len(scales), scales:
-                for i, scale in enumerate(wanted):
-                    subprocess.run(["swaymsg", "output", f"HEADLESS-{i + 1}", "scale", str(scale)], check=True, stdout=subprocess.DEVNULL)
-                end = time.time() + 1
-                while not self.has(wanted) and time.time() < end:
-                    time.sleep(0.02)
-            return self.has(scales)
+        def sway(*words):
+            subprocess.run(["swaymsg", *words], check=True, stdout=subprocess.DEVNULL)
 
-        if not self.has(scales):
-            patiently("KWin hears of the scales", attempt)
+        def heard(wanted):
+            end = time.time() + 0.3
+            while not self.has(wanted) and time.time() < end:
+                time.sleep(0.02)
+            return self.has(wanted)
+
+        def again(wanted):
+            for edge in 2, 0:
+                sway("gaps", "outer", "all", "set", str(edge))
+                time.sleep(0.1)
+            return heard(wanted)
+
+        # From one scale to another without 1 between them, KWin makes windows higher.
+        for wanted in [[1.0] * len(scales), scales] if not self.has(scales) else []:
+            for i, scale in enumerate(wanted):
+                sway("output", f"HEADLESS-{i + 1}", "scale", str(scale))
+            # KWin only looks at the scale when the size changes, and newer versions of sway say the size first. An edge around all
+            # windows gives another size.
+            if not heard(wanted):
+                patiently("KWin hears of the scales", lambda: again(wanted))
         for output, device, scale in zip(self.outputs, self.screens, scales):
             device["place"] = output["left"], output["top"], output["width"], output["height"], scale
         return self.places()
