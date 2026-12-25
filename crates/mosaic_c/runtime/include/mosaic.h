@@ -63,7 +63,7 @@ MOS_INLINE void mos_image_set(mos_image *slot, mos_image value) {
 }
 MOS_SOME(mos_image)
 bool mos_image_eq(mos_image a, mos_image b); // from the same file or address, or the same bytes
-uint32_t mos_image_hash(mos_image image);
+uint32_t mos_image_hash(mos_image image); // never 0, which is a gap in a map
 
 typedef struct mos_stop_at { mos_color color; double at; } mos_stop_at; // `Stop`
 typedef struct mos_stops_data *mos_stops;       // MOS_LIST(mos_stops, mos_stop_at, …)

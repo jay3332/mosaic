@@ -788,10 +788,10 @@ mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
 // What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
-typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; uint8_t data[]; } fake_image;
+typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; bool is_values; uint8_t data[]; } fake_image;
 static mos_image new_image(int32_t width, const void *data, uint32_t count) {
   fake_image *i = mos_alloc(sizeof *i + count);
-  *i = (fake_image){{1}, width, count};
+  *i = (fake_image){{1}, width, count, false};
   if (count) memcpy(i->data, data, count);
   return &i->shared;
 }
@@ -799,23 +799,25 @@ mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, a
 mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
 mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
 mos_image mos_image_values(const mos_list *data, int32_t width) {
-  return new_image(-3 - width, (const char *)data + sizeof *data, data->count * (uint32_t)sizeof(float));
+  mos_image image = new_image(width, (const char *)data + sizeof *data, data->count * (uint32_t)sizeof(float));
+  ((fake_image *)image)->is_values = true;
+  return image;
 }
 static float fake_first(mos_image image) {
   const fake_image *i = (const fake_image *)image;
   float first = 0;
-  if (i->width < -3 && i->count >= sizeof first) memcpy(&first, i->data, sizeof first);
+  if (i->is_values && i->count >= sizeof first) memcpy(&first, i->data, sizeof first);
   return first;
 }
 bool mos_image_eq(mos_image a, mos_image b) {
   const fake_image *x = (const fake_image *)a, *y = (const fake_image *)b;
-  return x->width == y->width && x->count == y->count && !memcmp(x->data, y->data, x->count);
+  return x->width == y->width && x->is_values == y->is_values && x->count == y->count && !memcmp(x->data, y->data, x->count);
 }
 uint32_t mos_image_hash(mos_image image) {
   const fake_image *i = (const fake_image *)image;
   uint32_t hash = (uint32_t)i->width;
   for (uint32_t k = 0; k < i->count; k++) hash = hash * 31 + i->data[k];
-  return hash;
+  return hash ? hash : 1;
 }
 void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {

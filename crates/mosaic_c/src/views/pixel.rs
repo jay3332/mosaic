@@ -13,6 +13,7 @@ use super::frame::Writer;
 use super::site::Site;
 use super::text::Text;
 use crate::code::constant::{named_text, quoted};
+use crate::code::function::mentions;
 use crate::code::value::Own;
 use crate::items::Item;
 use crate::target::System;
@@ -323,7 +324,9 @@ fn in_c(module: &Module, own: &str) -> String {
     }
     let mut out = String::with_capacity(source.len() * 3 / 2);
     let mut in_run = false;
+    let mut at = 0;
     for line in source.split_inclusive('\n') {
+        at += line.len();
         if let Some(rest) = line.strip_prefix("struct ") {
             let name = word_at(rest);
             out += &format!("typedef struct {own}_{name} {own}_{name};\nstruct ");
@@ -341,11 +344,23 @@ fn in_c(module: &Module, own: &str) -> String {
             let rest = rest.replacen("() {", "(void) {", 1);
             out += "MOS_LOCAL ";
             words(&rest, &names, own, &mut out);
+            let body = &source[at..];
+            let body = &body[..body.find("\n}").unwrap_or(body.len())];
+            for name in params(&rest).filter(|name| !mentions(body, name)) {
+                out += &format!("  MOS_UNUSED({name});\n");
+            }
         } else {
             words(line, &names, own, &mut out);
         }
     }
     out
+}
+
+/// The names of the parameters of a function whose body begins in the next line.
+fn params(head: &str) -> impl Iterator<Item = &str> {
+    let all = head.strip_suffix(") {\n").and_then(|h| h.split_once('('));
+    let all = all.map_or("", |(_, all)| all).split(", ");
+    all.filter_map(|param| Some(param.rsplit_once(' ')?.1))
 }
 
 /// How the functions of a shader ask the library for colors. Only those that it calls.
