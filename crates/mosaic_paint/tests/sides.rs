@@ -262,28 +262,48 @@ fn dashes_belong_to_their_side() {
     assert!((8..24).contains(&gaps), "{gaps}");
 }
 
-/// A border that is moved by whole pixels, for example in a list that scrolls, keeps its dashes. Some of them end exactly between two pixels.
+/// A border that is moved by whole pixels, for example in a list that scrolls, keeps its dashes. Some of them end exactly between two pixels,
+/// also in long borders and in views with a `scale`.
 #[test]
 fn dashes_move_with_their_border() {
     let mut r = Renderer::new();
-    let mut top = |x: u16, style, width: u16, length: u16| {
-        let mut pixmap = Pixmap::new(480, 1);
+    let mut top = |x: u16, scale: f32, style, width: u16, length: u16| {
+        // Larger ones need some room at their sides.
+        let [x, width, length] = [x, width, length].map(f32::from);
+        let room = (length * 0.1).ceil() + 1.0;
+        let mut pixmap = Pixmap::new((length + 2.0 * room) as u32 + 64, 4);
         let area = pixmap.bounds();
-        let shape = RRect::from(Rect::new(x.into(), 0.0, length.into(), 24.0));
-        let widths = [width.into(); 4];
+        let shape = RRect::from(Rect::new(room + x, 2.0, length, 24.0));
         let mut canvas = r.paint(&mut pixmap, area);
+        canvas.transform(&Affine::scale(scale, scale).around(shape.rect.center()));
+        let widths = [width; 4];
         canvas.border(&shape, &Border { widths, style }, &Color::BLACK.into());
         drop(canvas);
-        pixmap.pixels()[usize::from(x)..usize::from(x + length)].to_vec()
+        let across = pixmap.width() as usize;
+        let rows = pixmap.pixels().chunks_exact(across);
+        let moved = rows.flat_map(|row| &row[x as usize..across - 64 + x as usize]);
+        moved.map(|c| c.to_le_bytes()[3]).collect::<Vec<u8>>()
     };
+    // Its own ends can be between two pixels, where the smallest difference may be another shade.
+    let is_same = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 4);
     let mut wrong = Vec::new();
-    for style in [LineStyle::Dashed, LineStyle::Dotted] {
-        for width in 1..=4 {
-            for length in 10..400 {
-                let right = top(0, style, width, length);
-                let others = [1, 10, 37, 64].map(|x| top(x, style, width, length));
-                if others.iter().any(|is| *is != right) {
-                    wrong.push((style, width, length));
+    for (scale, lengths) in [
+        (1.0, 10..400),
+        (1.0, 2_190..2_210),
+        (0.9, 20..120),
+        (1.1, 20..120),
+        (1.2, 20..120),
+    ] {
+        for style in [LineStyle::Dashed, LineStyle::Dotted] {
+            for width in 1..=4 {
+                for length in lengths.clone() {
+                    let right = top(0, scale, style, width, length);
+                    let mut others = [1, 10, 37, 64]
+                        .map(|x| top(x, scale, style, width, length))
+                        .into_iter();
+                    if others.any(|is| !is_same(&is, &right)) {
+                        wrong.push((scale, style, width, length));
+                    }
                 }
             }
         }

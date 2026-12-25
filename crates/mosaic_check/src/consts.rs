@@ -374,13 +374,9 @@ impl<'a> Checker<'a> {
 
     /// The same for constants that call functions of traits, which are known when all type arguments are put in.
     fn evaluate_generic(&self) -> Vec<Diagnostic> {
-        let options = mosaic_ir::mono::MonoOptions {
-            keep_all: true,
-            ..Default::default()
-        };
-        // A program that this can't handle has a mistake that is reported elsewhere.
-        let Ok(program) = mosaic_ir::mono::mono_with(self.program.clone(), &options) else {
-            return Vec::new();
+        let program = match self.specialized() {
+            Ok(program) => program,
+            Err(problem) => return vec![*problem],
         };
         let mut found = Vec::new();
         let mut evaluator = Evaluator::new(&program, STEPS);
