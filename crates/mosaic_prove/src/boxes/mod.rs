@@ -33,10 +33,10 @@ pub(crate) use layer::gaps_around;
 pub use style::{Cases, Ext, Limit, Sides, Style, Tracks};
 pub use text::{Lines, TextBox};
 
-use crate::math::{Cx, Range, is_false};
+use crate::math::{Cx, Range, is_false, is_true};
 use flex::{Item, Shares};
 use rest::What;
-use wants::Wants;
+use wants::{Model, Tall, Wants};
 
 /// How far the engine's results may be from the exact ones, in px: 1/64.
 pub fn tolerance() -> Rational {
@@ -327,6 +327,20 @@ impl Geometry {
             Child::Rest(_) => None,
         };
         self.inside(id).into_iter().filter_map(single).collect()
+    }
+
+    /// The root is as high as its content asks for, unless that scrolls or is about the height that there is.
+    ///
+    /// Whether a page around a component scrolls isn't up to the component, so it isn't its fault if it gets less.
+    pub(crate) fn root_has_its_height(&mut self, root: NodeId) -> Formula {
+        let wants = self.wants(root);
+        let hugs = wants.y.is(|y| matches!(y, Tall::Auto | Tall::Hug));
+        let scrolls = self.scrolls_inside(root);
+        if self.is_unknown(root) || is_false(&hugs) || is_true(&scrolls) {
+            return Formula::TRUE;
+        }
+        let height = self.own_height(root);
+        !self.there(root) | !hugs | scrolls | height.le(&self.given_height)
     }
 
     /// How many of some children are there.

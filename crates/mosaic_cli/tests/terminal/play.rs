@@ -67,18 +67,17 @@ impl Play {
         size: (u16, u16),
         files: &[(&str, &str)],
     ) -> Self {
+        Self::with_data(program, kind, size, Folder::new(files))
+    }
+
+    /// With what it has left there before.
+    pub fn with_data(program: &Path, kind: Kind, size: (u16, u16), data: Folder) -> Self {
         let program = program.to_str().expect("the path is text");
-        Self::with_words(&["run", program, "--target", "terminal"], kind, size, files)
+        Self::with_words(&["run", program, "--target", "terminal"], kind, size, data)
     }
 
     /// The same with all words of the command.
-    pub fn with_words(
-        words: &[&str],
-        kind: Kind,
-        size: (u16, u16),
-        files: &[(&str, &str)],
-    ) -> Self {
-        let data = Folder::new(files);
+    pub fn with_words(words: &[&str], kind: Kind, size: (u16, u16), data: Folder) -> Self {
         // Another one is good for looking at things while this one is changed.
         let mosaic = std::env::var("MOSAIC").unwrap_or(MOSAIC.to_owned());
         let session = Session::start_with(&mosaic, words, size, true, |command| {
@@ -87,6 +86,10 @@ impl Play {
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");
             if kind.bits == 4 {
                 command.env("TERM", "xterm-16color");
+            }
+            // A test is the same without a network.
+            for name in ["http_proxy", "https_proxy", "HTTPS_PROXY", "ALL_PROXY"] {
+                command.env(name, "http://127.0.0.1:9");
             }
         });
         let mut play = Self {
@@ -164,6 +167,25 @@ impl Play {
         self.mouse(0, at, false);
     }
 
+    /// Moves the mouse from one place to another with its button held.
+    pub fn drag(&mut self, from: (usize, usize), to: (usize, usize)) {
+        let middle = ((from.0 + to.0) / 2, (from.1 + to.1) / 2);
+        self.mouse(35, from, true);
+        self.mouse(0, from, true);
+        self.mouse(32, middle, true);
+        self.mouse(32, to, true);
+        self.mouse(0, to, false);
+    }
+
+    /// Whether the program has ended by itself.
+    pub fn has_ended(&mut self) -> bool {
+        self.session
+            .child
+            .try_wait()
+            .expect("it is a child")
+            .is_some()
+    }
+
     /// Moves the mouse to some words.
     #[track_caller]
     pub fn point(&mut self, words: &str) {
@@ -204,17 +226,22 @@ impl Play {
 
     /// Ends the program as people do, and looks whether the terminal is as it was. Gives what the program wrote after that.
     #[track_caller]
-    pub fn quit(mut self) -> String {
-        self.session.type_in(b"\x03");
-        self.rest(50);
-        if self
-            .session
-            .child
-            .try_wait()
-            .expect("it is a child")
-            .is_none()
-        {
-            self.session.type_in(b"\x03\x03");
+    pub fn quit(self) -> String {
+        self.finish().0
+    }
+
+    /// The same. Gives the files of the program.
+    #[track_caller]
+    pub fn end(self) -> Folder {
+        self.finish().1
+    }
+
+    fn finish(mut self) -> (String, Folder) {
+        for keys in [b"\x03".as_slice(), b"\x03\x03"] {
+            if !self.has_ended() {
+                self.session.type_in(keys);
+                self.rest(50);
+            }
         }
         let status = self.session.end();
         let text = self.screen().text();
@@ -223,7 +250,7 @@ impl Play {
         let screen = self.screen();
         assert!(!screen.is_on_other_page(), "{text}");
         assert_eq!(screen.title, "sh", "{text}");
-        text
+        (text, self.data)
     }
 }
 

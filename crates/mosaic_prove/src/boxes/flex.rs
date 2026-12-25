@@ -224,6 +224,7 @@ impl Geometry {
                 let natural = g.natural_if(id, &!&shrinks);
                 let whole = style.max_height.at_most(&mut g.cx, natural);
                 let least = g.least_height(id);
+                let least = style.max_height.at_most(&mut g.cx, least);
                 g.cx.ite(&shrinks, least, whole)
             }
         });
@@ -243,6 +244,21 @@ impl Geometry {
             style.max_height.clone(),
             (grow, flexes),
         )
+    }
+
+    /// What the others in a row need at least beside `id`, with the gaps. 0 outside of rows.
+    pub(crate) fn need_beside(&mut self, id: NodeId) -> Term {
+        let Some(parent) = self.node(id).parent else {
+            return Term::zero();
+        };
+        let children = self.inside(parent);
+        if self.model(parent) != Model::Row || children.len() < 2 {
+            return Term::zero();
+        }
+        let all = self.sum_of(&children, What::Floor(true));
+        let own = self.item(id, true).floor.clone();
+        let gap = self.style(parent).gap.clone();
+        all - own + self.gaps(&children, &gap)
     }
 
     /// The height of the content, or 0 if it only matters in a case that can't be.

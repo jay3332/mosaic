@@ -3,13 +3,14 @@
 use mosaic_ir::{CompId, Program};
 
 /// The hand-made components, by file.
-pub const FILES: [(&str, &str); 10] = [
+pub const FILES: [(&str, &str); 11] = [
     ("layout", include_str!("../cases/layout.mos")),
     ("text", include_str!("../cases/text.mos")),
     ("conditions", include_str!("../cases/conditions.mos")),
     ("lists", include_str!("../cases/lists.mos")),
     ("meaning", include_str!("../cases/meaning.mos")),
     ("slots", include_str!("../cases/slots.mos")),
+    ("themes", include_str!("../cases/themes.mos")),
     ("states", include_str!("../cases/states.mos")),
     ("code", include_str!("../cases/code.mos")),
     ("apps", include_str!("../cases/apps.mos")),

@@ -7,9 +7,14 @@
 mod common;
 #[path = "../../../mosaic_tui/tests/terminal/emulator.rs"]
 mod emulator;
+mod everything;
+mod gallery;
 #[path = "../../../mosaic_tui/tests/terminal/picture.rs"]
 mod picture;
 mod play;
+#[path = "../../../mosaic_tui/tests/terminal/random.rs"]
+mod random;
+mod running;
 mod runs;
 #[path = "../../../mosaic_tui/tests/terminal/session.rs"]
 mod session;

@@ -25,13 +25,10 @@ pub trait Host {
     /// [`Scene::redraw`]; until then the scene repeats what was drawn.
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
 
-    /// The width or the height of a node changed, one that [`Scene::watch_size`] was called for: sets `self.width` and
-    /// `self.height`. [`settle`](Self::settle) follows when all are told, if anybody was.
-    ///
-    /// `again` says that the program was told another size than the one it knew of this node in this frame already. Every
-    /// instance hears only one such size in a frame, so that a frame ends. Hosts that don't know more about who uses which
-    /// side of the size answer with [`Heard::once`].
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size, again: bool) -> Heard;
+    /// A node has a new size for someone that [`Scene::watch_size`] was called for: sets `self.width` and `self.height`
+    /// of that instance. `watcher` is its number, which counts the calls for this node from 0.
+    /// [`settle`](Self::settle) follows when all are told.
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size);
 
     /// Makes exactly these items of a lazy container exist, each as one child, in order: keeps those that are there
     /// already, makes the others before, between or after them, and removes the rest.
@@ -55,25 +52,6 @@ pub trait Host {
     /// [`Scene::set_image`], now or later.
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
         let _ = (scene, image);
-    }
-}
-
-/// What became of a size that [`Host::resized`] was called with.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Heard {
-    /// Somebody uses it and knows it now.
-    pub told: bool,
-    /// Somebody uses it, but has to wait for the next frame.
-    pub later: bool,
-}
-
-impl Heard {
-    /// The answer of a host that tells every size the first time and leaves the others for the next frame.
-    pub const fn once(again: bool) -> Self {
-        Self {
-            told: !again,
-            later: again,
-        }
     }
 }
 
