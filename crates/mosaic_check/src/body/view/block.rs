@@ -661,7 +661,7 @@ impl<'a> Body<'_, 'a> {
         let ExprKind::Call(func, ..) = value.kind else {
             return false;
         };
-        self.c.program.funcs[func].name == "indices" && self.c.is_std_func(func)
+        self.c.program.funcs[func].name == "List.indices" && self.c.is_std_func(func)
     }
 
     /// Notes that the names in a block stand for items, which are copies.

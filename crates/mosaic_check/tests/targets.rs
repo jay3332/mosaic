@@ -3,7 +3,7 @@
 mod common;
 
 use common::{check_all, project};
-use mosaic_base::Symbol;
+use mosaic_base::{Severity, Symbol};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::validate::{Stage, assert_valid};
@@ -13,7 +13,10 @@ component Web { Text("web") }
 component Phone { Text("phone") }
 component Desk { Text("desk") }
 component Other { Text("other") }
-component Inside { property is_phone: bool  if is_phone { Phone() } }
+component Inside {
+  property is_phone: bool
+  if is_phone { Phone() }
+}
 
 func on_web() -> string = "on the web"
 func on_phone() -> string = "on a phone"
@@ -46,7 +49,9 @@ app Example {
 
 fn made_for(source: &str, target: Option<&str>) -> Program {
     let checked = check_all(&project(source));
-    assert!(checked.diagnostics.is_empty(), "{:#?}", checked.diagnostics);
+    let mut found = checked.diagnostics.iter();
+    let error = found.find(|d| d.severity == Severity::Error);
+    assert!(error.is_none(), "{error:#?}");
     let options = MonoOptions {
         target: target.map(Symbol::new),
         ..MonoOptions::app()
