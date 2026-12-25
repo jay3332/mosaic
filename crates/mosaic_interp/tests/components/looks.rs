@@ -240,8 +240,8 @@ fn rings() {
     let source = r#"
 component App {
   Column(id: "list", focusable: true, focus_ring: .clear) {
-    Link("inside", to: "/", id: "inside")
-    Column(focus_ring: #ff0000) { Link("red", to: "/", id: "red") }
+    Link("inside", href: "/", id: "inside")
+    Column(focus_ring: #ff0000) { Link("red", href: "/", id: "red") }
   }
 }
 "#;
