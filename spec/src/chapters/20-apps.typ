@@ -54,6 +54,7 @@ Settings have the form `name = e`, with a constant expression:
 A #term[route] is a pattern for places in the app, and the view that is shown there.
 
 The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it, and so do links.
+`push(p)` does nothing if `p` is the current place. `back()` goes to the place before, if there is one. `back(to: p)` goes to the last time that `p` was shown and forgets what came after it, and if `p` isn't in the history, it is the only place in it afterwards.
 A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 
 #algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[

@@ -80,6 +80,8 @@ component Profile {
 }
 ```
 
+- A service that writes `firstName` or `first-name`: `json.decode<User>(text, names: .camel)`, or `.kebab`, `.pascal`. The same argument for `json.encode`.
+- `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing.
 - Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
 - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
 - Functions outside of components say which services they use: `needs { http, clock }`.
@@ -145,8 +147,12 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`.
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once.
 
 ## The system
 
 These are services too: `files.choose(types: ["png"])` and `files.save_as(name, data)` open the system's dialogs, `storage` keeps small texts, and `clipboard`, `notifications` and `share` do what they say.
+
+- `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
+- `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.
+- `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

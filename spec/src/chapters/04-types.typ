@@ -596,7 +596,9 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
   [`T?`], [`null`, or the value. A present `none` in a `T??` is `null` as well, so it is read as `none`],
   [tuples, lists, sets], [an array],
   [maps], [an object with the keys as strings, in order],
-  [structs], [an object with the fields in the order of their declarations; those that are `none` are left out],
+  [`Instant`, `Date`, `Time`], [a string: `"2026-12-25T09:30:00.250Z"`, `"2026-12-25"` and `"09:30:00"`, as `iso` gives them. `decode` takes every text that `parse` takes, see below],
+  [`json.Json`], [the value that it stands for: `null` for `.null`, a number for `.number`, and so on],
+  [structs], [an object with the fields in the order of their declarations; those that are `none` are left out, but not a `.null` in a `Json?`],
   [an enum without payloads], [the name of the case, as a string],
   [another enum], [the name of the case as a string if it has no payload. Otherwise an object with one entry: its key is the name of the case; its value is the part, if there is one without a name, and otherwise an object with the names of the parts, or their positions `"0"`, `"1"`, … ],
 )
@@ -604,9 +606,28 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
 Without `pretty` there is no white space outside of strings. With `pretty`, each entry stands on a line of its own, indented by two spaces for each level, with one space after `:`; empty arrays and objects are `[]` and `{}`.
 In strings, `"`, `\` and the characters below U+0020 are escaped: as `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00xx` for the others. Everything else is written as it is.
 
+*Names in JSON.* `encode` and `decode` have a parameter `names`, which says how the names of fields, cases and parts of cases are written. `.same` is the default. The keys of maps are values and stay as they are, and so do the names in `path`, which are those of the text.
+
+A `_` of a name counts if the character before it is there and is no `_`, and the one after it is a letter from `a` to `z`, in upper or lower case, or a digit.
+
+- `.camel`: a `_` that counts is left out, and the letter after it is written in upper case. `tag_list` is `tagList`, `line_2` is `line2`, and `_id` stays `_id`.
+- `.pascal`: the same, and the first character of the name is in upper case too if it is a letter from `a` to `z`: `TagList`.
+- `.kebab`: a `_` that counts is written as `-`: `tag-list`.
+
+#choice[If two fields of a struct have the same name afterwards, as `line_2` and `line2` have with `.camel`, `encode` writes both, and which of them `decode` gives to which field.]
+
+*Moments in JSON.* `Instant.parse` takes a day, then `T`, `t` or a space, a time of day, and the distance to UTC. All have the digits that are shown here, with nothing before, between or after them, and a value that no calendar or clock has is `none`:
+
+- A day is `2026-12-25`. For years before 0 and after 9999, the year has a sign and six digits, `+012026-12-25`. `-000000` isn't a year.
+- A time of day is `09:30` or `09:30:00`, and the seconds may be followed by `.` and any number of digits, of which the first three count. An `Instant` may have the second `60`, which is the same as the next one.
+- The distance is `Z`, `z`, or a sign and `02:00`, `0200` or `02`. A text without one isn't an `Instant`, because nobody could say which moment it is.
+
+An `Instant` is written in UTC with three decimals. Parts of a millisecond are left out, downwards. `Date.parse` takes a day from the year -9999 to 9999, and `Time.parse` a time of day, whose decimals don't count.
+
 `decode` accepts any text that is JSON by RFC 8259, with these rules:
 - An entry that the struct doesn't have is ignored. Of several entries with the same key only the last one counts. The values of the others can be anything that is JSON. The keys of a map are the same if the values read from them are (#sec("types-collections")).
 - A missing entry gives the default of the field, or `none` for an optional without one. Otherwise it is an error.
+- `null` for a `Json?` is `.null`, and only a missing entry is `none`. For every other optional both are `none`.
 - A number for an integer type must be whole and in range, however it is written: `1e3` and `5.0` are read.
 - A string with an unpaired surrogate, a value of another kind, a case that doesn't exist, a value outside of a refinement type, and text after the end are errors.
 
