@@ -3056,6 +3056,18 @@ var c = 0
 struct A { const a = 1  const b = 1  const d = 1  computed e: int = 1 }
 const c = 0
 
+=== names of values and views in front of a brace
+component A { card { Text("a") } }
+component B { image { Text("a") } }
+---
+1:20 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `card`
+    fix (Certain): write `Card`
+2:21 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `image`
+    fix (Likely): write `Image`
+---
+component A { Card { Text("a") } }
+component B { Image { Text("a") } }
+
 === modifiers of what is not a function
 async enum A { case b }
 extend int { static const c = 1  mutating pure computed d: int = 2 }

@@ -8,34 +8,9 @@ use super::naming::to_upper;
 use crate::ast::{Block, Call, Expr, ExprKind, Ident, If, Type};
 use crate::token::TokenKind as T;
 
-/// Components of the standard library, for guessing what a lower-case name means.
+/// Views of the library with children, whose names nobody gives to a value in front of a `{`.
 const VIEWS: &[&str] = &[
-    "Row",
-    "Column",
-    "Box",
-    "Grid",
-    "Flow",
-    "Scroll",
-    "Text",
-    "Span",
-    "TextInput",
-    "Image",
-    "Icon",
-    "Layer",
-    "Button",
-    "TextField",
-    "Card",
-    "Dialog",
-    "Spacer",
-    "Divider",
-    "Toggle",
-    "Checkbox",
-    "Tabs",
-    "Menu",
-    "List",
-    "Select",
-    "Slider",
-    "Link",
+    "Row", "Column", "Box", "Grid", "Flow", "Scroll", "Layer", "Button", "Card", "Dialog",
 ];
 
 impl Parser<'_> {
