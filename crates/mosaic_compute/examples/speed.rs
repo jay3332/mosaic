@@ -4,6 +4,8 @@
 //! so that a card has to get them, and the result is read. Then the same for a list that is only on the card, and a result that stays where it is made.
 //! Times are in milliseconds, with the middle and the spread of ten runs.
 //!
+//! `MOSAIC_RENDERER=vulkan` measures Vulkan instead of OpenGL.
+//!
 //! - `speed 17` rests so many milliseconds before each run, as a program does that computes once for each picture of a screen. A card, the way to it and
 //!   threads take longer when they had nothing to do.
 //! - `speed start` is about the first time that a card runs a kernel: when the driver has to compile it, and when it has kept what it compiled.
@@ -191,9 +193,10 @@ fn run_new(compute: &mut Compute, work: &Work, words: &Rc<[u32]>) -> Run {
     }
 }
 
-/// Connects with the graphics card of this computer.
+/// Connects with the graphics card of this computer, with Vulkan instead of OpenGL if `MOSAIC_RENDERER` says so.
 fn connect() -> Result<impl Fn() -> Compute, String> {
-    let gpu = if cfg!(target_vendor = "apple") {
+    let vulkan = std::env::var_os("MOSAIC_RENDERER").is_some_and(|name| name == "vulkan");
+    let gpu = if cfg!(target_vendor = "apple") || vulkan {
         None
     } else {
         Some(Gpu::offscreen()?)
@@ -234,6 +237,13 @@ fn flush(gpu: &Gpu) {
             unsafe { std::mem::transmute::<*const std::ffi::c_void, Flush>(flush)() }
         }
     }
+}
+
+/// Waits for the card, which another thread may open, and says how it is called.
+fn open(compute: &mut Compute) -> Result<String, String> {
+    common::block_on(common::look(compute));
+    let name = compute.card_name();
+    name.ok_or_else(|| compute.reports().join(", "))
 }
 
 /// What one kernel took for so many items.
@@ -384,9 +394,8 @@ fn table(rest: u64) -> Result<(), String> {
         rest: Duration::from_millis(rest),
         same: works.pop().ok_or("there is no kernel")?,
     };
-    let Some(name) = bench.forced.card_name() else {
-        return Err(bench.forced.reports().join(", "));
-    };
+    let name = open(&mut bench.forced)?;
+    open(&mut bench.free)?;
     println!("{name}, {rest} ms of rest before each run");
     let watch = Watch::new();
     let begin = Instant::now();
@@ -533,9 +542,7 @@ fn once(name: &str) -> Result<(), String> {
     let words: Rc<[u32]> = (0..64).collect();
     let start = Instant::now();
     let mut compute = connect()?();
-    compute
-        .card_name()
-        .ok_or_else(|| compute.reports().join(", "))?;
+    open(&mut compute)?;
     print!("{}", since(start));
     compute.only(Some(Place::Card));
     for _ in 0..2 {

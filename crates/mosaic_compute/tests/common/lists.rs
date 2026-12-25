@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_compute::{Arg, Column, Compute, Data, Error, Job, Kernel, Place, Shader};
 
-use super::{finish, look, now, say, words};
+use super::{finish, look, now, pause, say, words};
 
 /// The functions, and which of their parameters are lists. The kernels are in the same order.
 pub const KERNELS: [(&str, &[bool]); 5] = [
@@ -328,6 +328,46 @@ pub async fn a_real_card_is_lost(name: &str, _: bool, compute: &mut Compute, sha
         expected.eq(words(compute, &third).await.unwrap().iter().copied()),
         "{name}"
     );
+}
+
+/// Many jobs that take turns. Some go away before they are done, and most lists while the card still works with them.
+pub async fn several_at_the_same_time(
+    name: &str,
+    _: bool,
+    compute: &mut Compute,
+    shaders: &[Shader],
+) {
+    let kernel = step_kernel(shaders);
+    compute.only(Some(Place::Card));
+    let mut jobs = Vec::new();
+    for by in 0..40u32 {
+        let numbers: Vec<u32> = (0..1 + by * by * 100).map(|x| x ^ by).collect();
+        let list = compute.list(1, numbers.clone());
+        let args = vec![Arg::Each(list), Arg::Same(Rc::new([by]))];
+        jobs.push(Some((compute.over(&kernel, args).unwrap(), numbers)));
+    }
+    let mut done = 0;
+    while jobs.iter().any(Option::is_some) {
+        for (by, place) in (0..).zip(&mut jobs) {
+            let Some((job, numbers)) = place else {
+                continue;
+            };
+            match compute.poll(job).unwrap() {
+                Some(data) => {
+                    let expected = numbers.iter().map(|x| step(*x, by));
+                    let found = words(compute, &data).await.unwrap();
+                    assert!(expected.eq(found.iter().copied()), "{name}, {by}");
+                    done += 1;
+                    *place = None;
+                }
+                None if by % 5 == 3 => *place = None,
+                None => {}
+            }
+        }
+        pause().await;
+    }
+    assert!(done >= 32, "{name}: {done}");
+    assert_eq!(compute.reports(), Vec::<String>::new(), "{name}");
 }
 
 /// Short lists stay on the processor, and long ones go to the card if there is much to do for each item. How long they are depends on the

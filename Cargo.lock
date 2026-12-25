@@ -370,6 +370,7 @@ dependencies = [
  "mosaic_gpu",
  "mosaic_image",
  "mosaic_paint",
+ "mosaic_vulkan",
 ]
 
 [[package]]
@@ -453,11 +454,14 @@ version = "0.1.0"
 dependencies = [
  "mosaic_base",
  "mosaic_check",
+ "mosaic_compute",
  "mosaic_gpu",
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_paint",
  "mosaic_shader",
+ "mosaic_spirv",
+ "mosaic_vulkan",
  "objc2",
  "objc2-foundation",
  "objc2-metal",
@@ -486,11 +490,14 @@ dependencies = [
  "libc",
  "mosaic_base",
  "mosaic_check",
+ "mosaic_gpu",
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shader",
+ "mosaic_spirv",
+ "mosaic_vulkan",
  "objc2",
  "objc2-foundation",
  "objc2-metal",
@@ -754,6 +761,18 @@ name = "mosaic_solver"
 version = "0.1.0"
 
 [[package]]
+name = "mosaic_spirv"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
+ "mosaic_ir",
+ "mosaic_shader",
+ "naga",
+]
+
+[[package]]
 name = "mosaic_syntax"
 version = "0.1.0"
 dependencies = [
@@ -814,6 +833,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_vulkan"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_vulkan",
+]
+
+[[package]]
 name = "naga"
 version = "27.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -835,6 +862,7 @@ dependencies = [
  "once_cell",
  "pp-rs",
  "rustc-hash",
+ "spirv",
  "thiserror",
  "unicode-ident",
 ]
@@ -1194,6 +1222,15 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "spirv"
+version = "0.3.0+sdk-1.3.268.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eda41003dc44290527a59b13432d4a0379379fa074b70174882adfbdfd917844"
+dependencies = [
+ "bitflags",
+]
 
 [[package]]
 name = "stable_deref_trait"

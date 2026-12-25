@@ -309,13 +309,12 @@ fn hex(mut value: u64) -> String {
     out
 }
 
-/// A number that stands for some texts. It is the same in every run.
-pub(crate) fn key(texts: &[&str]) -> u64 {
+/// A number that stands for some texts and words. It is the same in every run.
+pub(crate) fn key(texts: &[&str], words: &[u32]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for text in texts {
-        for byte in text.bytes().chain([0]) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-        }
+    let texts = texts.iter().flat_map(|text| text.bytes().chain([0]));
+    for part in texts.map(u32::from).chain(words.iter().copied()) {
+        hash = (hash ^ u64::from(part)).wrapping_mul(0x0100_0000_01b3);
     }
     hash
 }
@@ -328,14 +327,15 @@ mod tests {
     fn costs_survive_a_text() {
         let mut costs = Costs::default();
         let cost = Cost::remembered(12.5, 1.25, 0.031);
-        costs.set(key(&["a", "b"]), cost);
+        costs.set(key(&["a", "b"], &[]), cost);
         costs.set(7, Cost::default());
         let read = Costs::read(&costs.write());
         assert_eq!(read.write(), costs.write());
-        let read = read.get(key(&["a", "b"]));
+        let read = read.get(key(&["a", "b"], &[]));
         let known = [read.one, read.many, read.card].map(|time| time.known);
         assert_eq!(known, [12.5, 1.25, 0.031]);
-        assert_ne!(key(&["a", "b"]), key(&["ab", ""]));
+        assert_ne!(key(&["a", "b"], &[]), key(&["ab", ""], &[]));
+        assert_ne!(key(&["a"], &[1]), key(&["a"], &[2]));
         // What takes hardly any time is still known.
         costs.set(
             8,

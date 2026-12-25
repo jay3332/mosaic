@@ -4,6 +4,8 @@
 mod left_out;
 
 pub use left_out::left_out;
+
+use mosaic_gpu::{Device, Gpu};
 use mosaic_paint::Pixmap;
 
 /// How far a picture is from what it should be.
@@ -59,9 +61,26 @@ pub fn compare(right: &Pixmap, other: &Pixmap) -> Difference {
     out
 }
 
+/// Whether this program tests the device for Vulkan. `tests/vulkan.rs` has the others in it.
+pub fn is_vulkan() -> bool {
+    env!("CARGO_CRATE_NAME") == "vulkan"
+}
+
 /// The driver to test, which may be one that is only software.
-pub fn gpu() -> Option<mosaic_gpu::Gpu> {
-    mosaic_gpu::Gpu::offscreen()
-        .inspect_err(|reason| left_out(reason))
+pub fn gpu() -> Option<Gpu> {
+    through(|device| device)
+}
+
+/// The same with something around the device.
+pub fn through(wrap: impl FnOnce(Box<dyn Device>) -> Box<dyn Device>) -> Option<Gpu> {
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    let made = if is_vulkan() {
+        Gpu::vulkan_through(wrap)
+    } else {
+        Gpu::offscreen_through(wrap)
+    };
+    #[cfg(any(target_arch = "wasm32", target_vendor = "apple"))]
+    let made = Gpu::offscreen_through(wrap);
+    made.inspect_err(|reason| left_out(reason))
         .ok()
 }

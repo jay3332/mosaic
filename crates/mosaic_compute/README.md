@@ -37,7 +37,8 @@ let other = compute.over(&second, vec![Arg::Each(result)])?; // the result has s
 | System | With | Where |
 | --- | --- | --- |
 | macOS, iOS | Metal | `metal.rs` |
-| Linux, Windows, Android | Compute shaders of OpenGL 4.3 or OpenGL ES 3.1, in a context that the program gives to `with_opengl`: that of `mosaic_gpu` has `make_current` and `find` for it | `opengl.rs` |
+| Linux, Windows, Android | Vulkan from 1.1 on, with the Cargo feature `vulkan`, without a window or a context. A thread opens the card when kernels have run for as long as that takes (0.2 s), and until it is ready they run on the processor. `with_vulkan` chooses among several cards | `vulkan.rs` |
+| The same | Compute shaders of OpenGL 4.3 or OpenGL ES 3.1, in a context that the program gives to `with_opengl`: that of `mosaic_gpu` has `make_current` and `find` for it | `opengl.rs` |
 | Browsers | WebGPU, or else WebGL 2 by painting into textures, with `web/compute.js` in the page | `web.rs` |
 
 Without any of these everything runs on the processor, with all threads. A driver that computes on the processor, such as llvmpipe, is only used if
@@ -97,6 +98,8 @@ What it adds to a program that uses it, with `opt-level = 3`, thin LTO and `pani
 | --- | ---: | ---: | ---: |
 | macOS arm64 | 510,752 | 583,904 | 73,152 |
 | WebAssembly | 244,105 | 288,949 | 44,844, compressed 15,047 |
+| Linux x86-64, only the processor | 465,648 | 550,024 | 84,376 |
+| Linux x86-64, with the feature `vulkan` | 465,648 | 618,872 | 153,224 |
 
 Pages also need `web/compute.js`: 24,582 bytes, compressed 7,900. A program that doesn't use the crate doesn't have it.
 
@@ -105,6 +108,8 @@ Pages also need `web/compute.js`: 24,582 bytes, compressed 7,900. A program that
 `cargo test -p mosaic_compute` runs every function of `mosaic_shader`'s tests and random ones on the card, and compares with the interpreter. It also goes
 through long lists, chains of kernels and lost cards, and `context` through contexts of OpenGL that are lost, have no more memory, or belong to several threads.
 All work is short, because the card draws the screen too. Tests print which cards they found, and compare nothing where there is none.
+They try every way that the system has: Metal, or Vulkan on a card, Vulkan on the processor (Mesa's lavapipe) and OpenGL. The validation layer of Vulkan
+looks at everything if it is installed: see [`mosaic_vulkan`](../mosaic_vulkan/README.md#tests).
 
 - `MOSAIC_SEED` and `MOSAIC_SEEDS` choose other random functions.
 - `MOSAIC_ANGLE` is a folder with ANGLE's `libEGL` and `libGLESv2`, for testing OpenGL ES where the system has none. With SwiftShader next to them, no

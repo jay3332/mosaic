@@ -110,15 +110,16 @@ fn ints(values: impl IntoIterator<Item = i64>) -> Vec<Value> {
 #[test]
 fn every_item_reads_what_it_likes() {
     let mut tests = Tests::new();
-    for (name, _, mut compute) in cards() {
-        println!("{name}");
+    for mut way in cards() {
+        println!("{}", way.name);
+        let compute = &mut way.compute;
         let mut rng = Rng::new(7);
         for count in [1, 2, 63, 1000, 5000] {
             let mut below = |most: usize| rng.below(most) as i64;
             let field = ints((0..count).map(|_| below(1000) - 500));
             let places = ints((0..count as i64).rev());
             let given = [Given::Each(places), Given::Whole(field.clone())];
-            tests.compare(&mut compute, "blurred", &given);
+            tests.compare(compute, "blurred", &given);
             // Without the edges, and then with one of them, where it stops.
             let inside = 1..(count as i64 - 1).max(1);
             if count > 2 {
@@ -126,13 +127,13 @@ fn every_item_reads_what_it_likes() {
                     Given::Each(ints(inside.clone())),
                     Given::Whole(field.clone()),
                 ];
-                tests.compare(&mut compute, "strict", &given);
+                tests.compare(compute, "strict", &given);
             }
             let given = [
                 Given::Each(ints(inside.chain([0, 5000]))),
                 Given::Whole(field.clone()),
             ];
-            tests.compare(&mut compute, "strict", &given);
+            tests.compare(compute, "strict", &given);
             let cells = (0..count).map(|_| {
                 Value::structure([
                     Value::Float(f64::from(below(2000) as f32 / 7.0)),
@@ -146,12 +147,12 @@ fn every_item_reads_what_it_likes() {
                 Given::Same(Value::Int(3)),
                 Given::Whole(ints((0..300).map(|_| below(count)))),
             ];
-            tests.compare(&mut compute, "chosen", &given);
+            tests.compare(compute, "chosen", &given);
             let given = [
                 Given::Each(ints((0..200).map(|_| below(1000) - 500))),
                 Given::Whole(field),
             ];
-            tests.compare(&mut compute, "nearest", &given);
+            tests.compare(compute, "nearest", &given);
         }
     }
 }

@@ -560,7 +560,12 @@ impl<'a> Body<'a, '_> {
             ..Val::of(text, a.shape, &[&a])
         };
         if op == BinaryOp::Shr {
-            return of(format!("({} >> {by})", a.text));
+            // In HLSL, a number would take the type of the amount, and lose its sign.
+            let text = match a.known {
+                Some(_) if ty != IntTy::U32 => format!("(int({}) >> {by})", a.text),
+                _ => format!("({} >> {by})", a.text),
+            };
+            return of(text);
         }
         let text = if ty == IntTy::U32 {
             format!("({} << {by})", a.text)

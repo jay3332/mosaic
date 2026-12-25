@@ -62,7 +62,8 @@ the check. So nothing is ever divided by 0 here: after a check that fails, the d
 
 `cargo test -p mosaic_shader` needs no graphics card, except on a Mac, where it uses Metal and OpenGL. `naga` reads all WGSL and GLSL, and a C++ compiler runs
 the texts for HLSL and CUDA on the processor if there is one. Where Linux has a card of NVIDIA, and NVRTC or `nvcc`, `tests/cuda.rs` runs the text for CUDA there,
-and otherwise says what is missing. WebGL 2 and WebGPU need Chrome:
+and otherwise says what is missing. `cargo test -p mosaic_compute --test hlsl` runs the text for HLSL on graphics cards, if `dxc` is there, which the SDK of
+Vulkan has. WebGL 2 and WebGPU need Chrome:
 
 ```sh
 cargo test --release -p mosaic_shader --test browser -- --ignored --nocapture

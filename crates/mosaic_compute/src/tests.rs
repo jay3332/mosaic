@@ -266,6 +266,7 @@ fn kernel() -> Rc<Kernel> {
     let shader = Shader {
         metal: "metal".into(),
         compute: "compute".into(),
+        spirv: vec![1].into(),
         wgsl: "wgsl".into(),
         pixels: "pixels".into(),
         result: 1,
@@ -534,6 +535,32 @@ fn empty_and_uneven_lists() {
     let args = vec![Arg::Each(none), Arg::Each(other)];
     assert_eq!(compute.over(&kernel, args).err(), Some(Error::Counts(0, 2)));
     assert_eq!(fate.connected.get(), 0);
+}
+
+/// Some cards take long to open. Nobody does that for less work than it takes.
+#[test]
+fn a_card_has_its_price() {
+    // Each list takes 10 ms on the processor, and a tenth of a millisecond on the card.
+    let connected_after = |preparing: f64, count: usize| {
+        SPEED.set((10_000.0, 1.0));
+        NOW.set(Some(1e9));
+        let fate = Rc::new(Fate::default());
+        fate.each.set(100.0);
+        let mut compute = Compute {
+            preparing,
+            ..compute(&fate)
+        };
+        compute.threads(1);
+        lists(&fate, &mut compute, &kernel(), count);
+        NOW.set(None);
+        SPEED.set((0.0, 1.0));
+        fate.connected.get()
+    };
+    // Before a card is known, a try is worth as much as preparing the kernel and a piece that fails.
+    assert_eq!(connected_after(0.0, 2), 1);
+    assert_eq!(connected_after(1e9, 20), 0);
+    assert_eq!(connected_after(5e7, 3), 0);
+    assert_eq!(connected_after(5e7, 10), 1);
 }
 
 /// Kernels with floating-point numbers need permission.
