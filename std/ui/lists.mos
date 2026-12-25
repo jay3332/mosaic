@@ -316,7 +316,8 @@ export component RowList<T> {
 export component TileList<T> {
   property items: List<T>
   property key: (T) -> string
-  /// What stands in a tile: an `Image`, a `Card`, or a `Column` of a picture and its name. It gets round corners, and no padding.
+  /// What stands in a tile: an `Image`, or a `Column` of a picture and its name. It gets round corners, and no padding. With `chosen`, a box
+  /// lies over its upper corner, so begin with a picture or an icon, and not with words.
   property tile: (T) -> View
   /// Tiles are at least this wide, and share the room that is left.
   property least: px = 160px
