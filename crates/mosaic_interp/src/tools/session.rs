@@ -557,6 +557,15 @@ impl Session {
         paint(self.scene(), scale)
     }
 
+    /// The same down to a height in px, for a window with nothing below it.
+    pub fn picture_down_to(&mut self, height: f32) -> Pixmap {
+        let scale = self.setup.scale;
+        let scene = self.scene();
+        let whole = scene.window_size();
+        let size = Size::new(whole.width, height.min(whole.height));
+        paint_part(scene, size, scale)
+    }
+
     /// The same as a PNG file.
     pub fn png(&mut self) -> Vec<u8> {
         png::encode(&self.picture())
@@ -565,7 +574,12 @@ impl Session {
 
 /// Paints a scene as of its last frame.
 pub(crate) fn paint(scene: &mut Scene, scale: f32) -> Pixmap {
-    let Size { width, height } = scene.window_size();
+    let size = scene.window_size();
+    paint_part(scene, size, scale)
+}
+
+/// Paints the upper left corner of a scene.
+fn paint_part(scene: &mut Scene, Size { width, height }: Size, scale: f32) -> Pixmap {
     let side = |side: f32| (side * scale).round().max(0.0) as u32;
     let mut picture = Pixmap::new(side(width), side(height));
     let area = picture.bounds();

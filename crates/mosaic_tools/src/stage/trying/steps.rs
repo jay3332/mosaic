@@ -36,6 +36,17 @@ pub struct Told {
     pub text: String,
 }
 
+impl std::fmt::Display for Steps {
+    /// All in one line: `hover button "Save"; wait 1s`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (at, told) in self.all.iter().enumerate() {
+            let between = if at > 0 { "; " } else { "" };
+            write!(f, "{between}{}", told.text)?;
+        }
+        Ok(())
+    }
+}
+
 impl Steps {
     /// Whether a text begins with the name of an action.
     pub fn is_action(text: &str) -> bool {
