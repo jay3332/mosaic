@@ -58,7 +58,7 @@ export struct Regex {
     if reader.at < reader.chars.count {
       return reader.wrong(reader.at, "There is no “(” for this “)”. For the character itself, write “\\)”.")
     }
-    return .ok(Regex(pattern, reader.names, planned(part, reader.sets.keys, reader.names.count * 2)))
+    return .ok(Regex(pattern, reader.names, planned(part, reader.sets, reader.names.count * 2)))
   }
 
   /// The pattern that fits only this text: `Regex.escape("1+1")` is `"1\\+1"`.
@@ -271,17 +271,19 @@ export struct RegexScan {
   /// Where each step leads.
   ways: List<List<int>>
   states: List<List<int>>
-  numbers: Map<List<int>, int>
+  /// The number of each state by its numbers as a text.
+  numbers: Map<string, int>
   /// For each state and each kind, 4 times the next state. 1 is added when the goal was reached before the character, and 2 when nothing has begun
   /// that isn't over. -1 as long as nobody has asked.
   table: List<int>
 
   /// The number of a state.
   mutating func number(state: List<int>, width: int) -> int {
-    if let known = numbers[state] { return known }
+    let key = as_key(state)
+    if let known = numbers[key] { return known }
     let new = states.count
     states.push(state)
-    numbers[state] = new
+    numbers[key] = new
     for _ in 0..<width { table.push(-1) }
     return new
   }
@@ -310,7 +312,9 @@ export struct RegexScan {
       var bits = from[i]
       var step = i * 31 - 31
       while bits != 0 {
-        if bits & 1 == 1 { open.append(ways[step]) }
+        if bits & 1 == 1 {
+          for way in ways[step] { open.push(way) }
+        }
         bits = bits >> 1
         step += 1
       }
@@ -351,14 +355,14 @@ export struct RegexScan {
   }
 
   /// Whether so many states are known that they take too much memory.
-  func is_full() -> bool = table.count + states.count * states[0].count > 300000
+  func is_full() -> bool = table.count + states.count * states[0].count > 1000000
 
   /// With the first entries of the table, so that most searches find all that they need. More would make the program larger.
   func prepared(plan: RegexPlan, begins: List<int>) -> RegexScan {
     var scan = self
     for b in begins { scan.enter(plan, b, plan.sides[0]) }
     var state = 1
-    while state < scan.states.count && scan.table.count < most_prepared {
+    while state < scan.states.count && scan.table.count * plan.steps.count < most_prepared {
       for kind in 0..<plan.width { scan.grow(plan, state, kind) }
       state += 1
     }
@@ -587,8 +591,8 @@ enum Sign {
 
 /// The most steps of a pattern.
 const most_steps: int = 20000
-/// How large the tables get before a search.
-const most_prepared: int = 500
+/// How much is prepared: the product of the steps of a pattern and the entries of a table.
+const most_prepared: int = 10000
 /// The most brackets inside of each other.
 const most_depth: int = 200
 
@@ -599,7 +603,9 @@ struct Reader {
   at: int = 0
   depth: int = 0
   names: List<string> = [""]
-  sets: Map<CharSet, int> = [:]
+  sets: List<CharSet> = []
+  /// The number of each set by its numbers as a text.
+  known: Map<string, int> = [:]
 
   func wrong<T>(start: int, message: string, end: int? = none) -> Result<T, RegexError> =
     .error(RegexError(message, start, end ?? min(start + 1, chars.count)))
@@ -615,9 +621,11 @@ struct Reader {
 
   /// A character of this set.
   mutating func one(set: CharSet) -> Part {
-    let number = sets[set] ?? sets.count
-    sets[set] = number
-    return Part(.one(number), 1)
+    let key = "${as_key(set.ranges)} ${set.words} ${set.is_negated}"
+    if let number = known[key] { return Part(.one(number), 1) }
+    known[key] = sets.count
+    sets.push(set)
+    return Part(.one(sets.count - 1), 1)
   }
 
   /// Parts with `|` between them, up to a `)` or the end.
@@ -646,7 +654,11 @@ struct Reader {
 
   func size_of(parts: List<Part>) -> Result<int, RegexError> {
     let size = parts.fold(1, (sum, part) => sum + part.size)
-    return if size > most_steps { wrong(0, "This pattern is too large.", at) } else { .ok(size) }
+    return if size > most_steps {
+      wrong(0, "This pattern is too large: it has more than 20,000 steps.", at)
+    } else {
+      .ok(size)
+    }
   }
 
   /// One part without what repeats it, or `none` for settings such as `(?i)`.
@@ -794,7 +806,7 @@ struct Reader {
       }
       at += 1
       match c {
-        case ')' => return .ok(true)
+        case ')' if at > start + 3 => return .ok(true)
         case ':' => return .ok(false)
         case '-' if is_on { is_on = false }
         case 'i' { flags.ignore_case = is_on }
@@ -863,6 +875,13 @@ struct Reader {
         "“\\$c” isn't there. “\\w” has the letters, marks and digits of all languages.",
         at,
       )
+      case '<' | '>' {
+        return wrong(
+          start,
+          "“\\$c” isn't there. The edge of a word is “\\b”, and the character itself is “$c”.",
+          at,
+        )
+      }
       case _ if c.is_letter() || c.is_digit() =>
         return wrong(start, "“\\$c” means nothing. For the character itself, write “$c”.", at)
       case _ => return .ok(.char(c))
@@ -980,6 +999,8 @@ func outside(ranges: List<int>) -> List<int> {
 struct Builder {
   steps: List<RegexStep> = [.passes]
   ways: List<List<int>> = [[]]
+  /// Steps that take a character, by their set and where they lead.
+  known: Map<string, int> = [:]
 
   mutating func add(step: RegexStep, to: List<int>) -> int {
     steps.push(step)
@@ -990,7 +1011,14 @@ struct Builder {
   /// Adds a part that leads to the step `next`, and gives its first step.
   mutating func build(part: Part, next: int) -> int {
     match part.what {
-      case one(set) => return add(.takes(set), [next])
+      case one(set) {
+        // What ends in the same way is there only once: many words are fast.
+        let key = "$set,$next"
+        if let step = known[key] { return step }
+        let step = add(.takes(set), [next])
+        known[key] = step
+        return step
+      }
       case place(place) => return add(.needs(place), [next])
       case row(parts) {
         var first = next
@@ -1029,6 +1057,15 @@ struct Builder {
     add(.passes, if is_greedy { [first, next] } else { [next, first] })
 }
 
+/// Numbers as a text, to find them in a map. 0 is left out, because most of a large state is that.
+func as_key(numbers: List<int>) -> string {
+  var out = ""
+  for (i, n) in numbers.enumerated() {
+    if n != 0 { out += "$i:$n " }
+  }
+  return out
+}
+
 /// Prepares everything for looking.
 func planned(part: Part, sets: List<CharSet>, slots: int) -> RegexPlan {
   var builder = Builder()
@@ -1045,7 +1082,7 @@ func planned(part: Part, sets: List<CharSet>, slots: int) -> RegexPlan {
     sets,
     has_edges: steps.any(s => s == .needs(.word_edge) || s == .needs(.no_word_edge)),
     has_lines: steps.any(s => s == .needs(.line_start) || s == .needs(.line_end)),
-    numbers: [[if has_places { 1 } else { 0 }, -1]: 0],
+    known: [[if has_places { 1 } else { 0 }]],
   )
   let has_words = kinds.has_edges || sets.any(s => s.words != 0)
   var borders = [0, 10, 11]
@@ -1054,10 +1091,14 @@ func planned(part: Part, sets: List<CharSet>, slots: int) -> RegexPlan {
   }
   borders = borders.sorted()
   borders = borders.indices.filter(i => i == 0 || borders[i] != borders[i - 1]).map(i => borders[i])
-  let ascii = (0..127).map(code => char.from_code(code) ?? ' ').map(c => (c.code, has_words && is_word(c)))
-  var of_ascii: List<int> = []
-  for (code, is_word) in ascii {
-    of_ascii.push(kinds.number(borders[last_below(borders, code)], is_word))
+  var ascii: List<int> = []
+  var border = 0
+  var last = (-1, false)
+  for code in 0..127 {
+    while border + 1 < borders.count && borders[border + 1] <= code { border += 1 }
+    let here = (border, has_words && is_word(char.from_code(code) ?? ' '))
+    ascii.push(if here == last { ascii[code - 1] } else { kinds.number(code, here.1) })
+    last = here
   }
   var others: List<int> = []
   for (i, code) in borders.enumerated() {
@@ -1067,26 +1108,25 @@ func planned(part: Part, sets: List<CharSet>, slots: int) -> RegexPlan {
     }
   }
 
-  let width = kinds.numbers.count
+  let width = kinds.known.count
   var accepts = List.filled(sets.count * width, false)
-  for (kind, signature) in kinds.numbers.keys.enumerated() {
-    for set in signature.drop(1) {
-      if set >= 0 { accepts[set * width + kind] = true }
-    }
+  for (kind, signature) in kinds.known.enumerated() {
+    for set in signature.drop(1) { accepts[(set - 1) * width + kind] = true }
   }
   let dead = List.filled((steps.count + 30) / 31 + 1, 0)
-  let forward = RegexScan(false, ways, states: [dead], numbers: [dead: 0], table: List.filled(width, 0))
+  let forward =
+    RegexScan(false, ways, states: [dead], numbers: [as_key(dead): 0], table: List.filled(width, 0))
   let plan = RegexPlan(
     steps,
     start,
     slots,
     width,
-    ascii: of_ascii,
+    ascii: ascii,
     borders: borders,
     others: others,
     has_words: has_words,
     accepts: accepts,
-    sides: kinds.numbers.keys.map(s => s[0]),
+    sides: kinds.known.map(s => s[0]),
     forward: forward,
     backward: forward.with(is_backward: true, ways: back),
   )
@@ -1101,8 +1141,10 @@ struct Kinds {
   sets: List<CharSet>
   has_edges: bool
   has_lines: bool
-  /// The side of each kind and the numbers of its sets, in the order of the kinds.
-  numbers: Map<List<int>, int>
+  /// The side of each kind, and the numbers of its sets plus 1.
+  known: List<List<int>>
+  /// The number of each kind by these as a text.
+  numbers: Map<string, int> = [:]
 
   mutating func number(code: int, is_word: bool) -> int {
     var signature = [if has_lines && code == 10 { 2 } else if has_edges && is_word { 3 } else { 0 }]
@@ -1111,11 +1153,13 @@ struct Kinds {
       for r in 0..<set.ranges.count / 2 {
         if code >= set.ranges[2 * r] && code <= set.ranges[2 * r + 1] { is_in = true }
       }
-      if is_in != set.is_negated { signature.push(i) }
+      if is_in != set.is_negated { signature.push(i + 1) }
     }
-    let number = numbers[signature] ?? numbers.count
-    numbers[signature] = number
-    return number
+    let key = as_key(signature)
+    if let number = numbers[key] { return number }
+    numbers[key] = known.count
+    known.push(signature)
+    return known.count - 1
   }
 }
 

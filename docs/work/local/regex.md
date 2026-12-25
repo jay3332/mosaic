@@ -1,6 +1,6 @@
 # patterns for texts
 Status: working
-Updated: 2026-12-25 01:32 UTC
+Updated: 2026-12-25 01:52 UTC
 Paths: this report, `std/core/regex.mos` and its tests
 
 ## Done
