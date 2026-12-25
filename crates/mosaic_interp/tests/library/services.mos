@@ -163,3 +163,24 @@ test "a test sees where it has gone when it looks at the screen" {
   router.back()
   expect view.text.contains("/ false")
 }
+
+service steps {
+  state n = 0
+  func add() { n += 1 }
+}
+
+component Follows {
+  consume steps
+  event reached(n: int)
+  watch steps.n { reached(steps.n) }
+  Text("n is ${steps.n}")
+}
+
+test "a view shows what the test has changed itself, and has heard of it" {
+  let view = render Follows()
+  steps.add()
+  expect view.events == [.reached(1)]
+  steps.add()
+  expect view.text == "n is 2"
+  expect view.events == [.reached(1), .reached(2)]
+}
