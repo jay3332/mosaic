@@ -249,7 +249,7 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
     let missing = missing.collect();
     let address = match play.subject {
         Subject::App(address) => address,
-        Subject::Component { .. } => None,
+        Subject::Component { .. } | Subject::Test { .. } => None,
     };
     let id = play.program.app.as_ref().map(|app| app.id.clone());
     let id = id
@@ -354,7 +354,9 @@ pub fn title(workspace: &Workspace, subject: &Subject) -> String {
         {
             name.clone()
         }
-        Subject::Component { name, .. } => format!("{name} of {package}"),
+        Subject::Component { name, .. } | Subject::Test { name, .. } => {
+            format!("{name} of {package}")
+        }
     }
 }
 
@@ -389,13 +391,13 @@ pub fn hello(workspace: &Workspace, subject: &Subject) -> Hello {
             let what = file.and_then(inside).unwrap_or_else(|| path.clone());
             (name.clone(), what)
         }
-        (Subject::App(_), Some((name, file))) => {
+        (Subject::App(_) | Subject::Test { .. }, Some((name, file))) => {
             // The folder says it all if there is a package.
             let is_package = workspace.package().manifest.is_some();
             let what = inside(file).filter(|_| !is_package);
             (name, what.unwrap_or_default())
         }
-        (Subject::App(_), None) => (workspace.name(), String::new()),
+        (Subject::App(_) | Subject::Test { .. }, None) => (workspace.name(), String::new()),
     };
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     Hello {

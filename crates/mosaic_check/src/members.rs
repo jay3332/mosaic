@@ -456,6 +456,7 @@ impl<'a> Checker<'a> {
                         && self.applies(&member, Some(at), written, env).is_ok()
                     {
                         names.push(member.name);
+                        self.used.lacks_icons |= self.is_part(member.span.file);
                     }
                 }
             }

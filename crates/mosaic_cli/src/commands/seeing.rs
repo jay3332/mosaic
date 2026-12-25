@@ -5,7 +5,7 @@
 //! [`refused`], and ask [`has_its_own`] for a program that is running.
 
 use mosaic_tools::live::{self, Meant};
-use mosaic_tools::stage::{Refusal, Seen, Setting, Surroundings};
+use mosaic_tools::stage::{self, Refusal, Seen, Setting, Surroundings};
 use mosaic_tools::{Exit, Failure, Workspace};
 
 use crate::arguments::{Argument, Call, Opt, Value};
@@ -28,6 +28,14 @@ pub const LIVE: Opt = Opt {
     letter: None,
     about: "The program that is running and was started from this file or folder, or from here",
     value: None,
+};
+
+/// Says that a test is meant.
+pub const TEST: Opt = Opt {
+    name: "test",
+    letter: None,
+    about: "What this test has on the screen at its end, or where it fails: its name, or a part that no other has",
+    value: Some(Value::Word("name", complete::tests)),
 };
 
 /// How many options there are for what is around a program.
@@ -88,10 +96,19 @@ const fn is(a: Setting, b: Setting) -> bool {
     a.len() == b.len()
 }
 
-/// The program that is meant.
+/// The program that is meant, or the test in it.
 pub fn open(call: &Call) -> Result<Meant, Failure> {
     let words = call.names();
-    live::open(words.first().map(String::as_str), call.has(LIVE.name))
+    let what = words.first().map(String::as_str);
+    let Some(test) = call.value(TEST.name) else {
+        return live::open(what, call.has(LIVE.name));
+    };
+    if call.has(LIVE.name) || what.is_some_and(live::is_number) {
+        let message = "a test runs by itself, and not in a program that is running";
+        return Err(Failure::usage(message).hint("Leave out what names the program."));
+    }
+    let (workspace, subject) = stage::open_test(what, &test)?;
+    Ok(Meant::Stage(Box::new(workspace), subject))
 }
 
 /// A program that is running has its own window, colors and language, so nobody can ask for others.

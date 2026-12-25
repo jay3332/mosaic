@@ -249,7 +249,7 @@ pub(crate) struct Checker<'a> {
     /// Mistakes in how files are written.
     pub broken: Broken,
     /// What the program uses of the library, where that decides what is checked.
-    pub used: crate::used::Used,
+    pub used: crate::used::Used<'a>,
     /// Members of extensions of types that don't exist. They are missing where they were meant to be.
     pub homeless: Set<Symbol>,
     /// How many parts each type has.
@@ -443,6 +443,9 @@ impl<'a> Checker<'a> {
             self.unused_declarations();
         }
         self.finish_diagnostics();
+        if self.used.lacks_icons {
+            return None;
+        }
         self.assets.extend(self.project.fonts());
         let checked = Checked {
             program: self.program,

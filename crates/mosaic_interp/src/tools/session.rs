@@ -16,7 +16,7 @@ use super::sample::sample;
 use crate::context::Outside;
 use crate::data::Data;
 use crate::platform::Platform;
-use crate::runtime::{Restored, Snapshot, Turn, Usual};
+use crate::runtime::{Restored, Seat, Snapshot, Turn, Usual};
 use crate::testing::{self, Act, Item};
 use crate::value::Theme;
 use crate::{Code, Cx, Look, Options, Runtime, Trap, Value};
@@ -101,6 +101,7 @@ struct From<'a> {
     with_loads: bool,
     now: f64,
     numbers: u64,
+    seats: Vec<Seat>,
 }
 
 impl Session {
@@ -158,6 +159,52 @@ impl Session {
         }
     }
 
+    /// Runs a test of the program, and stays where its last line has left everything, or where it has failed: why is in
+    /// [`stopped`](Self::stopped) then. What it has rendered are the windows, of which there may be none.
+    ///
+    /// The test runs as it always does, but with the theme, the tokens and the services of the setup. Whoever wants to see another size or
+    /// other colors changes them afterwards. The session has the time of the test, so [`advance`](Self::advance) is for the clock of the
+    /// window. The platform should be one like [`Memory`](crate::platform::Memory), and a new one each time.
+    ///
+    /// # Errors
+    /// When the setup names something that doesn't exist or doesn't fit.
+    pub fn after_test(
+        program: Rc<Program>,
+        test: usize,
+        platform: &dyn Fn() -> Box<dyn Platform>,
+        setup: Setup,
+        options: Options,
+    ) -> Result<Self, Wrong> {
+        let start = || {
+            let mut runtime = Runtime::new(program.clone(), platform(), options.clone());
+            runtime.want_names();
+            surround(&mut runtime, &program, &setup)?;
+            Ok(runtime)
+        };
+        let mut runtime = start()?;
+        runtime.run_test_until_end(test);
+        if runtime.stopped().is_none() && runtime.has_last_words() {
+            // At its end a test removes what is to be seen here, so another one finds out whether that fails.
+            if let Err(trap) = start()?.run_test(test) {
+                runtime.fail_test(trap);
+            }
+        }
+        let window = runtime.windows().next().unwrap_or(0);
+        // That is what windows of tests have.
+        let setup = Setup {
+            scale: 1.0,
+            ..setup
+        };
+        Ok(Self {
+            runtime,
+            program,
+            setup,
+            options,
+            window,
+            steps: None,
+        })
+    }
+
     fn begin(
         program: Rc<Program>,
         platform: Box<dyn Platform>,
@@ -183,6 +230,7 @@ impl Session {
         if let Some(from) = from {
             runtime.keep(from.snapshot, from.with_loads);
             runtime.count_from(from.numbers);
+            runtime.take_seats(from.seats.clone());
         }
         match comp {
             Some(comp) => {
@@ -199,24 +247,20 @@ impl Session {
             window: 0,
             steps: None,
         };
-        session.fit();
+        session.fit(None);
         let _ = session.runtime.settle_now();
         Ok(session)
     }
 
-    /// Tells every window how large it is.
-    fn fit(&mut self) {
-        let input = self.sized();
+    /// Tells every window how large it is: as it was, or all of them like this.
+    fn fit(&mut self, size: Option<Size>) {
         for window in self.runtime.windows().collect::<Vec<_>>() {
-            self.runtime.input(window, input.clone());
-        }
-    }
-
-    fn sized(&self) -> Input {
-        Input::Resize {
-            size: self.setup.size,
-            scale: self.setup.scale,
-            insets: [0.0; 4],
+            let input = Input::Resize {
+                size: size.unwrap_or(self.runtime.window_size(window)),
+                scale: self.setup.scale,
+                insets: [0.0; 4],
+            };
+            self.runtime.input(window, input);
         }
     }
 
@@ -293,7 +337,10 @@ impl Session {
 
     pub(super) fn pass(&mut self, ms: f64) -> Result<(), Trap> {
         self.is_running()?;
-        self.runtime.pass(ms)
+        match self.runtime.has_test() {
+            true => self.runtime.pass_in(self.window, ms),
+            false => self.runtime.pass(ms),
+        }
     }
 
     /// Changes a property of the component that is shown, or a state of any instance: `App/Page/[2]/Row.draft`, with its path as in a
@@ -367,14 +414,14 @@ impl Session {
     pub fn rescale(&mut self, scale: f32) {
         if self.setup.scale != scale {
             self.setup.scale = scale;
-            self.fit();
+            self.fit(None);
             let _ = self.runtime.settle_now();
         }
     }
 
     pub(super) fn resize_now(&mut self, size: Size) {
         self.setup.size = size;
-        self.fit();
+        self.fit(Some(size));
         let _ = self.runtime.settle_now();
     }
 
@@ -437,11 +484,17 @@ impl Session {
         let (window, now) = (self.window, self.runtime.time_now());
         let is_traced = self.runtime.is_recorded();
         let turns = self.runtime.take_turns();
+        // A snapshot says nothing about windows. Going back to one opens all of them, as at the start.
+        let seats = match with_loads {
+            true => Vec::new(),
+            false => self.runtime.seats(),
+        };
         let from = From {
             snapshot,
             with_loads,
             now,
             numbers: self.runtime.numbers(),
+            seats,
         };
         let mut next = Self::begin(
             program,
@@ -635,6 +688,11 @@ impl Session {
         self.runtime.at_rest(self.window, look)
     }
 
+    /// Whether the window has dark colors, because the person prefers them or a test has asked for them.
+    pub fn is_dark(&self) -> bool {
+        self.runtime.is_dark_in(self.window)
+    }
+
     /// Where the `router` of the program is: `/message/1`. Nothing if it doesn't use it.
     pub fn place(&self) -> Option<String> {
         self.runtime.place()
@@ -695,7 +753,7 @@ impl testing::Window for Session {
     }
 
     fn pass(&mut self, by: f64) -> Result<(), Trap> {
-        self.runtime.pass(by)
+        Session::pass(self, by)
     }
 }
 

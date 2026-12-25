@@ -16,14 +16,6 @@ define_index! {
     PackageId;
 }
 
-/// Files of the standard library, parsed once for the whole process. They have the first ids in every project.
-static PARSED_STD: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
-    let files = STD.iter().enumerate();
-    files
-        .map(|(i, (_, text))| Arc::new(mosaic_syntax::parse(FileId(i as u32), text)))
-        .collect()
-});
-
 /// A package: a folder with modules.
 #[derive(Clone, Debug)]
 pub(crate) struct Package {
@@ -51,8 +43,9 @@ pub(crate) struct File {
     pub package: PackageId,
     /// Below the source root: `cards/track_row.mos`.
     pub path: String,
-    /// Made at the first use, and again after a change.
-    parsed: OnceLock<Arc<Parsed>>,
+    /// Made at the first use, and again after a change. Copies of a project share it, so the library is parsed once for the
+    /// whole process.
+    parsed: Arc<OnceLock<Arc<Parsed>>>,
     /// Taken out again. Ids stay as they are.
     removed: bool,
 }
@@ -95,7 +88,7 @@ impl Default for Project {
 }
 
 impl Project {
-    /// A project with nothing but the standard library.
+    /// A project with nothing but the standard library, whose files have the first ids in every project.
     pub fn new() -> Self {
         static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
         ONLY_STD.clone()
@@ -194,12 +187,9 @@ impl Project {
         let file = File {
             package,
             path: path.into(),
-            parsed: OnceLock::new(),
+            parsed: Arc::default(),
             removed: false,
         };
-        if package == STD_PACKAGE {
-            let _ = file.parsed.set(PARSED_STD[id.0 as usize].clone());
-        }
         let ix = self.files.push(file);
         debug_assert_eq!(ix.0, id.0);
         id
@@ -259,7 +249,7 @@ impl Project {
         let entry = &mut self.files[FileIx(file.0)];
         entry.removed &= !is_module;
         if *self.sources.file(file).text != *text {
-            entry.parsed = OnceLock::new();
+            entry.parsed = Arc::default();
             self.sources.update(file, text);
         }
     }
@@ -356,6 +346,11 @@ impl Project {
         self.files[FileIx(file.0)].package == STD_PACKAGE
     }
 
+    /// Whether a file has the icons of the library. They are half of its text.
+    pub(crate) fn has_icons(&self, file: FileId) -> bool {
+        self.is_std(file) && self.files[FileIx(file.0)].path.starts_with("icons/")
+    }
+
     /// Tokens, comments and syntax tree of a file.
     pub fn parsed(&self, file: FileId) -> &Arc<Parsed> {
         let text = &self.sources.file(file).text;
@@ -375,8 +370,18 @@ impl Project {
 
     /// Parses every file that hasn't been, on several threads when that pays off.
     pub fn parse_all(&self) {
-        let mut todo: Vec<(usize, FileId)> = self
-            .files()
+        self.parse(self.files());
+    }
+
+    /// The same for some of the files. Those of the library come first, one after the other, so that names are met in the same
+    /// order each time: their numbers say which comes first where a program is written.
+    pub(crate) fn parse(&self, files: impl Iterator<Item = FileId>) {
+        let (library, own): (Vec<_>, Vec<_>) = files.partition(|file| self.is_std(*file));
+        for file in library {
+            self.parsed(file);
+        }
+        let mut todo: Vec<(usize, FileId)> = own
+            .into_iter()
             .filter(|f| self.files[FileIx(f.0)].parsed.get().is_none())
             .map(|f| (self.sources.file(f).text.len(), f))
             .collect();

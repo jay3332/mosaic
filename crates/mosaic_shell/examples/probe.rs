@@ -8,7 +8,7 @@
 //! - `PROBE_SAVE=shot.ppm`: write what was presented last when it ends. `PROBE_SAVE=shot.png` writes a PNG.
 //! - `PROBE_WINDOWS=2`: open that many windows.
 //! - `PROBE_SIZE=400x300`, `PROBE_FIXED=1`, `PROBE_BARE=1`, `PROBE_CLEAR=1`, `PROBE_FULL=1`, `PROBE_MAX=1`: size, not resizable, no title bar,
-//!   transparent, full screen, maximized.
+//!   transparent, full screen, maximized. `PROBE_SIZE=usual` is what a window has when nobody says a size.
 //! - `PROBE_TITLE=text`: what the windows are called.
 //! - `PROBE_AT=100,80`: where the content of the windows goes.
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
@@ -194,7 +194,10 @@ fn pack([r, g, b]: [u8; 3], alpha: u8, format: PixelFormat) -> u32 {
 
 impl Probe {
     fn open(&mut self, cx: &mut Shell) {
-        let size = variable("PROBE_SIZE").as_deref().and_then(size);
+        let size = variable("PROBE_SIZE").and_then(|given| match given.as_str() {
+            "usual" => Some(WindowOptions::default().size),
+            given => size(given),
+        });
         let options = WindowOptions {
             title: variable("PROBE_TITLE")
                 .unwrap_or_else(|| format!("Probe {}", self.windows.len() + 1)),

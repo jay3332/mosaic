@@ -92,11 +92,20 @@ pub(super) const TABLE: &Table = &[
         "system.platform",
         Now(|cx, _| Ok(cx.platform().name().into())),
     ),
-    ("window.close", act!(|cx, _a| cx.platform().close_window(0))),
+    (
+        "window.close",
+        act!(|cx, _a| {
+            let window = cx.window();
+            cx.platform().close_window(window);
+        }),
+    ),
     ("window.open_url", Now(open_url)),
     (
         "window.set_title",
-        act!(|cx, a| cx.platform().set_title(0, a[0].as_str())),
+        act!(|cx, a| {
+            let window = cx.window();
+            cx.platform().set_title(window, a[0].as_str());
+        }),
     ),
 ];
 

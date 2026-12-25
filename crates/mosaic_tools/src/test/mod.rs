@@ -15,7 +15,7 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span, obj};
 use mosaic_interp::tools::{Outcome, TestOptions, TestResult, run_tests};
-use mosaic_interp::{Code, Warning};
+use mosaic_interp::{Code, Trap, Warning};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -28,9 +28,9 @@ use crate::style::{Style, printable};
 use crate::workspace::Workspace;
 
 /// Steps after which a test counts as endless. That is some seconds. The time itself doesn't count, because it isn't the same on every machine.
-const STEPS: u64 = 500_000_000;
+pub(crate) const STEPS: u64 = 500_000_000;
 /// What every test has in place of `clock` and `random`, whether the program names them or not.
-const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
+pub(crate) const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
 /// As many lines of a window as a text shows.
 const LINES: usize = 40;
 /// As many characters of a value as a text shows.
@@ -90,7 +90,7 @@ pub fn run(
         && !own.is_empty()
         && !own.iter().any(|name| name.contains(filter))
     {
-        return Err(no_such_test(workspace, &own, filter).into());
+        return Err(no_such_test(&workspace.name(), &own, filter).into());
     }
     let subject = format!("{}, {}", workspace.name(), count(files.len(), "file"));
     let mut tested = Tested {
@@ -107,11 +107,7 @@ pub fn run(
     if own.is_empty() {
         return Ok(tested);
     }
-    let folders = files.iter().filter_map(|file| {
-        let folder = workspace.place(*file)?.parent()?;
-        Some((*file, folder.to_owned()))
-    });
-    let folders: HashMap<FileId, PathBuf> = folders.collect();
+    let folders = folders(workspace, &files);
     let options = TestOptions {
         filter: filter.map(str::to_owned),
         files,
@@ -173,22 +169,42 @@ fn program(workspace: &Workspace, files: &[FileId]) -> Result<Program, Refusal> 
     Ok(opt(program, &OptOptions::default()))
 }
 
-fn no_such_test(workspace: &Workspace, all: &[&str], filter: &str) -> Failure {
-    let name = workspace.name();
-    let failure = Failure::usage(format!("no test of {name} has `{filter}` in its name"));
-    if let Some(close) = closest(filter, all.iter().copied()) {
-        return failure.hint(format!("Is it `{close}`?"));
+/// That no test of a package or a file has this in its name.
+pub(crate) fn no_such_test(of: &str, all: &[&str], filter: &str) -> Failure {
+    let failure = Failure::usage(format!("no test of {of} has `{filter}` in its name"));
+    match closest(filter, all.iter().copied()) {
+        Some(close) => failure.hint(format!("Is it `{close}`?")),
+        None => failure.hint(there_are(all.len(), &listed(all))),
     }
-    let named: Vec<String> = all
-        .iter()
-        .take(LISTED)
-        .map(|name| format!("`{name}`"))
-        .collect();
+}
+
+/// The names of tests in a message: `a long name`, `no name` and 3 more.
+pub(crate) fn listed(all: &[&str]) -> String {
+    let named = all.iter().take(LISTED).map(|name| format!("`{name}`"));
+    let named: Vec<String> = named.collect();
     let more = match all.len().saturating_sub(LISTED) {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
-    failure.hint(there_are(all.len(), &(named.join(", ") + &more)))
+    named.join(", ") + &more
+}
+
+/// The folder of each of some files, where the pictures are that tests compare with.
+pub(crate) fn folders(workspace: &Workspace, files: &[FileId]) -> HashMap<FileId, PathBuf> {
+    let folders = files.iter().filter_map(|file| {
+        let folder = workspace.place(*file)?.parent()?;
+        Some((*file, folder.to_owned()))
+    });
+    folders.collect()
+}
+
+/// What stopped a test, for people.
+pub(crate) fn what(trap: &Trap) -> &str {
+    match (trap.code(), trap.sides()) {
+        (Code::TestExpect, _) | (_, Some(_)) => "this isn't true",
+        (Code::Interrupted, _) => "this doesn't end, or needs far too long",
+        _ => trap.message(),
+    }
 }
 
 impl Tested {
@@ -207,14 +223,9 @@ impl Tested {
             return None;
         };
         let trap = &failure.trap;
-        let message = match (trap.code(), trap.sides()) {
-            (Code::TestExpect, _) | (_, Some(_)) => "this isn't true".to_owned(),
-            (Code::Interrupted, _) => "this doesn't end, or needs far too long".to_owned(),
-            _ => trap.message().to_owned(),
-        };
         let span = trap.span().filter(|span| *span != Span::default());
         let span = span.unwrap_or(result.span);
-        let mut found = Diagnostic::error(trap.code().name(), span, message);
+        let mut found = Diagnostic::error(trap.code().name(), span, what(trap));
         let has = |block: &Span, inner: Span| {
             block.file == inner.file && block.start <= inner.start && inner.end <= block.end
         };
@@ -446,7 +457,7 @@ fn lines(out: &mut String, text: &str) {
 }
 
 /// Both sides of a comparison. Of long ones only the part around the first difference.
-fn apart(left: &str, right: &str) -> (String, String) {
+pub(crate) fn apart(left: &str, right: &str) -> (String, String) {
     let is_long = |text: &str| text.chars().count() > VALUE;
     if !is_long(left) && !is_long(right) {
         return (left.to_owned(), right.to_owned());

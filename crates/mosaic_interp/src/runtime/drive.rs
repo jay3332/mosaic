@@ -50,6 +50,10 @@ impl Runtime {
     /// Lets the program go on until there is nothing more to do at this time.
     pub(crate) fn settle_now(&mut self) -> Result<(), Trap> {
         self.enter();
+        if self.has_test() {
+            // Its windows go by the clock of the test.
+            return self.run_until_idle();
+        }
         for _ in 0..MOMENTS {
             let mut went_on = self.go_on_with_known();
             went_on |= self.go_on_with_work(None);
@@ -86,8 +90,7 @@ impl Runtime {
 
     fn picture_of(&mut self, window: u32) {
         let next = self.frame(window, self.time).next;
-        let window = &mut self.windows[window as usize];
-        (window.next, window.is_stale) = (next, false);
+        self.windows[window as usize].next = next;
     }
 
     /// When something happens without a cause from outside. Nothing if the program waits for one.

@@ -365,3 +365,43 @@ fn says_why_nothing_is_shown() {
         }
     }
 }
+
+/// Each test is a state that can be looked at.
+#[test]
+fn shows_what_a_test_reaches() {
+    let folder = package();
+    folder.write(
+        "src/cards_test.mos",
+        "import cards.{Card}\n\
+         test \"two cards\" {\n\
+           let small = render Card(name: \"Ana\") at (100px, 50px)\n\
+           let large = render Card(name: \"Bo\", count: 2) at (200px, 60px)\n\
+         }\n\
+         test \"wrong\" {\n\
+           let view = render Card(name: \"Cy\") at (100px, 50px)\n\
+           expect view.text == \"Cy\"\n\
+         }\n",
+    );
+    let (failed, blocks) = ask(&folder, "tree", obj! { "test" => "two cards" });
+    assert!(!failed, "{blocks:?}");
+    let text = blocks.concat();
+    assert!(
+        text.contains("Ana has 1") && text.contains("Bo has 2"),
+        "{text}"
+    );
+    let (_, blocks) = ask(&folder, "render", obj! { "test" => "two cards" });
+    let pictures: Vec<_> = blocks.iter().skip(1).step_by(2).collect();
+    assert_eq!(pictures, ["100x50", "200x60"]);
+    let (_, blocks) = ask(
+        &folder,
+        "render",
+        obj! { "test" => "wrong", "size" => "10,20" },
+    );
+    assert_eq!(blocks[1..], ["100x50"]);
+    assert!(blocks[0].contains("the test fails here"), "{blocks:?}");
+    let (failed, blocks) = ask(&folder, "tree", obj! { "test" => "too cards" });
+    assert!(
+        failed && blocks[0].contains("Is it `two cards`?"),
+        "{blocks:?}"
+    );
+}

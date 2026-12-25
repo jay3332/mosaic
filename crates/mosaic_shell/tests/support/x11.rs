@@ -29,6 +29,11 @@ impl Desktop {
 
     /// Starts a server, with a window manager if one is needed.
     pub fn start(name: &str, managed: bool) -> Option<Self> {
+        Self::with_screen(name, managed, "1000x700")
+    }
+
+    /// The same with a screen of another size than usual, such as `1920x1080`.
+    pub fn with_screen(name: &str, managed: bool, size: &str) -> Option<Self> {
         if !installed(&["Xvfb", "xdotool", "import"]) || (managed && !installed(&["openbox"])) {
             return None;
         }
@@ -41,7 +46,7 @@ impl Desktop {
                 "1",
                 "-screen",
                 "0",
-                "1000x700x24",
+                &format!("{size}x24"),
                 "-noreset",
                 "-nolisten",
                 "tcp",
