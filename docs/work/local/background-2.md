@@ -1,6 +1,6 @@
 # Work in the background, step 2 of `cores.md`
-Status: working
-Updated: 2026-12-25 06:55 UTC
+Status: ready
+Updated: 2026-12-25 15:02 UTC
 Paths: `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_prove`, `mosaic_fuzz`, `std/core`, `editors/`, chapters 2, 6 and 15, `skills/mosaic/references`, `docs/guide`
 
 ## Done
@@ -22,17 +22,17 @@ On the Mac, on top of the shared branch at `ab4539ea9`. What fails is compared w
 | Tests | Here | On `ab4539ea9` without this work |
 | --- | --- | --- |
 | `mosaic_interp` with `check` | all pass, also `library` with the ten tests about works | passes |
-| `mosaic_check` | @@CHECK@@ | the same cases |
-| `mosaic_syntax`, `mosaic_ir` | @@SYNTAX@@ | |
-| `mosaic_fuzz` | @@FUZZ@@ | passes |
-| `mosaic_tools`, `mosaic_lsp` | @@TOOLS@@ | @@TOOLSGH@@ |
-| `mosaic_prove` with `check` | @@PROVE@@ | `checkout` and `messages` fail there too |
-| `mosaic_js`; of `mosaic_c` only `--lib` and `golden` | @@JS@@ | |
+| `mosaic_check` | `golden` fails in 6 cases and `certain` with one new kind, `type.unknown_member`. All cases of `background` pass | the same cases |
+| `mosaic_syntax`, `mosaic_ir` | pass, but for `repeated_pieces`, which compares times: it failed at a load of 100 and passed in two of three runs after that. Nothing in `mosaic_syntax` is changed here | |
+| `mosaic_fuzz` | all pass | passes |
+| `mosaic_tools`, `mosaic_lsp` | four of `mosaic_tools` fail: `what_is_offered_is_proved`, `problems_are_told_where_they_are_written`, `what_is_shown`, `closed_layers_are_not_on_the_screen`. `mosaic_lsp` passes | the same four |
+| `mosaic_prove` with `check` | `background`, `states`, `agree`, `spec` and the others pass. `checkout`, `messages` and `library` fail | the same three. For `library` that was tried on the Mac: the same 5 examples and the same 15 components of the library |
+| `mosaic_js`; of `mosaic_c` only `--lib` and `golden` | all pass | |
 
 - **Random programs**: 6,000 programs with interfaces, 3,000 of them with works in nearly each. The interpreter, its optimized forms and the program as a window agree about the works. Two mistakes were found that way and corrected: the expected type didn't reach the lambda, and the fuzzer's window ended before the last work arrived.
 - `mosaic_cli` with `--skip without_a_terminal`, at `de9f80a08`: all pass but the tests of the terminal below.
 - `docs/guide/check.py`, `skills/check.py` and `spec/check_grammar.py`: no problems. `spec/diagnostics.py` wrote its table anew.
-- Clippy with `-D warnings`: nothing in lines from here. In `mosaic_c`, `mosaic_prove/tests/layout.rs` and `mosaic_prove/tests/agree.rs` it finds something in lines of others.
+- Clippy with `-D warnings`: nothing in lines from here. In `mosaic_c`, `mosaic_js/src/css/setting.rs`, `mosaic_prove/tests/layout.rs` and `mosaic_prove/tests/agree.rs` it finds something in lines of others.
 - **Not done**: `quick-interp` wasn't measured before and after, because the Mac was at a load of 40 to 120 all day. The tests of `mosaic_c` that link whole programs didn't run here.
 
 ## Questions
@@ -68,6 +68,7 @@ None of them holds up the work: without an answer I build what is written last i
 **What others can correct.**
 
 - **`mosaic run` in the terminal doesn't always show that a program has stopped.** Under load, `running::an_endless_loop_is_stopped` and `running::stops_and_starts_again` wait 60 s for the message: 7 failures in 10 rounds with this work, 6 in 10 without it, at `de9f80a08`. No other test fails. It may be `Shown::frame` in `mosaic_preview/src/shown.rs`: it looks for a stop after the picture is made and takes `is_new` back in the same step, so a stop in a frame, and not in an input, would ask for no further one. That was only read, not tried.
+- `everything_in_the_library_fits` in `mosaic_prove` said nothing about the library on `ab4539ea9`, because the prover ended with a panic for a function of Rust without parameters (`exec/intrinsics.rs`). That is corrected here. Now it shows what was behind it: 15 components, among them `Divider`, `IconButton`, `Page` and `Rating`, for which it finds an example where something doesn't fit.
 - Four tests of `terminal/runs.rs` look for `src/main.mos:15:`. In the temporary folder of a Mac the path is so long that it is wrapped, so they fail there. With a short `TMPDIR` they pass, but for the mistake above.
 
 ## To go on
