@@ -1133,7 +1133,7 @@ fn a_long_row_of_values_stays_flat() {
             self.now -= 1;
         }
     }
-    let row = |count: i64, can_stop: bool| {
+    let row = |count: i32, can_stop: bool| {
         let mut b = Builder::new();
         b.func("f", &[("x", T::INT)], T::INT, |f| {
             let (mut last, mut stmts) = (f.param(0), Vec::new());

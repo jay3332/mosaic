@@ -92,7 +92,7 @@ pub fn for_each<R: Send>(count: usize, few: usize, work: impl Fn(usize) -> R + S
     let mut results: Vec<(usize, R)> = scope(|scope| {
         let start = |_| {
             let thread = Builder::new().stack_size(SHARED);
-            thread.spawn_scoped(scope, &some).ok()
+            thread.spawn_scoped(scope, some).ok()
         };
         let others: Vec<_> = (1..threads).map_while(start).collect();
         let mut done = some();
