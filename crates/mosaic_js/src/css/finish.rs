@@ -23,7 +23,7 @@ use super::theme::{Place, named_token};
 use super::value::{bare, token_in};
 use super::view::{Blocks, ViewId};
 use super::web::{AsksItself, Child, Count, Web};
-use super::when::take_lost;
+use super::when::make_room;
 use super::{Css, Leaf, Played, Sheet, Target, Toggle, Value, ViewCss};
 
 const RESET: &str = include_str!("../../runtime/reset.css");
@@ -49,10 +49,9 @@ const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 
 /// Everything about the views, before names are known.
 pub(super) fn finish(css: &Css<'_>) -> Sheet {
+    make_room(css.options.is_readable);
     let none = |_: CompId| None;
     let mut web = web(css, &none);
-    // Something else may have lost some before.
-    take_lost();
     // Without queries nobody asks for the own width.
     let _ = web.find_content();
     let mut queries = queries(css, &web);
@@ -186,7 +185,19 @@ impl Page<'_, '_, '_> {
             .collect();
         let asked: BTreeSet<&str> = views.iter().flat_map(asked).collect();
         let text = self.text(&used, &defaults, &names, &asked);
-        let too_much = self.web.too_much.borrow().iter().copied().collect();
+        let mut too_much = self.web.too_much.borrow().clone();
+        let lost = self.web.lost.borrow();
+        let text = if lost.is_empty() || !self.css.options.is_readable {
+            too_much.extend(&*lost);
+            text
+        } else {
+            let names: BTreeSet<&str> = lost.iter().map(|id| &*self.css.views[*id].name).collect();
+            let names = names.into_iter().collect::<Vec<_>>().join(", ");
+            format!(
+                "/* Some rules are missing, because there are so many ways to fill these views: {names}. A build for release has them all, or says that it can't. */\n{text}"
+            )
+        };
+        let too_much = too_much.into_iter().collect();
         Sheet {
             text,
             views,

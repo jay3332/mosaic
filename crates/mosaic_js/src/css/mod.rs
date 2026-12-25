@@ -34,6 +34,8 @@
 //! - If themes have different `motion.enter` or `motion.exit`, transitions without a motion of their own have that of the first theme.
 //! - A style can have so many conditions that depend on each other and on nothing else that no rules can be written for it. [`Sheet::too_much`] says for
 //!   which views that is so.
+//! - A view can be given very many views at different places in a program. A sheet that people read leaves out some rules for it then, and names it at the start:
+//!   it would have many megabytes otherwise.
 //! - Where themes set with `theme:` are in each other, tokens are always those of the nearest one. But a rule for `dark`, or for a token whose *kind* of value
 //!   differs between themes, asks only whether such a theme is anywhere around.
 //!

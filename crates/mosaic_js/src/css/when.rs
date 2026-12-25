@@ -133,15 +133,24 @@ pub(crate) type All = Vec<Term>;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct When(pub Vec<All>);
 
-/// More alternatives than there are in any program: a view that shows what it is given has one for each view that it is given somewhere.
+/// A condition can have so many alternatives. A view that shows what it is given has one for each view that it is given somewhere.
 const MOST: usize = 4096;
 
-/// The same for [`When::not`], which can have many more alternatives than its condition.
-const MOST_OF_NOT: usize = 256;
+/// The same in a build that people read, and for [`When::not`], which can have many more alternatives than its condition. A build for development still has
+/// everything that a component can be given and never is. With all alternatives, sheets of examples would have up to 25 MB there.
+const MOST_READABLE: usize = 256;
 
 thread_local! {
+    /// How many alternatives a condition can have now.
+    static ROOM: Cell<usize> = const { Cell::new(MOST) };
     /// An alternative was left out, because there were too many.
     static LOST: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Makes room for as many alternatives as a build has that people read, or as any other has.
+pub(crate) fn make_room(is_readable: bool) {
+    ROOM.set(if is_readable { MOST_READABLE } else { MOST });
+    LOST.set(false);
 }
 
 /// Whether a condition isn't right because it has too many alternatives. Says it once.
@@ -203,7 +212,7 @@ impl When {
         if self.0.iter().any(|other| covers(other, &all)) {
             return;
         }
-        if self.0.len() >= MOST {
+        if self.0.len() >= ROOM.get() {
             LOST.set(true);
             return;
         }
@@ -233,8 +242,8 @@ impl When {
     }
 
     /// Whether there is room for the alternatives of another one.
-    pub const fn can_take(&self, other: &Self) -> bool {
-        self.0.len() + other.0.len() <= MOST
+    pub fn can_take(&self, other: &Self) -> bool {
+        self.0.len() + other.0.len() <= ROOM.get()
     }
 
     /// Conditions that all hold exactly when this one doesn't.
@@ -251,9 +260,9 @@ impl When {
                 none = none.or(Self::always().and_term(&term.not()));
             }
             out = out.and(&none);
-            if out.0.len() > MOST_OF_NOT {
+            if out.0.len() > MOST_READABLE {
                 LOST.set(true);
-                out.0.truncate(MOST_OF_NOT);
+                out.0.truncate(MOST_READABLE);
             }
         }
         out

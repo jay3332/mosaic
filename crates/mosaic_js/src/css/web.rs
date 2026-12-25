@@ -196,6 +196,8 @@ pub(crate) struct Web<'a, 'p> {
     pub group: HashMap<ViewId, Vec<ViewId>>,
     /// Views with more conditions than anybody can write rules for. What is said about them isn't right.
     pub too_much: RefCell<BTreeSet<ViewId>>,
+    /// Views for which some rules are missing, because there are so many ways in which something in them can be there.
+    pub lost: RefCell<BTreeSet<ViewId>>,
 }
 
 /// A component whose width the browser can't be asked for.
@@ -238,6 +240,7 @@ impl<'a, 'p> Web<'a, 'p> {
             parents,
             group,
             too_much: RefCell::default(),
+            lost: RefCell::default(),
         }
     }
 
@@ -246,10 +249,10 @@ impl<'a, 'p> Web<'a, 'p> {
         self.too_much.borrow_mut().insert(view);
     }
 
-    /// The same if a condition had too many ways to hold since this was asked last.
+    /// Says that a view may have fewer rules than it needs, if a condition had too many ways to hold since this was asked last.
     pub fn give_up_if_lost(&self, view: ViewId) {
         if take_lost() {
-            self.give_up(view);
+            self.lost.borrow_mut().insert(view);
         }
     }
 
@@ -374,23 +377,22 @@ impl<'a, 'p> Web<'a, 'p> {
         let (blocks, whens) = self.conditions(view, props);
         let is_true =
             |on: &dyn Fn(usize) -> bool| is_true(&self.state_if(view, &blocks, &whens, on));
-        if whens.len() > MOST {
-            let same = |_: PropId, val: Option<&Val>| val.cloned();
-            let says = says(&blocks, &whens, props, &same);
-            let cases = Conditions::new(&whens).and_then(|all| all.cases(&says));
-            if let Some(cases) = cases {
-                return cases.iter().any(|case| is_true(&|i| case.is_on(i)));
-            }
-        }
         // Most views are always the same.
         let sets = sets(&whens, &|_, _| true);
         let mut each = sets.iter();
         if each.any(|Set { on, .. }| is_true(&|i| on.contains(&i))) {
             return true;
         }
-        if is_cut(&sets) {
-            self.give_up(view);
+        if !is_cut(&sets) {
+            return false;
         }
+        let same = |_: PropId, val: Option<&Val>| val.cloned();
+        let says = says(&blocks, &whens, props, &same);
+        let cases = Conditions::new(&whens).and_then(|all| all.cases(&says));
+        if let Some(cases) = cases {
+            return cases.iter().any(|case| is_true(&|i| case.is_on(i)));
+        }
+        self.give_up(view);
         false
     }
 
