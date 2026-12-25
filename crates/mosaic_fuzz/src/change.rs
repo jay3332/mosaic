@@ -96,7 +96,7 @@ fn visible(program: &Program) -> BTreeSet<Rc<str>> {
         .iter()
         .cloned()
         .collect();
-    all.extend(["compare", "describe", "other"].map(Rc::from));
+    all.extend(["children", "compare", "describe", "other"].map(Rc::from));
     for def in &program.types {
         match &def.shape {
             Shape::Struct(fields) => all.extend(
@@ -204,6 +204,8 @@ fn name_values(program: &mut Program, rng: &mut Rng) -> bool {
                 };
                 if let Some(value) = value
                     && value.ty != Type::Void
+                    // A task can have a name, but no type.
+                    && !matches!(value.kind, Kind::Spawn(_))
                     && self.rng.chance(30)
                 {
                     let id = self.next;
@@ -533,6 +535,20 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
     put.call.is_none()
 }
 
+/// Statements that do nothing. `print` may only stand where something is printed already, because constants can use a function that
+/// doesn't.
+const IDLE: &[&str] = &[
+    "while \"left\".count > 9 { break }",
+    "for unneeded in [1].take(0) { if unneeded > 1 { continue } }",
+    "if [1, 2].count > 2 { panic(\"never\") }",
+    "if \"left\" == \"right\" { print(\"no\") }",
+];
+
+/// Whether this is one of the statements that [`Way::Dead`] adds. Nothing says whether what stands before it always leaves.
+pub fn is_added(text: &str) -> bool {
+    IDLE.contains(&text)
+}
+
 /// Adds blocks whose condition doesn't hold, and declarations that nothing uses.
 fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
     struct Dead<'r> {
@@ -543,18 +559,14 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
         fn block(&mut self, block: &mut Block) {
             let ends = block.last().is_none_or(|s| matches!(s, Stmt::Expr(_)));
             if self.rng.chance(25) {
-                const NEVER: &[&str] = &[
-                    "if \"left\" == \"right\" { print(\"no\") }",
-                    "while \"left\".count > 9 { break }",
-                    "for unneeded in [1].take(0) { if unneeded > 1 { continue } }",
-                    "if [1, 2].count > 2 { panic(\"never\") }",
-                ];
+                let prints = block.iter().any(|s| matches!(s, Stmt::Print(_)));
+                let some = &IDLE[..IDLE.len() - usize::from(!prints)];
                 // The last statement can be the value of the block.
                 let places = block.len() + usize::from(!ends);
                 if places > 0 {
                     block.insert(
                         self.rng.below(places),
-                        Stmt::Raw((*self.rng.pick(NEVER)).into()),
+                        Stmt::Raw((*self.rng.pick(some)).into()),
                     );
                     self.count += 1;
                 }

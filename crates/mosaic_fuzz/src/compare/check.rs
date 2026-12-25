@@ -10,6 +10,7 @@ use mosaic_ir::validate::{Stage, validate};
 use mosaic_ir::{Optimize, Program};
 
 use super::Finding;
+use crate::change::is_added;
 
 /// The path of the only file.
 pub const PATH: &str = "app/main.mos";
@@ -57,6 +58,20 @@ impl Checker {
     /// Checks programs. A right one has no errors and no warnings, and what comes out of the
     /// checker is well made.
     pub fn accepts(&mut self, sources: &[&str]) -> Vec<Result<Accepted, Finding>> {
+        let mut results = self.accepts_together(sources);
+        if sources.len() > 1 {
+            // What an `extend int: Trait` adds is known in all files, and comes before the names of
+            // the module in another `extend int`. So such a program is asked about alone.
+            for (source, result) in sources.iter().zip(&mut results) {
+                if result.is_err() && source.lines().any(|line| line.starts_with("extend ")) {
+                    *result = Self::default().accepts_together(&[source]).remove(0);
+                }
+            }
+        }
+        results
+    }
+
+    fn accepts_together(&mut self, sources: &[&str]) -> Vec<Result<Accepted, Finding>> {
         for (i, source) in sources.iter().enumerate() {
             match self.files.get(i) {
                 Some(file) => self.project.set_file(*file, *source),
@@ -97,7 +112,10 @@ impl Checker {
                 // One of them is the reason. Each is looked at alone.
                 return (sources.iter().zip(results))
                     .map(|(source, result)| {
-                        result.map_or_else(|| Self::default().accepts(&[source]).remove(0), Err)
+                        result.map_or_else(
+                            || Self::default().accepts_together(&[source]).remove(0),
+                            Err,
+                        )
                     })
                     .collect();
             }
@@ -168,10 +186,15 @@ impl Checker {
         };
         let all = || {
             // Whether children fit is a question for the prover, and the generator doesn't know the
-            // answer. Nor does it know whether something reads a variable after its last change, and it
-            // drops results.
+            // answer. Nor does it know whether something reads a variable after its last change, or
+            // whether a `watch` still waits after it has changed what it watches, and it drops
+            // results.
             let is_known = |d: &Diagnostic| match d.code {
-                "layout.overflow" | "statement.lost_change" | "statement.lost_error" => true,
+                "layout.overflow"
+                | "statement.lost_change"
+                | "statement.lost_error"
+                | "watch.stops_itself" => true,
+                "statement.unreachable" => is_added(self.project.sources().slice(d.span)),
                 "name.unused" => is_unused(d),
                 _ => false,
             };
