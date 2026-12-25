@@ -113,4 +113,4 @@ component Inbox {
 }
 ```
 
-With `selectable`, a press on a row opens it and the box chooses it. Without it, both choose. `examples/mail` has the whole of it, with "Undo".
+With `selectable`, a press on a row opens it and the box chooses it. Without it, both choose. A tile has its box over its upper corner, so it begins with a picture or an icon and not with words. `examples/mail` has the whole of it, with "Undo".
