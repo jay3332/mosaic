@@ -291,6 +291,16 @@ impl Project {
         (self.packages.len() > 1).then_some(PackageId(1))
     }
 
+    /// The paths of all modules of a package, as imports write them.
+    pub(crate) fn module_paths(&self, package: PackageId) -> impl Iterator<Item = String> {
+        let files = self.files.iter().filter(|file| !file.removed);
+        let files = files.filter(move |file| file.package == package);
+        files.map(|file| {
+            let path = without_ending(&file.path).unwrap_or(&file.path);
+            path.replace('/', ".")
+        })
+    }
+
     /// The package of a file.
     pub fn package(&self, file: FileId) -> PackageId {
         self.files[FileIx(file.0)].package

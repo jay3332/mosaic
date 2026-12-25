@@ -147,6 +147,8 @@ impl Reader<'_, '_> {
                 None => self.fresh(ty),
             },
             ExprKind::Global(id) => {
+                // Its type can be written, so that nobody has asked for the value yet.
+                self.c.global(*id);
                 let global = &self.c.program.globals[*id];
                 let name = global.name;
                 // Numbers and choices between them; what they are made of isn't needed for others.

@@ -314,15 +314,17 @@ impl<'a> Checker<'a> {
     }
 
     /// Two errors that the same change repairs are one mistake, such as a `let` that is assigned twice. The first one shows
-    /// the places of the others.
+    /// the places of the others. Those in other files stay, because whoever reads a file wants to see what is wrong with it.
     fn once_for_each_fix(&mut self) {
         // What was said early stands already.
         self.diagnostics.sort_by_key(|d| !d.is_early);
-        let mut firsts: Map<(Span, String), usize> = Map::default();
+        let mut firsts: Map<(FileId, Span, String), usize> = Map::default();
         let mut kept: Vec<Diagnostic> = Vec::with_capacity(self.diagnostics.len());
         for diagnostic in self.diagnostics.drain(..) {
             let edit = match diagnostic.fixes.first().map(|fix| &fix.edits[..]) {
-                Some([edit]) if diagnostic.is_error() => (edit.span, edit.text.clone()),
+                Some([edit]) if diagnostic.is_error() => {
+                    (diagnostic.span.file, edit.span, edit.text.clone())
+                }
                 _ => {
                     kept.push(diagnostic);
                     continue;

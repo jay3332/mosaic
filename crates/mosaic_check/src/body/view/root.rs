@@ -100,6 +100,8 @@ impl<'a> Checker<'a> {
         let ExprKind::Call(func, type_args, values) = &value.expr.kind else {
             return None;
         };
+        // It can be in a file that nobody has asked about yet.
+        self.function_body(*func);
         let FuncBody::Expr(body) = &self.program.funcs[*func].body else {
             return None;
         };

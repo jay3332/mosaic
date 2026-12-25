@@ -54,6 +54,15 @@ impl<'a> Checker<'a> {
         for file in files {
             self.module(*file);
         }
+        // Also of files that a look at others leaves out.
+        for file in self.project.files() {
+            let of = &self.project.files[crate::project::FileIx(file.0)];
+            if (of.package == STD_PACKAGE) == is_library {
+                let path = without_ending(&of.path).unwrap_or(&of.path);
+                let top = path.split('/').next().unwrap_or(path);
+                self.tree.tops.insert((of.package, Symbol::new(top)));
+            }
+        }
         for id in added!(self.modules) {
             let ast = self.modules[id].ast;
             for item in &ast.items {
@@ -191,8 +200,6 @@ impl<'a> Checker<'a> {
             };
             self.report(Diagnostic::error("module.name", start, message));
         }
-        let top = path.split('/').next().unwrap_or(path);
-        self.tree.tops.insert((entry.package, Symbol::new(top)));
     }
 
     fn define(&mut self, item: &Item, name: Ident, kind: DefinitionKind) -> DefinitionId {
@@ -622,32 +629,24 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        let mut is_folder = false;
-        if self.tree.tops.contains(&(package, import.path[0].name)) {
-            let folder = format!("{}.", import.path[0].name);
-            let inside = self.modules.iter().filter(|m| m.package == package);
-            let mut inside: Vec<&str> = inside
-                .filter(|m| m.path.starts_with(&folder))
-                .map(|m| m.path.as_str())
-                .collect();
-            inside.sort_unstable();
-            inside.truncate(5);
-            is_folder = text == import.path[0].name.as_str() && !inside.is_empty();
-            if is_folder {
-                diagnostic = diagnostic.note(format!(
-                    "`{text}` is a folder with the modules {}",
-                    crate::text::list_of_names(inside.iter())
-                ));
-            }
+        // A look at one file doesn't know all modules, but what it says must be the same.
+        let paths: Vec<String> = self.project.module_paths(package).collect();
+        let folder = format!("{text}.");
+        let inside = paths.iter().filter(|path| path.starts_with(&folder));
+        let mut inside: Vec<&String> = inside.collect();
+        inside.sort_unstable();
+        inside.truncate(5);
+        let is_folder = import.path.len() == 1 && !inside.is_empty();
+        if is_folder {
+            diagnostic = diagnostic.note(format!(
+                "`{text}` is a folder with the modules {}",
+                crate::text::list_of_names(inside.iter())
+            ));
         }
-        let paths = self
-            .modules
-            .iter()
-            .filter(|m| m.package == package && m.path != self.modules[module].path);
+        let others = paths.iter().map(String::as_str);
+        let others = others.filter(|path| *path != self.modules[module].path);
         let dependencies = self.project.packages[package].dependencies.iter();
-        let known = paths
-            .map(|m| m.path.as_str())
-            .chain(dependencies.map(|(name, _)| name.as_str()));
+        let known = others.chain(dependencies.map(|(name, _)| name.as_str()));
         // A module that has moved keeps its last name.
         let last_name = last.name.as_str();
         let moved: Vec<&str> = known

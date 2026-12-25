@@ -124,16 +124,24 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
-    /// A foreign function that gives a handle.
+    /// A foreign function that gives a handle, from the module that declares it.
     fn maker_of(&self, handle: TyId) -> Option<Symbol> {
+        let Ty::Opaque(id) = self.c.kind(handle) else {
+            return None;
+        };
+        let module = self.c.opaque_decls[self.c.opaques[*id].0].module;
         let gives = |ty: TyId| match self.c.kind(ty) {
             Ty::Optional(inner) => *inner == handle,
             Ty::Tuple(parts) => parts.contains(&handle),
             _ => ty == handle,
         };
-        let mut funcs = self.c.program.funcs.iter();
-        let found = funcs.find(|f| matches!(f.body, FuncBody::Extern(..)) && gives(f.ret));
-        found.map(|f| f.name)
+        let mut funcs = self.c.program.funcs.iter_enumerated();
+        let found = funcs.find(|(id, f)| {
+            matches!(f.body, FuncBody::Extern(..))
+                && gives(f.ret)
+                && self.c.funcs[*id].module == module
+        });
+        found.map(|(_, f)| f.name)
     }
 
     pub(super) fn not_callable(&mut self, def: Def, given: Given<'a>) {
