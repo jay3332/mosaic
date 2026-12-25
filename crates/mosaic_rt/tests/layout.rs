@@ -143,6 +143,7 @@ fn structs_are_the_same_in_c() {
         with_parent
     );
     same!(out, abi::Tracks, "mos_tracks", tag, value = "as");
+    same!(out, abi::FitTracks, "mos_fit_tracks", min, most);
     same!(
         out,
         abi::Icon,
@@ -233,7 +234,17 @@ fn structs_are_the_same_in_c() {
     );
     same!(out, abi::Handler, "mos_handler", event, call);
     same!(out, abi::PathCommand, "mos_path_command", tag, points);
-    same!(out, abi::Stroke, "mos_stroke", width, color, cap, dash);
+    same!(
+        out,
+        abi::Stroke,
+        "mos_stroke",
+        width,
+        color,
+        cap,
+        join,
+        dash,
+        dash_offset
+    );
     same!(
         out,
         abi::Request,
@@ -242,9 +253,18 @@ fn structs_are_the_same_in_c() {
         method,
         headers,
         body,
-        timeout
+        timeout,
+        redirects
     );
-    same!(out, abi::Response, "mos_response", status, headers, body);
+    same!(
+        out,
+        abi::Response,
+        "mos_response",
+        status,
+        headers,
+        body,
+        url
+    );
     same!(out, abi::HttpError, "mos_http_error", tag, value = "as");
     same!(
         out,

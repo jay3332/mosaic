@@ -45,7 +45,11 @@ pub fn extent(extent: Extent) -> Expr {
 pub fn tracks(tracks: &Tracks) -> Expr {
     match tracks {
         Tracks::Count(n) => variant(0, vec![int(i32::from(*n))]),
-        Tracks::Fit(least) => variant(1, vec![float((*least).into())]),
+        Tracks::Fit { least, most, fills } => {
+            let most = if *most == Tracks::NO_LIMIT { 0 } else { *most };
+            let parts = vec![float((*least).into()), int(i32::from(most))];
+            variant(if *fills { 3 } else { 1 }, parts)
+        }
         Tracks::List(all) => variant(2, vec![list(all.iter().map(|e| extent(*e)).collect())]),
     }
 }
@@ -106,7 +110,9 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
         (P::ColumnSpan, style.column_span),
         (P::RowSpan, style.row_span),
     ] {
-        if span > 1 {
+        if span == u16::MAX {
+            out.push((prop, int(i32::MAX)));
+        } else if span > 1 {
             out.push((prop, int(i32::from(span))));
         }
     }
@@ -131,7 +137,13 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
         out.push((P::Multiline, boolean(true)));
     }
     match node.kind {
-        Some(NodeKind::Grid) => out.push((P::Columns, tracks(&style.columns))),
+        Some(NodeKind::Grid) => {
+            out.push((P::Columns, tracks(&style.columns)));
+            if let Some(rows) = &style.rows {
+                let rows = rows.iter().map(|e| extent(*e)).collect();
+                out.push((P::Rows, variant(2, vec![list(rows)])));
+            }
+        }
         Some(NodeKind::Icon) => {
             let data = vec![string("x"), float(24.0), string(""), float(2.0)];
             out.push((P::Data, structure(data)));

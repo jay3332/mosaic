@@ -217,6 +217,7 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
         P::Aspect => f(0.5 + r.below(4) as f32 / 2.0),
         P::OffsetX | P::OffsetY => f(r.below(80) as f32 / 3.0 - 13.0),
         P::Z => Value::I32(r.below(4) as i32 - 1),
+        P::ColumnSpan if one_in(r, 5) => Value::I32(i32::MAX),
         P::ColumnSpan | P::RowSpan => Value::I32(1 + r.below(3) as i32),
         P::PadTop | P::PadEnd | P::PadBottom | P::PadStart | P::Gap | P::LineGap => {
             f(r.below(40) as f32 / 3.0)
@@ -236,9 +237,22 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
         P::StrokeWidth => f(r.below(4) as f32),
         P::Columns => Value::Tracks(Rc::new(match r.below(3) {
             0 => Tracks::Count(r.below(5)),
-            1 => Tracks::Fit(10.0 + r.below(60) as f32),
+            1 => Tracks::Fit {
+                min: 10.0 + r.below(60) as f32,
+                most: r.below(4),
+                fills: r.below(2) == 0,
+            },
             _ => Tracks::List(vec![Extent::Px(30.0), Extent::Fill(1.0), Extent::Hug]),
         })),
+        P::Rows => Value::Tracks(Rc::new(Tracks::List(
+            (0..r.below(4))
+                .map(|_| match r.below(3) {
+                    0 => Extent::Px(r.below(60) as f32),
+                    1 => Extent::Fill(1.0),
+                    _ => Extent::Hug,
+                })
+                .collect(),
+        ))),
         P::Shadow => {
             let layers: Vec<ShadowLayer> = (0..r.below(3))
                 .map(|_| ShadowLayer {

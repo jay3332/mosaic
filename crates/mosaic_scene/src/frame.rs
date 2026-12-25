@@ -505,8 +505,7 @@ impl Scene {
                 continue;
             }
             let size = self.drawing_size(ix);
-            let fonts = self.fonts.get_mut();
-            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, self.rtl);
+            let mut canvas = Canvas::new(size, &self.fonts, &mut self.pictures, self.rtl);
             host.draw(self.nodes.id(ix), &mut canvas, size);
             let drawing = canvas.finish();
             let node = &mut self.nodes[ix];

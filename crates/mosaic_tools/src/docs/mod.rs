@@ -518,6 +518,7 @@ impl<'a> Library<'a> {
 fn prefix(path: &str) -> Option<&'static str> {
     match path {
         "std/core/json.mos" => Some("json"),
+        "std/core/url.mos" => Some("url"),
         "std/core/asset.mos" => Some("asset"),
         _ => None,
     }

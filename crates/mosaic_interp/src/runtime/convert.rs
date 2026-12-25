@@ -96,11 +96,19 @@ fn shadow(value: &Value) -> Rc<[ShadowLayer]> {
 }
 
 fn tracks(value: &Value) -> Tracks {
-    let part = &value.as_payload()[0];
+    let parts = value.as_payload();
+    let count = |part: &Value| part.as_int().clamp(0, i64::from(u32::MAX)) as u32;
     match value.as_case() {
-        0 => Tracks::Count(part.as_int().clamp(0, i64::from(u32::MAX)) as u32),
-        1 => Tracks::Fit(number(part)),
-        _ => Tracks::List(part.as_list().iter().map(|item| extent(&item)).collect()),
+        0 => Tracks::Count(count(&parts[0])),
+        2 => {
+            let list = parts[0].as_list();
+            Tracks::List(list.iter().map(|item| extent(&item)).collect())
+        }
+        case => Tracks::Fit {
+            min: number(&parts[0]),
+            most: count(&parts[1]),
+            fills: case == 3,
+        },
     }
 }
 

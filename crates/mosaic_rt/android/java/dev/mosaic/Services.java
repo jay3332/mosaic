@@ -33,6 +33,8 @@ final class Services implements Application.ActivityLifecycleCallbacks {
 
     private static final String PERMISSION = "android.permission.POST_NOTIFICATIONS";
     private static int messages;
+    /** How often an activity came to the front. */
+    private static int resumed;
 
     private Services() {}
 
@@ -67,12 +69,13 @@ final class Services implements Application.ActivityLifecycleCallbacks {
      * Sends a request and waits for the answer.
      *
      * @param headers a name, its value, and so on
-     * @return the status, the headers as names and values, and the body
+     * @param redirects whether an answer that leads elsewhere is followed
+     * @return the status, the headers as names and values, the body, and the address that answered
      */
-    static Object[] send(String address, String method, String[] headers, byte[] body, int timeout) throws IOException {
+    static Object[] send(String address, String method, String[] headers, byte[] body, int timeout, boolean redirects) throws IOException {
         long end = System.nanoTime() + timeout * 1_000_000L;
         // The class follows redirects, but not from http to https, which are the most common ones.
-        for (int redirects = 0; ; redirects++) {
+        for (int followed = 0; ; followed++) {
             HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
             try {
                 connection.setConnectTimeout(left(end));
@@ -94,7 +97,10 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                 int status = connection.getResponseCode();
                 String to = connection.getHeaderField("Location");
                 boolean isRedirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
-                if (isRedirect && to != null && redirects < 20) {
+                if (redirects && isRedirect && to != null) {
+                    if (followed == 20) {
+                        throw new IOException("The server sent the program to other addresses without end");
+                    }
                     URL next = new URL(new URL(address), to);
                     if (!next.getProtocol().equals("http") && !next.getProtocol().equals("https")) {
                         throw new IOException("The server sent the program to an address that isn't a web address");
@@ -119,7 +125,7 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                         }
                     }
                 }
-                return new Object[] {new int[] {status}, got.toArray(new String[0]), read(connection, status, end)};
+                return new Object[] {new int[] {status}, got.toArray(new String[0]), read(connection, status, end), address};
             } finally {
                 connection.disconnect();
             }
@@ -184,10 +190,33 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         return isOffline ? 0 : 2;
     }
 
+    /** Whether messages may be shown. Older systems don't ask anybody. */
+    private static boolean mayShow() {
+        return Build.VERSION.SDK_INT < 33 || app.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Lets the user decide whether messages may be shown, and waits for that. Not for the main thread. */
+    static boolean ask() throws InterruptedException {
+        Activity current = activity;
+        if (mayShow() || current == null) {
+            return mayShow();
+        }
+        long end = System.nanoTime() + 300_000_000_000L;
+        synchronized (Services.class) {
+            int before = resumed;
+            current.runOnUiThread(() -> current.requestPermissions(new String[] {PERMISSION}, 0x4d6f));
+            // The question is in front of the activity, which comes back when it was answered.
+            while (resumed == before && !mayShow() && System.nanoTime() < end) {
+                Services.class.wait(1000);
+            }
+        }
+        return mayShow();
+    }
+
     /** Shows a message. Newer systems let the user decide first; then this one isn't shown yet. */
     @SuppressWarnings("deprecation") // There is no other way on older systems.
     static boolean show(String title, String text) throws Exception {
-        if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+        if (!mayShow()) {
             Activity current = activity;
             if (current != null) {
                 current.runOnUiThread(() -> current.requestPermissions(new String[] {PERMISSION}, 0x4d6f));
@@ -248,6 +277,10 @@ final class Services implements Application.ActivityLifecycleCallbacks {
     @Override
     public void onActivityResumed(Activity activity) {
         Services.activity = activity;
+        synchronized (Services.class) {
+            resumed++;
+            Services.class.notifyAll();
+        }
     }
 
     @Override

@@ -77,10 +77,7 @@ impl<I: Copy + Eq> Layout<I> {
                     })
                     .fold(0.0, f32::max)
             }
-            Model::Grid => {
-                self.size_rows(tree, id);
-                self.rows_height(style)
-            }
+            Model::Grid => self.size_rows(tree, id),
             Model::Custom => {
                 let space = (cache.width.get() - style.inset_x()).max(0.0);
                 let height = self.run_custom(tree, id, space, UNLIMITED).height;

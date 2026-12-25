@@ -268,7 +268,10 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
-            Wish::Copy(text) => cx.write_clipboard(&text),
+            Wish::Copy { ticket, text } => {
+                cx.write_clipboard(&text);
+                finish(ticket, &Answer::Done(true));
+            }
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
                 self.waiting.push((request, 0, Waiting::Text(ticket)));
@@ -314,6 +317,7 @@ impl Program {
                 );
                 self.waiting.push((request, 0, Waiting::Save(ticket, data)));
             }
+            Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
             Wish::Notify {
                 ticket,
                 title,

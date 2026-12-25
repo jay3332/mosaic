@@ -175,7 +175,7 @@ props! {
     OffsetY = "offset_y": F32, Paint, animatable;
     /// Paint order among siblings; higher is in front.
     Z = "z": I32, Paint;
-    /// Grid columns covered.
+    /// Grid columns covered. Any number larger than there can be is all of them.
     ColumnSpan = "column_span": I32, Layout;
     /// Grid rows covered.
     RowSpan = "row_span": I32, Layout;
@@ -388,6 +388,8 @@ props! {
     /// Whether an icon that points sideways is shown the other way round where the layout runs from right to left. It is unless
     /// this is false.
     Mirror = "mirror": Bool, Paint;
+    /// The first rows of a `Grid`, as `Tracks.list`. The others hug.
+    Rows = "rows": Tracks, Layout;
 }
 
 named_enum! {
@@ -613,6 +615,10 @@ named_enum! {
         ResizeHorizontal = "resize_horizontal",
         /// Resize up and down.
         ResizeVertical = "resize_vertical",
+        /// Resize from the bottom left or top right corner.
+        ResizeDiagonalUp = "resize_diagonal_up",
+        /// Resize from the top left or bottom right corner.
+        ResizeDiagonalDown = "resize_diagonal_down",
         /// Not possible.
         NotAllowed = "not_allowed",
         /// Busy.

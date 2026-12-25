@@ -229,6 +229,7 @@ impl<'p> Fun<'_, 'p> {
                 )
             }
             "kernel.over" => self.over(args, e),
+            "text_size" => self.text_size(args, e),
             _ if name.starts_with("lanes.") => self.lanes(&name[6..], args, e),
             _ => {
                 let host = self.host;

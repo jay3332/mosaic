@@ -146,7 +146,7 @@ def write_list(icons):
     lines = [
         "//! All icons in one list, for a program that lets people choose one. Made by tools/icons.py.",
         "//!",
-        "//! A program gets the drawings of the icons that it names, and this names all of them. They are over half a megabyte, so the module is only",
+        "//! A program gets the drawings of the icons that it names, and this names all of them. They are a third of a megabyte, so the module is only",
         "//! there for those who import it. `name` is what Lucide calls an icon, such as `arrow-down` for `.arrow_down`.",
         "//!",
         "//! ```mosaic",
@@ -212,7 +212,7 @@ def main():
         lines.append(f'  const {ident}: IconData = IconData("{name}", path: "{path}"{', mirrored: true' if is_mirrored else ''})')
     lines.append("}")
     out.write_text("\n".join(lines) + "\n")
-    print(f"{len(nodes)} icons, {out.stat().st_size} bytes")
+    print(f"{len(nodes)} icons and {len(FOLLOWING)} that follow the line, {out.stat().st_size} bytes")
     write_list(out)
 
 

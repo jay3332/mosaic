@@ -1,0 +1,5 @@
+//! A page with a way back, for `views.rs`.
+
+export component App {
+  Page(title: "Letters", back: () => {}) { "Nothing new" }
+}

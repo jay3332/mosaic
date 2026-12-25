@@ -1,0 +1,61 @@
+//! `Random`.
+
+/// The next numbers from `low` to `high`.
+func next_ints(count: int, low: int, high: int, random: Random) -> List<int> {
+  var random = random
+  var out: List<int> = []
+  for _ in 1..count { out.push(random.int(low, high)) }
+  return out
+}
+
+func first(seed: int) -> float {
+  var random = Random(seed: seed)
+  return random.float()
+}
+
+test "the numbers of the specification" {
+  // Chapter 19 has them.
+  expect next_ints(6, 1, 6, Random(seed: 1)) == [4, 5, 6, 3, 3, 5]
+  // The 53 highest bits of the numbers that the reference implementation gives.
+  var random = Random(seed: 1234567)
+  let bits = 9007199254740992.0
+  for number in [3153236189995295.0, 1564046978124417.0, 4793697232518735.0] {
+    expect random.float() * bits == number
+  }
+  expect first(0) * bits == 7956156453446585.0
+  expect first(-1) * bits == 8051922005355685.0
+}
+
+test "all numbers are in their range, and all of them come" {
+  var random = Random(seed: 3)
+  var sum = 0.0
+  for _ in 1..500 {
+    let number = random.float()
+    expect number >= 0.0 && number < 1.0
+    sum += number
+  }
+  expect (sum / 500.0 - 0.5).abs() < 0.05
+  expect Set.from(next_ints(200, -2, 2, random)) == [-2, -1, 0, 1, 2]
+  expect random.int(4, 4) == 4
+}
+
+test "names" {
+  var random = Random(seed: 1)
+  let first = random.id()
+  expect first.count == 12
+  expect first.chars().all(c => "abcdefghijklmnopqrstuvwxyz0123456789".contains("$c"))
+  expect random.id() != first
+}
+
+test "a copy goes on with the same numbers" {
+  var random = Random(seed: 9)
+  for _ in 1..5 { random.float() }
+  var copy = random
+  expect copy == random
+  expect copy.float() == random.float()
+  var later = Random(seed: 9, taken: 6)
+  expect later.float() == random.float()
+  let saved = json.encode(random)
+  expect saved == "{\"seed\":9,\"taken\":7}"
+  expect json.decode<Random>(saved) == .ok(random)
+}

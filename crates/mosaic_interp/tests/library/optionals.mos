@@ -1,0 +1,57 @@
+//! `map` of an optional, which never gives an optional of an optional.
+
+func parsed(text: string) -> int? = int.parse(text)
+func words(text: string) -> List<string> = text.split(" ")
+struct Person { name: string, boss: string? = none }
+
+test "a function that gives an optional" {
+  let line = words("one 2 three")
+  let two: int? = line.get(1).map(parsed)
+  expect two == 2
+  expect line.get(1).map(int.parse) == 2
+  expect line.get(1).map(word => int.parse(word)) == 2
+  expect line.get(2).map(parsed) == none
+  expect line.get(9).map(parsed) == none
+  expect (line.get(1).map(parsed) ?? 0) + 1 == 3
+  if let n = line.get(1).map(parsed) {
+    expect n * 2 == 4
+  } else { panic("there is one") }
+}
+
+test "a function that gives a value" {
+  let line = words("one 2 three")
+  expect line.get(0).map(word => word.count) == 3
+  expect line.get(9).map(word => word.count) == none
+  let long: string? = line.get(2).map(word => word.upper())
+  expect long == "THREE"
+}
+
+test "with an expected type" {
+  let line = words("one 2 three")
+  let number: int? = line.get(1).map(word => int.parse(word))
+  expect number == 2
+  let other: int? = line.get(1).map(word => if word == "2" { none } else { 7 })
+  expect other == none
+  let more: int? = line.get(1).map(word => if word == "2" { 7 } else { none })
+  expect more == 7
+  let wider: float? = line.get(1).map(_ => 1.5)
+  expect wider == 1.5
+}
+
+test "parts that may be missing" {
+  let people = [Person("Ada", boss: "Grace"), Person("Grace")]
+  let boss = (name: string) => people.find(p => p.name == name).map(p => p.boss)
+  expect boss("Ada") == "Grace"
+  expect boss("Grace") == none
+  expect boss("Eve") == none
+  expect people.first.map(p => p.boss).map(name => name.count) == 5
+}
+
+func both<T, U>(value: T?, change: (T) -> U?) -> U? = value.map(change)
+
+test "in a function with type parameters" {
+  let half = (n: int) => if n % 2 == 0 { n / 2 } else { none }
+  expect both(8, half) == 4
+  expect both(7, half) == none
+  expect both(none, half) == none
+}

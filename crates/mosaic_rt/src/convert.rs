@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Extent, Repeat, TextAlign, ValueKind};
 use mosaic_scene as scene;
-use scene::{Cap, ImageRef, Path, Str, Value};
+use scene::{Cap, ImageRef, Join, Path, Str, Value};
 
 use crate::abi::{self, List, TextRef};
 use crate::core::{borrow, keep};
@@ -186,7 +186,11 @@ pub(crate) unsafe fn tracks(t: &abi::Tracks) -> scene::Tracks {
     unsafe {
         match t.tag {
             0 => scene::Tracks::Count(t.value.count.max(0) as u32),
-            1 => scene::Tracks::Fit(t.value.fit as f32),
+            1 | 3 => scene::Tracks::Fit {
+                min: t.value.fit.min as f32,
+                most: t.value.fit.most.max(0) as u32,
+                fills: t.tag == 3,
+            },
             _ => scene::Tracks::List(
                 List::items(t.value.list)
                     .iter()
@@ -236,11 +240,17 @@ pub(crate) unsafe fn stroke(s: &abi::Stroke) -> scene::Stroke {
             1 => Cap::Round,
             _ => Cap::Square,
         },
+        join: match s.join {
+            0 => Join::Miter,
+            1 => Join::Round,
+            _ => Join::Bevel,
+        },
         // SAFETY: the caller promises it.
         dash: unsafe { List::items(s.dash) }
             .iter()
             .map(|&length| length as f32)
             .collect(),
+        dash_offset: s.dash_offset as f32,
     }
 }
 

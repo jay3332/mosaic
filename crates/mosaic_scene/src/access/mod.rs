@@ -145,6 +145,8 @@ pub struct AccessNode {
     pub checked: Tristate,
     /// Whether what it opens is open.
     pub expanded: Tristate,
+    /// It is a list in which several entries can be chosen.
+    pub several: bool,
     /// It is the chosen one.
     pub selected: bool,
     /// It, or something around it, can't be used.

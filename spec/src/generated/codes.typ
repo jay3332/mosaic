@@ -118,7 +118,7 @@
   ("storage.full", false, []),
   ("storage.get", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("storage.in_mount", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
-  ("storage.problem", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
+  ("storage.refused", false, []),
   ("style.border_paint", false, [Only in the design, in #raw("motion.md"), for something that this text doesn't cover.]),
   ("style.color_gradient", false, [Only in the design, in #raw("motion.md"), for something that this text doesn't cover.]),
   ("style.never", false, [The condition of the #raw("when") can't hold, by itself or together with the one of a #raw("when") around it. So the rule does nothing. Correct the condition, or leave the rule out.]),

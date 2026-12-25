@@ -1,0 +1,229 @@
+//! `Url`, `UrlQuery`, `url.encode` and `url.decode`.
+
+test "the parts of an address" {
+  let address = Url.parse("HTTPS://Ada:pass@Files.DEV:8080/a/./b/../my notes?page=2&sort=by name#The top")
+  let right = Url(
+    "https",
+    host: "files.dev",
+    port: 8080,
+    path: "/a/my%20notes",
+    query: UrlQuery("page=2&sort=by%20name"),
+    fragment: "The%20top",
+    user: "Ada",
+    password: "pass",
+  )
+  expect address == right
+  expect address?.text() == "https://Ada:pass@files.dev:8080/a/my%20notes?page=2&sort=by%20name#The%20top"
+  expect address?.query.get("sort") == "by name"
+  expect address.map(a => "$a") == address.map(a => a.text())
+}
+
+/// The address in the form that browsers give it.
+func clean(text: string) -> string = Url.parse(text)?.text() ?? "none"
+
+test "one form for equal addresses" {
+  let pairs = [
+    ("https://ada.dev", "https://ada.dev/"),
+    ("https://ada.dev:443/", "https://ada.dev/"),
+    ("http://ada.dev:443/", "http://ada.dev:443/"),
+    ("http://ada.dev:080/", "http://ada.dev/"),
+    ("http://ada.dev:/", "http://ada.dev/"),
+    ("ws://ada.dev:80", "ws://ada.dev/"),
+    ("wss://ada.dev:443/a", "wss://ada.dev/a"),
+    ("ftp://ada.dev:21/a", "ftp://ada.dev/a"),
+    ("  https://ada.dev/a\n", "https://ada.dev/a"),
+    ("https://ada.dev/a\n\tb", "https://ada.dev/ab"),
+    ("https:ada.dev/a", "https://ada.dev/a"),
+    ("https:\\\\ada.dev\\a\\..\\b", "https://ada.dev/b"),
+    ("https:///ada.dev", "https://ada.dev/"),
+    ("https://ada.dev/?", "https://ada.dev/"),
+    ("https://ada.dev/a#", "https://ada.dev/a"),
+    ("https://ada.dev?a#b?c", "https://ada.dev/?a#b?c"),
+    ("https://%61da.dev/%61", "https://ada.dev/%61"),
+    ("https://@ada.dev/", "https://ada.dev/"),
+    ("https://a@b@ada.dev/", "https://a%40b@ada.dev/"),
+    ("https://a:@ada.dev/", "https://a@ada.dev/"),
+    ("https://:b@ada.dev/", "https://:b@ada.dev/"),
+    ("https://ada.dev/a//b/", "https://ada.dev/a//b/"),
+    ("https://ada.dev./", "https://ada.dev./"),
+  ]
+  for (from, to) in pairs {
+    expect clean(from) == to
+  }
+}
+
+test "dots in paths" {
+  let pairs = [
+    ("/a/b/..", "/a/"),
+    ("/a/b/../", "/a/"),
+    ("/a/b/.", "/a/b/"),
+    ("/..", "/"),
+    ("/../../a", "/a"),
+    ("/a/%2E%2e/b", "/b"),
+    ("/a/.%2e", "/"),
+    ("/a/...", "/a/..."),
+    ("/a/..b", "/a/..b"),
+  ]
+  for (from, to) in pairs {
+    expect Url.parse("https://ada.dev$from")?.path == to
+  }
+}
+
+test "signs and letters from everywhere" {
+  expect clean("https://ada.dev/ä ß/日?ö=\"<>'#ü `") == "https://ada.dev/%C3%A4%20%C3%9F/%E6%97%A5?%C3%B6=%22%3C%3E%27#%C3%BC%20%60"
+  expect clean("https://ada.dev/🌱") == "https://ada.dev/%F0%9F%8C%B1"
+  expect clean("https://ada.dev/100%/%zz/%4") == "https://ada.dev/100%/%zz/%4"
+  expect clean("https://ada.dev/!$&'()*+,;=:@-._~|[]") == "https://ada.dev/!$&'()*+,;=:@-._~|[]"
+  // A host isn't changed to its `xn--` form.
+  expect Url.parse("https://BÜCHER.example/")?.host == "bücher.example"
+}
+
+test "hosts" {
+  let pairs = [
+    ("127.0.0.1", "127.0.0.1"),
+    ("127.1", "127.0.0.1"),
+    ("0x7f.0.0.1", "127.0.0.1"),
+    ("0177.0.0.01", "127.0.0.1"),
+    ("2130706433", "127.0.0.1"),
+    ("1.2.3.4.", "1.2.3.4"),
+    ("[::1]", "[::1]"),
+    ("[0:0:0:0:0:0:0:1]", "[::1]"),
+    ("[2001:DB8:0:0:1:0:0:1]", "[2001:db8::1:0:0:1]"),
+    ("[1:0:2:3:4:5:6:7]", "[1:0:2:3:4:5:6:7]"),
+    ("[::ffff:192.168.1.1]", "[::ffff:c0a8:101]"),
+    ("[1::]", "[1::]"),
+    ("a_b.dev", "a_b.dev"),
+    ("a-.dev", "a-.dev"),
+  ]
+  for (from, to) in pairs {
+    expect Url.parse("http://$from:81/a")?.host == to
+  }
+  expect clean("http://[::1]:80/") == "http://[::1]/"
+}
+
+test "what is no address" {
+  let wrong = [
+    "",
+    " ",
+    "ada.dev",
+    "/notes",
+    "//ada.dev/",
+    "?a=1",
+    "1http://ada.dev",
+    "ht tp://ada.dev",
+    ":a",
+    "https://",
+    "https:",
+    "https://?a",
+    "https://#a",
+    "https://a@/",
+    "https://ada.dev:65536/",
+    "https://ada.dev:8o/",
+    "https://ada.dev:-1/",
+    "https://ada dev/",
+    "https://ada<dev/",
+    "https://ada%dev/",
+    "https://ada%20dev/",
+    "https://ada%2fdev/",
+    "https://ada.dev\u{a0}/",
+    "https://ada\u{85}.dev/",
+    "https://ada%C2%A0dev/",
+    "https://1.2.3.256/",
+    "https://1.2.3.4.5/",
+    "https://256.1.1.1/",
+    "https://4294967296/",
+    "https://ada.1/",
+    "https://0x1.2.3.4.5/",
+    "https://[::1/",
+    "https://[::1]a/",
+    "https://[1:2:3:4:5:6:7]/",
+    "https://[1:2:3:4:5:6:7:8:9]/",
+    "https://[1::2::3]/",
+    "https://[12345::]/",
+    "https://[::1.2.3]/",
+    "https://[::1.2.3.04]/",
+    "https://[g::]/",
+    "x://a b/",
+    "x://:80/",
+  ]
+  expect wrong.filter(text => Url.parse(text) != none) == []
+}
+
+test "addresses of other kinds" {
+  let mail = Url.parse("MAILTO:Ada@Ada.dev?subject=Hi there")
+  expect mail == Url("mailto", host: "", path: "Ada@Ada.dev", query: UrlQuery("subject=Hi%20there"), slashes: false)
+  expect mail?.text() == "mailto:Ada@Ada.dev?subject=Hi%20there"
+  let pairs = [
+    ("tel:+49 30", "tel:+49 30"),
+    ("data:text/plain,Hi#a", "data:text/plain,Hi#a"),
+    ("notes:a b  ?c#d", "notes:a b %20?c#d"),
+    ("notes:/a/../b", "notes:/b"),
+    ("notes://open/..", "notes://open/"),
+    ("notes://Open/a?b", "notes://Open/a?b"),
+    ("notes://open", "notes://open"),
+    ("notes:///a", "notes:///a"),
+    ("notes:/.//a", "notes:/.//a"),
+    ("file:///home/ada/a b.txt", "file:///home/ada/a%20b.txt"),
+    ("file:/home", "file:///home"),
+    ("file://localhost/home", "file:///home"),
+    ("file://server/home", "file://server/home"),
+  ]
+  for (from, to) in pairs {
+    expect clean(from) == to
+  }
+}
+
+test "an address with other parts" {
+  let site = Url("https", host: "ada.dev")
+  expect "$site" == "https://ada.dev/"
+  expect site.with(path: "/my notes/?/#").text() == "https://ada.dev/my%20notes/%3F/%23"
+  expect site.with(path: "notes").text() == "https://ada.dev/notes"
+  expect site.with(port: 443).text() == "https://ada.dev/"
+  expect site.with(port: 81, user: "a:b", password: "c@d").text() == "https://a%3Ab:c%40d@ada.dev:81/"
+  expect site.with(fragment: "a b").text() == "https://ada.dev/#a%20b"
+  let search = site.with(path: "/search", query: UrlQuery.from([("q", "a&b=c + d"), ("page", "2")]))
+  expect search.text() == "https://ada.dev/search?q=a%26b%3Dc%20%2B%20d&page=2"
+  expect Url.parse(search.text()) == search
+  expect search.query.get("q") == "a&b=c + d"
+  // Nothing in a part can get into another one.
+  expect site.with(host: "ada.dev/evil").text() == "https://ada.dev%2Fevil/"
+  expect site.with(query: UrlQuery("a#b")).text() == "https://ada.dev/?a%23b"
+  expect Url("mailto", host: "", path: "ada@ada.dev?#", slashes: false).text() == "mailto:ada@ada.dev%3F%23"
+  expect Url("notes", host: "", path: "//a", slashes: false).text() == "notes:/.//a"
+  expect Url("notes", host: "", path: "a ", slashes: false).text() == "notes:a%20"
+}
+
+test "the pairs of a query" {
+  let query = UrlQuery("a=1&b=x+y%2Bz&a=2&&c&=d&e=f=g")
+  expect query.pairs == [("a", "1"), ("b", "x y+z"), ("a", "2"), ("c", ""), ("", "d"), ("e", "f=g")]
+  expect query.get("a") == "1"
+  expect query.all("a") == ["1", "2"]
+  expect query.get("c") == ""
+  expect query.get("z") == none
+  expect query.all("z") == []
+  expect UrlQuery("").pairs == []
+  expect UrlQuery("%C3%A4=%E6%97%A5&%=100%").pairs == [("ä", "日"), ("%", "100%")]
+  // Bytes that are no text stay as they are written.
+  expect UrlQuery("a=%FF").pairs == [("a", "%FF")]
+  let odd = [("ä b", "1+1=2&3"), ("", ""), ("%41", "#?/\n🌱")]
+  expect UrlQuery.from(odd).pairs == odd
+  expect UrlQuery.from([]).text == ""
+}
+
+test "pieces of an address" {
+  expect url.encode("a & b") == "a%20%26%20b"
+  expect url.encode("AZaz09-._~") == "AZaz09-._~"
+  expect url.encode("!*'()/?#+%") == "%21%2A%27%28%29%2F%3F%23%2B%25"
+  expect url.encode("ß🌱") == "%C3%9F%F0%9F%8C%B1"
+  expect url.encode("") == ""
+  expect url.decode("a%20b") == "a b"
+  expect url.decode("a+b") == "a+b"
+  expect url.decode("%c3%9F") == "ß"
+  expect url.decode("") == ""
+  for wrong in ["%", "a%2", "%zz", "%C3", "%FF", "%+1", "% 1"] {
+    expect url.decode(wrong) == none
+  }
+  for text in ["", "a b", "100%", "ä/ö?ü#", "\0\n\u{7f}", "日本 🌱"] {
+    expect url.decode(url.encode(text)) == text
+  }
+}

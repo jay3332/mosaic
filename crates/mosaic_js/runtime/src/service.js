@@ -1,4 +1,5 @@
 // Services of the platform. What takes time is a generator, used as `yield* send(request)`; cancelling its task stops the operation.
+import { setContext } from './env.js';
 import { isExternal } from './router.js';
 import { wait } from './task.js';
 import { fromBytes } from './text.js';
@@ -32,11 +33,12 @@ export const randomFrom = seed => {
 /** `http.send`, with cases of the std's `HttpError`: 0 offline, 1 timeout, 2 status, 3 failed */
 export function* send(request) {
   const abort = new AbortController, read = async () => {
-    const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'][request.$method];
+    const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method];
     const answer = await fetch(request.$url, {
       method,
       headers: [...request.$headers],
       body: request.$body && method !== 'GET' && method !== 'HEAD' ? request.$body : undefined,
+      redirect: request.$redirects ? 'follow' : 'manual',
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]),
     });
     return [answer, await answer.text()];
@@ -47,27 +49,32 @@ export function* send(request) {
   });
   if (failed) return { _tag: 1, _0: value.name === 'TimeoutError' ? { _tag: 1 } : navigator.onLine ? { _tag: 3, _0: value.message } : { _tag: 0 } };
   const [answer, body] = value;
-  return answer.ok ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
+  // Of an answer that leads elsewhere and isn't followed, a page is told nothing: its status is 0.
+  return answer.ok || answer.type === 'opaqueredirect' ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
 }
 
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
 // tell. Where the browser forbids it, values last as long as the page.
 export const kept = new Map;
-/** `_known` is what the program has read or written last. */
-export const keeping = { _timer: 0, _known: new Map };
+/**
+ * `_known` is what the program has read or written last. `_v` is the cell of `storage.problem`: a case of the std's `StorageProblem`, 0 full or 1 refused.
+ * `_problem` is what is so already, before the turn.
+ */
+export const keeping = { _timer: 0, _known: new Map, _v: undefined, _subs: undefined, _problem: undefined };
+export const storageHere = () => keeping;
 export const getKept = key => {
   if (keeping._timer) keepNow();
-  let value;
+  // What is still in there couldn't be written.
+  let value = kept.get(key);
   try {
-    value = localStorage.getItem(key) ?? undefined;
-  } catch {
-    value = kept.get(key);
-  }
+    if (!kept.has(key)) value = localStorage.getItem(key) ?? undefined;
+  } catch {}
   keeping._known.set(key, value);
   return value;
 };
 export const setKept = (key, value) => {
-  kept.set(key, value);
+  // In the order in which they were written last.
+  kept.delete(key), kept.set(key, value);
   keeping._known.set(key, value);
   if (!keeping._timer) keeping._timer = setTimeout(keepNow), addEventListener('pagehide', keepNow);
 };
@@ -75,15 +82,22 @@ export const removeKept = key => setKept(key);
 export const keepNow = () => {
   clearTimeout(keeping._timer);
   keeping._timer = 0;
+  const before = keeping._problem;
   kept.forEach((value, key) => {
     try {
       value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value);
+      keeping._problem = undefined;
     } catch (e) {
-      if (e.name !== 'QuotaExceededError') return;
-      console.warn(`storage.set: the value for "${key}" doesn't fit and is ignored`);   //?DEV
+      if (e.name !== 'QuotaExceededError') return keeping._problem = 1;
+      keeping._problem = 0;
+      console.warn(`storage.full: the value for "${key}" doesn't fit and is dropped`);
     }
     kept.delete(key);
   });
+  if (keeping._problem === before) return;
+  if (keeping._problem) console.warn('storage.refused: the browser keeps nothing for this page, so values last as long as the page');
+  // This can be in the middle of a turn that reads something.
+  queueMicrotask(() => turn(() => setContext(keeping, keeping._problem)));   //?PROBLEM
 };
 
 /** Waits until another page of the site has changed a value. */
@@ -219,8 +233,19 @@ export function* readClipboard() {
   const result = yield* settled((async () => navigator.clipboard.readText())());
   return result._tag ? undefined : result._0;
 }
-export const writeClipboard = text => { navigator.clipboard?.writeText(text).catch(() => {}) };
+/** Gives whether it worked. Browsers only allow it right after a press, and pages without HTTPS have no clipboard. */
+export function* writeClipboard(text) {
+  const done = yield* settled((async () => navigator.clipboard.writeText(text))());
+  if (done._tag) console.warn(`clipboard.refused: the browser didn't take the text. It does right after a press: ${done._0.message}`);
+  return !done._tag;
+}
 
+/** Asks whether the page may show notifications, and gives the answer. */
+export function* askToNotify() {
+  const pressed = navigator.userActivation?.isActive !== false, answer = yield* settled((async () => Notification.requestPermission())());
+  if (answer._0 === 'default' && !pressed) console.warn("notifications.refused: the browser didn't ask. It does right after a press");
+  return answer._0 === 'granted';
+}
 /** Shows a notification of the system, after asking for permission. Gives whether it was shown. */
 export function* showNotice(title, body) {
   const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!new Notification(title, { body }))());

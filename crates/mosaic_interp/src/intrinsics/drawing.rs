@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::TextAlign;
-use mosaic_scene::FillRule;
+use mosaic_scene::{FillRule, Room};
 
 use super::Intrinsic::Now;
 use super::Table;
@@ -112,6 +112,7 @@ pub(super) const TABLE: &Table = &[
             Ok(Value::Color(u32::from_be_bytes(parts)))
         }),
     ),
+    ("text_size", Now(text_size)),
 ];
 
 /// A number as the scene keeps it.
@@ -139,6 +140,22 @@ fn image(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
 fn measure_text(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
     let width = cx.canvas(|canvas| canvas.measure(args[1].as_str(), &font(&args[2])))?;
     Ok(f64::from(width).into())
+}
+
+/// `Font.measure`. The last argument only says what the answer depends on.
+fn text_size(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
+    let room = Room {
+        width: limit(&args[2]),
+        max_lines: args[3].as_int().clamp(0, i64::from(u32::MAX)) as u32,
+    };
+    let size = cx
+        .runtime
+        .measure(cx.scope, args[0].as_str(), &font(&args[1]), room);
+    Ok(Value::structure([
+        f64::from(size.width).into(),
+        f64::from(size.height).into(),
+        Value::Int(size.lines.into()),
+    ]))
 }
 
 fn child(value: &Value) -> &ChildHandle {

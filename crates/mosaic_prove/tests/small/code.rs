@@ -513,7 +513,11 @@ impl Small {
             };
             self.expr(value, Some(ty), env)
         });
-        let args = args.collect();
+        let mut args: Vec<Expr> = args.collect();
+        // `most` can be left out.
+        if self.named(ty, "Tracks") && args.len() == 1 && tag % 2 == 1 {
+            args.push(at(ExprKind::Const(Const::Int(0)), T::INT, span));
+        }
         at(ExprKind::Variant(tag as u32, args), ty, span)
     }
 

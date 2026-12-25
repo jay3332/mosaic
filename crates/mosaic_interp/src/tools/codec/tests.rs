@@ -119,6 +119,7 @@ fn answers_can_be_read_again() {
         status: 404,
         headers: vec![(text("a"), text("b"))],
         body: text("no"),
+        url: text("https://a.example/b"),
     };
     let stop = Trap::new(Code::ExternFailed, "why");
     let answers = [

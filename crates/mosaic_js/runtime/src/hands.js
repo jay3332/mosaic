@@ -4,7 +4,7 @@
 import { stop, stopped } from './stop.js';
 import { inside, untilIdle } from './outside.js';
 import { advance } from './test.js';
-import { child, now, top, turn } from './tree.js';
+import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, nearest } from './event.js';
@@ -28,7 +28,8 @@ export const ROLES = [
 export const WORDS = {
   __proto__: null, img: 'image', textbox: 'text_field', searchbox: 'search_field', radiogroup: 'radio_group', spinbutton: 'stepper', progressbar: 'progress',
   combobox: 'combo_box', listbox: 'list_box', listitem: 'list_item', treeitem: 'tree_item', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list',
-  tabpanel: 'tab_panel', menubar: 'menu_bar', menuitem: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer', complementary: 'aside',
+  tabpanel: 'tab_panel', menubar: 'menu_bar', menuitem: 'menu_item', menuitemcheckbox: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer',
+  complementary: 'aside',
 };
 export const TAGS = {
   __proto__: null, button: 'button', a: 'link', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', ul: 'list',
@@ -159,26 +160,64 @@ export const setSize = (width, height) => {
   if (frame) frame.style.width = width + 'px', frame.style.height = height + 'px';
   else globalThis.innerWidth = width, globalThis.innerHeight = height;
 };
-/** `make(up, events)` makes the component in the scope of the test, and puts what it tells its parent into `events`. */
-export const renderTest = (o, make, [width, height] = [1280, 800]) => {
+/**
+ * `prepare(up, events)` puts what the test gives into the scope of `up`, the owner of the window. It gives a function that makes the component there, which puts
+ * what it tells its parent into `events`.
+ */
+export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   if (!hands._view) prepareTest();
   untilIdle();
-  const view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false }, usual = inside._moves;
+  const up = child(o), usual = inside._moves,
+    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined };
   view._el.className = 'C';
   document.body.append(view._el);
   bringUp(view);
   turn(() => {
-    const made = view._root = top._root = make(child(o), view._events);
+    view._make = prepare(up, view._events);
     view._moves = inside._moves;
     view._el.toggleAttribute('data-still', !view._moves);
-    freshNodes().add(view._el);                                //?ENTER
-    placeNodes(made, view._el, null);
+    fillWindow(view);
   });
   inside._moves = usual;
   inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves) rest() } };
   followLess();
   rest();
   return view;
+};
+export const fillWindow = view => {
+  const made = view._root = top._root = view._make();
+  freshNodes().add(view._el);                                  //?ENTER
+  placeNodes(made, view._el, null);
+};
+/**
+ * `view.restart()`: closes the program and opens it again. What the test has given stays, and so do the services that something on another screen uses, and those
+ * with these names: the clock and the random numbers. The others end, the last made first.
+ */
+export const restart = (view, names) => {
+  using(view);
+  rest();
+  const { _up: up, _el: el, _root: root, _events: events } = view, home = up._scope._home || top, all = up._up._in;
+  turn(() => {
+    kill(root);
+    up._in.splice(up._in.indexOf(root), 1);
+    el.textContent = '';
+    // The new window is the last one that was opened.
+    all.push(...all.splice(all.indexOf(up), 1));
+  });
+  for (const o of home._in.slice(0, home._services).reverse()) {
+    const name = Object.keys(home._made).find(name => home._made[name]() === o);
+    // The code of the test itself is on no screen.
+    if (!name || names.includes(name) || [...o._users || []].some(user => user._path >= 0 && user !== up._up && user !== top)) continue;
+    turn(() => {
+      delete home._made[name];
+      kill(o);
+      home._in.splice(home._in.indexOf(o), 1);
+      home._services--;
+    });
+  }
+  events.length = 0;
+  turn(fillWindow, view);
+  rest();
 };
 /** Several can be rendered, each in a window of its own, of which the page shows one. */
 export const bringUp = view => {

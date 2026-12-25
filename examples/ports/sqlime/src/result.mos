@@ -95,7 +95,7 @@ component ShareLink {
       use Plain,
       border: color.accent,
       on click {
-        clipboard.write_text(url)
+        if !await clipboard.write_text(url) { return }
         is_copied = true
         await clock.sleep(500ms)
         is_copied = false

@@ -103,8 +103,8 @@ pub enum Handle {
     Child(ChildHandle),
     /// `Layer`: what is behind the effect whose `pixel` runs; see [`crate::Cx::behind`].
     Behind,
-    /// `TestView`: the number of the window.
-    TestView(u32),
+    /// `TestView`: the number of the window, which is another one after a `restart`.
+    TestView(std::cell::Cell<u32>),
     /// `Found`: a node of the window of a test.
     Found {
         /// Number of the window.

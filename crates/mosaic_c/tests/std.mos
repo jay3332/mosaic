@@ -346,6 +346,26 @@ func moment_near(ms: float, i: int, at: int, c: char) -> string {
 func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message.split("' in line").last ?? ""} ${e.path}" }
 func nulls_back(n: int) -> string { let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": $n}").value ?? [:]; return "${json.encode(read)} ${read["a"] == none} ${(read["a"] ?? 7) == none} ${read == ["a": none, "b": n]}" }
 
+// Bytes as text, addresses and numbers that a seed decides.
+func bytes_as_text(a: Bytes) -> (string, string) = (a.base64(), a.hex())
+func bytes_back(a: Bytes) -> bool = Bytes.from_base64(a.base64()) == a && Bytes.from_hex(a.hex().upper()) == a
+func text_as_bytes(a: string) -> (Bytes?, Bytes?) = (Bytes.from_base64(a), Bytes.from_hex(a))
+func address_back(address: string) -> (string?, List<(string, string)>) = (Url.parse(address).map(u => u.text()), Url.parse(address)?.query.pairs ?? [])
+func address_of(name: string, value: string) -> string? {
+  var url = Url.parse("https://ada.dev/${url.encode(name)}") else { return none }
+  url.query = UrlQuery.from([(name, value), (value, name)])
+  return if url.query.get(name) == value && Url.parse(url.text()) == url { url.text() } else { none }
+}
+func encoded(a: string) -> (string, bool, string?) = (url.encode(a), url.decode(url.encode(a)) == a, url.decode(a))
+func drawn(seed: int, low: int, high: int) -> (List<int>, float, string) {
+  var random = Random(seed)
+  var out: List<int> = []
+  for _ in 0..<5 { out.push(random.int(min(low, high), max(low, high))) }
+  return (out, random.float(), random.id())
+}
+func to_steps(a: px, b: deg, c: Duration, step: float) -> (px, deg, Duration, px) = (a.floor(to: 1px * step), b.ceil(to: 1deg * step), c.rounded(to: 1s * step), a.rounded())
+func one_optional(xs: List<string>, i: int) -> (int?, int?) = (xs.get(i).map(int.parse), xs.last.map(x => if x == "" { none } else { x.count }))
+
 // Functions of a trait that change their value.
 trait Hand { mutating func press(n: int) -> int?  mutating func twice(n: int) { press(n); self.press(n) } }
 struct Finger { presses: int, names: List<string> }

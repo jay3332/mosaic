@@ -230,6 +230,7 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
     reader.read_exact(&mut body)?;
     let body = String::from_utf8_lossy(&body).into_owned();
     let path = first.split(' ').nth(1).unwrap_or("");
+    let path = path.split('?').next().unwrap_or("");
     let (status, more, text) = match path {
         "/hello" => (
             "200 OK",
@@ -247,6 +248,8 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
             ("201 Created", "Content-Type: text/plain\r\n", sent)
         }
         "/moved" => ("302 Found", "Location: /hello\r\n", String::new()),
+        // It leads elsewhere and doesn't say where.
+        "/nowhere" => ("302 Found", "", "nowhere".to_owned()),
         "/slow" => {
             // Until the other side has had enough.
             let _ = reader.read(&mut [0]);
@@ -256,6 +259,11 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
     };
     let mut stream = stream;
     let length = text.len();
+    let text = if first.starts_with("HEAD ") {
+        ""
+    } else {
+        &text
+    };
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n{more}\r\n{text}"

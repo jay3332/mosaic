@@ -118,6 +118,7 @@ static const struct {
     {"wrap", KIND_ENUM},
     {"raise", KIND_F32},
     {"mirror", KIND_BOOL},
+    {"rows", KIND_TRACKS},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
 static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", 0};
@@ -131,7 +132,7 @@ static const char *const text_names[] = {"left_to_right", "right_to_left", 0};
 static const char *const text_align_names[] = {"start", "center", "end", "justify", 0};
 static const char *const repeat_names[] = {"once", "forever", "back_and_forth", 0};
 static const char *const line_names[] = {"solid", "dashed", "dotted", 0};
-static const char *const cursor_names[] = {"auto", "arrow", "pointer", "text", "grab", "grabbing", "crosshair", "move", "resize_horizontal", "resize_vertical", "not_allowed", "wait", "hidden", 0};
+static const char *const cursor_names[] = {"auto", "arrow", "pointer", "text", "grab", "grabbing", "crosshair", "move", "resize_horizontal", "resize_vertical", "resize_diagonal_up", "resize_diagonal_down", "not_allowed", "wait", "hidden", 0};
 static const char *const blend_names[] = {"normal", "multiply", "screen", "overlay", "darken", "lighten", "plus", "difference", 0};
 static const char *const fit_names[] = {"cover", "contain", "fill", "natural", 0};
 static const char *const anchor_names[] = {"window", "window_top", "window_bottom", "window_start", "window_end", "window_bottom_end", "window_top_end", "below", "below_end", "below_center", "above", "above_center", "after", "before", "pointer", 0};

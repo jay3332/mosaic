@@ -240,6 +240,8 @@ pub(super) fn cursor(cursor: mosaic_abi::Cursor) -> shell::Cursor {
         Cursor::Move => shell::Cursor::Move,
         Cursor::ResizeHorizontal => shell::Cursor::ResizeHorizontal,
         Cursor::ResizeVertical => shell::Cursor::ResizeVertical,
+        Cursor::ResizeDiagonalUp => shell::Cursor::ResizeRising,
+        Cursor::ResizeDiagonalDown => shell::Cursor::ResizeFalling,
         Cursor::NotAllowed => shell::Cursor::NotAllowed,
         Cursor::Wait => shell::Cursor::Wait,
         Cursor::Hidden => shell::Cursor::Hidden,

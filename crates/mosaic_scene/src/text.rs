@@ -1,6 +1,6 @@
 //! Text: paragraphs of nodes, and painting them.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, RefCell, RefMut};
 
 use mosaic_abi::{NodeKind, Overflow, PropId, TextAlign, TextDirection, TextWrap};
 use mosaic_layout::{Lines, Widths};
@@ -150,8 +150,8 @@ impl Block {
 
 impl Scene {
     /// The fonts. Call [`fonts_changed`](Self::fonts_changed) after adding some, or putting others in their place.
-    pub fn fonts(&mut self) -> &mut FontDb {
-        self.fonts.get_mut()
+    pub fn fonts(&mut self) -> RefMut<'_, FontDb> {
+        self.fonts.borrow_mut()
     }
 
     /// Finds out again which fonts everything has, and lays out all text again.
@@ -160,7 +160,7 @@ impl Scene {
         self.glyphs = Glyphs::default();
         self.sheets.fonts_changed();
         let mut what = dirty::INHERITED;
-        let grid = cells::grid(self.fonts.get_mut());
+        let grid = cells::grid(&self.fonts.borrow());
         if std::mem::replace(&mut self.grid, grid) != grid {
             // Every length is rounded in another way.
             what |= dirty::LAYOUT;

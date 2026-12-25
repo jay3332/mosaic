@@ -93,7 +93,7 @@ impl Checker<'_> {
                 Def::Type(TypeDef::Opaque(id)) if name == sym().lanes => {
                     lang.lanes = Some(id);
                 }
-                Def::Module(id) => {
+                Def::Module(id) if name == sym().json => {
                     lang.encode = self.modules[id].func(sym().encode);
                     lang.decode = self.modules[id].func(sym().decode);
                 }

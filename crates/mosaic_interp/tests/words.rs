@@ -319,7 +319,7 @@ fn everything_that_a_translation_can_do() {
                 ));
             }
         }
-        assert_eq!(count, 10);
+        assert_eq!(count, 11);
         assert!(wrong.is_empty(), "{level:?}:\n{}", wrong.join("\n"));
     }
 }

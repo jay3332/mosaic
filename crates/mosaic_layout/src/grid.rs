@@ -5,8 +5,8 @@ use mosaic_abi::{Align, Extent};
 use crate::{
     Layout, LayoutStyle, Rect, SLACK, Tracks, Tree, Widths,
     child::{Child, inside},
-    tree::{Flags, length},
-    wants::{Main, Place, Tall},
+    tree::{Flags, if_so, length},
+    wants::{Main, Model, Place, Tall, align_of, sideways_in_grid},
 };
 
 /// A column or a row.
@@ -26,6 +26,37 @@ pub(crate) struct Track {
     settled: bool,
 }
 
+impl Track {
+    /// One that shares the free space.
+    fn share(weight: f32) -> Self {
+        Self {
+            shares: true,
+            weight,
+            ..Self::default()
+        }
+    }
+
+    /// One that is as large as its content.
+    fn hugging() -> Self {
+        Self {
+            hugs: true,
+            ..Self::default()
+        }
+    }
+
+    /// One that is written in a list.
+    fn of(extent: Extent) -> Self {
+        match extent {
+            Extent::Px(v) => Self {
+                size: length(v),
+                ..Self::default()
+            },
+            Extent::Fill(w) => Self::share(length(w)),
+            _ => Self::hugging(),
+        }
+    }
+}
+
 /// Something covering several tracks.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Spanning {
@@ -38,27 +69,76 @@ pub(crate) struct Spanning {
 /// CSS sizes tracks in steps: first for the sizes things are given, then for the least size of content, then for its natural size.
 const STEPS: usize = 3;
 
-/// True when columns divide the width of the grid, which makes the grid fill its parent.
-pub(crate) fn shares_width(tracks: &Tracks) -> bool {
-    match tracks {
-        Tracks::Count(_) | Tracks::Fit(_) => true,
-        Tracks::List(list) => list.iter().any(|e| matches!(e, Extent::Fill(_))),
-    }
+#[inline]
+fn shares(list: &[Extent]) -> bool {
+    list.iter().any(|e| matches!(e, Extent::Fill(_)))
 }
 
-/// Columns a child covers. In a `.fit` grid, whose number of columns isn't known in advance, more than one means all of them.
+/// What a grid tells its parent. Columns that divide its width make it fill the parent. With a row that gives way it can be lower than its content
+/// if something inside can. The children know what they want.
+pub(crate) fn facts<T: Tree>(tree: &T, id: T::Id, style: &LayoutStyle) -> Flags {
+    let fills = match &style.columns {
+        Tracks::Count(_) | Tracks::Fit { .. } => true,
+        Tracks::List(list) => shares(list),
+    };
+    let mut facts = if_so(fills, Flags::FILLS_X);
+    if shares(style.rows()) {
+        let align = align_of(Model::Grid, style);
+        for child in inside(tree, id) {
+            let scrolls = child.holds_scroll();
+            let shrinks = scrolls || child.can_shrink() && child.place_y(align) == Place::Stretch;
+            facts = facts.and(if_so(scrolls, Flags::HOLDS_SCROLL));
+            facts = facts.and(if_so(shrinks, Flags::SHRINKS_Y));
+        }
+    }
+    facts
+}
+
+/// Columns a child covers. Where their number isn't known in advance, more than one means all of them.
 fn columns_covered(style: &LayoutStyle, tracks: &Tracks, count: usize) -> usize {
     match (tracks, usize::from(style.column_span)) {
         (_, 0 | 1) => 1,
-        (Tracks::Fit(_), _) => count,
+        (Tracks::Fit { .. }, _) => count,
         (_, n) => n.min(count),
     }
+}
+
+/// How many of `count` equal columns something stands in. One child that covers all of them keeps them all.
+fn columns_used<T: Tree>(tree: &T, id: T::Id, count: usize) -> usize {
+    let mut used = 0;
+    for child in inside(tree, id) {
+        if child.style().column_span > 1 {
+            return count;
+        }
+        used += 1;
+        if used == count {
+            break;
+        }
+    }
+    used.max(1)
 }
 
 /// Space from the first to the last of `tracks`.
 fn extent_of(tracks: &[Track], gap: f32) -> f32 {
     let sum: f64 = tracks.iter().map(|t| f64::from(t.size)).sum();
     (sum + f64::from(gap) * tracks.len().saturating_sub(1) as f64) as f32
+}
+
+/// The size of `1fr` with which `covered` has room for something that needs this much.
+#[inline]
+fn unit_for(covered: &[Track], need: f32, gap: f32) -> f32 {
+    let weight: f32 = covered.iter().map(|t| t.weight).sum();
+    (need - extent_of(covered, gap)) / weight.max(1.0)
+}
+
+/// Divides what the other tracks leave of `space` among those that share it.
+#[inline]
+fn share_out(tracks: &mut [Track], space: f32, gap: f32) {
+    let weight: f32 = tracks.iter().map(|t| t.weight).sum();
+    let unit = (space - extent_of(tracks, gap)).max(0.0) / weight.max(1.0);
+    for track in tracks.iter_mut().filter(|t| t.shares) {
+        track.size = unit * track.weight;
+    }
 }
 
 /// Gives each track its place after the ones before it.
@@ -157,38 +237,26 @@ impl<I: Copy + Eq> Layout<I> {
     ) {
         let style = tree.style(id);
         let gap = style.gap();
-        let share = |weight| Track {
-            shares: true,
-            weight,
-            ..Track::default()
-        };
-        let shared = share(1.0);
+        let shared = Track::share(1.0);
         self.tracks.clear();
         match &style.columns {
             Tracks::Count(n) => self.tracks.resize(usize::from(*n).max(1), shared),
-            Tracks::Fit(least) => {
+            Tracks::Fit { least, most, fills } => {
                 // Content alone doesn't say how many fit: one.
                 let count = space.map_or(1.0, |space| {
                     let least = length(*least).max(1.0).min(space.max(1.0));
                     ((space + gap + SLACK) / (least + gap)).floor()
                 });
-                self.tracks
-                    .resize((count as usize).clamp(1, usize::from(u16::MAX)), shared);
+                let mut count = (count as usize).clamp(1, usize::from(*most).max(1));
+                if *fills {
+                    count = columns_used(tree, id, count);
+                }
+                self.tracks.resize(count, shared);
             }
             Tracks::List(list) => {
                 // The number of a column has 16 bits.
                 let list = &list[..list.len().min(usize::from(u16::MAX))];
-                self.tracks.extend(list.iter().map(|e| match e {
-                    Extent::Px(v) => Track {
-                        size: length(*v),
-                        ..Track::default()
-                    },
-                    Extent::Fill(w) => share(length(*w)),
-                    _ => Track {
-                        hugs: true,
-                        ..Track::default()
-                    },
-                }));
+                self.tracks.extend(list.iter().map(|e| Track::of(*e)));
                 if self.tracks.is_empty() {
                     self.tracks.push(shared);
                 }
@@ -229,11 +297,7 @@ impl<I: Copy + Eq> Layout<I> {
         }
 
         if let Some(space) = space {
-            let weight: f32 = self.tracks.iter().map(|t| t.weight).sum();
-            let unit = (space - extent_of(&self.tracks, gap)).max(0.0) / weight.max(1.0);
-            for track in self.tracks.iter_mut().filter(|t| t.shares) {
-                track.size = unit * track.weight;
-            }
+            share_out(&mut self.tracks, space, gap);
             line_up(&mut self.tracks, gap);
         }
     }
@@ -249,7 +313,7 @@ impl<I: Copy + Eq> Layout<I> {
         self.size_columns(tree, id, None, true);
         let style = tree.style(id);
         let gap = style.gap();
-        let fit = matches!(style.columns, Tracks::Fit(_));
+        let fit = matches!(style.columns, Tracks::Fit { .. });
         let mut least = extent_of(&self.tracks, gap);
         // Width of `1fr` with which every child that touches such a column has its natural width.
         let mut unit = 0.0f32;
@@ -258,10 +322,8 @@ impl<I: Copy + Eq> Layout<I> {
             let count = columns_covered(child.style(), &style.columns, self.tracks.len());
             let covered = &self.tracks[first..first + count];
             if covered.iter().any(|t| t.shares) {
-                let weight: f32 = covered.iter().map(|t| t.weight).sum();
                 let widths = child.contribution();
-                let missing = widths.natural - extent_of(covered, gap);
-                unit = unit.max(missing / weight.max(1.0));
+                unit = unit.max(unit_for(covered, widths.natural, gap));
                 if fit {
                     least = least.max(child.least_in_cell(widths));
                 }
@@ -278,21 +340,26 @@ impl<I: Copy + Eq> Layout<I> {
     pub(crate) fn spread_columns<T: Tree<Id = I>>(&mut self, tree: &T, id: I, space: f32) {
         self.size_columns(tree, id, Some(space), true);
         let style = tree.style(id);
-        let align = style.align.unwrap_or(Align::Stretch);
+        let align = align_of(Model::Grid, style);
         for child in inside(tree, id) {
             let first = usize::from(child.cache.column.get());
             let count = columns_covered(child.style(), &style.columns, self.tracks.len());
             let cell = extent_of(&self.tracks[first..first + count], style.gap());
-            let width = child.cross_width(cell, child.place_x(align) == Place::Stretch);
+            let stretch = sideways_in_grid(child.align(align)) == Place::Stretch;
+            let width = child.cross_width(cell, stretch);
             self.give_width(tree, &child, width);
         }
     }
 
-    /// Sizes the rows, which hug their content. The children are in their cells and know their heights.
-    pub(crate) fn size_rows<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
+    /// Sizes the rows that don't share the height, and returns how high all of them have to be together. The children are in their cells and know
+    /// their heights.
+    pub(crate) fn size_rows<T: Tree<Id = I>>(&mut self, tree: &T, id: I) -> f32 {
         let style = tree.style(id);
-        let align = style.align.unwrap_or(Align::Stretch);
-        let mut rows = 0;
+        let align = align_of(Model::Grid, style);
+        let gap = style.line_gap();
+        let written = style.rows();
+        let shares = shares(written);
+        let mut rows = written.len();
         for child in inside(tree, id) {
             let bottom =
                 child.cache.row.get() as usize + usize::from(child.style().row_span.max(1));
@@ -303,13 +370,8 @@ impl<I: Copy + Eq> Layout<I> {
             }
         }
         self.tracks.clear();
-        self.tracks.resize(
-            rows,
-            Track {
-                hugs: true,
-                ..Track::default()
-            },
-        );
+        self.tracks.extend(written.iter().map(|e| Track::of(*e)));
+        self.tracks.resize(rows, Track::hugging());
         self.spanning.clear();
         self.ascents.clear();
         // Below any real distance: a baseline can be above the view it belongs to.
@@ -325,12 +387,18 @@ impl<I: Copy + Eq> Layout<I> {
         for child in inside(tree, id) {
             let first = child.cache.row.get() as usize;
             let count = usize::from(child.style().row_span.max(1));
+            if shares && self.tracks[first..first + count].iter().any(|t| t.shares) {
+                // Rows that share the height give way, so what covers one never makes the others higher.
+                continue;
+            }
             let shift = self.shift_to_baseline(tree, &child, align);
             let need = child.own_height() * child.room() + shift;
             if count == 1 {
                 let track = &mut self.tracks[first];
-                track.size = track.size.max(need);
-                track.settled = true;
+                if track.hugs {
+                    track.size = track.size.max(need);
+                    track.settled = true;
+                }
             } else {
                 let given = match child.wants.y() {
                     Tall::Px(_) => need,
@@ -343,17 +411,28 @@ impl<I: Copy + Eq> Layout<I> {
                 });
             }
         }
-        widen(
-            &mut self.tracks,
-            &mut self.spanning,
-            &mut self.extra,
-            style.line_gap(),
-        );
+        widen(&mut self.tracks, &mut self.spanning, &mut self.extra, gap);
+        let height = extent_of(&self.tracks, gap);
+        if shares {
+            height + self.height_to_share(tree, id, align, gap)
+        } else {
+            height
+        }
     }
 
-    /// Height of all rows together.
-    pub(crate) fn rows_height(&self, style: &LayoutStyle) -> f32 {
-        extent_of(&self.tracks, style.line_gap())
+    /// The height that the rows with a weight need together, so that every child that touches one has its own height. Needs the others.
+    fn height_to_share<T: Tree<Id = I>>(&mut self, tree: &T, id: I, align: Align, gap: f32) -> f32 {
+        let mut unit = 0.0f32;
+        for child in inside(tree, id) {
+            let first = child.cache.row.get() as usize;
+            let count = usize::from(child.style().row_span.max(1));
+            if self.tracks[first..first + count].iter().any(|t| t.shares) {
+                let shift = self.shift_to_baseline(tree, &child, align);
+                let need = child.own_height() * child.room() + shift;
+                unit = unit.max(unit_for(&self.tracks[first..first + count], need, gap));
+            }
+        }
+        unit * self.tracks.iter().map(|t| t.weight).sum::<f32>()
     }
 
     /// How far a child moves down so that its baseline lines up with the others in its row. Needs the rows.
@@ -371,16 +450,25 @@ impl<I: Copy + Eq> Layout<I> {
         }
     }
 
-    /// Divides the height that rows don't need among them, unless the grid places its children itself, and finds where they start.
-    pub(crate) fn stretch_rows(&mut self, style: &LayoutStyle, align: Align, space: f32) {
-        let free = space - self.rows_height(style);
-        if free > 0.0 && align == Align::Stretch {
-            let share = free / self.tracks.len() as f32;
-            for track in &mut self.tracks {
-                track.size += share;
+    /// Divides the height that is left: first among the rows that share it, and then, unless the grid places its children itself, among those that
+    /// aren't written out. Finds where the rows start.
+    pub(crate) fn spread_rows(&mut self, style: &LayoutStyle, align: Align, space: f32) {
+        let gap = style.line_gap();
+        let written = style.rows();
+        if shares(written) {
+            share_out(&mut self.tracks, space, gap);
+        }
+        if align == Align::Stretch && self.tracks.len() > written.len() {
+            let free = space - extent_of(&self.tracks, gap);
+            let others = &mut self.tracks[written.len()..];
+            if free > 0.0 {
+                let share = free / others.len() as f32;
+                for track in others {
+                    track.size += share;
+                }
             }
         }
-        line_up(&mut self.tracks, style.line_gap());
+        line_up(&mut self.tracks, gap);
     }
 
     /// The cell of a child, relative to the content box. Needs `rows` and, in `tracks`, the columns.

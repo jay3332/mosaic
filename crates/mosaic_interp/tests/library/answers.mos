@@ -43,3 +43,25 @@ test "async work on lists" {
   let doubled = await [1, 2, 3, 4, 5].map_async(async n => n * 2, at_once: 2)
   expect doubled == [2, 4, 6, 8, 10]
 }
+
+/// Answers with what it was asked.
+service Echo for http {
+  async func send(request: Request) -> Result<Response, HttpError> {
+    let headers = request.headers.entries.map(entry => " ${entry.0}=${entry.1}").join("")
+    return .ok(Response(200, request.headers, "${request.method.name}$headers ${request.body}", url: request.url))
+  }
+}
+
+test "values in the address of a request" {
+  let http = Echo()
+  let address = async (url: string, query: Map<string, string>) => (await http.get(url, query: query)).value?.url
+  expect await address("http://a.example/", [:]) == "http://a.example/"
+  expect await address("http://a.example/", ["q": "a & b", "ä": "1+1"]) == "http://a.example/?q=a%20%26%20b&%C3%A4=1%2B1"
+  expect await address("http://a.example/?a=1", ["b": "2"]) == "http://a.example/?a=1&b=2"
+  expect await address("http://a.example/?", ["b": "2"]) == "http://a.example/?b=2"
+  expect await address("http://a.example/?a&", ["b": "2"]) == "http://a.example/?a&b=2"
+  expect await address("http://a.example/#top", ["b": ""]) == "http://a.example/?b=#top"
+  let answer = (await http.post("/a", "text", ["x": "y"], ["b": "2"])).value
+  expect answer?.url == "/a?b=2"
+  expect answer?.body == "post x=y text"
+}

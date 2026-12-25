@@ -1,8 +1,9 @@
 // `draw`: a <canvas> that is painted again when something that `paint` reads has changed, or its size has. `c` is the 2D context.
 import { isMirrored } from './event.js';
 
-/** The std's `LineCap` */
+/** The std's `LineCap` and `LineJoin` */
 export const caps = ['butt', 'round', 'square'];
+export const joins = ['miter', 'round', 'bevel'];
 
 /** `_painted`: what runs when one was painted, if there are effects. */
 export const canvases = { _listens: false, _painted: undefined };
@@ -152,8 +153,11 @@ export const pen = (c, s) => {
   c.lineWidth = s.$width;
   c.strokeStyle = colorOf(s.$color);
   c.lineCap = caps[s.$cap];
-  c.lineJoin = 'round';
+  c.lineJoin = joins[s.$join];
+  // As the other targets have it. Browsers begin with 10.
+  c.miterLimit = 4;
   c.setLineDash(s.$dash);
+  c.lineDashOffset = s.$dash_offset;
 };
 export const boxPath = (c, r, radius) => {
   c.beginPath();
@@ -231,6 +235,8 @@ export const useFont = (c, f) => {
   c.font = fontOf(f);
   c.letterSpacing = f.$tracking + 'px';
   c.fontVariantCaps = 'normal';
+  // Also between a letter and a space, as in the rest of the page.
+  c.fontKerning = 'normal';
 };
 /** Whether a text is read from right to left, which its first letter says. A canvas can't tell by itself. */
 export const readsFromRight = text => /^[^\p{L}\u200e\u200f]*(\u200f|(?=\p{L})[\u0590-\u08ff\ufb1d-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}])/u.test(text);

@@ -437,6 +437,7 @@ fn usual(tests: &[Test]) -> Option<Test> {
         Test::One,
         Test::Tag(0),
         Test::Shared,
+        Test::Hugging,
         Test::Case(0),
     ];
     let quiet = quiet.into_iter().find(|test| tests.contains(test));

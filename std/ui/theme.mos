@@ -143,7 +143,8 @@ export theme Base {
     /// Between a dialog and what is behind it.
     scrim: Color = neutral(0.12, 0.02).faded(if look.dark { 65% } else { 40% })
 
-    /// Colors for kinds of data. The first is the accent. Neighbors differ for people who are color-blind too, whatever the accent is.
+    /// Colors for kinds of data, to be used in this order on `surface` and `surface_raised`. The first is the accent. Neighbors differ for
+    /// people who are color-blind too, whatever the accent is.
     data_1: Color = data(0)
     /// The second kind of data. A chart takes them in this order.
     data_2: Color = data(1)

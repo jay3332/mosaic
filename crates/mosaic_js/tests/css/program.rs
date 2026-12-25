@@ -104,8 +104,9 @@ impl Types {
             &[],
             &[
                 ("count", &[TypeTable::INT]),
-                ("fit", &[float]),
+                ("fit", &[float, TypeTable::INT]),
                 ("list", &[extents]),
+                ("fill", &[float, TypeTable::INT]),
             ],
         );
         let tracks = b.enum_ty(tracks);
@@ -201,6 +202,18 @@ impl Types {
         self.list(vec![stop(rng, first), stop(rng, last)])
     }
 
+    /// The sizes of so many columns or rows.
+    fn sizes(&self, count: usize, rng: &mut Rng) -> Expr {
+        let extent = |case, parts| make(ExprKind::Variant(case, parts), self.extent);
+        let all = [
+            extent(1, vec![]),
+            extent(2, vec![float(1.0)]),
+            extent(3, vec![px(60.0)]),
+        ];
+        let list = (0..count).map(|_| all[rng.below(3)].clone()).collect();
+        make(ExprKind::Variant(2, vec![self.list(list)]), self.tracks)
+    }
+
     /// The type of a property, and a random value.
     pub fn value(&self, prop: PropId, rng: &mut Rng) -> Expr {
         use PropId as P;
@@ -235,23 +248,26 @@ impl Types {
                 one_of(rng, 3)
             }
             P::Overflow | P::Axis => one_of(rng, 3),
-            P::ColumnSpan | P::RowSpan => int(1 + rng.below(3) as i32),
+            P::ColumnSpan => int(rng.pick(&[1, 2, 3, i32::MAX])),
+            P::RowSpan => int(1 + rng.below(3) as i32),
             P::MaxLines => int(rng.below(3) as i32),
             P::Z => int(rng.below(4) as i32 - 1),
-            P::Columns => match rng.below(3) {
+            P::Columns => match rng.below(5) {
                 0 => of(0, vec![int(1 + rng.below(4) as i32)], self.tracks),
-                1 => of(1, vec![length(rng, 40, 160)], self.tracks),
+                1 | 2 => {
+                    let most = int(rng.pick(&[0, 0, 1, 2, 3]));
+                    let case = rng.pick(&[1, 3]);
+                    of(case, vec![length(rng, 40, 160), most], self.tracks)
+                }
                 _ => {
-                    let all = [
-                        of(1, vec![], self.extent),
-                        of(2, vec![float(1.0)], self.extent),
-                        of(3, vec![px(60.0)], self.extent),
-                    ];
                     let count = 1 + rng.below(3);
-                    let list = (0..count).map(|_| all[rng.below(3)].clone()).collect();
-                    of(2, vec![self.list(list)], self.tracks)
+                    self.sizes(count, rng)
                 }
             },
+            P::Rows => {
+                let count = rng.below(4);
+                self.sizes(count, rng)
+            }
             P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => length(rng, 0, 4),
             P::OffsetX | P::OffsetY => length(rng, -6, 6),
             P::Opacity => float(rng.pick(&[0.0, 0.25, 0.5, 1.0])),
@@ -425,10 +441,7 @@ impl Maker<'_> {
         let is_wide = around == Some((NodeKind::Scroll, Some(Axis::Both)));
         if !self.comps.is_empty() && self.rng.chance(25) {
             let used = self.rng.pick(&self.comps.clone());
-            let mut usage: CompUse = instance(used, Vec::new());
-            usage.outer = self.attrs(comp, NodeKind::Canvas, 30);
-            usage.outer_rules = self.rules(comp, NodeKind::Canvas, 50);
-            return View::Comp(Box::new(usage));
+            return self.call(comp, used);
         }
         self.left = self.left.saturating_sub(1);
         self.views += 1;
@@ -507,7 +520,16 @@ impl Maker<'_> {
         let mut children = Vec::new();
         if holds_more {
             for _ in 0..1 + self.rng.below(3) {
-                children.push(self.view(comp, depth + 1, Some((kind, axis))));
+                let child = self.view(comp, depth + 1, Some((kind, axis)));
+                let used = match &child {
+                    View::Comp(usage) => Some(usage.comp),
+                    _ => None,
+                };
+                children.push(child);
+                // Two of the same component can be in one view, and each call says something else.
+                if let Some(used) = used.filter(|_| self.rng.chance(40)) {
+                    children.push(self.call(comp, used));
+                }
             }
         }
         View::Node(Box::new(Node {
@@ -524,6 +546,13 @@ impl Maker<'_> {
                 ..Span::default()
             },
         }))
+    }
+
+    fn call(&mut self, comp: CompId, used: CompId) -> View {
+        let mut usage: CompUse = instance(used, Vec::new());
+        usage.outer = self.attrs(comp, NodeKind::Canvas, 30);
+        usage.outer_rules = self.rules(comp, NodeKind::Canvas, 50);
+        View::Comp(Box::new(usage))
     }
 
     /// A property that a kind of view has.
@@ -590,12 +619,11 @@ impl Maker<'_> {
         ];
         let own: &[PropId] = match kind {
             NodeKind::Row | NodeKind::Column | NodeKind::Box => &[P::Gap, P::Align, P::Justify],
-            NodeKind::Grid | NodeKind::Flow => {
-                &[P::Gap, P::LineGap, P::Align, P::Justify, P::Columns]
-            }
+            NodeKind::Grid => &[P::Gap, P::LineGap, P::Align, P::Columns, P::Rows],
+            NodeKind::Flow => &[P::Gap, P::LineGap, P::Align, P::Justify],
             NodeKind::Text => &[P::Underline, P::Strikethrough, P::MaxLines, P::Overflow],
             NodeKind::Layer => &[P::Align],
-            NodeKind::Image => &[P::Fit],
+            NodeKind::Image => &[P::Fit, P::Align],
             NodeKind::Icon => &[P::StrokeWidth],
             _ => &[],
         };

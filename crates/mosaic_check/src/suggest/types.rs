@@ -11,6 +11,8 @@ const FUNCTION: &str =
     "The type of a function lists what it takes and gives: `(int, string) -> bool`.";
 const VALUES: &str =
     "All values can be copied, compared and passed on, so there is no trait for it.";
+pub(super) const ADDRESS: &str =
+    "`Url.parse(text)` takes an address apart. What only hands one on keeps it as a `string`.";
 const SLOT: &str = "What a component remembers is a `state`, and what it is given a `property`. Both have the type of the value itself.";
 const RECORD: &str =
     "Declare a `struct` with its fields, or use a `Map<string, T>` when the keys aren't known.";
@@ -66,8 +68,8 @@ pub(super) const TYPES: &[Foreign] = &[
     same("Char", "char"),
     same("Character", "char"),
     same("rune", "char"),
-    like("URL", "string"),
-    like("Uri", "string"),
+    near("URL", "Url", ADDRESS),
+    near("Uri", "Url", ADDRESS),
     near(
         "UUID",
         "string",

@@ -21,6 +21,7 @@ mosaic_fuzz = { path = "../mosaic_fuzz" }
 mosaic_interp = { path = "../mosaic_interp" }
 mosaic_paint.workspace = true
 mosaic_scene.workspace = true
+mosaic_text.workspace = true
 
 [lints]
 workspace = true

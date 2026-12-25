@@ -530,6 +530,43 @@ component A {
   }
 }
 
+## columns, rows, and views that cover them
+component A {
+  property count: int
+  property few: List<Extent>
+  Grid(columns: .fill(min: 200px, most: count), rows: [.hug, 1fr, 40px]) {
+    Text("a", column_span: .all)
+    Text("b", column_span: count)
+    Text("c", column_span: if count > 2 { .all } else { 1 })
+    Grid(columns: 2, rows: few, when hovered { set rows = [1fr] }) { "a" }
+    Grid(columns: .fit(min: 200px, most: 3), rows: if count > 2 { few } else { [] }) { "a" }
+  }
+}
+
+## columns, rows and spans that aren't
+component A {
+  Grid(columns: .fit, rows: 3) {
+    Text("a", column_span: .every)
+    Text("a", column_span: "all")
+    Text("a", row_span: .all)
+    Grid(columns: .fit(most: 3), rows: .fit(min: 20px)) { "a" }
+  }
+}
+>> name.not_a_value 2:17 `.fit`: the case `fit` of `Tracks` has a payload, so it needs one here
+>>   style.mos `min`: declared here
+>>   note: it takes `min: px`, `most: int`
+>> type.mismatch 2:29 `3`: this is an `int`, and a `List<Extent>` is expected
+>> type.unknown_implied 3:29 `every`: `ColumnSpan` has nothing named `.every`
+>>   note: it has `.all` and `.count`
+>> type.mismatch 4:28 `"all"`: this is a `string`, and a `ColumnSpan` is expected
+>>   fix (certain): use `.all`: 4:28 `"all"` -> `.all`
+>> type.unknown_implied 5:26 `all`: `int` has nothing named `.all`
+>>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
+>> call.arguments 6:31 `)`: `fit` also needs `min: px`
+>>   style.mos `min`: declared here
+>> type.unknown_implied 6:41 `fit`: `List<Extent>` has nothing named `.fit`
+>>   note: it has `.filled`
+
 ## a mistake in a constant, found by way of a token
 export theme Thin { edge { thin = width } }
 component A { Column(pad: edge.thin) { "a" } }

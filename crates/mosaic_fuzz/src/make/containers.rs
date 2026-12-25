@@ -59,7 +59,13 @@ impl Gen {
                     let from = self.near_type(1);
                     let on = self.alone_of(&from.clone().optional(), d);
                     let change = self.lambda(&[from], inner, d, true);
-                    self.lib(on, "map", vec![change], ty.clone())
+                    // An optional that the function gives isn't put into another one.
+                    let of = match inner {
+                        Type::Optional(_) => inner,
+                        _ => ty,
+                    };
+                    let mapped = self.lib(on, "map", vec![change], of.clone());
+                    self.convert(mapped, ty)
                 }
                 4 => {
                     let key = self.key_type();

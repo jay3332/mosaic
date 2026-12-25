@@ -131,6 +131,10 @@ test "searches when nobody types any more" {
 
 `TestClock` is a clock that you move by hand. `with { clock }` gives it to the component in place of the real one. That works because time is a [service](10-shared-state.md), like everything that comes from outside.
 
+`TestRandom(seed: 7)` does the same for `random`: it gives numbers that look like chance and are the same ones every time.
+
+`clock.advance(1h)` lets an hour pass as it does while somebody watches: whatever happens every minute happens sixty times. `clock.skip(1h)` is what a program notices of a computer that has slept: an hour has passed at once, and whatever slept goes on a single time. Try your timer with both.
+
 Things that move are at their end at once in a test, so it never has to wait for an animation. To look at one on its way, ask for `motion: true`:
 
 ```mosaic
@@ -235,6 +239,36 @@ test "still has the books of yesterday" {
 ```
 
 A test may use services directly, without `consume`.
+
+Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`.
+
+## Closing and opening again
+
+Does your program remember what it should? `view.restart()` closes it and opens it again. Every `state` begins anew, and what is in `storage` and `files` is still there:
+
+```mosaic
+component Notepad {
+  consume storage
+  state text = storage.get("note") ?? ""
+  TextInput(
+    label: "Note",
+    value: text,
+    on change(new) {
+      text = new
+      storage.set("note", new)
+    },
+  )
+}
+
+test "the note is still there" {
+  let view = render Notepad()
+  view.find(.text_field, "Note").type("Buy milk")
+  view.restart()
+  expect view.find(.text_field, "Note").value == "Buy milk"
+}
+```
+
+A view that you have found before is gone after it. Find it again.
 
 ## Other sizes
 

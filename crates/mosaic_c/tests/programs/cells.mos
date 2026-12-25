@@ -1,0 +1,114 @@
+//! Grids whose columns, rows and spans are written out, come from a theme, and change while the program runs.
+
+theme Few: Base {
+  cells {
+    columns: Tracks = .fill(min: 90px, most: 2)
+    rows: List<Extent> = [.hug, 1fr]
+    across: ColumnSpan = .all
+  }
+}
+
+theme Many: Few {
+  cells {
+    columns = [.hug, 1fr, 60px]
+    rows = []
+    across = 2
+  }
+}
+
+component Cell {
+  property n: int
+  Box(min_height: 24px, background: color.accent_soft, radius: radius.md, align: .center) { "$n" }
+}
+
+component Cards {
+  property columns: Tracks
+  property rows: List<Extent> = []
+  property across: ColumnSpan = 1
+  property count: int
+  Grid(columns: columns, rows: rows, gap: space.sm) {
+    for i in 0..<count {
+      Cell(i, column_span: if i == 0 { across } else { 1 })
+    }
+  }
+}
+
+component Cells {
+  state wide = false
+  state most = 0
+  state count = 3
+  state placed: Align = .stretch
+  Column(gap: space.md, width: .fill) {
+    Flow(gap: space.xs) {
+      Button(on click => wide = !wide) { "Wide" }
+      Button(on click => most = if most == 3 { -1 } else { most + 1 }) { "Most $most" }
+      Button(on click => count = if count == 7 { 0 } else { count + 1 }) { "Count $count" }
+      Button(
+        on click => placed = if placed == .stretch { .end } else if placed == .end { .top } else { .stretch },
+      ) { "Placed" }
+    }
+    Cards(columns: .fit(min: if wide { 160px } else { 90px }, most: most), count: count)
+    Cards(columns: .fit(min: if wide { 0px } else { 9000px }, most: 4), count: count)
+    Cards(columns: .fill(min: 90px, most: most), across: if wide { .all } else { .count(most) }, count: count)
+    Cards(columns: if wide { .fill(min: 90px) } else { [2fr, 60px, .hug] }, across: .all, count: count)
+    Column(gap: space.md, theme: if wide { Many } else { Few }) {
+      Cards(columns: cells.columns, rows: cells.rows, across: cells.across, count: count)
+      Grid(columns: cells.columns, gap: space.sm) {
+        Cell(8, column_span: 2)
+        Cell(9)
+      }
+    }
+    Grid(columns: if wide { 3 } else { 4 }, gap: space.sm) {
+      Grid(columns: if wide { 1 } else { 2 }, column_span: if wide { 2 } else { 3 }) {
+        Cell(10, column_span: 2)
+        Cell(11)
+      }
+      Cell(12)
+    }
+    Grid(
+      columns: 2,
+      rows: if wide { [.hug, 1fr, 20px] } else { [30px] },
+      height: 160px,
+      gap: space.sm,
+      line_gap: space.xxs,
+      align: placed,
+      when wide { set line_gap = space.xs },
+    ) {
+      Cell(1)
+      Cell(2, height: 40px)
+      Scroll {
+        Column {
+          for i in 0..<count { "Line $i" }
+        }
+      }
+      Cell(3, align_self: .bottom_end)
+      Cell(4, column_span: .all)
+    }
+    Row(gap: space.sm, align: .baseline) {
+      Button(on click => wide = !wide) { "Beside" }
+      Grid(
+        columns: .fit(min: 60px),
+        min_width: 140px,
+        pad: space.md,
+        background: .radial(
+          x: 30%,
+          y: 20%,
+          radius: 100%,
+          stops: [Stop(color.accent_soft, at: 0%), Stop(color.surface, at: 100%)],
+        ),
+      ) {
+        Cell(13)
+        Cell(14)
+      }
+    }
+  }
+}
+
+app Main {
+  theme = Few
+  window Main {
+    Scroll(width: .fill, height: .fill) {
+      Column(gap: space.lg, pad: space.sm) { Cells() }
+    }
+  }
+}

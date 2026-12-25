@@ -272,7 +272,7 @@ fn library() {
         })
         .into();
     cases.push(Case::new(&gallery));
-    for name in ["pages", "corners", "leaving", "looks", "sizes"] {
+    for name in ["pages", "corners", "cells", "leaving", "looks", "sizes"] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
         ));
