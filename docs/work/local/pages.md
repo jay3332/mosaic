@@ -46,13 +46,13 @@ Each module had a second look by somebody who hadn't built it: 18 and 5 correcti
 
 ## Questions
 
-1. **A picture in the text of a stranger is loaded from wherever the text says**, so that place learns that somebody reads it. The documentation says so, and `show:` can leave pictures out. Should `Markdown` have a switch for it?
-2. The titles of notes (`Note`, `Tip`) and "Code in Swift" are English in every language until the library is translated. Right for now?
-3. `Markdown` allows 32 levels of quotes and lists. What is deeper is text. Enough?
-4. A program with several languages in `Code` brings the tables of all 17, about 9,000 letters. With one constant language it brings only that one. Is that all right?
-5. A member called `code` is hidden by the group `code` of the theme, so one writes `self.code`. A milder rule is possible in `crates/mosaic_check/src/body/names.rs`.
-6. The checker looks at the contrast of the colors in a theme, but not at those of `code`. Should it?
-7. Code on a page from right to left shows the end of a long line first. Nothing in Mosaic can say that a part is written from left to right, as `dir="ltr"` does on the web. Is that something for `texts`?
+None that are open. These were answered on the board:
+
+1. `Markdown(pictures: .own)` loads only the pictures that come with the program, and `.off` loads none. `.all` is the default. A picture that isn't loaded is a link with its label. The answer said `.none`, but `none` is a word of the language and can't be the name of a case, and the library already says `.off` elsewhere. Once there is a `site`, its pictures are the program's own, too: `is_own` in `std/ui/markdown_inline.mos` has to learn that with step 2.
+2. The titles of notes stay English until the library is translated, 32 levels are enough, and the tables of 17 languages are all right.
+3. A member can be called like a group of tokens. `code.keyword` is the token if the group has one with that name, and otherwise the member is meant, also for `code` alone.
+4. The colors of the group `code` are checked like the `text` colors: 4.5 on every surface. It goes for those that `Base` has. What a theme adds to the group can be anything, such as a ground.
+5. `Code` gets `direction: .left_to_right` once `texts` has it.
 
 ## For others
 
@@ -61,6 +61,7 @@ Each module had a second look by somebody who hadn't built it: 18 and 5 correcti
 - **`mosaic_interp`**: a test with many `render`s gets slow: 500 small views take 9 s, 1,000 take 81 s.
 - **`mosaic_interp`**: a `while` that goes on with `continue` forever couldn't be stopped, neither by the limit of steps nor by whoever runs the program: the way back counted no step. It does now, in `crates/mosaic_interp/src/compile.rs`, in a commit of its own, with a case in `endless_loops_can_be_stopped`. A loop that ends pays one tick for each `continue`.
 - **`mosaic_interp`, its tests**: `tests/library.rs` ran all tests of a file in one runtime, though `run_test` needs a new one for each. Now each has its own, as in `mosaic test`.
+- **`mosaic_check`**: `Format and lint` fails on the shared branch, at two functions in `crates/mosaic_check/src/names.rs` that give `Result<Diagnostic, Diagnostic>` (`with_import` and `with_import_of_used`): the lint `result_large_err` finds the error too large. I left it.
 - **Whoever adds a word to the language** adds it to `std/ui/code.mos`, too.
 
 ## Findings
