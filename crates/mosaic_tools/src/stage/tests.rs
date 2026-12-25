@@ -330,9 +330,10 @@ app Small {
   window Main { Shown() }
 }
 component Shown {
+  state low = 8px
   Column(width: .fill, height: .fill) {
     Around()
-    Button(on click => {}, height: 8px, min_height: 8px, pad: 0px) { \"Go\" }
+    Button(on click => {}, height: low, min_height: low, pad: 0px) { \"Go\" }
   }
 }
 component Around {
@@ -351,8 +352,8 @@ component Around {
         let said = stage.notes().problems_text(Style::default());
         let small: Vec<&str> = said.lines().filter(|line| line.contains("small")).collect();
         assert_eq!(small.len(), 2, "{said}");
-        assert!(small[0].ends_with("main.mos:11:3"), "{said}");
-        assert!(small[1].ends_with("main.mos:7:5"), "{said}");
+        assert!(small[0].ends_with("main.mos:12:3"), "{said}");
+        assert!(small[1].ends_with("main.mos:8:5"), "{said}");
     }
 }
 
