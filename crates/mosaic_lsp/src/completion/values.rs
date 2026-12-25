@@ -37,10 +37,11 @@ impl List<'_> {
         let Some(analysis) = self.analysis.clone() else {
             return;
         };
-        let choices = std::mem::take(&mut self.here.choices);
+        let here = self.here.clone();
+        let choices = &here.choices;
         let look = Look::of(&self.probe.project);
         let before = self.before_dot();
-        for choice in &choices {
+        for choice in choices {
             if self.is_wrong(&analysis, choice) {
                 continue;
             }
@@ -77,7 +78,6 @@ impl List<'_> {
             entry.insert = self.call_of(&analysis, choice);
             self.entries.push(entry);
         }
-        self.here.choices = choices;
         if self.place == &Place::Dot && before.is_some_and(|name| self.is_kernel(name)) {
             let mut entry = Entry::new("over", Kind::Method, 0);
             entry.insert = if self.is_called() { "over" } else { "over($0)" }.to_owned();
@@ -331,7 +331,8 @@ impl List<'_> {
         let text = self.question.text();
         let param = self.name_before(TokenKind::Colon);
         let is_many = self.here.implied.len() > 40;
-        for choice in &std::mem::take(&mut self.here.implied) {
+        let here = self.here.clone();
+        for choice in &here.implied {
             let name = choice.name.as_str();
             let mut entry = Entry::new(
                 format!(".{name}"),
@@ -351,7 +352,7 @@ impl List<'_> {
             }
             self.entries.push(entry);
         }
-        for (group, choice) in &std::mem::take(&mut self.here.tokens) {
+        for (group, choice) in &here.tokens {
             let rank = if goes_with(param.as_deref(), group.as_str()) {
                 -14
             } else {

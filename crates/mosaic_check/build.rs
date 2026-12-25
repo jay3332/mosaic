@@ -1,8 +1,8 @@
 //! Writes the list of files of the standard library, which `src/project.rs` includes.
 //!
-//! `MOSAIC_STD_TEXT` makes the texts smaller, for a compiler that people load with a page. With `code` they have no comments,
-//! and with `names` the icons have no drawings either, which nobody misses until a program is shown. Everything that is left
-//! stays where it was, line by line, so messages are the same.
+//! `MOSAIC_STD_TEXT` makes the texts smaller, for a compiler that people load with a page. With `code` they have no comments. With
+//! `docs` they have only those that are documentation, and the icons have no drawings, which nobody misses until a program is shown.
+//! Everything that is left stays where it was, line by line, so messages are the same.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -24,9 +24,9 @@ fn main() -> io::Result<()> {
     println!("cargo::rerun-if-env-changed=MOSAIC_STD_TEXT");
     let kept = env::var("MOSAIC_STD_TEXT").unwrap_or_default();
     let out = PathBuf::from(env::var("OUT_DIR").expect("set by cargo"));
-    if !matches!(&*kept, "" | "code" | "names") {
+    if !matches!(&*kept, "" | "code" | "docs") {
         return Err(io::Error::other(format!(
-            "`MOSAIC_STD_TEXT` is `code` or `names`, and not `{kept}`"
+            "`MOSAIC_STD_TEXT` is `code` or `docs`, and not `{kept}`"
         )));
     }
 
@@ -36,7 +36,7 @@ fn main() -> io::Result<()> {
     );
     for (i, (path, place)) in files.iter_mut().enumerate() {
         if !kept.is_empty() {
-            let text = smaller(&fs::read_to_string(&*place)?, kept == "names");
+            let text = smaller(&fs::read_to_string(&*place)?, kept == "docs");
             *place = out.join(format!("{i}.mos"));
             fs::write(&*place, text)?;
         }
@@ -47,8 +47,8 @@ fn main() -> io::Result<()> {
     fs::write(out.join("std.rs"), list)
 }
 
-/// A text without the lines that are comments, and with `path: ""` in place of drawings if they go too.
-fn smaller(text: &str, without_drawings: bool) -> String {
+/// A text without the lines that are comments. With `for_reading`, documentation stays, and there is `path: ""` in place of drawings.
+fn smaller(text: &str, for_reading: bool) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
         const DRAWING: &str = "IconData(\"";
@@ -56,9 +56,11 @@ fn smaller(text: &str, without_drawings: bool) -> String {
             let start = at + line[at..].find("path: \"")? + "path: \"".len();
             Some(start..start + line[start..].find('"')?)
         });
+        let line_start = line.trim_start();
+        let is_kept = for_reading && line_start.starts_with("///");
         match drawing {
-            _ if line.trim_start().starts_with("//") => {}
-            Some(drawing) if without_drawings => {
+            _ if line_start.starts_with("//") && !is_kept => {}
+            Some(drawing) if for_reading => {
                 out.push_str(&line[..drawing.start]);
                 out.push_str(&line[drawing.end..]);
             }

@@ -47,9 +47,8 @@ fn at(answers: &mut Answers, method: &str, uri: &str, position: &Json) -> Json {
 }
 
 fn ask(answers: &mut Answers, method: &str, params: Json) -> Json {
-    let said = answers.ask(
-        obj! { "jsonrpc" => "2.0", "id" => 7, "method" => method, "params" => params },
-    );
+    let said =
+        answers.ask(obj! { "jsonrpc" => "2.0", "id" => 7, "method" => method, "params" => params });
     let [said] = &said[..] else {
         panic!("{} answers to {method}", said.len());
     };
@@ -89,10 +88,10 @@ fn files_are_there_without_being_opened() {
         let [signature] = list(&signature, "signatures") else {
             panic!("{signature}");
         };
-        assert_eq!(text(signature, "label"), "Seed(name: string, days: int = 3)");
-        // What else can be asked about a document works, too.
-        let references = at(&mut answers, "references", "play:///seeds.mos", &at_sow);
-        assert_eq!(list(&references, "").len(), 2);
+        assert_eq!(
+            text(signature, "label"),
+            "Seed(name: string, days: int = 3)"
+        );
     });
 }
 
@@ -152,24 +151,40 @@ fn what_cannot_be_answered() {
         let mut answers = Answers::new();
         let code = |said: Vec<Json>| said[0].at("error.code").and_then(Json::as_i64);
         let about = |uri: &str, method: &str| {
-            let params = obj! { "textDocument" => obj! { "uri" => uri }, "position" => position("", 0) };
+            let params =
+                obj! { "textDocument" => obj! { "uri" => uri }, "position" => position("", 0) };
             obj! { "id" => "a", "method" => method, "params" => params }
         };
         // Nothing was given yet.
         let hover = "textDocument/hover";
-        assert_eq!(code(answers.ask(about("play:///main.mos", hover))), Some(-32602));
+        assert_eq!(
+            code(answers.ask(about("play:///main.mos", hover))),
+            Some(-32602)
+        );
         answers.give(project(&[("main.mos", "")]).into());
         assert_eq!(code(answers.ask(about("play:///main.mos", hover))), None);
-        for uri in ["play:///other.mos", "file:///main.mos", "mosaic-std:/a.mos", ""] {
+        for uri in [
+            "play:///other.mos",
+            "file:///main.mos",
+            "mosaic-std:/a.mos",
+            "",
+        ] {
             assert_eq!(code(answers.ask(about(uri, hover))), Some(-32602), "{uri}");
         }
         let unknown = about("play:///main.mos", "textDocument/other");
         assert_eq!(code(answers.ask(unknown)), Some(-32601));
-        assert_eq!(code(answers.ask(obj! { "id" => 1, "method" => hover })), Some(-32602));
+        assert_eq!(
+            code(answers.ask(obj! { "id" => 1, "method" => hover })),
+            Some(-32602)
+        );
         assert_eq!(code(answers.ask(obj! { "id" => 1 })), Some(-32600));
         assert_eq!(code(answers.ask(Json::Null)), Some(-32600));
         // Nobody waits for an answer to these.
         assert!(answers.ask(obj! { "method" => hover }).is_empty());
-        assert!(answers.ask(obj! { "method" => "initialized", "params" => obj! {} }).is_empty());
+        assert!(
+            answers
+                .ask(obj! { "method" => "initialized", "params" => obj! {} })
+                .is_empty()
+        );
     });
 }

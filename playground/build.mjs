@@ -47,8 +47,8 @@ const cargo = () => {
     env: {
       ...process.env,
       RUSTFLAGS: flags.filter(Boolean).join(' '),
-      // Nobody reads the library here, and only programs that run need the drawings of the icons.
-      MOSAIC_STD_TEXT: features.length ? 'code' : 'names',
+      // Only this module answers what the library is, and only programs that run need the drawings of the icons.
+      MOSAIC_STD_TEXT: features.length ? 'code' : 'docs',
       // One piece of code, so that nothing is in it twice. The names are taken out after they were counted.
       CARGO_PROFILE_RELEASE_OPT_LEVEL: options.dev ? '1' : options.fast ? '3' : 'z',
       CARGO_PROFILE_RELEASE_LTO: options.dev ? 'off' : 'fat',

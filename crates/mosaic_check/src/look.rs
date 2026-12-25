@@ -239,10 +239,7 @@ impl Checker<'_> {
         let Some(at) = self.look.code else {
             return;
         };
-        let modules = self.modules.iter();
-        let items = modules
-            .filter(|module| module.file == at.file)
-            .flat_map(|module| &module.ast.items);
+        let items = self.project.parsed(at.file).module.items.iter();
         let touched = items.map(|item| item.span);
         let touched = touched.filter(|item| item.start <= at.end && at.start <= item.end);
         self.only = Some(touched.reduce(Span::to).unwrap_or(at));

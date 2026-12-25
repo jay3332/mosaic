@@ -154,7 +154,9 @@ impl Package {
         }
         let project = self.snapshot();
         let items = project.parsed(at.file).module.items.iter();
-        let touched = items.map(|item| item.span).filter(|item| item.touches(at.start));
+        let touched = items
+            .map(|item| item.span)
+            .filter(|item| item.touches(at.start));
         let whole = touched.reduce(Span::to).unwrap_or(at);
         if let Some((_, known)) = self.around.iter().find(|(of, _)| *of == whole) {
             return Ok(known.clone());

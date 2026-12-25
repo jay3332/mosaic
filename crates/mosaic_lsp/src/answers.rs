@@ -71,8 +71,6 @@ impl Answers {
             insert_replace: true,
             label_details: true,
             documents_of_server: true,
-            nested_symbols: true,
-            prepare_rename: true,
             ..Client::default()
         };
         answers
@@ -103,13 +101,17 @@ impl Answers {
 
     /// Takes a message of the language server protocol, and gives those that are sent for it: one answer to a request, and nothing
     /// for a notification.
+    ///
+    /// It knows what a page asks: `hover`, `definition`, `typeDefinition`, `completion` and `signatureHelp` of a `textDocument`,
+    /// `completionItem/resolve`, and `workspace/textDocumentContent` for the library.
     pub fn ask(&mut self, message: Json) -> Vec<Json> {
         let id = message.get("id").filter(|id| **id != Json::Null);
         let (id, reply) = match (message.get("method").and_then(Json::as_str), id) {
             (Some(method), Some(id)) => {
                 let params = message.get("params").unwrap_or(&Json::Null);
                 // Nobody can say in the middle of an answer that it isn't wanted any more.
-                (id, self.reply(method, params, &AtomicBool::new(false)))
+                let reply = requests::reply_here(self, method, params, &AtomicBool::new(false));
+                (id, reply.unwrap_or_else(|| Err(requests::unknown(method))))
             }
             (Some(_), None) => return Vec::new(),
             (None, id) => {
