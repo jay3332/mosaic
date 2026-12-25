@@ -82,6 +82,8 @@ pub(crate) struct Runtime {
     pub wishes: Vec<Wish>,
     /// Whether the program hears of new sizes in a turn that isn't over.
     pub is_sizing: bool,
+    /// Instances that heard of another size than their first in this frame.
+    pub told: Vec<Cx>,
     /// Layouts of this frame that made the program do something.
     pub rounds: u32,
     /// The last of them did, too.
@@ -138,6 +140,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         focus: None,
         wishes: Vec::new(),
         is_sizing: false,
+        told: Vec::new(),
         rounds: 0,
         goes_on: false,
         random: Random::default(),

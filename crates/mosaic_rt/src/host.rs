@@ -131,7 +131,11 @@ impl Host for Program {
             more.watchers.get(watcher).copied()
         });
         if let Some(cx) = cx {
-            with(|rt| rt.is_sizing = true);
+            let is_told = scene.was_told(node, watcher);
+            with(|rt| {
+                rt.is_sizing = true;
+                rt.told.extend(is_told.then_some(cx));
+            });
             // SAFETY: the program gave this pointer for this function. The turn goes on until `settle`.
             lent(self.window, scene, || unsafe {
                 mos_resized(cx, events::size(size));

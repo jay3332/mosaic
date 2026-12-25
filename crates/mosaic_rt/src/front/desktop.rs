@@ -77,6 +77,7 @@ fn appearance_of(cx: &Shell) -> Appearance {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
         right_to_left: turns::is_rtl(),
+        can_hover: now.can_hover,
     }
 }
 

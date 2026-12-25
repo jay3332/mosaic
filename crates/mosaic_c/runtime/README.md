@@ -84,6 +84,8 @@ MOS_LIST(List_Todo, Todo, Todo_type) // List_Todo, a pointer
 
 **Two kinds of equality.** `==` is `T_eq`: NaN differs from itself, and maps ignore order. Whether a cell *changed* compares exactly: `mos_same_f64`, maps with order (`MOS_MAP_SAME`). For types without `float`, maps and sets inside they are the same function. A list or map with `float` in it uses `MOS_LIST_EQ_FLOAT` and `MOS_MAP_EQ_FLOAT` for `==`, because `xs == xs` is false when there is NaN in it.
 
+Functions and views have no `==`, and a cell that contains one always counts as changed: what a function does can be another thing although it is the same code. So a type with a function in it has a `T_same` of its own, made with `MOS_NEVER_SAME`, and a cell that is only a function needs no comparison at all. What an `async computed` depends on compares the other way: functions never count as changed there (`MOS_ALWAYS_SAME`, `MOS_MAP_SAME_WITH`).
+
 **A third one for keys.** NaN is the same key as NaN, and `0.0` as `-0.0`: `mos_same_key_f64`. A type with `float` in it that is a key needs such a function beside `T_eq`, made of the same macros (`MOS_LIST_COMPARE`, `MOS_MAP_COMPARE`), for `SAME` of the map.
 
 **Hashes** are made of `mos_hash_u32`, `mos_hash_u64`, `mos_hash_f64`, `mos_str_hash` and `mos_hash_and`, the same on every target. They are never 0. Collections have `MOS_LIST_HASH`, `MOS_MAP_HASH` and `MOS_SET_HASH`; the last two don't depend on the order.
@@ -257,7 +259,7 @@ Events are a table of functions: `static const Row_events App_66_on = {App_66_to
 
 ### View values
 
-`View` is a kind and what it is about. A string is `mos_view_text(given)`; a block in braces is a frame kind that starts with `mos_shown`, and `(mos_view){&App_55_view, mos_frame_keep(f)}`. Show it with a `mos_slot`: `mos_slot_change(&slot, view, f, pos, parent)` borrows the view and does nothing when it is the same. The frame where blocks are written has one `mos_shows`, and calls `mos_shows_changed(&self->shows, dirty)` *first* in `update`.
+`View` is a kind and what it is about. A string is `mos_view_text(given)`; a block in braces is a frame kind that starts with `mos_shown`, and `(mos_view){&App_55_view, mos_frame_keep(f)}`. Show it with a `mos_slot`: `mos_slot_change(&slot, view, f, pos, parent)` borrows the view and does nothing when it is the same. The frame where blocks are written has one `mos_shows`, and calls `mos_shows_changed(&self->shows, dirty)` *first* in `update`. A name that a pattern gives gets its new value later than that, so those are told again where it is set.
 
 ### Services, contexts, the window
 
@@ -310,7 +312,7 @@ static mos_task *load(mos_str url, mos_str *out) {
 - `clock.sleep(ms)` is `mos_sleep`. Platform services: `mos_task *op = mos_op_new(&kind); mos_files_read(op, path);` with `MOS_OP_KIND(mos_file_text, drop)`.
 - `xs.map_async(change, at_once: n)` is `mos_map_async`.
 
-**`watch`** is one function for all of a component, `watch(inst)`. For each, in source order, it compares with the value seen last (exactly, section 3), stores the new one, calls `mos_due(at)`, which stops a program that never settles, and runs the block; true when one ran. Blocks that wait have a `mos_run`: `mos_run_stop` before, `mos_run_go` after the call. The new value is stored before `mos_run_stop`, because `defer`s of the block that is cancelled can change cells. **`async computed`** is the same in `fetch`, with a `told` that stores the result, and also clears the cell for `reload()` before anything else. **`mount`** starts in `mounted`, in source order; with `defer`s in its outermost block it ends with `return mos_rest(task, state);`, and they run in `cancel`. **`on appear`** is `mos_appear`, when the node is made. **`self.width`** needs `mos_node_watch_size(root, self, width, height)`, which says what of the two the component uses, and `resized`; until then the size is unknown, and what depends on it doesn't exist.
+**`watch`** is one function for all of a component, `watch(inst)`. For each, in source order, it compares with the value seen last (exactly, section 3), stores the new one, calls `mos_due(at)`, which stops a program that never settles, and runs the block; true when one ran. Blocks that wait have a `mos_run`: `mos_run_stop` before, `mos_run_go` after the call. The new value is stored before `mos_run_stop`, because `defer`s of the block that is cancelled can change cells. **`async computed`** is the same in `fetch`, with `mos_due_load(at)` and a `told` that stores the result, and also clears the cell for `reload()` before anything else. **`mount`** starts in `mounted`, in source order; with `defer`s in its outermost block it ends with `return mos_rest(task, state);`, and they run in `cancel`. **`on appear`** is `mos_appear`, when the node is made. **`self.width`** needs `mos_node_watch_size(root, self, width, height)`, which says what of the two the component uses, and `resized`; until then the size is unknown, and what depends on it doesn't exist.
 
 ## 10. JSON
 

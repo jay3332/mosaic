@@ -100,6 +100,16 @@ impl Checker<'_> {
 
     /// What arms do with the values of a type.
     pub fn coverage(&mut self, ty: TyId, arms: &[patterns::Arm]) -> patterns::Coverage {
+        fn has_none(kind: &PatKind) -> bool {
+            match kind {
+                PatKind::None => true,
+                PatKind::Or(all) => all.iter().any(|p| has_none(&p.kind)),
+                _ => false,
+            }
+        }
+        let is_none = |arm: &patterns::Arm| !arm.guarded && has_none(&arm.pattern.kind);
+        let behind = arms.iter().skip_while(|arm| !is_none(arm));
+        self.behind_none.extend(behind.map(|arm| arm.pattern.span));
         patterns::check(&mut |ty| self.shape(ty), ty, arms)
     }
 }
@@ -157,6 +167,11 @@ impl<'a> Body<'_, 'a> {
             }
             _ => {
                 let (ir, kind) = self.one(p, inner, true, names);
+                if let (Role::Arm, Pattern::Bind(_), Some(bound)) =
+                    (names.role, &ir, names.bound.last())
+                {
+                    self.vars[bound.var].opened = true;
+                }
                 some(p.span, ir, kind)
             }
         }

@@ -36,6 +36,29 @@ impl Marks {
     }
 }
 
+/// Where such strings can end, as far as it was looked for. A long line can have many that never do, and each would look
+/// through all of it.
+#[derive(Default)]
+pub(super) struct Ends {
+    /// How far.
+    before: usize,
+    /// Places of quotes, with how many `#` are behind them: only those that have more than all that follow.
+    quotes: Vec<(usize, usize)>,
+}
+
+impl Ends {
+    /// Whether one with so many `#` ends at `from` or after it.
+    fn has(&self, from: usize, hashes: usize) -> bool {
+        let next = self.quotes.partition_point(|(at, _)| *at < from);
+        (self.quotes.get(next)).is_some_and(|(_, most)| *most >= hashes)
+    }
+
+    fn add(&mut self, at: usize, hashes: usize) {
+        while self.quotes.pop_if(|(_, less)| *less <= hashes).is_some() {}
+        self.quotes.push((at, hashes));
+    }
+}
+
 impl Lexer<'_> {
     /// At `#`: a string in which nothing is special. False if it is something else.
     pub(super) fn raw_string(&mut self) -> bool {
@@ -44,57 +67,58 @@ impl Lexer<'_> {
             return false;
         };
         let inside = start + marks.len();
-        let rest = &self.bytes[inside..];
-        let limit = match marks.is_long && !self.is_in_line() {
-            true => rest.len(),
-            // Nothing is looked for a second time in the same text, which could have many of these.
-            false if inside <= self.line_end => self.line_end - inside,
-            false => {
-                let mut rest = rest.iter();
-                let end = rest.position(|b| matches!(b, b'\n' | b'\r'));
-                self.line_end = end.map_or(self.bytes.len(), |end| inside + end);
-                self.line_end - inside
-            }
-        };
         let quotes = marks.quotes().as_bytes();
-        let (fewest, before) = self.no_marks_before[usize::from(marks.is_long)];
-        let has_none = marks.hashes >= fewest && inside + limit <= before;
-        let mut from = if has_none { limit } else { 0 };
-        while let Some(at) = rest[from..limit].iter().position(|b| *b == b'"') {
-            let at = from + at;
-            let after = rest[at..limit].strip_prefix(quotes);
-            if after.is_some_and(|after| hashes(after) >= marks.hashes) {
-                self.pos = inside + at + marks.len();
-                self.push(T::Str, start, self.pos);
-                return true;
+        let in_line = !marks.is_long || self.is_in_line();
+        let kind = usize::from(marks.is_long) + usize::from(!in_line);
+        let known = &self.raw_ends[kind];
+        let is_open = start < known.before && !known.has(inside, marks.hashes);
+        let mut ends = Ends::default();
+        // Most likely only a `#` is missing after the quotes.
+        let mut likely = None;
+        let mut at = inside;
+        while !(is_open && likely.is_some()) {
+            let stops = |b: &u8| *b == b'"' || in_line && matches!(b, b'\n' | b'\r');
+            let rest = &self.bytes[at..];
+            at += rest.iter().position(stops).unwrap_or(rest.len());
+            if self.bytes.get(at) != Some(&b'"') {
+                ends.before = at;
+                break;
             }
-            from = at + 1;
+            if let Some(after) = self.bytes[at..].strip_prefix(quotes) {
+                let found = hashes(after);
+                if found >= marks.hashes {
+                    self.pos = at + marks.len();
+                    self.push(T::Str, start, self.pos);
+                    return true;
+                }
+                if likely.is_none() && ends_value(&after[found..]) {
+                    likely = Some((at + quotes.len() + found, found));
+                }
+                ends.add(at, found);
+            }
+            at += 1;
         }
-        if !has_none {
-            self.no_marks_before[usize::from(marks.is_long)] = (marks.hashes, inside + limit);
+        if !is_open {
+            self.raw_ends[kind] = ends;
         }
-        self.unclosed_raw(marks, start, inside + limit);
+        self.unclosed_raw(marks, start, at, likely);
         true
     }
 
+    /// The string at `start` has no end up to `limit`. It is `likely` to end before that, where some `#` are.
     #[cold]
-    fn unclosed_raw(&mut self, marks: Marks, start: usize, limit: usize) {
+    fn unclosed_raw(
+        &mut self,
+        marks: Marks,
+        start: usize,
+        limit: usize,
+        likely: Option<(usize, usize)>,
+    ) {
         let inside = start + marks.len();
         let quotes = marks.quotes();
         let closing = format!("{quotes}{}", "#".repeat(marks.hashes));
-        // Most likely only a `#` is missing after the quotes.
-        let mut end = None;
-        for (at, _) in self.text[inside..limit].match_indices(quotes) {
-            let after = &self.text[inside + at + quotes.len()..limit];
-            let found = hashes(after.as_bytes());
-            let next = after[found..].trim_start_matches([' ', '\t']);
-            if next.is_empty() || next.starts_with([')', ']', '}', ',', ';', '\n', '\r']) {
-                end = Some((inside + at + quotes.len() + found, found));
-                break;
-            }
-        }
-        let is_open = end.is_none();
-        let (end, missing) = match end {
+        let is_open = likely.is_none();
+        let (end, missing) = match likely {
             Some((end, found)) => (end, closing[quotes.len() + found..].to_owned()),
             None if marks.is_long => (limit, closing.clone()),
             None => (self.guess_end(inside, limit), closing.clone()),
@@ -178,13 +202,7 @@ impl Lexer<'_> {
             if self.bytes[at] == b'"' {
                 let signs = self.bytes[inside..at].iter().rev();
                 let signs = signs.take_while(|b| **b == b'\\').count();
-                let next = self.bytes[at + 1..].iter();
-                let next = next.copied().find(|b| !matches!(b, b' ' | b'\t'));
-                if signs % 2 == 0
-                    || next.is_none_or(|b| {
-                        matches!(b, b')' | b']' | b'}' | b',' | b';' | b'\n' | b'\r')
-                    })
-                {
+                if signs % 2 == 0 || ends_value(&self.bytes[at + 1..]) {
                     return Some(at + 1);
                 }
                 first = first.or(Some(at + 1));
@@ -197,6 +215,12 @@ impl Lexer<'_> {
         self.no_raw_end_before = at;
         first
     }
+}
+
+/// Whether nothing but the end of a list, of a statement or of the line follows.
+fn ends_value(rest: &[u8]) -> bool {
+    let next = rest.iter().find(|b| !matches!(b, b' ' | b'\t'));
+    next.is_none_or(|b| matches!(b, b')' | b']' | b'}' | b',' | b';' | b'\n' | b'\r'))
 }
 
 fn hashes(bytes: &[u8]) -> usize {

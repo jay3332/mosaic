@@ -30,6 +30,10 @@ pub trait Host {
     /// [`settle`](Self::settle) follows when all are told.
     fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size);
 
+    /// The pointer, a press or the focus came to a node or left it, and [`Scene::watch_state`] was called for that. What holds now is said
+    /// by [`Scene::is`]. It is called before the events that belong to it.
+    fn state_changed(&mut self, _scene: &mut Scene, _node: NodeId) {}
+
     /// Makes exactly these items of a lazy container exist, each as one child, in order: keeps those that are there
     /// already, makes the others before, between or after them, and removes the rest.
     ///

@@ -179,15 +179,31 @@ fn listen(node: Number, handlers: &'static [Handler], cx: Cx, is_gesture: bool) 
 }
 
 /// After a layout that gave the node another width, if `width` is set, or another height, if `height` is, `mos_resized` is
-/// called with `cx`.
+/// called with `cx`. `knows` is the size that it knows already, because its root was another node before.
+///
+/// # Safety
+/// `knows` is null or a size.
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx, width: bool, height: bool) {
+pub unsafe extern "C" fn mos_node_watch_size(
+    node: Number,
+    cx: Cx,
+    width: bool,
+    height: bool,
+    knows: *const abi::Size,
+) {
+    // SAFETY: as above.
+    let knows = unsafe { knows.as_ref() };
+    let knows = knows.map(|size| mosaic_scene::Size::new(size.width as f32, size.height as f32));
     with(|rt| {
+        let is_told = rt.told.contains(&cx);
         if let Some(more) = rt.nodes.more(node) {
             more.watchers.push(cx);
         }
         if let Some((scene, id)) = rt.at(node) {
-            scene.watch_size(id, width, height);
+            match knows {
+                Some(knows) => scene.watch_size_after(id, width, height, knows, is_told),
+                None => scene.watch_size(id, width, height),
+            }
         }
     });
 }
