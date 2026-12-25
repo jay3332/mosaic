@@ -1,11 +1,12 @@
 //! What the terminal shows, and the bytes that bring it up to date.
 
-mod graphics;
+pub(crate) mod graphics;
 mod out;
+mod palette;
 mod scroll;
 
 use mosaic_paint::IRect;
-use mosaic_scene::{Frame, Scene};
+use mosaic_scene::{CellPainter, Frame, Scene};
 use mosaic_text::{Cells, FontDb};
 
 use crate::caps::{Capabilities, Graphics};
@@ -241,6 +242,11 @@ impl Screen {
 
     /// Paints what a frame changed.
     pub fn show(&mut self, scene: &Scene, frame: &Frame) {
+        self.show_all(&[scene], frame);
+    }
+
+    /// The same for scenes that lie over each other, the lowest first. The frame says what has changed in any of them.
+    pub fn show_all(&mut self, scenes: &[&Scene], frame: &Frame) {
         let cells = |r: &IRect| IRect {
             left: r.left.div_euclid(8),
             top: r.top.div_euclid(16),
@@ -331,7 +337,13 @@ impl Screen {
                 right: wide.right * 8,
                 bottom: wide.bottom * 16,
             };
-            scene.paint_cells(&mut drawer, px);
+            for (above, scene) in (0_u32..).zip(scenes) {
+                if above > 0 {
+                    // It is in front of the others, as a layer of one scene is.
+                    drawer.layer(u32::MAX - above);
+                }
+                scene.paint_cells(&mut drawer, px);
+            }
             let mut beside = &self.beside[..];
             for y in area.top..area.bottom {
                 for (left, right) in [(first, area.left), (area.right, last)] {
@@ -342,7 +354,7 @@ impl Screen {
             }
             drawer.join_lines(area);
         }
-        self.measure(scene);
+        scenes.iter().for_each(|scene| self.measure(scene));
         self.clean_names();
     }
 

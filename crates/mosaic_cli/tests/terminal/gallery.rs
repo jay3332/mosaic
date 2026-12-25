@@ -402,5 +402,6 @@ fn sizes() {
     play.point("The largest heading");
     play.rest(300);
     assert_eq!(shown(&play), before);
-    assert_eq!(play.quit(), "");
+    // The smallest size has left only this of what was there before.
+    assert_eq!(play.quit(), "$");
 }
