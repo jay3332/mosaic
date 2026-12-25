@@ -276,6 +276,7 @@ fn a_picture_doesnt_depend_on_when_it_is_asked_for() {
     let mut wrong = String::new();
     for frames in [0, 1, 2, 4, 8, 16] {
         for label in ["Add", "Add", "Open", "Yes", "Take away", "Take away"] {
+            let before = screen.pixels.clone();
             screen.press(Role::Button, label);
             screen.pass(f64::from(frames) * 1000.0 / 60.0);
             let program = screen.shown.program.as_mut().expect("it runs");
@@ -283,6 +284,9 @@ fn a_picture_doesnt_depend_on_when_it_is_asked_for() {
             screen.pass(1000.0);
             if let Some(others) = difference(&picture, &screen.pixels) {
                 wrong += &format!("{frames} frames after \"{label}\": {others}\n");
+            }
+            if difference(&before, &screen.pixels).is_none() {
+                wrong += &format!("\"{label}\" does nothing\n");
             }
         }
     }
