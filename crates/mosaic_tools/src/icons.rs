@@ -6,72 +6,179 @@ use mosaic_check::Project;
 use mosaic_syntax::ast::{ArgKind, Expr, ExprKind, ItemKind, StrPart, TypeMember};
 
 use crate::answer::{Answer, Failure};
-use crate::search::Index;
+use crate::search::{Index, words};
 use crate::style::{Style, table};
 
 /// How many icons are shown.
 const RESULTS: usize = 12;
 
-/// What interfaces usually show for something, where that isn't what the icon shows by itself.
+/// What interfaces usually show for something, where that isn't what the icon shows by itself, and what other sets of icons call it.
 const USUAL: &[(&str, &str)] = &[
     ("arrow_left", "back previous"),
     ("arrow_right", "next forward continue"),
+    ("at_sign", "mention"),
+    ("badge_check", "verified"),
+    ("ban", "block forbidden prohibited"),
     ("banknote", "money cash"),
     ("bell", "notification notifications"),
     ("bookmark", "read later"),
-    ("chart_column", "chart statistics analytics"),
-    ("check", "done ok confirm accept success"),
-    ("chevron_down", "expand dropdown"),
-    ("circle_question_mark", "help support"),
-    ("clock", "time recent"),
-    ("copy", "duplicate copy"),
+    ("bot", "robot assistant"),
+    ("building_complex", "apartment office"),
+    ("calendar", "event schedule"),
+    ("calendar_clock", "schedule"),
+    ("captions", "subtitles"),
+    ("chart_column", "chart graph statistics analytics"),
+    ("chart_line", "graph"),
+    ("check", "done ok confirm accept success tick checkmark"),
+    ("chevron_down", "expand dropdown caret more"),
+    ("chevron_left", "caret"),
+    ("chevron_right", "caret"),
+    ("chevron_up", "collapse caret less"),
+    ("chevrons_up_down", "unfold more selector"),
+    ("circle_question_mark", "help support question questionmark"),
+    ("circle_stop", "stop"),
+    ("circle_user", "avatar account profile person"),
+    ("clipboard_paste", "paste content"),
+    ("clock", "time recent schedule"),
+    ("cloud_sun", "weather"),
+    ("cog", "tooth"),
+    ("copy", "duplicate copy content"),
     ("credit_card", "pay payment billing"),
-    ("ellipsis", "more options actions overflow"),
-    ("external_link", "new tab window"),
-    ("eye", "show preview visible"),
-    ("eye_off", "hide hidden invisible"),
+    ("database", "storage"),
+    ("diamond", "premium"),
+    (
+        "ellipsis",
+        "more options actions overflow menu dots horizontal",
+    ),
+    ("ellipsis_vertical", "more options menu dots vertical kebab"),
+    ("external_link", "new tab window open launch"),
+    ("eye", "show preview visible visibility"),
+    ("eye_off", "hide hidden invisible visibility slash"),
+    ("face_slightly_smiling", "emoji smiley"),
+    ("file_text", "document description article pdf"),
+    ("flame", "fire hot"),
     ("folder", "directory"),
     ("funnel", "filter"),
     ("globe", "language web website public"),
+    ("hammer", "build construction"),
+    ("hard_drive", "storage disk"),
+    ("hash", "hashtag number"),
+    ("headset", "support"),
     ("heart", "like love favorite"),
+    ("heart_pulse", "health"),
     ("house", "home start"),
     ("image", "picture photo"),
+    ("image_off", "broken missing picture"),
+    ("inbox", "empty"),
     ("info", "about information details"),
+    ("landmark", "bank"),
+    ("languages", "language translate"),
+    ("life_buoy", "support"),
+    ("lightbulb", "idea hint"),
     ("link", "url"),
+    ("link_broken", "unlink"),
+    ("loader_circle", "loading spinner progress"),
     ("lock", "secure private password"),
-    ("log_in", "sign in login"),
-    ("log_out", "sign out logout leave"),
-    ("mail", "email inbox message"),
+    ("log_in", "sign in login enter"),
+    ("log_out", "sign out logout leave exit"),
+    ("mail", "email inbox message envelope"),
     ("map_pin", "location place address"),
-    ("menu", "hamburger navigation"),
-    ("message_circle", "chat comment"),
+    ("maximize", "fullscreen enlarge"),
+    ("menu", "hamburger navigation bars 3"),
+    ("message_circle", "chat comment bubble"),
+    ("messages_square", "forum discussion"),
+    ("minus", "subtract"),
+    ("monitor", "desktop screen"),
     ("moon", "dark mode night"),
     ("palette", "theme colors"),
-    ("pause", "stop"),
     ("pencil", "edit change rename write"),
+    ("person_arms_spread", "accessibility"),
+    ("pin_off", "unpin"),
+    ("plane", "flight airplane travel"),
     ("play", "start run music video"),
     ("plus", "add create new"),
+    ("puzzle", "extension plugin"),
+    ("radio", "live broadcast"),
+    ("receipt", "invoice bill"),
     ("refresh_cw", "refresh reload sync retry update"),
-    ("search", "find look search"),
-    ("send", "submit send"),
-    ("settings", "preferences configuration options"),
+    ("rotate_ccw_clock", "history recent"),
+    ("save", "floppy disk"),
+    (
+        "search",
+        "find look search magnifying glass magnifyingglass",
+    ),
+    ("send", "submit send paperplane paper airplane plane"),
+    (
+        "settings",
+        "preferences configuration options gear gearshape",
+    ),
     ("share_2", "share"),
-    ("shopping_cart", "buy cart basket shop"),
-    ("sliders_horizontal", "filters adjust controls"),
+    ("shield_check", "security protected"),
+    ("shopping_cart", "buy cart basket"),
+    ("signpost", "directions"),
+    (
+        "sliders_horizontal",
+        "filters adjust controls tune adjustments equalizer",
+    ),
+    ("smartphone", "mobile phone"),
+    ("sparkles", "ai magic generate"),
+    ("square", "stop"),
+    ("square_pen", "edit compose write pencil"),
     ("star", "favorite rating"),
+    ("sticky_note", "note memo"),
+    ("store", "shop"),
     ("sun", "light mode day"),
     ("tag", "label price"),
-    ("trash", "delete remove bin"),
+    ("terminal", "console shell"),
+    ("ticket_percent", "coupon voucher"),
+    ("trash", "delete remove bin garbage rubbish"),
+    ("trending_up", "trending growth"),
     (
         "triangle_exclamation_point",
-        "warning danger caution alert error",
+        "warning danger caution alert error exclamationmark",
     ),
+    ("truck", "shipping delivery"),
     ("undo", "undo revert"),
     ("upload", "upload import"),
-    ("user", "person account profile"),
+    ("user", "person account profile avatar"),
+    ("user_cog", "account settings manage"),
+    ("user_plus", "invite add person"),
     ("users", "people team group members"),
+    ("utensils", "restaurant food eat"),
     ("volume_2", "sound volume audio"),
-    ("x", "close cancel dismiss clear"),
+    ("volume_x", "mute silent"),
+    ("wifi_off", "offline no internet connection"),
+    ("wrench", "tools build repair"),
+    ("x", "close cancel dismiss clear xmark cross"),
+    ("zap", "bolt lightning flash"),
+];
+
+/// How other sets end the names of variants: `heart.fill`, `error_outline`, `TrashIcon`.
+const VARIANTS: &[&str] = &[
+    "fill", "filled", "icon", "icons", "outline", "outlined", "rounded", "solid",
+];
+
+/// Whose logos people look for. There are none.
+const LOGOS: &[&str] = &[
+    "android",
+    "discord",
+    "facebook",
+    "figma",
+    "github",
+    "gitlab",
+    "google",
+    "instagram",
+    "linkedin",
+    "microsoft",
+    "paypal",
+    "reddit",
+    "slack",
+    "spotify",
+    "telegram",
+    "tiktok",
+    "twitter",
+    "whatsapp",
+    "youtube",
 ];
 
 /// Icons that fit some words.
@@ -134,20 +241,38 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
                 .hint("For example: `mosaic icons delete`."),
         );
     }
+    let mut asked = words(question);
+    if let Some(name) = asked.iter().find(|word| LOGOS.contains(&word.as_str())) {
+        let hint = format!(
+            "Make one from the path of its SVG: `Icon(IconData(\"{name}\", path: \"…\", stroke: 0))`."
+        );
+        return Err(Failure::usage(format!("there is no logo of `{name}`")).hint(hint));
+    }
+    let name = asked.join("_");
+    while asked.len() > 1 && VARIANTS.contains(&asked[asked.len() - 1].as_str()) {
+        asked.pop();
+    }
+    // `Trash2` and `trash-2` are the same.
+    let bare = |name: &str| name.replace('_', "");
+    let short = asked.concat();
     let icons = all(project);
     let mut index = Index::default();
-    let name = question
-        .trim_start_matches('.')
-        .to_lowercase()
-        .replace([' ', '-'], "_");
+    // How exactly the question is the name of an icon, and of which.
     let mut exact = None;
     for (i, icon) in icons.iter().enumerate() {
         let words = icon.words.split([',', ';']).map(str::trim);
         let mut old_names = words
             .clone()
             .filter_map(|word| word.strip_prefix("formerly "));
-        if icon.name == name || exact.is_none() && old_names.any(|old| old == name) {
-            exact = Some(i);
+        let exactness = if icon.name == name {
+            3
+        } else if bare(&icon.name) == short {
+            2
+        } else {
+            u8::from(old_names.any(|old| bare(old) == short))
+        };
+        if exactness > exact.map_or(0, |(best, _)| best) {
+            exact = Some((exactness, i));
         }
         // `file` is the plain one, `file_minus` a variant.
         let parts = icon.name.split('_').count();
@@ -162,7 +287,8 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
             index.add(i, uses, 12.0 * plainness);
         }
     }
-    let mut hits = index.search(question);
+    let exact = exact.map(|(_, icon)| icon);
+    let mut hits = index.search(&asked.join(" "));
     if let Some(exact) = exact {
         hits.retain(|hit| hit.thing != exact);
     }
@@ -299,5 +425,111 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         assert!(icons(&project, "qqqqqqqq").is_err());
         assert!(icons(&project, " ").is_err());
+    }
+
+    /// The names in Material, SF Symbols, Font Awesome, Feather, Heroicons and Lucide, as people and agents write them, find the same
+    /// picture here before anything else.
+    #[test]
+    fn names_of_other_sets() {
+        let project = Project::new();
+        let mut wrong = Vec::new();
+        for (expected, questions) in [
+            ("ban", "block"),
+            ("bell", "notifications"),
+            ("bell_off", "notifications_off"),
+            ("bot", "robot"),
+            ("calendar", "event"),
+            ("chart_column", "BarChart3 analytics"),
+            ("check", "checkmark tick success"),
+            ("chevron_down", "expand_more caret-down dropdown"),
+            ("chevron_up", "expand_less"),
+            ("circle_check", "CheckCircle2"),
+            (
+                "circle_question_mark",
+                "help questionmark.circle help-circle",
+            ),
+            (
+                "circle_user",
+                "account_circle person.crop.circle user-circle",
+            ),
+            ("circle_x", "x-circle"),
+            ("clipboard_paste", "content_paste"),
+            ("clock", "time"),
+            ("copy", "content_copy"),
+            ("ellipsis", "more_horiz MoreHorizontal"),
+            ("ellipsis_vertical", "kebab more_vert"),
+            ("external_link", "open_in_new"),
+            ("eye", "visibility"),
+            ("eye_off", "visibility_off eye-slash"),
+            ("face_slightly_smiling", "emoji"),
+            ("file_text", "document description article"),
+            ("flame", "fire"),
+            ("funnel", "filter filter_alt"),
+            ("grid_2x2", "Grid2x2 squares-2x2"),
+            ("headset", "support"),
+            ("heart", "favorite heart.fill"),
+            ("house", "home house.fill HomeIcon"),
+            ("info", "information"),
+            ("languages", "translate"),
+            ("lightbulb", "idea"),
+            ("loader_circle", "spinner loading Loader2"),
+            ("lock_open", "unlock"),
+            ("log_in", "login sign-in"),
+            ("log_out", "logout sign-out"),
+            ("mail", "envelope email"),
+            ("map_pin", "location_on location-dot"),
+            ("menu", "bars bars-3"),
+            ("message_circle", "chat bubble.left"),
+            ("palette", "theme"),
+            ("paperclip", "attachment attach_file"),
+            ("plane", "flight"),
+            ("plus", "add"),
+            ("refresh_cw", "refresh sync"),
+            ("rotate_ccw_clock", "history"),
+            ("save", "floppy-disk"),
+            ("scissors", "cut"),
+            ("search", "magnifyingglass magnifying-glass"),
+            ("send", "paperplane.fill paper-plane"),
+            ("settings", "gear gearshape preferences"),
+            ("shield_check", "security"),
+            ("shopping_cart", "cart"),
+            ("sliders_horizontal", "tune adjustments-horizontal"),
+            ("smartphone", "mobile"),
+            ("sparkles", "ai magic"),
+            ("square_pen", "edit pen-to-square square.and.pencil"),
+            ("star", "star.fill"),
+            ("sun", "light_mode"),
+            ("terminal", "console"),
+            ("thumbs_up", "thumb_up"),
+            ("trash", "garbage Trash2 trash.fill delete_forever"),
+            (
+                "triangle_exclamation_point",
+                "AlertTriangle exclamation-triangle error_outline",
+            ),
+            ("truck", "local_shipping"),
+            ("user", "avatar profile UserIcon"),
+            ("user_plus", "person_add"),
+            ("users", "people"),
+            ("utensils", "restaurant"),
+            ("volume_x", "mute"),
+            ("wifi_off", "offline"),
+            ("wrench", "tools"),
+            ("x", "close xmark"),
+            ("zap", "lightning flash_on"),
+        ] {
+            for question in questions.split(' ') {
+                let found = icons(&project, question).map(|icons| icons.found[0].name.clone());
+                if found.as_deref() != Ok(expected) {
+                    wrong.push(format!("{question:?} should find {expected}: {found:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        let failure = icons(&project, "github").unwrap_err();
+        assert!(failure.message.contains("no logo"), "{failure:?}");
+        // The names here come before those that only look alike.
+        for name in ["letters", "letter_s", "import_icon", "apple"] {
+            assert_eq!(icons(&project, name).unwrap().found[0].name, name);
+        }
     }
 }
