@@ -55,7 +55,7 @@ component Header {
 
 ## Different sizes of screens
 
-`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. `.fill(min: 260px)` leaves out the empty ones, so three cards share the whole line. `most: 3` in either is the greatest number of columns. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children. A child with `column_span: .all` is the whole line.
+`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. `.fill(min: 260px)` leaves out the empty ones, so three cards share the whole line. `most: 3` in either is the greatest number of columns. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children. A child with `column_span: .all` is the whole line, and any other number above 1 is a mistake here, because nobody knows how many columns there are.
 
 Otherwise ask for the space the component itself has, so it also works in a side panel:
 

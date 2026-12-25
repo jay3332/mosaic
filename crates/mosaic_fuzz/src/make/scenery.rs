@@ -188,6 +188,7 @@ impl Gen {
                 ])
             ));
         }
+        let mut is_open = false;
         if name == "Grid" {
             let columns = match self.rng.below(5) {
                 0 => format!("{}", self.rng.below(3) + 1),
@@ -198,6 +199,7 @@ impl Gen {
                 }
                 _ => format!("[{}, {}]", self.extent(), self.length(5, 20)),
             };
+            is_open = columns.starts_with('.');
             args.push(format!("columns: {columns}"));
             if self.chance(40) {
                 args.push(format!("rows: [{}, {}]", self.extent(), self.extent()));
@@ -210,7 +212,13 @@ impl Gen {
             ));
         }
         let count = self.rng.below(4) + 1;
-        let children: Vec<String> = (0..count).map(|_| self.tree(depth - 1, ids)).collect();
+        let mut children: Vec<String> = (0..count).map(|_| self.tree(depth - 1, ids)).collect();
+        // Nobody knows how many columns such a grid has.
+        for child in children.iter_mut().filter(|_| is_open) {
+            let own = child.find(" {").unwrap_or(child.len());
+            let args = child[..own].replace("column_span: 2", "column_span: .all");
+            child.replace_range(..own, &args);
+        }
         format!("{name}({}) {{ {} }}", args.join(", "), children.join("; "))
     }
 

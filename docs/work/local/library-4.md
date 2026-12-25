@@ -45,25 +45,22 @@ Somebody who hadn't written the part for the engine read it, and found ten mista
 
 ## Questions
 
-About what is read while compiling and the colors of charts. Each has an answer in the branch, and only a no needs something done:
+The board has answered questions 1 to 11. Two of the answers changed something:
 
-1. `asset.unreadable` (not UTF-8, too long, links in a circle) is a code of its own beside `asset.content` of `websites.md`, which is for contents that are wrong.
-2. `asset.names("")` and `asset.names(".")` are mistakes, so nobody can list a whole package.
-3. Colors of charts that are next to each other can be told apart with every accent. That the first four are all apart is only true for the standard accent: 266 of 360 accents miss it in light and 167 in dark. The documentation promises neighbors only.
-4. With a `vividness` of 1.3 the distance of neighbors falls from 8 to 7.9 in light and 6.1 in dark. Nothing promises more there.
-5. A link that leads out of the package makes the whole `asset.names` of its folder a mistake.
+- **Grids:** with `.fit` and `.fill`, a view covers one column or `.all`. A greater number that is written there, or in a constant, is the mistake `layout.column_span` now, whichever way an `if` goes. The checker says nothing where the number of columns may be known, as in `columns: .fit(min: 200px), when wide { set columns = 4 }`, nor about a number that only the program knows. That one still covers the whole line.
+- **An argument that is the same constant in every call** goes into the function, in a branch of its own after this one.
 
-About addresses and values, each answered in the branch as well:
+New ones, from the services. Each has an answer in the branch, and only a no needs something done:
 
-6. With `redirects: false`, a browser hides an answer that leads elsewhere: a program there sees a failure, and not the address. The documentation says so. Nothing in a browser can do more.
-7. `http.get` takes an address as text, so a `Url` goes there as `url.text()`.
-8. **Grids:** `most: 0` means no limit, as `max_lines: 0` does. Or should it be an `int?` with `none`?
-9. **Grids:** with `.fit` and `.fill`, where nobody knows how many columns there are, a `column_span` above 1 takes the whole line. Is that right, or as many columns as there are?
-10. **Narrow windows:** `Page.max_width` is at least 320px, the picture and the side room of a `Button` at most 64px, and the numbers at the axis of a `Chart` get at most half of the window. In a terminal, half stars are rounded to whole ones, and the thumb of a `Slider` has no ring, though its track is still highlighted.
-11. A small program with `http.get(url)` is larger on the web since there is a `query`: 14,246 bytes instead of 12,854, compressed. Nearly half of it is `query` itself, which the program never gives. The optimizer keeps an argument that is the same constant in every call. If it learned to put it into the function, all programs would get smaller. That is a change in `mosaic_ir`. Should I make it?
+1. `font.measure` takes a width below 0, or one that isn't a number, as 0.
+2. `view.restart()` keeps the clock, the random numbers and services that another screen uses.
+3. `TestClock.skip` passes the time of motion too, and `clock.frame()` after it says how much time has really passed.
+4. A function that reads a state is a new one for whoever keeps it as soon as that state changes, as chapter 4 says. The web didn't do that before, so components with such a property are updated more often there now.
 
 ## For others
 
+- For the cloud: rows 19 and 20 of `additions.md` still say "decided, not built", and most of what they decide is built since.
+- For the engineer of `mosaic_js`: outside of its own part, this branch also changes `code/call.rs`, `runtime/src/hands.js`, `runtime/src/layer.js` and `runtime/dom/window.js`. A component that got a function which reads a state wasn't updated with that state, and with several windows in a test, one that wasn't in front lost its motion.
 - For the engineers of `crates/mosaic_js/src` and `crates/mosaic_c/src`: this branch changes `css/look.rs`, `css/cascade.rs`, `css/finish.rs`, `code/view/meaning.rs`, `code/view/special.rs` and `code/view/start.rs` in the first, and `runtime/include/mosaic.h` with its tests in the second.
 - For the cloud: the job `Web` of `whole.yml` had no browser, so `test_blocks`, `shows_the_same`, `platform_views` and the others that need one said `ok` without having looked. It installs Chromium now, as `try.yml` does, in a commit of its own.
 - For the engineer of `mosaic_c`: `crates/mosaic_c/src/whole/library.rs` builds the library of the runtime one at a time now, in a commit of its own. The file for it had a name for each process, but tests build in several threads of one, so they took it away from each other. That is why two tests of `Native` have failed in every run of `Whole`. The other 14 have other reasons.
@@ -85,3 +82,8 @@ About addresses and values, each answered in the branch as well:
 - The prover refutes what `clip: true` cuts on purpose: `Box(width: 20px, height: 20px, clip: true) { Box(width: 40px, height: 10px) }`. Nothing says yet that this is meant.
 - `min_width: 0px` on a `Text` in a `Row` doesn't help inside of a `Column` with `align: .start`, as chapter 11 says about least widths. `Text(x, overflow: .ellipsis, max_lines: 0)` does.
 - `Countdown(from: 1000000h)` stops the program, because its seconds don't fit an `int`.
+- On a disk that is completely full, `storage.remove` fails too. A key that is set to something small and then to something too large in one turn of a browser keeps its value from before that turn.
+- A service that follows a window keeps the old facts of it when that window was closed.
+- In a browser, `font.measure` can be about 1px off a `Text` where digits have equal widths, directions are mixed, or ligatures are turned off.
+- The settings of a test in JavaScript, such as `dark`, are those of the whole page, also with two windows.
+- The code of `storage`, `clipboard` and `notifications` for Apple's systems, Android and Windows has never run.

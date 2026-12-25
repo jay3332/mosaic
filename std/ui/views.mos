@@ -42,8 +42,8 @@ export intrinsic component View {
   /// Higher is in front of its siblings, and among equal ones the last. It isn't compared with views that have
   /// another parent. What belongs in front of everything is a `Layer`.
   property z: int = 0
-  /// How many columns of a `Grid` it covers, or `.all` for the whole line. With `.fit` and `.fill`, more than 1 is the
-  /// whole line too.
+  /// How many columns of a `Grid` it covers, or `.all` for the whole line. With `.fit` and `.fill`, nobody knows how many
+  /// there are, so it is 1 or `.all`.
   property column_span: ColumnSpan = 1
   /// How many rows of a `Grid` it covers.
   property row_span: int = 1
