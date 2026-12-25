@@ -111,10 +111,14 @@ fn preferences_and_dialogs_come_from_the_portal() {
 
 /// A desktop where the portal runs. The bus comes last, because the others end with it.
 fn with_portal(name: &str) -> Option<(x11::Desktop, Probe, Running)> {
+    with_portal_as(name, &[])
+}
+
+fn with_portal_as(name: &str, how: &[&str]) -> Option<(x11::Desktop, Probe, Running)> {
     let mut x = x11::Desktop::start(name, false)?;
     let python = python(&script("portal.py")).filter(|_| installed(&["dbus-daemon"]))?;
     let bus = x.start_bus();
-    let portal = play_portal(x.command(&python));
+    let portal = play_portal_as(x.command(&python), how);
     Some((x, portal, bus))
 }
 
@@ -178,6 +182,46 @@ fn dialogs_end_with_the_portal_that_has_opened_them() {
     probe.wait_for(&["notice Dialog", r#"["/one"]"#]);
     next.tell("set org.freedesktop.appearance color-scheme uint32 2");
     probe.wait_for(&["appearance Appearance { dark: false"]);
+}
+
+/// The real portal is silent for half a minute when a service that it needs doesn't start.
+#[test]
+fn preferences_come_from_elsewhere_while_the_portal_is_silent() {
+    let _alone = alone();
+    let Some((x, mut portal, _bus)) = with_portal_as("silent", &["silent"]) else {
+        return;
+    };
+    let folder = x.folder.join("config");
+    std::fs::create_dir(&folder).unwrap();
+    let paint = |color: &str| {
+        let text = format!("[Colors:Window]\nBackgroundNormal={color}\n");
+        std::fs::write(folder.join("kdeglobals"), text).unwrap();
+    };
+    paint("239,240,241");
+    let mut probe = x.probe(&[
+        ("XDG_CURRENT_DESKTOP", "KDE"),
+        ("XDG_CONFIG_HOME", folder.to_str().unwrap()),
+    ]);
+    portal.wait_for(&["asked"]);
+    let mut news = |dark: bool| {
+        // As KDE's settings do it.
+        output(x.command("dbus-send").args([
+            "--session",
+            "--type=signal",
+            "/kdeglobals",
+            "org.kde.kconfig.notify.ConfigChanged",
+        ]));
+        let look = format!("appearance Appearance {{ dark: {dark}, reduced_motion: false");
+        probe.wait(&[&look], Duration::from_millis(200))
+    };
+    // Until somebody listens.
+    paint("42,46,50");
+    until("the file is read again", || news(true).is_some());
+    paint("239,240,241");
+    until("the file is read again", || news(false).is_some());
+    // What it says late still counts.
+    portal.tell("speak");
+    probe.wait_for(&["appearance Appearance { dark: true, reduced_motion: true"]);
 }
 
 #[test]

@@ -6,7 +6,7 @@
 - `end` ends it, whatever is open.
 - `stranger <line>` lets another program on the bus try to do the same. `stranger lost` says that the portal is gone.
 
-With the argument `replace` it takes the place of the one that runs. It also gives files for keys that are dropped: for `key` the two that the tests ask for.
+With the argument `replace` it takes the place of the one that runs. With `silent` it says nothing about preferences until the line `speak`. It also gives files for keys that are dropped: for `key` the two that the tests ask for.
 """
 
 import os
@@ -49,6 +49,7 @@ bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 dialogs = []
 callers = []
 early = []
+asked = []
 waiting = [b""]
 
 
@@ -59,6 +60,9 @@ def say(text):
 def called(_bus, sender, _path, _interface, method, parameters, invocation):
     if method == "ReadAll":
         callers.append(sender)
+        if "silent" in sys.argv:
+            asked.append((parameters, invocation))
+            return say("asked")
         wanted = parameters.unpack()[0]
         found = {n: v for n, v in settings.items() if not wanted or n in wanted}
         invocation.return_value(GLib.Variant("(a{sa{sv}})", (found,)))
@@ -126,6 +130,10 @@ def line(words, by=bus):
         results = {"uris": GLib.Variant("as", words[2:]), "other": GLib.Variant("(sat)", ("x", [1, 2]))}
         response = GLib.Variant("(ua{sv})", (int(words[1]), results))
         by.emit_signal(sender, path, "org.freedesktop.portal.Request", "Response", response)
+    elif words[0] == "speak":
+        sys.argv.remove("silent")
+        for parameters, invocation in asked:
+            called(bus, invocation.get_sender(), PATH, "", "ReadAll", parameters, invocation)
     elif words[0] == "early":
         early.extend(words[1:])
         say("early")

@@ -31,6 +31,8 @@ const A11Y_PATH: &str = "/org/a11y/bus";
 /// How long the first picture may wait for the user's preferences, in milliseconds. The service answers in about one when it runs already; if it
 /// doesn't, nobody waits for it.
 const PATIENCE: f64 = 150.0;
+/// When to look for the preferences elsewhere, in milliseconds. A portal that waits for another service is silent for half a minute.
+const SILENT: f64 = 2_000.0;
 /// How long a service may take to answer, in milliseconds. That is enough to start it.
 const LATE: f64 = 25_000.0;
 
@@ -45,7 +47,8 @@ pub(super) struct Keyed {
 enum Pending {
     /// Who the portal is.
     Owner,
-    Settings,
+    /// Also when to look elsewhere, if nobody has done it yet.
+    Settings(Option<f64>),
     /// Also the time when we don't wait any longer.
     Dialog(RequestId, Dialog, f64),
     /// Files that were dropped here, and until when we wait for them.
@@ -61,6 +64,7 @@ enum Pending {
 impl Pending {
     fn deadline(&self) -> Option<f64> {
         match self {
+            Self::Settings(end) => *end,
             Self::Dialog(_, _, end) | Self::Files(_, _, end) => Some(*end),
             _ => None,
         }
@@ -84,6 +88,8 @@ pub(super) struct Portal {
     pub(super) settings: Settings,
     /// Something in the style of the settings has changed.
     pub(super) restyled: bool,
+    /// The settings also come from outside of the portal.
+    elsewhere: bool,
     /// What GNOME's program for settings has said, when there is no portal.
     gnome: Arc<Mutex<Option<String>>>,
     /// It has been asked, and whether it has to be asked again because something changed meanwhile.
@@ -106,6 +112,7 @@ impl Portal {
             finished: Finished::default(),
             settings: Settings::default(),
             restyled: false,
+            elsewhere: false,
             gnome: Arc::default(),
             asking_gnome: None,
             #[cfg(feature = "accessibility")]
@@ -142,9 +149,10 @@ impl Portal {
             bus.answer(call, PATIENCE)
         };
         match answer {
-            Some(answer) => drop(portal.settings_answered(&answer, appearance)),
+            Some(answer) => portal.restyled = portal.settings_answered(&answer, appearance).style,
             None => {
-                portal.pending.push((call, Pending::Settings));
+                let pending = Pending::Settings(Some(now() + SILENT));
+                portal.pending.push((call, pending));
                 // The first picture doesn't wait for a service that isn't there yet, and KDE's files are read in no time.
                 if let Some(files) = settings::kde_files() {
                     portal.settings.read_kde(&files, appearance);
@@ -154,8 +162,16 @@ impl Portal {
         portal
     }
 
-    /// The service has said what is set, or that it can't. True when the program has to hear of it.
-    fn settings_answered(&mut self, answer: &Message, appearance: &mut Appearance) -> bool {
+    /// Lets the program hear of settings that have changed.
+    fn tell(&mut self, changed: Changed, queue: &mut VecDeque<Item>) {
+        self.restyled |= changed.style;
+        if changed.appearance {
+            queue.push_back(Item::Notice(Notice::Appearance));
+        }
+    }
+
+    /// The service has said what is set, or that it can't.
+    fn settings_answered(&mut self, answer: &Message, appearance: &mut Appearance) -> Changed {
         let mut known = false;
         let mut changed = Changed::default();
         if answer.kind == Some(Kind::Return) {
@@ -166,12 +182,14 @@ impl Portal {
             changed.appearance |= more.appearance;
             changed.style |= more.style;
         }
-        self.restyled |= changed.style;
-        changed.appearance
+        changed
     }
 
     /// There is no portal that knows what the desktop looks like.
     fn look_elsewhere(&mut self, appearance: &mut Appearance) -> Changed {
+        if std::mem::replace(&mut self.elsewhere, true) {
+            return Changed::default();
+        }
         let mut listen = |news: &str, more: &str| {
             if let Some(bus) = &mut self.bus {
                 bus.listen(&format!("type='signal',interface='{news}',{more}"));
@@ -205,10 +223,14 @@ impl Portal {
         });
     }
 
-    /// The settings from outside of the portal may be others now. True when the program has to hear of it.
-    fn settings_elsewhere(&mut self, news: Option<&Message>, appearance: &mut Appearance) -> bool {
+    /// The settings from outside of the portal may be others now.
+    fn settings_elsewhere(
+        &mut self,
+        news: Option<&Message>,
+        appearance: &mut Appearance,
+    ) -> Changed {
         let found = self.gnome.lock().ok().and_then(|mut found| found.take());
-        let changed = if let Some(found) = found {
+        if let Some(found) = found {
             if self.asking_gnome.take() == Some(true) {
                 self.ask_gnome();
             }
@@ -222,9 +244,7 @@ impl Portal {
             self.settings.read_kde(&files, appearance)
         } else {
             Changed::default()
-        };
-        self.restyled |= changed.style;
-        changed.appearance
+        }
     }
 
     pub(super) fn descriptor(&self) -> i32 {
@@ -254,9 +274,8 @@ impl Portal {
                 queue.push_back(Item::Notice(Notice::Dialog(request, files)));
             }
         }
-        if self.settings_elsewhere(None, appearance) {
-            queue.push_back(Item::Notice(Notice::Appearance));
-        }
+        let changed = self.settings_elsewhere(None, appearance);
+        self.tell(changed, queue);
         let Some(bus) = &mut self.bus else { return };
         let alive = bus.exchange();
         while let Some(message) = self.bus.as_mut().and_then(Bus::next) {
@@ -268,8 +287,15 @@ impl Portal {
         let now = now();
         let is_late = |p: &Pending| p.deadline().is_some_and(|end| !alive || end <= now);
         while let Some(i) = self.pending.iter().position(|p| is_late(&p.1)) {
-            let (_, pending) = self.pending.swap_remove(i);
-            self.unanswered(pending, queue);
+            match self.pending.swap_remove(i) {
+                (call, Pending::Settings(_)) => {
+                    // The answer still counts when it comes.
+                    self.pending.push((call, Pending::Settings(None)));
+                    let changed = self.look_elsewhere(appearance);
+                    self.tell(changed, queue);
+                }
+                (_, pending) => self.unanswered(pending, queue),
+            }
         }
         if !alive {
             self.portal_ended(queue);
@@ -334,14 +360,10 @@ impl Portal {
                 let from_portal = message.sender == self.owner;
                 if from_portal && message.is_signal(SETTINGS, "SettingChanged") {
                     let changed = self.settings.follow(message, appearance);
-                    self.restyled |= changed.style;
-                    if changed.appearance {
-                        queue.push_back(Item::Notice(Notice::Appearance));
-                    }
+                    self.tell(changed, queue);
                 } else if [KDE_NEWS, GNOME_NEWS].contains(&&*message.interface) {
-                    if self.settings_elsewhere(Some(message), appearance) {
-                        queue.push_back(Item::Notice(Notice::Appearance));
-                    }
+                    let changed = self.settings_elsewhere(Some(message), appearance);
+                    self.tell(changed, queue);
                 } else if from_portal && message.is_signal(REQUEST, "Response") {
                     if let Some(i) = self.dialogs.iter().position(|d| d.0 == message.path) {
                         let (_, request) = self.dialogs.swap_remove(i);
@@ -378,10 +400,9 @@ impl Portal {
                     owner.clone_into(&mut self.owner);
                 }
             }
-            Pending::Settings => {
-                if self.settings_answered(answer, appearance) {
-                    queue.push_back(Item::Notice(Notice::Appearance));
-                }
+            Pending::Settings(_) => {
+                let changed = self.settings_answered(answer, appearance);
+                self.tell(changed, queue);
             }
             Pending::Dialog(..) | Pending::Files(..) if !ok => self.unanswered(pending, queue),
             Pending::Dialog(request, ..) => {
