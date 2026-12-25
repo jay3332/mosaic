@@ -337,7 +337,7 @@ impl<'a> Finder<'_, 'a> {
                 } else if !self.member(*name, span) {
                     let entry = self.c.lookup(self.module, *name);
                     let def = entry.map(|entry| entry.def);
-                    let def = def.or_else(|| self.c.not_imported(*name));
+                    let def = def.or_else(|| self.not_imported(*name));
                     self.is_unclear |= matches!(def, None | Some(Def::Error));
                     self.def(def, span);
                 }
@@ -355,6 +355,13 @@ impl<'a> Finder<'_, 'a> {
             },
             _ => {}
         }
+    }
+
+    /// What somebody means who has forgotten an import, if nothing else can be meant.
+    fn not_imported(&self, name: Symbol) -> Option<Def> {
+        let (path, def) = self.c.not_imported(name, self.module)?;
+        let other = self.c.other_meaning(name, self.module, path);
+        other.is_none().then_some(def)
     }
 
     /// The module that an expression names.

@@ -116,6 +116,20 @@ component Ball { Mesh(.sphere(radius: 1)) }
 >>   note: the module `scene3d` of the library exports it
 >>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Mesh}\n\n`
 
+## a group, as elsewhere
+component Page {
+  Group { Text("a"); Text("b") }
+}
+component Other { Column { Page(); Group { Page() } } }
+
+## a group without its import
+import scene3d.{Mesh, Scene3D}
+component Tower { Group { Mesh(.sphere(radius: 1)) } }
+component Page { Scene3D(label: "A tower") { Tower() } }
+
+## a scene and a group without their imports
+component Page { Scene3D(label: "A tower") { Group { Mesh(.sphere(radius: 1)) } } }
+
 ## flat views among things
 import scene3d.{Group, Mesh, Scene3D}
 component Label { property text: string; Text(text) }

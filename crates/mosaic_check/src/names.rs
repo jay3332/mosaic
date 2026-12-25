@@ -104,18 +104,23 @@ impl<'a> Checker<'a> {
             return;
         }
 
-        if let Some(path) = self.in_library(name.name, module, wanted) {
-            if !self.reported.insert((module, name.name)) {
+        let missing = self.not_imported(name.name, module);
+        if let Some((path, _)) = missing.filter(|(_, def)| wanted.accepts(*def)) {
+            let other = self.other_meaning(name.name, module, path);
+            if !self.reports_import(module, name) {
                 return;
             }
-            let edit = self.add_import(module, &path, text);
-            let note = format!("the module `{path}` of the library exports it");
+            diagnostic = diagnostic.note(format!("the module `{path}` of the library exports it"));
+            let status = match other {
+                Some(other) => {
+                    diagnostic = diagnostic.note(other.hint);
+                    FixStatus::Likely
+                }
+                None => FixStatus::Certain,
+            };
+            let edit = self.add_import(module, path, text);
             let title = format!("import it from `{path}`");
-            self.report(
-                diagnostic
-                    .note(note)
-                    .fix_edits(FixStatus::Certain, title, vec![edit]),
-            );
+            self.report(diagnostic.fix_edits(status, title, vec![edit]));
             return;
         }
 
@@ -399,29 +404,33 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// The part of the library with this name, if it has to be imported.
-    fn in_library(&self, name: Symbol, from: ModuleId, wanted: Wanted) -> Option<String> {
+    /// What a name stands for in a part of the library that has to be imported, and how that is imported. Who forgets it
+    /// means it, and is told so.
+    pub fn not_imported(&self, name: Symbol, from: ModuleId) -> Option<(&'static str, Def)> {
         self.modules.iter().find_map(|module| {
             let Reach::Import(path) = reach(&module.path) else {
                 return None;
             };
-            let entry = module.names.get(&name)?;
-            let is_meant = module.is_std
-                && entry.exported
-                && entry.import.is_none()
-                && wanted.accepts(entry.def)
-                && !self.has_own(path, from);
-            is_meant.then(|| path.to_owned())
+            let entry = module.names.get(&name).filter(|_| module.is_std)?;
+            let is_meant = entry.exported && entry.import.is_none() && !self.has_own(path, from);
+            is_meant.then_some((path, entry.def))
         })
     }
 
-    /// What a name stands for in the modules of the library that have to be imported. Who forgets that means it, and is told so.
-    pub fn not_imported(&self, name: Symbol) -> Option<Def> {
-        self.modules.iter().find_map(|module| {
-            let is_named = module.is_std && matches!(reach(&module.path), Reach::Import(_));
-            let entry = module.names.get(&name).filter(|_| is_named)?;
-            (entry.exported && entry.import.is_none()).then_some(entry.def)
-        })
+    /// What else somebody can mean by such a name: elsewhere, a `Group` holds flat views. Nothing if more in the file is
+    /// about this part of the library.
+    pub fn other_meaning(
+        &self,
+        name: Symbol,
+        from: ModuleId,
+        path: &str,
+    ) -> Option<&'static Foreign> {
+        let is_of_it = |(module, other): &(ModuleId, Symbol)| {
+            let missing = || self.not_imported(*other, from);
+            *module == from && *other != name && missing().is_some_and(|(of, _)| of == path)
+        };
+        let is_about = self.names_of(from, path).is_some() || self.reported.keys().any(is_of_it);
+        foreign(name.as_str(), Use::Component).filter(|_| !is_about)
     }
 
     /// Whether the package has a module of its own with the name of one of the library, which an import would find first.
@@ -586,24 +595,28 @@ impl<'a> Checker<'a> {
 
     /// The edit that makes `name` of the module at `path` known in `module`.
     pub fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
-        let ast = self.modules[module].ast;
-        for item in &ast.items {
-            let ItemKind::Import(import) = &item.kind else {
-                continue;
+        if let Some(names) = self.names_of(module, path)
+            && let Some(end) = names.last()
+        {
+            let end = end.alias.unwrap_or(end.name).span;
+            return Edit {
+                span: end.at_end(),
+                text: format!(", {name}"),
             };
-            let parts: Vec<&str> = import.path.iter().map(|p| p.name.as_str()).collect();
-            if parts.join(".") == path
-                && let Some(names) = &import.names
-                && let Some(end) = names.last()
-            {
-                let end = end.alias.unwrap_or(end.name).span;
-                return Edit {
-                    span: end.at_end(),
-                    text: format!(", {name}"),
-                };
-            }
         }
         self.add_line(module, &format!("import {path}.{{{name}}}"))
+    }
+
+    /// The names that a module imports from the one at `path`.
+    fn names_of(&self, module: ModuleId, path: &str) -> Option<&'a [ast::ImportName]> {
+        self.modules[module].ast.items.iter().find_map(|item| {
+            let ItemKind::Import(import) = &item.kind else {
+                return None;
+            };
+            let parts: Vec<&str> = import.path.iter().map(|p| p.name.as_str()).collect();
+            let names = import.names.as_deref()?;
+            (parts.join(".") == path && !names.is_empty()).then_some(names)
+        })
     }
 
     /// The edit that adds an import to those that are there.

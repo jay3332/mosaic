@@ -266,7 +266,7 @@ impl<'a> Checker<'a> {
         if name.name == Symbol::EMPTY {
             return;
         }
-        if self.is_elsewhere(name.name, module) || self.not_imported(name.name).is_some() {
+        if self.is_elsewhere(name.name, module) || self.not_imported(name.name, module).is_some() {
             self.unknown_name(name, module, Wanted::Value, &[]);
             return;
         }
