@@ -71,6 +71,7 @@ impl<'a> Body<'_, 'a> {
             given: work.span,
             within: self.func,
             comp: self.comp(),
+            is_unused: false,
         });
         let expr = Expr::new(ExprKind::Background(id, captures), called.ret, span);
         self.start_task(after(called.before, expr), given)
@@ -94,6 +95,18 @@ impl<'a> Body<'_, 'a> {
             )
             .note("write `in_background(() => …)` where the values are"),
         );
+    }
+
+    /// Nothing uses the value of an expression. If a work gives it, that is reported when it is known what else the work does.
+    pub(super) fn work_is_unused(&mut self, mut value: &Expr) {
+        while let ExprKind::Await(inner) | ExprKind::Spawn(inner) = &value.kind {
+            value = inner;
+        }
+        if let ExprKind::Background(func, _) = &value.kind
+            && let Some(work) = self.c.works.iter_mut().rfind(|work| work.func == *func)
+        {
+            work.is_unused = true;
+        }
     }
 
     /// `let f = in_background`
@@ -147,10 +160,11 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn no_wait_in_work(&mut self, word: Span, operand: &ast::Expr) {
         self.needs_wrong = true;
         // That is said about `in_background` itself.
-        if let ast::ExprKind::Call(call) = &without_parens(operand).kind
-            && matches!(call.callee.kind, ast::ExprKind::Name(name) if name == "in_background")
-        {
-            return;
+        if let ast::ExprKind::Call(call) = &without_parens(operand).kind {
+            if matches!(call.callee.kind, ast::ExprKind::Name(name) if name == "in_background") {
+                return;
+            }
+            self.c.waited_in_works.push(call.callee.span);
         }
         let is_wait = self.c.text(word) == "await";
         self.report(

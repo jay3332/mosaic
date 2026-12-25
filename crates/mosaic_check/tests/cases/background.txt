@@ -58,15 +58,9 @@ export component Page {
 >>   note: send `change` after the `await`
 >> background.effect 12:69 `await`: nothing can be waited for in the background
 >>   note: wait for it before, and use its value in the lambda
->> background.effect 12:75 `load`: `load` can't run in the background: only pure code and functions of C, Rust and wasm can
->>   note: `load` calls `files.read`
->>   note: wait for it before, and use its value in the lambda
 >> background.effect 13:66 `now`: `clock.now` can't run in the background: only pure code and functions of C, Rust and wasm can
 >>   note: call it before, and use its value in the lambda
 >> background.effect 14:74 `spawn`: nothing can be started in the background
->>   note: wait for it before, and use its value in the lambda
->> background.effect 14:80 `load`: `load` can't run in the background: only pure code and functions of C, Rust and wasm can
->>   note: `load` calls `files.read`
 >>   note: wait for it before, and use its value in the lambda
 
 ## a function value from anywhere
@@ -138,11 +132,15 @@ export component Page {
     })
     await in_background(() => { let _ = count(n) })
   }
-  Text("$n", on click => twice())
+  func later() { in_background(() => count(n)) }
+  func soon() { in_background(() => { print("$n"); return n }) }
+  async func after() { await in_background(() => count(n)) }
+  Text("$n", on click { twice(); later(); soon(); after() })
 }
 >> background.effect 6:23 `in_background`: this already runs in the background
 >>   fix (certain): do it here, without `in_background`: 6:17 `await in_background(() => count(n))` -> `count(n)`
 >> warning statement.unused 9:25 `() => { let _ = count(n) }`: this gives no value, and running it in the background does nothing else
+>> warning statement.unused 13:44 `() => count(n)`: nothing uses what this gives, and running it in the background does nothing else
 
 ## what a work sees is old by then
 export component Page {

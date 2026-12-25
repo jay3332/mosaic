@@ -31,6 +31,8 @@ pub(crate) struct Work {
     pub within: Option<FuncId>,
     /// The component around it.
     pub comp: Option<CompId>,
+    /// Nothing uses the value that it gives.
+    pub is_unused: bool,
 }
 
 /// Something with type parameters.
@@ -88,17 +90,18 @@ impl Checker<'_> {
             let reports = self.diagnostics.len();
             let calls_library = self.work_effects(&work);
             self.work_values(&work, &mut params);
-            let ret = self.program.funcs[work.func].ret;
+            let is_void = self.program.funcs[work.func].ret == TypeTable::VOID;
             if reports == self.diagnostics.len()
-                && ret == TypeTable::VOID
+                && (is_void || work.is_unused)
                 && !calls_library
                 && !self.does[work.func.0 as usize].prints
             {
-                self.report(Diagnostic::warning(
-                    "statement.unused",
-                    work.given,
-                    "this gives no value, and running it in the background does nothing else",
-                ));
+                let message = if is_void {
+                    "this gives no value, and running it in the background does nothing else"
+                } else {
+                    "nothing uses what this gives, and running it in the background does nothing else"
+                };
+                self.report(Diagnostic::warning("statement.unused", work.given, message));
             }
         }
         self.types_of_works(params);
@@ -128,8 +131,10 @@ impl Checker<'_> {
                 }
                 continue;
             };
-            // A work in a work is reported where it stands.
-            if self.lang.in_background == Some(func) {
+            // A work in a work is reported where it stands, and so is what waits.
+            let mut waited = self.waited_in_works.iter();
+            let is_waited = waited.any(|name| name.to(effect.span) == *name);
+            if is_waited || self.lang.in_background == Some(func) {
                 continue;
             }
             let mut looked = Looked::default();
