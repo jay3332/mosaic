@@ -140,7 +140,8 @@ impl Workspace {
                 loaded.project.set_language(id, language, Span::default());
             }
             for asset in &package.assets {
-                loaded.project.add_asset(id, asset);
+                // Nobody has said what is in it.
+                loaded.project.add_asset(id, asset, []);
             }
             loaded.packages.push(LoadedPackage {
                 id,

@@ -381,11 +381,6 @@ impl Project {
         })
     }
 
-    /// The package that a file belongs to.
-    pub(crate) fn package_of(&self, file: FileId) -> PackageId {
-        self.files[FileIx(file.0)].package
-    }
-
     /// Whether a file belongs to the standard library.
     pub fn is_std(&self, file: FileId) -> bool {
         !SourceMap::is_found(file) && self.files[FileIx(file.0)].package == STD_PACKAGE

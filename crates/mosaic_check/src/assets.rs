@@ -135,7 +135,7 @@ enum There {
 }
 
 /// A folder outside of a package that its paths find under a name: `guide = "../docs/guide"` in `[assets]` of `mosaic.toml`.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Elsewhere {
     name: String,
     place: PathBuf,

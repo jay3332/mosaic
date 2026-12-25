@@ -163,7 +163,7 @@ fn test_blocks_of_a_file() {
     let mut wrong = Vec::new();
     for path in files.split(',') {
         for is_dev in [true, false] {
-            wrong.extend(differences(path, is_dev, run_tests));
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

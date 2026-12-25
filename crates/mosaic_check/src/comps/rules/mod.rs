@@ -28,7 +28,6 @@ impl Checker<'_> {
         self.keys();
         self.labels();
         self.sizes();
-        self.floors();
         self.spans();
         self.endless_views();
         self.service_circles();
