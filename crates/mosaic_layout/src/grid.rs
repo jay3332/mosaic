@@ -93,8 +93,11 @@ fn widen(tracks: &mut [Track], spanning: &mut [Spanning], extra: &mut Vec<f32>, 
                     }
                 }
             }
-            for (track, extra) in tracks.iter_mut().zip(&mut *extra) {
-                track.size += std::mem::take(extra);
+            for s in group {
+                let covered = s.first..s.first + s.count;
+                for (track, extra) in tracks[covered.clone()].iter_mut().zip(&mut extra[covered]) {
+                    track.size += std::mem::take(extra);
+                }
             }
         }
         for s in group {
@@ -115,10 +118,14 @@ impl<I: Copy + Eq> Layout<I> {
         let (mut row, mut column) = (0u32, 0usize);
         for child in inside(tree, id) {
             let wide = columns_covered(child.style(), tracks, columns);
+            let mut whole_row = false;
             loop {
                 if column + wide > columns {
+                    // Where the whole row has no room, those below don't either until something in it ends.
+                    let ends = self.taken.iter().copied().filter(|&t| whole_row && t > row);
+                    row = ends.min().unwrap_or(row + 1);
                     column = 0;
-                    row += 1;
+                    whole_row = true;
                     continue;
                 }
                 match self.taken[column..column + wide]
