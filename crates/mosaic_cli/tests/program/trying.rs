@@ -457,11 +457,11 @@ const STORIES: &[Story] = &[
                 "text_field \"Contents of B2\", value \"4.20\" -> \"=A1\"",
             ],
             &[
-                "sheet.cells[Place(column: 1, row: 1)].text: \"4.20\" -> \"=A1\"",
+                "sheet.history.value[Place(column: 1, row: 1)].text: \"4.20\" -> \"=A1\"",
                 "button \"Undo\", no longer disabled",
             ],
             &[
-                "sheet.cells[Place(column: 1, row: 1)].text: \"=A1\" -> \"4.20\"",
+                "sheet.history.value[Place(column: 1, row: 1)].text: \"=A1\" -> \"4.20\"",
                 "button \"Undo\", now disabled",
             ],
         ],
