@@ -5,7 +5,7 @@ use mosaic_base::{Idx, Span};
 use super::constants::global_order;
 use super::eval::{Eval, Stop};
 use super::value::Value;
-use crate::{Expr, FuncId, GlobalId, Program};
+use crate::{CellKind, Code, CompId, Expr, FuncId, GlobalId, Program};
 
 /// Why a program would stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +76,41 @@ impl<'a> Evaluator<'a> {
             .and_then(|value| eval.call(condition, vec![value]));
         let (outcome, value) = outcome(eval, result);
         (outcome, matches!(value, Some(Value::Bool(true))))
+    }
+
+    /// Whether a condition in a component surely holds in a new instance that is given no properties. `locals` is how many
+    /// there are around the condition.
+    pub fn holds_at_first(&mut self, comp: CompId, condition: &Expr, locals: usize) -> bool {
+        let comp = &self.program.comps[comp];
+        let mut cells: Vec<Option<Value>> = vec![None; comp.cells.len()];
+        let run = |e: &Expr, locals: usize, cells: &[Option<Value>]| {
+            let mut eval = Eval::new(self.program, &self.globals, self.steps);
+            eval.cells = cells;
+            eval.run(e, &mut vec![None; locals]).ok()
+        };
+        // The value of a cell can need one that comes later.
+        loop {
+            let mut is_done = true;
+            for (id, cell) in comp.cells.iter_enumerated() {
+                let first: Option<&Code> = match &cell.kind {
+                    CellKind::State(code) | CellKind::Computed(code) => Some(code),
+                    CellKind::Prop => comp
+                        .props
+                        .iter()
+                        .find(|p| p.cell == id)
+                        .and_then(|p| p.default.as_ref()),
+                    _ => None,
+                };
+                if let Some(first) = first.filter(|_| cells[id.index()].is_none()) {
+                    cells[id.index()] = run(&first.expr, first.locals.len(), &cells);
+                    is_done &= cells[id.index()].is_none();
+                }
+            }
+            if is_done {
+                break;
+            }
+        }
+        matches!(run(condition, locals, &cells), Some(Value::Bool(true)))
     }
 }
 
