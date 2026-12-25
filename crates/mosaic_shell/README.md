@@ -27,6 +27,9 @@ impl App for Program {
   and change to it when another thread has got it ready, so the first frame never waits for a driver. Metal on macOS and
   iOS, OpenGL on Linux, BSD and Windows.
 - **Text input**: tell `set_text_input` about the focused field. Text then arrives as `Ime` events or as the `text` of keys, never as both.
+- **Only when asked for**: after `watch_session` the program hears `Notice::Sleep`, `Wake` and `Ending`, and the system waits a few seconds until it has
+  saved. `show_notification` gives each notification a number, to replace or withdraw it, and to hear that it was clicked, which button, or that it was
+  closed. The system asks the user for the permission at the first one. A program that calls neither has nothing of their code in it.
 - **Waiting costs nothing**: a window without events doesn't wake the processor. The tests count that.
 
 Features: `accessibility` (on), `x11` and `wayland` (on; Linux needs at least one), `gpu` (off).
@@ -75,7 +78,7 @@ takes 0.5 to 1.1 ms without a window manager on X11, 8 ms with openbox, and 0.2 
 little about Windows.
 
 Why not winit: on Linux it is most of the size of a small program, and everywhere we would still have to add dialogs, file drops in Wayland, content
-age, frame times, text fields for phones, and accessibility. What this costs is ours to maintain: about 36,000 lines of Rust with tests, and 1,300 of Java.
+age, frame times, text fields for phones, and accessibility. What this costs is ours to maintain: about 47,000 lines of Rust with tests, and 1,600 of Java.
 
 - **Linux, FreeBSD**: one thread that waits in `poll`. libX11, libwayland-client, libxkbcommon and the others are loaded when the program runs, so it
   starts everywhere, and falls back from Wayland to X11. Pixels go through shared memory, on X11 with Present for the rhythm. D-Bus for preferences,

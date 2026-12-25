@@ -1,7 +1,7 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 12:45 UTC
+Updated: 2026-12-25 12:56 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit in `crates/mosaic_rt` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. Jay: yes, "if requested by the programmer of course".
@@ -55,12 +55,23 @@ On Ubuntu 24.04 in a container with 4 cores, while others compiled.
 | What is selected | Both directions, long and short, with real clicks of the middle button: X11 with `xclip`, sway, GNOME 46 and 50.6, KWin 5.27 and 6.6.6 with `wl-copy --primary`. In GNOME and KDE also a click into a window that hasn't the keyboard yet |
 | A program that doesn't ask for it | A server that the tests play sees that it never binds the protocol, also when it calls the two methods. In X11 nobody owns `PRIMARY` then. There is no other code that runs. The file is larger: `hello` built as in `tools/measure.py` has 902,176 bytes instead of 897,184, only for Wayland 630,464 instead of 626,384, only for X11 554,816 instead of 554,000 |
 
-| `cargo clippy -p mosaic_shell --all-targets --no-deps -- -D warnings` | Clean, also with four other sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86 |
-| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with a load of 8 to 24 | All but **three** passed the first time: two tests looked at things in one order only and are corrected (`places_are_those_of_gnome`, and the new one in `rare`). The third is under *To go on* |
-| GitHub's `Windows and input`, run 51776613669, on `18b88608` | All pass: Ubuntu 26.04 with GNOME 50.1 and KWin 6.6.4, macOS, Windows, iPhone, iPad, Android 24 and 35. On Linux two parts are skipped, as before: klipper isn't installed there, and KWin as a window can't turn off a display. After that commit only documentation, tests, and an `allow` for Android changed, and the shared branch of 11:35 UTC came in |
-| `cargo check -p mosaic_rt -p mosaic_preview -p mosaic_tui` with the shared branch of 11:35 UTC | Compiles |
+Points 3 and 5. Each test clicks as a user does, and looks at what the program hears.
 
-Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal.
+| | |
+| --- | --- |
+| Sleep and the end, on Linux | The tests play logind, the session managers and the portal: sleep waits until the program has saved, and only the real services are believed. By hand: the real logind 255 (its list shows our inhibitor, suspending waits for it, switching off says `Ending`) and the real gnome-session 46 (logging out says `Ending`, the program saves, and its answer is accepted) |
+| Sleep and the end, on Windows and macOS | Messages of the system that the tests send, and on Windows also the real Restart Manager of installers. On macOS the notices of the system and the event of a logout, both sent by the program itself |
+| Notifications on Linux | GNOME 46 and 50.1, dunst 1.9 and 1.12, mako 1.8 and 1.10, and a portal that the tests play. In GNOME the click brings the window to the front, and buttons work. By hand: the notifications of Plasma 5.27, with click, button and withdrawing |
+| Notifications on iOS 26 | The question comes at the first one. Click, button, replacing and withdrawing |
+| A program that uses none of it | It connects to nothing and starts nothing (`nothing_happens_when_nobody_asks`). `hello` has 906,496 bytes instead of 902,176, and 934,608 when all of it was linked: the code stays out if nobody calls it |
+| Notifications on Android 7 | Click, button, replacing, swiping away and withdrawing, in the real list of the system |
+
+| | |
+| --- | --- |
+| `cargo clippy` as above | Clean for all four sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86 |
+| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with a load of 25 | All but one: `text_is_copied_in_kde`. `wl-copy` asks `xdg-mime` for the type of a text, which had come to this machine with another package. The test gives the type itself now, and passes |
+
+Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; the notifications of the real portals and a real Flatpak; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS.
 
 ## Questions
 
@@ -71,11 +82,15 @@ None.
 - `mosaic_rt` and the language don't use any of this yet. A text field that wants the middle button sets `Options::primary_selection`, writes when the button of the mouse is released or a key has changed the selection, and reads when the middle button goes down. Whoever does that has to decide how a program asks for it.
 - Point 7 under "What is still missing" in `docs/design/additions.md` lets `font.*` follow the user's text size by itself. That doesn't fit Jay's condition.
 
+- `mosaic_rt` has a small commit of its own: programs with windows show notifications with `mosaic_shell` now, because its match over `Notice` had to know the new ones, and two ways to show one from the same program would ask for the permission twice. The operation of the language is the same. The old code, a tool of the system for each message, is left for programs in terminals.
+- The language has no way yet to hear of sleep or the end, or to give a notification a button, or to replace one. Whoever adds it calls `Shell::watch_session` only for programs that ask for it.
+- An Android app that shows notifications names `POST_NOTIFICATIONS` in its manifest. `mosaic_bundle` can write it already (`Permission::Notifications`).
+
 ## To go on
 
 - **The condition**: Jay said yes "if requested by the programmer of course". So a program that uses none of this pays nothing (no code, connection, thread or wake-up), and nobody is asked for a permission before the first notification.
-- **Finished**: points 1 and 2.
-- **Next**, in the order of the board: `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Nothing of them is begun.
+- **Finished**: points 1, 2, 3 and 5.
+- **Next**: point 4, the clipboard with types. Nothing of it is begun.
 - **For the clipboard with types**: both places have one kind of object now, `Board`, in `src/unix/wayland/board.rs` and `src/unix/x11/data.rs`. What we offer is one text in it (`Copy::text`, `Board::text`), and the names of the types are `TEXT` in the first and `answer` in the second.
 - **Why an option, and not at the first use**: Mutter doesn't tell a program that connects late what is selected, so the first paste would be empty. sway and KWin do. The same may hold for other protocols.
 - **Seen once, and not understood**: `mouse` in `tests/x11.rs` got no first frame within 20 s after its window was open. In about 2,500 more starts, most with a new Xvfb each and up to eight at the same time, it never happened again. Nothing of this work runs between the window and its first frame there.
