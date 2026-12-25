@@ -219,7 +219,7 @@ impl Shapes {
                         out += "int nothing;\n";
                     }
                 }
-                // The same goes for arrays.
+                // The same goes for arrays. The space before `at[` is only here: see `mo_apart` in `library.txt`.
                 Kind::List(item, count) => {
                     out += &format!("{} at[{}];\n", self.name(*item), (*count).max(1));
                 }
