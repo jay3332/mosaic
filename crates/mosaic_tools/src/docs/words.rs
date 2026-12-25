@@ -120,7 +120,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Page", "screen container content main scaffold"),
     ("Pagination", "pager pages next previous"),
     ("Path", "svg shape curve bezier"),
-    ("PhotoViewer", "lightbox gallery slideshow carousel swipe zoom pinch image"),
+    (
+        "PhotoViewer",
+        "lightbox gallery slideshow carousel swipe zoom pinch image",
+    ),
     ("Popover", "popup flyout bubble"),
     (
         "Progress",
@@ -187,7 +190,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "TextField",
         "input textbox entry form texteditingcontroller textformfield",
     ),
-    ("TileList", "gridview gallery photos thumbnails icons multiselect"),
+    (
+        "TileList",
+        "gridview gallery photos thumbnails icons multiselect",
+    ),
     ("TextInput.secure", "password secret"),
     ("Time.text", "format"),
     ("TimeField", "timepicker time picker hour minute input"),
