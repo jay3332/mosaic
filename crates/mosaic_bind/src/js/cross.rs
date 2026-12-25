@@ -26,6 +26,8 @@ pub(super) const MIXED: Why = "takes or gives a value that Mosaic has no type fo
 pub(super) const BROWSER: Why = "takes or gives an object of the browser or of Node";
 pub(super) const FUNCTION: Why = "takes or gives functions inside of something else";
 pub(super) const LATER: Why = "takes a function whose result comes later";
+pub(super) const KEPT: Why =
+    "keeps a function that gives a result, which can only be called during the call it is given to";
 pub(super) const ANY: Why = "works with values of any type";
 pub(super) const NAME: Why = "has a name that can't be written in Mosaic";
 pub(super) const UNMADE: Why = "needs something that nothing here gives";
@@ -35,10 +37,10 @@ pub(super) const KIND: Why = "is a class that functions of the package make";
 pub(super) const EVENT: Why = "is an event, which only the package makes";
 pub(super) const DEPRECATED: Why = "is deprecated";
 pub(super) const DEEP: Why = "has a type with too many levels";
+pub(super) const LONG: Why = "needs so many changes to its values that nobody would read them";
+
 /// How many functions of an object become parameters of their own.
 pub(super) const LIFTED: usize = 8;
-
-pub(super) const LONG: Why = "needs so many changes to its values that nobody would read them";
 
 /// How long an adapter can be. What needs more is no declaration that somebody would write.
 const LONGEST: usize = 600;
@@ -204,6 +206,8 @@ pub(super) struct Facts<'a> {
     /// Those that nothing gives, and those that nothing takes.
     pub unmade: BTreeSet<Holds<'a>>,
     pub useless: BTreeSet<Holds<'a>>,
+    /// What is given in place of something that nothing gives: `ZodType` for `{ _zod: Internals }`, which only it has.
+    pub stands: BTreeMap<Symbol<'a>, Symbol<'a>>,
     /// How many values there are of each type that can be called with `new`.
     pub makers: BTreeMap<Symbol<'a>, usize>,
     /// Those that are only ever parts of something else, such as `map.scrollZoom`.
@@ -312,6 +316,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let of = match of {
             Holds::Symbol(symbol) => Holds::Symbol(self.known_class(symbol)),
             of @ Holds::Own(_) => of,
+        };
+        let of = match of {
+            Holds::Symbol(symbol) if way == Way::In => {
+                Holds::Symbol(self.facts.stands.get(&symbol).copied().unwrap_or(symbol))
+            }
+            of => of,
         };
         if let (Holds::Symbol(symbol), Some(public)) = (of, &self.public)
             && !public.contains(&symbol)
@@ -425,11 +435,19 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             .filter(|(_, _, index)| used.contains(index))
             .collect();
         all.sort_by_key(|it| it.2);
+        // `Box<string>` and `Box<number>`, but not `Required<Options>` and `Options`: those are two in any case.
+        let is_named = |key: &str, symbol: Symbol<'a>| {
+            key.starts_with(&format!("{}:{}", symbol.scope, symbol.name))
+        };
         let mut out = Vec::new();
         for (key, way, there) in &all {
             for (other, back_way, back) in &all {
-                let is_same =
-                    key == other || origin(*there).is_some() && origin(*there) == origin(*back);
+                let is_same = key == other
+                    || origin(*there).is_some_and(|symbol| {
+                        origin(*back) == Some(symbol)
+                            && is_named(key, symbol)
+                            && is_named(other, symbol)
+                    });
                 if *way == Way::In && *back_way == Way::Out && is_same {
                     out.push(([(*key).clone(), (*other).clone()], (*there, *back)));
                 }
@@ -465,7 +483,10 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let is_generic = self.types.is_generic(name);
         let inside = self.aliases.iter().filter(|it| **it == name).count();
         if inside > if is_generic { 3 } else { 0 } {
-            self.json.insert(name);
+            // `interface Result { best?: Omit<Result, "best"> }` is a struct without that.
+            if self.types.is_alias(name) {
+                self.json.insert(name);
+            }
             return Err(DEEP);
         }
         // `type Names = string | Names[]` can just be a text.
@@ -478,10 +499,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             return self.json(name.name, at);
         }
         // `type Carousel = { next: () => void }` is something to hold, if the package gives it.
-        if self.has_methods(seen)
-            && let Ok(handle) = self.handle(Holds::Symbol(name), at.way)
-        {
-            return Ok(handle.into());
+        if self.has_methods(seen, at.way) {
+            match self.handle(Holds::Symbol(name), at.way) {
+                Ok(handle) => return Ok(handle.into()),
+                Err(why @ (USELESS | UNMADE)) => return Err(why),
+                Err(_) => {}
+            }
         }
         self.aliases.push(name);
         let out = self.cross_now(seen, at);
@@ -489,7 +512,11 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         match out {
             // `type UseStore = <T>(mode: Mode, callback: (store: IDBObjectStore) => T) => Promise<T>` isn't for a program to
             // call, but it can give it back.
-            Err(why) if !is_generic && self.is_only_function(seen) => {
+            Err(why)
+                if !is_generic
+                    && (self.is_only_function(seen)
+                        || at.way == Way::In && self.has_secrets(seen)) =>
+            {
                 let handle = self.handle(Holds::Symbol(name), at.way);
                 handle.map(Crossed::from).map_err(|_| why)
             }
@@ -498,20 +525,29 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     }
 
     /// Whether an object without a name of its own has functions that are always there.
-    fn has_methods(&self, seen: &Seen<'a>) -> bool {
+    fn has_methods(&self, seen: &Seen<'a>, way: Way) -> bool {
         let is_method = |prop: &Prop<'a>| {
             !prop.is_optional && !prop.name.starts_with('_') && self.is_function(prop)
         };
         // `Required<Options>` has some too, but is data.
         let is_mostly = |it: &Object<'a>| {
             let count = it.props.iter().filter(|prop| is_method(prop)).count();
-            count > 0 && 3 * count >= it.props.len()
+            count > 0 && 3 * count >= it.props.len() || count > 2 && way == Way::Out
         };
         matches!(seen.head, Head::Object(_))
             && self
                 .types
                 .object(seen)
                 .is_some_and(|it| it.calls.is_empty() && it.news.is_empty() && is_mostly(&it))
+    }
+
+    /// Whether an object has to have something that is only for the package: `{ _zod: Internals }`.
+    fn has_secrets(&self, seen: &Seen<'a>) -> bool {
+        matches!(seen.head, Head::Object(_))
+            && self.types.object(seen).is_some_and(|it| {
+                let mut needed = it.props.iter().filter(|prop| !prop.is_optional);
+                needed.any(|prop| prop.name.starts_with('_'))
+            })
     }
 
     fn is_only_function(&self, seen: &Seen<'a>) -> bool {
@@ -1096,6 +1132,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if let Some(cases) = self.types.cases(symbol) {
             return self.cases(symbol, &cases, at);
         }
+        // `add(v: Vector3Like)`: who has a `Vector3` gives that.
+        if at.way == Way::In
+            && let Some(class) = self.liked(symbol)
+        {
+            return Ok(self.handle(Holds::Symbol(class), at.way)?.into());
+        }
         let is_class = self.is_class(symbol);
         // `interface ZonedDate extends Date` is a date for whoever gets one, and mostly for whoever gives one.
         if let Some((name, args)) = self
@@ -1146,6 +1188,21 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             }
         }
         Ok(self.handle(Holds::Symbol(symbol), at.way)?.into())
+    }
+
+    /// The class `Vector3` for `interface Vector3Like { x: number, y: number, z: number }`, if it has all of that.
+    fn liked(&self, symbol: Symbol<'a>) -> Option<Symbol<'a>> {
+        let name = symbol.name.strip_suffix("Like")?;
+        let class = *self.exported.get(name)?;
+        if !self.is_class(class) {
+            return None;
+        }
+        let of = |symbol| self.types.object(&Head::Named(symbol, Vec::new()).into());
+        let (like, own) = (of(symbol)?, of(class)?);
+        let mut needed = like.props.iter().filter(|prop| !prop.is_optional);
+        needed
+            .all(|prop| own.prop(&prop.name).is_some())
+            .then_some(class)
     }
 
     /// What a class or an interface extends that JavaScript has, if that is something that crosses.
@@ -1528,6 +1585,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                     ..
                 }),
             ) = (way, &self.things[index])
+                // Without `secondBest?: Result`, a result still is one.
+                && !prop.is_optional
             {
                 self.opaque.insert(*symbol);
             }
@@ -2038,7 +2097,7 @@ pub(super) fn number_called(name: &str) -> Type {
             | "second"
             | "millisecond"
     );
-    if is_date || name == "length" || ends.iter().any(|end| name.ends_with(end)) {
+    if is_date || ends.iter().any(|end| name.ends_with(end)) {
         Type::Int(Int::Int32)
     } else {
         Type::Float

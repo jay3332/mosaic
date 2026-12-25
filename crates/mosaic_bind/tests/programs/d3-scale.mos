@@ -1,0 +1,22 @@
+import d3_scale.{
+  scaleBand, scaleLinear, scale_band_bandwidth, scale_band_call, scale_linear_call, scale_linear_invert,
+  scale_linear_set_clamp, scale_linear_tick_format, scale_linear_ticks,
+}
+
+func run_linear() -> string {
+  let scale = scaleLinear([0.0, 10.0], [0.0, 200.0])
+  return "${scale_linear_call(scale, 2.5)} ${scale_linear_invert(scale, 100.0)}"
+}
+
+func run_clamp() -> float = scale_linear_call(scale_linear_set_clamp(scaleLinear([0.0, 1.0], [0.0, 5.0]), true), 9.0)
+
+func run_ticks() -> string {
+  let scale = scaleLinear([0.0, 1.0], [0.0, 5.0])
+  let shown = scale_linear_tick_format(scale, 4)
+  return scale_linear_ticks(scale, 4).map(tick => shown(tick)).join(" ")
+}
+
+func run_band() -> string {
+  let scale = scaleBand(["a", "b"], [0.0, 100.0])
+  return "${scale_band_call(scale, "b") ?? -1.0} ${scale_band_call(scale, "c") ?? -1.0} ${scale_band_bandwidth(scale)}"
+}

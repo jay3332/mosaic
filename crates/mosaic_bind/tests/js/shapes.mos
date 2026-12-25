@@ -66,7 +66,7 @@ export extern js "shapes" version "1" {
   func parse(text: string) -> ShapesPoint
 
   func largest(values: List<float>) -> float = "(values) => module.largest(...values)"
-  async func load(url: string) -> Result<Shape, string> = "(url) => module.load(url)"
+  async func load(url: string) -> Result<Shape, string>
   async func wait(ms: float) -> Result<void, string>
   func when(date: JsDate, side: Side) -> JsDate
   func each(points: List<ShapesPoint>, callback: (ShapesPoint, int) -> bool)

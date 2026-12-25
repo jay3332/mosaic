@@ -4,7 +4,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::{args, golden, node, path, sound};
+use common::{args, golden, node, path, sound, web};
 use mosaic_bind::{JsOptions, bind_js};
 
 /// A project of its own for each test, with all packages in its `node_modules`.
@@ -141,5 +141,32 @@ fn whole_packages() {
             }
             Err(problem) => eprintln!("{name}: {problem}"),
         }
+    }
+}
+
+/// Programs that use real packages, by their names: `tests/js/programs`. What they give is behind `// run…:` at their end.
+#[test]
+fn programs() {
+    let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
+        return eprintln!("not tested: `MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
+    };
+    if !node::is_there() {
+        return eprintln!("not tested: Node isn't there");
+    }
+    for program in std::fs::read_dir(path("programs")).unwrap() {
+        let program = program.unwrap().path();
+        let name = program.file_stem().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(&program).unwrap();
+        let mut args = args(&name, &text);
+        args.js.project = project.clone();
+        let bound = args
+            .bind()
+            .unwrap_or_else(|problem| panic!("{name}: {problem}"));
+        let code: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.starts_with("// "))
+            .collect();
+        let found = web::run(&bound, &project, &name, &code.join("\n"));
+        eprintln!("{name}\n{found}");
     }
 }

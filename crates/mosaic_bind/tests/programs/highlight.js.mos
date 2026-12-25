@@ -1,0 +1,7 @@
+import highlight_js.{ get_language, highlight, highlight_auto, list_languages, HighlightOptions }
+
+func run_highlight() -> string = highlight("let a = 1", HighlightOptions("js")).value
+
+func run_auto() -> string = highlight_auto("SELECT a FROM b", ["sql", "css"]).language ?? "none"
+
+func run_languages() -> bool = list_languages().contains("rust")

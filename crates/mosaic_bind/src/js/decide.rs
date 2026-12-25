@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::comment::Comment;
 use super::cross::{
-    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, Facts, Holds, KIND, LIFTED, MIXED,
-    NAME, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access, body, field_name, is_event,
-    is_js_word, number_called, put, quoted,
+    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, FUNCTION, Facts, Holds, KEPT, KIND,
+    LIFTED, MIXED, NAME, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access, body, field_name,
+    is_event, is_js_word, number_called, put, quoted,
 };
 use super::tree::{DeclKind, Sig, Ty};
 use super::types::{Env, Form, Head, Object, Prop, Seen, T, Types, What};
@@ -31,6 +31,9 @@ const LISTENER: Why =
 
 /// How many rounds there can be. Real packages need up to 7.
 const ROUNDS: usize = 16;
+
+/// With so many parameters, a constructor is only for who has them all already.
+const PLENTY: usize = 4;
 
 /// How many classes of the same kind a program could make itself.
 const FEW: usize = 3;
@@ -139,6 +142,9 @@ struct Lift {
     /// Whether there is nothing else in it.
     is_all: bool,
 }
+
+/// What a function needs, and what it gives.
+type Ways<'a> = (Vec<Holds<'a>>, Vec<Holds<'a>>);
 
 /// Something to call.
 #[derive(Clone)]
@@ -632,13 +638,17 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             if !object.news.is_empty() {
                 let wish = names_of(&format!("new_{}", snake(&names_of(name))));
                 let forms = with_docs(&object.news, docs);
+                // `const Mark: typeof MarkClass & ((text: string) => MarkClass)`
+                let before = std::mem::replace(&mut self.cross.this, object.class);
                 self.function(
                     &Target {
                         wish,
+                        class: object.class.map(|class| self.name_of(class)),
                         ..target(Kind::New)
                     },
                     &forms,
                 );
+                self.cross.this = before;
             } else if !object.calls.is_empty() {
                 self.function(&target(Kind::Call), &with_docs(&object.calls, docs));
             }
@@ -674,7 +684,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 {
                     return;
                 }
-                if is_main {
+                if is_main && object.news.is_empty() {
                     self.main = symbol;
                 }
                 self.called_on(if is_main { "" } else { name }, callee, object, depth);
@@ -1048,6 +1058,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             match self.cross.cross(&seen, At::top(Way::In, &hint)) {
                 // `map.scrollZoom` is a part of the map, for which there is no other.
                 Ok(it) if self.is_part(&it.ty) => {}
+                Ok(it) if gives(&it.ty) => why = why.filter(|it| *it != FUNCTION).or(Some(KEPT)),
                 Ok(it) if it.only.is_none() && !self.has_functions(&it.ty) => {
                     let mut target = target.clone();
                     target.kind = Kind::Set;
@@ -1075,7 +1086,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                         ..Candidate::default()
                     };
                     self.push(&target, candidate);
-                    if why == Some(crate::js::cross::FUNCTION) {
+                    if why == Some(FUNCTION) {
                         why = None;
                     }
                 }
@@ -1348,16 +1359,30 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         let mut all: Vec<Candidate> = Vec::new();
         let mut why = None;
         for (nth, i) in usable.iter().enumerate().take(24) {
-            match self.candidate(target, &forms[*i], &comments[*i], shown) {
-                Ok(mut it) => {
-                    it.score -= i32::try_from(nth).unwrap_or(0);
-                    // `identity(): undefined`
-                    if it.params.is_empty() && it.result == Some(Type::Void) {
-                        it.score -= 8;
-                    }
-                    all.push(it);
+            let form = &forms[*i];
+            let mut found: Vec<Result<Candidate, Why>> = Vec::new();
+            for (way, params) in (0..).zip(self.params(form)) {
+                let mut it = self.candidate(target, form, params, &comments[*i], shown);
+                if let Ok(it) = &mut it {
+                    it.score -= 2 * way;
                 }
-                Err(it) => _ = why.get_or_insert(it),
+                found.push(it);
+            }
+            for it in found {
+                let mut it = match it {
+                    Ok(it) => it,
+                    Err(it) => {
+                        why.get_or_insert(it);
+                        continue;
+                    }
+                };
+
+                it.score -= i32::try_from(nth).unwrap_or(0);
+                // `identity(): undefined`
+                if it.params.is_empty() && it.result == Some(Type::Void) {
+                    it.score -= 8;
+                }
+                all.push(it);
             }
         }
         // `filter(collection: string)` next to `filter<T>(collection: T[])` is a detail.
@@ -1377,6 +1402,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 } else {
                     0
                 };
+            }
+        }
+        // `new Matrix4()` and `new Matrix4(n11, n12, …, n44)`: there are functions to change it.
+        if target.kind == Kind::New && all.iter().any(|it| it.params.is_empty()) {
+            for it in &mut all {
+                let is_needed = |param: &&Param| !matches!(param.ty, Type::Optional(_));
+                let needed = it.params.iter().filter(is_needed).count();
+                it.score -= if needed > PLENTY { 1000 } else { 0 };
             }
         }
         let best = all.into_iter().rev().max_by_key(|it| it.score);
@@ -1400,11 +1433,11 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         &mut self,
         target: &Target<'a>,
         form: &Form<'a>,
+        params: Vec<super::types::TuplePart<'a>>,
         comment: &Comment,
         shown: &str,
     ) -> Result<Candidate, Why> {
         let mut out = Candidate {
-            is_plain: true,
             docs: comment.text(self.docs_mode()),
             ..Candidate::default()
         };
@@ -1413,7 +1446,6 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             labels.name(me);
         }
         let hint = hint_of(target);
-        let params = self.params(form);
         self.cross.result = match (&form.sig.result, target.kind) {
             _ if target.me.is_some() => None,
             (_, Kind::New) => self.cross.this,
@@ -1423,11 +1455,11 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             },
             _ => None,
         };
+        let keeps = self.keeps(target, form);
         let mut optional = Vec::new();
         for (i, param) in params.iter().enumerate() {
             if let (0, Some(first)) = (i, &target.first) {
                 out.args.push(first.clone());
-                out.is_plain = false;
                 continue;
             }
             let seen = self.types.see(&param.ty);
@@ -1486,13 +1518,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             } else if param.is_rest && is_nothing {
                 Err(crate::js::cross::ANY)
             } else {
-                crossed
+                match crossed {
+                    Ok(it) if keeps && self.is_giving(&it.ty) => Err(KEPT),
+                    crossed => crossed,
+                }
             };
             let crossed = match crossed {
                 Ok(it) => it,
                 Err(why) if is_optional || self.can_be_none(&param.ty) => {
                     out.args.push("undefined".into());
-                    out.is_plain = false;
                     if why != USELESS && why != UNMADE {
                         out.left_out.push(LeftOut {
                             name: format!("{shown}({label})"),
@@ -1510,7 +1544,6 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 } else {
                     only.clone()
                 });
-                out.is_plain = false;
                 continue;
             }
             out.score += if is_optional { 1 } else { 2 };
@@ -1557,8 +1590,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             let (ty, arg) = match self.struct_of(&crossed.ty).filter(|_| !param.is_rest) {
                 // The functions of an object become parameters.
                 Some(index) => {
+                    if keeps && let Thing::Struct(data) = &self.cross.things[index] {
+                        let kept = data.functions.iter().filter(|it| gives(&it.crossed.ty));
+                        out.left_out.extend(kept.map(|it| LeftOut {
+                            name: format!("{shown}({})", it.name),
+                            reason: KEPT.into(),
+                        }));
+                    }
                     let how = crossed.how.as_deref().unwrap_or("$");
-                    match self.lift(index, how, &code, &mut labels) {
+                    match self.lift(index, how, &code, &mut labels, keeps) {
                         Some(lift) => {
                             out.lifted.push(index);
                             optional.extend(lift.optional);
@@ -1566,7 +1606,6 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                             out.params.extend(lift.needed);
                             if lift.is_all {
                                 out.args.push(lift.code);
-                                out.is_plain = false;
                                 continue;
                             }
                             // The object itself comes first.
@@ -1579,7 +1618,6 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                                 },
                             );
                             out.args.push(lift.code);
-                            out.is_plain = false;
                             continue;
                         }
                         None => (crossed.ty, put(how, &code)),
@@ -1593,7 +1631,6 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     (crossed.ty, arg)
                 }
             };
-            out.is_plain &= arg == code && !param.is_rest;
             out.args.push(if param.is_rest {
                 format!("...{arg}")
             } else {
@@ -1608,6 +1645,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         while out.args.last().is_some_and(|arg| arg == "undefined") {
             out.args.pop();
         }
+        // Each parameter goes as it is to its own place.
+        out.is_plain = target.first.is_none()
+            && out.args.len() == out.params.len()
+            && out
+                .args
+                .iter()
+                .zip(&out.params)
+                .all(|(arg, param)| *arg == param.name)
+            && optional.is_empty();
         out.params.extend(optional);
         // What can be `none` can be left out if everything behind it can.
         for param in out.params.iter_mut().rev() {
@@ -1625,9 +1671,6 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         {
             out.score -= 5;
         }
-        if out.is_plain && out.args.len() != out.params.len() {
-            out.is_plain = false;
-        }
         let ok = out
             .params
             .iter()
@@ -1639,31 +1682,56 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         if ok { Ok(out) } else { Err(MIXED) }
     }
 
-    /// The parameters of a form, where `...args: [a: A, b: B]` is two.
-    fn params(&self, form: &Form<'a>) -> Vec<super::types::TuplePart<'a>> {
-        let mut out = Vec::new();
+    /// The parameters of a form, where `...args: [a: A, b: B]` is two. `...args: [] | [options: Options]` can be given in
+    /// two ways.
+    fn params(&self, form: &Form<'a>) -> Vec<Vec<super::types::TuplePart<'a>>> {
+        let mut out = vec![Vec::new()];
         for param in &form.sig.params {
             let ty = param.ty.as_ref().map_or(Head::Any.into(), |ty| form.ty(ty));
-            if param.is_rest
-                && let Head::Tuple(parts) = self.types.see(&ty).head
-            {
-                out.extend(parts.iter().map(|part| super::types::TuplePart {
+            let tuples: Vec<_> = if param.is_rest {
+                let of = self.types.parts(&self.types.see(&ty));
+                let tuples = of.iter().filter_map(|it| match &it.head {
+                    Head::Tuple(parts) => Some(parts.clone()),
+                    _ => None,
+                });
+                let tuples: Vec<_> = tuples.collect();
+                if tuples.len() == of.len() {
+                    tuples
+                } else {
+                    Vec::new()
+                }
+            } else {
+                Vec::new()
+            };
+            if tuples.is_empty() {
+                for ways in &mut out {
+                    ways.push(super::types::TuplePart {
+                        name: param.name,
+                        ty: ty.clone(),
+                        is_optional: param.is_optional,
+                        is_rest: param.is_rest,
+                    });
+                }
+                continue;
+            }
+            // With `[]`, the first of the others doesn't have to be there.
+            let is_optional = tuples.iter().any(|parts| parts.is_empty());
+            // Nothing can stand behind it, so there is one until now.
+            let before = out.remove(0);
+            let is_only = tuples.len() == 1;
+            for parts in tuples.iter().filter(|parts| is_only || !parts.is_empty()) {
+                let parts = parts.iter().map(|part| super::types::TuplePart {
                     // The rest of a tuple is written `...B[]` already.
                     name: if part.name.is_empty() {
                         param.name
                     } else {
                         part.name
                     },
+                    is_optional: part.is_optional || is_optional,
                     ..part.clone()
-                }));
-                continue;
+                });
+                out.push(before.iter().cloned().chain(parts).collect());
             }
-            out.push(super::types::TuplePart {
-                name: param.name,
-                ty,
-                is_optional: param.is_optional,
-                is_rest: param.is_rest,
-            });
         }
         out
     }
@@ -1708,7 +1776,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
 
     /// Makes parameters of the functions that an object has, which `how` makes of the parameter `code`. `None` if it has
     /// no functions, or too many of them.
-    fn lift(&self, index: usize, how: &str, code: &str, labels: &mut Params) -> Option<Lift> {
+    fn lift(
+        &self,
+        index: usize,
+        how: &str,
+        code: &str,
+        labels: &mut Params,
+        keeps: bool,
+    ) -> Option<Lift> {
         let Thing::Struct(data) = &self.cross.things[index] else {
             return None;
         };
@@ -1727,6 +1802,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             parts.push(put(&inside.unwrap_or("...$").replace("$.", "$?."), code));
         }
         for it in data.functions.iter().filter(|it| is_few || !it.is_optional) {
+            if keeps && gives(&it.crossed.ty) {
+                continue;
+            }
             let mut name = labels.name(&it.name);
             if is_js_word(&name) {
                 name = labels.name(&format!("{name}_"));
@@ -1764,6 +1842,55 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
         out.code = format!("{{ {} }}", parts.join(", "));
         Some(out)
+    }
+
+    /// Whether something calls the functions that it is given later, as far as its names and its result say it. Then those that
+    /// give a result would stop the program.
+    fn keeps(&self, target: &Target<'a>, form: &Form<'a>) -> bool {
+        if target.kind == Kind::New || target.wish.contains("_set_") {
+            return true;
+        }
+        let name = target.foreign.rsplit('.').next().unwrap_or("");
+        let is_for_later = ["set", "add", "register", "use", "on", "define", "create"]
+            .iter()
+            .any(|start| {
+                name.strip_prefix(start)
+                    .is_some_and(|rest| !rest.starts_with(char::is_lowercase))
+            });
+        let Some(result) = &form.sig.result else {
+            return is_for_later;
+        };
+        let seen = self.types.see(&form.ty(result));
+        let is_kept = |it: &Seen<'a>| match &it.head {
+            Head::Own(name, _) => matches!(*name, "Promise" | "PromiseLike"),
+            Head::This | Head::Void | Head::Undefined => is_for_later,
+            Head::Named(symbol, _) if self.cross.this == Some(*symbol) => is_for_later,
+            Head::Named(symbol, _) => self.cross.is_class(*symbol) || self.is_callable(it),
+            Head::Object(_) => self.is_callable(it),
+            _ => false,
+        };
+        self.types.parts(&seen).iter().any(is_kept)
+    }
+
+    fn is_callable(&self, seen: &Seen<'a>) -> bool {
+        let object = self.types.object(seen);
+        object.is_some_and(|object| !object.calls.is_empty())
+    }
+
+    /// Whether something is a function with a result, or can only be given with one.
+    fn is_giving(&self, ty: &Type) -> bool {
+        gives(ty)
+            || self
+                .struct_of(ty)
+                .is_some_and(|index| match &self.cross.things[index] {
+                    Thing::Struct(data) => {
+                        let mut functions = data.functions.iter();
+                        let is_empty = data.fields.is_empty();
+                        functions.any(|it| !it.is_optional && gives(&it.crossed.ty))
+                            || is_empty && data.functions.iter().all(|it| gives(&it.crossed.ty))
+                    }
+                    _ => false,
+                })
     }
 
     /// Whether a struct can't stand alone, because some of what it has are functions.
@@ -2141,7 +2268,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         let mut made: BTreeSet<Holds<'a>> =
             [own("Date"), own("Element"), own("Blob"), own("any")].into();
         let mut is_alive = vec![false; self.made.len()];
-        let mut ways: Vec<(Vec<Holds<'a>>, Vec<Holds<'a>>)> = Vec::new();
+        let mut ways: Vec<Ways<'a>> = Vec::new();
         let mut needs: BTreeSet<Holds<'a>> = BTreeSet::new();
         let mut takes: BTreeSet<Holds<'a>> = BTreeSet::new();
         let mut gives: BTreeSet<Holds<'a>> = BTreeSet::new();
@@ -2201,13 +2328,44 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
         out.parts.extend(gives.difference(&made_itself));
         needs.extend(takes.iter().copied());
-        out.unmade.extend(needs.difference(&made));
+        for holds in needs.difference(&made) {
+            match holds {
+                Holds::Symbol(symbol) if let Some(other) = self.stand_in(*symbol, &ways) => {
+                    out.stands.insert(*symbol, other);
+                }
+                _ => _ = out.unmade.insert(*holds),
+            }
+        }
         let has_use = |it: &&Holds<'a>| {
             takes.contains(it) || matches!(it, Holds::Own("Date" | "Blob" | "any"))
         };
         let useless: Vec<Holds<'a>> = gives.iter().filter(|it| !has_use(it)).copied().collect();
         out.useless.extend(useless);
         out
+    }
+
+    /// What most functions of the package make that has everything that `symbol` has to have.
+    fn stand_in(&self, symbol: Symbol<'a>, ways: &[Ways<'a>]) -> Option<Symbol<'a>> {
+        let wanted = self.types.object(&self.types.typical(symbol))?;
+        let needed = || wanted.props.iter().filter(|prop| !prop.is_optional);
+        needed().next()?;
+        let mut counts: BTreeMap<Symbol<'a>, usize> = BTreeMap::new();
+        for holds in ways.iter().flat_map(|(_, has)| has) {
+            if let Holds::Symbol(other) = holds
+                && *other != symbol
+            {
+                *counts.entry(*other).or_default() += 1;
+            }
+        }
+        counts.retain(|other, _| {
+            let object = self.types.object(&self.types.typical(*other));
+            object.is_some_and(|object| needed().all(|prop| object.prop(&prop.name).is_some()))
+        });
+        let all: usize = counts.values().sum();
+        counts
+            .into_iter()
+            .find(|(_, count)| 2 * count > all)
+            .map(|(other, _)| other)
     }
 
     /// Whether two structs would be written the same.
@@ -2676,6 +2834,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             }
         }
         out
+    }
+}
+
+/// Whether something is a function that gives a result.
+fn gives(ty: &Type) -> bool {
+    match ty {
+        Type::Optional(of) => gives(of),
+        Type::Func(_, result) => **result != Type::Void,
+        _ => false,
     }
 }
 

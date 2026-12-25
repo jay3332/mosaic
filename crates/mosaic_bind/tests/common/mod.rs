@@ -4,6 +4,7 @@
 
 pub mod cc;
 pub mod node;
+pub mod web;
 
 use std::path::{Path, PathBuf};
 
@@ -110,14 +111,18 @@ pub fn used_by(bound: &Bound, name: &str, program: &str) {
 /// The declarations as ordinary ones, with the types that calls of the foreign functions have.
 fn with_bodies(library: &Library) -> String {
     let mut out = String::new();
+    for it in &library.enums {
+        let cases: Vec<String> = it.cases.iter().map(|it| format!("case {it}")).collect();
+        out += &format!("export enum {} {{ {} }}\n", it.name, cases.join("  "));
+    }
     for item in library.items() {
         out += &match &item.kind {
             ItemKind::Handle(it) => format!("export struct {} {{}}\n", it.name),
             ItemKind::Struct(it) => {
-                let fields = it
-                    .fields
-                    .iter()
-                    .map(|it| format!("{}: {}", it.name, ty(&it.ty)));
+                let fields = it.fields.iter().map(|it| {
+                    let default = if it.can_leave_out { " = none" } else { "" };
+                    format!("{}: {}{default}", it.name, ty(&it.ty))
+                });
                 let fields = fields.collect::<Vec<_>>().join(", ");
                 format!("export struct {} {{ {fields} }}\n", it.name)
             }
@@ -155,8 +160,12 @@ fn with_bodies(library: &Library) -> String {
                     Effect::Acts { needs, .. } => format!(" needs {{ {} }}", needs.join(", ")),
                 };
                 let params = params.collect::<Vec<_>>().join(", ");
+                let start = match &it.effect {
+                    Effect::Acts { is_async: true, .. } => "async ",
+                    _ => "",
+                };
                 format!(
-                    "export func {}({params}) -> {result}{effect} = panic(\"C\")\n",
+                    "export {start}func {}({params}) -> {result}{effect} = panic(\"C\")\n",
                     it.name
                 )
             }

@@ -1,0 +1,11 @@
+import uuid.{ parse, stringify, v3_url, v4, v5, v5_dns, version, validate, js_value, Version4Options }
+
+func run_named() -> string = v5("mosaic.example", v5_dns())
+
+func run_version() -> float = version(v4())
+
+func run_given() -> string = v4(Version4Options(random: (0..<16).map(n => uint8.from(n) ?? 0)))
+
+func run_there_and_back() -> bool = stringify(parse(v3_url())) == v3_url()
+
+func run_validate() -> bool = validate(js_value("\"no\""))

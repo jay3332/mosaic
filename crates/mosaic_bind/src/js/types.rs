@@ -123,6 +123,8 @@ pub(super) struct Object<'a> {
     pub is_partial: bool,
     /// The function that it is, if it is one that is declared.
     pub symbol: Option<Symbol<'a>>,
+    /// The class that its constructors make something of.
+    pub class: Option<Symbol<'a>>,
 }
 
 #[derive(Clone, Debug)]
@@ -294,11 +296,7 @@ impl<'a, 'w> Types<'a, 'w> {
             .map(|it| it.0.clone())
             .unwrap_or_default();
         drop(known);
-        let decls = self.world.decls(symbol);
-        if decls
-            .iter()
-            .any(|decl| matches!(decl.kind, DeclKind::Alias(..)))
-        {
+        if self.is_alias(symbol) {
             return self.entity(Entity::Symbol(symbol), args);
         }
         Head::Named(symbol, args).into()
@@ -625,6 +623,14 @@ impl<'a, 'w> Types<'a, 'w> {
         Head::Computed.into()
     }
 
+    /// Whether something is a `type`, and no interface or class.
+    pub fn is_alias(&self, symbol: Symbol<'a>) -> bool {
+        let decls = self.world.decls(symbol);
+        decls
+            .iter()
+            .any(|decl| matches!(decl.kind, DeclKind::Alias(..)))
+    }
+
     /// Whether an alias has generics.
     pub fn is_generic(&self, symbol: Symbol<'a>) -> bool {
         let decls = self.world.decls(symbol);
@@ -652,11 +658,21 @@ impl<'a, 'w> Types<'a, 'w> {
         // Inside of its own limit, as in `T extends Node<T>`, it is anything.
         let env = env.with(Known::Is(generic.name, Head::Any.into()));
         let ty = |ty: &'a Ty<'a>| T::Written(ty, env.clone());
-        let says = |ty: &T<'a>| {
-            !matches!(
-                self.see(ty).head,
+        let is_any = |seen: &Seen<'a>| {
+            matches!(
+                seen.head,
                 Head::Any | Head::Unknown | Head::AnyObject | Head::Never
             )
+        };
+        let says = |ty: &T<'a>| {
+            let seen = self.see(ty);
+            // `Record<string, any>` doesn't say much more.
+            let is_record = matches!(seen.head, Head::Object(_))
+                && self.object(&seen).is_some_and(|object| {
+                    let value = object.index.as_ref().map(|(_, value)| self.see(value));
+                    object.props.is_empty() && value.is_some_and(|value| is_any(&value))
+                });
+            !is_any(&seen) && !is_record
         };
         let (limit, default) = (
             generic.limit.as_ref().map(ty),
@@ -749,6 +765,11 @@ impl<'a, 'w> Types<'a, 'w> {
             }
             "Record" => {
                 let (key, value) = (self.see(&arg(0)), arg(1));
+                // `Shape = Record<never, Type>` is how a generic begins with none, and says what the others are.
+                let key = match key.head {
+                    Head::Never => Head::String.into(),
+                    _ => key,
+                };
                 return self.record(&key, |_| value.clone(), false);
             }
             // `ReturnType<typeof Uint8Array.of>`, which is one way to write `Uint8Array`.
@@ -764,7 +785,10 @@ impl<'a, 'w> Types<'a, 'w> {
                 let of = self.see(&arg(0));
                 return self.part_of_function(&of, name);
             }
-            "Uppercase" | "Lowercase" | "Capitalize" | "Uncapitalize" if !is_free => {
+            "Uppercase" | "Lowercase" | "Capitalize" | "Uncapitalize" => {
+                if is_free {
+                    return Head::String.into();
+                }
                 let of = self.see(&arg(0));
                 let parts = self.parts(&of).into_iter().map(|part| match part.head {
                     Head::IsText(text) => Head::IsText(change_case(name, &text).into()).into(),
@@ -980,6 +1004,7 @@ impl<'a, 'w> Types<'a, 'w> {
                 (None, _) => Some(it.clone()),
                 _ => Some(Head::Computed.into()),
             };
+            out.class = out.class.or(object.class);
             // Where both have a field, it is what both say. The second one is mostly the narrower one.
             for prop in &object.props {
                 match out.props.iter_mut().find(|known| known.name == prop.name) {
@@ -1349,7 +1374,10 @@ impl<'a, 'w> Types<'a, 'w> {
 
     /// The static members of a class. Its constructors are the `news`.
     pub fn statics(&self, symbol: Symbol<'a>) -> Object<'a> {
-        let mut out = Object::default();
+        let mut out = Object {
+            class: Some(symbol),
+            ..Object::default()
+        };
         let mut at = Some(symbol);
         let mut seen = Vec::new();
         // A class without a constructor has the one of its base.

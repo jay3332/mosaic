@@ -386,6 +386,8 @@ version = "0.1.0"
 dependencies = [
  "mosaic_base",
  "mosaic_check",
+ "mosaic_ir",
+ "mosaic_js",
  "mosaic_syntax",
 ]
 

@@ -1,0 +1,13 @@
+import three.{
+  matrix4_make_scale, new_matrix4, new_vector3, vector3_add, vector3_apply_matrix4,
+  vector3_length, vector3_x, vector3_y, vector3_z, Vector3,
+}
+
+func shown(it: Vector3) -> string = "${vector3_x(it)} ${vector3_y(it)} ${vector3_z(it)}"
+
+func run_add() -> string = shown(vector3_add(new_vector3(1.0, 2.0, 3.0), new_vector3(1.0)))
+
+func run_matrix() -> string =
+  shown(vector3_apply_matrix4(new_vector3(1.0, 2.0, 3.0), matrix4_make_scale(new_matrix4(), 2.0, 3.0, 4.0)))
+
+func run_length() -> float = vector3_length(new_vector3(1.0, 2.0))
