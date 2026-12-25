@@ -153,7 +153,7 @@ fn end_near(free: &[bool], height: f32, most: f32) -> f32 {
     let below = (row + 1..free.len())
         .take_while(|row| is_free(*row))
         .count();
-    (row - above + (above + below + 1) / 2) as f32
+    (row - above + (above + below).div_ceil(2)) as f32
 }
 
 /// How large a picture is to be.

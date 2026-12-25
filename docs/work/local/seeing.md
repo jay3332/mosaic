@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 06:18 UTC
+Updated: 2026-12-25 06:47 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -48,11 +48,12 @@ Where the instructions go, in percent:
 
 ## To go on
 ### `render`
-- **Works**: `mosaic render <what>` with all options for what is around it, one picture or several on a sheet with labels, `--out` (`-o`) for a file, a folder with one file for each, or `-`. Without it, the picture goes into `.mosaic` of the package. `--json`. Without `--scale` there are 2 pixels for each px if the picture stays small, otherwise 1, or fewer so that it has at most 1568 on its longer side.
-- Several themes, languages, sizes of text and sets of properties at once, for `tree` too (`surroundings.rs`).
-- Where: `crates/mosaic_tools/src/stage/render/` (`mod.rs` takes the shots, `sheet.rs` arranges them, `pen.rs` writes labels, `answer.rs` is what the command says), `crates/mosaic_cli/src/commands/render.rs`, `Session::rescale` in `mosaic_interp`.
-- **Half done**: pictures in terminals. `crates/mosaic_tui/src/inline.rs` asks the terminal and makes the bytes, and isn't used or tested yet.
-- **Next**: run the tests (`crates/mosaic_tools/src/stage/render/tests.rs`, `crates/mosaic_cli/tests/program/render.rs`), look at every kind of sheet, very tall components in columns, states such as hover and focus, speed.
+- **Finished**: `mosaic render <what>` makes one picture, or a sheet with a label for each of several sizes, themes, languages, sizes of text, sets of properties, light and dark, and states. `--out` (`-o`) names a file, a folder with one file for each, or `-`. Without it, the picture goes into `.mosaic` of the package, and is shown at once in terminals with pictures (Kitty, iTerm2, Sixel). `--json` says what was made, where each picture is on the sheet, and which problems there are.
+- **States**: `--after 'hover button "Save"'` does something first, with the actions of `mosaic try`. It can be there several times, and `--after ''` is the start. What moves comes to rest before the picture, and `focus` shows the ring as a key does. `tree` has it too.
+- **As small as is good**: 2 pixels for each px while that is less than 600,000 pixels in all, otherwise 1, or fewer so that it has at most 1568 on its longer side, and the answer says so. What is empty below the last view of a window is left out if it is 40 % of it or more, and what would get smaller than 70 % because it is so high comes in columns, which end between lines of text. The labels say both. With `--scale` nothing of this happens.
+- Each problem is said once, with the pictures that have it. A picture of only one color gets a line that nothing is to be seen.
+- Where: `crates/mosaic_tools/src/stage/render/` (`mod.rs` takes the shots, `sheet.rs` arranges them, `pen.rs` writes labels, `answer.rs` is what the command says, `film.rs` is for `try`), `crates/mosaic_cli/src/commands/render.rs`, `crates/mosaic_tui/src/inline.rs` and `screen/palette.rs` for terminals, `Stage::prepare` for `--after`.
+- **Not there**: `sample` tests for values, because the checker has no `test` blocks yet, and previews, which the language doesn't have: a component with `--props` takes their place. No terminal but xterm was tried by hand.
 
 ### `run`
 - **Finished, second version**: `mosaic run [what]` shows a package, a file, an address or a component in a window, or in the terminal with `--target terminal`, without a display and for programs that are only for terminals. What is saved shows at once, and state stays. What is wrong lies over the program, with its place, its lines and a button for fixes that are certain. A stop of the program is shown in the same way, and code without an end stops after 10 seconds.
