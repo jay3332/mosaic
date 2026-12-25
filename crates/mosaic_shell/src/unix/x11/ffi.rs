@@ -60,6 +60,7 @@ pub const PropertyChangeMask: c_long = 1 << 22;
 pub const ShiftMask: c_uint = 1;
 pub const ControlMask: c_uint = 1 << 2;
 pub const Mod1Mask: c_uint = 1 << 3;
+pub const Mod2Mask: c_uint = 1 << 4;
 pub const Mod4Mask: c_uint = 1 << 6;
 
 pub const CWBackPixel: c_ulong = 1 << 1;

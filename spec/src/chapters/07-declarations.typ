@@ -126,11 +126,38 @@ In 0.1 `json` is the only standard module with a name; `import json` is allowed 
 
 == Exports <declarations-exports>
 
-An item with `export` can be used by other modules; without it, only its own module knows it. All fields, cases and members of an exported type are visible with it, and all properties and events of an exported component.
+An item with `export` can be used by other modules; without it, only its own module knows it. All fields, cases and members of an exported type are visible with it, all members of an exported service, and all properties and events of an exported component. The exception are those with `private`.
 
 Tests, explorations, imports and the `app` can't be exported.
 
-#error-rule("export.private_type")[An exported declaration names a type, trait or service that isn't exported, in a place where its users see it: the type of a field, a payload, a property, an event, a parameter, a result, a constant or a member; a bound; or `needs`.]
+#error-rule("export.private_type")[An exported declaration names a type, trait or service that isn't exported, in a place where its users see it: the type of a field, a payload, a property, an event, a parameter, a result, a constant or a member; a bound; or `needs`. Members with `private` can name anything.]
+
+=== Private members <declarations-private>
+
+`private` stands in front of a field, constant, computed value or function of a struct, an enum or an `extend` without a trait, or in front of a property, `state`, computed value or function of a service. Only code of the same module can use such a member: read or assign it, call it, or name it as an argument. This includes the module's tests, templates and components, for a value from anywhere.
+
+```mosaic
+export struct Token {
+  id: int
+  private secret: string
+  private uses: int = 0
+
+  static func new(id: int) -> Token = Token(id: id, secret: "s$id")
+  mutating func use_it() { uses += 1 }
+}
+```
+
+In other modules, for a struct $S$ with private fields:
+
+- If one of them has no default, `S(…)` is an error. Otherwise `S(…)` and `with` take the other fields only, in their order, and the private ones get their defaults or keep their values.
+- `==`, `!=` and the use as a key take all fields into account, and are allowed.
+- $S$ isn't `Codable`, wherever it is used, because JSON shows and sets every field. The module of $S$ can give it the trait with `extend S: Codable { }`, or `extend<T> S<T>: Codable { }` for one with type parameters. Then it has it everywhere, if all its fields have it.
+
+Two members with the same name don't clash if one is private and the other one is declared in another module (#sec("declarations-extend")).
+
+An implementation of a service in another module has the private members of the service, as the service declares them. It can't use them or have its own instead, and it can't implement a service that leaves a private member open. A member of an implementation that belongs to the interface can't be private.
+
+#error-rule("export.private_member")[A private member is used in another module, or something is made or implemented there that needs one. Or another module gives `Codable` to a struct with a private field.]
 
 For a package that is built as a library, #sec("interop-exporting") says what its exports become.
 

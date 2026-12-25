@@ -233,6 +233,61 @@ scenarios.branches_that_depend_on_the_width = () => [up => {
   (o._u = d => choose(r, known ? width >= 800 ? 0 : 1 : 2, d))(-1);
   return o;
 }];
+scenarios.a_root_that_is_replaced = () => [up => {
+  const o = child(up);
+  let known, width = innerWidth;
+  const Page = (up, name) => {
+    const o = child(up);
+    mount(o, () => { print(`the ${name} page is mounted`), gone(o, () => print(`the ${name} page goes`)) }), o._n = text(line, name);
+    return o;
+  };
+  const size = w => { known = 1, width = w, mark(o, 1) };
+  const measured = (b, wide) => {
+    const n = b._n = box();
+    if (wide) n.style.width = wide + 'px';
+    return watchSize(b, n, size, 1, 1), n;
+  };
+  const root = (wide, name) => b => put(measured(b, wide), Page(b, name), null);
+  o._n = document.createComment('');
+  const last = o._e = document.createComment('');
+  document.createDocumentFragment().append(o._n, last);
+  const r = spot(o, last, undefined, [root(500, 'wide'), root(300, 'middle'), root(200, 'narrow'), b => { measured(b) }]);
+  (o._u = d => choose(r, known ? width >= 800 ? 0 : width >= 400 ? 1 : 2 : 3, d))(-1);
+  return o;
+}, () => frames(5)];
+scenarios.a_height_that_nobody_uses = () => [up => column(up, (o, n) => {
+  let high = 100, wide = 200;
+  const Panel = (up, children) => {
+    const o = child(up), n = o._n = box();
+    let known, width = innerWidth;
+    n.style.width = '100%';
+    watchSize(o, n, w => { known = 1, width = w, mark(o, 1), remember(w0) }, 1, 1);
+    put(n, children(o), null);
+    const w0 = watch(o, () => known ? width : unknown, () => print(`panel is ${Math.round(width)} wide`));
+    return o;
+  };
+  const Low = (up, high, told) => {
+    const o = child(up), n = o._n = box();
+    let known, height = innerHeight;
+    n.style.width = '100%';
+    watchSize(o, n, (_, h) => { known = 1, height = h, mark(o, 1), remember(w0) }, 1, 2);
+    const w0 = watch(o, () => known ? height : unknown, () => { print(`low is ${Math.round(height)} high`), emit(o, told) });
+    o._p = v => changed(o, high === (high = v) ? 0 : 1);
+    (o._u = () => { n.style.height = high + 'px' })();
+    return o;
+  };
+  const New = up => {
+    const o = child(up);
+    mount(o, () => print('new is mounted')), o._n = text(line, 'new');
+    return o;
+  };
+  let low;
+  n.append(push('grow', () => { high = 150, mark(o, 1) }));
+  const inner = n.appendChild(box());
+  put(inner, Panel(o, up => low = Low(up, high, () => { wide = 300, mark(o, 2) })), null);
+  const r = spot(o, undefined, n.appendChild(box()), [b => { b._n = New(b)._n }]);
+  (o._u = d => { if (d & 2) inner.style.width = wide + 'px'; if (d & 1) low._p(high), choose(r, high > 100 ? 0 : 1, d) })(-1);
+}), () => click('grow')];
 scenarios.sizes_that_depend_on_sizes = () => [up => column(up, (o, n) => {
   let size = 600;
   const Part = (up, name, children) => {
@@ -472,3 +527,67 @@ scenarios.services_around_services = () => {
     });
   }, () => click('app')];
 };
+scenarios.services_take_their_places = () => {
+  const Numbered = up => {
+    const o = child(up), lines = [];
+    say('make journal'), o.$write = line => { lines.push(line), mark(o, 1) };
+    watch(o, () => lines.at(-1), () => print(`${lines.length}: ${lines.at(-1) ?? ''}`));
+    mount(o, () => start(o, function* () { try { print('journal'), yield m.parked } finally { print(`journal ends with ${lines.length} lines`) } }()));
+    return o;
+  };
+  const make_store = up => {
+    const o = child(up), journal = service(o, 'journal');
+    let count = 0;
+    say('make store'), o.$add = () => { count++ };
+    mount(o, () => start(o, function* () {
+      try { print('store'), journal.$write('store is there'), yield m.parked } finally { print(`store ends with ${count}`), journal.$write('store is gone') }
+    }()));
+    return o;
+  };
+  return [up => {
+    serve(top, { journal: Numbered });
+    const o = child(up), store = service(o, 'store', make_store);
+    mount(o, () => start(o, function* () { try { print('window'), yield m.parked } finally { print('window ends') } }()));
+    o._n = push('add', () => store.$add());
+    return o;
+  }, () => click('add')];
+};
+scenarios.tasks_of_a_service = () => {
+  const make_store = up => {
+    const o = child(up), items = [];
+    o.$add = function* (name) { let end = 'cancelled'; try { yield* sleep(400), items.push(name), end = 'saved' } finally { print(`${name}: ${end}`) } };
+    o.$read = function* () { try { yield* sleep(1000); return items.length } finally { print('reading ends') } };
+    return o;
+  };
+  // It runs for its caller, `o`, and what it calls in the store belongs to the store.
+  const later = function* (o, name) {
+    const store = service(o, 'store', make_store);
+    try { yield* sleep(100), start(store, store.$add(name)), yield* sleep(1000) } finally { print('later ends') }
+  };
+  const Screen = (up, close) => column(up, (o, n) => {
+    const store = service(o, 'store', make_store), save = function* (name) { yield* store.$add(name) };
+    load(o, 1, false, () => 0, () => store.$read()), startLoads(o);
+    n.append(
+      push('call', () => { start(store, store.$add('called')) }), push('spawn', () => { start(store, store.$add('spawned')) }),
+      push('await', () => { start(o, function* () { yield* store.$add('awaited') }()) }), push('own', () => { start(o, save('by its own function')) }),
+      push('module', () => { start(o, later(o, 'from a module')) }), push('close', () => emit(o, close)),
+    );
+  });
+  return [up => column(up, (o, n) => {
+    let open = true;
+    n.append(push('open', () => { open = true, mark(o, 1) }));
+    const r = spot(o, undefined, n.appendChild(box()), [b => { b._n = Screen(b, () => { open = false, mark(o, 1) })._n }]);
+    (o._u = d => choose(r, open ? 0 : 1, d))(-1);
+  }), () => {
+    for (const name of ['call', 'spawn', 'await', 'own', 'module']) print(`-- ${name}`), click(name), clock.advance(200), click('close'), clock.advance(400), click('open');
+    print('-- the end'), click('call');
+  }];
+};
+scenarios.the_time_between_two_frames = () => [up => {
+  const o = child(up), tell = time => print(`${time}, at ${m.clock._now()}`);
+  o._n = text(line, 'turning');
+  // The frames of a test come after 16ms, whatever the browser does.
+  const frame = function* () { yield* sleep(16); return 16 };
+  mount(o, () => start(o, function* () { for (let i = 0; i < 3; i++) tell(yield* frame()); yield* sleep(10), tell(yield* frame()) }()));
+  return o;
+}, () => { clock.advance(20), print('20'), clock.advance(100) }];

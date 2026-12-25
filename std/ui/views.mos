@@ -167,6 +167,9 @@ export intrinsic component View {
   property live: Live = .off
   /// Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.
   property hidden: bool = false
+  /// Not there for presses, keys, the focus and screen readers, with everything inside. It can still be seen, and has no
+  /// look of its own: for what is behind something else, on its way out, or shown as an example.
+  property inert: bool = false
   /// Makes it a link, to a route of the app such as `/books/3` or to an address with `https:`, `http:`, `mailto:`,
   /// `tel:` or `sms:`. Any other leads nowhere. An `on click` runs before.
   property href: string = ""

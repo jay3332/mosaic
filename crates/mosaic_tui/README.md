@@ -34,7 +34,7 @@ What is different from `mosaic_shell`, and why:
 
 A host for Mosaic programs also has to do two things with their themes:
 
-- Use `terminal_theme` of the `app`, with `look.dark` as `cx.appearance().dark` says, also after `Notice::Appearance`.
+- Use `terminal_theme` of the `app`, or `terminal_dark_theme` if `cx.appearance().dark`, which is also what `look.dark` is. Look again after `Notice::Appearance`.
 - Call `target.screen().set_surface(Some(…))` with the value of `color.surface`. The terminal keeps its own background if that is as dark or as light;
   otherwise, as for a theme that is only light in a dark terminal, everything is filled with that color.
 
@@ -94,7 +94,8 @@ be read in front of what is behind them in one of nine common sets (`tests/termi
   1,500 bytes, frames are skipped. What is shown next is what is current then, and keys work meanwhile.
 - **Input** is Kitty's protocol for keys if the terminal has it, else `modifyOtherKeys`, else the old sequences. Where Escape may be a key or a start, it is
   the key after 25 ms (60 ms through SSH). What can't be a key is waited for longer, so that the rest of a sequence isn't typed when a connection pauses.
-  Sequences may come in any pieces, and what isn't understood is dropped.
+  Sequences may come in any pieces, and what isn't understood is dropped. Alt with Left, Right, Backspace and Delete, or `ESC b`, `ESC f` and
+  `ESC d`, count as the same keys with Control if the program has no use for them: so Option moves by words on a Mac.
 - **The clipboard** is written with OSC 52 and with `wl-copy`, `xclip`, `xsel`, `pbcopy`, the buffer of tmux, or the system on Windows. It is read with these, or with OSC 52; if nobody
   answers, the program gets what it copied itself.
 - **The end** is always clean: after `quit`, a panic in any thread, a signal, a crash, and while stopped with Ctrl+Z or by another program. Answers and moves
@@ -133,11 +134,13 @@ Of the 1,065 kB of code in the smaller one, the scene is 303 kB, this crate 117 
 | Hostile text | Control characters, sequences, marks without letters, links that aren't: nothing of it reaches the terminal (`attacks.rs`). |
 | Sizes | 1 × 1 to 1,000 × 300 cells, and things cut by edges, by others in front, and by scrolling (`extremes.rs`). |
 | tmux 3.4 | 600 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
+| tmux 3.7c on macOS 26.3 | 600 random programs. `tasks` and `ask` with keys, the mouse, new sizes, Ctrl+Z, `SIGSTOP`, signals and crashes, from zsh, bash and fish. |
 | xterm 390 | 200 random programs (`MOSAIC_REAL=xterm`). `tasks` and programs in Mosaic with most of `std/ui` by hand, dark and light, with pictures. |
 | Real pseudo-terminals, `script` | Start, end, panic, crash, signals, Ctrl+Z, resizing, output into files (`tests/terminal/ends.rs`). |
 
 Not tried, only written by what they document: Kitty, Ghostty, WezTerm, iTerm2, foot, Alacritty, the terminal of VS Code, Windows Terminal and the console of
-Windows, the terminals of macOS, GNOME and KDE. The code for Windows is compiled, but has never run.
+Windows, the terminals of macOS, GNOME and KDE. What Ghostty 1.4 and the terminal of macOS 26 send for Option and Command comes from their own tables of keys.
+The code for Windows is compiled, but has never run.
 
 ```sh
 cargo test -p mosaic_tui

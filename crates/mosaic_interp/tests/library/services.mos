@@ -83,3 +83,34 @@ test "a beat that is never late" {
 test "errors of files say what happened" {
   expect FileError.failed("full").message == "full" && FileError.not_found.message != FileError.denied.message
 }
+
+component Places {
+  consume router
+
+  Column {
+    for place in ["/", "/a", "/b"] {
+      Button(on click => router.push(place)) { "to $place" }
+      Button(on click => router.back(to: place)) { "back to $place" }
+    }
+    Button(on click => router.back()) { "back" }
+    Text("${router.history.join(" ")} ${router.can_go_back}")
+  }
+}
+
+test "the way through a program" {
+  let view = render Places()
+  let after = (names: List<string>) => {
+    for name in names { view.find(.button, name).click() }
+    return view.text.lines().last ?? ""
+  }
+  // A link to where one is already adds nothing.
+  expect after(["to /", "to /"]) == "/ false"
+  expect after(["to /a", "to /a", "to /b"]) == "/ /a /b true"
+  expect after(["back to /b"]) == "/ /a /b true"
+  expect after(["to /a", "to /b", "back to /a"]) == "/ /a /b /a true"
+  expect after(["back to /"]) == "/ false"
+  expect after(["to /a", "back"]) == "/ false"
+  // A place that wasn't shown is the only one afterwards.
+  expect after(["to /a", "back to /b"]) == "/b false"
+  expect after(["back"]) == "/b false"
+}

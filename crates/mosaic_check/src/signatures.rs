@@ -290,7 +290,8 @@ impl<'a> Checker<'a> {
                 );
                 let ty = self.program.structs[id].fields[i].ty;
                 self.index.definitions[def].meaning = Meaning::Type(ty);
-                self.member(block, field.name, MemberKind::Field(i as u32), def);
+                let kind = MemberKind::Field(i as u32);
+                self.member(block, field.name, kind, def, field.is_private);
             }
             self.block_members(block, &place.ast.members, Some(place.def), place.exported);
         }
@@ -320,7 +321,7 @@ impl<'a> Checker<'a> {
                     case.docs.as_deref(),
                     Some(place.def),
                 );
-                self.member(block, case.name, MemberKind::Case(i as u32), def);
+                self.member(block, case.name, MemberKind::Case(i as u32), def, false);
                 for (part, (name, _)) in case.payload.iter().enumerate() {
                     let ty = self.program.enums[id].cases[i].payload[part].1;
                     if let Some(name) = name {
@@ -428,7 +429,14 @@ impl<'a> Checker<'a> {
     }
 
     /// Puts a member into the tables.
-    pub fn member(&mut self, of: ExtendId, name: Ident, kind: MemberKind, def: DefinitionId) {
+    pub fn member(
+        &mut self,
+        of: ExtendId,
+        name: Ident,
+        kind: MemberKind,
+        def: DefinitionId,
+        is_private: bool,
+    ) {
         if name.name == Symbol::EMPTY {
             return;
         }
@@ -441,6 +449,7 @@ impl<'a> Checker<'a> {
             of,
             kind,
             def,
+            is_private,
         });
         self.by_name.entry((head, name.name)).or_default().push(id);
         self.by_head.entry(head).or_default().push(id);
@@ -499,10 +508,11 @@ impl<'a> Checker<'a> {
                     } else {
                         MemberKind::Func(func)
                     };
-                    self.member(block, ast.name, kind, def);
+                    self.member(block, ast.name, kind, def, ast.is_private);
                 }
                 TypeMember::Computed {
                     docs,
+                    is_private,
                     is_intrinsic,
                     name,
                     ty,
@@ -543,9 +553,13 @@ impl<'a> Checker<'a> {
                         ret,
                     );
                     self.index.definitions[def].meaning = Meaning::Func(func);
-                    self.member(block, *name, MemberKind::Computed(func), def);
+                    self.member(block, *name, MemberKind::Computed(func), def, *is_private);
                 }
-                TypeMember::Const(docs, ast) => {
+                TypeMember::Const {
+                    docs,
+                    is_private,
+                    decl: ast,
+                } => {
                     type_name.push_str(ast.name.name.as_str());
                     let def = self.index.define(
                         ast.name.name,
@@ -567,7 +581,7 @@ impl<'a> Checker<'a> {
                                 def,
                             },
                         );
-                        self.member(block, ast.name, MemberKind::Const(id), def);
+                        self.member(block, ast.name, MemberKind::Const(id), def, *is_private);
                         continue;
                     }
                     // The IR has no constants with type parameters, but functions with them.
@@ -596,7 +610,13 @@ impl<'a> Checker<'a> {
                         ret,
                     );
                     self.index.definitions[def].meaning = Meaning::Type(ret);
-                    self.member(block, ast.name, MemberKind::GenericConst(func), def);
+                    self.member(
+                        block,
+                        ast.name,
+                        MemberKind::GenericConst(func),
+                        def,
+                        *is_private,
+                    );
                 }
             }
         }

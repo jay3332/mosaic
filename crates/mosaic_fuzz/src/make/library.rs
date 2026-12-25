@@ -518,6 +518,18 @@ impl Gen {
             }
             return Some(self.static_call(Some(ty.clone()), "", vec![value], ty));
         }
+        if self.chance(25) {
+            let name = *self.rng.pick(&[
+                "wrapping_add",
+                "wrapping_sub",
+                "wrapping_mul",
+                "saturating_add",
+                "saturating_sub",
+            ]);
+            let on = self.fixed_of(&ty, d);
+            let other = self.expr(&ty, d.min(1));
+            return Some(self.lib(on, name, vec![other], ty));
+        }
         if kind == IntKind::U8 && self.chance(50) {
             let value = self.expr(&INT, d);
             return Some(self.static_call(Some(ty.clone()), "clamped", vec![value], ty));

@@ -32,6 +32,9 @@ pub struct Around {
 pub struct Preview {
     session: Session,
     sources: SourceMap,
+    /// What is shown: see [`Loaded::component`].
+    component: Option<String>,
+    has_samples: bool,
     around: Around,
     /// Makes the world for a program that starts anew.
     world: Rc<dyn Fn() -> World>,
@@ -60,8 +63,9 @@ impl Preview {
         let mut here = world();
         (here.assets, here.folder) = (loaded.assets, loaded.folder);
         let setup = Setup {
-            component: loaded.component,
-            samples: false,
+            // Without values, the app opens it.
+            component: loaded.component.clone().filter(|_| loaded.has_samples),
+            samples: loaded.has_samples,
             size: around.size.unwrap_or(usual_size()),
             look: around.look,
             still: around.still,
@@ -81,6 +85,8 @@ impl Preview {
         let mut preview = Self {
             session,
             sources: loaded.sources,
+            component: loaded.component,
+            has_samples: loaded.has_samples,
             around,
             world,
             start: now,
@@ -100,7 +106,7 @@ impl Preview {
 
     /// Goes on with a changed program, with the state that still has a place. A program that has stopped starts anew.
     pub fn load(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
-        let is_same = self.session.setup().component == loaded.component;
+        let is_same = self.component == loaded.component && self.has_samples == loaded.has_samples;
         if !is_same || self.session.stopped().is_some() {
             self.session.runtime().end();
             let resize = self.resize.take();

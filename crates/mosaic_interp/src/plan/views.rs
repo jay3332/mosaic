@@ -352,9 +352,8 @@ impl<'p> Codes<'p, '_> {
                 source,
             });
         }
-        let theme = theme_prop()
-            .and_then(|prop| attrs.iter().find(|a| a.prop == prop))
-            .map(|a| self.part(&a.value));
+        let theme = attrs.iter().find(|a| a.prop == PropId::Theme);
+        let theme = theme.map(|a| self.part(&a.value));
         Ok(LayerPlan {
             style: layer.style,
             slots,
@@ -449,11 +448,6 @@ fn exits(style: &Style) -> Vec<u8> {
         _ => None,
     });
     exits.collect()
-}
-
-/// The property `theme`, as soon as there is one.
-fn theme_prop() -> Option<PropId> {
-    PropId::from_name("theme")
 }
 
 fn too_many(error: TooManySlots) -> Trap {
