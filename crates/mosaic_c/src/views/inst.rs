@@ -433,6 +433,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         add(self, "tell", "void", t);
         let t = self.resized();
         add(self, "resized", "void", t);
+        let t = self.title();
+        add(self, "title", "mos_str", t);
         if !plan.comp.mounts.is_empty() {
             let mut t = Text::new(views);
             for mount in &plan.comp.mounts {

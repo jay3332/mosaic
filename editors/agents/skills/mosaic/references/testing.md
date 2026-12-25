@@ -28,7 +28,7 @@ test "searches once after typing stops" {
 ```
 
 - `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
-- `view.text`, `view.find(role, name)`, `find_all(role)`, `by_id(id)`, `view.has(role, name)`, `view.press(.right, modifiers: Modifiers(alt: true))`, `view.shortcut("s")`, `view.type("p")`, `view.events`. On a found view: `click() type("…") focus() hover() drag(Point(200px, 0px)) scroll(…) text value checked disabled focused bounds shown`, and `find(role, name)` and `find_all(role)` for what is inside: `view.find(.dialog).find(.button, "Delete")`. `mosaic docs Role` lists the roles.
+- `view.text`, `view.find(role, name)`, `find_all(role)`, `by_id(id)`, `view.has(role, name)`, `view.press(.right, modifiers: Modifiers(alt: true))`, `view.shortcut("s")`, `view.type("p")`, `view.events`, `view.title` (what `page(title: …)` says). On a found view: `click() type("…") focus() hover() drag(Point(200px, 0px)) scroll(…) text value checked disabled focused bounds shown`, and `find(role, name)` and `find_all(role)` for what is inside: `view.find(.dialog).find(.button, "Delete")`. `mosaic docs Role` lists the roles.
 - Time stands still: `clock.advance(1s)` runs all that would happen in that second. `clock.skip(1h)` is a computer that has slept: an hour passes at once, and a loop with `sleep(1min)` goes on once, not sixty times. Test timers with both.
 - `view.restart()` closes the program and opens it again. What it keeps in `storage` is still there, every `state` is new, and what you have found before is gone.
 - `find(role, name)` fails when no view matches, or two. Role and whole name are what `mosaic tree` prints: `ListRow button "Tides Mira Schulz"` is `find(.button, "Tides Mira Schulz")`.

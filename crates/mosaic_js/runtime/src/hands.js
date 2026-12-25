@@ -13,6 +13,7 @@ import { frontLayers, placeLayers } from './layer.js';
 import { surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
+import { titleIn } from './service.js';
 
 /** `_view`: the window that a test looks at. `_over`: what the mouse is on. `_time`: how much time has passed, in ms. */
 export const hands = { _view: undefined, _over: undefined, _time: 0 };
@@ -367,6 +368,7 @@ export const linesOf = (roots, isBehind) => {
 export const textOf = view => linesOf([...using(view).children], behind());
 // A view that was found is looked at even if something is in front of it.
 export const textIn = el => isPiece(viewOf(el)) ? el.textContent : linesOf([viewOf(el)], () => false);
+export const titleBy = view => titleIn(view._up) ?? '';
 export const spokenBy = view => itemsIn(using(view)).map(i => [
   i._label,
   /^(text|image|group)$/.test(i._role) ? '' : i._role === 'heading' && i._level ? `heading level ${i._level}` : i._role.replace('_', ' '),

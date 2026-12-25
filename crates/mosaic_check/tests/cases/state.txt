@@ -495,7 +495,7 @@ func wide() -> bool = window.width > 3px
 const is_dark = dark
 service s { computed w = window.width; func d() -> bool = dark }
 component A { Text("${window.depth} ${window}") }
-component B { consume window; Text("${window.width > 3px}", on click => window.set_title("a")) }
+component B { consume window; Text("${window.width > 3px}", on click => window.open_url("https://a.example")) }
 component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}") }
 >> name.unknown 1:23 `window.width`: `window.width` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it

@@ -472,7 +472,7 @@ These services are part of every target. Their functions without a body are call
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
   [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission. `write_text` gives `false` if the text isn't in the clipboard afterwards],
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
-  [`window`], [`set_title`, `close`, `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
+  [`window`], [`close`, `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
   [`notifications`], [`ask()`: asks for permission, if that is needed. `show(title, text)`: a message of the system. Asks first, too], [`false` without permission, or where there are none],
   [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`.shared`, `.copied` or `.cancelled`. Where the system doesn't say what the user did, it is `.shared` as soon as the sheet is open],

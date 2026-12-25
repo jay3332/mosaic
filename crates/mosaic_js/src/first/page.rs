@@ -513,7 +513,11 @@ impl<'a> Browser<'a> {
         })
     }
 
-    pub fn global_set(&self, global: Symbol, name: Symbol, _: &V<'a>) -> Result<'a, ()> {
+    pub fn global_set(&self, global: Symbol, name: Symbol, value: &V<'a>) -> Result<'a, ()> {
+        if (global.as_str(), name.as_str()) == ("document", "title") {
+            *self.title.borrow_mut() = Some(self.text(value)?.to_string());
+            return Ok(());
+        }
         asks(format!("to set `{global}.{name}`"))
     }
 

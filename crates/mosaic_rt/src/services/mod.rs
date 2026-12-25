@@ -151,7 +151,7 @@ fn window_of(inside: Number) -> usize {
     })
 }
 
-/// `window.set_title`
+/// The title of a window, as components say it with `page(title: …)`.
 ///
 /// # Safety
 /// `title` is a string of the program.

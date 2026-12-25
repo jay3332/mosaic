@@ -327,8 +327,6 @@ export service router {
 
 /// The app's window.
 export service window {
-  /// Changes what is written on the window, or on its tab in a browser.
-  intrinsic func set_title(title: Words)
   /// Closes the window. A browser may ignore it for a page that the person has opened.
   intrinsic func close()
   /// Opens a web address in the browser.

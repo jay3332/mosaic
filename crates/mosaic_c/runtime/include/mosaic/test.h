@@ -76,6 +76,8 @@ mos_frame *mos_test_keep(mos_inst *service, mos_inst *user);
 
 // The list of events that a window heard.
 const void *mos_test_events(mos_test_view view);
+mos_str mos_test_title(mos_test_view view, mos_at at);
+mos_str mos_title_in(const mos_frame *main); // what components say with `page` below this one, or an empty text
 
 // `expect`
 MOS_NORETURN MOS_COLD void mos_test_wrong(mos_at at);

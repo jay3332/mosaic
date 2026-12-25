@@ -2,7 +2,7 @@
 //! `mount` and `watch`.
 
 use mosaic_base::{BitSet, Idx, Span};
-use mosaic_ir::{CellId, CellKind, CompId, FuncBody};
+use mosaic_ir::{CellId, CellKind, Code, CompId, FuncBody, PageFact};
 
 use super::html::{Element, NodeRef, Part};
 use super::take_bit;
@@ -288,34 +288,53 @@ impl<'p> Gen<'p> {
         }
     }
 
+    /// `page(title: …)`. A running page has no use for the other facts.
+    pub(super) fn declare_title(&mut self, comp: CompId) {
+        let page = &self.program.comps[comp].page;
+        let Some((_, title)) = page.iter().find(|(fact, _)| *fact == PageFact::Title) else {
+            return;
+        };
+        self.uses(Of::TITLE);
+        let known = self.waits_for_size(title);
+        let read = self.read_when_known(comp, title, known);
+        let args = vec![self.owner(), read];
+        let titled = self.call("titled", args, title.expr.span);
+        self.out.push(Stmt::expr(titled));
+    }
+
+    /// A function that gives the value which some code has at any time, and `unknown` as long as it needs a size that isn't `known`.
+    fn read_when_known(&mut self, comp: CompId, code: &'p Code, known: Option<js::Expr>) -> js::Expr {
+        let (mut stmts, value) = self.apart(|g| {
+            let outer = std::mem::replace(&mut g.body.is_later, true);
+            let value = g.code(Some(comp), code, Want::Keep);
+            g.body.is_later = outer;
+            value
+        });
+        let value = match known {
+            Some(known) if stmts.is_empty() => {
+                let unknown = self.of_runtime("unknown");
+                js::Expr::cond(known, value, unknown)
+            }
+            Some(known) => {
+                let unknown = self.of_runtime("unknown");
+                let test = known.negated();
+                let leave = Stmt::new(Js::Return(Some(unknown)));
+                stmts.insert(0, Stmt::new(Js::If(test, vec![leave], Vec::new())));
+                value
+            }
+            None => value,
+        };
+        stmts.push(Stmt::new(Js::Return(Some(value))));
+        js::Func::arrow(Vec::new(), stmts).into()
+    }
+
     /// `watch`es, which remember the first values of what they look at.
     pub(super) fn declare_watches(&mut self, comp: CompId) {
         let program = self.program;
         for watch in &program.comps[comp].watches {
             let known = self.waits_for_size(&watch.value);
-            let (mut stmts, value) = self.apart(|g| {
-                let outer = std::mem::replace(&mut g.body.is_later, true);
-                let value = g.code(Some(comp), &watch.value, Want::Keep);
-                g.body.is_later = outer;
-                value
-            });
             let waits = known.is_some();
-            let value = match known {
-                Some(known) if stmts.is_empty() => {
-                    let unknown = self.of_runtime("unknown");
-                    js::Expr::cond(known, value, unknown)
-                }
-                Some(known) => {
-                    let unknown = self.of_runtime("unknown");
-                    let test = known.negated();
-                    let leave = Stmt::new(Js::Return(Some(unknown)));
-                    stmts.insert(0, Stmt::new(Js::If(test, vec![leave], Vec::new())));
-                    value
-                }
-                None => value,
-            };
-            stmts.push(Stmt::new(Js::Return(Some(value))));
-            let read = js::Func::arrow(Vec::new(), stmts).into();
+            let read = self.read_when_known(comp, &watch.value, known);
             let run = self.effect(watch.func, false);
             let mut args = vec![self.owner(), read, run];
             args.extend(self.same(watch.value.expr.ty));

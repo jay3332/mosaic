@@ -90,6 +90,9 @@ pub(super) enum Object<'a> {
     SelfValue,
 }
 
+/// For whoever looks for a function that sets it.
+const TITLE: &str = "a component says the title of its window with `page(title: …)`, and it follows the state";
+
 impl<'a> Body<'_, 'a> {
     /// A module or a member of the component can have the name of a group of tokens, as `code` has. Then what stands behind the point says which of them is
     /// meant.
@@ -390,7 +393,10 @@ impl<'a> Body<'_, 'a> {
                     _ => None,
                 };
                 let better = elsewhere.filter(|better| names.contains(better));
-                if let Some(better) = better.or_else(|| similar(word, names.iter().copied())) {
+                let is_title = matches!(word, "set_title" | "setTitle" | "title" | "name");
+                if service == "window" && is_title {
+                    diagnostic = diagnostic.note(TITLE);
+                } else if let Some(better) = better.or_else(|| similar(word, names.iter().copied())) {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
                         format!("use `{better}`"),

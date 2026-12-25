@@ -169,7 +169,7 @@ pub fn generate(
             _ => START,
         };
         output.add_styles(&mut page, options);
-        output.add("index.html", page.head + start + &page.body);
+        output.add("index.html", page.before_script(None) + start + &page.body);
     }
     Ok(output)
 }
@@ -265,7 +265,8 @@ fn with_screens(
     for (place, screen) in places.into_iter().zip(screens) {
         // A server without a file for a place gives the first page.
         let is_shared = place == "/" && !open.is_empty();
-        let mut html = page.head.clone();
+        let title = screen.as_ref().ok().and_then(|screen| screen.title.as_deref());
+        let mut html = page.before_script(title);
         let needs = is_shared || screen.as_ref().map_or(true, |screen| screen.needs_script);
         needs_script |= needs;
         if needs {

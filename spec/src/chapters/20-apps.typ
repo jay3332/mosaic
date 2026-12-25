@@ -98,7 +98,7 @@ route "/*rest" => NotFound()
 #table(
   columns: (auto, auto, auto, 1fr),
   table.header[Argument][Type][Without it][Meaning],
-  [`title`], [`string`], [the title of the app], [Shown where the platform shows titles. A component can say another one with `page` (#sec("components-page")), and `window.set_title` changes it],
+  [`title`], [`string`], [the title of the app], [Shown where the platform shows titles. A component can say another one with `page` (#sec("components-page"))],
   [`width` `height`], [`px`], [1280 and 800], [Size of the content when it is opened for the first time. If the screen is smaller, as large as it allows],
   [`min_width` `min_height`], [`px`], [0], [People can't make it smaller than this],
 )

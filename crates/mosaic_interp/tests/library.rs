@@ -631,6 +631,11 @@ fn stand_ins_and_restarts() {
     check("tests.mos", include_str!("library/tests.mos"), TESTS);
 }
 
+#[test]
+fn titles_of_pages() {
+    check("titles.mos", include_str!("library/titles.mos"), "");
+}
+
 /// The result of the only test of a program.
 fn result_of_test(source: &str) -> Result<(), Trap> {
     let project = Project::single("app.mos", source);

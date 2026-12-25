@@ -93,6 +93,7 @@ const TESTED: &[&str] = &[
     "examples/ports/seven_guis",
     "std/ui/pickers.mos",
     "crates/mosaic_interp/tests/library/tests.mos",
+    "crates/mosaic_interp/tests/library/titles.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 const TESTED_TOO: &[&str] = &[

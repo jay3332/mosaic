@@ -516,7 +516,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.changed" | "storage.changed" => "testNever",
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
-        "window.set_title" | "window.close" | "window.open_url" => "idle",
+        "window.close" | "window.open_url" => "idle",
         "system.language" => "testLanguage",
         _ => return None,
     })
@@ -589,7 +589,6 @@ fn direct(name: &str) -> Option<&'static str> {
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
-        "window.set_title" => "setTitle",
         "window.close" => "closeWindow",
         "window.open_url" => "openUrl",
         "focus.clear" => "clearFocus",

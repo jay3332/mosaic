@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
+use mosaic_base::{Idx, IndexVec, Span, Symbol};
 
 use super::constants::{LARGEST, global_order, globals_of};
 use super::eval::{Eval, Stop};

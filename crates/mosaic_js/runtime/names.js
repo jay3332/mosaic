@@ -60,5 +60,6 @@ export const parts = {
   RESTART: '`view.restart()` in tests',
   KIND: 'what pressed, in the `Pointer` of a click',
   PROBLEM: '`storage.problem`',
+  TITLE: '`page` with a `title` (`titled`)',
   DEV: 'development builds',
 };

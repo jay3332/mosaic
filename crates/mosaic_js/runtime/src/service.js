@@ -3,7 +3,8 @@ import { setContext } from './env.js';
 import { isExternal } from './router.js';
 import { wait } from './task.js';
 import { fromBytes } from './text.js';
-import { turn } from './tree.js';
+import { top, turn } from './tree.js';
+import { unknown } from './watch.js';
 
 /** Waits for a promise. */
 export function* settled(promise) {
@@ -273,8 +274,43 @@ export const followClocks = travelled => {
   let known = clocks();
   for (const what of ['focus', 'visibilitychange']) addEventListener(what, () => { if (known !== (known = clocks())) turn(travelled) });
 };
+/**
+ * `page(title: …)` of the components that are there. `_own` is the title that the page has without them, `_said` the one it has, and `_look` tells that
+ * something has changed since then.
+ */
+export const titles = { _all: [], _own: '', _said: undefined, _look: false };
+/** `read` gives the title, or `unknown`. */
+export const titled = (o, read) => {
+  titles._all.push([o, read]);
+  titles._look = true;
+};
+/** At the end of a turn. */
+export const sayTitle = () => {
+  if (!titles._look) return;
+  titles._look = false;
+  titles._all = titles._all.filter(([o]) => o._path >= 0);
+  const title = titleIn(top) ?? titles._own;
+  if (title !== titles._said) document.title = titles._said = title;
+};
+/** The title that the components in `within` say. The last one in the order of the tree counts. What it is in comes before a component. */
+export const titleIn = within => {
+  const said = titles._all.map(([o, read]) => [placeOf(o, within), read]).filter(([place]) => place).sort(([a], [b]) => byPlace(b, a));
+  for (const [, read] of said) {
+    const title = read();
+    if (title !== unknown) return title;
+  }
+};
+/** Where an instance is in the tree inside of `within`: its place in what it is in, after the place of that. Nothing if it isn't there. */
+export const placeOf = (o, within) => {
+  if (o === within) return [];
+  const place = o._path >= 0 && o._up && placeOf(o._up, within);
+  return place && [...place, o._up._in.indexOf(o)];
+};
+export const byPlace = (a, b) => {
+  const i = a.findIndex((x, i) => x !== b[i]);
+  return i < 0 ? a.length - b.length : a[i] - (b[i] ?? -1);
+};
 /** `window` */
-export const setTitle = title => { document.title = title };
 export const openUrl = url => { if (isExternal(url)) open(url, '_blank', 'noopener') };
 export const closeWindow = () => close();
 /** `image.bytes`: an address for a picture, the same for the same bytes, which nobody has to give back. Browsers look at the bytes to find out what it is; only SVG needs its name. */

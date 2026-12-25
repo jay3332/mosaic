@@ -255,6 +255,11 @@ impl Cx<'_> {
         self.runtime.resize_test(window, size)
     }
 
+    /// The title that the components of a window say with `page`, or an empty text.
+    pub fn title(&mut self, window: u32) -> Result<Value, Trap> {
+        self.runtime.title(window)
+    }
+
     /// The events that a rendered component told its parent, each as a case of `C.Event`.
     pub fn events(&mut self, window: u32) -> Result<Value, Trap> {
         self.runtime.events(window)

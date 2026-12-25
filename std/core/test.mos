@@ -44,6 +44,8 @@ export extend<E> TestView<E> {
   intrinsic func restart()
   /// Goes through the views as assistive technology reads them.
   intrinsic computed spoken: List<string>
+  /// What the components say with `page(title: …)`: the title of the window, or an empty text if none says one.
+  intrinsic computed title: string
   /// Compares the picture with `name`.png beside the test, or makes it when there is none.
   intrinsic func matches_picture(name: string) -> bool
 }

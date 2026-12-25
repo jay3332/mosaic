@@ -777,6 +777,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.type" => "typeText",
         "testview.resize" => "resizeTo",
         "testview.spoken" => "spokenBy",
+        "testview.title" => "titleBy",
         "testview.matches_picture" => "matchesPicture",
         "testview.settle" => "settleAll",
         "testview.restart" => "restart",
