@@ -28,7 +28,9 @@ const bit: uint32 = 1
 const bits: uint32 = 4294967295
 const half: float32 = 0.5
 const least: float32 = -3.25
-const nan: float32 = 0.0 / 0.0
+const nothing: float32 = 0.0
+const whole: float32 = 1.0
+const nan: float32 = nothing / nothing
 
 func helper(a: int, b: int) -> int {
   if b > 1000 { return a - b }
@@ -354,7 +356,7 @@ impl Gen {
                 }
                 2 | 9 => format!("({}).clamp(least, half)", self.value(kind, depth)),
                 3 | 10 => format!("({}).abs()", self.value(kind, depth)),
-                4 | 11 => self.chosen(["0.0", "1.0", "0.5"], depth),
+                4 | 11 => self.chosen(["nothing", "whole", "half"], depth),
                 _ => format!(
                     "(if {} {{ {} }} else {{ {} }})",
                     self.value(Kind::Bool, depth),
@@ -403,7 +405,7 @@ impl Gen {
                 ],
                 Kind::Small => &["k", "k", "s.b", "q", "one", "full"],
                 Kind::Bits => &["w", "w", "u", "bit", "bits"],
-                Kind::Bool => &["d", "s.c", "true", "x > y"],
+                Kind::Bool => &["d", "s.c", "true", "(x > y)"],
                 Kind::Float => &["z", "z", "e.0", "e.1", "e.1", "half", "least", "nan"],
             })
             .into()
