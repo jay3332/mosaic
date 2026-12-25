@@ -119,6 +119,16 @@ impl<'a> Body<'a, '_> {
                 };
                 Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
             }
+            ("layer.at", [_, at]) => {
+                let fields: Vec<_> = (0..2)
+                    .filter_map(|i| Some(self.cx.shapes.field(at.shape, i)?.0.to_owned()))
+                    .collect();
+                let [x, y] = &fields[..] else {
+                    return Val::error();
+                };
+                let text = format!("mo_behind(RUN, {0}.{x}, {0}.{y})", at.text);
+                self.pin(Val::new(text, Shape::Color))
+            }
             ("list.at", [list, position]) => self.item(list.clone(), position),
             ("list.count", [list]) => match self.cx.shapes.as_list(list.shape) {
                 Some((_, count)) => super::expr::int(count.into(), IntTy::I32),

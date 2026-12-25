@@ -188,8 +188,8 @@ pub struct GpuPainter {
     /// How many of them this frame used.
     used: usize,
     canvases: Vec<Kept<Canvas>>,
-    /// The depths of all shadows, something that is painted on because something has to be, and their size.
-    shadows: Option<(Texture, Texture, u32)>,
+    /// The depths of all shadows, and their size.
+    shadows: Option<(Texture, u32)>,
     shadows_id: Option<u64>,
     stats: Stats,
 }
@@ -448,9 +448,8 @@ impl GpuPainter {
         for (buffer, _) in self.streams.iter_mut().flat_map(|s| s.drain(..)) {
             device.free_buffer(buffer);
         }
-        if let Some((depth, color, _)) = self.shadows.take() {
+        if let Some((depth, _)) = self.shadows.take() {
             device.free_texture(depth);
-            device.free_texture(color);
         }
         self.shadows_id = None;
         self.frame = frame;
@@ -536,7 +535,7 @@ impl GpuPainter {
         };
         let (paint_on, depth) = (canvas.color, canvas.depth);
         device.begin(&Pass {
-            target: Target::Texture(paint_on.unwrap_or(target)),
+            target: Some(Target::Texture(paint_on.unwrap_or(target))),
             depth: Some(depth),
             resolve: paint_on.map(|_| target),
             load: Load::Clear(color),
@@ -844,18 +843,15 @@ impl GpuPainter {
         if self.shadows_id == id {
             return Ok(());
         }
-        if self.shadows.is_none_or(|s| s.2 != size) {
-            if let Some((depth, color, _)) = self.shadows.take() {
+        if self.shadows.is_none_or(|s| s.1 != size) {
+            if let Some((depth, _)) = self.shadows.take() {
                 device.free_texture(depth);
-                device.free_texture(color);
             }
-            let mut make = |format| {
-                device.texture(&TextureInfo {
-                    filter: Filter::Nearest,
-                    ..TextureInfo::new(size, size, format)
-                })
-            };
-            self.shadows = Some((make(Format::Depth), make(Format::R8), size));
+            let depth = device.texture(&TextureInfo {
+                filter: Filter::Nearest,
+                ..TextureInfo::new(size, size, Format::Depth)
+            });
+            self.shadows = Some((depth, size));
         }
         let how = |d: &Draw| {
             let holes = d.material.cover != Cover::Whole;
@@ -887,11 +883,11 @@ impl GpuPainter {
                 },
             )?;
         }
-        let Some((depth, color, _)) = self.shadows else {
+        let Some((depth, _)) = self.shadows else {
             return Ok(());
         };
         device.begin(&Pass {
-            target: Target::Texture(color),
+            target: None,
             depth: Some(depth),
             resolve: None,
             load: Load::Discard,
@@ -1020,9 +1016,9 @@ impl GpuPainter {
                     _ => Cull::None,
                 },
                 format: if let Kind::Caster { .. } = how.kind {
-                    Format::R8
+                    None
                 } else {
-                    Format::Rgba8
+                    Some(Format::Rgba8)
                 },
                 samples: how.samples,
             })
