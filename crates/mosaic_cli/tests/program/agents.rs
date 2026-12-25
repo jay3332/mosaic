@@ -150,3 +150,18 @@ fn installs_the_guides() {
     let count = |path: &str| json.at(path).and_then(Json::as_arr).map(<[Json]>::len);
     assert_eq!((count("skills"), count("installed")), (Some(3), Some(15)));
 }
+
+#[test]
+fn answers_hooks() {
+    let folder = Folder::new(&[("a.mos", "component A {\n  Text(1 + \"a\" * 2)\n}\n")]);
+    let event = r#"{"hook_event_name": "PostToolUse", "tool_input": {"file_path": "a.mos"}}"#;
+    let text = folder.run_with(&["check", "--edited"], event).ended(0);
+    let json = Json::parse(text.trim()).expect("JSON");
+    let told = json.at("hookSpecificOutput.additionalContext");
+    let told = told.and_then(Json::as_str).expect("a text");
+    assert!(told.contains("a.mos:2:12 error"), "{told}");
+    let event = event.replace("a.mos", "b.txt");
+    assert_eq!(folder.run_with(&["check", "--edited"], event).ended(0), "");
+    let failure = folder.run_with(&["check", "--edited"], "a.mos").ended(2);
+    assert!(failure.contains("isn't an event"), "{failure}");
+}

@@ -104,6 +104,13 @@ pub const COMMANDS: &[Command] = &[
                     vec![("all".into(), String::new())]
                 })),
             },
+            Opt {
+                name: "edited",
+                letter: None,
+                about: "For the hooks of programs for agents: reads from standard input which files were just changed, and answers with \
+                        their problems in the form that the program knows",
+                value: None,
+            },
         ],
         example: "mosaic check examples/mail --watch",
         run: check::check,
