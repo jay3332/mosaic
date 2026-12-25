@@ -136,6 +136,34 @@ fn views_in_views() {
     none_doubles(&forms, true);
 }
 
+/// Whether a type can be compared, or be the key of a map, is asked once for each type and not on every way to it.
+#[test]
+fn types_in_types() {
+    let types = (1..=40).map(|i| {
+        let of = i - 1;
+        format!("struct S{i} {{ a: S{of}  b: List<S{of}>  c: E{of} }}\n")
+            + &format!("enum E{i} {{ case a(x: E{of}, y: S{of})  case b(x: (E{of}, S{of}?)) }}\n")
+    });
+    let types: String = types.collect();
+    let mut project = Project::new();
+    let package = project.add_package("example", "example/");
+    let text = format!(
+        "struct S0 {{ a: int }}
+enum E0 {{ case a  case b(x: S0) }}
+{types}
+func is_same(a: S40, b: S40) -> bool = a == b
+func keys(a: E40) -> Map<E40, int> = [a: 1]
+"
+    );
+    project.add_file(package, "types.mos", text);
+    let start = Instant::now();
+    let checked = check_all(&project);
+    let took = start.elapsed();
+    let error = checked.diagnostics.iter().find(|d| d.is_error());
+    assert!(error.is_none(), "{error:?}");
+    assert!(took < LIMIT, "{took:?}");
+}
+
 /// What the parser is tried with, which is broken in most cases.
 #[test]
 fn things_around_others() {

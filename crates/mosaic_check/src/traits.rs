@@ -91,8 +91,7 @@ impl Checker<'_> {
 
     /// Whether a type is equatable, hashable, or codable.
     pub fn has(&mut self, ty: TyId, what: Structural, env: &Env) -> bool {
-        let mut open = Vec::new();
-        self.has_all_parts(ty, what, env, &mut open)
+        self.has_all_parts(ty, what, env, &mut Vec::new(), 0)
     }
 
     fn has_all_parts(
@@ -100,16 +99,19 @@ impl Checker<'_> {
         ty: TyId,
         what: Structural,
         env: &Env,
-        open: &mut Vec<TyId>,
+        seen: &mut Vec<TyId>,
+        depth: usize,
     ) -> bool {
         if let Some(known) = self.structural.get(&(ty, what)) {
             return *known;
         }
-        if open.contains(&ty) || open.len() > DEEP {
-            // A type that contains itself has a trait if the rest of it does.
+        if depth > DEEP || seen.contains(&ty) {
+            // A type that contains itself has a trait if the rest of it does. All parts have to have it, so what was
+            // looked at in another place either has it, or the answer is no already.
             return true;
         }
-        open.push(ty);
+        seen.push(ty);
+        let inside = depth + 1;
         let codable = what == Structural::Codable;
         let result = match self.kind(ty).clone() {
             Ty::Error
@@ -128,18 +130,18 @@ impl Checker<'_> {
                 has_bound(g, what.id(), &[])
                     || what == Structural::Equatable && has_bound(g, Structural::Hashable.id(), &[])
             }),
-            Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => self.has_all_parts(t, what, env, open),
+            Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => self.has_all_parts(t, what, env, seen, inside),
             Ty::Tuple(parts) => parts
                 .iter()
-                .all(|p| self.has_all_parts(*p, what, env, open)),
+                .all(|p| self.has_all_parts(*p, what, env, seen, inside)),
             Ty::Map(k, v) => {
                 (!codable || self.is_json_key(k))
-                    && self.has_all_parts(k, what, env, open)
-                    && self.has_all_parts(v, what, env, open)
+                    && self.has_all_parts(k, what, env, seen, inside)
+                    && self.has_all_parts(v, what, env, seen, inside)
             }
             Ty::Refined(id) => {
                 let base = self.program.refined[id].base;
-                self.has_all_parts(base, what, env, open)
+                self.has_all_parts(base, what, env, seen, inside)
             }
             Ty::Struct(id, _) if codable && !self.says_codable(id) => false,
             Ty::Struct(id, args) => {
@@ -147,7 +149,7 @@ impl Checker<'_> {
                 let parts: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
                 parts.iter().all(|p| {
                     let part = self.subst(*p, &args, None);
-                    self.has_all_parts(part, what, env, open)
+                    self.has_all_parts(part, what, env, seen, inside)
                 })
             }
             Ty::Enum(id, args) => {
@@ -158,15 +160,14 @@ impl Checker<'_> {
                     .collect();
                 parts.iter().all(|p| {
                     let part = self.subst(*p, &args, None);
-                    part == TypeTable::VOID || self.has_all_parts(part, what, env, open)
+                    part == TypeTable::VOID || self.has_all_parts(part, what, env, seen, inside)
                 })
             }
             Ty::Opaque(id) => !codable && Some(self.opaques[id].0) == self.lang.image,
             _ => false,
         };
-        open.pop();
-        // Inside of a type that is still open, an answer can depend on it.
-        if open.is_empty() && !self.has_params(ty) {
+        // Inside of another type, an answer can depend on that one.
+        if depth == 0 && !self.has_params(ty) {
             self.structural.insert((ty, what), result);
         }
         result
