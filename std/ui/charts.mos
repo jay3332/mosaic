@@ -394,7 +394,7 @@ export component Chart {
         parts: scale.marks.map(m => scale.part(m)),
         named: !names.is_empty,
         // There is always room for the chart itself.
-        most: window.width * 0.35,
+        most: window.width * 0.5,
         font: font.caption.numeric,
         color: color.text_muted,
       ) {
@@ -520,9 +520,16 @@ layout RingAndList(gap: px) {
   }
 }
 
-/// How wide the longest word of a text is.
-func longest_word(text: string, font: Font) -> px =
-  text.split(" ").map(word => font.measure(word).width).max()
+/// How wide the longest word of a text is. A line also breaks after a hyphen and a slash that a letter follows, and beside each sign of
+/// Chinese, Japanese and Korean, which begin at U+2E80.
+func longest_word(text: string, font: Font) -> px {
+  let signs = text.chars()
+  let is_end = (i: int) =>
+    signs[i].code >= 0x2e80
+    || "-–—/\u{ad}\u{200b}".contains("${signs[i]}") && (signs.get(i + 1) ?? ' ').is_letter()
+  let apart = (0..<signs.count).map(i => if is_end(i) { "${signs[i]} " } else { "${signs[i]}" }).join()
+  return apart.split(" ").map(word => font.measure(word).width).max()
+}
 
 /// Parts of a whole, with a legend. Best for two to five parts.
 export component Donut {
@@ -552,7 +559,7 @@ export component Donut {
           Text(
             part.0,
             fill: true,
-            min_width: min(longest_word(part.0, font.small), 96px),
+            min_width: min(longest_word(part.0, font.small), 140px),
             color: color.text_muted,
           )
           Text(
