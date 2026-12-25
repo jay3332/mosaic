@@ -116,9 +116,7 @@ fn write(place: &Path, text: &str) -> Result<(), Failure> {
         }
         Err(_) => {}
     }
-    let folder = place
-        .parent()
-        .map_or(Ok(()), |folder| fs::create_dir_all(folder));
+    let folder = place.parent().map_or(Ok(()), fs::create_dir_all);
     folder
         .and_then(|()| fs::write(place, text))
         .map_err(|error| Failure::tool(format!("`{name}` can't be written: {}", describe(&error))))
