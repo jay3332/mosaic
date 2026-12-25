@@ -55,7 +55,7 @@ export func rounds(x: int) -> int {
 
 export func many_rounds(x: int) -> int {
   var y = x
-  for i in 0..<30000 { y = y.wrapping_mul(1664525).wrapping_add(i) }
+  for i in 0..<10000 { y = y.wrapping_mul(1664525).wrapping_add(i) }
   return y
 }
 ";
@@ -137,7 +137,7 @@ fn all() -> Vec<Work> {
         work("blur", true, blurred),
         work("hash", false, single(hash)),
         work("rounds", false, single(rounds(1000))),
-        work("many_rounds", false, single(rounds(30_000))),
+        work("many_rounds", false, single(rounds(10_000))),
         work("same", false, single(Some)),
     ]
 }
@@ -422,41 +422,46 @@ fn table(rest: u64) -> Result<(), String> {
 /// How many milliseconds of work the card gets from one call of [`Compute::poll`]. While it does that, it paints nothing.
 fn pieces() -> Result<(), String> {
     let gpu = Gpu::offscreen()?;
-    let timer = Timer::new(&gpu).ok_or("the driver doesn't say how long the card works")?;
-    let connect = connect_with(Some(gpu));
+    let connect = connect_with(Some(gpu.clone()));
     let works = all();
     let work = &works[4];
-    // A program that runs for the second time knows this. Long lists of short items never need two pieces.
     let words: Rc<[u32]> = (0..12_000_000).collect();
     println!(
-        "{:<34} {:<24} {:>5} {:>8}  learned, in picoseconds per item: one thread, all threads, the card",
-        "ms of work for one call of poll", "", "calls", "most"
+        "{:<24} {:>6} {:<22} {:>6}  learned, in picoseconds per item: one thread, all threads, the card",
+        "ms of work for one call", "calls", "", "most"
     );
-    for (how, rest) in [("asks at once again", 0), ("asks every 16 ms", 16)] {
+    // A list that takes long, for a program that does nothing else, and for one that paints 60 pictures in a second.
+    for (how, rest) in [("asks again at once", 200), ("asks every 16 ms", 16_000)] {
         let mut compute = connect();
         compute.only(Some(Place::Card));
         for _ in 0..3 {
             let args = lists(&compute, work, &words);
-            let mut job = compute
-                .over(&work.kernel, args)
-                .map_err(|e| e.to_string())?;
-            let mut times = Samples::default();
+            let job = compute.over(&work.kernel, args);
+            let mut job = job.map_err(|e| e.to_string())?;
+            // Asking a clock waits for the card, so that is for later.
+            let mut timers = Vec::new();
             loop {
+                let timer = Timer::new(&gpu).ok_or("the driver doesn't say how long it works")?;
                 timer.start();
                 let done = compute.poll(&mut job);
                 timer.stop();
-                std::thread::sleep(Duration::from_millis(rest));
-                if let Some(time) = timer.wait().filter(|time| *time > 0.001) {
-                    times.add(time);
-                }
+                timers.push(timer);
                 if done.map_err(|e| e.to_string())?.is_some() {
                     break;
+                }
+                std::thread::sleep(Duration::from_micros(rest));
+            }
+            let mut times = Samples::default();
+            for time in timers.iter().filter_map(Timer::wait) {
+                // Most calls find that there is nothing to do.
+                if time > 0.01 {
+                    times.add(time);
                 }
             }
             let memory = compute.memory();
             let learned = memory.lines().nth(1).map_or("", |line| &line[17..]);
             println!(
-                "{how:<34} {times:<24} {:>5} {:>8.1}  {learned}",
+                "{how:<24} {:>6} {times:<22} {:>6.1}  {learned}",
                 times.len(),
                 times.most()
             );
