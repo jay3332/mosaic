@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 07:50 UTC
+Updated: 2026-12-25 08:34 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -107,8 +107,10 @@ The time of the processor is counted in steps of 10 ms. A program that waits use
 - `mosaic_scene`: 457 tests pass. `mosaic_interp`: all pass but `a_shader_is_painted_without_a_graphics_card` in `sessions`, which stops with "no type Layer". It does the same on the shared branch at `2a2d88f`.
 - Clippy and the format of `mosaic_tools`, `mosaic_cli`, `mosaic_scene`, `mosaic_interp` and `mosaic_check`.
 - `cargo check -p mosaic_tools --target wasm32-unknown-unknown` passes. Nothing was run in WebAssembly, and the size of the playground with the stage in it wasn't measured.
-
-- `render`: tests of the sheets in `stage/render/tests.rs`, and of the command in `crates/mosaic_cli/tests/program/render.rs`, one of them in a terminal that says that it is Kitty, iTerm2 or foot. By hand, and looked at: one and up to twelve combinations, light, dark and both, 12 px and 5304 px high, long properties, hover and focus, `ar`, a program that stops, one with errors, one that shows nothing, two windows, `mail` in six, and Sixel in xterm.
+- **`render`**: tests of the sheets in `stage/render/tests.rs`, and of the command in `crates/mosaic_cli/tests/program/render.rs`, one of them in a terminal that says that it is Kitty, iTerm2 or foot. By hand, and looked at: one and up to twelve combinations, light, dark and both, 12 px and 5304 px high, long properties, hover and focus, `ar`, a program that stops, one with errors, one that shows nothing, two windows, `mail` in six, and Sixel in xterm. Kitty and iTerm2 only by the bytes that they get, in tests.
+- **All of `mosaic_tools` and `mosaic_cli`** at `aa6dae1f`, 08:10 UTC, `cargo test --no-fail-fast -p mosaic_tools -p mosaic_cli`: 161 of 164 in `mosaic_tools` and its 9 examples, 71 of 72 in `program`, 22 of 30 in `terminal` with one left out. Clippy and the format of both, `mosaic_tui` and `mosaic_interp` are clean. Red are the four from above, and eight in `gallery`: `gallery.mos` writes `Link(…, to: …)`, and the library has `href`. The shared branch has corrected that in `645a1d36`, which isn't here yet.
+- `mosaic_tui` at 07:43 UTC: 31 of 31 in the library, 106 of 107 in `terminal`. `looks::other_colors` is red. It is red in the table of `effects.md` too, which was written without the changes from here. The cause wasn't looked for.
+- `mosaic_paint`: the 6 tests of `png` and the 3 of `golden` pass (08:12 UTC). Clippy finds two older places in `sides.rs` (`is_multiple_of`), which weren't touched.
 
 - `run`: 12 tests without a window in `crates/mosaic_preview`, TESTS_TERMINAL
 - `run` by hand: in Xvfb, `mosaic new garden` and `mosaic run` as somebody does it for the first time, with clicks, a change of words, two mistakes, a stop and its correction; in sway at a scale of 1.5, `todo.mos` with typing, a mistake and closing by the compositor. The pictures of both, and those of a terminal in dark and light, were looked at. `SIGTERM` ends it with 0.
