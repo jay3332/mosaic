@@ -41,24 +41,49 @@ export async function start(canvas, source) {
     const has = (query) => +matchMedia(query).matches;
     return [box.width, box.height, devicePixelRatio, has("(prefers-color-scheme: dark)"), has("(prefers-reduced-motion: reduce)")];
   };
-  const storage = (use) => {
+  // What the browser doesn't want to keep is there as long as the page.
+  const waiting = new Map();
+  const stored = (key) => {
+    if (waiting.has(key)) return waiting.get(key);
     try {
-      return use(localStorage);
+      return localStorage.getItem(key);
     } catch {
-      return null; // The user doesn't want pages to keep anything.
+      return null;
     }
+  };
+  // 0 when it worked, 1 when there is no room, 2 when the browser doesn't allow it.
+  const store = (key, value) => {
+    waiting.set(key, value);
+    try {
+      for (const [key, value] of waiting) {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+        waiting.delete(key);
+      }
+      return 0;
+    } catch (why) {
+      if (why.name !== "QuotaExceededError") return 2;
+      waiting.delete(key);
+      return 1;
+    }
+  };
+  const mayNotify = async () => {
+    const pressed = navigator.userActivation?.isActive !== false;
+    const answer = "Notification" in window && (await Notification.requestPermission());
+    if (answer === "default" && !pressed) console.warn("notifications.refused: the browser didn't ask. It does right after a press");
+    return answer === "granted";
   };
 
   const imports = {
     say: (at, length) => console.log(text(at, length)),
     language: () => keep(navigator.language || "en"),
     stored: (at, length) => {
-      const found = storage((all) => all.getItem(text(at, length)));
+      const found = stored(text(at, length));
       return found === null ? -1 : keep(found);
     },
     read: (to) => bytes(to, kept.length).set(kept),
-    store: (key, keyLength, at, length) => storage((all) => all.setItem(text(key, keyLength), text(at, length))),
-    forget: (at, length) => storage((all) => all.removeItem(text(at, length))),
+    store: (key, keyLength, at, length) => store(text(key, keyLength), text(at, length)),
+    forget: (at, length) => store(text(at, length), null),
     random_bits: () => crypto.getRandomValues(new Uint32Array(1))[0],
     now: () => performance.now(),
     epoch: () => Date.now(),
@@ -88,14 +113,24 @@ export async function start(canvas, source) {
       canvas.style.cursor = CURSORS[name] ?? name;
     },
     open_url: (at, length) => open(text(at, length), "_blank", "noopener"),
-    copy: (at, length) => navigator.clipboard?.writeText(text(at, length)).catch(() => {}),
+    copy: async (request, at, length) => {
+      let done = true;
+      try {
+        await navigator.clipboard.writeText(text(at, length));
+      } catch (why) {
+        done = false;
+        console.warn(`clipboard.refused: the browser didn't take the text. It does right after a press: ${why.message}`);
+      }
+      if (request) wasm.mos_page_done(request, done);
+    },
     paste: async (request) => {
       const found = await navigator.clipboard?.readText().catch(() => null);
       wasm.mos_page_clipboard(request, ...give(found));
     },
+    ask_to_notify: async (request) => wasm.mos_page_done(request, await mayNotify()),
     notify_user: async (request, title, titleLength, at, length) => {
       const [head, body] = [text(title, titleLength), text(at, length)];
-      const may = "Notification" in window && (await Notification.requestPermission()) === "granted";
+      const may = await mayNotify();
       try {
         if (may) new Notification(head, { body });
         wasm.mos_page_done(request, may);

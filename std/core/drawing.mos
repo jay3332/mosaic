@@ -260,7 +260,7 @@ export extend Canvas {
   intrinsic func stroke_path(path: Path, stroke: Stroke)
   /// Text with its baseline starting at `at`.
   intrinsic func text(text: string, at: Point, font: Font, color: Color, align: TextAlign = .start)
-  /// Width of a line of text.
+  /// Width of a line of text. [Font.measure] gives the same outside of drawings, and knows about lines and heights too.
   intrinsic func measure(text: string, font: Font) -> px
   intrinsic func image(source: image, rect: Rect)
   /// Saves position, turn, size and clip until `restore`.

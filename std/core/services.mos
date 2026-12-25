@@ -84,12 +84,29 @@ export service http {
   ) -> Result<Response, HttpError> = await send(Request(url, method: .post, headers: headers, body: body))
 }
 
+/// Why `storage` can't keep a value.
+export enum StorageProblem {
+  /// There is no room. Browsers give a site about 5 MB for all of its values.
+  case full
+  /// The system or the browser doesn't let the app write, for example because the person has turned storage off.
+  case refused
+}
+
 /// Small values kept between runs.
 export service storage {
+  /// Why the last change couldn't be kept, until one can be kept again. It follows a moment after `set` and `remove`, and a view can read it:
+  /// ```
+  /// if storage.problem != none { Text("Your changes can't be saved on this device.") }
+  /// ```
+  computed problem: StorageProblem? = storage_problem()
   intrinsic func get(key: string) -> string?
+  /// What can't be kept is dropped, and `get` gives the value from before. Where the app may keep nothing at all, values stay until it ends.
   intrinsic func set(key: string, value: string)
   intrinsic func remove(key: string)
 }
+
+/// A fact about the surroundings, as [fonts_now] is one.
+intrinsic func storage_problem() -> StorageProblem?
 
 /// Why a file operation failed.
 export enum FileError {
@@ -121,6 +138,9 @@ export service files {
 
 /// Messages of the system, shown also when the app is in the background.
 export service notifications {
+  /// Asks whether the app may show notifications, and says what the person has answered. Browsers only ask right after a press, so call it
+  /// first in the handler of the button that turns notifications on. `true` at once when the app may already, or when the system doesn't ask.
+  async intrinsic func ask() -> bool
   /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
   async intrinsic func show(title: string, text: string = "") -> bool
 }
@@ -134,7 +154,8 @@ export service share {
 /// Copy and paste.
 export service clipboard {
   async intrinsic func read_text() -> string?
-  intrinsic func write_text(text: string)
+  /// Says whether the text is on the clipboard. Browsers only allow it right after a press, so don't wait for something else before it.
+  async intrinsic func write_text(text: string) -> bool
 }
 
 /// Which screen of the app is shown.
