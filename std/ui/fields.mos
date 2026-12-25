@@ -87,7 +87,7 @@ export template Outline(
   when disabled { set opacity = 50%  set cursor = .not_allowed }
 }
 
-/// One line of text.
+/// One line of text. `input: .password` and `.new_password` bring a button that shows what is typed.
 export component TextField {
   property label: string
   property value: string
@@ -104,6 +104,10 @@ export component TextField {
   event change(value: string)
   event submit?()
   consume focus
+  /// What is typed into a field for a password can be read.
+  state shown = false
+
+  computed secret = input is .password | .new_password
 
   Field(
     label: if hide_label { "" } else { label },
@@ -115,7 +119,8 @@ export component TextField {
     Row(
       use Outline(wrong: error != ""),
       height: control.height,
-      pad_x: space.md,
+      pad_start: space.md,
+      pad_end: if secret { space.xs } else { space.md },
       gap: space.sm,
       on pointer_down => focus.to("input"),
     ) {
@@ -127,7 +132,7 @@ export component TextField {
         hint: if error == "" { hint } else { error },
         placeholder: placeholder,
         input: input,
-        secure: input is .password | .new_password,
+        secure: secret && !shown,
         placeholder_color: color.text_muted,
         color: color.text,
         caret_color: color.accent,
@@ -139,6 +144,14 @@ export component TextField {
         on submit => submit(),
       )
       children
+      if secret {
+        IconButton(
+          use Small,
+          icon: if shown { .eye_off } else { .eye },
+          label: if shown { "Hide the password" } else { "Show the password" },
+          on click => shown = !shown,
+        )
+      }
     }
   }
 }
