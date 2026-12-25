@@ -263,7 +263,7 @@ mod driver {
             let begin = Instant::now();
             println!(
                 "\n{:28} nothing changes: commands   the card               until it is done       new shadows: commands  the card               \
-                 the processor: one     eight threads",
+                 the processor: one     as many threads as it wants",
                 format!("{width} x {height}")
             );
             for (name, make) in super::scenes::ALL {
@@ -297,23 +297,24 @@ mod driver {
                         .expect("the card is there");
                         // Shadows have changed.
                         other.paint(&mut scene, &view);
-                        for (threads, samples) in [1, 8].into_iter().zip(&mut processor) {
+                        let [one, many] = &mut processor;
+                        for _ in 0..2 {
                             // One thread takes long for many pixels.
-                            if threads == 1 && width > 1000 {
-                                continue;
-                            }
-                            for _ in 0..2 {
+                            if width < 1000 {
                                 let start = Instant::now();
-                                other.paint_with(&mut scene, &view, threads);
-                                samples.add(since(start));
+                                other.paint_with(&mut scene, &view, 1);
+                                one.add(since(start));
                             }
+                            let start = Instant::now();
+                            other.paint(&mut scene, &view);
+                            many.add(since(start));
                         }
                     }
                     let [commands, on_card, whole] = &same.0;
                     let [again, shadows, _] = &moved.0;
-                    let [one, eight] = &processor;
+                    let [one, many] = &processor;
                     println!(
-                        "{name:8} {what:18}  {commands:25}  {on_card:21}  {whole:21}  {again:21}  {shadows:21}  {one:21}  {eight}"
+                        "{name:8} {what:18}  {commands:25}  {on_card:21}  {whole:21}  {again:21}  {shadows:21}  {one:21}  {many}"
                     );
                 }
             }
