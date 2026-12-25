@@ -331,7 +331,7 @@ static enum Follower follower_of(const char *word) {
     static const char *const BEFORE_NAMES[] = {
         "app",    "component", "computed",  "consume", "context", "draw",   "event", "exists",   "explore",
         "extern", "forall",    "gesture",   "go",      "intrinsic", "kernel", "layout", "mutating", "on",
-        "platform", "property", "provide",  "pure",    "render",  "service", "state", "static",  "template",
+        "platform", "private", "property", "provide",  "pure",    "render",  "service", "state", "static",  "template",
         "theme",  "type",      "use",
     };
     static const char *const BEFORE_VALUES[] = {"bind", "expect", "raw", "watch", "when"};

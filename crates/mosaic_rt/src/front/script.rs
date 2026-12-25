@@ -172,6 +172,7 @@ fn key(window: &mut Headless, name: &str) -> Result<(), String> {
         key: Key {
             named,
             text: Str::new(text),
+            base: Str::new(&text.to_lowercase()),
             modifiers,
             repeated: false,
             command,

@@ -569,7 +569,8 @@ impl Parser<'_> {
                     | T::Trait
                     | T::Extend
                     | T::Func
-            ) || self.at_outer_item(open)
+            ) || self.at_loose_member() && self.pair(open).is_none()
+                || self.at_outer_item(open)
                 || self.at_next_field(open))
     }
 

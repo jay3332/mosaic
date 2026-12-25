@@ -16,8 +16,6 @@ use crate::nodes::{Entry, Nodes, Number, Themed};
 use crate::ops::Ops;
 use crate::services::Wish;
 use crate::services::clock::{Fake, Random};
-#[cfg(not(target_family = "wasm"))]
-use crate::services::storage::Storage;
 use crate::styles::{Known, Sheet};
 
 /// Something that only the main thread uses.
@@ -82,8 +80,6 @@ pub(crate) struct Runtime {
     pub rounds: u32,
     /// The last of them did, too.
     pub goes_on: bool,
-    #[cfg(not(target_family = "wasm"))]
-    pub storage: Option<Storage>,
     pub random: Random,
     /// Time and random numbers of a test.
     pub fake: Option<Fake>,
@@ -91,6 +87,8 @@ pub(crate) struct Runtime {
     pub data: Option<PathBuf>,
     /// What the user speaks, such as `en-US`.
     pub language: String,
+    /// Which clocks this place has, once somebody has looked.
+    pub zone: Option<crate::turns::Zone>,
     /// Whether a part of a window has its own theme.
     pub has_parts: bool,
     /// Whether a slot of a node depends on the theme.
@@ -133,12 +131,11 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         is_sizing: false,
         rounds: 0,
         goes_on: false,
-        #[cfg(not(target_family = "wasm"))]
-        storage: None,
         random: Random::default(),
         fake: None,
         data: None,
         language: "en".to_owned(),
+        zone: None,
         has_parts: false,
         has_themed: false,
     }
@@ -223,12 +220,12 @@ impl Runtime {
 
     /// The theme that is right for a window.
     pub fn theme_for(&self, dark: bool) -> u8 {
-        if crate::front::is_terminal() {
-            self.app.terminal_theme
-        } else if dark {
-            self.app.dark_theme
-        } else {
-            self.app.light_theme
+        let app = self.app;
+        match (crate::front::is_terminal(), dark) {
+            (true, true) => app.terminal_dark_theme,
+            (true, false) => app.terminal_theme,
+            (false, true) => app.dark_theme,
+            (false, false) => app.light_theme,
         }
     }
 

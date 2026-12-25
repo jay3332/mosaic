@@ -323,7 +323,7 @@ impl<'v, 'a> Body<'v, 'a> {
             }
             Want::Attr(prop) => {
                 let vague = matches!(self.ty(e.ty), Ty::Never | Ty::Error);
-                if !vague && !self.v.encodes(prop.kind(), e.ty) {
+                if !vague && !self.v.fits_prop(prop, e.ty) {
                     let message = format!("`{}` is given a `{}`", prop.name(), self.name(e.ty));
                     self.error(e, message);
                 }

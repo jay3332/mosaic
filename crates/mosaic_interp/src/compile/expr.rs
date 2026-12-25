@@ -235,7 +235,13 @@ impl<'p> Compiler<'p> {
             }
             ExprKind::Concat(parts) => {
                 let d = self.value(d);
-                let (at, n) = self.values_in_a_row(parts);
+                let (at, mut n) = (self.top.values, 0);
+                for part in parts {
+                    let d = self.new_value();
+                    self.value_into(part, d);
+                    self.leave_number(d);
+                    n += 1;
+                }
                 self.emit(Op::Concat { d, at, n });
             }
             ExprKind::If(cond, then, or_else) => {

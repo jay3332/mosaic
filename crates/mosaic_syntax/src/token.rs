@@ -201,6 +201,7 @@ token_kinds! {
         Intrinsic "intrinsic",
         Static "static",
         Mutating "mutating",
+        Private "private",
         As "as",
         At "at",
         Out "out",

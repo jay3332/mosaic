@@ -9,7 +9,6 @@ pub(super) const TABLE: &Table = &[
     ("clock.frame", Later(|_, _| Ok(Wait::Frame))),
     ("clock.now", Now(now)),
     ("clock.sleep", Later(sleep)),
-    ("clock.utc_offset", Now(utc_offset)),
     ("list.at", Now(list_at)),
     ("map.get", Now(map_get)),
     ("panic", Now(panic)),
@@ -19,7 +18,7 @@ pub(super) const TABLE: &Table = &[
     ("testclock.frame", Later(|_, _| Ok(Wait::Frame))),
     ("testclock.now", Now(now)),
     ("testclock.sleep", Later(sleep)),
-    ("testclock.utc_offset", Now(|_, _| Ok(Value::Float(0.0)))),
+    ("zone_offset", Now(zone_offset)),
 ];
 
 fn claim(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
@@ -43,7 +42,7 @@ fn sleep(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait, Trap> {
     Ok(Wait::Sleep(args[0].as_float()))
 }
 
-fn utc_offset(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+fn zone_offset(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let at = args[0].as_struct()[0].as_float();
     Ok(Value::Float(cx.platform().utc_offset(at)))
 }

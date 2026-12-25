@@ -45,6 +45,7 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 - the scene sends an event to one node (#sec("input-events"));
 - a timer is due, or another operation has finished (#sec("async-await"));
 - the size or a setting of the window has changed: `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`;
+- the person has followed a link to a place in the app (#sec("apps-routes")), or is in another time zone now (#sec("async-builtin"));
 - layout has found new sizes, or there are new instances to mount (#sec("execution-layout"));
 - a test calls something (#sec("tests-running")).
 

@@ -25,6 +25,7 @@ impl Geometry {
             all.push(style.sticky.is(|sticky| *sticky == mosaic_abi::Sticky::Off));
             all.push(style.column_span.is(|n| *n <= 1) & style.row_span.is(|n| *n <= 1));
             all.extend(self.shrinks.get(&id).map(|shrinks| !shrinks));
+            all.extend(self.scrolls_inside.get(&id).map(|scrolls| !scrolls));
             let sides = [
                 (
                     &style.width,

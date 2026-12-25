@@ -1,8 +1,9 @@
 //! Values known while compiling.
 
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::rc::Rc;
+mod keyed;
+mod relate;
+
+use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 
@@ -10,6 +11,7 @@ use crate::{
     BinaryOp, Const, Conversion, Expr, ExprKind, FuncId, Program, Ty, TyId, TypeTable,
     const_intrinsics::int_compare, types_util::underlying,
 };
+pub(super) use keyed::Keyed;
 
 /// A value. Types are known from the outside, so values of refinement types look like those of the type below.
 #[derive(Clone, Debug)]
@@ -20,19 +22,65 @@ pub(super) enum Value {
     /// `float`, `float32` and dimensions.
     Float(f64),
     Char(char),
-    Str(Rc<str>),
+    Str(Arc<str>),
     Color(u32),
     /// A struct or tuple.
-    Parts(Rc<Vec<Value>>),
-    Variant(u32, Rc<Vec<Value>>),
+    Parts(Many),
+    Variant(u32, Many),
     None,
-    Some(Rc<Value>),
-    /// A list, or a set in the order its items were added.
-    List(Rc<Vec<Value>>),
-    /// In the order keys were added.
-    Map(Rc<Vec<(Value, Value)>>),
-    Func(FuncId, Rc<Vec<Value>>),
+    Some(Arc<Value>),
+    List(Many),
+    Set(Arc<Keyed<()>>),
+    Map(Arc<Keyed<Value>>),
+    Func(FuncId, Many),
 }
+
+/// Values next to each other, shared and copied when changed.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Many(Arc<Vec<Value>>);
+
+impl std::ops::Deref for Many {
+    type Target = Vec<Value>;
+    fn deref(&self) -> &Vec<Value> {
+        &self.0
+    }
+}
+
+impl From<Vec<Value>> for Many {
+    fn from(values: Vec<Value>) -> Self {
+        Self(Arc::new(values))
+    }
+}
+
+impl Many {
+    /// Whether changing it copies it first.
+    pub fn is_shared(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
+
+    pub fn change(&mut self) -> &mut Vec<Value> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+/// A program can put values into each other as deep as it likes, and letting go of one inside of the other would use up the stack.
+impl Drop for Many {
+    fn drop(&mut self) {
+        let Some(values) = Arc::get_mut(&mut self.0) else {
+            return;
+        };
+        if !values.iter().any(Value::holds_others) {
+            return;
+        }
+        let mut open = std::mem::take(values);
+        while let Some(value) = open.pop() {
+            value.take_apart(&mut open);
+        }
+    }
+}
+
+/// Values further inside than this are not written down, because no pass expects expressions like that.
+const DEEPEST: u32 = 100;
 
 impl Value {
     pub fn text(text: impl AsRef<str>) -> Self {
@@ -40,62 +88,61 @@ impl Value {
     }
 
     pub fn list(items: Vec<Self>) -> Self {
-        Self::List(Rc::new(items))
+        Self::List(items.into())
+    }
+
+    /// The items of a set, of which equal ones count once.
+    pub fn set(items: impl IntoIterator<Item = Self>) -> Self {
+        let mut set = Keyed::default();
+        for item in items {
+            if set.find(&item).is_none() {
+                set.insert(item, ());
+            }
+        }
+        Self::Set(Arc::new(set))
     }
 
     pub fn option(value: Option<Self>) -> Self {
-        value.map_or(Self::None, |v| Self::Some(Rc::new(v)))
+        value.map_or(Self::None, |v| Self::Some(Arc::new(v)))
     }
 
-    /// Structural equality, or `None` for values that have none that is certain here: the order of maps and sets, and functions.
-    pub fn equals(&self, other: &Self) -> Option<bool> {
-        let all = |a: &[Self], b: &[Self]| {
-            if a.len() != b.len() {
-                return Some(false);
-            }
-            // An uncertain part must not hide behind a difference found earlier, or the answer would depend on the order.
-            let parts: Option<Vec<bool>> = a.iter().zip(b).map(|(a, b)| a.equals(b)).collect();
-            Some(parts?.into_iter().all(|same| same))
-        };
-        match (self, other) {
-            (Self::Void, Self::Void) | (Self::None, Self::None) => Some(true),
-            (Self::Bool(a), Self::Bool(b)) => Some(a == b),
-            (Self::Int(a), Self::Int(b)) => Some(a == b),
-            (Self::Float(a), Self::Float(b)) => Some(a == b),
-            (Self::Char(a), Self::Char(b)) => Some(a == b),
-            (Self::Str(a), Self::Str(b)) => Some(a == b),
-            (Self::Color(a), Self::Color(b)) => Some(a == b),
-            (Self::Parts(a), Self::Parts(b)) | (Self::List(a), Self::List(b)) => all(a, b),
-            (Self::Variant(a, p), Self::Variant(b, q)) => {
-                if a == b {
-                    all(p, q)
-                } else {
-                    Some(false)
+    fn holds_others(&self) -> bool {
+        matches!(
+            self,
+            Self::Parts(_)
+                | Self::Variant(..)
+                | Self::Some(_)
+                | Self::List(_)
+                | Self::Set(_)
+                | Self::Map(_)
+                | Self::Func(..)
+        )
+    }
+
+    /// Lets go of a value. Those in it that nobody else has are left in `open`.
+    fn take_apart(mut self, open: &mut Vec<Self>) {
+        match &mut self {
+            Self::Parts(many) | Self::Variant(_, many) | Self::List(many) | Self::Func(_, many) => {
+                if let Some(values) = Arc::get_mut(&mut many.0) {
+                    open.append(values);
                 }
             }
-            (Self::Some(a), Self::Some(b)) => a.equals(b),
-            (Self::Some(_), Self::None) | (Self::None, Self::Some(_)) => Some(false),
-            _ => None,
-        }
-    }
-
-    /// Whether these can't be told apart, not even by the sign of a zero.
-    pub fn same(&self, other: &Self) -> bool {
-        let all =
-            |a: &[Self], b: &[Self]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same(b));
-        match (self, other) {
-            (Self::Float(a), Self::Float(b)) => a.to_bits() == b.to_bits(),
-            (Self::Parts(a), Self::Parts(b)) | (Self::List(a), Self::List(b)) => all(a, b),
-            (Self::Variant(a, p), Self::Variant(b, q)) => a == b && all(p, q),
-            (Self::Func(a, p), Self::Func(b, q)) => a == b && all(p, q),
-            (Self::Some(a), Self::Some(b)) => a.same(b),
-            (Self::Map(a), Self::Map(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .zip(b.iter())
-                        .all(|(a, b)| a.0.same(&b.0) && a.1.same(&b.1))
+            Self::Set(set) => {
+                if let Some(set) = Arc::get_mut(set) {
+                    open.extend(set.take().into_iter().map(|(key, ())| key));
+                }
             }
-            _ => self.equals(other) == Some(true),
+            Self::Map(map) => {
+                if let Some(map) = Arc::get_mut(map) {
+                    open.extend(map.take().into_iter().flat_map(|(key, value)| [key, value]));
+                }
+            }
+            Self::Some(value) => {
+                if let Some(value) = Arc::get_mut(value) {
+                    open.push(std::mem::replace(value, Self::Void));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -107,7 +154,8 @@ impl Value {
                 parts.iter().all(Self::is_data)
             }
             Self::Some(v) => v.is_data(),
-            Self::Map(entries) => entries.iter().all(|(k, v)| k.is_data() && v.is_data()),
+            // Functions can't be keys.
+            Self::Map(entries) => entries.iter().all(|(_, v)| v.is_data()),
             _ => true,
         }
     }
@@ -126,50 +174,18 @@ impl Value {
         Some(int_compare(op, order))
     }
 
-    /// Whether this can be a key of a map or an item of a set with no doubt about which keys are the same.
-    pub fn is_plain_key(&self) -> bool {
-        match self {
-            Self::Bool(_) | Self::Int(_) | Self::Char(_) | Self::Str(_) | Self::Color(_) => true,
-            Self::Parts(parts) | Self::Variant(_, parts) => parts.iter().all(Self::is_plain_key),
-            Self::None => true,
-            Self::Some(v) => v.is_plain_key(),
-            _ => false,
-        }
-    }
-
-    /// Hashes a plain key, the same for equal ones. Says whether it is one.
-    fn hash_plain(&self, hasher: &mut DefaultHasher) -> bool {
-        std::mem::discriminant(self).hash(hasher);
-        match self {
-            Self::Bool(b) => b.hash(hasher),
-            Self::Int(i) => i.hash(hasher),
-            Self::Char(c) => c.hash(hasher),
-            Self::Str(s) => s.hash(hasher),
-            Self::Color(c) => c.hash(hasher),
-            Self::None => {}
-            Self::Some(v) => return v.hash_plain(hasher),
-            Self::Parts(parts) => return parts.iter().all(|p| p.hash_plain(hasher)),
-            Self::Variant(case, parts) => {
-                case.hash(hasher);
-                return parts.iter().all(|p| p.hash_plain(hasher));
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    /// How many expressions it takes to write this down, or `None` when it's more than `most`.
+    /// How many expressions it takes to write this down, or `None` when it's more than `most` or they would be too deep inside each other.
     pub fn size(&self, most: usize) -> Option<usize> {
         let mut left = most;
-        self.count(&mut left).then(|| most - left)
+        self.count(&mut left, DEEPEST).then(|| most - left)
     }
 
-    fn count(&self, left: &mut usize) -> bool {
+    fn count(&self, left: &mut usize, deep: u32) -> bool {
         let own = match self {
             Self::Str(s) => 1 + s.len() / 32,
             _ => 1,
         };
-        let Some(rest) = left.checked_sub(own) else {
+        let (Some(rest), Some(deep)) = (left.checked_sub(own), deep.checked_sub(1)) else {
             return false;
         };
         *left = rest;
@@ -177,9 +193,12 @@ impl Value {
             Self::Parts(parts)
             | Self::Variant(_, parts)
             | Self::List(parts)
-            | Self::Func(_, parts) => parts.iter().all(|p| p.count(left)),
-            Self::Some(v) => v.count(left),
-            Self::Map(entries) => entries.iter().all(|(k, v)| k.count(left) && v.count(left)),
+            | Self::Func(_, parts) => parts.iter().all(|p| p.count(left, deep)),
+            Self::Some(v) => v.count(left, deep),
+            Self::Set(items) => items.iter().all(|(k, ())| k.count(left, deep)),
+            Self::Map(entries) => entries
+                .iter()
+                .all(|(k, v)| k.count(left, deep) && v.count(left, deep)),
             _ => true,
         }
     }
@@ -193,65 +212,22 @@ pub(super) fn from_expr(program: &Program, e: &Expr) -> Option<Value> {
         ExprKind::Const(c) => from_const(program, c, e.ty),
         ExprKind::None => Value::None,
         ExprKind::Some(v) | ExprKind::Convert(Conversion::Wrap, v) => {
-            Value::Some(Rc::new(from_expr(v)?))
+            Value::Some(Arc::new(from_expr(v)?))
         }
-        ExprKind::Struct(parts) | ExprKind::Tuple(parts) => Value::Parts(Rc::new(all(parts)?)),
-        ExprKind::Variant(case, parts) => Value::Variant(*case, Rc::new(all(parts)?)),
+        ExprKind::Struct(parts) | ExprKind::Tuple(parts) => Value::Parts(all(parts)?.into()),
+        ExprKind::Variant(case, parts) => Value::Variant(*case, all(parts)?.into()),
         ExprKind::Convert(Conversion::Refine, v) => from_expr(v)?,
-        ExprKind::Closure(func, captures) => Value::Func(*func, Rc::new(all(captures)?)),
-        ExprKind::List(items) => {
-            let items = all(items)?;
-            if is_set(program, e.ty) {
-                let firsts = firsts(&items)?;
-                let items = items.into_iter().zip(firsts).enumerate();
-                let kept = items.filter(|(i, (_, first))| i == first);
-                return Some(Value::list(kept.map(|(_, (item, _))| item).collect()));
-            }
-            Value::list(items)
-        }
+        ExprKind::Closure(func, captures) => Value::Func(*func, all(captures)?.into()),
+        ExprKind::List(items) if is_set(program, e.ty) => Value::set(all(items)?),
+        ExprKind::List(items) => Value::list(all(items)?),
         ExprKind::Map(entries) => {
-            let keys: Vec<Value> =
-                (entries.iter().map(|(k, _)| from_expr(k))).collect::<Option<_>>()?;
-            let firsts = firsts(&keys)?;
-            // Where each one ended up.
-            let mut places = Vec::with_capacity(keys.len());
-            let mut map: Vec<(Value, Value)> = Vec::with_capacity(keys.len());
-            for (i, (key, (_, value))) in keys.into_iter().zip(entries).enumerate() {
-                let value = from_expr(value)?;
-                if firsts[i] == i {
-                    places.push(map.len());
-                    map.push((key, value));
-                } else {
-                    let place = places[firsts[i]];
-                    places.push(place);
-                    map[place].1 = value;
-                }
-            }
-            Value::Map(Rc::new(map))
+            let entries = entries
+                .iter()
+                .map(|(k, v)| Some((from_expr(k)?, from_expr(v)?)));
+            Value::Map(Arc::new(entries.collect::<Option<_>>()?))
         }
         _ => return None,
     })
-}
-
-/// For each key of a map or item of a set, the position of the first one equal to it. `None` when there is doubt about some.
-fn firsts(keys: &[Value]) -> Option<Vec<usize>> {
-    let mut known: HashMap<u64, Vec<usize>> = HashMap::with_capacity(keys.len());
-    let mut firsts = Vec::with_capacity(keys.len());
-    for (i, key) in keys.iter().enumerate() {
-        let mut hasher = DefaultHasher::new();
-        if !key.hash_plain(&mut hasher) {
-            return None;
-        }
-        let candidates = known.entry(hasher.finish()).or_default();
-        let first = candidates
-            .iter()
-            .find(|c| keys[**c].equals(key) == Some(true));
-        firsts.push(first.copied().unwrap_or(i));
-        if first.is_none() {
-            candidates.push(i);
-        }
-    }
-    Some(firsts)
 }
 
 pub(super) fn from_const(program: &Program, c: &Const, ty: TyId) -> Value {
@@ -313,8 +289,15 @@ pub(super) fn to_expr(program: &Program, value: &Value, ty: TyId, span: Span) ->
             let inner = to_expr(program, v, *inner, span)?;
             e(ExprKind::Some(Box::new(inner)))
         }
-        (Value::List(items), Ty::List(item) | Ty::Set(item)) => {
+        (Value::List(items), Ty::List(item)) => {
             e(ExprKind::List(each(items, &mut std::iter::repeat(*item))?))
+        }
+        (Value::Set(items), Ty::Set(item)) => {
+            let items = items
+                .iter()
+                .map(|(k, ())| to_expr(program, k, *item, span))
+                .collect::<Option<_>>()?;
+            e(ExprKind::List(items))
         }
         (Value::Map(entries), Ty::Map(key, item)) => {
             let entries = entries

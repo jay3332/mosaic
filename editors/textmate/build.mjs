@@ -552,7 +552,7 @@ const repository = {
         [re`${START}(?:await|spawn)\b`, 'keyword.control.flow.async'],
         [re`${START}(?:in|is)\b`, 'keyword.operator.expression'],
         [re`${START}(?:export|async)\b`, 'storage.modifier'],
-        [re`${START}(?:static|mutating|pure|intrinsic)${NAME_AHEAD}`, 'storage.modifier'],
+        [re`${START}(?:private|static|mutating|pure|intrinsic)${NAME_AHEAD}`, 'storage.modifier'],
         [re`${START}(?:bind|raw)${VALUE_AHEAD}`, 'storage.modifier'],
         [re`${START}when${VALUE_AHEAD}`, 'keyword.control.conditional'],
         [re`${START}expect(?:(?=\()|${VALUE_AHEAD})`, 'keyword.other.expect'],

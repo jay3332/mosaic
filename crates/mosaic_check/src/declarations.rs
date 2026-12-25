@@ -56,6 +56,7 @@ fn circle(
 
 impl<'a> Checker<'a> {
     pub fn declarations(&mut self) {
+        self.codable_structs();
         let mut wrong: Set<ExtendId> = Set::default();
         for id in (0..self.extends.len()).map(|i| ExtendId(i as u32)) {
             if self.extends[id].implements.is_some() && !self.implementation(id) {
@@ -91,6 +92,13 @@ impl<'a> Checker<'a> {
         let trait_name = self.program.traits[of].name;
         let shown = self.show(ty);
         if let Some(structural) = Structural::of(of) {
+            if structural == Structural::Codable
+                && ast.members.is_empty()
+                && self.codable_block(block, trait_span)
+            {
+                self.extends[block].implements = None;
+                return false;
+            }
             let env = Env {
                 module,
                 generics: self.extends[block].generics.clone().into(),
@@ -149,7 +157,7 @@ impl<'a> Checker<'a> {
         for member in &ast.members {
             let name = match member {
                 TypeMember::Func(f) => f.name,
-                TypeMember::Const(_, c) => c.name,
+                TypeMember::Const { decl: c, .. } => c.name,
                 TypeMember::Computed { name, .. } => *name,
             };
             let known = methods.iter().any(|m| self.sig(*m).name == name.name);
@@ -220,7 +228,7 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|m| match m {
                 TypeMember::Func(f) => f.span.end,
-                TypeMember::Const(_, c) => c.value.span.end,
+                TypeMember::Const { decl: c, .. } => c.value.span.end,
                 TypeMember::Computed { ty, value, .. } => {
                     value.as_ref().map_or(ty.span.end, |v| v.span.end)
                 }
@@ -842,10 +850,19 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Where a member can be seen.
+    fn seen(&self, member: &Member) -> Visibility {
+        let extend = &self.extends[member.of];
+        match member.is_private {
+            true => Visibility::Module(extend.module),
+            false => extend.seen,
+        }
+    }
+
     /// Whether two members can be seen in one place.
     fn can_meet(&self, a: &Member, b: &Member) -> bool {
         use Visibility as V;
-        match (self.extends[a.of].seen, self.extends[b.of].seen) {
+        match (self.seen(a), self.seen(b)) {
             (V::Everywhere, _) | (_, V::Everywhere) => true,
             (V::Package(p), V::Package(q)) => p == q,
             (V::Module(m), V::Module(n)) => m == n,
