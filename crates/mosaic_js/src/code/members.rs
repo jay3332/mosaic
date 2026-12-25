@@ -309,6 +309,10 @@ impl<'p> Gen<'p> {
                 let value = self.service_cell(*service, *i);
                 cells.bind(id, value);
             }
+            CellKind::Environment(fact) if *fact == "locale" => {
+                let value = self.locale_cell(id, cell.ty, name);
+                cells.bind(id, value);
+            }
             CellKind::Prop
             | CellKind::Item
             | CellKind::Bound

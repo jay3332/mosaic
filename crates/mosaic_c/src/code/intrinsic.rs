@@ -93,12 +93,19 @@ pub(crate) const STOPS: Fx = Fx {
 
 impl<'p> Fun<'_, 'p> {
     /// Evaluates arguments that are only looked at.
-    fn looked(&mut self, args: &'p [Expr]) -> Vec<Val> {
+    pub(crate) fn looked(&mut self, args: &'p [Expr]) -> Vec<Val> {
         let wants: Vec<_> = args.iter().map(|a| (a, Want::Lent)).collect();
         self.operands(&wants)
     }
 
-    fn call_of(&mut self, function: &str, vals: &[Val], more: &str, ty: TyId, fx: Fx) -> Val {
+    pub(crate) fn call_of(
+        &mut self,
+        function: &str,
+        vals: &[Val],
+        more: &str,
+        ty: TyId,
+        fx: Fx,
+    ) -> Val {
         let texts: Vec<&str> = vals.iter().map(|v| v.text.as_str()).collect();
         let fx = vals.iter().fold(fx, |fx, v| v.fx.and(fx));
         self.called(format!("{function}({}{more})", texts.join(", ")), ty, fx)
@@ -115,6 +122,9 @@ impl<'p> Fun<'_, 'p> {
             let vals = self.looked(args);
             let at = format!(", {}", self.cx.at(e.span));
             return self.call_of(function, &vals, &at, e.ty, STOPS);
+        }
+        if let Some(val) = self.locale_intrinsic(name, args, e) {
+            return val;
         }
         match name {
             "char.code" => self.cast("int32_t", &args[0]),

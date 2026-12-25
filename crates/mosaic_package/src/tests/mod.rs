@@ -192,6 +192,7 @@ fn a_whole_manifest() {
 name = "mail"
 version = "1.2.0"
 source = "app"
+language = "de"
 
 [dependencies]
 charts = { git = "https://github.com/ana/charts", version = "2.1" }
@@ -210,6 +211,9 @@ static = false
     assert_eq!(manifest.name, "mail");
     assert_eq!(manifest.version, Version::new(1, 2, 0));
     assert_eq!(manifest.source, "app");
+    let (language, at) = manifest.language.unwrap();
+    let place = &text[at.start as usize..at.end as usize];
+    assert_eq!((&*language, place), ("de", "\"de\""));
     let names: Vec<&str> = manifest.dependencies.iter().map(|one| &*one.name).collect();
     assert_eq!(names, ["charts", "shared"]);
     assert!(matches!(
@@ -245,6 +249,18 @@ fn mistakes_in_manifests() {
             "license = \"MIT\"",
             "license",
             "`license` has no meaning here",
+            None,
+        ),
+        (
+            "languages = \"de\"",
+            "languages",
+            "`languages` has no meaning here",
+            Some("language = \"de\""),
+        ),
+        (
+            "language = [\"de\"]",
+            "[\"de\"]",
+            "this should be a string, but it is a list",
             None,
         ),
         (

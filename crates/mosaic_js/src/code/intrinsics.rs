@@ -105,7 +105,7 @@ impl<'p> Gen<'p> {
     pub(super) fn intrinsic(
         &mut self,
         name: &str,
-        args: Vec<js::Expr>,
+        mut args: Vec<js::Expr>,
         types: &[TyId],
         ret: TyId,
         known: Known,
@@ -117,6 +117,9 @@ impl<'p> Gen<'p> {
         let in_test = (self.options.entry == Entry::Tests).then(|| in_test(name));
         if let Some(same) = in_test.flatten().or_else(|| direct(name)) {
             return self.call(same, args, at);
+        }
+        if let Some(text) = self.locale_intrinsic(name, &mut args, at) {
+            return text;
         }
         let int = js::Expr::int;
         let binary = js::Expr::binary;
@@ -522,6 +525,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "uint8.clamped" => "byte",
         "float.parse" => "parseFloat64",
         "float.fixed" => "fixed",
+        "decimal" => "decimal",
         "saturating_add" => "satAdd",
         "saturating_sub" => "satSub",
         "print" => "print",

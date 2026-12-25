@@ -13,7 +13,9 @@ use mosaic_base::{FileId, Idx, IndexVec};
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Ty, effects};
+use mosaic_ir::{
+    Const, Expr, ExprKind, Func, FuncBody, FuncId, Local, Optimize, Program, Ty, effects,
+};
 
 /// Names what the test can't compare: what the stand-in for the library in C doesn't do right.
 fn is_faked(name: &str) -> bool {
@@ -22,8 +24,111 @@ fn is_faked(name: &str) -> bool {
         .any(|start| name.starts_with(start))
 }
 
-/// Compares pure functions of a project, only those of one file if there is one. `None` when the project has mistakes.
-fn compare(project: &Project, file: Option<FileId>, many: usize) -> Result<usize, String> {
+/// The languages of every program here.
+const LANGUAGES: &[&str] = &[
+    "en", "de", "fr", "pl", "pt-PT", "ru", "ar", "fa", "hi", "ja", "zh-Hant", "my",
+];
+
+/// Arguments that functions about languages are made for. Any other text says little about them.
+const KNOWN: &[(&str, &[&str])] = &[
+    (
+        "tag",
+        &[
+            "en",
+            "en-GB",
+            "en-IN",
+            "de",
+            "de-AT",
+            "de-CH",
+            "fr-CA",
+            "pl",
+            "pt-PT",
+            "ru",
+            "ar-EG",
+            "ar-MA",
+            "fa",
+            "hi",
+            "ja",
+            "zh-Hant-HK",
+            "my",
+            "en-US-u-hc-h23",
+            "de-u-fw-sun",
+            "es-MX",
+            "no language",
+        ],
+    ),
+    (
+        "number",
+        &[
+            "0",
+            "1",
+            "2",
+            "5",
+            "11",
+            "21",
+            "1234.5",
+            "-1234567.891",
+            "0.07",
+            "999999",
+            "123456789012",
+            "Infinity",
+        ],
+    ),
+    ("part", &["0", "0.5", "1", "-0.123", "12.3456"]),
+    (
+        "currency",
+        &["EUR", "USD", "JPY", "KWD", "CHF", "INR", "XXX"],
+    ),
+    (
+        "unit",
+        &["km", "kg", "h", "MB", "celsius", "km/h", "no unit"],
+    ),
+    (
+        "text",
+        &[
+            "1,234.5", "1.234,5", "1 234,5", "-12", "١٢٣", "12a", "", "(3.5)",
+        ],
+    ),
+];
+
+/// An argument for a parameter of a function about languages.
+fn argument(rng: &mut Rng, program: &Program, refined: &Refined, l: &Local) -> Option<Expr> {
+    let pick = |rng: &mut Rng, name: &str| {
+        let known = KNOWN.iter().find(|(known, _)| *known == name)?.1;
+        Some(ExprKind::Const(Const::Str((*rng.pick(known)).into())))
+    };
+    let kind = match program.types.get(l.ty) {
+        Ty::Str => pick(rng, l.name.as_str()),
+        Ty::Struct(id, _) if program.structs[*id].name == "Locale" => {
+            let ty = program.structs[*id].fields[0].ty;
+            pick(rng, "tag").map(|tag| ExprKind::Struct(vec![Expr::new(tag, ty, l.span)]))
+        }
+        _ => None,
+    };
+    match kind {
+        Some(kind) => Some(Expr::new(kind, l.ty, l.span)),
+        None => random(rng, program, refined, l.ty, 0),
+    }
+}
+
+/// Whether a function gets a locale.
+fn is_about_languages(program: &Program, f: &Func) -> bool {
+    f.locals.iter().take(f.params as usize).any(|l| {
+        l.name == "tag"
+            || matches!(program.types.get(l.ty), Ty::Struct(id, _) if program.structs[*id].name == "Locale")
+    })
+}
+
+/// Which functions to compare.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Which {
+    All,
+    Of(FileId),
+    AboutLanguages,
+}
+
+/// Compares pure functions of a project. `None` when the project has mistakes.
+fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String> {
     let checked = mosaic_check::check(project);
     if !checked.is_ok() {
         return Err(checked
@@ -32,8 +137,10 @@ fn compare(project: &Project, file: Option<FileId>, many: usize) -> Result<usize
             .map(|d| format!("{}: {}\n", d.code, d.message))
             .collect());
     }
+    let mut program = checked.program;
+    program.languages = LANGUAGES.iter().map(|tag| (*tag).into()).collect();
     let program = mono_with(
-        checked.program,
+        program,
         &MonoOptions {
             keep_all: true,
             ..MonoOptions::default()
@@ -65,7 +172,11 @@ fn compare(project: &Project, file: Option<FileId>, many: usize) -> Result<usize
         .iter_enumerated()
         .filter(|(id, f)| {
             is_plain(*id, f)
-                && file.is_none_or(|file| f.span.file == file)
+                && match which {
+                    Which::All => true,
+                    Which::Of(file) => f.span.file == file,
+                    Which::AboutLanguages => is_about_languages(&program, f),
+                }
                 && !is_faked(f.name.as_str())
                 && f.name.as_str().contains(&only)
                 && !matches!(program.types.get(f.ret), Ty::Func { .. } | Ty::Never)
@@ -82,7 +193,13 @@ fn compare(project: &Project, file: Option<FileId>, many: usize) -> Result<usize
         for _ in 0..count {
             let args: Option<Vec<Expr>> = f.locals.raw[..f.params as usize]
                 .iter()
-                .map(|l| random(&mut rng, &program, &refined, l.ty, 0))
+                .map(|l| {
+                    if is_about_languages(&program, &f) {
+                        argument(&mut rng, &program, &refined, l)
+                    } else {
+                        random(&mut rng, &program, &refined, l.ty, 0)
+                    }
+                })
                 .collect();
             let Some(args) = args else { break };
             let body = Expr::new(ExprKind::Call(func, Vec::new(), args), f.ret, f.span);
@@ -157,10 +274,24 @@ fn functions_of_the_library() {
     let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/std.mos"))
         .expect("the file");
     project.add_file(app, "main.mos", source.as_str());
-    let count = compare(&project, None, setting("MOSAIC_CASES", 12))
+    let count = compare(&project, Which::All, setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
     assert!(
         count > 400 || std::env::var_os("MOSAIC_ONLY").is_some(),
+        "only {count} functions"
+    );
+}
+
+/// The interpreter has whole tables, and the C program what is packed for it.
+#[test]
+fn texts_in_many_languages() {
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    project.add_file(app, "main.mos", "");
+    let count =
+        compare(&project, Which::AboutLanguages, 100).unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(
+        count > 30 || std::env::var_os("MOSAIC_ONLY").is_some(),
         "only {count} functions"
     );
 }
@@ -180,7 +311,7 @@ fn functions_of_the_examples() {
         let mut project = Project::new();
         let app = project.add_package("app", "");
         let file = project.add_file(app, "main.mos", source.as_str());
-        match compare(&project, Some(file), 4 * setting("MOSAIC_CASES", 12)) {
+        match compare(&project, Which::Of(file), 4 * setting("MOSAIC_CASES", 12)) {
             Ok(count) => println!("{}: {count} functions", path.display()),
             Err(errors) => println!("{} has mistakes: {errors}", path.display()),
         }

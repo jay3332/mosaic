@@ -330,6 +330,7 @@ impl<'a> Checker<'a> {
             self.idle_watches();
             self.component_rules();
             self.primitive_rules();
+            self.languages();
         }
         self.index.finish();
         self.finish_diagnostics();

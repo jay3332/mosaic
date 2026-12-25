@@ -455,8 +455,9 @@ impl<W: Write> Server<W> {
         if !self.client.watches_files {
             return Ok(());
         }
+        let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
         let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock}" }],
+            "watchers" => vec![obj! { "globPattern" => files }],
         };
         let registration = obj! {
             "id" => "mosaic-files",

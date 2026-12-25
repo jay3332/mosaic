@@ -261,6 +261,13 @@ fn numbers() {
     check("numbers", &Project::single("numbers.mos", source));
 }
 
+/// Numbers, dates, times, units and lists in many languages.
+#[test]
+fn locale() {
+    let source = functions_of_tests(include_str!(library!("locale.mos")));
+    check("locale", &Project::single("locale.mos", source));
+}
+
 #[test]
 fn collections() {
     let source = functions_of_tests(include_str!(library!("collections.mos")));

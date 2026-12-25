@@ -1,0 +1,227 @@
+//! The language and region that a program writes for, and numbers, units and lists as people write them there.
+//!
+//! `"$n"` is the plain form, for machines and the same everywhere. `n.text()` is the one for people: `1,234.5`, `1.234,5`, `1 234,5`.
+
+/// A language, often with a region: how numbers, dates and lists are written.
+///
+/// `locale` is the one that counts where it is read. `provide locale = Locale.of("de") { … }` changes it for a part of the window.
+export struct Locale {
+  /// `en`, `de-AT`, `zh-Hant-HK`. What somebody has set on the computer comes after `-u-`: `en-US-u-hc-h23` with 24 hours.
+  tag: string
+
+  /// What `locale` is.
+  static intrinsic func current() -> Locale
+  /// The nearest one that the program has. For `de-AT` that is `de-AT` if the program speaks German, and otherwise its own language with
+  /// the numbers and dates of Austria.
+  static func of(tag: string) -> Locale = Locale(locale_tag(tag))
+
+  /// `de` of `de-AT`.
+  computed language: string = tag.split("-")[0]
+  /// `AT` of `de-AT`. `none` if there is only a language.
+  computed region: string? =
+    tag.split("-").drop(1).take_while(p => p != "u").find(p => p.count == 2 || p.chars()[0].is_digit())
+  /// What those who speak it call it: `Deutsch`, `Français (Belgique)`.
+  computed name: string = locale_name(tag)
+  /// Lines begin on the right, as in Arabic and Hebrew.
+  computed right_to_left: bool = locale_right_to_left(tag)
+  /// `18:05` and not `6:05 PM`.
+  computed has_24_hours: bool = locale_has_24_hours(tag)
+  /// What weeks begin with in a calendar.
+  computed first_weekday: Weekday = Weekday.cases[locale_first_weekday(tag)]
+  /// A day on which most people there are free.
+  func is_weekend(day: Weekday) -> bool = locale_is_weekend(day.number, tag)
+
+  /// Reads a number as people there type it: `1.234,5` in German. `none` when it isn't one.
+  func number(text: string) -> float? = float.parse(read_number(text, tag)?)
+}
+
+/// The language and region of a part of the window. Without a `provide` it is the one that fits the person best.
+export context locale: Locale = Locale.current()
+
+/// How much room a word takes.
+export enum TextLength {
+  /// `Monday`, `3 kilometers`, `2 hours`
+  case long
+  /// `Mon`, `3 km`, `2 hr`
+  case short
+  /// `M`, `3km`, `2h`, where nothing else fits.
+  case narrow
+
+  computed number: int = match self {
+    case long => 0
+    case short => 1
+    case narrow => 2
+  }
+}
+
+/// How a list in a sentence is joined.
+export enum Listing {
+  /// `A, B, and C`
+  case and
+  /// `A, B, or C`
+  case or
+}
+
+/// What a number with a unit counts. It is written as it is: `5.0.unit(.mile)` is never changed to kilometers.
+export enum Measure {
+  case millimeter  case centimeter  case meter  case kilometer  case inch  case foot  case yard  case mile  case nautical_mile
+  case milligram  case gram  case kilogram  case tonne  case ounce  case pound
+  case milliliter  case centiliter  case liter  case fluid_ounce  case cup  case pint  case gallon
+  case square_meter  case square_kilometer  case hectare  case square_foot  case acre
+  case celsius  case fahrenheit
+  case kilometer_per_hour  case meter_per_second  case mile_per_hour  case knot
+  case kilocalorie  case kilojoule  case kilowatt_hour  case watt  case kilowatt  case volt  case hertz  case bar  case hectopascal
+  case byte  case kilobyte  case megabyte  case gigabyte  case terabyte
+  case degree
+
+  /// What the tables of languages call it.
+  computed key: string = match self {
+    case millimeter => "mm"
+    case centimeter => "cm"
+    case meter => "m"
+    case kilometer => "km"
+    case inch => "in"
+    case foot => "ft"
+    case yard => "yd"
+    case mile => "mi"
+    case nautical_mile => "nmi"
+    case milligram => "mg"
+    case gram => "g"
+    case kilogram => "kg"
+    case tonne => "t"
+    case ounce => "oz"
+    case pound => "lb"
+    case milliliter => "ml"
+    case centiliter => "cl"
+    case liter => "l"
+    case fluid_ounce => "floz"
+    case cup => "cup"
+    case pint => "pt"
+    case gallon => "gal"
+    case square_meter => "m2"
+    case square_kilometer => "km2"
+    case hectare => "ha"
+    case square_foot => "ft2"
+    case acre => "ac"
+    case celsius => "c"
+    case fahrenheit => "f"
+    case kilometer_per_hour => "kmh"
+    case meter_per_second => "ms"
+    case mile_per_hour => "mph"
+    case knot => "kn"
+    case kilocalorie => "kcal"
+    case kilojoule => "kj"
+    case kilowatt_hour => "kwh"
+    case watt => "w"
+    case kilowatt => "kw"
+    case volt => "v"
+    case hertz => "hz"
+    case bar => "bar"
+    case hectopascal => "hpa"
+    case byte => "b"
+    case kilobyte => "kb"
+    case megabyte => "mb"
+    case gigabyte => "gb"
+    case terabyte => "tb"
+    case degree => "deg"
+  }
+}
+
+export extend int {
+  /// As people write it: `1,234`.
+  func text() -> string = number_text("$self", Locale.current().tag)
+  /// Short, for little room: `1.2M`, `1,2 Mio.`.
+  func compact() -> string = compact_text("$self", Locale.current().tag)
+  /// As a price in a currency, by its code: `(12).money("EUR")` is `€12.00`.
+  func money(currency: string, digits: int? = none) -> string = float(self).money(currency, digits: digits)
+  /// With a unit: `(3).unit(.kilometer)` is `3 km`.
+  func unit(unit: Measure, length: TextLength = .short) -> string =
+    unit_text("$self", unit.key, length.number, Locale.current().tag)
+}
+
+export extend int64 {
+  /// As people write it: `1,234`.
+  func text() -> string = number_text("$self", Locale.current().tag)
+  /// Short, for little room: `1.2M`, `1,2 Mio.`.
+  func compact() -> string = compact_text("$self", Locale.current().tag)
+}
+
+export extend float {
+  /// As people write it: `1,234.5`. With up to three digits after the point, or with exactly `digits`.
+  func text(digits: int? = none) -> string = number_text(plain(self, digits, 3), Locale.current().tag)
+  /// Short, for little room: `1.2M`, `1,2 Mio.`.
+  func compact() -> string = compact_text(plain(self, none, 3), Locale.current().tag)
+  /// As a price in a currency, by its code: `12.5.money("EUR")` is `€12.50`. With as many digits as the currency has, or with `digits`.
+  func money(currency: string, digits: int? = none) -> string =
+    money_text(self.fixed(digits ?? money_digits(currency)), currency, Locale.current().tag)
+  /// With a unit: `80.0.unit(.kilometer_per_hour)` is `80 km/h`.
+  func unit(unit: Measure, digits: int? = none, length: TextLength = .short) -> string =
+    unit_text(plain(self, digits, 3), unit.key, length.number, Locale.current().tag)
+}
+
+export extend Ratio {
+  /// As people write it: `45%`, `45 %`. With up to one digit after the point, or with exactly `digits`.
+  func text(digits: int? = none) -> string =
+    percent_text(plain(float(self), digits.map(d => d + 2), 3), Locale.current().tag)
+}
+
+export extend ByteSize {
+  /// In the unit that fits, with up to one digit after the point: `1.2 MB`.
+  func text(length: TextLength = .short) -> string {
+    let bytes = self / 1kb * 1000.0
+    let size = bytes.abs()
+    return if size < 999.5 {
+      bytes.unit(.byte, digits: 0, length: length)
+    } else if size < 999500.0 {
+      in_unit(bytes / 1e3, .kilobyte, length)
+    } else if size < 999.5e6 {
+      in_unit(bytes / 1e6, .megabyte, length)
+    } else if size < 999.5e9 {
+      in_unit(bytes / 1e9, .gigabyte, length)
+    } else {
+      in_unit(bytes / 1e12, .terabyte, length)
+    }
+  }
+}
+
+export extend Duration {
+  /// In words, with up to so many units: `2 hr, 5 min`. Under ten seconds it has a digit after the point: `1.5 sec`.
+  func text(units: int = 2, length: TextLength = .short) -> string =
+    duration_text(self / 1ms, units, length.number, Locale.current().tag)
+}
+
+export extend List<string> {
+  /// In a sentence: `A, B, and C`.
+  func listed(join: Listing = .and) -> string = list_text(self, join is .or, Locale.current().tag)
+}
+
+/// Three digits are enough for a size: `1.2 MB`, `12 MB`, `120 MB`.
+func in_unit(value: float, unit: Measure, length: TextLength) -> string =
+  unit_text(plain(value, none, if value.abs() < 9.95 { 1 } else { 0 }), unit.key, length.number, Locale.current().tag)
+
+/// With exactly `digits` after the point, or without zeros at the end and with up to `most`.
+func plain(value: float, digits: int?, most: int) -> string =
+  if let exactly = digits { value.fixed(exactly) } else { decimal(value, most) }
+
+// What follows gets numbers in the plain form, which leaves no doubt about how they are rounded, and the tag of a locale.
+
+/// With up to `digits` after the point, and no zeros at the end: `2.5`.
+intrinsic func decimal(value: float, digits: int) -> string
+intrinsic func number_text(number: string, tag: string) -> string
+intrinsic func percent_text(part: string, tag: string) -> string
+intrinsic func compact_text(number: string, tag: string) -> string
+intrinsic func money_text(number: string, currency: string, tag: string) -> string
+/// How many digits after the point prices in a currency have.
+intrinsic func money_digits(currency: string) -> int
+intrinsic func unit_text(number: string, unit: string, length: int, tag: string) -> string
+intrinsic func duration_text(ms: float, units: int, length: int, tag: string) -> string
+intrinsic func list_text(items: List<string>, is_or: bool, tag: string) -> string
+/// What somebody types as a number, in the plain form.
+intrinsic func read_number(text: string, tag: string) -> string?
+/// The tag of the nearest locale that the program has.
+intrinsic func locale_tag(wanted: string) -> string
+intrinsic func locale_name(tag: string) -> string
+intrinsic func locale_right_to_left(tag: string) -> bool
+intrinsic func locale_has_24_hours(tag: string) -> bool
+intrinsic func locale_first_weekday(tag: string) -> int
+intrinsic func locale_is_weekend(weekday: int, tag: string) -> bool

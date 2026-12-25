@@ -314,6 +314,36 @@ void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
 void mos_print(mos_str line);
+
+// Texts in the language of somebody: the intrinsics of std/core/locale.mos and dates.mos. `languages` is a text of the program with the tables
+// that its functions read, as `Languages::read` of mosaic_locale takes it. A static text, which these functions keep.
+mos_str mos_locale_here(mos_str languages); // the tag of the locale that somebody has set in the system
+mos_str mos_locale_tag(mos_str wanted, mos_str languages);
+mos_str mos_locale_name(mos_str tag, mos_str languages);
+bool mos_locale_right_to_left(mos_str tag, mos_str languages);
+bool mos_locale_has_24_hours(mos_str tag, mos_str languages);
+int32_t mos_locale_first_weekday(mos_str tag, mos_str languages);
+bool mos_locale_is_weekend(int32_t weekday, mos_str tag, mos_str languages);
+mos_str mos_decimal(double value, int32_t digits);
+int32_t mos_money_digits(mos_str currency);
+mos_str mos_number_text(mos_str number, mos_str tag, mos_str languages);
+mos_str mos_percent_text(mos_str part, mos_str tag, mos_str languages);
+mos_str mos_compact_text(mos_str number, mos_str tag, mos_str languages);
+mos_str mos_money_text(mos_str number, mos_str currency, mos_str tag, mos_str languages);
+mos_str mos_unit_text(mos_str number, mos_str unit, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_duration_text(double ms, int32_t units, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_list_text(mos_strs items, bool is_or, mos_str tag, mos_str languages);
+mos_str mos_read_number(mos_str text, mos_str tag, mos_str languages); // null is none
+mos_str mos_date_text(int32_t year, int32_t month, int32_t day, int32_t style, mos_str tag, mos_str languages);
+mos_str mos_dates_text(int32_t year, int32_t month, int32_t day, int32_t to_year, int32_t to_month, int32_t to_day, int32_t style, mos_str tag, mos_str languages);
+mos_str mos_time_text(int32_t hour, int32_t minute, int32_t second, bool seconds, mos_str tag, mos_str languages);
+mos_str mos_times_text(int32_t hour, int32_t minute, int32_t to_hour, int32_t to_minute, mos_str tag, mos_str languages);
+mos_str mos_moment_text(int32_t year, int32_t month, int32_t day, int32_t hour, int32_t minute, int32_t style, mos_str tag, mos_str languages);
+mos_str mos_weekday_text(int32_t weekday, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_month_text(int32_t month, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_ago_text(double seconds, int32_t year, int32_t month, int32_t day, int32_t now_year, int32_t now_month, int32_t now_day, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_days_ago_text(int32_t year, int32_t month, int32_t day, int32_t now_year, int32_t now_month, int32_t now_day, int32_t length, mos_str tag, mos_str languages);
+
 mos_image mos_image_url(mos_str address);
 mos_image mos_image_bytes(mos_bytes data);
 

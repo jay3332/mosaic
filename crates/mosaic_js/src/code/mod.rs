@@ -11,6 +11,7 @@ mod expr;
 mod externs;
 mod intrinsics;
 mod json;
+mod locale;
 mod make;
 mod members;
 mod ops;
@@ -131,6 +132,8 @@ pub struct Gen<'p> {
     members: members::Facts,
     /// The implementation of each service where nothing else is provided.
     defaults: Defaults,
+    /// The languages of the program, if something needs them.
+    speech: Option<locale::Speech>,
     /// Functions that make services.
     makers: HashMap<CompId, Var>,
     /// What the program needs and nobody generates yet.
@@ -278,6 +281,7 @@ impl<'p> Gen<'p> {
             packages: HashMap::new(),
             tasks: tasks::Facts::of(program, &defaults),
             members: members::Facts::of(program),
+            speech: None,
             makers: HashMap::new(),
             defaults,
             missing: Vec::new(),
@@ -298,6 +302,7 @@ impl<'p> Gen<'p> {
         if !self.missing.is_empty() {
             return Err(self.missing);
         }
+        self.add_languages();
         self.runtime.link(&mut self.script);
         if self.options.is_release() {
             crate::small::make_small(&mut self.script);

@@ -215,6 +215,7 @@ impl<'a> Pieces<'a> {
                 let text = cx.define_text(text);
                 self.push(&text);
             }
+            Item::Languages => self.push(crate::code::locale::PLACE),
             Item::FuncValue(func) => cx.define_func_value(self, func),
             Item::Closure(func) => cx.define_closure(self, func),
             Item::ClosureKind(func) => cx.define_closure_kind(self, func),

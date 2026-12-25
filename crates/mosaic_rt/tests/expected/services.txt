@@ -4,6 +4,16 @@ storage removed: none
 random: 0.236456 0.369271
 clock: 1700000000000, offset 3600000, time 0
 upper: STRASSE
+in a language: en-US
+in a language: de-DE
+in a language: en-JP
+in a language: 1234567.5
+in a language: 1,234,567.5
+in a language: 1.234.567,5
+in a language: 50 %
+in a language: A, B und C
+in a language: 1234.5
+in a language: none
 write: ok
 write bytes: ok
 read: Grüße

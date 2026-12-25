@@ -29,6 +29,7 @@ pub mod function;
 mod intrinsic;
 pub mod kernel;
 mod lanes;
+pub(crate) mod locale;
 mod looping;
 mod opened;
 mod pattern;
