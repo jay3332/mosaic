@@ -111,18 +111,26 @@ fn calls(ty: &Type, handle: &str, name: String) -> ItemKind {
     })
 }
 
+/// A type as a part of a name, if it is a simple one.
+fn word(ty: &Type) -> Option<String> {
+    match ty {
+        Type::Bool => Some("Bool".into()),
+        Type::Int(crate::model::Int::Int32) => Some("Int".into()),
+        Type::Float => Some("Float".into()),
+        Type::String => Some("String".into()),
+        Type::Named(name) => Some(name.clone()),
+        Type::List(of) => Some(format!("{}List", word(of)?)),
+        Type::Tuple(parts) if parts.len() == 2 && parts[0] == parts[1] => {
+            Some(format!("{}Pair", word(&parts[0])?))
+        }
+        _ => None,
+    }
+}
+
 /// A name for what several functions give, if that is short: `FloatToString`.
 fn signature(ty: &Type) -> Option<String> {
     let Type::Func(params, result) = ty else {
         return None;
-    };
-    let word = |ty: &Type| match ty {
-        Type::Bool => Some("Bool".to_owned()),
-        Type::Int(crate::model::Int::Int32) => Some("Int".to_owned()),
-        Type::Float => Some("Float".to_owned()),
-        Type::String => Some("String".to_owned()),
-        Type::Named(name) => Some(name.clone()),
-        _ => None,
     };
     let params: Vec<String> = params.iter().map(word).collect::<Option<_>>()?;
     let from = params.concat();
