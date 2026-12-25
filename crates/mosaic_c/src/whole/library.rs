@@ -95,7 +95,7 @@ fn installed_libraries_have_what_programs_need() {
     ] {
         let line = format!(
             "\n{name} = \"{}\"\n",
-            features(system, &[front], false, false)
+            features(system, &[front], false, false, false)
         );
         assert!(script.contains(&line), "tools/libraries.py has no{line}");
     }

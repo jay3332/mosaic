@@ -5,7 +5,7 @@
 
 use mosaic_base::Span;
 use mosaic_ir::card::CardUse;
-use mosaic_ir::{Optimize, Program};
+use mosaic_ir::Program;
 
 use crate::context::{Options, Renderer};
 use crate::target::System;
@@ -47,6 +47,7 @@ fn can_have(system: System) -> bool {
 mod tests {
     use mosaic_base::{Severity, Symbol};
     use mosaic_check::{Project, check};
+    use mosaic_ir::Optimize;
 
     use super::*;
     use crate::target::Target;
