@@ -351,11 +351,7 @@ pub fn build_library(
 }
 
 /// Leaves what the program uses, and improves it.
-fn ready(
-    program: Program,
-    options: &Options,
-    platform: Option<Symbol>,
-) -> Result<Program, Error> {
+fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Result<Program, Error> {
     // Who doesn't say the platform compares programs, and may look at everything that is exported.
     let only = match platform {
         Some(_) => mono::MonoOptions {

@@ -1,0 +1,50 @@
+name: Build
+
+# Builds every example with `mosaic build` on three systems, and starts what came out. Branches that aren't joined yet ask for it with
+# `[build]` in their newest message, or by hand: `gh workflow run build.yml --ref local/look-media`.
+on:
+  push:
+    branches: [main, "claude/**", "local/**"]
+    paths-ignore: ["docs/**", "site/**", "editors/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  RUST_MIN_STACK: 16777216
+
+jobs:
+  examples:
+    name: Examples on ${{ matrix.os }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    concurrency:
+      group: build-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/local/') }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --prefix crates/mosaic_cli/tests/examples playwright && npx --prefix crates/mosaic_cli/tests/examples playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends clang lld xvfb
+      - run: cargo build -p mosaic_cli
+      # With one part, which has the test of the command itself.
+      - run: cargo test -p mosaic_cli --test program build -- --include-ignored
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python3 -u crates/mosaic_cli/tests/examples/run.py --windows
