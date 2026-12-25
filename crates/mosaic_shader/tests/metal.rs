@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use std::fmt::Write;
 use std::ptr::NonNull;
 
-use common::pictures::{HEIGHT, WIDTH, picture};
+use common::pictures::{HEIGHT, Picture, WIDTH, pictures};
 use common::random::{random_cases, seeds};
 use common::{Case, Judge};
 use mosaic_ir::Program;
@@ -176,12 +176,17 @@ struct Numbers{float4 target;float4 u[16];float4 place(float2 p)constant{return 
 ";
 
 #[test]
-fn a_function_paints_a_rectangle() {
-    let picture = picture();
+fn functions_paint_rectangles() {
     let Some(device) = device() else {
         println!("there is no graphics card");
         return;
     };
+    for picture in pictures() {
+        paint(&device, &picture);
+    }
+}
+
+fn paint(device: &Device, picture: &Picture) {
     let text = COMMON.to_owned() + &picture.pixel.metal;
     let options = MTLCompileOptions::new();
     #[allow(deprecated)]
@@ -200,6 +205,41 @@ fn a_function_paints_a_rectangle() {
         .newRenderPipelineStateWithDescriptor_error(&descriptor)
         .unwrap_or_else(|error| panic!("{}", error.localizedDescription()));
     let queue = device.newCommandQueue().expect("a queue");
+    let behind = picture.behind.as_ref().map(|behind| {
+        // SAFETY: a size of more than 0 for a format that can be read.
+        let texture = unsafe {
+            let info =
+                MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                    MTLPixelFormat::RGBA8Unorm,
+                    behind.width,
+                    behind.height,
+                    false,
+                );
+            info.setStorageMode(MTLStorageMode::Shared);
+            device
+                .newTextureWithDescriptor(&info)
+                .expect("there is memory")
+        };
+        let region = MTLRegion {
+            origin: MTLOrigin { x: 0, y: 0, z: 0 },
+            size: MTLSize {
+                width: behind.width,
+                height: behind.height,
+                depth: 1,
+            },
+        };
+        assert_eq!(behind.bytes.len(), behind.width * behind.height * 4);
+        // SAFETY: there are as many bytes as the region has.
+        unsafe {
+            texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(
+                region,
+                0,
+                NonNull::from(behind.bytes.as_slice()).cast(),
+                behind.width * 4,
+            );
+        }
+        texture
+    });
     for (i, draw) in picture.draws.iter().enumerate() {
         // SAFETY: a size of more than 0 for a format that can be painted on.
         let texture = unsafe {
@@ -234,7 +274,7 @@ fn a_function_paints_a_rectangle() {
         numbers.extend(&draw.numbers);
         numbers.resize(17, [0.0; 4]);
         let words: Vec<_> = numbers.as_flattened().iter().map(|x| x.to_bits()).collect();
-        let numbers = buffer(&device, &words);
+        let numbers = buffer(device, &words);
         let commands = queue.commandBuffer().expect("a command buffer");
         let encoder = commands
             .renderCommandEncoderWithDescriptor(&pass)
@@ -244,6 +284,7 @@ fn a_function_paints_a_rectangle() {
         unsafe {
             encoder.setVertexBuffer_offset_atIndex(Some(&numbers), 0, 0);
             encoder.setFragmentBuffer_offset_atIndex(Some(&numbers), 0, 0);
+            encoder.setFragmentTexture_atIndex(behind.as_deref(), 0);
             encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
         }
         encoder.endEncoding();
@@ -269,6 +310,6 @@ fn a_function_paints_a_rectangle() {
                 0,
             );
         }
-        draw.compare(&format!("Metal, picture {i}"), &found);
+        draw.compare(&format!("Metal, {} {i}", picture.name), &found);
     }
 }

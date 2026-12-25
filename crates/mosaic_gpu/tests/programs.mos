@@ -1,0 +1,36 @@
+// Functions for pixels, which `programs.rs` has in Rust as well.
+
+export struct Layer {
+  unused: int
+
+  func at(p: Point) -> Color = if p.x == p.y { #000000 } else { #ffffff }
+}
+
+component Places {
+  property blue: int
+  property alpha: int
+
+  func pixel(at: Point, size: Size) -> Color = Color.from_channels(
+    int((at.x / size.width * 255.0).round()),
+    int((at.y / size.height * 255.0).round()),
+    blue,
+    alpha,
+  )
+
+  Text("{pixel(Point(x: 0px, y: 0px), Size(width: 1px, height: 1px)).red}")
+}
+
+export func stops(at: Point, size: Size) -> Color {
+  if at.x < size.width / 2 { return #2080c0 }
+  if at.y < size.height / 2 { panic("too high") }
+  return if 7 / int((at.x / 1000px).floor()) > 0 { #ffffff } else { #000000 }
+}
+
+// Upside down, in other colors, and a hole on the left.
+export func mirror(at: Point, size: Size, behind: Layer) -> Color {
+  if at.x < 10px { return #00000000 }
+  let color = behind.at(Point(x: at.x, y: size.height - at.y))
+  return Color.from_channels(color.green, color.blue, color.red, color.alpha)
+}
+
+export func larger(at: Point, size: Size, behind: Layer) -> Color = behind.at(Point(x: at.x / 3.0, y: at.y / 3.0))

@@ -7,12 +7,18 @@
 mod calls;
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/depths.rs"]
+mod depths;
 #[path = "../tests/common/judge.rs"]
 mod judge;
+#[path = "../tests/common/programs.rs"]
+mod programs;
 #[path = "../../mosaic_paint/tests/random/mod.rs"]
 mod random;
 #[path = "../../mosaic_paint/tests/scenes/mod.rs"]
 mod scenes;
+#[path = "../tests/common/textures.rs"]
+mod textures;
 
 use std::cell::RefCell;
 
@@ -76,6 +82,34 @@ fn result(name: &str, d: Difference, mean: f64, flat: u32) -> String {
     format!("{} {name} {d:?}", if good { "ok" } else { "wrong" })
 }
 
+/// Paints distances without colors.
+#[unsafe(no_mangle)]
+extern "C" fn distances() -> usize {
+    answer(|state| {
+        let gpu = state.gpu.as_ref().ok_or("it isn't started")?;
+        gpu.with_renderer(|r| depths::compare(r.device()))
+            .map_err(|e| e.to_string())?;
+        Ok("ok distances without colors".into())
+    })
+}
+
+/// Compares a scene with textures of the program, or returns 0 after the last one.
+#[unsafe(no_mangle)]
+extern "C" fn texture(i: usize) -> usize {
+    let mut is_there = true;
+    let length = answer(|state| {
+        let gpu = state.gpu.as_ref().ok_or("it isn't started")?;
+        let Some((name, differences)) = textures::scene(gpu, i) else {
+            is_there = false;
+            return Ok(String::new());
+        };
+        let good = differences.iter().all(textures::is_good);
+        let word = if good { "ok" } else { "wrong" };
+        Ok(format!("{word} {name} {differences:?}"))
+    });
+    if is_there { length } else { 0 }
+}
+
 /// Compares a scene, or returns 0 after the last one.
 #[unsafe(no_mangle)]
 extern "C" fn scene(i: usize) -> usize {
@@ -96,6 +130,39 @@ extern "C" fn scene(i: usize) -> usize {
             return Err(error);
         }
         Ok(result(scene.name, compare(&right, &other), 0.5, 4))
+    })
+}
+
+/// Compares a scene with functions of a program, or returns 0 after the last one.
+#[unsafe(no_mangle)]
+extern "C" fn program(i: usize) -> usize {
+    let functions = programs::functions();
+    let Some((name, draw)) = programs::scenes(&functions).into_iter().nth(i) else {
+        return 0;
+    };
+    answer(|state| {
+        let gpu = state.gpu.as_ref().ok_or("it isn't started")?;
+        let (width, height) = (programs::WIDTH, programs::HEIGHT);
+        let mut right = Pixmap::new(width, height);
+        let all = right.bounds();
+        draw(&mut Renderer::new().paint(&mut right, all));
+        gpu.with_renderer(|r| r.watch(true))
+            .map_err(|e| e.to_string())?;
+        let other = gpu
+            .picture(width, height, |p| draw(p))
+            .map_err(|e| e.to_string())?;
+        let (stops, error) = gpu
+            .with_renderer(|r| (r.stops(), r.refused().or_else(|| r.device().check())))
+            .map_err(|e| e.to_string())?;
+        if let Some(error) = error {
+            return Err(error);
+        }
+        // Only one of the functions stops.
+        let expected = matches!(name, "magenta" | "faded");
+        if stops.iter().any(|(key, _)| *key != 2) || stops.is_empty() == expected {
+            return Ok(format!("wrong {name}: stops {stops:?}"));
+        }
+        Ok(result(name, compare(&right, &other), 0.4, 3))
     })
 }
 
