@@ -12,7 +12,7 @@
   ("asset.missing", false, [The path of an asset starts at the folder with #raw("mosaic.toml"), has #raw("/") between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A picture from the web is #raw("image.url(\"https://…\")").]),
   ("asset.outside", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("asset.type", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
-  ("asset.unreadable", false, [#raw("asset.text") takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is #raw("asset(\"logo.png\")").]),
+  ("asset.unreadable", false, [#raw("asset.text") takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is #raw("asset(\"logo.png\")"). #raw("asset.names") takes a folder in which no link leads to a folder around it.]),
   ("background.lambda", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("cart.items", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("color.accent", false, [Only in the design, in #raw("additions.md"), #raw("language.md"), #raw("themes.md"), #raw("websites.md"), for something that this text doesn't cover.]),

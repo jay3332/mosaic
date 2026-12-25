@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use mosaic_base::source::is_code_at;
+use mosaic_check::Seen;
 use mosaic_check::package::LANGUAGES;
 
 use crate::Workspace;
@@ -32,7 +33,7 @@ pub struct Watcher {
     /// Files and folders to look at.
     places: Vec<PathBuf>,
     /// Folders in which only the names of the files count.
-    listed: Vec<PathBuf>,
+    listed: Vec<Seen>,
     /// Which files in the other folders count.
     filter: fn(&Path) -> bool,
     known: BTreeMap<PathBuf, State>,
@@ -67,13 +68,12 @@ impl Watcher {
 
     /// Looks at what the program is made of now. This checks it, if nobody has yet.
     pub fn follow(&mut self, workspace: &Workspace) {
-        let (folders, files): (Vec<_>, Vec<_>) =
-            workspace.seen().iter().partition(|seen| seen.is_folder());
-        let files = files.into_iter().map(|seen| seen.place().to_owned());
-        let listed = folders.into_iter().map(|seen| seen.place().to_owned());
+        let seen = workspace.seen().iter().cloned();
+        let (listed, files): (Vec<_>, Vec<_>) = seen.partition(Seen::is_folder);
+        let files = files.iter().map(|seen| seen.place().to_owned());
         self.look_at(
             workspace.watched().into_iter().chain(files).collect(),
-            listed.collect(),
+            listed,
         );
     }
 
@@ -91,7 +91,7 @@ impl Watcher {
         self.look_at(places, Vec::new());
     }
 
-    fn look_at(&mut self, places: Vec<PathBuf>, listed: Vec<PathBuf>) {
+    fn look_at(&mut self, places: Vec<PathBuf>, listed: Vec<Seen>) {
         if (&places, &listed) == (&self.places, &self.listed) {
             return;
         }
@@ -166,7 +166,7 @@ impl State {
 /// The state of every file.
 fn look(
     places: &[PathBuf],
-    listed: &[PathBuf],
+    listed: &[Seen],
     filter: fn(&Path) -> bool,
     known: &BTreeMap<PathBuf, State>,
 ) -> BTreeMap<PathBuf, State> {
@@ -182,23 +182,16 @@ fn look(
         }
     }
     for folder in listed {
-        if let Some(state) = state_of_names(folder) {
-            found.insert(folder.clone(), state);
+        if let Some(names) = folder.names() {
+            let state = State {
+                changed: None,
+                size: names.len() as u64,
+                content: Some(hash(&names)),
+            };
+            found.insert(folder.place().to_owned(), state);
         }
     }
     found
-}
-
-/// The state of a folder of which only the names of the files count. Nothing if it isn't there.
-fn state_of_names(folder: &Path) -> Option<State> {
-    let entries = fs::read_dir(folder).ok()?;
-    let mut names: Vec<_> = entries.flatten().map(|entry| entry.file_name()).collect();
-    names.sort_unstable();
-    Some(State {
-        changed: None,
-        size: names.len() as u64,
-        content: Some(hash(&names)),
-    })
 }
 
 fn hash(value: impl Hash) -> u64 {

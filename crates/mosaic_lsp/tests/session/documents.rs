@@ -284,7 +284,7 @@ fn files_that_a_program_reads_are_watched() {
     };
     client.until("the patterns", |client| watched(client).len() == 2);
     let patterns = watched(&client);
-    assert!(patterns[0].ends_with("/chapters/*"), "{patterns:?}");
+    assert!(patterns[0].ends_with("/chapters/**"), "{patterns:?}");
     assert!(patterns[1].ends_with("/notes ?1?.md"), "{patterns:?}");
 
     folder.write("notes [1].md", "Hello");

@@ -174,7 +174,7 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
     error(
         "asset.unreadable",
         "The text of this file can't be part of the program",
-        "`asset.text` takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is `asset(\"logo.png\")`.",
+        "`asset.text` takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is `asset(\"logo.png\")`. `asset.names` takes a folder in which no link leads to a folder around it.",
         r#"
 component Cover { Text(asset.text("cover.png")) }
 "#,
