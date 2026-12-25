@@ -16,7 +16,7 @@ use common::branches::branches;
 use common::orders::{Tasks, Way, cards, kernels, shader_of};
 use common::shader::entries::{hlsl, results};
 use common::shader::random::{random_cases, seeds};
-use common::shader::{Case, Judge, cases};
+use common::shader::{Case, Judge, cases, cases_at_the_edges, optimized};
 use common::{Order, Outcome, block_on, lists, run, whole};
 use mosaic_compute::Shader;
 use mosaic_ir::Program;
@@ -157,7 +157,7 @@ fn compare_kernels(compiler: &Compiler, ways: &mut [Way], program: &Program, cas
     }
 }
 
-fn judge(way: &Way) -> Judge {
+fn judge(way: &mut Way) -> Judge {
     println!("with {:?}", way.compute.card_name());
     Judge {
         language: "HLSL",
@@ -174,7 +174,19 @@ fn with_vulkan() -> Vec<Way> {
 #[test]
 fn functions_do_the_same_as_in_the_interpreter() {
     if let Some(compiler) = Compiler::new("all") {
-        let (program, cases) = cases();
+        let mut ways = with_vulkan();
+        let (program, mut cases) = cases();
+        compare(&compiler, &mut ways, &program, &cases);
+        // Release builds make shaders of what the optimizer leaves.
+        let program = optimized(program, &mut cases);
+        compare(&compiler, &mut ways, &program, &cases);
+    }
+}
+
+#[test]
+fn edges_do_the_same() {
+    if let Some(compiler) = Compiler::new("edges") {
+        let (program, cases) = cases_at_the_edges();
         compare(&compiler, &mut with_vulkan(), &program, &cases);
     }
 }
