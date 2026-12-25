@@ -750,40 +750,35 @@ fn sleep_and_the_end_of_the_session() {
     assert!(!lines.iter().any(|l| l.contains("CloseRequested")));
 }
 
-/// The probe as an installed program, with a name of its own so that the system asks about it.
-fn installed_probe(folder: &Path, number: u32) -> PathBuf {
-    let app = folder.join(format!("Probe{number}.app"));
-    let programs = app.join("Contents/MacOS");
-    std::fs::create_dir_all(&programs).unwrap();
-    std::fs::copy(probe_path(""), programs.join("probe")).unwrap();
-    let id = format!("org.mosaic.Probe{}.n{number}", std::process::id());
-    let list = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
+/// The probe as a program that is installed, started as from the Finder. The system refuses to show notifications of one that is in a temporary folder.
+struct Installed {
+    probe: Probe,
+    app: PathBuf,
+}
+
+impl Installed {
+    fn new(folder: &Folder) -> Self {
+        // A name of its own for each run, so that the system asks every time.
+        let name = format!("Probe{}", std::process::id());
+        let app = PathBuf::from(format!("/Applications/{name}.app"));
+        let programs = app.join("Contents/MacOS");
+        std::fs::create_dir_all(&programs).unwrap();
+        std::fs::copy(probe_path(""), programs.join("probe")).unwrap();
+        let list = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>{id}</string>
+  <key>CFBundleIdentifier</key><string>org.mosaic.{name}</string>
   <key>CFBundleExecutable</key><string>probe</string>
-  <key>CFBundleName</key><string>Probe{number}</string>
+  <key>CFBundleName</key><string>{name}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
 </dict></plist>"#
-    );
-    std::fs::write(app.join("Contents/Info.plist"), list).unwrap();
-    output(
-        Command::new("codesign")
-            .args(["--force", "--sign", "-"])
-            .arg(&app),
-    );
-    let register = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-    output(Command::new(register).arg(&app));
-    app
-}
-
-/// A program that Launch Services has started: `open` connects it with two pipes that have names.
-struct Opened(Probe, PathBuf);
-
-impl Opened {
-    fn new(folder: &Folder, app: PathBuf) -> Self {
+        );
+        std::fs::write(app.join("Contents/Info.plist"), list).unwrap();
+        let mut sign = Command::new("codesign");
+        output(sign.args(["--force", "--sign", "-"]).arg(&app));
+        // `open` connects it with two pipes that have names.
         const SCRIPT: &str = r#"cd "$1" && mkfifo in out || exit 1
 cat out &
 open -n -W --env PROBE_TOLD=1 --stdin "$1/in" --stdout "$1/out" "$2" &
@@ -793,21 +788,86 @@ exec cat > in"#;
             .args(["-c", SCRIPT, "sh"])
             .arg(folder.join(""))
             .arg(&app);
-        Self(Probe::run(command), app)
+        Self {
+            probe: Probe::run(command),
+            app,
+        }
     }
 }
 
-impl Drop for Opened {
+impl Drop for Installed {
     fn drop(&mut self) {
-        let program = self.1.join("Contents/MacOS/probe");
-        // The program isn't a child of ours. Nobody else has one in this folder.
+        // It isn't a child of ours, but nobody else has one in this folder.
+        let program = self.app.join("Contents/MacOS/probe");
         let found = Command::new("pgrep").arg("-f").arg(program).output();
         let numbers = String::from_utf8_lossy(&found.unwrap().stdout).into_owned();
         let _ = Command::new("kill")
             .args(numbers.split_whitespace())
             .status();
-        if self.1.starts_with("/Applications") {
-            let _ = std::fs::remove_dir_all(&self.1);
+        let _ = std::fs::remove_dir_all(&self.app);
+    }
+}
+
+/// The notification center. The machines of GitHub run without it, and there it ends with the test, because it covers the windows of others.
+struct Center {
+    element: mac::Element,
+    ours: bool,
+}
+
+impl Center {
+    const JOB: &str = "com.apple.notificationcenterui.agent";
+
+    fn process() -> Option<u32> {
+        let mut command = Command::new("pgrep");
+        let found = command.args(["-x", "NotificationCenter"]).output().unwrap();
+        String::from_utf8_lossy(&found.stdout).trim().parse().ok()
+    }
+
+    fn launchctl(arguments: &[&str]) {
+        let _ = Command::new("launchctl").args(arguments).status();
+    }
+
+    fn new() -> Self {
+        let ours = Self::process().is_none();
+        if ours {
+            let list = "/System/Library/LaunchAgents/com.apple.notificationcenterui.plist";
+            let user = output(Command::new("id").arg("-u"));
+            let user = format!("gui/{}", user.trim());
+            Self::launchctl(&["enable", &format!("{user}/{}", Self::JOB)]);
+            Self::launchctl(&["bootstrap", &user, list]);
+            Self::launchctl(&["kickstart", &format!("{user}/{}", Self::JOB)]);
+            until("the notification center runs", || Self::process().is_some());
+        }
+        let element = mac::Element::program(Self::process().unwrap());
+        Self { element, ours }
+    }
+
+    fn text(&self) -> String {
+        let windows = self.element.list("AXWindows");
+        windows.iter().map(|w| w.describe(0)).collect()
+    }
+
+    /// Waits until it shows this, and does that with it.
+    #[track_caller]
+    fn act(&self, text: &str, action: &str) {
+        let act = || {
+            self.element
+                .list("AXWindows")
+                .iter()
+                .any(|w| w.act_on(text, action))
+        };
+        until(&format!("{action} is there"), act);
+    }
+}
+
+impl Drop for Center {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("the notification center shows:\n{}", self.text());
+        }
+        if self.ours {
+            let user = output(Command::new("id").arg("-u"));
+            Self::launchctl(&["bootout", &format!("gui/{}/{}", user.trim(), Self::JOB)]);
         }
     }
 }
@@ -820,78 +880,45 @@ fn notifications_have_numbers() {
     loose.tell("notify -e|--help \"<b>");
     loose.wait_for(&["notice Notification(RequestId(1), Shown)"]);
     drop(loose);
-    for (number, opened) in [(1, false), (2, true), (3, true)] {
-        let folder = Folder::new(&format!("mac-notes-{number}"));
-        let place = if number == 3 {
-            PathBuf::from("/Applications")
-        } else {
-            folder.join("")
-        };
-        let app = installed_probe(&place, number);
-        eprintln!("== {} {opened}", app.display());
-        let mut opened = if opened {
-            Opened::new(&folder, app)
-        } else {
-            let command = Command::new(app.join("Contents/MacOS/probe"));
-            Opened(Probe::start(command, &[("PROBE_TOLD", "1")]), app)
-        };
-        let probe = &mut opened.0;
-        let first = probe.wait(&["frame 1 "], Duration::from_secs(20));
-        eprintln!("{first:?}");
-        probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
-        std::thread::sleep(Duration::from_secs(3));
-        if let Some(image) = screenshot(&folder) {
-            image.keep(&format!("question{number}"));
-        }
-        let look = |name: &str| {
-            let center = output(Command::new("pgrep").args(["-x", "NotificationCenter"]));
-            let center = mac::Element::program(center.trim().parse().unwrap());
-            let windows = center.list("AXWindows");
-            let all = windows.iter().map(|w| w.describe(0)).collect::<String>();
-            eprintln!("-- {name}\n{all}");
-            center
-        };
-        let center = look("question");
-        eprintln!("allow {}", center.act_on("Probe", "Allow"));
-        let answer = probe.wait(
-            &["notice Notification(RequestId(1), "],
-            Duration::from_secs(10),
-        );
-        eprintln!("the answer: {answer:?}");
-        let mut log = Command::new("sh");
-        log.args(["-c", "log show --last 40s --style compact --info --predicate 'subsystem == \"com.apple.UserNotifications\" OR process == \"usernoted\"' | grep -i probe | tail -25 | cut -c1-400"]);
-        eprintln!("{}", output(&mut log));
-        if answer.is_some_and(|a| a.contains("Refused")) {
-            continue;
-        }
-        std::thread::sleep(Duration::from_secs(2));
-        if let Some(image) = screenshot(&folder) {
-            image.keep("shown");
-        }
-        let center = look("shown");
-        eprintln!("yes {}", center.act_on("Hello", "Yes"));
-        std::thread::sleep(Duration::from_secs(1));
-        probe.tell("notify Second|text");
-        std::thread::sleep(Duration::from_secs(3));
-        let center = look("second");
-        eprintln!("click {}", center.act_on("Second", "AXPress"));
-        std::thread::sleep(Duration::from_secs(1));
-        probe.tell("notify Third|text");
-        std::thread::sleep(Duration::from_secs(3));
-        let center = look("third");
-        eprintln!("close {}", center.act_on("Third", "Close"));
-        std::thread::sleep(Duration::from_secs(1));
-        probe.tell("notify Fourth|text");
-        std::thread::sleep(Duration::from_secs(2));
-        probe.tell("renotify 4 Fifth|text");
-        std::thread::sleep(Duration::from_secs(3));
-        look("replaced");
-        probe.tell("withdraw 4");
-        std::thread::sleep(Duration::from_secs(2));
-        look("withdrawn");
-        eprintln!("{}", probe.lines().join("\n"));
-        break;
+    if !mac::allowed() {
+        return;
     }
+    let center = Center::new();
+    let folder = Folder::new("mac-notes");
+    let mut installed = Installed::new(&folder);
+    let probe = &mut installed.probe;
+    probe.wait_for(&["frame 1 "]);
+    assert!(!center.text().contains("Notifications may include"));
+    probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
+    center.act("Notifications may include", "Allow");
+    probe.wait_for(&["notice Notification(RequestId(1), Shown)"]);
+    until("the text is as it was given", || {
+        center.text().contains("Hello, <b>bold</b> & &lt;more")
+    });
+    if let Some(image) = screenshot(&folder) {
+        image.keep("shown");
+    }
+    center.act("Hello, ", "No");
+    probe.wait_for(&["notice Notification(RequestId(1), Action(1))"]);
+    probe.tell("notify Second|text");
+    center.act("Second, ", "AXPress");
+    probe.wait_for(&["notice Notification(RequestId(2), Clicked)"]);
+    probe.tell("notify Third|text");
+    center.act("Third, ", "Close");
+    probe.wait_for(&["notice Notification(RequestId(3), Closed)"]);
+    // The same number, again.
+    probe.tell("renotify 3 Fourth|text");
+    until("it is there", || center.text().contains("Fourth, "));
+    probe.tell("renotify 3 Fifth|text");
+    until("the other one is there", || {
+        let text = center.text();
+        text.contains("Fifth, ") && !text.contains("Fourth, ")
+    });
+    probe.tell("withdraw 3");
+    until("it is gone", || !center.text().contains("Fifth, "));
+    probe.wait_for(&["done withdraw"]);
+    let more = probe.wait(&["notice Notification"], Duration::from_secs(1));
+    assert_eq!(more, None);
 }
 
 /// The main display, or nothing when that isn't allowed.

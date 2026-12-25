@@ -46,15 +46,6 @@ jobs:
       - if: matrix.os == 'macos-latest'
         run: sw_vers; system_profiler SPHardwareDataType SPDisplaysDataType | grep -v UUID; pmset -g assertions || true
       # These machines are set up without it.
-      - if: matrix.os == 'macos-latest'
-        name: Start the notification center
-        run: |
-          ps -Axo pid,comm | grep -i notif || true
-          launchctl print-disabled gui/$UID | grep -i notif || true
-          launchctl enable gui/$UID/com.apple.notificationcenterui.agent || true
-          launchctl enable gui/$UID/com.apple.notificationcenterui || true
-          launchctl bootstrap gui/$UID /System/Library/LaunchAgents/com.apple.notificationcenterui.plist || true
-          sleep 5; ps -Axo pid,comm | grep -i notif || true
       # One after the other, and heard at once, so that the last words of a program that crashes aren't lost.
       - run: cargo test -p mosaic_shell --no-fail-fast -- --nocapture --test-threads=1
       - if: failure() && matrix.os == 'macos-latest'
