@@ -6,7 +6,7 @@
 //! - Its message is gone, and there is no new error.
 //! - After a warning, the program does what it did before: its code is the same. Only a translation comes back that was lost when a value
 //!   in its text got another name.
-//! - It adds no unit and converts no number.
+//! - It adds no unit and converts no number. Only a share such as `0.5` may become `50%`, which is the same.
 //! - Its kind is listed in `certain.txt`. `UPDATE=1 cargo test -p mosaic_check --test certain` writes the list anew. Before
 //!   a line is added, ask whether the fix takes away something that has a meaning, makes something public that was hidden,
 //!   chooses a name because it sounds like one of another library, or one of two that could be meant.
@@ -130,9 +130,13 @@ fn converts(project: &Project, fix: &Fix) -> bool {
         let words = new.split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '%' | '.'));
         let mut words = words.filter(|word| {
             let unit = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
-            let has_number =
-                word.starts_with(|c: char| c.is_ascii_digit()) || old(project, edit).is_empty();
-            has_number && units.contains(&unit)
+            // In `.min()` and `.x`, the letters are a name.
+            let number = &word[..word.len() - unit.len()];
+            let is_after_number = number.is_empty() && old(project, edit).is_empty();
+            let share = number.parse::<f64>().ok().filter(|_| unit == "%");
+            let is_same = share.is_some_and(|s| old(project, edit).parse() == Ok(s / 100.0));
+            let has_number = is_after_number || number.contains(|c: char| c.is_ascii_digit());
+            has_number && !is_same && units.contains(&unit)
         });
         // What stands in place of `int.from(ms)` converts as that does.
         let has_from = before.contains(".from(");

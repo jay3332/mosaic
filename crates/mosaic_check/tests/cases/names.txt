@@ -325,7 +325,7 @@ struct S { x: int
 }
 >> function.modifier 1:1 `pure`: `pure` is for functions of an `extern` block; every other function without `needs` is pure anyway
 >>   fix (likely): remove `pure`: 1:1 `pure ` -> ``
->> function.modifier 2:1 `intrinsic`: `intrinsic` functions are part of the compiler, so only the standard library has them
+>> syntax.reserved 2:1 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it
 >> syntax.modifier 3:1 `static`: only functions inside a type can be `static`
 >>   fix (certain): remove `static`: 3:1 `static ` -> ``
 >> syntax.modifier 4:1 `mutating`: only functions inside a type can be `mutating`
@@ -493,6 +493,13 @@ func main() { print("a") }
 >>   1:8 `Pair`: the first one is here
 >> syntax.reserved 11:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
 >>   note: `struct`, `enum` and `type` declare types
+
+## intrinsic is for the standard library
+intrinsic type Handle
+extend int { intrinsic computed doubled: int }
+>> syntax.reserved 1:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
+>>   note: `struct`, `enum` and `type` declare types
+>> syntax.reserved 2:14 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it
 
 ## values of a type that is there twice
 struct Pair { a: int }

@@ -238,11 +238,11 @@ app A { theme = Mine; window Main { Box(background: color.brand) } }
 >> warning name.unused 1:66 `medium`: nothing in this program uses the token `space.medium`
 
 ## a link with href
-component Page { Column { Link("a", href: "/x"); Link(to: "/x"); Link("a", url: "/x") } }
->> component.unknown_argument 1:55 `to`: `Link` has no property `to`
->>   fix (certain): use `href`: 1:55 `to` -> `href`
->> component.unknown_argument 1:76 `url`: `Link` has no property `url`
->>   fix (certain): use `href`: 1:76 `url` -> `href`
+component Page { Column { Link("a", href: "/x"); Link("a", to: "/x"); Link("a", url: "/x") } }
+>> component.unknown_argument 1:60 `to`: `Link` has no property `to`
+>>   fix (certain): use `href`: 1:60 `to` -> `href`
+>> component.unknown_argument 1:81 `url`: `Link` has no property `url`
+>>   fix (certain): use `href`: 1:81 `url` -> `href`
 
 ## a broken drawing that is used
 draw Bars<T: Ordered>(items: List<T>) { func paint(canvas: Canvas, size: Size) {} }

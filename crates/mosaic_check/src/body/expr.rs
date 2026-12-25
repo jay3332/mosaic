@@ -816,7 +816,7 @@ pub(super) fn lacks_else(e: &ast::Expr) -> bool {
 }
 
 /// The name in `login(name)`.
-fn called_by_name(e: &ast::Expr) -> Option<ast::Ident> {
+pub(super) fn called_by_name(e: &ast::Expr) -> Option<ast::Ident> {
     let ast::ExprKind::Call(call) = &e.kind else {
         return None;
     };

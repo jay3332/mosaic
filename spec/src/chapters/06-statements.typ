@@ -172,7 +172,7 @@ The path can go through `?.`, as in an assignment. Without a value at step 1 or 
 
 While the body runs, the place still has its old value. This can be seen only if an argument is a function that reads it; if such a function writes the place, the last step replaces what it wrote.
 
-#error-rule("assign.mutating")[A mutating function is called on something that isn't a place. For a `let`, the message suggests `var`.]
+#error-rule("assign.mutating")[A mutating function is called on something that isn't a place. For a `let`, the message suggests `var`. For an entry of a map it is `assign.map_entry`.]
 
 `xs.push(1)` on a copy changes only the copy: after `var b = a`, `b.push(1)` leaves `a` as it is.
 
@@ -260,7 +260,7 @@ A body with `=` is one expression, which must fit the result type. If the result
 
 A function has a body, except in a trait, a service or an `extern` block, and with `intrinsic`. A function without a body in a service must be given by every implementation (#sec("async-services")).
 
-#error-rule("function.modifier")[A function has a modifier where it isn't allowed, or two that exclude each other.]
+#error-rule("function.modifier")[A function has a modifier where it isn't allowed, or two that exclude each other. `static` and `mutating` before a function of a module are `syntax.modifier`, and `intrinsic` is `syntax.reserved`.]
 
 *Calls.* A call evaluates the arguments (#sec("expressions-calls")) and then runs the body with the parameters bound to them. Functions can call each other in any order, and themselves.
 
