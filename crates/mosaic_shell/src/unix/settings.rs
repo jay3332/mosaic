@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::bus::{Message, Reader};
-use crate::event::Appearance;
+use crate::event::{Appearance, text_scale};
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const INTERFACE: &str = "org.gnome.desktop.interface";
@@ -12,9 +12,21 @@ const ACCESSIBILITY: &str = "org.gnome.desktop.a11y.interface";
 const WINDOWS: &str = "org.gnome.desktop.wm.preferences";
 const MOUSE: &str = "org.gnome.desktop.peripherals.mouse";
 const KDE: &str = "org.kde.kdeglobals.KDE";
+const KDE_FONTS: &str = "org.kde.kdeglobals.General";
 
 /// What to ask the portal for.
-pub(super) const GROUPS: [&str; 6] = [APPEARANCE, INTERFACE, ACCESSIBILITY, WINDOWS, MOUSE, KDE];
+pub(super) const GROUPS: [&str; 7] = [
+    APPEARANCE,
+    INTERFACE,
+    ACCESSIBILITY,
+    WINDOWS,
+    MOUSE,
+    KDE,
+    KDE_FONTS,
+];
+
+/// The size of KDE's font when nobody has chosen another one, in points.
+const KDE_POINTS: f64 = 10.0;
 
 /// A button of a title bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +110,11 @@ pub(super) struct Settings {
     less_motion: bool,
     gnome_still: bool,
     kde_still: bool,
+    accent: Option<[u8; 3]>,
+    gnome_accent: Option<[u8; 3]>,
+    text: Option<f64>,
+    /// X11: GNOME makes the resolution of fonts higher for larger text, which our scale comes from. So everything is larger already.
+    is_text_scaled: bool,
     pub(super) style: Style,
 }
 
@@ -106,7 +123,10 @@ pub(super) struct Settings {
 enum Value<'a> {
     Bool(bool),
     Number(i64),
+    Real(f64),
     Text(&'a str),
+    /// None when its parts aren't from 0 to 1, which means that nothing is chosen.
+    Color(Option<[u8; 3]>),
 }
 
 /// What a change is about.
@@ -119,8 +139,15 @@ pub(super) struct Changed {
 }
 
 impl Settings {
+    pub(super) fn new(is_text_scaled: bool) -> Self {
+        Self {
+            is_text_scaled,
+            ..Self::default()
+        }
+    }
+
     fn set(&mut self, group: &str, name: &str, value: Value<'_>) {
-        use Value::{Bool, Number, Text};
+        use Value::{Bool, Color, Number, Real, Text};
         let style = &mut self.style;
         match (group, name, value) {
             (APPEARANCE, "color-scheme", Number(n)) => self.dark = n == 1,
@@ -129,6 +156,15 @@ impl Settings {
             (ACCESSIBILITY, "high-contrast", Bool(on)) => self.gnome_contrast = on,
             (INTERFACE, "enable-animations", Bool(on)) => self.gnome_still = !on,
             (KDE, "AnimationDurationFactor", Text(factor)) => self.kde_still = is_zero(factor),
+            (APPEARANCE, "accent-color", Color(color)) => self.accent = color,
+            (INTERFACE, "accent-color", Text(name)) => self.gnome_accent = named(name),
+            // On KDE this comes from GNOME's part of the portal, and isn't what the user sees.
+            (INTERFACE, "text-scaling-factor", Real(factor)) => {
+                if !self.is_text_scaled && !desktop_is("KDE") {
+                    self.text = Some(factor);
+                }
+            }
+            (KDE_FONTS, "font", Text(font)) if desktop_is("KDE") => self.text = font_scale(font),
             (INTERFACE, "cursor-theme", Text(name)) => {
                 style.cursor_theme = Some(name.to_owned()).filter(|n| !n.is_empty());
             }
@@ -161,23 +197,14 @@ impl Settings {
         let style = self.style.clone();
         // What was understood counts, also when the end wasn't.
         let _ = change(self);
-        let before = (
-            appearance.dark,
-            appearance.high_contrast,
-            appearance.reduced_motion,
-        );
-        let now = (
-            self.dark,
-            self.contrast || self.gnome_contrast,
-            self.less_motion || self.gnome_still || self.kde_still,
-        );
-        (
-            appearance.dark,
-            appearance.high_contrast,
-            appearance.reduced_motion,
-        ) = now;
+        let before = appearance.clone();
+        appearance.dark = self.dark;
+        appearance.high_contrast = self.contrast || self.gnome_contrast;
+        appearance.reduced_motion = self.less_motion || self.gnome_still || self.kde_still;
+        appearance.accent = self.accent.or(self.gnome_accent);
+        appearance.text_scale = self.text.map_or(1.0, |t| text_scale(t as f32));
         Changed {
-            appearance: before != now,
+            appearance: before != *appearance,
             style: self.style != style,
         }
     }
@@ -245,7 +272,11 @@ impl Settings {
                     }
                     (_, Some(text), _) => s.set(group, name, Value::Text(text)),
                     (.., Some(number)) => s.set(group, name, Value::Number(number)),
-                    _ => {}
+                    _ => {
+                        if let Some(real) = decimal(value) {
+                            s.set(group, name, Value::Real(real));
+                        }
+                    }
                 }
             }
             Some(())
@@ -259,8 +290,10 @@ impl Settings {
         let find = |group, name| files.iter().find_map(|f| entry(f, group, name));
         self.change(appearance, |s| {
             // As KDE's portal decides it.
-            let back = find("Colors:Window", "BackgroundNormal").and_then(brightness);
-            s.dark = back.is_some_and(|b| b < 192);
+            let back = find("Colors:Window", "BackgroundNormal").and_then(color);
+            s.dark = back.is_some_and(|b| brightness(b) < 192);
+            s.accent = find("Colors:Selection", "BackgroundNormal").and_then(color);
+            s.text = find("General", "font").and_then(font_scale);
             s.kde_still = find("KDE", "AnimationDurationFactor").is_some_and(is_zero);
             Some(())
         })
@@ -280,7 +313,14 @@ fn value<'a>(from: &mut Reader<'a>) -> Option<Option<Value<'a>>> {
         "b" => Some(Value::Bool(from.bool()?)),
         "u" => Some(Value::Number(from.u32()?.into())),
         "i" => Some(Value::Number((from.u32()? as i32).into())),
+        "d" => Some(Value::Real(from.f64()?)),
         "s" => Some(Value::Text(from.string()?)),
+        "(ddd)" => {
+            let parts = [from.f64()?, from.f64()?, from.f64()?];
+            let is_color = parts.iter().all(|p| (0.0..=1.0).contains(p));
+            let color = parts.map(|p| (p * 255.0).round() as u8);
+            Some(Value::Color(is_color.then_some(color)))
+        }
         _ => {
             from.skip(signature)?;
             None
@@ -298,9 +338,44 @@ fn action(name: &str) -> TitleAction {
     }
 }
 
-/// Reading any number with a point would make a program for Wayland alone 17 kB larger.
+/// Reads a number such as `1.25`. What the library has for all numbers with a point would make a program for Wayland alone 17 kB larger.
+fn decimal(number: &str) -> Option<f64> {
+    let number = number.trim();
+    let (whole, part) = number.split_once('.').unwrap_or((number, ""));
+    let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || !digits(whole) || !digits(part) {
+        return None;
+    }
+    // Nobody can see the difference that more of them make.
+    let part = &part[..part.len().min(6)];
+    let parts = part.parse::<u32>().unwrap_or(0);
+    Some(f64::from(whole.parse::<u32>().ok()?) + f64::from(parts) / 10_f64.powi(part.len() as i32))
+}
+
 fn is_zero(number: &str) -> bool {
-    number.contains('0') && number.trim().bytes().all(|b| b"0.".contains(&b))
+    decimal(number) == Some(0.0)
+}
+
+/// How much larger than usual KDE's font is. It begins with its name and its size: `Noto Sans,10,-1,5,50,0,0,0,0,0`.
+fn font_scale(font: &str) -> Option<f64> {
+    let points = decimal(font.split(',').nth(1)?)?;
+    (points > 0.0).then_some(points / KDE_POINTS)
+}
+
+/// The colors behind GNOME's names, as in its library libadwaita.
+fn named(color: &str) -> Option<[u8; 3]> {
+    Some(match color {
+        "blue" => [0x35, 0x84, 0xe4],
+        "teal" => [0x21, 0x90, 0xa4],
+        "green" => [0x3a, 0x94, 0x4a],
+        "yellow" => [0xc8, 0x88, 0x00],
+        "orange" => [0xed, 0x5b, 0x00],
+        "red" => [0xe6, 0x2d, 0x42],
+        "pink" => [0xd5, 0x61, 0x99],
+        "purple" => [0x91, 0x41, 0xac],
+        "slate" => [0x6f, 0x83, 0x96],
+        _ => return None,
+    })
 }
 
 /// The value of `name` in `[group]`.
@@ -320,12 +395,16 @@ fn entry<'a>(file: &'a str, group: &str, name: &str) -> Option<&'a str> {
         .last()
 }
 
-/// How bright `red,green,blue` is, from 0 to 255.
-fn brightness(color: &str) -> Option<u32> {
-    let mut parts = color.split(',').map(|c| c.trim().parse::<u8>().ok());
-    let mut next = || Some(u32::from(parts.next()??));
-    let (r, g, b) = (next()?, next()?, next()?);
-    Some((r * 11 + g * 16 + b * 5) / 32)
+/// Reads `red,green,blue`.
+fn color(text: &str) -> Option<[u8; 3]> {
+    let mut parts = text.split(',').map(|c| c.trim().parse().ok());
+    Some([parts.next()??, parts.next()??, parts.next()??])
+}
+
+/// How bright a color is, from 0 to 255.
+fn brightness(color: [u8; 3]) -> u32 {
+    let [r, g, b] = color.map(u32::from);
+    (r * 11 + g * 16 + b * 5) / 32
 }
 
 /// Where KDE's files are when this is its desktop: the user's, then what the chosen theme and the system say.
@@ -400,6 +479,8 @@ mod tests {
                     org.gnome.desktop.interface cursor-theme 'Two words'\n\
                     org.gnome.desktop.interface scaling-factor uint32 0\n\
                     org.gnome.desktop.interface avatar-directories @as []\n\
+                    org.gnome.desktop.interface accent-color 'purple'\n\
+                    org.gnome.desktop.interface text-scaling-factor 1.3300000000000001\n\
                     org.gnome.desktop.a11y.interface high-contrast true\n\
                     org.gnome.desktop.wm.preferences action-double-click-titlebar 'minimize'\n\
                     org.gnome.desktop.wm.preferences action-right-click-titlebar 'lower'\n\
@@ -407,6 +488,8 @@ mod tests {
         let changed = settings.read_gnome(text, &mut look);
         assert!(changed.appearance && changed.style);
         assert!(look.dark && look.high_contrast && !look.reduced_motion);
+        assert_eq!(look.accent, Some([0x91, 0x41, 0xac]));
+        assert_eq!(look.text_scale, 1.33);
         let style = &settings.style;
         assert_eq!(style.cursor_size, Some(48));
         assert_eq!(style.cursor_theme.as_deref(), Some("Two words"));
@@ -414,6 +497,10 @@ mod tests {
         assert_eq!(style.right_click, TitleAction::Nothing);
         assert_eq!(style.double_click_time, 250);
         assert_eq!(settings.read_gnome(text, &mut look), Changed::default());
+        // In X11 the display is as much larger already.
+        look = Appearance::default();
+        Settings::new(true).read_gnome(text, &mut look);
+        assert_eq!(look.text_scale, 1.0);
     }
 
     #[test]
@@ -429,11 +516,16 @@ mod tests {
         std::fs::write(&own, "[KDE]\nAnimationDurationFactor=0\n[KDE Other]\n").unwrap();
         assert!(settings.read_kde(&files, &mut look).appearance);
         assert!(look.dark && look.reduced_motion);
+        assert_eq!((look.accent, look.text_scale), (None, 1.0));
         let own_colors = "[Colors:Window][Inactive]\nBackgroundNormal=0,0,0\n\n\
-                          [Colors:Window]\nBackgroundNormal=239,240,241\n";
+                          [Colors:Window]\nBackgroundNormal=239,240,241\n\
+                          [Colors:Selection]\nBackgroundNormal=61,174,233\n\
+                          [General]\nfont=Noto Sans,12.5,-1,5,50,0,0,0,0,0\n";
         std::fs::write(&own, own_colors).unwrap();
         assert!(settings.read_kde(&files, &mut look).appearance);
         assert!(!look.dark && !look.reduced_motion);
+        assert_eq!(look.accent, Some([61, 174, 233]));
+        assert_eq!(look.text_scale, 1.25);
         // Names in there may be older than UTF-8.
         let old = b"[Colors:Window]\nBackgroundNormal=250,250,250\n[General]\nName=Gr\xfc\xdfe\n";
         std::fs::write(&own, old).unwrap();
@@ -444,11 +536,55 @@ mod tests {
 
     #[test]
     fn colors_of_kde() {
-        assert_eq!(brightness("255, 255,255"), Some(255));
-        assert_eq!(brightness("42,46,50,128"), Some(45));
-        for wrong in ["", "1,2", "a,b,c", "-1,0,0", "4000000000,4000000000,0"] {
-            assert_eq!(brightness(wrong), None, "{wrong}");
+        assert_eq!(color("255, 255,255").map(brightness), Some(255));
+        assert_eq!(color("42,46,50,128"), Some([42, 46, 50]));
+        assert_eq!(brightness([42, 46, 50]), 45);
+        for wrong in ["", "1,2", "a,b,c", "-1,0,0", "256,0,0"] {
+            assert_eq!(color(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn numbers_with_a_point() {
+        assert_eq!(decimal("1.25"), Some(1.25));
+        assert_eq!(decimal(" 10 "), Some(10.0));
+        assert_eq!(decimal("0.333333333333333333"), Some(0.333_333));
+        for wrong in [
+            "",
+            ".",
+            ".5",
+            "-1",
+            "1,5",
+            "1.x",
+            "nan",
+            "1.ä",
+            "99999999999",
+        ] {
+            assert_eq!(decimal(wrong), None, "{wrong}");
+        }
+        for wrong in ["", "Noto Sans", "Noto Sans,-1,16", "Noto Sans,0"] {
+            assert_eq!(font_scale(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_color_that_is_none_means_that_nothing_is_chosen() {
+        let mut settings = Settings::default();
+        let mut look = Appearance::default();
+        let mut set = |group, name, value| {
+            settings.change(&mut look, |s| {
+                s.set(group, name, value);
+                Some(())
+            });
+            look.accent
+        };
+        let red = Some([255, 0, 0]);
+        assert_eq!(set(APPEARANCE, "accent-color", Value::Color(red)), red);
+        // GNOME's portal says it in both ways.
+        assert_eq!(set(INTERFACE, "accent-color", Value::Text("slate")), red);
+        let slate = Some([0x6f, 0x83, 0x96]);
+        assert_eq!(set(APPEARANCE, "accent-color", Value::Color(None)), slate);
+        assert_eq!(set(INTERFACE, "accent-color", Value::Text("new")), None);
     }
 
     #[test]

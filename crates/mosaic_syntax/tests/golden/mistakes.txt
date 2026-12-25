@@ -1810,7 +1810,7 @@ const a: Color = #ffffff
 const a: px = 16pt
 ---
 1:17 error syntax.unit at `pt`: `pt` is not a unit
-    note: Units are `px fr deg ms s min h % x kb mb`.
+    note: Units are `px fr deg ms s min h % x b kb mb gb`.
     fix (Likely): write `16px`
 ---
 const a: px = 16px
@@ -1951,6 +1951,16 @@ component A { Box(color: if dark { raw #000000 } else { raw #ffffff }) }
     note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.
 1:57 error syntax.mode at `raw`: `raw` goes right after the name of an argument
     note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.
+
+=== raw without a text after it
+const a = 1 + raw 2
+const b = [raw
+  "c"]
+---
+1:15 error syntax.mode at `raw`: `raw` goes right after the name of an argument
+    note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.
+3:3 error syntax.missing_comma at `"c"`: a comma is missing before `"c"`
+    fix (Certain): add the comma
 
 === labeled pattern
 func f() { match x { case circle(radius: r) => g(r) } }
@@ -3365,17 +3375,24 @@ const a = 1..2..3..4
 
 === half a byte
 const a = 1.0005kb
+const b = 1.5b
+const c = 1.001kb
 ---
 1:11 error syntax.number at `1.0005kb`: `1.0005kb` is not a whole number of bytes
+2:11 error syntax.number at `1.5b`: `1.5b` is not a whole number of bytes
 
 === numbers without digits
 const a = 0x
 const b = 0xffpx
 const c = 0b12
+const d = 0b2
+const e = 0b_1
 ---
 1:11 error syntax.number at `0x`: `0x` is not a hexadecimal number
 2:11 error syntax.number at `0xffpx`: `0xffpx` is not a hexadecimal number
-3:11 error syntax.number at `0b12`: `0b12` is not a binary number
+3:11 error syntax.number at `0b12`: `0b12` is not a binary number: it has only 0 and 1
+4:11 error syntax.number at `0b2`: `0b2` is not a binary number: it has only 0 and 1
+5:11 error syntax.number at `0b_1`: `0b_1` is not a binary number: it has only 0 and 1
 
 === a stray character
 const a = 1 @ 2
@@ -3805,3 +3822,30 @@ service s {
   consume t
   watch a { }
 }
+
+=== values in a trait
+trait Named {
+  computed label: string
+  title: string
+  func shown() -> string
+}
+---
+2:3 error syntax.misplaced at `computed`: a trait lists functions only
+    note: Ask for a value with `func label() -> T`.
+
+=== private in a theme and an extern block
+theme T { color { private accent = #00aaff } private use Plain for Card }
+extern c "a.h" { private func f() -> int }
+---
+1:19 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+1:46 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+2:18 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+---
+theme T { color { accent = #00aaff } use Plain for Card }
+extern c "a.h" { func f() -> int }

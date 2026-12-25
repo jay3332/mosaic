@@ -334,6 +334,12 @@ impl Parser<'_> {
                 self.drop_word("syntax.visibility", message, None);
                 return;
             }
+            Hiding::Public => {
+                let message = format!("nothing here can be `{word}`");
+                let note = "Whoever has it can use all of its members.";
+                self.drop_meaning("syntax.visibility", message, Some(note));
+                return;
+            }
             Hiding::Impossible => {
                 let diagnostic = Diagnostic::error(
                     "syntax.visibility",

@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use super::comment::Comment;
 use super::tree::DeclKind;
@@ -42,7 +43,7 @@ pub(super) const EVENT: Why = "is an event, which only the package makes";
 pub(super) const DEPRECATED: Why = "is deprecated";
 pub(super) const DEEP: Why = "has a type with too many levels";
 pub(super) const LESS: Why =
-    "gives options that have a field as JSON here, which only works for giving them";
+    "gives options that can only be given here, because some of their fields can't be read";
 pub(super) const LONG: Why = "needs so many changes to its values that nobody would read them";
 
 /// How many functions of an object become parameters of their own.
@@ -120,6 +121,8 @@ pub(super) struct Data<'a> {
     pub symbol: Option<Symbol<'a>>,
     /// The interface or the alias that has its name.
     pub origin: Option<Symbol<'a>>,
+    /// Whether another one says more, for the same thing on its way to JavaScript.
+    pub is_second: bool,
 }
 
 /// A function that is a field of an object.
@@ -229,6 +232,8 @@ pub(super) struct Facts<'a> {
     pub json: BTreeSet<Symbol<'a>>,
     /// Structs that go both ways.
     pub both: BTreeSet<String>,
+    /// Structs that can say more when they are given to JavaScript, and are another type when it gives them.
+    pub apart: BTreeSet<String>,
     /// Those that nothing gives, and those that nothing takes.
     pub unmade: BTreeSet<Holds<'a>>,
     pub useless: BTreeSet<Holds<'a>>,
@@ -243,6 +248,17 @@ pub(super) struct Facts<'a> {
     pub parts: BTreeSet<Holds<'a>>,
     /// Structs that turned out to be impossible while something already counted on them.
     pub failed: BTreeMap<(String, Way), Why>,
+}
+
+/// What becomes of a result that the declarations call `any` or `unknown`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Asked {
+    /// Nobody looks at it: `on("load", (event) => unknown)`.
+    Nothing,
+    /// Whether it is something: `every(list, (it) => unknown): boolean`.
+    Whether,
+    /// It is in what the function gives: `memoize(() => any)`.
+    Value,
 }
 
 pub(super) struct Crossing<'a, 'w, 'o> {
@@ -277,8 +293,12 @@ pub(super) struct Crossing<'a, 'w, 'o> {
     pub enums: HashSet<Symbol<'a>>,
     /// Whether what is looked at now is a constant, whose values say something: `{ readonly Low: 1 }`.
     pub is_constant: bool,
+    /// Whether what is looked at now is what a function gives.
+    pub is_result: bool,
     /// All that the package has a name for, with what it extends. `None` if it only has names for one thing or two.
     pub public: Option<HashSet<Symbol<'a>>>,
+    /// What the function that is looked at now does with the results of functions it is given, if nothing is said.
+    pub asked: Asked,
     /// Whether what is looked at now belongs to a function of the package itself.
     pub is_direct: bool,
     pub direct: BTreeSet<Symbol<'a>>,
@@ -305,7 +325,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             absent: HashSet::new(),
             enums: HashSet::new(),
             is_constant: false,
+            is_result: false,
             public: None,
+            asked: Asked::Nothing,
             is_direct: false,
             direct: BTreeSet::new(),
             failed: BTreeMap::new(),
@@ -753,6 +775,13 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             .collect();
         let of = &match &some[..] {
             [one] if at.way == Way::In && parts.len() == 3 => one.clone(),
+            // `DeepPartial<string[]>` is `(string | undefined)[]`, which nobody means.
+            [one]
+                if at.way == Way::In
+                    && parts.iter().any(|it| matches!(it.head, Head::Undefined)) =>
+            {
+                one.clone()
+            }
             [_, ..] if at.way == Way::In && parts.len() == some.len() + 2 => {
                 Head::Union(some.into()).into()
             }
@@ -879,8 +908,25 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         {
             return self.cross_now(&Seen { name, ..one }, at);
         }
+        // `{ type: "vector", … } | { type: "geojson", … }`: one struct for one of them would hide the other.
+        let is_told_apart = || {
+            let objects: Vec<_> = parts.iter().map(|part| self.types.object(part)).collect();
+            let text = |object: &Option<Rc<Object<'a>>>, name: &str| {
+                let prop = object.as_ref()?.prop(name)?;
+                match self.types.prop_type(prop).head {
+                    Head::IsText(text) => Some(text),
+                    _ => None,
+                }
+            };
+            let first = objects[0].iter().flat_map(|object| &object.props);
+            first.filter(|prop| !prop.is_optional).any(|prop| {
+                let texts: Option<BTreeSet<_>> =
+                    objects.iter().map(|it| text(it, &prop.name)).collect();
+                texts.is_some_and(|texts| texts.len() == objects.len())
+            })
+        };
         if objects > 2 && !(has_text && at.way == Way::In)
-            || objects > 1 && objects == parts.len() && at.way == Way::Out
+            || objects > 1 && objects == parts.len() && (at.way == Way::Out || is_told_apart())
         {
             return match name {
                 Some(symbol) => self.json(symbol.name, None, at),
@@ -1122,8 +1168,15 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             _ => None,
         };
         let has_name = symbol.or(seen.name);
-        let name = has_name.map_or_else(|| at.name.to_owned(), |symbol| symbol.name.to_owned());
-        let docs = has_name
+        // `DeepPartial<Font>` is called after the font.
+        let is_general = has_name.is_none_or(|name| self.types.is_generic(name));
+        let called = if is_general && object.like.is_some() {
+            object.like
+        } else {
+            has_name.filter(|name| !(is_general && object.is_mapped && is_change(name.name)))
+        };
+        let name = called.map_or_else(|| at.name.to_owned(), |symbol| symbol.name.to_owned());
+        let docs = called
             .and_then(|symbol| self.types.world.decls(symbol).first().map(|decl| decl.docs))
             .unwrap_or("");
         let key = key_of(seen, object);
@@ -1328,6 +1381,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             .then_some(class)
     }
 
+    /// Whether a class or an interface is an `Error`.
+    pub fn is_error(&self, symbol: Symbol<'a>) -> bool {
+        let base = self.own_base(symbol);
+        base.is_some_and(|(name, _)| name.ends_with("Error"))
+    }
+
     /// What a class or an interface extends that JavaScript has, if that is something that crosses.
     fn own_base(&self, symbol: Symbol<'a>) -> Option<(&'a str, Vec<T<'a>>)> {
         let mut at = symbol;
@@ -1478,6 +1537,10 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         object: &Object<'a>,
         at: At<'_>,
     ) -> Crosses {
+        // Nobody needs forty fields a second time only to see what was given.
+        if at.way == Way::Out && !(self.is_result && at.is_top) && self.facts.apart.contains(&key) {
+            return Err(LESS);
+        }
         let id = (key, at.way);
         if let Some(why) = self.facts.failed.get(&id) {
             return Err(why);
@@ -1491,7 +1554,10 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 }
                 let index = self.things.len();
                 // A field can have the type of the struct itself, so it is there from the start.
-                self.things.push(Thing::Struct(about));
+                self.things.push(Thing::Struct(Data {
+                    is_second: at.way == Way::Out && self.facts.apart.contains(&id.0),
+                    ..about
+                }));
                 self.known.insert(id.clone(), Ok(index));
                 self.making.push((id.0.clone(), index));
                 let made = self.fields(index, name, object, at.way, &id.0);
@@ -1567,6 +1633,17 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             let comment = Comment::new(prop.docs);
             let is_needed = way == Way::In && !prop.is_optional;
             if prop.name.starts_with(['_', '$']) && !is_needed || comment.is_hidden() {
+                continue;
+            }
+            // `asNode?: false` is how one form of a function says that another one is for `true`.
+            if way == Way::In
+                && prop.is_optional
+                && let parts = self.types.parts(&self.types.prop_type(prop))
+                && parts
+                    .iter()
+                    .any(|it| matches!(it.head, Head::IsBool(false)))
+                && (parts.iter()).all(|it| matches!(it.head, Head::IsBool(false) | Head::Undefined))
+            {
                 continue;
             }
             let full = format!("{name}.{}", prop.name);
@@ -2039,24 +2116,41 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             )
         };
         let is_later = |it: &Seen<'a>| matches!(it.head, Head::Own("Promise" | "PromiseLike", _));
-        if matches!(seen.head, Head::Any | Head::Unknown) {
+        let has_nothing = parts.iter().any(|it| matches!(it.head, Head::Void));
+        let is_whether =
+            |it: &Seen<'a>| matches!(it.head, Head::Void | Head::Bool | Head::IsBool(_));
+        if matches!(seen.head, Head::Any | Head::Unknown)
+            || has_nothing && parts.len() > 1 && parts.iter().all(is_whether)
+        {
             // Whatever is something is `true` there.
             let name = name.to_lowercase();
             let is_end = |ends: &[&str]| {
                 ends.iter()
                     .any(|end| name.trim_end_matches('s').ends_with(end))
             };
-            if is_end(&["test", "predicate", "filter"]) {
-                return Ok((Type::Bool, None));
+            let is_told = is_end(&["listener", "handler", "observer", "subscriber"]);
+            match self.asked {
+                _ if is_told => return Ok((Type::Void, None)),
+                _ if is_end(&["test", "predicate", "filter", "check"]) => {
+                    return Ok((Type::Bool, None));
+                }
+                Asked::Nothing => {}
+                Asked::Whether => return Ok((Type::Bool, None)),
+                Asked::Value if has_nothing => return Ok((Type::Void, None)),
+                Asked::Value => {
+                    let any = self.handle(Holds::Own("any"), Way::In)?;
+                    return Ok((Type::Optional(Box::new(any)), None));
+                }
             }
             if is_end(&[
                 "accessor", "mapper", "selector", "getter", "iteratee", "reducer", "replacer",
                 "reviver",
             ]) {
-                return Ok((self.handle(Holds::Own("any"), Way::In)?, None));
+                let any = self.handle(Holds::Own("any"), Way::In)?;
+                return Ok((Type::Optional(Box::new(any)), None));
             }
         }
-        if parts.iter().any(|it| matches!(it.head, Head::Void)) || parts.iter().all(is_nothing) {
+        if has_nothing || parts.iter().all(is_nothing) {
             return Ok((Type::Void, None));
         }
         let now: Vec<Seen<'a>> = parts.iter().filter(|it| !is_later(it)).cloned().collect();
@@ -2134,7 +2228,13 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                     Type::Void.into()
                 } else {
                     let name = format!("{name}Result");
-                    self.cross(&seen, At::top(Way::Out, &name).inside())?
+                    let it = self.cross(&seen, At::top(Way::Out, &name).inside())?;
+                    // Of `any`, nobody knows whether it is there.
+                    if self.is_any(&it.ty) {
+                        it.optional()
+                    } else {
+                        it
+                    }
                 }
             }
         };
@@ -2290,6 +2390,14 @@ fn worth(object: &Object<'_>) -> Option<Type> {
     }
 }
 
+/// Whether an alias with generics is called after what it does: `DeepPartial<Options>`.
+fn is_change(name: &str) -> bool {
+    let words = [
+        "Partial", "Deep", "Required", "Readonly", "Writable", "Simplify", "Merge",
+    ];
+    words.iter().any(|word| name.contains(word))
+}
+
 /// Whether something is only too much for a struct, so that JSON still can say it.
 fn is_sayable(why: Why) -> bool {
     [COMPUTED, SEVERAL, MIXED, ANY, DEEP, NAME, LONG].contains(&why)
@@ -2399,7 +2507,9 @@ pub(super) fn number_called(name: &str) -> Type {
     );
     // `closestIndexTo`, `lastIndexOf`
     let is_place = ["IndexOf", "IndexTo"].iter().any(|end| name.ends_with(end));
-    if is_date || is_place || ends.iter().any(|end| name.ends_with(end)) {
+    // `liveMaxLatencyDurationCount` is infinite if nobody sets it.
+    let is_time = name.ends_with("DurationCount");
+    if is_date || is_place || !is_time && ends.iter().any(|end| name.ends_with(end)) {
         Type::Int(Int::Int32)
     } else {
         Type::Float

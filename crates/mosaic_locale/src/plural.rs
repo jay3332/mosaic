@@ -41,7 +41,7 @@ impl Form {
         Form::ALL.into_iter().find(|form| form.name() == name)
     }
 
-    fn of_letter(letter: u8) -> Form {
+    pub(crate) fn of_letter(letter: u8) -> Form {
         match letter {
             b'z' => Form::Zero,
             b'o' => Form::One,
@@ -181,6 +181,12 @@ impl<'a> Locale<'a> {
                         .is_some_and(|b| Form::of_letter(*b) == *form)
                 })
         })
+    }
+
+    /// The rules as they stand in the table.
+    #[cfg(feature = "data")]
+    pub(crate) fn plural_rules(&self) -> &'a str {
+        self.field(b'p', 0)
     }
 
     /// The one of `forms`, which are separated by `~`, that goes with a number.

@@ -89,3 +89,10 @@ What the specification, chapter 18, makes impossible or awkward. Nothing of this
 15. **Macros that are used like functions** can't be declared, because the header has no signature for them: `lua_pop`, `lua_pcall`, `deflateInit`, `SDL_LoadBMP`. `mosaic_c` could call them as they are. If the C compiler accepts the call, more can't be known.
 16. **A `Bytes` for `const char *text, size_t length`** fits what `mosaic_c` does, but texts then need `to_bytes()` in the program. A `string` could give both, with its real length.
 17. **A struct that is first named between the parentheses of a function**, as in `selinux/restorecon.h`, is another struct for each function in C. The compiler refuses a pointer to it from outside. Nothing but a header of one's own that names the struct first helps.
+
+## To go on
+
+- **Finished**: the half for C, with its tests and its part of this report.
+- **Half done**: the half for JavaScript, in `crates/mosaic_bind/src/js/`. Each declaration is compared with the package itself in Node (`crates/mosaic_bind/tests/js`), and what that finds is mended one after the other, at the moment in `types.rs`, `decide.rs` and `cross.rs`: arrays and maps that a package declares itself, and names that a package gives twice. The parts of this report and of the README about JavaScript are older than the code, also the numbers.
+- **Next**: run the packages of `tests/js` again and write the numbers down; take in the shared branch, which only collides in `Cargo.lock` if at all; then the command `mosaic bind` in `mosaic_cli`, whose options are those of `examples/bind.rs`; then `foreign`, for which the list under *For others* says what chapter 18 lacks.
+- **Waits for an answer**: the two questions above. What is built does what stands behind "Meanwhile".

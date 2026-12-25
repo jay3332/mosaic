@@ -286,6 +286,8 @@ pub struct Field {
     pub ty: TyId,
     /// Used when a construction leaves it out. Constructions in the IR always have every field.
     pub default: Option<Code>,
+    /// Only the module of the struct can see it, so a value that is shown to people leaves it out.
+    pub is_private: bool,
 }
 
 /// An enum declaration.

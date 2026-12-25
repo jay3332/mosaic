@@ -47,7 +47,7 @@ export extend string {
   /// True when `part` appears in it.
   func contains(part: string) -> bool = index_of(part) != none
   /// True when `part` stands at the position `at`: `"a//b".has("//", at: 1)`.
-  func has(part: string, at: int) -> bool = at >= 0 && slice(at, saturating_add(at, part.count)) == part
+  func has(part: string, at: int) -> bool = at >= 0 && slice(at, at.saturating_add(part.count)) == part
   /// True when it begins with `part`.
   func starts_with(part: string) -> bool = has(part, at: 0)
   /// True when it ends with `part`.
@@ -68,6 +68,8 @@ export extend string {
   func pad_end(width: int, with: char = ' ') -> string = "$self${"$with".repeated(max(width - count, 0))}"
   /// With its first character in upper case.
   func capitalized() -> string = "${slice(0, 1).upper()}${slice(1)}"
+  /// The same text. Languages can choose between forms of it by an enum or a `bool`: `"$name added a photo".by(person.gender)`.
+  func by<T>(choice: T) -> Words = self
   /// First letters of up to `limit` words: `"Ana de Vries".initials()` is `"AD"`.
   func initials(limit: int = 2) -> string = words().take(limit).map(w => w.slice(0, 1).upper()).join("")
 }

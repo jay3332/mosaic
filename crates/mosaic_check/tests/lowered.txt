@@ -360,7 +360,7 @@ component main.Page {
   block 2 in 0() {
     Text {
       text = "a"
-      max_lines = 1
+      max_lines = wrap(1)
     }
   }
   block 3 in 0() {
@@ -804,13 +804,13 @@ component main.Page {
   block 0() {
     Column root {
       main.Card {
-        when use.96 {
+        when use.1 {
           radius_top_start = Corners.all(radius.lg).top_start
           radius_top_end = Corners.all(radius.lg).top_end
           radius_bottom_end = Corners.all(radius.lg).bottom_end
           radius_bottom_start = Corners.all(radius.lg).bottom_start
         }
-        when all(use.96, hovered) {
+        when all(use.1, hovered) {
           opacity = 0.9x
         }
       }
@@ -819,7 +819,7 @@ component main.Page {
         radius_top_end = Corners.all(radius.sm).top_end
         radius_bottom_end = Corners.all(radius.sm).bottom_end
         radius_bottom_start = Corners.all(radius.sm).bottom_start
-        when all(use.96, hovered) {
+        when all(use.1, hovered) {
           opacity = 0.9x
         }
       }
@@ -1142,7 +1142,7 @@ component main.Page {
 }
 component main.Card+1 {
   property @title: string
-  computed @size: px = if use.96 && (@self.width < 300.0px) then 10.0px else 20.0px deps {@self.width}
+  computed @size: px = if use.1 && (@self.width < 300.0px) then 10.0px else 20.0px deps {@self.width}
   self.width @self.width: px
   block 0() {
     Column root {

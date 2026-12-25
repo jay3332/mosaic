@@ -11,7 +11,7 @@ use mosaic_ir::{IntTy, Program, Ty, TyId};
 use mosaic_scene::Str;
 
 use crate::foreign::holds;
-use crate::value::{Image, Theme};
+use crate::value::{Image, Theme, float_bits};
 use crate::{Cx, Fields, List, Map, Set, Value};
 
 /// A value by itself.
@@ -66,6 +66,8 @@ pub enum Kept {
     Bytes(Vec<u8>),
     /// `image.pixels`
     Pixels(i32, Vec<u8>),
+    /// `image.values`, each number as four bytes, the lowest first.
+    Values(i32, Vec<u8>),
     /// `asset`
     Asset(Str),
 }
@@ -172,6 +174,10 @@ impl Data {
                 Image::Pixels(width, colors) => {
                     Kept::Pixels(*width, colors.to_bytes().into_owned())
                 }
+                Image::Values(width, values) => Kept::Values(
+                    *width,
+                    float_bits(values).flat_map(u32::to_le_bytes).collect(),
+                ),
             }),
             _ => return None,
         })
@@ -222,6 +228,13 @@ impl Data {
                 Kept::Asset(path) => Image::Asset(path.clone()),
                 Kept::Bytes(bytes) => Image::Bytes(bytes.clone().into()),
                 Kept::Pixels(width, colors) => Image::Pixels(*width, colors.clone().into()),
+                Kept::Values(width, bytes) => {
+                    let (values, _) = bytes.as_chunks();
+                    let values = values
+                        .iter()
+                        .map(|v| Value::Float(f32::from_le_bytes(*v).into()));
+                    Image::Values(*width, values.collect::<Vec<_>>().into())
+                }
             })),
             _ => return None,
         })
@@ -426,6 +439,10 @@ impl Data {
                 "image.pixels",
                 vec![width.to_string().into(), hex(colors).into()],
             ),
+            Self::Image(Kept::Values(width, bytes)) => tagged(
+                "image.values",
+                vec![width.to_string().into(), hex(bytes).into()],
+            ),
             Self::Theme(name, dark) => tagged("theme", vec![name.as_str().into(), (*dark).into()]),
         }
     }
@@ -486,9 +503,13 @@ impl Data {
                     "image.url" => Self::Image(Kept::Url(Str::new(first()?))),
                     "image.asset" => Self::Image(Kept::Asset(Str::new(first()?))),
                     "image.bytes" => Self::Image(Kept::Bytes(from_hex(first()?)?)),
-                    "image.pixels" => {
-                        let colors = from_hex(rest.get(1)?.as_str()?)?;
-                        Self::Image(Kept::Pixels(first()?.parse().ok()?, colors))
+                    kind @ ("image.pixels" | "image.values") => {
+                        let bytes = from_hex(rest.get(1)?.as_str()?)?;
+                        let width = first()?.parse().ok()?;
+                        Self::Image(match kind {
+                            "image.pixels" => Kept::Pixels(width, bytes),
+                            _ => Kept::Values(width, bytes),
+                        })
                     }
                     "theme" => Self::Theme(
                         Symbol::new(first()?),

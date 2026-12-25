@@ -128,6 +128,7 @@ export component App {
 
 - `json.encode` makes a text of any value, and `json.decode<List<Book>>` a value of a text again. That can fail, for instance when the text is damaged, and `.or([])` says what to take then.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
+- If the app has two windows, or the page is open twice, `await storage.changed("books")` waits until the other one has written something. Read the value again then.
 - `random.id()` gives a name that no other book has. Counting would give the same number twice after something was removed.
 
 `watch` is for things *outside* of the program's own values: keeping, sending, playing a sound. If you want to use it to set another state, a `computed` is almost always better.

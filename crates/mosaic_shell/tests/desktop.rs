@@ -614,11 +614,16 @@ fn an_input_method_finds_the_caret_on_x11() {
     let covered = |x: &x11::Desktop, left: usize, top: usize| {
         x.screenshot().at(x11::LEFT + left, x11::TOP + top) != color(left, top, 480, 320)
     };
-    // Until it is there and has read its words, keys are only what is on them.
+    // Until it is there and has read its words, keys are only what is on them. Newer versions then show their name at the caret for a
+    // moment, which isn't a composition.
     until("the composition is below the caret", || {
+        let before = probe.lines().len();
         x.hands(&["key", "--delay", "60", "a"]);
         std::thread::sleep(Duration::from_millis(500));
-        covered(&x, 25, 60)
+        let typed = probe.lines()[before..]
+            .iter()
+            .any(|l| l.starts_with("text "));
+        !typed && covered(&x, 25, 60)
     });
     assert!(!covered(&x, 25, 40) && !covered(&x, 15, 60));
     x.hands(&["key", "--delay", "60", "space"]);

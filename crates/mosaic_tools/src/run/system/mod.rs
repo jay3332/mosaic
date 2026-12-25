@@ -19,7 +19,8 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, decode_picture, picture_from,
+    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, decode_picture,
+    picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -476,6 +477,7 @@ impl Platform for System {
         match source {
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
             Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
+            Image::Values(width, values) => picture_of_values(*width, values),
             Image::Url(url) => {
                 self.fetch(image, url);
                 None

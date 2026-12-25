@@ -215,7 +215,7 @@ component App {
 "#;
     Page::each(source, true, |page| {
         let line = page.size("one").1;
-        let mut lines = |page: &mut Page, id| (page.size(id).1 / line).round();
+        let lines = |page: &mut Page, id| (page.size(id).1 / line).round();
         assert!(lines(page, "all") > 3.0);
         assert_eq!(lines(page, "any"), lines(page, "all"));
         assert_eq!(lines(page, "two"), 2.0);

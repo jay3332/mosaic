@@ -207,6 +207,18 @@ pub fn main(args: Vec<String>) -> ExitCode {
     on_large_stack(|| answer(args))
 }
 
+/// Says nothing about panics that belong to a program that is tried. Those of the tests themselves are still shown, also of tests that run
+/// beside this one.
+pub fn be_quiet() {
+    let is_test =
+        |file: &str| file.starts_with("crates/mosaic_fuzz/tests") || file.starts_with("tests");
+    std::panic::set_hook(Box::new(move |info| {
+        if info.location().is_some_and(|at| is_test(at.file())) {
+            eprintln!("{info}");
+        }
+    }));
+}
+
 /// Runs something on a thread whose stack is large enough for the deepest calls of a program, also
 /// in builds that aren't optimized.
 pub fn on_large_stack<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {

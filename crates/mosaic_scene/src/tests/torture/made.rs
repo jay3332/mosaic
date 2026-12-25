@@ -80,6 +80,7 @@ pub(super) fn picture(size: f32) -> Picture {
     Picture {
         image: Rc::new(mosaic_paint::Image::new(pixmap)),
         size: Size::new(size, size),
+        numbers: None,
     }
 }
 
@@ -216,6 +217,7 @@ fn pixels(variant: u32, size: Size) -> Pixels {
         key: variant.into(),
         values: Rc::new([size.width]),
         shader: None,
+        pictures: Rc::default(),
         reference: PixelFunction::Own(Rc::new(reference)),
         is_effect: variant != 3,
     }

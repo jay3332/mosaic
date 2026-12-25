@@ -29,8 +29,10 @@ use std::rc::Rc;
 use mosaic_ir::ThemeId;
 use mosaic_scene::{NodeId, Str};
 
-pub(crate) use compare::same_image;
 pub use compare::{compare, equal, hash, identical, same_key, unchanged};
+pub(crate) use compare::{
+    equal_or_shared, float_bits, identical_at_a_look, identical_in, same_image,
+};
 pub use differs::{Difference, Differs, differs};
 pub use fields::Fields;
 pub use func::{Block, Callee, Closure, View};
@@ -146,6 +148,8 @@ pub enum Image {
     Bytes(List),
     /// `image.pixels`: how many are in a row, and their colors.
     Pixels(i32, List),
+    /// `image.values`: how many are in a row, and all of them.
+    Values(i32, List),
     /// `asset`: a file of the program.
     Asset(Str),
 }
@@ -524,6 +528,9 @@ impl fmt::Debug for Value {
                 Image::Bytes(bytes) => write!(f, "image.bytes({} bytes)", bytes.len()),
                 Image::Pixels(width, colors) => {
                     write!(f, "image.pixels({} bytes, width: {width})", colors.len())
+                }
+                Image::Values(width, values) => {
+                    write!(f, "image.values({} numbers, width: {width})", values.len())
                 }
                 Image::Asset(path) => write!(f, "asset({path:?})"),
             },

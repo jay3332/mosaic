@@ -112,9 +112,8 @@ impl Runtime {
             How::Made => unreachable!("it is there"),
         };
         let instance = self.new_service(comp, level.hiding(hidden), window)?;
-        match &above {
-            Some(scope) => *instance.above.borrow_mut() = Rc::downgrade(scope),
-            None => {}
+        if let Some(scope) = &above {
+            *instance.above.borrow_mut() = Rc::downgrade(scope);
         }
         provided.is_making.set(true);
         let _ = provided.instance.set(instance.clone());
@@ -240,7 +239,8 @@ impl Runtime {
 
     /// Gives a context another value, for everything that reads it.
     pub(super) fn set_context(&mut self, context: ContextId, cell: &ContextCell, value: Value) {
-        if crate::value::identical(&cell.value.borrow(), &value) {
+        let is_opaque = self.facts.opaque[self.program.contexts[context].ty];
+        if crate::value::identical_in(is_opaque, &cell.value.borrow(), &value) {
             return;
         }
         let old = cell.value.replace(value);
