@@ -1,6 +1,6 @@
 //! Tests for the whole program without its views: keys that were pressed, and what is on the screen then.
 
-import actions.{Action, name_of_key}
+import actions.{name_of_key}
 import documents.{Document}
 import options.{Options}
 import session.{Draft, Session}

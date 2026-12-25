@@ -1,0 +1,24 @@
+//! paint 354 fit
+//! wide 612 fit
+
+struct Trip { id: string, place: string, plan: string }
+
+const trips = [
+  Trip("lisbon", "Lisbon", "Three days in May"),
+  Trip("bergen", "Bergen", "By train, in July"),
+  Trip("trieste", "Trieste", "A week in October"),
+]
+
+export component Preview {
+  consume router
+  Grid(columns: .fit(min: 180px), gap: space.md) {
+    for trip in trips key trip.id {
+      CardButton(on click => router.push("/trips/${trip.id}")) {
+        Column(gap: space.xs) {
+          Heading(trip.place, level: 3)
+          Text(trip.plan, font: font.small, color: color.text_muted)
+        }
+      }
+    }
+  }
+}

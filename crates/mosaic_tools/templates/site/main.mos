@@ -16,7 +16,7 @@ component Site {
   Scroll(width: .fill, height: .fill) {
     Column {
       Row(role: .banner, height: control.bar, pad_x: space.xl, border_bottom: color.line) {
-        Link("__title__", to: "/", font: font.heading, color: color.text)
+        Link("__title__", href: "/", font: font.heading, color: color.text)
       }
       Router()
     }
@@ -27,7 +27,7 @@ component Start {
   Page(title: "Good to know", subtitle: "Small things that make the world less puzzling") {
     for article in articles key article.id {
       Column(gap: space.xs) {
-        Link(article.title, to: "/articles/${article.id}", font: font.heading)
+        Link(article.title, href: "/articles/${article.id}", font: font.heading)
         Text(article.summary, color: color.text_muted)
       }
     }
@@ -41,7 +41,7 @@ component Reader {
   if let found = article {
     Page(title: found.title, subtitle: found.summary) {
       for paragraph in found.text { Text(paragraph, max_width: 640px) }
-      Link("All articles", to: "/")
+      Link("All articles", href: "/")
     }
   } else {
     Lost()
@@ -51,7 +51,7 @@ component Reader {
 /// For addresses that lead nowhere.
 component Lost {
   EmptyState(title: "There is nothing here", text: "The address may have changed.", icon: .map) {
-    Link("Go to the start", to: "/")
+    Link("Go to the start", href: "/")
   }
 }
 

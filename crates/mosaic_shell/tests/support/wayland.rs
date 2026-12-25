@@ -21,21 +21,6 @@ pub struct Desktop {
     _server: Running,
 }
 
-/// So that nothing of the desktop the tests run on is touched.
-pub fn isolated(program: impl AsRef<std::ffi::OsStr>, folder: &Folder) -> Command {
-    let mut command = Command::new(program);
-    command
-        .env("XDG_RUNTIME_DIR", &folder.0)
-        .env("SWAYSOCK", folder.join("sway.sock"))
-        .env("HOME", &folder.0)
-        .env("GSETTINGS_BACKEND", "memory")
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .env_remove("AT_SPI_BUS_ADDRESS")
-        .env_remove("DISPLAY")
-        .env_remove("WAYLAND_DISPLAY");
-    command
-}
-
 impl Desktop {
     /// Starts a message bus for the programs on this desktop.
     pub fn start_bus(&mut self) -> Running {

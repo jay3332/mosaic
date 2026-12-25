@@ -9,6 +9,12 @@ const path = require('path');
 // Text and borders are laid out in steps of 1/64 px, and Chromium rounds borders to whole pixels.
 const TOLERANCE = 0.6;
 
+// Trees that have shown a mistake once. They are always compared too.
+const ONCE_WRONG = [
+  5141258, 5152127, // an empty grid with `.fit` and limits, beside something with `.baseline`
+  5019964, 5027692, // the baseline of a scroll that scrolls sideways
+];
+
 const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, browser: 'chromium', workspace: path.join(__dirname, '../..') };
 for (let i = 2; i < process.argv.length; i += 2) {
   const name = process.argv[i].replace(/^--/, '');
@@ -104,10 +110,18 @@ function check(tolerance) {
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(process.env.MOSAIC_TMP || os.tmpdir(), 'mosaic-css-'));
-  const args = ['run', '--quiet', '--release', '-p', 'mosaic_layout', '--example', 'css_pages', '--', directory, String(options.seed), String(options.trees)];
-  const run = spawnSync('cargo', args, { cwd: options.workspace, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
-  if (run.status !== 0) process.exit(2);
-  const pages = run.stdout.trim().split('\n');
+  const write = (seed, trees) => {
+    const args = ['run', '--quiet', '--release', '-p', 'mosaic_layout', '--example', 'css_pages', '--', directory, String(seed), String(trees)];
+    const run = spawnSync('cargo', args, { cwd: options.workspace, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
+    if (run.status !== 0) process.exit(2);
+    return run.stdout.trim().split('\n');
+  };
+  const pages = write(options.seed, options.trees);
+  // One tree alone is there to be looked at.
+  if (options.trees > 1) {
+    const others = ONCE_WRONG.filter(seed => seed < options.seed || seed >= options.seed + options.trees);
+    pages.push(...others.flatMap(seed => write(seed, 1)));
+  }
   const browser = await launch(options.browser);
   let wrong = [];
   let compared = 0, trees = 0, version;

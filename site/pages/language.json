@@ -1,0 +1,20 @@
+{
+  "Rules": "Nine rules that the whole language follows, such as: every claim is code, and one way to write each thing.",
+  "Lexical structure": "Files, comments, names, numbers with units, texts with values in them, and when a line ends.",
+  "Types": "Numbers, texts, lists, structs, enums, what may be missing, functions as values, and which type turns into which.",
+  "Expressions": "What binds stronger, how calls and arguments work, matching, and what can go wrong while calculating.",
+  "Statements and functions": "Variables, loops, conditions, returning, and functions with defaults.",
+  "Items": "Everything that can stand at the top of a file, and how files share it.",
+  "Components": "Properties, events, state, what is calculated, slots, and the parts of a component in their order.",
+  "Views": "What may stand in a view block, conditions and lists in it, keys, and what a view remembers.",
+  "Style": "Arguments for the look, conditions such as hovered, templates, tokens and themes.",
+  "Layout model": "How rows, columns, boxes and grids share space, on every system in the same way.",
+  "Events, focus and gestures": "Where presses and keys go, who has the focus, and how gestures compete.",
+  "Effects, services and async": "Waiting, what happens when something goes away, services, and what a program may touch.",
+  "Turns": "What happens between an event and the next picture, step by step.",
+  "Specs": "What can be promised, what may be assumed, and how a budget is written.",
+  "Kernels": "Functions for much data, on several processors or a graphics card, with a simple version beside the fast one.",
+  "Interop": "Calling C, Rust and JavaScript, and what is checked at the border.",
+  "Tests and exploration": "Rendering in a test, finding and pressing, time that stands still, and trying many looks.",
+  "Apps, targets and fidelity": "What a finished program has: windows, routes, systems, and how alike it looks on them."
+}

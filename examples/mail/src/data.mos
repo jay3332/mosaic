@@ -6,14 +6,16 @@ export struct Letter {
   from: string
   subject: string
   text: string
+  sent: Date
   read: bool = false
 }
 
 export service mail {
-  consume random
-  state letters: List<Letter> = samples
+  consume clock, random
+  state letters: List<Letter> = samples(today())
   computed unread: int = letters.count_where(l => l.folder == "inbox" && !l.read)
 
+  func today() -> Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
   func find(id: string) -> Letter? = letters.find(l => l.id == id)
   func change(id: string, by: (Letter) -> Letter) {
     letters = letters.map(l => if l.id == id { by(l) } else { l })
@@ -27,29 +29,33 @@ export service mail {
       from: "To $to",
       subject: subject,
       text: text,
+      sent: today(),
       read: true,
     ))
   }
 }
 
-const samples: List<Letter> = [
+func samples(today: Date) -> List<Letter> = [
   Letter(
     id: "a1",
     from: "Mina Okafor",
     subject: "Photos from the harbor",
     text: "The light was perfect on Sunday. I picked the twelve best ones for you.\n\nTell me which should go on the wall.",
+    sent: today,
   ),
   Letter(
     id: "a2",
     from: "Theo Lindqvist",
     subject: "Dinner on Friday?",
     text: "We found a small place by the canal. Eight o'clock works for everyone except Sam.",
+    sent: today.plus_days(-1),
   ),
   Letter(
     id: "a3",
     from: "City Library",
     subject: "Two books are due",
     text: "“The Overstory” and “Piranesi” are due on Thursday. You can extend them once.",
+    sent: today.plus_days(-2),
     read: true,
   ),
   Letter(
@@ -57,6 +63,7 @@ const samples: List<Letter> = [
     from: "Ravi Menon",
     subject: "Notes on the draft",
     text: "Chapter three is much better now. I left comments in the margin.",
+    sent: today.plus_days(-5),
     read: true,
   ),
   Letter(
@@ -65,6 +72,7 @@ const samples: List<Letter> = [
     from: "Rail Europe",
     subject: "Your ticket to Ghent",
     text: "Coach 12, seat 48. Have a good trip.",
+    sent: today.plus_days(-16),
     read: true,
   ),
 ]

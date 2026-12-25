@@ -1,0 +1,22 @@
+//! paint 354 352 --click 'text_field:To' --steps 'type br'
+
+struct City { name: string, country: string }
+
+const cities = [
+  City("Amsterdam", "Netherlands"),
+  City("Braga", "Portugal"),
+  City("Bremen", "Germany"),
+  City("Brno", "Czechia"),
+  City("Brussels", "Belgium"),
+  City("Madrid", "Spain"),
+  City("Vienna", "Austria"),
+]
+
+export component Preview {
+  state start: City? = cities.last
+  state goal: City? = none
+  Column(gap: space.lg, pad_x: space.xl) {
+    Combobox(label: "From", options: cities, name: c => c.name, value: bind start)
+    Combobox(label: "To", options: cities, name: c => "${c.name}, ${c.country}", value: bind goal)
+  }
+}

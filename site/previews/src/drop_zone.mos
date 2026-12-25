@@ -1,0 +1,26 @@
+//! paint 354 fit
+//! wide 612 fit
+
+export component Preview {
+  consume files
+  state photos = ["Kitchen.jpg", "Balcony with sunset.jpg"]
+
+  func add(items: List<DropItem>) {
+    for item in items {
+      if let .file(name, _) = item { photos.push(name) }
+    }
+  }
+
+  Column(gap: space.sm) {
+    DropZone(title: "Drop photos of the flat here", text: "PNG or JPEG", on files(items) => add(items)) {
+      Button(on click => add(await files.choose(types: ["png", "jpg"], many: true))) { "Choose photos" }
+    }
+    for (i, photo) in photos.enumerated() key i {
+      Row(gap: space.sm) {
+        Icon(.image, color: color.text_muted)
+        Text(photo, fill: true, overflow: .ellipsis)
+        IconButton(icon: .x, label: "Remove $photo", on click => photos.remove(at: i))
+      }
+    }
+  }
+}

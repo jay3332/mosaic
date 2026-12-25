@@ -1,0 +1,41 @@
+// Chapter 4, "What is known": the value of a block is proved where it stands, with what the statements before it show.
+
+type Small = int where self >= -5
+type Full = string where self.count >= 1
+
+func same<T>(value: T) -> T = value
+
+func after(n: int) -> Small {
+  let small: Small = if n > 9 {
+    print("large")
+    n
+  } else {
+    if n < 0 { return 0 }
+    n
+  }
+  return small
+}
+
+func main() {
+  let a: Small = if same<bool>(false) { 1 } else {
+    let (b, _) = (same<int>(-60), true)
+    (b % 57).abs()
+  }
+  let c: Full = if same<bool>(false) { "n" } else {
+    let _ = 5
+    "yes"
+  }
+  let d: Small? = match a {
+    case 1 => none
+    case _ {
+      var e = same<int>(7)
+      e += 1
+      if e > 3 { e } else { 1 }
+    }
+  }
+  print("$a $c ${d ?? 0} ${after(-7)} ${after(12)}")
+}
+
+// prints "large"
+// prints "3 yes 8 0 12"
+// ends

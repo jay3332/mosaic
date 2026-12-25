@@ -1,0 +1,21 @@
+// Chapter 10, "`if`": a view whose condition never holds shows nothing. The optimizer emptied its block and forgot the lambda in it,
+// which still named what the pattern would have bound.
+
+func same<T>(x: T) -> T = x
+func call(f: () -> bool) -> bool = f()
+
+component App {
+  state one = same<int>(0)
+  state two = same<int>(0)
+  computed all = if one in two..one { same<List<float>>([]) } else { same<List<float>>([]) }
+  if 0.0 in all, let first = same<bool?>(none) {
+    "${call(() => first)}"
+  }
+  mount {
+    two += same<int>(1)
+    print("$two")
+  }
+}
+
+// prints "1"
+// ends

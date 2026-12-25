@@ -1,0 +1,12 @@
+//! paint 354 fit
+
+export component Preview {
+  state heating = true
+  state pause = true
+  state night = false
+  Column(gap: space.lg) {
+    Switch(label: "Heating", hint: "21° from six in the morning", value: bind heating)
+    Switch(label: "Pause while a window is open", value: bind pause, disabled: !heating)
+    Switch(label: "Cooler at night", hint: "17° from eleven", value: bind night, disabled: !heating)
+  }
+}

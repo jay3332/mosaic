@@ -80,6 +80,8 @@ pub fn memory(runtime: &mut Runtime) -> &mut Memory {
 pub fn options() -> Options {
     Options {
         step_limit: Some(200_000_000),
+        // Code that isn't optimized takes far more of the stack there. CI gives the threads of tests 16 MB.
+        stack_limit: if cfg!(windows) { 8 << 20 } else { 1 << 20 },
         ..Options::default()
     }
 }

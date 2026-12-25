@@ -94,3 +94,57 @@ fn examples() {
         "only {count} tests"
     );
 }
+
+/// `autofocus` and `focus.to` at a component of the library, whose outermost view can't have the focus itself.
+#[test]
+fn focus_goes_into_a_component() {
+    let text = r#"
+component Email {
+  TextField(label: "Email", value: "", on change(_) {})
+}
+component Form {
+  consume focus
+  Column {
+    TextField(label: "Name", value: "", autofocus: true, on change(_) {})
+    Email(id: "email")
+    Column(id: "group") { TextField(id: "street", label: "Street", value: "", on change(_) {}) }
+    Button(on click => focus.to("email")) { "to the email" }
+    Button(on click => focus.to("group")) { "to the group" }
+    Button(on click => focus.to("input")) { "to the inside" }
+  }
+}
+component Keys {
+  state count = 0
+  Column(
+    on key(_) {
+      count += 1
+      return true
+    },
+  ) {
+    "$count keys"
+  }
+}
+
+test "focus goes inside" {
+  let view = render Form()
+  let has = (name: string) => view.find(.text_field, name).focused
+  expect has("Name")
+  view.find(.button, "to the email").click()
+  expect has("Email")
+  view.find(.button, "to the group").click()
+  expect has("Street")
+  // An `id` belongs to the component that writes it, so this one isn't known here.
+  view.find(.button, "to the inside").click()
+  expect !has("Name") && !has("Email") && !has("Street")
+}
+
+test "keys without a focus" {
+  let view = render Keys()
+  view.press(.down)
+  expect view.text == "1 keys"
+}
+"#;
+    let (count, wrong) = run("focus", &Project::single("focus.mos", text));
+    assert!(wrong.is_empty(), "\n{wrong}");
+    assert_eq!(count, 2);
+}

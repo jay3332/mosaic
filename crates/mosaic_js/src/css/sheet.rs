@@ -496,7 +496,7 @@ fn share(a: &Part, b: &Part) -> bool {
 
 /// Whether setting one property changes the other too.
 fn touches(a: &str, b: &str) -> bool {
-    let is_part = |a: &str, b: &str| a == "font" && b == "font-variant-numeric";
+    let is_part = |a: &str, b: &str| a == "font" && b.starts_with("font-variant-");
     a == b || is_part(a, b) || is_part(b, a)
 }
 

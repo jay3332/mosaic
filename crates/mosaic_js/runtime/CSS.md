@@ -70,7 +70,7 @@ A `Text` can do without an element of its own if it is the only child of a `Box`
 
 | Kind | |
 |---|---|
-| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none`. Without it a picture covers, and browsers don't begin with that, so the sheet has `img{object-fit:cover}`. If the image is two elements, all of these are on the `<img>`, with corners as the view has them inside of its border |
+| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none`. Without it a picture covers, and browsers don't begin with that, so the sheet has `img{object-fit:cover}`. In a program with `image.pixels`, `n0 = showPicture(n0, source, label)` instead, because pixels are shown on a `<canvas>`, which takes the place of the `<img>` with its class and style. If the image is two elements, all of these are on the `<img>`, with corners as the view has them inside of its border |
 | `Icon` | `<path d>` in something of the class `icon` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, which an `<svg>` in the view inherits, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. Give each different size a class with `--icon`, `width` and `height` |
 | `Column` with `lazy` | `eachLazy` |
 | `Scroll` | `on scroll` → `onScroll(n, f)`, `stick_to_end` → `stickToEnd(n)`, where `n` is *what scrolls*, the element with `Sy` or `Sx`, and not the view if that is another one. `overflow-anchor: none` on it: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself |
@@ -120,7 +120,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `.radial` | `<r>` is a part of the longer side. If the center is equally far from the sides in both directions, as it is in the middle, `radial-gradient(circle farthest-side at <x> <y>, …)`, with the stops moved: `<r>` is 100% times `<r>` divided by how far the center is from the farthest side. Otherwise `radial-gradient(<r> at <x> <y>, …)`: if the size of the box is constant, `<r>` is a length. If not, the gradient gets an element of its own (an `Image` or `Icon` can't have one: there `farthest-side` is a guess): the view has `position: relative; isolation: isolate` and a first child `<i class=g>` with `.g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}` and `.g::before{content:"";position:absolute;inset:0;background:radial-gradient(50cqmax at 50% 50%,…)}`. With a border, `--edge-x` and `--edge-y` on the view say how far that one reaches under it |
 | `.conic` | `conic-gradient(from <angle> at <x> <y>, …)` |
 | `.layers` | several backgrounds, the first in front. A color that isn't the last is `linear-gradient(<color> 0 0)` |
-| `.picture` | `url(…) center/cover` |
+| `.picture` | `url(…) center/cover`, with `pictureAddress(…)` in a program with `image.pixels` |
 | `border` | `border: 1px solid #abc`; edges `border-top`, `border-bottom`, `border-inline-start`, `border-inline-end`. Styles `solid`, `dashed`, `dotted` |
 | `radius` | `border-radius`; corners of a program that can be mirrored `border-start-start-radius` and so on |
 | `shadow` | `box-shadow: [inset] <x> <y> <blur> <spread> <color>, …` |
@@ -137,7 +137,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | Property | CSS |
 |---|---|
 | `color` | `color` |
-| `font` | `font: [italic] <weight> <size>/<line> <family>`, `letter-spacing` if `tracking` isn't 0 here or around, `font-variant-numeric: tabular-nums` for `tabular`, and `normal` if something around has it. `system` is `system-ui, sans-serif`, `system_mono` `ui-monospace, Menlo, Consolas, monospace`, `system_serif` `ui-serif, Georgia, serif`, `system_rounded` `ui-rounded, system-ui, sans-serif` |
+| `font` | `font: [italic] <weight> <size>/<line> <family>`, `letter-spacing` if `tracking` isn't 0 here or around, `font-variant-numeric: tabular-nums` for `tabular`, and `normal` if something around has it. If some font in the program has no `ligatures`, each says `font-variant-ligatures: none` or `normal`, as `font` sets it back. `system` is `system-ui, sans-serif`, `system_mono` `ui-monospace, Menlo, Consolas, monospace`, `system_serif` `ui-serif, Georgia, serif`, `system_rounded` `ui-rounded, system-ui, sans-serif` |
 | `text_align` | `text-align: start center end justify` |
 
 ### Meaning and focus
