@@ -409,6 +409,12 @@ fn finding() {
             "there is no button \"Send\".",
         ),
         (
+            super::find(scene, None, Role::Link, "Save")
+                .only("link \"Save\"")
+                .unwrap_err(),
+            "there is no link \"Save\", but a view with this label and the role `button`.",
+        ),
+        (
             find("Cancel").only("button \"Cancel\"").unwrap_err(),
             "there are 2 views where one button \"Cancel\" is meant.",
         ),

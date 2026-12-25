@@ -98,7 +98,7 @@ impl Builder {
                     name: (*name).into(),
                     ty: *ty,
                     default: None,
-                    none_is_null: false,
+                    has_other_default: false,
                     is_private: false,
                 })
                 .collect(),

@@ -105,8 +105,6 @@ impl<'p> Gen<'p> {
         let out = std::mem::take(&mut self.out);
         self.declare_watches(comp);
         let watches = std::mem::replace(&mut self.out, out);
-        let told = self.told_size();
-        self.out.extend(told);
         let root = BlockId::new(0);
         let (mut frame, template) = self.in_frame(root, o, next_bit, |g| {
             let parts = match program.comps[comp].blocks.raw.first() {
@@ -118,6 +116,8 @@ impl<'p> Gen<'p> {
         });
         let update = self.updater(o, &mut frame, Vec::new(), Vec::new(), Vec::new());
         self.declare_functions();
+        let told = self.told_size();
+        self.out.extend(told);
         self.out.append(&mut frame.first);
         self.out.extend(self.body.cells.late());
         self.out.extend(template);

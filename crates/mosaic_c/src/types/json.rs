@@ -215,11 +215,12 @@ impl Cx<'_> {
                         f.name.as_str().to_owned(),
                         f.ty,
                         format!("x->{}", self.layouts.field_name(*id, i as u32)),
-                        !f.none_is_null,
                     )
                 };
+                let leaves_out = |f| self.json_forms.leaves_out_none(self.program, f);
+                let left_out: Vec<bool> = (fields.clone()).map(|(_, f)| leaves_out(f)).collect();
                 let fields: Vec<_> = fields.map(entry).collect();
-                self.write_object(needs, &mut text, &fields, "  ");
+                self.write_object(needs, &mut text, &fields, &left_out, "  ");
             }
             Repr::Tuple(parts) => {
                 text.push_str("  mos_json_open(w, '[');\n");
@@ -238,18 +239,21 @@ impl Cx<'_> {
         text + "}\n"
     }
 
-    /// Entries have a name, a type, a place, and whether they are left out if there is `none`.
+    /// Entries have a name, a type and a place. `left_out` tells which of them are left out if there is `none`: nobody without it.
     fn write_object(
         &self,
         needs: &mut Needs,
         text: &mut String,
-        entries: &[(String, TyId, String, bool)],
+        entries: &[(String, TyId, String)],
+        left_out: &[bool],
         indent: &str,
     ) {
         _ = writeln!(text, "{indent}mos_json_open(w, '{{');");
-        for (name, ty, place, leave_out) in entries {
+        for (i, (name, ty, place)) in entries.iter().enumerate() {
             text.push_str(indent);
-            if *leave_out && let Some(is_there) = self.is_some(*ty, place) {
+            if left_out.get(i) == Some(&true)
+                && let Some(is_there) = self.is_some(*ty, place)
+            {
                 _ = write!(text, "if ({is_there}) ");
             }
             _ = writeln!(
@@ -333,11 +337,10 @@ impl Cx<'_> {
                         name.map_or_else(|| p.to_string(), |n| n.as_str().to_owned()),
                         *ty,
                         place(p, &fields[p]),
-                        false,
                     )
                 };
                 let entries: Vec<_> = case.payload.iter().enumerate().map(entry).collect();
-                self.write_object(needs, text, &entries, "      ");
+                self.write_object(needs, text, &entries, &[], "      ");
             }
             text.push_str("      mos_json_close(w, '}');\n      break;\n");
         }

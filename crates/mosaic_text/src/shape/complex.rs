@@ -228,6 +228,8 @@ impl Shaper {
                             self.letters.len() - 1
                         })
                     });
+                    let script = request.script.tag();
+                    let letters = letters.filter(|n| self.letters[*n].1.hold_for(script));
                     self.plans.push(Plan {
                         key: rules,
                         plan,

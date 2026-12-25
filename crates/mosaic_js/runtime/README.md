@@ -365,9 +365,9 @@ const w0 = watch(o, () => known ? width : unknown, …);       // `remember` tak
 load(o, 2, false, () => known ? columns() : unknown, …);     // starts when the size is known
 ```
 
-The last argument of `watchSize` tells which sides the component uses: 1 is the width, 2 the height, 3 both, with `(w, h) => …`. A change of the other side alone is no new size: nothing runs, and there is no turn. So two components with the same root node each have a call of their own.
+The last argument of `watchSize` tells which sides the component uses: 1 is the width, 2 the height, 3 both, with `(w, h) => …`. A change of the other side alone is no new size: nothing runs, and there is no turn. So two components with the same root node each have a call of their own. If the root can be replaced, all of its roots share one function, `const told = w => { … }`: another root with the same size is nothing new.
 
-If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, told, 1)` for its own root, with the same function `told`. So the instance hears of one size in a frame at most, and not of the next root if that is as large as the one before.
+If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, …)` for its own root. The next root can be as large as the one before, and that is no new size either: `w => { if (!known || w !== width) { … } }`.
 `resize` hears of both sides, after all cells have their values: `watchSize(o, n, (w, h) => …)`.
 
 ## 9. Events

@@ -2,7 +2,7 @@
 
 A test tries one case. But a title can have any length, and a window any width. In a `spec` you write what must hold in *every* case, and Mosaic proves it or shows you a case in which it doesn't.
 
-`mosaic prove`, `mosaic bench`, `mosaic approve` and `mosaic check --strict` are being written. Until they are there, `mosaic check` finds mistakes in the code of a `spec`, but doesn't prove it.
+`mosaic bench`, `mosaic approve` and `mosaic check --strict` are being written.
 
 ## Nothing sticks out
 
