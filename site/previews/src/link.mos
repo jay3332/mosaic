@@ -1,0 +1,17 @@
+//! paint 354 fit
+
+export component Preview {
+  Column(gap: space.md) {
+    Heading("Repair café")
+    Text {
+      "Every first Saturday, from two to six. You can "
+      Span("reserve a table", href: "/tables", color: color.text_accent, underline: true)
+      " for what is broken."
+    }
+    Row(gap: space.lg) {
+      Link("What we repair", to: "/repairs")
+      Link("Helpers", to: "/helpers")
+      Link("Map", to: "https://example.org/map")
+    }
+  }
+}

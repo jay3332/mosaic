@@ -1,0 +1,144 @@
+//! What every page has around it: the bar at the top, and the links at the bottom.
+
+import address.{repository, site}
+import brightness.{brightness}
+import catalog.{hubs, is_below}
+import finder.{finder}
+import floor.{Cells, Floor, desk, laptop, tablet}
+import pieces.{Mark}
+import sizes.{sizes}
+import theme.{letters}
+
+/// A page from its top to its bottom. What is short goes on to the bottom of the window.
+export component Frame {
+  /// The address of the page.
+  property path: string
+  /// Its source in the repository.
+  property source: string = ""
+  property children: View
+  event scroll?(position: ScrollPosition)
+  consume sizes
+
+  Scroll(on scroll(position) => scroll(position)) {
+    // The page fills the window and is as high as its text. Without `.hug` it would be as high as the window, whatever is in it.
+    Column(gap: sizes.joint, height: .hug, min_height: window.height) {
+      TopBar(path: path)
+      children
+      BottomBar(path: path, source: source)
+    }
+  }
+}
+
+component TopBar {
+  property path: string
+  consume brightness, finder, sizes
+
+  Floor(role: .banner) {
+    Row(
+      pad_start: sizes.tile,
+      pad_end: raw 14px,
+      gap: space.xs,
+      min_height: sizes.bar,
+      background: color.surface,
+      use Cells(12, 5, 6),
+    ) {
+      Row(gap: space.md, href: "/", when hovered { set color = color.text_accent }) {
+        Mark()
+        Text("Mosaic", font: letters(22px, 1.5, -0.03, 600))
+      }
+      Spacer()
+      if window.width >= desk {
+        Box(align: .center, href: repository, use Tool, pad_x: raw 10px) { "GitHub" }
+      }
+      Row(role: .button, on click => finder.open(), gap: space.sm, use Tool, pad_x: raw 10px) {
+        Icon(.search, size: 20px)
+        "Search"
+      }
+      Box(
+        align: .center,
+        width: 40px,
+        label: if look.dark { "Light" } else { "Dark" },
+        on click => brightness.turn(dark),
+        use Tool,
+      ) { Icon(.contrast, size: 20px) }
+    }
+
+    Grid(columns: hubs.count, gap: sizes.joint, role: .navigation, label: "Mosaic", use Cells(12, 7, 6)) {
+      for (name, roots) in hubs {
+        Hub(name: name, to: roots[0], is_open: is_below(path, roots))
+      }
+    }
+  }
+}
+
+/// A part of the site.
+component Hub {
+  property name: string
+  property to: string
+  property is_open: bool
+  consume sizes
+  computed is_wide = window.width >= desk
+
+  Box(
+    href: to,
+    align: if is_wide { .start } else { .center },
+    pad_x: raw if is_wide { sizes.tile } else { 2px },
+    min_height: if window.width >= tablet { sizes.bar } else { 48px },
+    background: color.surface,
+    color: color.text,
+    animate: motion.quick,
+    when hovered { set background = color.accent  set color = color.on_accent },
+  ) {
+    Text(
+      name,
+      font: letters(
+        if is_wide { 17px } else if window.width >= 360px { 15px } else { 13px },
+        1.5,
+        weight: if is_open { 700 } else { 500 },
+      ),
+    )
+  }
+}
+
+/// Something small that one can press.
+template Tool for View {
+  set font = font.label
+  set color = color.text_muted
+  set height = 40px
+  set cursor = .pointer
+  when hovered { set color = color.text_accent }
+}
+
+/// Where the page comes from.
+component BottomBar {
+  property path: string
+  /// The source of the page in the repository.
+  property source: string = ""
+
+  Floor(role: .footer) {
+    if source == "" {
+      Remark("This page is a Mosaic program.")
+      Remark("GitHub", href: repository)
+    } else {
+      Remark("This page as Markdown", href: "$site$path.md")
+      Remark("Its source on GitHub", href: "$repository/blob/main/$source")
+    }
+    Remark("Where things stand", href: "/status")
+    Remark("MIT license", href: "$repository/blob/main/LICENSE")
+  }
+}
+
+component Remark {
+  property text: string
+  consume sizes
+  Text(
+    text,
+    font: font.small,
+    color: color.text_muted,
+    background: color.surface,
+    pad_x: sizes.tile,
+    pad_y: raw 16px,
+    column_span: if window.width >= laptop { 3 } else if window.width >= tablet { 6 } else { 12 },
+    when hovered { set color = color.text_accent },
+  )
+}

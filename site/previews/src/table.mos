@@ -1,0 +1,34 @@
+//! paint 354 fit --click Climb
+//! wide 612 fit --click Climb
+
+struct Stage { name: string, road: string, distance: int, climb: int }
+
+const stages = [
+  Stage("Lake", "Open", distance: 62, climb: 410),
+  Stage("Shore", "Open", distance: 78, climb: 180),
+  Stage("Pass", "Snow", distance: 54, climb: 1320),
+  Stage("Valley", "Open", distance: 91, climb: 260),
+]
+
+export component Preview {
+  Table(
+    label: "Stages",
+    rows: stages,
+    key: s => s.name,
+    least_width: 340px,
+    columns: [
+      TableColumn("Stage", text: s => s.name),
+      TableColumn("Road", text: s => s.road, view: s => Row(gap: space.sm) {
+        Dot(tone: if s.road == "Open" { .success } else { .warning })
+        Text(s.road)
+      }),
+      TableColumn("Distance", align: .end, text: s => "${s.distance} km"),
+      TableColumn(
+        "Climb",
+        align: .end,
+        text: s => "${s.climb.grouped()} m",
+        order: (a, b) => a.climb.compare(b.climb),
+      ),
+    ],
+  )
+}

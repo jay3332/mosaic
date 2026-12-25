@@ -1,0 +1,8 @@
+//! paint 354 fit
+
+export component Preview {
+  Column(gap: space.sm) {
+    Breadcrumbs(items: [("Collection", "/"), ("Ceramics", "/ceramics"), ("Blue bowl", "/ceramics/blue-bowl")])
+    Heading("Blue bowl", level: 1)
+  }
+}

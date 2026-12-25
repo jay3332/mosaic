@@ -1,0 +1,247 @@
+//! Every page except for the first one: its title and its piece, the text, and what one needs to find the way.
+
+import blocks.{PartView}
+import catalog.{Section, catalog, page_of}
+import content.{Page, Part}
+import floor.{Floor, Tile, desk, laptop}
+import frame.{Frame}
+import load.{load}
+import pieces.{PagePiece}
+import sidebar.{Choice, SideBar}
+import sizes.{sizes}
+import turn.{Turn}
+
+export component Document {
+  consume http, router, window
+  computed path = page_of(router.path)
+  async computed loaded = load<Page>("data$path")
+
+  Box {
+    if loaded is .failed {
+      Missing()
+    } else {
+      // The last page stays until the next one is here. Its path is the key, so each page begins at its top.
+      for page in shown key page.path { Opened(page) }
+    }
+  }
+
+  computed shown: List<Page> = if let page = loaded.value { [page] } else { [] }
+
+  watch loaded.value {
+    if let page = loaded.value { window.set_title("${page.title} · Mosaic") }
+  }
+}
+
+/// A page that is there.
+component Opened {
+  property page: Page
+  consume catalog, sizes
+  computed section = catalog.section(if page.up != "" { page.up } else { page.path })
+  computed all = page.all
+  computed is_large = window.width >= desk
+  /// How far the page is scrolled, how high everything above the text is, and each part of it.
+  state offset = 0px
+  state above = 0px
+  state heights: Map<int, px> = [:]
+  computed now = part_at(
+    heights: all.indices.map(i => heights[i] ?? 0px),
+    joint: sizes.joint,
+    line: offset + window.height * 30% - sizes.bar - above,
+  )
+
+  Frame(path: page.path, source: page.source, on scroll(position) => offset = position.offset.y) {
+    if let section = section, !is_large { Menu(section: section, page: page) }
+    Floor(fill: true) {
+      if let section = section, is_large {
+        Stays(column_span: 2) { SideBar(section: section, page: page) }
+      }
+      Column(role: .main, gap: sizes.joint, column_span: if section != none && is_large { 10 } else { 12 }) {
+        Top(
+          page: page,
+          number: section?.number(page.path) ?? page.piece,
+          on resize(size) => above = size.height,
+        )
+        Floor(columns: 10, fill: true) {
+          Column(gap: sizes.joint, column_span: if is_large && !page.is_wide { 7 } else { 10 }) {
+            for (i, part) in all.enumerated() key i {
+              // The last one gets what is left of a large window. A table or a program doesn't grow, so the color of a tile is below it.
+              Column(
+                background: color.surface,
+                fill: i == all.count - 1,
+                on resize(size) => heights[i] = size.height,
+              ) { PartView(part, fill: part.is_text && i == all.count - 1) }
+            }
+          }
+          if is_large && !page.is_wide {
+            Stays(column_span: 3) { Contents(path: page.path, parts: all, now: now) }
+          }
+        }
+        if let section = section { Neighbors(section: section, path: page.path) }
+      }
+    }
+  }
+}
+
+/// Which of the parts below each other is at this line, or 0 for the first one.
+func part_at(heights: List<px>, joint: px, line: px) -> int {
+  var bottom = 0px
+  for (i, height) in heights.enumerated() {
+    bottom += height + joint
+    if line < bottom { return i }
+  }
+  return max(heights.count - 1, 0)
+}
+
+test "the part at a line" {
+  let heights = [100px, 50px, 200px]
+  expect part_at(heights, joint: 2px, line: -20px) == 0
+  expect part_at(heights, joint: 2px, line: 90px) == 0
+  expect part_at(heights, joint: 2px, line: 110px) == 1
+  expect part_at(heights, joint: 2px, line: 160px) == 2
+  expect part_at(heights, joint: 2px, line: 900px) == 2
+}
+
+/// A tile whose content stays in the window while the text beside it goes by.
+component Stays {
+  property children: View
+  consume sizes
+  Box(align: .top_start, background: color.surface) {
+    Scroll(sticky: .top, width: .fill, max_height: window.height, pad_x: sizes.tile, pad_y: raw 22px) {
+      children
+    }
+  }
+}
+
+/// The title of a page, and its piece.
+component Top {
+  property page: Page
+  property number: int
+  consume sizes
+  computed size = if page.title.count > 22 { sizes.long_title_font } else { sizes.title_font }
+
+  Floor(columns: 10) {
+    if window.width < laptop { PagePiece(number: number, is_flat: true, column_span: 10) }
+    Column(
+      justify: .end,
+      gap: raw 6px,
+      pad_x: sizes.tile,
+      pad_top: raw 28px,
+      pad_bottom: raw 20px,
+      background: color.surface,
+      column_span: 10,
+      when window.width >= laptop { set column_span = 7  set min_height = 200px },
+    ) {
+      if page.above != "" {
+        Text(page.above, font: sizes.body_font, color: color.text_muted)
+      }
+      Text(
+        page.title,
+        role: .heading,
+        level: 1,
+        font: if page.is_code {
+          Font(
+            look.code_font,
+            size: size.size * 0.8,
+            line: size.line,
+            weight: 500,
+            tracking: size.size * -0.04,
+          )
+        } else {
+          size
+        },
+        color: color.text,
+      )
+    }
+    if window.width >= laptop { PagePiece(number: number, column_span: 3) }
+  }
+}
+
+/// The parts of a page, with a mark at the one that is being read.
+component Contents {
+  /// The address of the page.
+  property path: string
+  property parts: List<Part>
+  /// The position of the part that is being read.
+  property now: int
+  computed titles = parts.enumerated().filter(p => p.1.title != "")
+  // What has no title belongs to the title before it.
+  computed chosen = titles.filter(p => p.0 <= now).last?.0
+
+  if titles.count > 1 {
+    Column(role: .navigation, label: "On this page") {
+      Text(
+        "On this page",
+        role: .heading,
+        level: 2,
+        font: font.label,
+        color: color.text,
+        pad_top: raw 18px,
+        pad_bottom: raw 4px,
+      )
+      for (i, part) in titles key part.id {
+        Choice(part.title, to: "$path#${part.id}", is_chosen: i == chosen)
+      }
+    }
+  }
+}
+
+/// Opens the list of all pages where there is no room for it beside the text.
+component Menu {
+  property section: Section
+  property page: Page
+  consume sizes
+  state is_open = false
+
+  Row(
+    role: .button,
+    height: 48px,
+    pad_x: sizes.tile,
+    justify: .between,
+    background: color.surface,
+    on click => is_open = true,
+  ) {
+    Text(section.title, font: font.label, color: color.text)
+    Text("All pages", font: font.small, color: color.text_muted)
+    if is_open {
+      Sheet(title: section.title, width: min(340px, window.width * 86%), on close => is_open = false) {
+        SideBar(section: section, page: page)
+      }
+    }
+  }
+}
+
+/// The page before this one, and the one after it.
+component Neighbors {
+  property section: Section
+  property path: string
+  computed around = section.neighbors(path)
+  computed span = if window.width >= laptop && around.0 != none && around.1 != none { 5 } else { 10 }
+
+  Floor(columns: 10) {
+    if let before = around.0 {
+      Turn("Before", name: before.title, to: before.path, is_code: before.is_code, column_span: span)
+    }
+    if let after = around.1 {
+      Turn("Next", name: after.title, to: after.path, is_code: after.is_code, column_span: span)
+    }
+  }
+}
+
+/// What is shown for an address without a page.
+export component Missing {
+  consume router, sizes
+  Frame(path: router.path) {
+    Top(page: Page(path: "", title: "This piece is missing", above: "404", blocks: []), number: 1)
+    Tile(fill: true) {
+      Text(font: sizes.lead_font, color: color.text, max_width: sizes.text * 36) {
+        "The address has a mistake, or the page has moved. The "
+        Span("guide", href: "/guide", color: color.text_accent, underline: true)
+        ", the "
+        Span("reference", href: "/reference", color: color.text_accent, underline: true)
+        " and the "
+        Span("examples", href: "/examples", color: color.text_accent, underline: true)
+        " are still where they were."
+      }
+    }
+  }
+}

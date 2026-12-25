@@ -1,0 +1,10 @@
+//! paint 240 fit
+
+export component Preview {
+  Column(role: .navigation, label: "Bike shop", gap: space.xxs) {
+    NavItem("Repairs", to: "/", icon: .wrench, count: 3)
+    NavItem("Customers", to: "/customers", icon: .users)
+    NavItem("Parts", to: "/parts", icon: .cog, count: 12)
+    NavItem("Bills", to: "/bills", icon: .receipt_text)
+  }
+}

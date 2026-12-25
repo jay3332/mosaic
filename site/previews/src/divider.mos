@@ -1,0 +1,25 @@
+//! paint 354 fit
+
+component Fact {
+  property name: string
+  property value: string
+  Column(fill: true, gap: space.xxs) {
+    Text(name, font: font.caption, color: color.text_muted)
+    Text(value, font: font.label.numeric)
+  }
+}
+
+export component Preview {
+  Card {
+    Heading("Attic by the canal")
+    Row(gap: space.lg) {
+      Fact("Size", value: "54 m²")
+      Divider(axis: .vertical)
+      Fact("Rooms", value: "2")
+      Divider(axis: .vertical)
+      Fact("Rent", value: "€780")
+    }
+    Divider()
+    Text("The stairs are steep, but the evening sun makes up for them.")
+  }
+}

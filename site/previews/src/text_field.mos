@@ -1,0 +1,22 @@
+//! paint 354 262 --steps 'click Email; click 340,10'
+
+export component Preview {
+  state room = "Attic with a balcony"
+  state email = "attic@"
+  state left = false
+  state price = "48"
+  Column(gap: space.lg) {
+    TextField(label: "Name of the room", value: bind room)
+    TextField(
+      label: "Email",
+      value: bind email,
+      input: .email,
+      icon: .mail,
+      error: if left && email.ends_with("@") { "Something is missing after the @" } else { "" },
+      on blur => left = true,
+    )
+    TextField(label: "Price per night", value: bind price, input: .number, hint: "Breakfast is included") {
+      Text("€", color: color.text_muted)
+    }
+  }
+}

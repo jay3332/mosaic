@@ -1,0 +1,29 @@
+//! paint 354 420
+//! wide 800 420
+//! window
+
+struct Rehearsal { day: string, plan: string, time: string }
+
+const rehearsals = [
+  Rehearsal("Tuesday, 5 January", "Sight-reading, new songs", "19:30"),
+  Rehearsal("Tuesday, 12 January", "Altos and basses first", "19:00"),
+  Rehearsal("Saturday, 16 January", "All day, with the orchestra", "10:00"),
+]
+
+export component Preview {
+  SidebarLayout(
+    title: "Harbor Choir",
+    navigation: Column(gap: space.xxs) {
+      NavItem("Rehearsals", to: "/", icon: .calendar)
+      NavItem("Songs", to: "/songs", icon: .eighth_notes, count: 14)
+      NavItem("Singers", to: "/singers", icon: .users)
+    },
+    footer: ListRow(title: "Ines Okafor", text: "Alto", lead: Avatar(name: "Ines Okafor")),
+  ) {
+    Page(title: "Rehearsals", subtitle: "In the old school") {
+      RowList(items: rehearsals, key: r => r.day, row: r => ListRow(title: r.day, text: r.plan) {
+        Text(r.time, font: font.small.numeric)
+      })
+    }
+  }
+}
