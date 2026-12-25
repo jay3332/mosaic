@@ -1,0 +1,52 @@
+//! Bytes as text.
+
+/// The test values of RFC 4648, in section 10.
+const examples: Map<string, (string, string)> = [
+  "": ("", ""),
+  "f": ("Zg==", "66"),
+  "fo": ("Zm8=", "666f"),
+  "foo": ("Zm9v", "666f6f"),
+  "foob": ("Zm9vYg==", "666f6f62"),
+  "fooba": ("Zm9vYmE=", "666f6f6261"),
+  "foobar": ("Zm9vYmFy", "666f6f626172"),
+]
+
+test "the examples of RFC 4648" {
+  for (text, both) in examples {
+    let bytes = text.to_bytes()
+    let (base64, hex) = both
+    expect bytes.base64() == base64 && bytes.hex() == hex
+    expect Bytes.from_base64(base64) == bytes && Bytes.from_hex(hex) == bytes
+    expect Bytes.from_hex(hex.upper()) == bytes
+    // Without the `=` at the end.
+    expect Bytes.from_base64(base64.replace("=", "")) == bytes
+  }
+}
+
+test "all bytes come back" {
+  let all = (0..<256).map(n => uint8.clamped(n))
+  expect all.hex().slice(0, 8) == "00010203" && all.hex().ends_with("fdfeff")
+  expect Bytes.from_hex(all.hex()) == all
+  for left in 0..<4 {
+    let bytes = all.drop(left)
+    expect Bytes.from_base64(bytes.base64()) == bytes
+  }
+}
+
+test "the form for addresses is read as well" {
+  let bytes: Bytes = [251, 239, 255, 254]
+  expect bytes.base64() == "++///g=="
+  expect Bytes.from_base64("--___g") == bytes && Bytes.from_base64("--___g==") == bytes
+}
+
+test "what isn't Base64 is no bytes" {
+  for text in ["Z", "Zm9vY", "Zg=", "Zg===", "=", "==", "====", "Z===", "Zm=v", "Zg==Zg==", "Zm 9v", "Zm9v\n", " ", "Zm9$", "Zé==", "Zm8."] {
+    expect Bytes.from_base64(text) == none
+  }
+}
+
+test "what isn't hexadecimal is no bytes" {
+  for text in ["0", "0x10", "g0", "0g", "12 34", "é", "-1", "123"] {
+    expect Bytes.from_hex(text) == none
+  }
+}

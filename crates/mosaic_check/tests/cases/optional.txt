@@ -290,3 +290,22 @@ component App {
 >> warning async.old_value 5:22 `page?.count`: `page?.count` is read here, before the `await`, so what changes it while this waits is lost
 >>   5:37 `await load()`: this waits
 >>   fix (likely): wait first, and then read `page?.count`: 5:22 `` -> `let result = await load(); `, 5:37 `await load()` -> `result`
+
+## `map` gives one optional
+func parsed(text: string) -> int? = int.parse(text)
+func a(words: List<string>) -> int? = words.get(1).map(parsed)
+func b(words: List<string>) -> int? = words.get(1).map(word => parsed(word))
+func c(words: List<string>) -> int? = words.get(1).map(_ => none)
+func d(words: List<string>) -> int = words.get(1).map(parsed) ?? 0
+func e(words: List<string>) -> int? = words.get(1).map(word => word.count)
+func f<T, U>(value: T?, change: (T) -> U?) -> U? = value.map(change)
+const words = ["1", "2", "x"]
+const t1 = eq("${words.get(1).map(parsed) ?? -1}", "2")
+const t2 = eq("${words.get(2).map(parsed) ?? -1}", "-1")
+const t3 = eq("${words.get(3).map(parsed) ?? -1}", "-1")
+
+## `map` with something else than what is expected
+func a(words: List<string>) -> int? = words.get(1).map(word => word.count > 2)
+func b(words: List<string>) -> int = words.get(1).map(word => int.parse(word))
+func c(n: int?) -> string? = n.map(int.parse)
+func d(words: List<string>) -> string? = words.get(1).map(int.parse)
