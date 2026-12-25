@@ -315,3 +315,8 @@ component A { consume b pure }
 import a.b as c
 ---
 test { }
+---
+app A {
+  provide
+  b = c
+}

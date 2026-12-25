@@ -29,6 +29,15 @@ enum A { case a }
 >> name.duplicate 4:6 `A`: this module already has something with the name `A`
 >>   3:8 `A`: the first one is here
 
+## what follows from two types with one name isn't said
+struct Meadow { a: int }
+enum Meadow {
+  case b
+  func same() -> Meadow = self
+}
+>> name.duplicate 2:6 `Meadow`: this module already has something with the name `Meadow`
+>>   1:8 `Meadow`: the first one is here
+
 ## duplicates in a block
 func f() -> int {
   let a = 1

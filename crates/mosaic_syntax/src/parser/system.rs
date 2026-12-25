@@ -411,6 +411,10 @@ impl Parser<'_> {
             }
             T::Provide => {
                 self.bump();
+                if !self.same_line() {
+                    self.expected("a context to set");
+                    return;
+                }
                 let name = self.path();
                 let value = if self.expect(T::Eq) {
                     self.expr_after("`=`")
