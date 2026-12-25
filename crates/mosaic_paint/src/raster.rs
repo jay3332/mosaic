@@ -17,6 +17,8 @@ const FULL: i32 = 2 * ONE * ONE;
 /// Runs of equal pixels shorter than this are stored as bytes among their neighbors.
 const SHORT: i32 = 8;
 const NONE: u32 = u32::MAX;
+/// Memory for more lines than this is given back after a shape.
+const KEPT: usize = 1 << 16;
 /// Nothing is painted farther from the origin than this many pixels. Lines are cut there, always at the same places, so
 /// that they don't depend on what can be seen.
 const LIMIT: f64 = 4.0e6;
@@ -152,12 +154,15 @@ impl Raster {
         [round(p.x) - self.clip.left * ONE, round(p.y)]
     }
 
+    /// Adds a line from the last point.
     #[inline]
-    fn join(&mut self, from: End, to: End) {
-        match (from.units, to.units) {
+    fn go(&mut self, to: End) {
+        // Not a copy of all of `last`: right after it was written in parts, processors have to wait for that.
+        match (self.last.units, to.units) {
             (Some(from), Some(to)) => self.edge(from, to),
-            _ => self.far_edge(from, to),
+            _ => self.far_edge(self.last, to),
         }
+        self.last = to;
     }
 
     /// Adds a line with an end that is beyond the limit.
@@ -294,6 +299,11 @@ impl Raster {
             }
             y = end;
         }
+        // Few shapes are that large.
+        self.edges.clear();
+        self.edges.shrink_to(KEPT);
+        self.active.clear();
+        self.active.shrink_to(KEPT);
     }
 
     /// Activates the edges that start in a row, or above it if it is the first visible one. Those that also end in it are
@@ -453,13 +463,11 @@ impl Outline for Raster {
 
     fn line(&mut self, p: Pos, _smooth: bool) {
         let to = self.place(p);
-        self.join(self.last, to);
-        self.last = to;
+        self.go(to);
     }
 
     fn end(&mut self, _closed: bool) {
-        self.join(self.last, self.start);
-        self.last = self.start;
+        self.go(self.start);
     }
 
     fn is_hidden(&self, a: Pos, b: Pos, off: f64) -> bool {

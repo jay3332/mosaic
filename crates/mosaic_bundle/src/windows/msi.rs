@@ -1,5 +1,7 @@
 //! Installers for Windows: a database of tables in a compound file, with the files in a cabinet.
 
+use super::pe::file_version;
+use super::sign::sign;
 use super::{arch, cab, cfb, finished};
 use crate::hash::{guid, sha256};
 use crate::icon::{Icon, ico};
@@ -13,25 +15,14 @@ pub(crate) fn msi(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    let [major, minor, _] = app.numbers();
-    if major > 255 || minor > 255 {
-        let why = "can't be in an installer, whose first two numbers are at most 255";
-        return Err(Error::invalid("version", why));
-    }
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
     for program in programs {
-        let mut files = vec![(
-            format!("{}.exe", app.command),
-            finished(app, program, icon.as_ref())?,
-        )];
+        let name = format!("{}.exe", app.command);
+        let data = finished(app, program, icon.as_ref(), options)?;
+        let data = sign(data, &name, &app.name, options)?;
+        let mut files = vec![(name, data)];
         for (name, data) in app.read_files()? {
-            if name.eq_ignore_ascii_case(&files[0].0) {
-                return Err(Error::invalid(
-                    "files",
-                    "has one with the name of the program",
-                ));
-            }
             files.push((name.to_owned(), data));
         }
         let licenses = app.licenses();
@@ -49,8 +40,9 @@ pub(crate) fn msi(
             picture.map(|p| ico(&p)),
             options.time,
         )
-        .ok_or_else(|| Error::invalid("files", "are too large for an installer"))?;
+        .ok_or_else(|| Error::invalid("files", "are too many or too large for an installer"))?;
         let name = format!("{}-{}-{}.msi", app.command, app.version, arch(program.arch));
+        let data = sign(data, &name, &app.name, options)?;
         let parts = files.iter().map(|(name, data)| crate::Part {
             name: name.clone(),
             size: data.len() as u64,
@@ -197,15 +189,20 @@ struct Texts {
 }
 
 impl Texts {
-    fn number(&mut self, text: &str) -> u16 {
-        let next = self.all.len() as u16 + 1;
-        let number = *self.numbers.entry(text.to_owned()).or_insert(next);
-        if number == next {
-            self.all.push((text.to_owned(), 0));
-        }
+    /// `None` when there are too many.
+    fn number(&mut self, text: &str) -> Option<u16> {
+        let number = match self.numbers.get(text) {
+            Some(number) => *number,
+            None => {
+                let next = u16::try_from(self.all.len() + 1).ok()?;
+                self.numbers.insert(text.to_owned(), next);
+                self.all.push((text.to_owned(), 0));
+                next
+            }
+        };
         let uses = &mut self.all[usize::from(number) - 1].1;
         *uses = uses.saturating_add(1);
-        number
+        Some(number)
     }
 }
 
@@ -237,11 +234,11 @@ fn stream_name(name: &str, is_table: bool) -> Vec<u16> {
     out
 }
 
-/// The tables as streams.
+/// The tables as streams. `None` when they have too many texts.
 fn database(
     mut tables: Vec<(&'static str, Vec<Vec<Cell>>)>,
     streams: &mut Vec<(Vec<u16>, Vec<u8>)>,
-) {
+) -> Option<()> {
     tables.retain(|(_, rows)| !rows.is_empty());
     let mut texts = Texts::default();
     let layout = |name: &str| {
@@ -268,20 +265,19 @@ fn database(
                 Cell::Text(text) => text.clone(),
                 _ => String::new(),
             };
-            let one = cells
-                .into_iter()
-                .zip(&columns)
-                .map(|(cell, column)| match cell {
+            let one = cells.into_iter().zip(&columns).map(|(cell, column)| {
+                Some(match cell {
                     Cell::Null => 0,
                     Cell::Int(v) if column.kind & 0xff == 4 => v as u32 ^ 0x8000_0000,
                     Cell::Int(v) => u32::from(v as u16 ^ 0x8000),
-                    Cell::Text(text) => texts.number(&text).into(),
+                    Cell::Text(text) => texts.number(&text)?.into(),
                     Cell::Stream(data) => {
                         streams.push((stream_name(&format!("{name}.{key}"), false), data));
                         1
                     }
-                });
-            encoded.push(one.collect());
+                })
+            });
+            encoded.push(one.collect::<Option<_>>()?);
         }
         // Windows looks for rows by their keys, as they are stored.
         let keys = columns.iter().filter(|c| c.is_key).count();
@@ -294,21 +290,21 @@ fn database(
                 data.extend(&bytes[..if is_wide { 4 } else { 2 }]);
             }
         }
-        data
+        Some(data)
     };
     let mut stored = vec![
-        ("_Tables", store("_Tables", columns("Name*s64"), names)),
+        ("_Tables", store("_Tables", columns("Name*s64"), names)?),
         (
             "_Columns",
             store(
                 "_Columns",
                 columns("Table*s64 Number*i2 Name:s64 Type:i2"),
                 fields,
-            ),
+            )?,
         ),
     ];
     for (name, rows) in tables {
-        stored.push((name, store(name, layout(name), rows)));
+        stored.push((name, store(name, layout(name), rows)?));
     }
     // UTF-8, which Windows Installer reads although its documentation doesn't promise it.
     let mut pool = 65001u32.to_le_bytes().to_vec();
@@ -330,6 +326,7 @@ fn database(
             .into_iter()
             .map(|(name, data)| (stream_name(name, true), data)),
     );
+    Some(())
 }
 
 /// What the properties of the installer's file show, and what Windows needs to know before it opens the database.
@@ -412,10 +409,86 @@ fn names(number: usize, long: &str) -> String {
     }
 }
 
+/// Text for the registry from outside. With one `#` in front it would be a number, with two it is text that begins with one.
+fn registry_text(text: &str) -> String {
+    let sign = if text.starts_with('#') { "#" } else { "" };
+    format!("{sign}{}", formatted(text))
+}
+
 /// Text where `[` begins the name of a property.
 fn formatted(text: &str) -> String {
     text.replace('[', "[\\[]")
 }
+
+/// What the installer writes below `Software` in the registry: keys, names and values. All of it is gone when the app is removed, so nothing may be
+/// here that others have written before.
+fn registry(app: &App) -> Vec<(String, String, String)> {
+    let mut all = Vec::new();
+    let mut set = |key: String, name: &str, value: String| all.push((key, name.to_owned(), value));
+    let opens = |set: &mut dyn FnMut(String, &str, String), key: &str| {
+        set(format!("{key}\\DefaultIcon"), "", "[#F0],0".to_owned());
+        set(
+            format!("{key}\\shell\\open\\command"),
+            "",
+            "\"[#F0]\" \"%1\"".to_owned(),
+        );
+    };
+    for kind in &app.file_types {
+        let id = format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase());
+        set(format!("Classes\\{id}"), "", registry_text(&kind.name));
+        opens(&mut set, &format!("Classes\\{id}"));
+        for extension in &kind.extensions {
+            let key = format!("Classes\\.{}", extension.to_ascii_lowercase());
+            set(format!("{key}\\OpenWithProgids"), &id, String::new());
+            if kind.is_own {
+                set(key.clone(), "", id.clone());
+                set(key, "Content Type", kind.mime.clone());
+            }
+        }
+    }
+    let address = |set: &mut dyn FnMut(String, &str, String), key: &str| {
+        let key = format!("Classes\\{key}");
+        set(key.clone(), "", format!("URL:{}", formatted(&app.name)));
+        set(key.clone(), "URL Protocol", String::new());
+        opens(set, &key);
+    };
+    let is_shared = |s: &&String| SHARED_SCHEMES.contains(&s.as_str()) || s.starts_with("ms-");
+    let (shared, own): (Vec<_>, Vec<_>) = app.url_schemes.iter().partition(is_shared);
+    for scheme in own {
+        address(&mut set, scheme);
+    }
+    if !shared.is_empty() {
+        // Windows then offers the app for these, and people choose. An ending has no dot, so no kind of file has this name.
+        let class = format!("{}.open.url", app.id);
+        address(&mut set, &class);
+        let key = format!("{}\\Capabilities", app.id);
+        let summary = match app.summary.trim() {
+            "" => &app.name,
+            summary => summary,
+        };
+        set(key.clone(), "ApplicationName", registry_text(&app.name));
+        set(
+            key.clone(),
+            "ApplicationDescription",
+            registry_text(summary),
+        );
+        for scheme in shared {
+            set(format!("{key}\\UrlAssociations"), scheme, class.clone());
+        }
+        set(
+            "RegisteredApplications".to_owned(),
+            &app.id,
+            format!("Software\\{key}"),
+        );
+    }
+    all
+}
+
+/// Schemes that belong to nobody, and that other programs may already open.
+const SHARED_SCHEMES: [&str; 22] = [
+    "http", "https", "ftp", "sftp", "ssh", "mailto", "tel", "sms", "mms", "callto", "sip", "sips",
+    "xmpp", "im", "irc", "ircs", "news", "nntp", "webcal", "geo", "magnet", "urn",
+];
 
 fn installer(
     app: &App,
@@ -429,9 +502,10 @@ fn installer(
         all.extend(name.as_bytes());
         all.extend(sha256(data));
     }
-    // The icon is in the program already.
+    // The icon is in the program already, and where the files come from doesn't matter.
     let rest = App {
         icon: None,
+        files: Vec::new(),
         ..app.clone()
     };
     all.extend(format!("{rest:?}{arch:?}{time}").as_bytes());
@@ -448,7 +522,8 @@ fn installer(
     let mut directories = vec![
         row!["TARGETDIR", (), "SourceDir"],
         row![folder, "TARGETDIR", "."],
-        row!["INSTALLFOLDER", folder, names(0, &app.file_name())],
+        // Two apps may have the same name, and Windows would remove the files of both with one of them.
+        row!["INSTALLFOLDER", folder, names(0, &app.id)],
         row!["ProgramMenuFolder", "TARGETDIR", "."],
     ];
     let mut known = HashMap::from([(String::new(), "INSTALLFOLDER".to_owned())]);
@@ -467,15 +542,16 @@ fn installer(
             inside = path;
         }
         let (file, component) = (format!("F{i}"), format!("C{i}"));
-        let id = guid(&["component", &app.id, template, &path.to_lowercase()]);
+        // Another place needs another one.
+        let place = format!("{folder}/{}/{path}", app.id).to_lowercase();
+        let id = guid(&["component", template, &place]);
         let attributes = if is_64 { 0x100 } else { 0 };
         components.push(row![&component, id, &known[&inside], attributes, (), &file]);
         members.push(row!["App", &component]);
-        // Only the program has a version.
-        let is_program = i == 0;
-        let (file_version, language) = match is_program {
-            true => (format!("{version}.0"), "1033"),
-            false => Default::default(),
+        // Windows compares it with that of the file which is there.
+        let (file_version, language) = match file_version(data) {
+            Some((version, language)) => (version, language.to_string()),
+            None => Default::default(),
         };
         let size = i32::try_from(data.len()).ok()?;
         rows.push(row![
@@ -492,45 +568,19 @@ fn installer(
     }
     let last = i16::try_from(files.len()).ok()?;
 
-    let mut registry = Vec::new();
-    let mut set = |key: String, name: &str, value: String| {
-        let id = format!("R{}", registry.len());
+    let registry = registry(app).into_iter().enumerate();
+    let registry = registry.map(|(i, (key, name, value))| {
         // For all users.
-        registry.push(row![
-            id,
+        row![
+            format!("R{i}"),
             2,
-            format!("Software\\Classes\\{key}"),
+            format!("Software\\{key}"),
             name,
             value,
             "C0"
-        ]);
-    };
-    let opens = |set: &mut dyn FnMut(String, &str, String), key: &str| {
-        set(format!("{key}\\DefaultIcon"), "", "[#F0],0".to_owned());
-        set(
-            format!("{key}\\shell\\open\\command"),
-            "",
-            "\"[#F0]\" \"%1\"".to_owned(),
-        );
-    };
-    for kind in &app.file_types {
-        let id = format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase());
-        set(id.clone(), "", formatted(&kind.name));
-        opens(&mut set, &id);
-        for extension in &kind.extensions {
-            let key = format!(".{}", extension.to_ascii_lowercase());
-            set(format!("{key}\\OpenWithProgids"), &id, String::new());
-            if kind.is_own {
-                set(key.clone(), "", id.clone());
-                set(key, "Content Type", kind.mime.clone());
-            }
-        }
-    }
-    for scheme in &app.url_schemes {
-        set(scheme.clone(), "", format!("URL:{}", formatted(&app.name)));
-        set(scheme.clone(), "URL Protocol", String::new());
-        opens(&mut set, scheme);
-    }
+        ]
+    });
+    let registry = registry.collect();
 
     let mut properties = vec![
         // Changes with the content, because Windows takes an installer with the same one for the same program.
@@ -542,6 +592,8 @@ fn installer(
         row!["UpgradeCode", &upgrade],
         row!["ALLUSERS", "1"],
         row!["ARPNOMODIFY", "1"],
+        // All files are replaced, also newer ones. Windows would leave those out, and then they go with the version of the app that is removed.
+        row!["REINSTALLMODE", "amus"],
         row!["SecureCustomProperties", "NEWERFOUND;OLDERFOUND"],
     ];
     if !app.website.is_empty() {
@@ -670,7 +722,7 @@ fn installer(
             summary(app, template, &guid(&["package", &hash]), schema, time),
         ),
     ];
-    database(tables, &mut streams);
+    database(tables, &mut streams)?;
     let total: usize = streams.iter().map(|s| s.1.len()).sum();
     // The class of installers: 000C1084-0000-0000-C000-000000000046.
     let class = [
@@ -698,6 +750,66 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn files_say_their_versions() {
+        let library = super::super::pe::tests::library();
+        let app = App::new("A", "org.example.a", "1");
+        let files = [("a.exe", &b"MZ"[..]), ("b.dll", &library), ("c.txt", b"c")];
+        let files = files.map(|(name, data)| (name.to_owned(), data.to_vec()));
+        let made = installer(&app, Arch::X86_64, &files, None, 0).unwrap();
+        // All texts are one after another, in the order in which they are used first.
+        let has = |text: &[u8]| made.windows(text.len()).any(|w| w == text);
+        assert!(has(b"N0000001.DLL|b.dll3.0.65535.01033"));
+        assert!(has(b"REINSTALLMODEamus"));
+    }
+
+    #[test]
+    fn too_many_texts_are_noticed() {
+        let mut texts = Texts::default();
+        for i in 1..=u16::MAX {
+            assert_eq!(texts.number(&i.to_string()), Some(i));
+        }
+        assert_eq!(texts.number("one more"), None);
+        assert_eq!(texts.number("7"), Some(7));
+        assert_eq!((texts.all.len(), texts.all[6].1), (65_535, 2));
+    }
+
+    #[test]
+    fn texts_for_the_registry_stay_texts() {
+        assert_eq!(registry_text("#1 list"), "##1 list");
+        assert_eq!(registry_text("#%PATH% [x"), "##%PATH% [\\[]x");
+        assert_eq!(registry_text("list #1"), "list #1");
+    }
+
+    #[test]
+    fn what_belongs_to_others_is_not_taken() {
+        let app = App {
+            url_schemes: vec!["todo".into(), "mailto".into(), "ms-word".into()],
+            ..App::new("#1 list", "org.example.a", "1")
+        };
+        let all = registry(&app);
+        let value = |key: &str, name: &str| {
+            let one = all.iter().find(|r| r.0 == key && r.1 == name);
+            one.map(|r| r.2.as_str())
+        };
+        assert_eq!(value("Classes\\todo", "URL Protocol"), Some(""));
+        assert!(value("Classes\\todo\\shell\\open\\command", "").is_some());
+        for scheme in ["mailto", "ms-word"] {
+            assert!(!all.iter().any(|r| r.0.contains(scheme)), "{scheme}");
+            let key = "org.example.a\\Capabilities\\UrlAssociations";
+            assert_eq!(value(key, scheme), Some("org.example.a.open.url"));
+        }
+        let command = "Classes\\org.example.a.open.url\\shell\\open\\command";
+        assert_eq!(value(command, ""), Some("\"[#F0]\" \"%1\""));
+        let key = "org.example.a\\Capabilities";
+        assert_eq!(value(key, "ApplicationDescription"), Some("##1 list"));
+        let place = "Software\\org.example.a\\Capabilities";
+        assert_eq!(
+            value("RegisteredApplications", "org.example.a"),
+            Some(place)
+        );
     }
 
     #[test]

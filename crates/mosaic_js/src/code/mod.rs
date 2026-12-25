@@ -23,18 +23,19 @@ mod views;
 
 use std::collections::{HashMap, VecDeque};
 
-use mosaic_base::{BitSet, Idx, Span, Symbol};
+use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::proofs::Proofs;
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, Expr, Func, FuncBody, FuncId, GlobalId, Local, LocalId, Program, Ty, TyId,
+    CellId, CellKind, Code, CompId, Expr, Func, FuncBody, FuncId, GlobalId, Local, LocalId,
+    Program, Service, ServiceId, Ty, TyId,
 };
 
-use crate::Options;
 use crate::js;
 use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
 use crate::runtime::Runtime;
+use crate::{Entry, Options};
 use expr::Dest;
 pub use expr::Want;
 pub use members::{Cells, Outer};
@@ -104,6 +105,8 @@ pub struct Gen<'p> {
     packages: HashMap<Symbol, Var>,
     tasks: tasks::Facts,
     members: members::Facts,
+    /// The implementation of each service where nothing else is provided.
+    defaults: Defaults,
     /// Functions that make services.
     makers: HashMap<CompId, Var>,
     /// What the program needs and nobody generates yet.
@@ -235,6 +238,7 @@ impl<'p> Gen<'p> {
     /// Nothing is generated yet.
     pub fn new(facts: &'p Facts<'p>, options: &'p Options) -> Self {
         let program = facts.program;
+        let defaults = defaults(program, options.entry == Entry::Tests);
         Self {
             program,
             facts,
@@ -248,9 +252,10 @@ impl<'p> Gen<'p> {
             todo: VecDeque::new(),
             items: Vec::new(),
             packages: HashMap::new(),
-            tasks: tasks::Facts::of(program),
+            tasks: tasks::Facts::of(program, &defaults),
             members: members::Facts::of(program),
             makers: HashMap::new(),
+            defaults,
             missing: Vec::new(),
             count: 0,
             changing: BitSet::new(),
@@ -316,7 +321,9 @@ impl<'p> Gen<'p> {
         }
         self.items.sort_by_key(|(order, _)| *order);
         let items = std::mem::take(&mut self.items);
-        self.script.items.extend(items.into_iter().map(|(_, item)| item));
+        self.script
+            .items
+            .extend(items.into_iter().map(|(_, item)| item));
     }
 
     // Variables
@@ -352,7 +359,8 @@ impl<'p> Gen<'p> {
 
     /// The same value as an expression that can stand in several places and always gives the same.
     fn stable(&mut self, name: &str, value: js::Expr) -> js::Expr {
-        if self.is_stable(&value) {
+        // Who asks uses it several times, but a function is written once.
+        if self.is_stable(&value) && !matches!(value, js::Expr::Func(_)) {
             value
         } else {
             self.save(name, value)
@@ -658,7 +666,10 @@ impl<'p> Gen<'p> {
     /// Whether reading a cell of the current instance runs code of the program.
     fn is_computed(&self, cell: CellId) -> bool {
         self.body.cells.comp().is_some_and(|comp| {
-            matches!(self.program.comps[comp].cells[cell].kind, CellKind::Computed(_))
+            matches!(
+                self.program.comps[comp].cells[cell].kind,
+                CellKind::Computed(_)
+            )
         })
     }
 
@@ -666,6 +677,30 @@ impl<'p> Gen<'p> {
     fn cell_value(&self, cell: CellId) -> js::Expr {
         self.body.cells.read(cell)
     }
+}
+
+type Defaults = IndexVec<ServiceId, Option<CompId>>;
+
+/// What a service is where nobody provides one. Tests have others for some of the library.
+fn defaults(program: &Program, is_test: bool) -> Defaults {
+    let stand_in = |id: ServiceId, service: &Service| {
+        let name = match service.name.as_str() {
+            "clock" => "TestClock",
+            "random" => "TestRandom",
+            _ => return None,
+        };
+        let mut comps = program.comps.iter_enumerated();
+        let found = comps.find(|(_, comp)| {
+            comp.name == name && comp.implements.as_ref().is_some_and(|of| of.service == id)
+        });
+        found.map(|(id, _)| id)
+    };
+    let services = program.services.iter_enumerated();
+    let defaults = services.map(|(id, service)| {
+        let other = if is_test { stand_in(id, service) } else { None };
+        other.or(service.default)
+    });
+    defaults.collect()
 }
 
 /// Puts the declaration of variables in front of statements.
@@ -676,13 +711,26 @@ fn declare(stmts: &mut Vec<Stmt>, vars: &[Var]) {
     }
 }
 
-/// The last part of a name such as `List<int>.filter`.
+/// The last part of a name such as `List<int>.fold<Pair<int, string>>`, without its type arguments.
 fn short_name(name: &str) -> &str {
-    let end = name.rfind(['.', ' ']).map_or(0, |i| i + 1);
-    if name[end..].is_empty() {
-        name
+    let end = if name.ends_with('>') {
+        let mut open = 0;
+        let start = name.rfind(|c| {
+            open += match c {
+                '>' => 1,
+                '<' => -1,
+                _ => 0,
+            };
+            open == 0
+        });
+        start.unwrap_or(name.len())
     } else {
-        &name[end..]
+        name.len()
+    };
+    let start = name[..end].rfind(['.', ' ']).map_or(0, |i| i + 1);
+    match &name[start..end] {
+        "" => name,
+        last => last,
     }
 }
 

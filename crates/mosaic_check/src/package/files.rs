@@ -4,10 +4,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use mosaic_base::source::{is_code, without_ending};
 use mosaic_base::{Diagnostic, FileId, Span};
-use mosaic_syntax::token::TokenKind;
-
-use super::manifest::snake_case;
+use mosaic_package::{is_module_name, snake_case};
 
 /// A module of a package.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -17,7 +16,7 @@ pub(super) struct ModuleFile {
     pub place: PathBuf,
 }
 
-/// Every `.mos` file below a source root, sorted by path.
+/// Every file with code below a source root, sorted by path.
 ///
 /// Hidden files and folders are left out, and folders with a `mosaic.toml`, which are other packages.
 pub(super) fn find(root: &Path) -> io::Result<Vec<ModuleFile>> {
@@ -43,7 +42,7 @@ fn collect(folder: &Path, prefix: &str, files: &mut Vec<ModuleFile>) -> io::Resu
                 collect(&place, &format!("{prefix}{name}/"), files)?;
             }
         // Links to files count, but links to folders could lead in a circle.
-        } else if name.ends_with(".mos") && (kind.is_file() || place.is_file()) {
+        } else if is_code(&name) && (kind.is_file() || place.is_file()) {
             files.push(ModuleFile {
                 path: format!("{prefix}{name}"),
                 place,
@@ -51,22 +50,6 @@ fn collect(folder: &Path, prefix: &str, files: &mut Vec<ModuleFile>) -> io::Resu
         }
     }
     Ok(())
-}
-
-/// Whether a word can be a part of the path of a module: a name that starts with a lower-case letter.
-pub(super) fn is_module_name(word: &str) -> bool {
-    if !word.starts_with(|c: char| c.is_ascii_lowercase()) {
-        return false;
-    }
-    let lexed = mosaic_syntax::lex(FileId(0), word);
-    let mut tokens = lexed
-        .tokens
-        .iter()
-        .filter(|token| token.kind != TokenKind::Eof);
-    let is_name = tokens
-        .next()
-        .is_some_and(|token| token.kind.is_name() && token.span.len() as usize == word.len());
-    is_name && tokens.next().is_none()
 }
 
 /// Reports files whose paths aren't those of modules.
@@ -82,7 +65,7 @@ pub(super) fn check_names(files: &[(String, FileId)]) -> Vec<Diagnostic> {
             let end = at + part.len();
             let is_file = end == path.len();
             let name = if is_file {
-                part.trim_end_matches(".mos")
+                without_ending(part).unwrap_or(part)
             } else {
                 part
             };
@@ -94,7 +77,11 @@ pub(super) fn check_names(files: &[(String, FileId)]) -> Vec<Diagnostic> {
             if !is_file {
                 folders.push(whole);
             }
-            errors.push(wrong_name(start, name, is_file));
+            errors.push(wrong_name(
+                start,
+                name,
+                is_file.then(|| &part[name.len()..]),
+            ));
             break;
         }
         match spellings.get(&path.to_lowercase()) {
@@ -113,12 +100,14 @@ pub(super) fn check_names(files: &[(String, FileId)]) -> Vec<Diagnostic> {
     errors
 }
 
-fn wrong_name(at: Span, name: &str, is_file: bool) -> Diagnostic {
-    let (what, ending) = if is_file {
-        ("module", ".mos")
+/// `ending` is that of a file. Folders have none.
+fn wrong_name(at: Span, name: &str, ending: Option<&str>) -> Diagnostic {
+    let what = if ending.is_some() {
+        "module"
     } else {
-        ("folder of modules", "")
+        "folder of modules"
     };
+    let ending = ending.unwrap_or_default();
     let is_word = name.starts_with(|c: char| c.is_ascii_lowercase())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     let message = if is_word {

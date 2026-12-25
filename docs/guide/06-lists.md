@@ -1,0 +1,194 @@
+# 6 Lists and choices
+
+Most of what programs show are lists: messages, files, songs, books. This chapter has our first small app that you could really use.
+
+## One view for each item
+
+```mosaic
+struct Book {
+  id: int
+  title: string
+  is_read: bool = false
+}
+
+export component App {
+  state books =
+    [Book(id: 1, title: "Kindred", is_read: true), Book(id: 2, title: "Dune"), Book(id: 3, title: "Emma")]
+
+  Column(pad: space.xl, gap: space.sm, max_width: 520px) {
+    for (i, book) in books.enumerated() key book.id {
+      Row(gap: space.sm) {
+        Checkbox(
+          label: book.title,
+          value: book.is_read,
+          fill: true,
+          on change(is_read) => books[i].is_read = is_read,
+        )
+        IconButton(icon: .trash, label: "Remove ${book.title}", on click { books.remove(at: i) })
+      }
+    }
+  }
+}
+```
+
+![Three rows with a box to check, a title and a bin. The first one is checked](book-list.png)
+
+`for … in` makes the views in its braces once for each item. `enumerated()` gives the position with each item, which we need to change the right one.
+
+`key book.id` says what makes an item this one and no other. If you remove the first book, the second moves up, and with the key Mosaic knows that it is still the same: its focus, its state and its motion go with it. Mosaic asks for a key when something could get lost without one. Take something that never changes, like a number that each book gets when it is added. The position is not good, because it changes when something is removed.
+
+## One of several
+
+`if` shows something or not. For more than two possibilities there is `match`, here with the filter of a list:
+
+```mosaic
+struct Book {
+  id: int
+  title: string
+  is_read: bool = false
+}
+
+enum Show {
+  case all
+  case to_read
+  case read
+
+  computed title: string = match self {
+    case all => "All"
+    case to_read => "To read"
+    case read => "Read"
+  }
+  func accepts(book: Book) -> bool = match self {
+    case all => true
+    case to_read => !book.is_read
+    case read => book.is_read
+  }
+}
+
+export component App {
+  state books = [Book(id: 1, title: "Kindred"), Book(id: 2, title: "Dune"), Book(id: 3, title: "Emma")]
+  state show: Show = .all
+  computed shown = books.filter(book => show.accepts(book))
+
+  func set_read(id: int, is_read: bool) {
+    for (i, book) in books.enumerated() {
+      if book.id == id { books[i].is_read = is_read }
+    }
+  }
+
+  Column(pad: space.xl, gap: space.lg, max_width: 520px) {
+    Segments(label: "Show", options: Show.cases, name: s => s.title, value: bind show)
+    if shown.is_empty {
+      EmptyState(
+        title: match show {
+          case all => "No books yet"
+          case to_read => "Everything is read"
+          case read => "Nothing finished yet"
+        },
+        icon: .book_open,
+      )
+    } else {
+      Column(gap: space.sm) {
+        for book in shown key book.id {
+          Checkbox(label: book.title, value: book.is_read, on change(v) => set_read(book.id, v))
+        }
+      }
+    }
+  }
+}
+```
+
+![Three parts of a switch, "All", "To read" and "Read", above a list of three books](book-filter.png)
+
+- `Show.cases` is the list of all cases, so the switch always has a part for each.
+- `shown` is `computed`. When a book is read while only unread ones are shown, it leaves the list by itself.
+- We show a part of the list, so the position in `shown` isn't the one in `books`. `set_read` therefore looks for the `id`.
+- **Think of the empty list.** An empty area looks like a mistake. `EmptyState` says what is going on, and can hold a button that changes it.
+
+## Add something
+
+Now the list can grow:
+
+```mosaic
+struct Book {
+  id: int
+  title: string
+  is_read: bool = false
+}
+
+export component App {
+  state books: List<Book> = []
+  state next_id = 1
+  state draft = ""
+  computed left = books.count_where(book => !book.is_read)
+
+  func add() {
+    let title = draft.trim()
+    if title == "" { return }
+    books.push(Book(id: next_id, title: title))
+    next_id += 1
+    draft = ""
+  }
+
+  Column(pad: space.xl, gap: space.lg, max_width: 520px) {
+    Heading("Books", level: 1)
+    Row(gap: space.sm) {
+      TextField(
+        label: "New book",
+        hide_label: true,
+        placeholder: "A title",
+        value: bind draft,
+        autofocus: true,
+        fill: true,
+        on submit => add(),
+      )
+      Button(use Primary, disabled: draft.trim() == "", on click => add()) { "Add" }
+    }
+    if books.is_empty {
+      EmptyState(
+        title: "No books yet",
+        text: "Write the title of one that you want to read.",
+        icon: .book_open,
+      )
+    } else {
+      Column(gap: space.sm) {
+        for (i, book) in books.enumerated() key book.id {
+          Checkbox(label: book.title, value: book.is_read, on change(v) => books[i].is_read = v)
+        }
+      }
+      Text(if left == 0 { "All read" } else { "$left to read" }, color: color.text_muted)
+    }
+  }
+}
+```
+
+![A field for a title with a button beside it, and below an open book with the words "No books yet"](book-add.png)
+
+- `on submit` happens when somebody presses Enter in the field. So the mouse isn't needed.
+- `autofocus: true` puts the cursor into the field when the program starts.
+- `hide_label: true` doesn't show the label, but it is still there for people who can't see the screen.
+- `return` ends the function: a title of nothing but spaces isn't added.
+
+## Long lists
+
+A list with ten thousand entries would be slow if all of them were made. In a `Scroll`, `Column(lazy: true)` only makes the ones near the visible part:
+
+```mosaic
+export component App {
+  Scroll(height: 400px) {
+    Column(lazy: true) {
+      for number in 1..10_000 key number { Text("Page $number", pad: space.sm) }
+    }
+  }
+}
+```
+
+![A list that begins with Page 1 and goes on below the edge](long-list.png)
+
+What has been scrolled far away is taken out, together with its state. Whatever has to stay, such as which entries are open, belongs outside of the list.
+
+`1..10_000` are the numbers from 1 to 10,000. `0..<10` begins with 0 and ends with 9.
+
+---
+
+[Components](05-components.md) · [Contents](README.md) · Next: [Layout](07-layout.md)

@@ -1,0 +1,143 @@
+//! One toast on the screen: its place in the stack, its time, and the finger that moves it.
+
+import countdown.{Countdown}
+import face.{Face}
+import stack.{Manner, Stack, WayOut, narrow_window}
+import state.{toast}
+import store.{Entry}
+import swipe.{Swipe}
+import toast.{Settings, time_of}
+
+export component ToastCard {
+  property entry: Entry
+  property index: int
+  property stack: Stack
+  /// Where it is along the edge of the window.
+  property align: Align
+  property settings: Settings
+  /// Somebody looks at the toasts, so their time stands still.
+  property paused: bool = false
+  /// Its own height is known, or has changed.
+  event measured(height: px)
+  /// A pointer is pressed on it, or no longer.
+  event hold(on: bool)
+  consume toast, clock
+
+  /// It is outside of the window until it has been painted once, because it comes from there.
+  state arrived = false
+  state swiping = false
+  state swipe = Swipe()
+  state touched = Instant(0.0)
+  state countdown = Countdown(none)
+
+  computed item = entry.toast
+  computed place = stack.place(index)
+  computed time = time_of(item, settings.lifetime)
+  computed counts = arrived && !paused
+  computed way_out =
+    if reduced_motion { WayOut(.sink) } else { stack.way_out(index, swipe.side(settings.sides)) }
+
+  // A view has one motion for everything about it. Its place and its opacity need different ones when it leaves from
+  // behind the others, so the place belongs to this view, and the opacity to the one inside.
+  Box(
+    role: .list_item,
+    z: stack.heights.count - index,
+    align_self: align,
+    width: if item.body == none || window.width <= narrow_window { stack.width } else { .hug },
+    height: if let height = place.height { height } else { .hug },
+    offset_x: swipe.x,
+    offset_y: (if arrived { place.y } else { stack.outside(index) }) + swipe.y,
+    scale: if arrived { place.scale } else { 1.0 },
+    // It follows the finger at once. And how far outside it stands is known only after it has been measured.
+    animate: if swiping || !arrived { .instant } else { motion.toast },
+    // The last toast in a place takes the place with it, and has to move all the same.
+    exit: Transition(
+      offset_x: way_out.x,
+      offset_y: way_out.y,
+      scale: way_out.scale,
+      motion: travel(way_out.manner),
+      with_parent: true,
+    ),
+    focusable: true,
+    // Nobody sees it then, so nothing in it can be pressed or reached with Tab.
+    disabled: index >= stack.visible,
+    on drag(d) => follow(d),
+  ) {
+    Box(
+      width: .fill,
+      height: .fill,
+      opacity: if arrived { place.opacity } else { 0% },
+      animate: motion.toast,
+      exit: Transition(opacity: 0%, motion: fading(way_out.manner), with_parent: true),
+    ) {
+      if let body = item.body {
+        // Without `.hug` it would be as high as its place in the stack, and that would be measured.
+        Box(height: .hug, on resize(size) => measured(size.height)) { body(item.id) }
+      } else {
+        Face(
+          item: item,
+          settings: settings,
+          contents: place.contents,
+          on measured(height) => measured(height),
+          on close => toast.remove(item.id, .dismissed),
+          on answer => toast.remove(item.id, .answered),
+        )
+      }
+    }
+  }
+
+  mount {
+    countdown = Countdown(time)
+    await clock.frame()
+    arrived = true
+  }
+
+  watch time { countdown.set(time) }
+  // A change of the toast gives it its time again, so it counts here too.
+  watch (counts, entry.version, time) {
+    if counts {
+      countdown.start(clock.now())
+      let left = countdown.left else { return }
+      await clock.sleep(left)
+      toast.remove(item.id, .expired)
+    } else {
+      countdown.pause(clock.now())
+    }
+  }
+
+  func follow(d: Drag) {
+    match d.phase {
+      case started {
+        if !item.dismissible { return }
+        hold(true)
+        if item.kind is .loading { return }
+        swiping = true
+        swipe = Swipe()
+        touched = clock.now()
+      }
+      case moved => if swiping { swipe.move(d.offset, settings.sides) }
+      case ended | cancelled {
+        hold(false)
+        if !swiping { return }
+        swiping = false
+        if d.phase is .ended && swipe.leaves(settings.sides, time: clock.now().since(touched)) {
+          // It goes on from where it is, so it keeps its swipe.
+          toast.remove(item.id, .dismissed)
+        } else {
+          swipe = Swipe()
+        }
+      }
+    }
+  }
+}
+
+func travel(manner: Manner) -> Motion = match manner {
+  case slide => motion.toast
+  case sink => motion.toast_sink
+  case throw => motion.toast_throw
+}
+func fading(manner: Manner) -> Motion = match manner {
+  case slide => motion.toast
+  case sink => motion.toast_fade
+  case throw => motion.toast_throw
+}

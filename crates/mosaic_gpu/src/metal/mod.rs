@@ -29,8 +29,8 @@ use objc2_metal::{
 use objc2_quartz_core::CAMetalDrawable;
 
 use crate::device::{
-    Buffer, BufferKind, Device, Draw, Filter, Format, Info, Load, MAX_TEXTURES, MAX_UNIFORMS, Pass,
-    Pipeline, PipelineInfo, Target, Texture, TextureInfo,
+    Buffer, BufferKind, Device, Draw, Edge, Filter, Format, Info, Load, MAX_TEXTURES, MAX_UNIFORMS,
+    Pass, Pipeline, PipelineInfo, Target, Texture, TextureInfo,
 };
 use crate::slots::Slots;
 use crate::window::Screen;
@@ -50,6 +50,9 @@ const MOST_WAITING: usize = 1 << 25;
 
 /// What shaders see first: how large the target is, and the numbers of a draw.
 type Numbers = [[f32; 4]; MAX_UNIFORMS + 1];
+
+/// How a texture is read between its pixels, and beyond its edges.
+type Sampling = (Filter, [Edge; 2]);
 
 /// A device of Metal.
 pub(crate) struct Metal {
@@ -74,7 +77,7 @@ pub(crate) struct Metal {
     buffers: Slots<Memory>,
     textures: Slots<Picture>,
     pipelines: Pipelines,
-    samplers: Vec<((Filter, bool), Object<dyn MTLSamplerState>)>,
+    samplers: Vec<(Sampling, Object<dyn MTLSamplerState>)>,
     stages: Vec<Memory>,
     /// How much of the last one of them is used.
     staged: usize,
@@ -124,6 +127,8 @@ struct Painting {
     pipeline: Option<Pipeline>,
     numbers: Option<Numbers>,
     textures: [Option<Texture>; MAX_TEXTURES],
+    /// Where there is a sampler.
+    sampled: [bool; MAX_TEXTURES],
     buffers: [Option<(Buffer, u32)>; MAX_LAYOUTS],
     scissor: Option<IRect>,
 }
@@ -471,9 +476,12 @@ impl Metal {
     /// Starts a pass of Metal.
     fn start(&mut self) -> Option<Painting> {
         let pass = self.pass?;
-        let (texture, format, samples) = self.target(pass.target)?;
+        let has_colors = pass.target.is_some();
+        let (texture, format, samples) = self.target(pass.place()?)?;
         let size = (texture.width() as u32, texture.height() as u32);
-        let resolve = pass.resolve.filter(|_| self.resolves_at_once(&pass, size));
+        let resolve = pass
+            .resolve
+            .filter(|_| has_colors && self.resolves_at_once(&pass, size));
         let mut other = |t: Option<Texture>| self.textures.get(t?.0)?.texture.clone();
         let (depth, resolve) = (other(pass.depth), other(resolve));
         let first = self.first;
@@ -490,8 +498,9 @@ impl Metal {
             let descriptor = MTLRenderPassDescriptor::renderPassDescriptor();
             // SAFETY: there are 8 of them.
             let color = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
-            color.setTexture(Some(&texture));
+            color.setTexture(has_colors.then_some(&*texture));
             color.setLoadAction(match first {
+                _ if !has_colors => MTLLoadAction::DontCare,
                 Load::Keep => MTLLoadAction::Load,
                 Load::Clear(_) => MTLLoadAction::Clear,
                 Load::Discard => MTLLoadAction::DontCare,
@@ -505,7 +514,11 @@ impl Metal {
                     alpha,
                 });
             }
-            color.setStoreAction(MTLStoreAction::Store);
+            color.setStoreAction(if has_colors {
+                MTLStoreAction::Store
+            } else {
+                MTLStoreAction::DontCare
+            });
             if let Some(resolve) = &resolve {
                 color.setResolveTexture(Some(resolve));
                 color.setStoreAction(MTLStoreAction::StoreAndMultisampleResolve);
@@ -541,7 +554,11 @@ impl Metal {
         Some(Painting {
             encoder,
             onto: Onto {
-                format: pixel_format(format),
+                format: if has_colors {
+                    pixel_format(format)
+                } else {
+                    MTLPixelFormat::Invalid
+                },
                 samples,
                 depth: depth.is_some(),
             },
@@ -550,6 +567,7 @@ impl Metal {
             pipeline: None,
             numbers: None,
             textures: [None; MAX_TEXTURES],
+            sampled: [false; MAX_TEXTURES],
             buffers: [None; MAX_LAYOUTS],
             scissor: None,
         })
@@ -563,7 +581,7 @@ impl Metal {
 
     /// Averages the samples of the area of a pass that has ended.
     fn resolve(&mut self, pass: &Pass) -> Option<()> {
-        let (from, format, _) = self.target(pass.target)?;
+        let (from, format, _) = self.target(pass.target?)?;
         let size = (from.width() as u32, from.height() as u32);
         let to = self.textures.get(pass.resolve?.0)?.texture.clone()?;
         if self.resolves_at_once(pass, size) || pass.area.is_empty() {
@@ -715,8 +733,8 @@ impl Metal {
         Some((buffer?, 0))
     }
 
-    fn sampler(&mut self, filter: Filter, repeat: bool) -> Option<Object<dyn MTLSamplerState>> {
-        let kind = (filter, repeat);
+    fn sampler(&mut self, filter: Filter, edges: [Edge; 2]) -> Option<Object<dyn MTLSamplerState>> {
+        let kind = (filter, edges);
         if let Some((_, sampler)) = self.samplers.iter().find(|s| s.0 == kind) {
             return Some(sampler.clone());
         }
@@ -730,13 +748,13 @@ impl Metal {
         if filter == Filter::Mipmaps {
             descriptor.setMipFilter(MTLSamplerMipFilter::Linear);
         }
-        let mode = if repeat {
-            MTLSamplerAddressMode::Repeat
-        } else {
-            MTLSamplerAddressMode::ClampToEdge
-        };
-        descriptor.setSAddressMode(mode);
-        descriptor.setTAddressMode(mode);
+        let [across, down] = edges.map(|e| match e {
+            Edge::Hold => MTLSamplerAddressMode::ClampToEdge,
+            Edge::Repeat => MTLSamplerAddressMode::Repeat,
+            Edge::Mirror => MTLSamplerAddressMode::MirrorRepeat,
+        });
+        descriptor.setSAddressMode(across);
+        descriptor.setTAddressMode(down);
         let sampler = self.device.newSamplerStateWithDescriptor(&descriptor)?;
         self.samplers.push((kind, sampler.clone()));
         Some(sampler)
@@ -839,12 +857,17 @@ impl Device for Metal {
             self.refuse("a texture that is empty or too large, or has too many levels or samples");
             None
         };
-        let sampler = self.sampler(info.filter, info.repeat);
+        let sampler = self.sampler(info.filter, info.edges);
         Texture(self.textures.add(Picture {
             texture,
             sampler,
             info: *info,
         }))
+    }
+
+    fn size(&mut self, texture: Texture) -> Option<(u32, u32)> {
+        let info = &self.textures.get(texture.0)?.info;
+        Some((info.width, info.height))
     }
 
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]) {
@@ -912,7 +935,7 @@ impl Device for Metal {
     fn free_texture(&mut self, texture: Texture) {
         if self
             .pass
-            .is_some_and(|p| p.target == Target::Texture(texture))
+            .is_some_and(|p| p.place() == Some(Target::Texture(texture)))
         {
             self.finish();
         }
@@ -930,9 +953,10 @@ impl Device for Metal {
     }
 
     fn begin(&mut self, pass: &Pass) {
-        let size = match pass.target {
-            Target::Window(width, height) => (width, height),
-            Target::Texture(t) => match self.textures.get(t.0) {
+        let size = match pass.place() {
+            None => return self.finish(),
+            Some(Target::Window(width, height)) => (width, height),
+            Some(Target::Texture(t)) => match self.textures.get(t.0) {
                 Some(t) => (t.info.width, t.info.height),
                 None => return self.finish(),
             },
@@ -959,6 +983,7 @@ impl Device for Metal {
         if let Load::Clear(color) = pass.load
             && !whole
             && !pass.area.is_empty()
+            && pass.target.is_some()
         {
             self.clears.push((pass.area, color));
         }
@@ -977,6 +1002,7 @@ impl Device for Metal {
             return;
         }
         let now = self.now();
+        let spare = self.sampler(Filter::Nearest, [Edge::Hold; 2]);
         let Self {
             encoder: Encoder::Paint(painting),
             pipelines,
@@ -1004,6 +1030,15 @@ impl Device for Metal {
         painting.tell(draw.uniforms);
         let encoder = &painting.encoder;
         for (i, texture) in draw.textures.iter().take(MAX_TEXTURES).enumerate() {
+            if texture.is_none() && !painting.sampled[i] {
+                // Shaders that name one need it even if they don't use it.
+                painting.sampled[i] = true;
+                // SAFETY: there are more places than this.
+                unsafe {
+                    encoder.setFragmentSamplerState_atIndex(spare.as_deref(), i);
+                    encoder.setVertexSamplerState_atIndex(spare.as_deref(), i);
+                }
+            }
             if texture.is_none() || painting.textures[i] == *texture {
                 continue;
             }
@@ -1011,6 +1046,7 @@ impl Device for Metal {
                 continue;
             };
             painting.textures[i] = *texture;
+            painting.sampled[i] = true;
             let (picture, sampler) = (t.texture.as_deref(), t.sampler.as_deref());
             // SAFETY: there are more places than this.
             unsafe {

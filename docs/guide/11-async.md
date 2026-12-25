@@ -1,0 +1,180 @@
+# 11 Time and network
+
+Some things take time: an answer from a server, a file, a pause. A program must not stand still while it waits. In Mosaic, waiting is one word.
+
+## Wait a moment
+
+```mosaic
+export component App {
+  consume clock
+  state words = "Ready?"
+  state is_running = false
+
+  Column(pad: space.xl, gap: space.lg, align: .start) {
+    Text(words, font: font.title)
+    Button(
+      use Primary,
+      busy: is_running,
+      on click {
+        is_running = true
+        for number in [3, 2, 1] {
+          words = "$number"
+          await clock.sleep(1s)
+        }
+        words = "Read!"
+        is_running = false
+      },
+    ) { "Start" }
+  }
+}
+```
+
+![The word "Ready?" and a blue button](countdown.png)
+
+`await` waits for something, and the program goes on in the meantime: the screen shows each number, and other buttons work. The handler continues where it was, with all its values.
+
+`busy: is_running` shows a small wheel in the button and ignores clicks, so nobody starts it twice.
+
+If the component goes away while something is waiting, the waiting ends too. You don't have to clean up.
+
+## Ask a server
+
+What comes from a server can fail. A function that may fail says so in its result: `Result<Book, HttpError>` is either `.ok` with a book, or `.error` with what went wrong.
+
+```mosaic
+struct Book {
+  title: string
+  number_of_pages: int = 0
+}
+
+async func load_book(isbn: string) -> Result<Book, HttpError> needs { http } {
+  let answer = await http.get("https://openlibrary.org/isbn/$isbn.json")?
+  return json.decode<Book>(answer.body).map_error(e => .failed(e.message))
+}
+
+component BookFacts {
+  property isbn: string
+  consume http
+  async computed book = load_book(isbn)
+
+  match book {
+    case loading => Skeleton(rows: 2)
+    case failed(e) => ErrorNote(message: e.message, on retry => book.reload())
+    case ready(found) => Column {
+      Text(found.title, font: font.heading)
+      Text("${found.number_of_pages} pages", color: color.text_muted)
+    }
+  }
+}
+
+const isbns = ["9780061054884", "9780441172719"]
+
+export component App {
+  state isbn = isbns[0]
+
+  Column(pad: space.xl, gap: space.lg, max_width: 480px) {
+    Segments(label: "Number of the book", options: isbns, name: i => i, value: bind isbn)
+    BookFacts(isbn: isbn)
+  }
+}
+```
+
+![Two long numbers to choose from, and below them a title and a number of pages](book-facts.png)
+
+- `async func` is a function that may wait.
+- The `?` after the call means: if it failed, give the failure to whoever called me. After it, `answer` is certain.
+- `json.decode<Book>` makes a `Book` of the text that came. It takes the parts whose names it knows, and ignores the rest.
+- **`async computed`** is a value that has to be fetched. It has three cases, and `match` makes sure that you show something for each of them. When `isbn` changes, it is fetched again, and an answer that is still on its way for the old one is dropped. The right book is always shown, no matter which answer comes first.
+- `book.reload()` tries again.
+
+Show gray bars, a `Skeleton`, where something will be, and not a wheel in the middle of nothing. Then the page doesn't jump when the answer comes. While something is fetched *again*, `book.value` still has the last one, so you can keep showing it.
+
+## Send something
+
+To send is something that you *do*, so it belongs into a handler:
+
+```mosaic
+struct Review { isbn: string, text: string }
+
+component ReviewForm {
+  property isbn: string
+  consume http, toasts
+  state text = ""
+  state is_sending = false
+
+  async func send() {
+    is_sending = true
+    defer is_sending = false
+    match await http.post("https://example.com/reviews", json.encode(Review(isbn, text))) {
+      case ok(_) {
+        text = ""
+        toasts.show("Thank you!", tone: .success)
+      }
+      case error(e) => toasts.show(e.message, tone: .danger, action: "Try again", run: () => send())
+    }
+  }
+
+  Column(gap: space.md) {
+    TextArea(label: "Your review", value: bind text)
+    Row(justify: .end) {
+      Button(use Primary, busy: is_sending, disabled: text.trim() == "", on click => send()) { "Send" }
+    }
+  }
+}
+
+export component App {
+  Column(pad: space.xl, max_width: 480px) {
+    ReviewForm(isbn: "9780061054884")
+    Toasts()
+  }
+}
+```
+
+![A large field for text and a button "Send"](review.png)
+
+- `defer` is done at the end, however the function ends. So the button can't stay busy.
+- `toasts.show` shows a short message at the lower edge for a few seconds. One `Toasts()` somewhere in the program is the place where they appear.
+- If it fails, the text is still there. Never throw away what somebody has written.
+
+## Wait until somebody has finished typing
+
+A search shouldn't ask the server for every letter. `watch` runs when a value changes, and **stops its last run** when it changes again:
+
+```mosaic
+const all = ["Emma", "Dune", "Kindred", "Beloved", "Middlemarch", "The Dispossessed"]
+
+export component App {
+  consume clock
+  state query = ""
+  state found = all
+
+  Column(pad: space.xl, gap: space.lg, max_width: 480px) {
+    SearchField(value: bind query)
+    for title in found { Text(title) }
+    if found.is_empty { EmptyState(title: "Nothing found", icon: .search) }
+  }
+
+  watch query {
+    await clock.sleep(300ms)
+    found = all.filter(title => title.lower().contains(query.lower()))
+  }
+}
+```
+
+![A field for searching with six titles below](search.png)
+
+While you type, each letter stops the pause that the one before has begun. Only when there is no new letter for 300 milliseconds, the search happens.
+
+`mount { … }` is similar. It runs once, when the component appears on the screen.
+
+## Several at once
+
+- `await (load_book(a), load_book(b))` waits for both, which takes as long as the slower one.
+- `await isbns.map_async(isbn => load_book(isbn), at_once: 4)` does it for a whole list, four at a time.
+- `spawn send()` starts something and doesn't wait. In a handler that doesn't wait for anything else, `send()` alone does the same.
+
+> **If you know React:** there is no `useEffect`. What was fetched is `async computed`, what follows is `computed`, and what happens because of a click is in the handler. `watch` is left for the few other cases.
+
+---
+
+[Shared state](10-shared-state.md) · [Contents](README.md) · Next: [Screens](12-screens.md)

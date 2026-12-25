@@ -22,10 +22,13 @@ What a linker needs besides, by system:
 | | |
 |---|---|
 | Linux, BSD | `-lm -lpthread -ldl` |
-| Windows | what `rustc --print native-static-libs` says: `kernel32 user32 gdi32 imm32 shell32 ole32 comdlg32 winhttp ws2_32 userenv ntdll` and others |
-| macOS, iOS | the frameworks `Foundation`, `AppKit` or `UIKit`, `CoreGraphics`, `CoreText`, `QuartzCore`, `UserNotifications`, and `-lobjc` |
-| Android | `-llog -landroid`, as a shared library |
+| Windows | `kernel32 ntdll userenv ws2_32 dbghelp`. All others are named in the library itself |
+| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `UserNotifications`, with `gpu` also `Metal`, and `-lobjc -liconv` |
+| iOS | the same with `UIKit` for `AppKit` |
+| Android | `-landroid -llog -ldl -lm`, as a shared library |
 | Web | see below |
+
+`cargo rustc … -- --print native-static-libs` says it for other features and versions.
 
 For the web, `web/link.txt` has the options of the linker: what the page calls, and the functions that it gives. The headers of C come from `web/include`, because there is no system to bring any. The library needs `bundled-fonts` there: a page can't read the fonts of the system.
 
@@ -59,14 +62,25 @@ What they cost, on Linux for x86-64, with `--optimize size` and the command abov
 
 | Library | Program, stripped |
 |---|---:|
-| `desktop,x11` | 1,112 kB |
-| `desktop,x11,wayland,accessibility` | 1,368 kB |
+| `desktop,x11` | 1,094 kB |
+| `desktop,x11,wayland,accessibility` | 1,351 kB |
 | the same and `images`, in a program without pictures | + 1 kB |
 | the same and `gpu` | + 104 kB |
 | the same and `terminal` | + 320 kB |
 | the same and `shaping,picture-emoji` | + 489 kB |
 
-The second one needs 10.3 MB of memory at most, and 34 ms from its start to its end if it ends after its first picture (Xvfb, 800 × 600, median of 30). `-no-pie` saves another 50 kB. `examples/todo.c`, with text fields and storage, has 1,437 kB.
+The second one needs 10.2 MB of memory at most, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
+
+On macOS for ARM 64, with `desktop,accessibility`, the same program has 1,045 kB, and 1,145 kB with `gpu`. `todo.c` has 1,112 kB. Most of the time and
+memory is AppKit's there. A window of 960 × 640 with 2 pixels per point, on an M1 Max with macOS 26.3 that did other work too:
+
+| | Memory at most | Instructions until the end |
+|---|---:|---:|
+| the smallest program with an empty window, in Objective-C | 20.0 MB | 739 million |
+| `hello.c` | 37.3 MB | 701 million |
+| `hello.c`, with `gpu` | 57.4 MB | 943 million |
+
+What Mosaic adds are two pictures of the window with 9.8 MB each: the one that is shown, and the one that is painted.
 
 Without any of them only `mosaic_rt::notices` is left, for tools: `notices(target, features, has_icons)` lists the licenses of everything that ends up in a program, and `as_text` writes them as one text. `tools/notices.py` makes the list from what Cargo knows. Run it after a change of the dependencies; `--check` only looks.
 
@@ -87,7 +101,7 @@ Environment variables, for tests and measurements:
 | `MOSAIC_FONTS=folder` | the fonts for these two: Inter and JetBrains Mono. Without it those of the system |
 | `MOSAIC_DATA=folder` | where files and storage are |
 | `MOSAIC_RUN=window`, `terminal` | only there |
-| `MOSAIC_RENDERER=cpu`, `gpu` | who paints |
+| `MOSAIC_RENDERER=cpu`, `gpu` | who paints, from the first picture on. Without it that is the processor until the graphics processor is ready |
 | `MOSAIC_ONCE=1` | ends after the first picture in a window |
 
 Without a display the clock stands still between commands, it is always the same day, and random numbers are always the same. So a script always gives the same result.
@@ -102,6 +116,9 @@ Without a display the clock stands still between commands, it is always the same
 | `storage` | one file | one file | one file | one file | `localStorage` |
 
 The libraries of the system know its proxies, certificates and protocols, and cost a program a few kB. libcurl and libdbus are opened when they are first used. If they aren't there, requests fail and say so, and nothing else changes.
+
+Fonts of the system are mapped, not read (`fonts.rs`): a text with Chinese, Korean and an emoji takes 38 MB on a Mac instead of 352. Those that users
+have installed are read, because a mapped file that somebody shortens would end the program.
 
 Storage is a file to which changes are only added, with a checksum for each. A crash in the middle of a write loses only that write. Files of the app live in one folder, and no path leads out of it.
 
@@ -137,3 +154,16 @@ The web needs a browser and a library for WebAssembly, so its test is by hand. I
 ```sh
 node crates/mosaic_rt/tests/web.mjs todo.wasm todo.png /path/to/chrome
 ```
+
+What has run where, up to now:
+
+| | |
+|---|---|
+| Linux, x86-64 | everything |
+| Linux, ARM 64 | the examples in `qemu-aarch64`, with the same output and the same pixels |
+| Windows, x86-64 | the examples and all services in Wine, without a display and in a window |
+| Web | `todo.c` in Chromium, with the same pixels |
+| macOS, ARM 64 | everything but the terminal in a real one, a screen reader and input methods |
+| macOS, x86-64 | the example `hello.c`, on ARM 64 with Rosetta |
+| iOS | `todo.c` is linked for the simulator, and hasn't run |
+| Android | only compiled |

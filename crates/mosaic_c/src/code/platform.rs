@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, FuncBody, FuncId, ServiceId, TyId, intrinsics};
+use mosaic_ir::{Expr, ServiceId, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -13,8 +13,15 @@ use crate::items::{Item, Needs, Op};
 use crate::types::layout::Repr;
 
 /// Happens outside of the program, and gives what others can change.
-const ACTS: Fx = Fx { acts: true, sees: true, ..Fx::NONE };
-const SEES: Fx = Fx { sees: true, ..Fx::NONE };
+const ACTS: Fx = Fx {
+    acts: true,
+    sees: true,
+    ..Fx::NONE
+};
+const SEES: Fx = Fx {
+    sees: true,
+    ..Fx::NONE
+};
 
 /// Functions that give their result at once.
 const NOW: &[(&str, &str, Fx)] = &[
@@ -44,31 +51,17 @@ const LATER: &[(&str, &str, &str)] = &[
     ("files.remove", "mos_files_remove", "mos_file_done"),
     ("files.save_as", "mos_files_save_as", "bool"),
     ("files.write", "mos_files_write", "mos_file_done"),
-    ("files.write_bytes", "mos_files_write_bytes", "mos_file_done"),
+    (
+        "files.write_bytes",
+        "mos_files_write_bytes",
+        "mos_file_done",
+    ),
     ("http.send", "mos_http_send", "mos_http_result"),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "bool"),
 ];
 
 impl Cx<'_> {
-    /// The function of the library behind a function of a service, when nothing in the program replaces the service.
-    pub fn platform_function(&self, service: ServiceId, method: u32) -> Option<String> {
-        let of = &self.program.services[service];
-        let is_replaced = self.program.comps.iter_enumerated().any(|(id, c)| Some(id) != of.default && c.implements.as_ref().is_some_and(|i| i.service == service));
-        if is_replaced {
-            return None;
-        }
-        let named = |func: FuncId| match &self.program.funcs[func].body {
-            FuncBody::Intrinsic(name) => Some(intrinsics::normalized(name.as_str())),
-            _ => None,
-        };
-        let func = *of.methods.get(method as usize)?;
-        named(func).or_else(|| {
-            let implements = self.program.comps[of.default?].implements.as_ref()?;
-            named(*implements.methods.get(method as usize)?)
-        })
-    }
-
     /// `T_op_kind`
     pub(crate) fn define_operation(&self, out: &mut Pieces, ty: TyId) {
         let mut needs = Needs::default();
@@ -80,7 +73,10 @@ impl Cx<'_> {
             "NULL".into()
         };
         out.need_all(self, &needs);
-        out.push(&format!("static const mos_task_kind {}_op_kind = MOS_OP_KIND({name}, {drop});\n", self.op_name(ty, Op::Read).trim_end_matches("_read")));
+        out.push(&format!(
+            "static const mos_task_kind {}_op_kind = MOS_OP_KIND({name}, {drop});\n",
+            self.op_name(ty, Op::Read).trim_end_matches("_read")
+        ));
     }
 
     /// The function that ends a result which nobody takes.
@@ -93,18 +89,30 @@ impl Cx<'_> {
         let name = self.ty(&mut needs, ty).to_owned();
         let drop = self.drop(&mut needs, ty, "*x").unwrap_or_default();
         out.need_all(self, &needs);
-        out.push(&format!("static void {}(void *result) {{\n  {name} *x = ({name} *)result;\n  {drop};\n}}\n", self.result_drop_name(ty)));
+        out.push(&format!(
+            "static void {}(void *result) {{\n  {name} *x = ({name} *)result;\n  {drop};\n}}\n",
+            self.result_drop_name(ty)
+        ));
     }
 
     /// `T_each_kind`: how `map_async` calls a function of this type.
     pub(crate) fn define_map_async(&self, out: &mut Pieces, function: TyId) {
-        let Repr::Fn { params, ret, .. } = &self.layouts.get(function).repr else { return };
+        let Repr::Fn { params, ret, .. } = &self.layouts.get(function).repr else {
+            return;
+        };
         let Some(item) = params.first() else { return };
         let mut needs = Needs::default();
         let fn_name = self.ty(&mut needs, function).to_owned();
-        let (item_name, ret_name) = (self.ty(&mut needs, *item).to_owned(), self.ty(&mut needs, *ret).to_owned());
+        let (item_name, ret_name) = (
+            self.ty(&mut needs, *item).to_owned(),
+            self.ty(&mut needs, *ret).to_owned(),
+        );
         let (item_kind, ret_kind) = (self.kind(&mut needs, *item), self.kind(&mut needs, *ret));
-        let arg = if self.layouts.get(*item).by_pointer() { format!("(const {item_name} *)item") } else { format!("*(const {item_name} *)item") };
+        let arg = if self.layouts.get(*item).by_pointer() {
+            format!("(const {item_name} *)item")
+        } else {
+            format!("*(const {item_name} *)item")
+        };
         out.need_all(self, &needs);
         out.push(&format!(
             "static mos_task *{fn_name}_each(mos_fn *change, const void *item, void *result) {{\n  \
@@ -116,12 +124,15 @@ impl Cx<'_> {
 
 impl<'p> Fun<'_, 'p> {
     /// `storage.get(key)`
-    pub(crate) fn call_service(&mut self, service: ServiceId, method: u32, args: &'p [Expr], e: &'p Expr) -> Val {
-        match self.cx.platform_function(service, method) {
-            Some(name) => {
-                let host = self.host;
-                host.intrinsic(self, &name, args, e).unwrap_or_else(|| self.platform(&name, args, e))
-            }
+    pub(crate) fn call_service(
+        &mut self,
+        service: ServiceId,
+        method: u32,
+        args: &'p [Expr],
+        e: &'p Expr,
+    ) -> Val {
+        match self.cx.services.function(self.cx.program, service, method) {
+            Some(func) => self.call(func, args, e),
             None => self.host_expr(e),
         }
     }
@@ -130,7 +141,11 @@ impl<'p> Fun<'_, 'p> {
     pub(crate) fn platform(&mut self, name: &str, args: &'p [Expr], e: &'p Expr) -> Val {
         if name == "focus.to" {
             let id = self.wanted(&args[0], Want::Lent);
-            return self.called(format!("mos_focus_to(0, {})", id.text), e.ty, id.fx.and(ACTS));
+            return self.called(
+                format!("mos_focus_to(0, {})", id.text),
+                e.ty,
+                id.fx.and(ACTS),
+            );
         }
         let Ok(at) = NOW.binary_search_by_key(&name, |entry| entry.0) else {
             self.problem(e.span, format!("`{name}` needs a component"));
@@ -143,11 +158,18 @@ impl<'p> Fun<'_, 'p> {
         match name {
             "clock.now" => {
                 let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();
-                Val { is_place: true, ..Val::one(format!("({ty}){{mos_clock_now()}}"), fx) }
+                Val {
+                    is_place: true,
+                    ..Val::one(format!("({ty}){{mos_clock_now()}}"), fx)
+                }
             }
             "clock.utc_offset" => {
                 let at = &vals[0];
-                let ms = if at.is_place { at.member("ms") } else { format!("({}).ms", at.text) };
+                let ms = if at.is_place {
+                    at.member("ms")
+                } else {
+                    format!("({}).ms", at.text)
+                };
                 Val::one(format!("{function}({ms})"), fx)
             }
             _ => {
@@ -158,9 +180,16 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// Starts a function of a service that gives its result later.
-    pub(crate) fn start_service(&mut self, service: ServiceId, method: u32, args: &'p [Expr], out: Option<&str>, e: &'p Expr) -> Option<(String, Fx)> {
-        match self.cx.platform_function(service, method) {
-            Some(name) => self.start_intrinsic(&name, args, out, e),
+    pub(crate) fn start_service(
+        &mut self,
+        service: ServiceId,
+        method: u32,
+        args: &'p [Expr],
+        out: Option<&str>,
+        e: &'p Expr,
+    ) -> Option<(String, Fx)> {
+        match self.cx.services.function(self.cx.program, service, method) {
+            Some(func) => self.start_function(func, args, out, e),
             None => {
                 let host = self.host;
                 let call = host.start_service(self, service, method, args, out);
@@ -173,18 +202,39 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// Starts an async function of the library.
-    pub(crate) fn start_intrinsic(&mut self, name: &str, args: &'p [Expr], out: Option<&str>, e: &'p Expr) -> Option<(String, Fx)> {
+    pub(crate) fn start_intrinsic(
+        &mut self,
+        name: &str,
+        args: &'p [Expr],
+        out: Option<&str>,
+        e: &'p Expr,
+    ) -> Option<(String, Fx)> {
         let name = &*intrinsics::normalized(name);
         if name == "list.map_async" {
-            let vals = self.operands(&[(&args[0], Want::Own), (&args[1], Want::Own), (&args[2], Want::Lent)]);
+            let vals = self.operands(&[
+                (&args[0], Want::Own),
+                (&args[1], Want::Own),
+                (&args[2], Want::Lent),
+            ]);
             if self.is_dead {
                 return None;
             }
             let function = self.cx.layouts.base(args[1].ty);
             self.need(Item::MapAsync(function));
-            let fx = vals.iter().fold(Fx::NONE, |fx, v| fx.and(v.fx)).and(self.cx.value_fx(function)).and(STOPS).and(ACTS);
+            let fx = vals
+                .iter()
+                .fold(Fx::NONE, |fx, v| fx.and(v.fx))
+                .and(self.cx.value_fx(function))
+                .and(STOPS)
+                .and(ACTS);
             let kind = format!("{}_each_kind", self.cx.layouts.name(function));
-            let text = format!("mos_map_async(&{kind}, (mos_list *){}, (mos_fn *){}, {}, {})", vals[0].at(14), vals[1].at(14), vals[2].text, out.unwrap_or("NULL"));
+            let text = format!(
+                "mos_map_async(&{kind}, (mos_list *){}, (mos_fn *){}, {}, {})",
+                vals[0].at(14),
+                vals[1].at(14),
+                vals[2].text,
+                out.unwrap_or("NULL")
+            );
             return Some((text, fx));
         }
         if name == "clock.sleep" {
@@ -218,7 +268,10 @@ impl<'p> Fun<'_, 'p> {
         let base = self.cx.layouts.base(ty);
         self.need(Item::Operation(base));
         let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
-        let kind = format!("{}_op_kind", self.cx.op_name(base, Op::Read).trim_end_matches("_read"));
+        let kind = format!(
+            "{}_op_kind",
+            self.cx.op_name(base, Op::Read).trim_end_matches("_read")
+        );
         let (op, _) = self.temp();
         self.declared += 1;
         if c_type != library {
@@ -228,7 +281,13 @@ impl<'p> Fun<'_, 'p> {
         self.stmt(&format!("mos_task *{op} = mos_op_new(&{kind})"), Fx::NONE);
         texts.insert(0, op.clone());
         self.stmt(&format!("{function}({})", texts.join(", ")), fx);
-        Some((op, Fx { acts: true, ..Fx::NONE }))
+        Some((
+            op,
+            Fx {
+                acts: true,
+                ..Fx::NONE
+            },
+        ))
     }
 }
 

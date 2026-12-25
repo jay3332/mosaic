@@ -1,0 +1,1051 @@
+//! Paints scenes with a graphics card, through the devices of `mosaic_gpu`.
+
+use std::collections::HashMap;
+
+use mosaic_gpu::device::{
+    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw as Call, Edge, Filter, Format, Layout,
+    Load, Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Target, Texture, TextureInfo,
+};
+use mosaic_paint::IRect;
+
+use crate::Error;
+use crate::environment::{SHEET_ROWS, SHEET_WIDTH, TABLE_SIZE, TABLES};
+use crate::frame::{Draw, Frame, Shadow};
+use crate::material::{Cover, Material};
+use crate::math::{Projection, Vec3, to_half};
+use crate::mesh::{Mesh, Vertex};
+use crate::model::Pose;
+use crate::scene::Scene;
+use crate::shade::tables;
+use crate::texture::{self, Laid};
+use crate::view::{Background, Lens, View};
+
+/// How many frames may be on their way at once without waiting for each other.
+const FRAMES: usize = 3;
+/// How many frames something stays in memory that isn't painted.
+const KEPT: u64 = 120;
+/// Rows of the sheet with the numbers of lights and shadows.
+const NUMBER_ROWS: usize = 8;
+
+/// A shader in the language of this system's device. The others are left out. The second one leaves out holes.
+macro_rules! shader {
+    ($name:literal) => {
+        if cfg!(target_vendor = "apple") {
+            (
+                ["", ""],
+                include_str!(concat!(env!("OUT_DIR"), "/", $name, ".metal")),
+            )
+        } else {
+            (
+                [
+                    include_str!(concat!(env!("OUT_DIR"), "/", $name, ".vert")),
+                    include_str!(concat!(env!("OUT_DIR"), "/", $name, ".frag")),
+                ],
+                "",
+            )
+        }
+    };
+}
+
+type Text = ([&'static str; 2], &'static str);
+const SCENE: Text = shader!("scene");
+const CASTER: Text = shader!("caster");
+const BEHIND: Text = shader!("behind");
+const HOLES: &str = "#define HOLES\n";
+const TINT: &str = "#define TINT\n";
+
+/// Bytes of a vertex: positions, then normals, tangents and colors as short numbers around the places in textures.
+const VERTEX: u32 = 52;
+const SCENE_VERTEX: &[(Attribute, u32)] = &[
+    (Attribute::Float(3), 0),
+    (Attribute::Short(4), 12),
+    (Attribute::Short(4), 20),
+    (Attribute::Float(4), 28),
+    (Attribute::Short(4), 44),
+];
+const CASTER_VERTEX: &[(Attribute, u32)] = &[
+    (Attribute::Float(3), 0),
+    (Attribute::Float(4), 28),
+    (Attribute::Short(4), 44),
+];
+/// Bytes of one of many copies of a mesh, and of one that casts a shadow.
+const COPY: u32 = 120;
+const COPIES: &[(Attribute, u32)] = &[
+    (Attribute::Float(4), 0),
+    (Attribute::Float(4), 16),
+    (Attribute::Float(4), 32),
+    (Attribute::Float(4), 48),
+    (Attribute::Float(4), 64),
+    (Attribute::Float(4), 80),
+    (Attribute::Float(4), 96),
+    (Attribute::Uint(2), 112),
+];
+const CASTER_COPY: u32 = 64;
+const CASTER_COPIES: &[(Attribute, u32)] = &[
+    (Attribute::Float(4), 0),
+    (Attribute::Float(4), 16),
+    (Attribute::Float(4), 32),
+    (Attribute::Float(4), 48),
+];
+
+/// Which pipeline a call needs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Kind {
+    /// Surfaces, and whether they have holes.
+    Solid { holes: bool },
+    /// Surfaces that things can be seen through.
+    Clear,
+    /// Those with [`Cover::Glass`]: first a `Tint`, and then what is `Clear`.
+    Glass,
+    /// How much is left of what is behind glass.
+    Tint,
+    /// What casts shadows, and whether it has holes.
+    Caster { holes: bool },
+    /// The environment.
+    Behind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct How {
+    kind: Kind,
+    cull: Sides,
+    samples: u32,
+}
+
+/// Which sides of triangles are painted, as seen on the screen.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Sides {
+    Both,
+    Front,
+    Back,
+    /// Both, one after the other, for what can be seen through itself.
+    BackThenFront,
+    FrontThenBack,
+}
+
+impl Sides {
+    /// What to paint after each other.
+    fn passes(self) -> &'static [Self] {
+        match self {
+            Self::Both => &[Self::Both],
+            Self::Front => &[Self::Front],
+            Self::Back => &[Self::Back],
+            Self::BackThenFront => &[Self::Back, Self::Front],
+            Self::FrontThenBack => &[Self::Front, Self::Back],
+        }
+    }
+}
+
+/// Something that is on the device, and when it was needed last.
+struct Kept<T> {
+    it: T,
+    used: u64,
+}
+
+struct Triangles {
+    vertices: Buffer,
+    indices: Buffer,
+    /// Whether indices have 32 bits.
+    large: bool,
+    count: u32,
+}
+
+/// Where a picture is painted before the samples of its pixels are averaged.
+struct Canvas {
+    size: (u32, u32),
+    samples: u32,
+    /// None if there is one sample, because the result is painted on then.
+    color: Option<Texture>,
+    depth: Texture,
+}
+
+/// What `paint` took, for measurements.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Stats {
+    /// Draw calls for the picture.
+    pub calls: u32,
+    /// Draw calls for shadows.
+    pub shadow_calls: u32,
+    /// Triangles in both.
+    pub triangles: u64,
+}
+
+/// Paints scenes with a device. One of these is enough for all scenes that are painted with the same one.
+///
+/// What it made goes away with the device. After the device was lost, a new one of these is needed.
+#[derive(Default)]
+pub struct GpuPainter {
+    frame: u64,
+    pipelines: HashMap<How, Pipeline>,
+    meshes: HashMap<u64, Kept<Triangles>>,
+    /// Vertices of meshes that were bent.
+    poses: HashMap<u64, Kept<Buffer>>,
+    textures: HashMap<u64, Kept<Texture>>,
+    /// The sheets of environments. 0 is for scenes without one.
+    sheets: HashMap<u64, Kept<Texture>>,
+    /// Buffers for what changes with every frame, and their sizes.
+    streams: [Vec<(Buffer, u32)>; FRAMES],
+    /// How many of them this frame used.
+    used: usize,
+    canvases: Vec<Kept<Canvas>>,
+    /// The depths of all shadows, and their size.
+    shadows: Option<(Texture, u32)>,
+    shadows_id: Option<u64>,
+    stats: Stats,
+}
+
+/// Meshes in many places that are painted at once.
+struct Group<'a> {
+    first: Draw<'a>,
+    how: (Kind, Sides),
+    bytes: Vec<u8>,
+    count: u32,
+}
+
+fn put(out: &mut Vec<u8>, numbers: &[f32]) {
+    out.extend(numbers.iter().flat_map(|n| n.to_ne_bytes()));
+}
+
+fn vertices(list: &[Vertex]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(list.len() * VERTEX as usize);
+    let short = |out: &mut Vec<u8>, v: [f32; 4]| {
+        let whole = v.map(|v| (v * 32767.0).round() as i16);
+        out.extend(whole.iter().flat_map(|n| n.to_ne_bytes()));
+    };
+    for v in list {
+        put(&mut out, &v.at.array());
+        short(&mut out, v.normal.with(0.0));
+        short(&mut out, v.tangent);
+        put(&mut out, &v.uv);
+        out.extend(v.color.iter().flat_map(|n| n.to_ne_bytes()));
+    }
+    out
+}
+
+/// Which textures a material has. Meshes with the same ones can be painted at once.
+fn textures(m: &Material) -> [Option<&Laid>; 3] {
+    let t = &m.textures;
+    [t.color.as_ref(), t.relief.as_ref(), t.glow.as_ref()]
+}
+
+fn same_textures(a: &Material, b: &Material) -> bool {
+    let pairs = textures(a).into_iter().zip(textures(b));
+    pairs.into_iter().all(|(a, b)| match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.texture.id() == b.texture.id() && a.rows == b.rows && a.second == b.second
+        }
+        _ => false,
+    })
+}
+
+impl Draw<'_> {
+    /// Its numbers for the shader, which explains them.
+    fn copy(&self, out: &mut Vec<u8>) {
+        let m = self.material;
+        for row in self.world.rows() {
+            put(out, &row);
+        }
+        put(out, &[0, 1, 2, 3].map(|i| m.color[i] * self.color[i]));
+        put(out, &[m.roughness, m.metal, m.reflection, m.relief]);
+        put(out, &m.glow.with(m.occlusion));
+        let least = if let Cover::Cut(least) = m.cover {
+            least
+        } else {
+            0.0
+        };
+        put(out, &[m.coat, m.coat_roughness, least, 0.0]);
+        let t = &m.textures;
+        let whole = m.cover == Cover::Whole;
+        let bits = [
+            m.plain,
+            self.world.determinant() < 0.0,
+            t.color.is_some(),
+            t.relief.is_some(),
+            t.glow.is_some(),
+            t.color_has_occlusion,
+            whole,
+            matches!(m.cover, Cover::Cut(_)),
+            m.cover == Cover::Add,
+            m.both_sides,
+            m.cover == Cover::Glass,
+        ];
+        let bits = bits
+            .iter()
+            .enumerate()
+            .fold(0_u32, |all, (i, &bit)| all | u32::from(bit) << i);
+        out.extend(self.lamps.to_ne_bytes());
+        out.extend(bits.to_ne_bytes());
+    }
+
+    fn caster_copy(&self, out: &mut Vec<u8>) {
+        let m = self.material;
+        for row in self.world.rows() {
+            put(out, &row);
+        }
+        let least = if let Cover::Cut(least) = m.cover {
+            least
+        } else {
+            -1.0
+        };
+        let texture = m.textures.color.is_some() && !m.textures.color_has_occlusion;
+        put(
+            out,
+            &[m.color[3] * self.color[3], least, f32::from(texture), 0.0],
+        );
+    }
+
+    fn is_mirrored(&self) -> bool {
+        self.world.determinant() < 0.0
+    }
+}
+
+impl<'a> Group<'a> {
+    /// What has to be painted for it, in this order.
+    fn passes(&self, samples: u32) -> impl Iterator<Item = How> + use<> {
+        let (kind, sides) = self.how;
+        let kinds = match kind {
+            Kind::Glass => [Some(Kind::Tint), Some(Kind::Clear)],
+            kind => [Some(kind), None],
+        };
+        let of = move |&cull: &Sides| {
+            let how = move |kind| How {
+                kind,
+                cull,
+                samples,
+            };
+            kinds.into_iter().flatten().map(how)
+        };
+        sides.passes().iter().flat_map(of)
+    }
+
+    fn new(first: Draw<'a>, how: (Kind, Sides)) -> Self {
+        Self {
+            first,
+            how,
+            bytes: Vec::new(),
+            count: 0,
+        }
+    }
+
+    /// Whether something can be painted together with it.
+    fn takes(&self, draw: &Draw, how: (Kind, Sides), with_textures: bool) -> bool {
+        // Glass is painted twice, and both have to be done before something is in front of it.
+        self.how == how
+            && how.0 != Kind::Glass
+            && self.first.mesh.id() == draw.mesh.id()
+            && self.first.pose.map(|p| p.id) == draw.pose.map(|p| p.id)
+            && (!with_textures || same_textures(self.first.material, draw.material))
+    }
+}
+
+/// Puts what can be painted at once together. The order of the first ones stays, or that of all if it matters.
+fn grouped<'a>(
+    draws: &[Draw<'a>],
+    ordered: bool,
+    how: impl Fn(&Draw<'a>) -> (Kind, Sides),
+    copy: impl Fn(&Draw<'a>, &mut Vec<u8>),
+) -> Vec<Group<'a>> {
+    let mut groups: Vec<Group> = Vec::new();
+    // Where groups with a mesh are.
+    let mut places: HashMap<u64, Vec<usize>> = HashMap::new();
+    for draw in draws {
+        let how = how(draw);
+        let with_textures = !matches!(how.0, Kind::Caster { holes: false });
+        let found = if ordered {
+            groups.len().checked_sub(1)
+        } else {
+            let places = places.get(&draw.mesh.id()).into_iter().flatten();
+            let mut places = places.copied();
+            places.find(|&i| groups[i].takes(draw, how, with_textures))
+        };
+        let index = match found {
+            Some(i) if groups[i].takes(draw, how, with_textures) => i,
+            _ => {
+                groups.push(Group::new(*draw, how));
+                places
+                    .entry(draw.mesh.id())
+                    .or_default()
+                    .push(groups.len() - 1);
+                groups.len() - 1
+            }
+        };
+        copy(draw, &mut groups[index].bytes);
+        groups[index].count += 1;
+    }
+    groups
+}
+
+/// Four numbers as those of the sheet: 11, 11 and 10 bits of each in one texel's number, which has exactly as many.
+fn exact(out: &mut Vec<u8>, numbers: &[[f32; 4]]) {
+    for v in numbers.iter().flatten() {
+        let bits = v.to_bits();
+        for part in [bits & 2047, bits >> 11 & 2047, bits >> 22] {
+            out.extend(to_half(part as f32).to_ne_bytes());
+        }
+    }
+}
+
+impl GpuPainter {
+    /// With nothing on the device yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// What the last picture took.
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    /// Has to be called once before the pictures of every frame. Frees what wasn't needed for some time.
+    pub fn begin_frame(&mut self, device: &mut dyn Device) {
+        self.frame += 1;
+        self.used = 0;
+        let now = self.frame;
+        let old = |used: u64| used + KEPT < now;
+        self.meshes.retain(|_, m| {
+            if old(m.used) {
+                device.free_buffer(m.it.vertices);
+                device.free_buffer(m.it.indices);
+            }
+            !old(m.used)
+        });
+        // Every movement makes a new one.
+        self.poses.retain(|_, p| {
+            let gone = p.used + 1 < now;
+            if gone {
+                device.free_buffer(p.it);
+            }
+            !gone
+        });
+        for list in [&mut self.textures, &mut self.sheets] {
+            list.retain(|_, t| {
+                if old(t.used) {
+                    device.free_texture(t.it);
+                }
+                !old(t.used)
+            });
+        }
+        self.canvases.retain(|c| {
+            if old(c.used) {
+                device.free_texture(c.it.depth);
+                if let Some(color) = c.it.color {
+                    device.free_texture(color);
+                }
+            }
+            !old(c.used)
+        });
+    }
+
+    /// Frees everything, for example because the program is in the background. The next picture makes it again.
+    pub fn trim(&mut self, device: &mut dyn Device) {
+        let frame = self.frame;
+        self.frame = u64::MAX - 1;
+        self.begin_frame(device);
+        for pipeline in self.pipelines.drain() {
+            device.free_pipeline(pipeline.1);
+        }
+        for (buffer, _) in self.streams.iter_mut().flat_map(|s| s.drain(..)) {
+            device.free_buffer(buffer);
+        }
+        if let Some((depth, _)) = self.shadows.take() {
+            device.free_texture(depth);
+        }
+        self.shadows_id = None;
+        self.frame = frame;
+    }
+
+    /// Paints a scene onto a texture with the size of the view and [`Format::Rgba8`].
+    ///
+    /// # Errors
+    /// If the device can't make a pipeline.
+    pub fn paint(
+        &mut self,
+        device: &mut dyn Device,
+        scene: &mut Scene,
+        view: &View,
+        target: Texture,
+    ) -> Result<(), Error> {
+        scene.update();
+        let mut view = *view;
+        let info = device.info();
+        view.quality.shadows = view.quality.shadows.min(info.max_texture);
+        view.quality.samples = view.quality.samples.min(info.max_samples);
+        let frame = Frame::new(scene, &view);
+        self.stats = Stats::default();
+        self.make_shadows(device, &frame)?;
+        let sheet = self.sheet(device, &frame);
+
+        let samples = frame.view.quality.samples;
+        let surface = |clear: bool| {
+            move |d: &Draw| {
+                let kind = match d.material.cover {
+                    Cover::Glass => Kind::Glass,
+                    _ if clear => Kind::Clear,
+                    cover => Kind::Solid {
+                        holes: matches!(cover, Cover::Cut(_)),
+                    },
+                };
+                let sides = match (d.material.both_sides, clear, d.is_mirrored()) {
+                    (false, _, false) => Sides::Front,
+                    (false, _, true) => Sides::Back,
+                    (true, false, _) => Sides::Both,
+                    (true, true, false) => Sides::BackThenFront,
+                    (true, true, true) => Sides::FrontThenBack,
+                };
+                (kind, sides)
+            }
+        };
+        let solid = grouped(&frame.solid, false, surface(false), Draw::copy);
+        let clear = grouped(&frame.clear, true, surface(true), Draw::copy);
+        // Everything has to be there before the pass begins.
+        let groups: Vec<&Group> = solid.iter().chain(&clear).collect();
+        let copies = self.stream(device, groups.iter().map(|g| &g.bytes[..]));
+        for g in &groups {
+            self.prepare(device, &g.first);
+            for how in g.passes(samples) {
+                self.pipeline(device, how)?;
+            }
+        }
+        let behind = How {
+            kind: Kind::Behind,
+            cull: Sides::Both,
+            samples,
+        };
+        let around = match frame.view.background {
+            Background::Environment(blur) if frame.around.is_some() => Some(blur),
+            _ => None,
+        };
+        if around.is_some() {
+            self.pipeline(device, behind)?;
+        }
+
+        let size = (frame.view.width, frame.view.height);
+        let canvas = self.canvas(device, size, samples);
+        let area = IRect {
+            left: 0,
+            top: 0,
+            right: size.0 as i32,
+            bottom: size.1 as i32,
+        };
+        let color = match frame.view.background {
+            Background::Clear => [0.0; 4],
+            Background::Color([r, g, b, a]) => [r * a, g * a, b * a, a],
+            Background::Environment(_) => [0.0, 0.0, 0.0, 1.0],
+        };
+        let (paint_on, depth) = (canvas.color, canvas.depth);
+        device.begin(&Pass {
+            target: Some(Target::Texture(paint_on.unwrap_or(target))),
+            depth: Some(depth),
+            resolve: paint_on.map(|_| target),
+            load: Load::Clear(color),
+            area,
+        });
+        let shadows = self.shadows.map(|s| s.0);
+        let mut uniforms = [[0.0; 4]; 13];
+        if let Some(blur) = around {
+            self.behind(device, &frame, blur, sheet, area, self.pipelines[&behind]);
+        }
+        uniforms[..4].copy_from_slice(&frame.to_screen.0);
+        uniforms[4] = frame.ahead;
+        uniforms[5] = around_numbers(&frame);
+        uniforms[6] = [
+            frame.view.quality.shadow_samples as f32,
+            frame.lamps.len() as f32,
+            f32::from(frame.around.is_some()),
+            0.0,
+        ];
+        for (g, offset) in groups.into_iter().zip(copies.1) {
+            let mut own = [None, None, None, Some(sheet), shadows];
+            for (i, laid) in textures(g.first.material).into_iter().enumerate() {
+                if let Some(laid) = laid {
+                    own[i] = self.textures.get(&laid.texture.id()).map(|t| t.it);
+                    lay(&mut uniforms[7 + 2 * i..], laid);
+                }
+            }
+            for how in g.passes(samples) {
+                self.call(device, g, how, &uniforms, &own, (copies.0, offset), area);
+                self.stats.calls += 1;
+            }
+        }
+        device.end();
+        Ok(())
+    }
+
+    /// Paints what is behind everything.
+    fn behind(
+        &self,
+        device: &mut dyn Device,
+        frame: &Frame,
+        blur: f32,
+        sheet: Texture,
+        area: IRect,
+        pipeline: Pipeline,
+    ) {
+        let (w, h) = (area.right as f32, area.bottom as f32);
+        let axis = |v: Vec3| frame.view.camera.place.turn.normalized().apply(v);
+        let [x, y, ..] = frame.to_screen.0;
+        let length = |r: [f32; 4]| Vec3::new(r[0], r[1], r[2]).length();
+        let wide = matches!(frame.view.camera.lens, Lens::Angle(_));
+        device.draw(&Call {
+            pipeline,
+            uniforms: &[
+                [w, h, f32::from(wide), blur.clamp(0.0, 1.0)],
+                (axis(Vec3::X) * (1.0 / length(x))).with(0.0),
+                (axis(-Vec3::Y) * (1.0 / length(y))).with(0.0),
+                axis(-Vec3::Z).with(0.0),
+                [0.0; 4],
+                around_numbers(frame),
+            ],
+            textures: &[None, None, None, Some(sheet)],
+            buffers: &[],
+            indices: None,
+            clip: area,
+            count: 4,
+            instances: 1,
+        });
+    }
+
+    /// Draws a group.
+    #[allow(clippy::too_many_arguments)]
+    fn call(
+        &self,
+        device: &mut dyn Device,
+        g: &Group,
+        how: How,
+        uniforms: &[[f32; 4]],
+        textures: &[Option<Texture>],
+        copies: (Buffer, u32),
+        clip: IRect,
+    ) {
+        let (Some(mesh), Some(&pipeline)) = (
+            self.meshes.get(&g.first.mesh.id()),
+            self.pipelines.get(&how),
+        ) else {
+            return;
+        };
+        let pose = g.first.pose.and_then(|p| self.poses.get(&p.id));
+        let vertices = pose.map_or(mesh.it.vertices, |p| p.it);
+        device.draw(&Call {
+            pipeline,
+            uniforms,
+            textures,
+            buffers: &[(vertices, 0), copies],
+            indices: Some((mesh.it.indices, 0, mesh.it.large)),
+            clip,
+            count: mesh.it.count,
+            instances: g.count,
+        });
+    }
+
+    /// Makes sure that the mesh and the textures of something are on the device.
+    fn prepare(&mut self, device: &mut dyn Device, draw: &Draw) {
+        self.mesh(device, draw.mesh);
+        if let Some(pose) = draw.pose {
+            self.pose(device, pose);
+        }
+        for laid in textures(draw.material).into_iter().flatten() {
+            self.texture(device, &laid.texture);
+        }
+    }
+
+    fn mesh(&mut self, device: &mut dyn Device, mesh: &Mesh) {
+        let now = self.frame;
+        if let Some(m) = self.meshes.get_mut(&mesh.id()) {
+            m.used = now;
+            return;
+        }
+        let bytes = vertices(mesh.vertices());
+        let vertices = device.buffer(BufferKind::Vertices, bytes.len() as u32);
+        device.write_buffer(vertices, 0, &bytes);
+        let large = mesh.vertices().len() > 65536;
+        let bytes: Vec<u8> = if large {
+            mesh.indices()
+                .iter()
+                .flat_map(|i| i.to_ne_bytes())
+                .collect()
+        } else {
+            let short = mesh.indices().iter().map(|&i| i as u16);
+            short.flat_map(u16::to_ne_bytes).collect()
+        };
+        let indices = device.buffer(BufferKind::Indices, bytes.len() as u32);
+        device.write_buffer(indices, 0, &bytes);
+        let it = Triangles {
+            vertices,
+            indices,
+            large,
+            count: mesh.indices().len() as u32,
+        };
+        self.meshes.insert(mesh.id(), Kept { it, used: now });
+    }
+
+    fn pose(&mut self, device: &mut dyn Device, pose: &Pose) {
+        let now = self.frame;
+        if let Some(p) = self.poses.get_mut(&pose.id) {
+            p.used = now;
+            return;
+        }
+        let bytes = vertices(&pose.vertices);
+        let it = device.buffer(BufferKind::Vertices, bytes.len() as u32);
+        device.write_buffer(it, 0, &bytes);
+        self.poses.insert(pose.id, Kept { it, used: now });
+    }
+
+    fn texture(&mut self, device: &mut dyn Device, texture: &texture::Texture) {
+        let now = self.frame;
+        if let Some(t) = self.textures.get_mut(&texture.id()) {
+            t.used = now;
+            return;
+        }
+        let (width, height) = texture.size();
+        let it = device.texture(&TextureInfo {
+            filter: if texture.sharp {
+                Filter::Nearest
+            } else {
+                Filter::Mipmaps
+            },
+            edges: texture.edges.map(|e| match e {
+                texture::Edge::Hold => Edge::Hold,
+                texture::Edge::Repeat => Edge::Repeat,
+                texture::Edge::Mirror => Edge::Mirror,
+            }),
+            levels: texture.levels.len() as u32,
+            ..TextureInfo::new(width, height, Format::Rgba8)
+        });
+        for (i, level) in texture.levels.iter().enumerate() {
+            let area = whole(level.width, level.height);
+            device.write_texture(it, i as u32, area, level.pixels.as_flattened());
+        }
+        self.textures.insert(texture.id(), Kept { it, used: now });
+    }
+
+    /// The sheet with the environment, and the numbers of lights and shadows.
+    fn sheet(&mut self, device: &mut dyn Device, frame: &Frame) -> Texture {
+        let now = self.frame;
+        let id = frame.around.map_or(0, |(e, ..)| e.id());
+        let kept = self.sheets.entry(id).or_insert_with(|| {
+            let mut texels = vec![[0_u16; 4]; SHEET_WIDTH * SHEET_ROWS];
+            if let Some((e, ..)) = frame.around {
+                for (texel, light) in texels.iter_mut().zip(e.sheet()) {
+                    let [r, g, b] = light.array().map(to_half);
+                    *texel = [r, g, b, 0];
+                }
+            }
+            for (i, numbers) in tables().iter().enumerate() {
+                let (x, y) = (i % TABLE_SIZE, i / TABLE_SIZE);
+                for (table, half) in TABLES.iter().zip(numbers.as_chunks::<4>().0) {
+                    texels[(table.1 + y) * SHEET_WIDTH + table.0 + x] = half.map(to_half);
+                }
+            }
+            let it = device.texture(&TextureInfo::new(
+                SHEET_WIDTH as u32,
+                (SHEET_ROWS + NUMBER_ROWS) as u32,
+                Format::Rgba16f,
+            ));
+            let bytes: Vec<u8> = texels
+                .iter()
+                .flatten()
+                .flat_map(|h| h.to_ne_bytes())
+                .collect();
+            let area = whole(SHEET_WIDTH as u32, SHEET_ROWS as u32);
+            device.write_texture(it, 0, area, &bytes);
+            Kept { it, used: now }
+        });
+        kept.used = now;
+        let mut bytes = Vec::new();
+        for l in &frame.lamps {
+            exact(&mut bytes, &[l.kind, l.at, l.light, l.to, l.right]);
+        }
+        for s in &frame.shadows {
+            exact(&mut bytes, &[s.right, s.up, s.ahead, s.scale, s.tile]);
+        }
+        let row = SHEET_WIDTH * 8;
+        let rows = bytes.len().div_ceil(row).min(NUMBER_ROWS);
+        if rows > 0 {
+            bytes.resize(rows * row, 0);
+            let area = IRect {
+                left: 0,
+                top: SHEET_ROWS as i32,
+                right: SHEET_WIDTH as i32,
+                bottom: (SHEET_ROWS + rows) as i32,
+            };
+            device.write_texture(kept.it, 0, area, &bytes);
+        }
+        kept.it
+    }
+
+    /// Writes some lists into one buffer of this frame, and gives the places where they start.
+    fn stream<'b>(
+        &mut self,
+        device: &mut dyn Device,
+        parts: impl Iterator<Item = &'b [u8]>,
+    ) -> (Buffer, Vec<u32>) {
+        let mut all = Vec::new();
+        let mut places = Vec::new();
+        for part in parts {
+            places.push(all.len() as u32);
+            all.extend_from_slice(part);
+        }
+        let list = &mut self.streams[(self.frame % FRAMES as u64) as usize];
+        let needed = (all.len() as u32).max(1024);
+        let i = self.used;
+        self.used += 1;
+        if i >= list.len() {
+            let size = needed.next_power_of_two();
+            list.push((device.buffer(BufferKind::Stream, size), size));
+        } else if list[i].1 < needed {
+            device.free_buffer(list[i].0);
+            let size = needed.next_power_of_two();
+            list[i] = (device.buffer(BufferKind::Stream, size), size);
+        }
+        device.write_buffer(list[i].0, 0, &all);
+        (list[i].0, places)
+    }
+
+    fn canvas(&mut self, device: &mut dyn Device, size: (u32, u32), samples: u32) -> &Canvas {
+        let now = self.frame;
+        let found = self
+            .canvases
+            .iter()
+            .position(|c| c.it.size == size && c.it.samples == samples);
+        let i = found.unwrap_or_else(|| {
+            let mut make = |format| {
+                device.texture(&TextureInfo {
+                    samples,
+                    filter: Filter::Nearest,
+                    ..TextureInfo::new(size.0, size.1, format)
+                })
+            };
+            let color = (samples > 1).then(|| make(Format::Rgba8));
+            let depth = make(Format::Depth);
+            self.canvases.push(Kept {
+                it: Canvas {
+                    size,
+                    samples,
+                    color,
+                    depth,
+                },
+                used: now,
+            });
+            self.canvases.len() - 1
+        });
+        self.canvases[i].used = now;
+        &self.canvases[i].it
+    }
+
+    /// Paints what all lights see, unless it is there already.
+    fn make_shadows(&mut self, device: &mut dyn Device, frame: &Frame) -> Result<(), Error> {
+        if frame.shadows.is_empty() {
+            return Ok(());
+        }
+        let size = frame.shadow_size;
+        let id = Some(frame.shadows_id());
+        if self.shadows_id == id {
+            return Ok(());
+        }
+        if self.shadows.is_none_or(|s| s.1 != size) {
+            if let Some((depth, _)) = self.shadows.take() {
+                device.free_texture(depth);
+            }
+            let depth = device.texture(&TextureInfo {
+                filter: Filter::Nearest,
+                ..TextureInfo::new(size, size, Format::Depth)
+            });
+            self.shadows = Some((depth, size));
+        }
+        let how = |d: &Draw| {
+            let holes = d.material.cover != Cover::Whole;
+            // Of something closed only the sides away from the light are needed: see `paint.rs`.
+            let sides = match (d.mesh.is_closed(), d.is_mirrored()) {
+                (false, _) => Sides::Both,
+                (true, false) => Sides::Back,
+                (true, true) => Sides::Front,
+            };
+            (Kind::Caster { holes }, sides)
+        };
+        let lists: Vec<(&Shadow, Vec<Group>)> = frame
+            .shadows
+            .iter()
+            .zip(&frame.casters)
+            .filter(|(s, _)| !s.is_empty())
+            .map(|(s, on)| (s, grouped(on, false, how, Draw::caster_copy)))
+            .collect();
+        let all = || lists.iter().flat_map(|(_, groups)| groups);
+        let copies = self.stream(device, all().map(|g| &g.bytes[..]));
+        for g in all() {
+            self.prepare(device, &g.first);
+            self.pipeline(
+                device,
+                How {
+                    kind: g.how.0,
+                    cull: g.how.1,
+                    samples: 1,
+                },
+            )?;
+        }
+        let Some((depth, _)) = self.shadows else {
+            return Ok(());
+        };
+        device.begin(&Pass {
+            target: None,
+            depth: Some(depth),
+            resolve: None,
+            load: Load::Discard,
+            area: whole(size, size),
+        });
+        let mut places = copies.1.into_iter();
+        for (shadow, groups) in &lists {
+            let [x, y, own, _] = shadow.tile;
+            let k = 1.0 / size as f32;
+            let tile = [
+                (2.0 * x + own) * k - 1.0,
+                1.0 - (2.0 * y + own) * k,
+                own * k,
+                own * k,
+            ];
+            let clip = IRect {
+                left: x as i32,
+                top: y as i32,
+                right: (x + own) as i32,
+                bottom: (y + own) as i32,
+            };
+            let Projection(rows) = shadow.projection();
+            for (g, place) in groups.iter().zip(&mut places) {
+                let mut uniforms = [[0.0; 4]; 7];
+                uniforms[..4].copy_from_slice(&rows);
+                uniforms[4] = tile;
+                let mut texture = None;
+                if let Some(laid) = &g.first.material.textures.color {
+                    texture = self.textures.get(&laid.texture.id()).map(|t| t.it);
+                    lay(&mut uniforms[5..], laid);
+                }
+                let how = How {
+                    kind: g.how.0,
+                    cull: g.how.1,
+                    samples: 1,
+                };
+                self.call(
+                    device,
+                    g,
+                    how,
+                    &uniforms,
+                    &[texture],
+                    (copies.0, place),
+                    clip,
+                );
+                self.stats.shadow_calls += 1;
+                self.stats.triangles += u64::from(g.count) * g.first.mesh.triangles() as u64;
+            }
+        }
+        device.end();
+        self.shadows_id = id;
+        Ok(())
+    }
+
+    /// Makes a pipeline when it is needed for the first time.
+    fn pipeline(&mut self, device: &mut dyn Device, how: How) -> Result<(), Error> {
+        if self.pipelines.contains_key(&how) {
+            return Ok(());
+        }
+        let (text, layouts): (Text, &[Layout]) = match how.kind {
+            Kind::Solid { .. } | Kind::Clear | Kind::Glass | Kind::Tint => (
+                SCENE,
+                &[
+                    Layout {
+                        stride: VERTEX,
+                        instances: false,
+                        attributes: SCENE_VERTEX,
+                    },
+                    Layout {
+                        stride: COPY,
+                        instances: true,
+                        attributes: COPIES,
+                    },
+                ],
+            ),
+            Kind::Caster { .. } => (
+                CASTER,
+                &[
+                    Layout {
+                        stride: VERTEX,
+                        instances: false,
+                        attributes: CASTER_VERTEX,
+                    },
+                    Layout {
+                        stride: CASTER_COPY,
+                        instances: true,
+                        attributes: CASTER_COPIES,
+                    },
+                ],
+            ),
+            Kind::Behind => (BEHIND, &[]),
+        };
+        let ([vertex, fragment], metal) = text;
+        let before = match how.kind {
+            Kind::Solid { holes: true } | Kind::Caster { holes: true } => HOLES,
+            Kind::Tint => TINT,
+            _ => "",
+        };
+        let fragment = [before, fragment].concat();
+        let mix = match how.kind {
+            Kind::Clear => Mix::Over,
+            Kind::Tint => Mix::Times,
+            _ => Mix::Replace,
+        };
+        let pipeline = device
+            .pipeline(&PipelineInfo {
+                shader: Shader {
+                    glsl: [vertex, &fragment],
+                    metal: &[before, metal],
+                },
+                layouts,
+                primitive: if how.kind == Kind::Behind {
+                    Primitive::Strip
+                } else {
+                    Primitive::Triangles
+                },
+                mix,
+                depth: match how.kind {
+                    Kind::Behind => Depth::Ignore,
+                    Kind::Clear | Kind::Tint => Depth::Test,
+                    _ => Depth::Nearer,
+                },
+                cull: match how.cull {
+                    Sides::Front => Cull::Back,
+                    Sides::Back => Cull::Front,
+                    _ => Cull::None,
+                },
+                format: if let Kind::Caster { .. } = how.kind {
+                    None
+                } else {
+                    Some(Format::Rgba8)
+                },
+                samples: how.samples,
+            })
+            .map_err(Error::Device)?;
+        self.pipelines.insert(how, pipeline);
+        Ok(())
+    }
+}
+
+fn whole(width: u32, height: u32) -> IRect {
+    IRect {
+        left: 0,
+        top: 0,
+        right: width as i32,
+        bottom: height as i32,
+    }
+}
+
+/// How strong the light from all around is, how it is turned, and the exposure.
+fn around_numbers(frame: &Frame) -> [f32; 4] {
+    let (strength, (sin, cos)) = frame.around.map_or((0.0, (0.0, 1.0)), |(_, s, t)| (s, t));
+    [strength, sin, cos, frame.view.exposure]
+}
+
+/// Where a texture lies, in two rows.
+fn lay(uniforms: &mut [[f32; 4]], laid: &Laid) {
+    let [[a, b, c], [d, e, f]] = laid.rows;
+    uniforms[0] = [a, b, c, f32::from(laid.second)];
+    uniforms[1] = [d, e, f, 0.0];
+}

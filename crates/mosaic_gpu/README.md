@@ -12,6 +12,10 @@ window.paint(width, height, &changed, &mut |p| scene.paint(p))?;  // Err(Lost): 
 
 Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics` does this and goes back to pixels when it doesn't work.
 
+Loading a driver and compiling the shaders can take half a second. `Prepared::new` does both on any thread, and `Gpu::prepared` uses the result, so that
+`mosaic_shell` can open windows with pixels at once and change them when it is done. With Metal the result is the graphics processor itself; with OpenGL it is
+the compiled programs, if the driver gives them away.
+
 ## How it paints
 
 - A `Canvas` only writes down what to paint. Nearly everything is an instance of one rectangle, 48 bytes each, for one shader that computes rounded
@@ -26,6 +30,12 @@ Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics
   painted directly.
 - What blurs or blends with its backdrop interrupts the pass for a copy of what is there. Blurs work on smaller copies: a whole window blurred by 30
   pixels touches 5% as many pixels as it has.
+- Shaders of the program (`draw` with `pixel`, and `effect`: `Painter::computed` with `runner: &SHADERS`) paint on a sheet before the rest, and what they gave
+  is painted like a large picture, with clips, edges and layers. Effects run in the middle, because they look at a copy of what is behind them. Shaders are
+  compiled when they are first used, on the thread that paints, and stay until nothing has used them for 1000 frames. If the device refuses one, the
+  processor computes the pixels, but an effect changes nothing, and `Renderer::refused` says why. After `Renderer::watch`, `Renderer::stops` gives the
+  stops of functions, one for every 8 by 8 pixels at most: this paints twice, so it is for developing.
+- `Canvas::texture` paints a texture of the same device among all of this, for 3D views.
 - Only what changed is painted: rectangles become disjoint, few enough to be worth it, and larger where a blur would otherwise be cut. The buffers of
   windows are of different ages, so the last frames count too. Where buffers forget, the picture is kept in a texture.
 - Nothing is allocated or sent when a frame is like the one before, and only instances are sent when things move.
@@ -33,7 +43,7 @@ Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics
 ## Devices
 
 `Device` is what lies underneath: buffers, textures, pipelines and passes, with depth, multisampling, mipmaps, indices and large numbers for shaders and
-3D views. `gl` implements it for OpenGL ES 3.0, OpenGL 3.3 and WebGL 2 with one set of shaders. It loads its 67 functions by name and needs no extension,
+3D views. `gl` implements it for OpenGL ES 3.0, OpenGL 3.3 and WebGL 2 with one set of shaders. It loads its 69 functions by name and needs no extension,
 but uses those for resets and for painting on 16-bit numbers. `metal` implements it for macOS and iOS. `build.rs` translates the same shaders for it, so there is
 only one version of them to change, and the system compiles them when they are first used.
 
@@ -106,7 +116,8 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" cargo test
 | --- | --- |
 | `pictures` | Compares all scenes of `mosaic_paint` and random pictures with the software renderer |
 | `frames` | Paints parts of windows, counts allocations, loses the context |
-| `device` | Uses what 3D views need |
+| `device` | Uses what 3D views need, and textures of the program among other views |
+| `programs` | Compares functions as shaders with the interpreter: clips, layers, turned, effects, stops, refused shaders. `programs.glsl` has the texts for browsers, and `MOSAIC_BLESS=1` writes it again after `mosaic_shader` has changed |
 | `torture` | Compares random sequences of all calls, with awkward numbers. What is wrong is made as short as possible and printed |
 | `limits` | Full atlases, thousands of clips and layers, all sizes, NaN, a context lost at any call, leaks over thousands of frames |
 | `x11` | Changes the size of a window before the program knows. Needs `Xvfb` |
@@ -131,7 +142,7 @@ The mean difference over the random pictures is 0.006 of 255 with Mesa, and 0.02
 - Graphics processors blend colors that aren't rounded yet, so that one channel in 40 is off by 1. Mesa rounds them before, as the software renderer does.
 - A line exactly between two pixels may fall on the other one.
 - Corners of shapes hardly larger than a pixel differ by up to 25 of 255.
-- Blurs differ by up to 5 of 255, and by more where a strong one mixes very different colors: both renderers approximate it.
+- Blurs differ by up to 4 of 255: both renderers approximate it.
 
 The only real graphics processor that has run this is that of an M1 Max. The others were llvmpipe, SwiftShader and the simulator of iOS. Look at one from every
 vendor first: gaps between neighboring shapes, text while it

@@ -1,0 +1,712 @@
+//! TOML, with the places of keys and values, so that errors can point at them.
+//!
+//! This reads everything of TOML 1.0 except dates and times, which no file of Mosaic has.
+
+use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
+
+/// The code of all errors in `mosaic.toml` and `mosaic.lock`.
+pub const CODE: &str = "package.file";
+
+/// How deep arrays and inline tables can be nested.
+const MOST_NESTED: u32 = 64;
+
+/// A value with its place.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Value {
+    /// From the first to the last character. For tables with a header, the header.
+    pub span: Span,
+    /// What it is.
+    pub kind: Kind,
+}
+
+/// The kinds of [`Value`].
+#[derive(Clone, PartialEq, Debug)]
+pub enum Kind {
+    /// `"text"`
+    Str(String),
+    /// `42`
+    Int(i64),
+    /// `4.2`
+    Float(f64),
+    /// `true`
+    Bool(bool),
+    /// `[1, 2]`, and tables with a header such as `[[package]]`.
+    Array(Vec<Value>),
+    /// `{ a = 1 }`, and tables with a header.
+    Table(Table),
+}
+
+/// Keys with their values, in the order of the file.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Table {
+    /// The entries.
+    pub entries: Vec<Entry>,
+    /// Whether nothing can be added: it is an inline table, or its header was there.
+    closed: bool,
+}
+
+/// A key with its value.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Entry {
+    /// The key.
+    pub key: String,
+    /// Where it is written first.
+    pub span: Span,
+    /// Its value.
+    pub value: Value,
+}
+
+impl Value {
+    /// What it is, for messages: `a string`.
+    pub fn describe(&self) -> &'static str {
+        match self.kind {
+            Kind::Str(_) => "a string",
+            Kind::Int(_) | Kind::Float(_) => "a number",
+            Kind::Bool(_) => "`true` or `false`",
+            Kind::Array(_) => "a list",
+            Kind::Table(_) => "a table",
+        }
+    }
+
+    /// The text of a string.
+    pub fn as_str(&self) -> Option<&str> {
+        match &self.kind {
+            Kind::Str(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The entries of a table.
+    pub fn as_table(&self) -> Option<&Table> {
+        match &self.kind {
+            Kind::Table(table) => Some(table),
+            _ => None,
+        }
+    }
+
+    /// The items of a list.
+    pub fn as_array(&self) -> Option<&[Value]> {
+        match &self.kind {
+            Kind::Array(items) => Some(items),
+            _ => None,
+        }
+    }
+}
+
+impl Table {
+    /// The value of a key.
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.entries
+            .iter()
+            .find(|entry| entry.key == key)
+            .map(|entry| &entry.value)
+    }
+}
+
+/// Reads a file. After a mistake it goes on with the next line, so what could be read is always there.
+pub fn read(file: FileId, text: &str) -> (Table, Vec<Diagnostic>) {
+    let mut reader = Reader {
+        file,
+        text,
+        at: 0,
+        errors: Vec::new(),
+    };
+    let table = reader.document();
+    (table, reader.errors)
+}
+
+/// Text as a TOML string.
+pub fn quote(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\t' => quoted.push_str("\\t"),
+            '\r' => quoted.push_str("\\r"),
+            c if c.is_control() => quoted.push_str(&format!("\\u{:04X}", u32::from(c))),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+struct Reader<'a> {
+    file: FileId,
+    text: &'a str,
+    at: usize,
+    errors: Vec<Diagnostic>,
+}
+
+/// An error was reported, and the rest of the line can't be read.
+struct Lost;
+
+type Read<T> = Result<T, Lost>;
+
+/// The parts of a key such as `dependencies.charts`, with their places.
+type Path = Vec<(String, Span)>;
+
+impl Reader<'_> {
+    fn document(&mut self) -> Table {
+        if self.rest().starts_with('\u{feff}') {
+            self.at = 3;
+        }
+        let mut root = Table::default();
+        // Where entries go: the table of the last header.
+        let mut header: Path = Vec::new();
+        loop {
+            self.skip_blank_lines();
+            let Some(next) = self.peek() else {
+                return root;
+            };
+            let read = if next == '[' {
+                self.header(&mut root).map(|path| header = path)
+            } else {
+                self.entry().and_then(|(path, value)| {
+                    let table = self.open(&mut root, &header, true)?;
+                    self.insert(table, path, value)
+                })
+            };
+            match read.and_then(|()| self.end_of_line()) {
+                Ok(()) => {}
+                Err(Lost) => self.skip_line(),
+            }
+        }
+    }
+
+    /// `[a.b]` or `[[a.b]]`
+    fn header(&mut self, root: &mut Table) -> Read<Path> {
+        let start = self.at;
+        self.at += 1;
+        let is_list = self.eat('[');
+        self.skip_spaces();
+        let path = self.path()?;
+        self.skip_spaces();
+        let closed = if is_list {
+            self.eat(']') && self.eat(']')
+        } else {
+            self.eat(']')
+        };
+        if !closed {
+            let bracket = if is_list { "`]]`" } else { "`]`" };
+            return self.expected(&format!("{bracket} at the end of the header"));
+        }
+        let span = self.span(start, self.at);
+        let Some(((last, last_span), outer)) = path.split_last() else {
+            return Err(Lost);
+        };
+        let table = self.open(root, outer, true)?;
+        let entry = table.entries.iter_mut().find(|entry| entry.key == *last);
+        let Some(entry) = entry else {
+            let table = Value {
+                span,
+                kind: Kind::Table(Table {
+                    entries: Vec::new(),
+                    closed: !is_list,
+                }),
+            };
+            let value = if is_list {
+                Value {
+                    span,
+                    kind: Kind::Array(vec![table]),
+                }
+            } else {
+                table
+            };
+            let outer = self.open(root, outer, true)?;
+            outer.entries.push(Entry {
+                key: last.clone(),
+                span: *last_span,
+                value,
+            });
+            return Ok(path);
+        };
+        let first = entry.span;
+        match &mut entry.value.kind {
+            // `[[package]]` again.
+            Kind::Array(items) if is_list && items.iter().all(|item| item.as_table().is_some()) => {
+                items.push(Value {
+                    span,
+                    kind: Kind::Table(Table::default()),
+                });
+                Ok(path)
+            }
+            // `[a]` after `[a.b]`.
+            Kind::Table(table) if !is_list && !table.closed => {
+                table.closed = true;
+                entry.value.span = span;
+                Ok(path)
+            }
+            _ => self.twice(last, *last_span, first),
+        }
+    }
+
+    /// `key = value`
+    fn entry(&mut self) -> Read<(Path, Value)> {
+        let path = self.path()?;
+        self.skip_spaces();
+        if !self.eat('=') {
+            if self.peek() == Some(':') {
+                let span = self.span(self.at, self.at + 1);
+                let error = Diagnostic::error(
+                    CODE,
+                    span,
+                    "a key and its value are separated by `=`",
+                )
+                .fix(FixStatus::Certain, "write `=`", span, " =");
+                self.errors.push(error);
+                return Err(Lost);
+            }
+            return self.expected("`=` after the key");
+        }
+        self.skip_spaces();
+        let value = self.value(0)?;
+        Ok((path, value))
+    }
+
+    /// Finds the table at a path, and makes the tables on the way that aren't there. With `through_lists`, a list of
+    /// tables stands for the last of them.
+    fn open<'t>(
+        &mut self,
+        root: &'t mut Table,
+        path: &[(String, Span)],
+        through_lists: bool,
+    ) -> Read<&'t mut Table> {
+        let mut table = root;
+        for (key, span) in path {
+            let place = table.entries.iter().position(|entry| entry.key == *key);
+            let place = place.unwrap_or_else(|| {
+                table.entries.push(Entry {
+                    key: key.clone(),
+                    span: *span,
+                    value: Value {
+                        span: *span,
+                        kind: Kind::Table(Table::default()),
+                    },
+                });
+                table.entries.len() - 1
+            });
+            let entry = &mut table.entries[place];
+            let first = entry.span;
+            table = match &mut entry.value.kind {
+                Kind::Table(table) => table,
+                Kind::Array(items) if through_lists => match items.last_mut() {
+                    Some(Value {
+                        kind: Kind::Table(table),
+                        ..
+                    }) => table,
+                    _ => return self.twice(key, *span, first),
+                },
+                _ => return self.twice(key, *span, first),
+            };
+        }
+        Ok(table)
+    }
+
+    fn insert(&mut self, table: &mut Table, path: Path, value: Value) -> Read<()> {
+        let Some(((key, span), outer)) = path.split_last() else {
+            return Err(Lost);
+        };
+        let table = self.open(table, outer, false)?;
+        if let Some(entry) = table.entries.iter().find(|entry| entry.key == *key) {
+            let first = entry.span;
+            return self.twice(key, *span, first);
+        }
+        table.entries.push(Entry {
+            key: key.clone(),
+            span: *span,
+            value,
+        });
+        Ok(())
+    }
+
+    fn twice<T>(&mut self, key: &str, span: Span, first: Span) -> Read<T> {
+        let error = Diagnostic::error(CODE, span, format!("`{key}` already has a value"));
+        self.errors.push(error.label(first, "it is here"));
+        Err(Lost)
+    }
+
+    fn path(&mut self) -> Read<Path> {
+        let mut path = Vec::new();
+        loop {
+            self.skip_spaces();
+            let start = self.at;
+            let key = match self.peek() {
+                Some('"') => self.basic_string()?,
+                Some('\'') => self.literal_string()?,
+                _ => {
+                    let is_bare = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+                    let len = self
+                        .rest()
+                        .find(|c| !is_bare(c))
+                        .unwrap_or(self.rest().len());
+                    if len == 0 {
+                        return self.expected("a key");
+                    }
+                    self.at += len;
+                    self.text[start..self.at].to_owned()
+                }
+            };
+            path.push((key, self.span(start, self.at)));
+            self.skip_spaces();
+            if !self.eat('.') {
+                return Ok(path);
+            }
+        }
+    }
+
+    fn value(&mut self, depth: u32) -> Read<Value> {
+        let start = self.at;
+        if depth > MOST_NESTED {
+            return self.expected("a value that isn't nested this deep");
+        }
+        let kind = match self.peek() {
+            Some('"') => Kind::Str(if self.rest().starts_with("\"\"\"") {
+                self.long_string("\"\"\"")?
+            } else {
+                self.basic_string()?
+            }),
+            Some('\'') => Kind::Str(if self.rest().starts_with("'''") {
+                self.long_string("'''")?
+            } else {
+                self.literal_string()?
+            }),
+            Some('[') => self.array(depth)?,
+            Some('{') => self.inline_table(depth)?,
+            Some(c) if c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | '_') => {
+                self.word()?
+            }
+            _ => return self.expected("a value"),
+        };
+        Ok(Value {
+            span: self.span(start, self.at),
+            kind,
+        })
+    }
+
+    /// A number, `true` or `false`.
+    fn word(&mut self) -> Read<Kind> {
+        let start = self.at;
+        let is_part =
+            |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | '_' | ':' | '/');
+        let len = self
+            .rest()
+            .find(|c| !is_part(c))
+            .unwrap_or(self.rest().len());
+        self.at += len;
+        let word = &self.text[start..self.at];
+        match word {
+            "true" => return Ok(Kind::Bool(true)),
+            "false" => return Ok(Kind::Bool(false)),
+            _ => {}
+        }
+        if let Some(number) = number(word) {
+            return Ok(number);
+        }
+        let span = self.span(start, self.at);
+        let error = if word.starts_with(|c: char| c.is_ascii_digit()) && word.contains([':', '-']) {
+            Diagnostic::error(CODE, span, "dates and times can't be used here")
+        } else {
+            Diagnostic::error(CODE, span, format!("`{word}` isn't a value"))
+        };
+        let error = error.fix(FixStatus::Likely, "write it as a string", span, quote(word));
+        self.errors.push(error);
+        Err(Lost)
+    }
+
+    fn array(&mut self, depth: u32) -> Read<Kind> {
+        let start = self.at;
+        self.at += 1;
+        let mut items = Vec::new();
+        loop {
+            self.skip_blank_lines();
+            if self.eat(']') {
+                return Ok(Kind::Array(items));
+            }
+            if self.peek().is_none() {
+                return self.unclosed(start, "`]`");
+            }
+            items.push(self.value(depth + 1)?);
+            self.skip_blank_lines();
+            if !self.eat(',') && self.peek() != Some(']') {
+                if self.peek().is_none() {
+                    return self.unclosed(start, "`]`");
+                }
+                return self.expected("`,` or `]`");
+            }
+        }
+    }
+
+    fn inline_table(&mut self, depth: u32) -> Read<Kind> {
+        let start = self.at;
+        self.at += 1;
+        let mut table = Table::default();
+        self.skip_spaces();
+        if !self.eat('}') {
+            loop {
+                self.skip_spaces();
+                let path = self.path()?;
+                self.skip_spaces();
+                if !self.eat('=') {
+                    return self.expected("`=` after the key");
+                }
+                self.skip_spaces();
+                let value = self.value(depth + 1)?;
+                self.insert(&mut table, path, value)?;
+                self.skip_spaces();
+                if self.eat('}') {
+                    break;
+                }
+                if !self.eat(',') {
+                    if matches!(self.peek(), None | Some('\n' | '\r' | '#')) {
+                        return self.unclosed(start, "`}` in the same line");
+                    }
+                    return self.expected("`,` or `}`");
+                }
+            }
+        }
+        close(&mut table);
+        Ok(Kind::Table(table))
+    }
+
+    fn basic_string(&mut self) -> Read<String> {
+        let start = self.at;
+        self.at += 1;
+        let mut text = String::new();
+        loop {
+            match self.next_char() {
+                Some('"') => return Ok(text),
+                Some('\\') => self.escape(&mut text, false)?,
+                Some('\n' | '\r') | None => return self.unclosed(start, "`\"`"),
+                Some(c) => text.push(c),
+            }
+        }
+    }
+
+    fn literal_string(&mut self) -> Read<String> {
+        let start = self.at;
+        let line = self.rest().lines().next().unwrap_or_default();
+        match line[1..].find('\'') {
+            Some(len) => {
+                self.at += len + 2;
+                Ok(self.text[start + 1..self.at - 1].to_owned())
+            }
+            None => self.unclosed(start, "`'`"),
+        }
+    }
+
+    /// `"""text"""` or `'''text'''`
+    fn long_string(&mut self, quotes: &str) -> Read<String> {
+        let start = self.at;
+        self.at += 3;
+        // A line break right after the quotes doesn't count.
+        let _ = self.eat('\r');
+        let _ = self.eat('\n');
+        let mut text = String::new();
+        loop {
+            if self.rest().starts_with(quotes) {
+                self.at += 3;
+                // One or two more quotes belong to the text.
+                while text.len() < self.at && self.rest().starts_with(&quotes[..1]) {
+                    text.push_str(&quotes[..1]);
+                    self.at += 1;
+                }
+                return Ok(text);
+            }
+            match self.next_char() {
+                Some('\\') if quotes.starts_with('"') => self.escape(&mut text, true)?,
+                Some(c) => text.push(c),
+                None => return self.unclosed(start, &format!("`{quotes}`")),
+            }
+        }
+    }
+
+    /// After `\`.
+    fn escape(&mut self, text: &mut String, long: bool) -> Read<()> {
+        let start = self.at - 1;
+        let digits = match self.next_char() {
+            Some('b') => return push(text, '\u{8}'),
+            Some('t') => return push(text, '\t'),
+            Some('n') => return push(text, '\n'),
+            Some('f') => return push(text, '\u{c}'),
+            Some('r') => return push(text, '\r'),
+            Some('"') => return push(text, '"'),
+            Some('\\') => return push(text, '\\'),
+            Some('u') => 4,
+            Some('U') => 8,
+            Some(c) if long && c.is_whitespace() => {
+                // At the end of a line: the break and all white space after it are left out.
+                self.at = start + 1;
+                let blank = self.rest().trim_start();
+                self.at = self.text.len() - blank.len();
+                return Ok(());
+            }
+            _ => 0,
+        };
+        let code = self
+            .rest()
+            .get(..digits)
+            .filter(|code| digits > 0 && !code.starts_with('+'));
+        let c = code
+            .and_then(|code| u32::from_str_radix(code, 16).ok())
+            .and_then(char::from_u32);
+        match c {
+            Some(c) => {
+                self.at += digits;
+                push(text, c)
+            }
+            None => {
+                let span = self.span(start, self.at);
+                let error = Diagnostic::error(CODE, span, "this escape doesn't exist")
+                    .note("Write `\\\\` for a backslash, or put the text between `'`, where it has no meaning.")
+                    .fix(FixStatus::Likely, "write a backslash", span.at_start(), "\\");
+                self.errors.push(error);
+                Err(Lost)
+            }
+        }
+    }
+
+    // Moving on.
+
+    fn rest(&self) -> &str {
+        &self.text[self.at..]
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.rest().chars().next()
+    }
+
+    fn next_char(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.at += c.len_utf8();
+        Some(c)
+    }
+
+    fn eat(&mut self, c: char) -> bool {
+        let found = self.peek() == Some(c);
+        if found {
+            self.at += c.len_utf8();
+        }
+        found
+    }
+
+    fn skip_spaces(&mut self) {
+        while self.eat(' ') || self.eat('\t') {}
+    }
+
+    /// Spaces, line breaks and comments.
+    fn skip_blank_lines(&mut self) {
+        loop {
+            self.skip_spaces();
+            match self.peek() {
+                Some('\n' | '\r') => self.at += 1,
+                Some('#') => self.skip_line(),
+                _ => return,
+            }
+        }
+    }
+
+    /// To the end of this line, which isn't passed.
+    fn skip_line(&mut self) {
+        let len = self.rest().find('\n').unwrap_or(self.rest().len());
+        self.at += len;
+    }
+
+    fn end_of_line(&mut self) -> Read<()> {
+        self.skip_spaces();
+        match self.peek() {
+            None | Some('\n' | '\r' | '#') => Ok(()),
+            _ => self.expected("the end of the line"),
+        }
+    }
+
+    // Errors.
+
+    fn span(&self, start: usize, end: usize) -> Span {
+        Span::new(self.file, start as u32, end as u32)
+    }
+
+    fn expected<T>(&mut self, what: &str) -> Read<T> {
+        let len = self
+            .peek()
+            .filter(|c| !c.is_whitespace())
+            .map_or(0, char::len_utf8);
+        let span = self.span(self.at, self.at + len);
+        self.errors
+            .push(Diagnostic::error(CODE, span, format!("expected {what}")));
+        Err(Lost)
+    }
+
+    fn unclosed<T>(&mut self, start: usize, closing: &str) -> Read<T> {
+        let span = self.span(start, start + 1);
+        let message = format!("this is never closed: {closing} is missing");
+        self.errors.push(Diagnostic::error(CODE, span, message));
+        Err(Lost)
+    }
+}
+
+fn push(text: &mut String, c: char) -> Read<()> {
+    text.push(c);
+    Ok(())
+}
+
+/// Inline tables can't be added to.
+fn close(table: &mut Table) {
+    table.closed = true;
+    for entry in &mut table.entries {
+        if let Kind::Table(table) = &mut entry.value.kind {
+            close(table);
+        }
+    }
+}
+
+fn number(word: &str) -> Option<Kind> {
+    // `_` stands between digits.
+    let digits_around = |at: usize| {
+        let bytes = word.as_bytes();
+        at > 0
+            && bytes[at - 1].is_ascii_hexdigit()
+            && bytes.get(at + 1).is_some_and(u8::is_ascii_hexdigit)
+    };
+    if word.match_indices('_').any(|(at, _)| !digits_around(at)) {
+        return None;
+    }
+    let plain = word.replace('_', "");
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if let Some(digits) = plain.strip_prefix(prefix) {
+            let digits = Some(digits).filter(|digits| !digits.starts_with(['+', '-']));
+            return digits
+                .and_then(|digits| i64::from_str_radix(digits, radix).ok())
+                .map(Kind::Int);
+        }
+    }
+    let unsigned = plain.strip_prefix(['+', '-']).unwrap_or(&plain);
+    match unsigned {
+        "inf" if plain.starts_with('-') => return Some(Kind::Float(f64::NEG_INFINITY)),
+        "inf" => return Some(Kind::Float(f64::INFINITY)),
+        "nan" => return Some(Kind::Float(f64::NAN)),
+        _ => {}
+    }
+    let whole = unsigned
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(unsigned.len());
+    // No zeros in front, and digits on both sides of the point.
+    if whole == 0 || whole > 1 && unsigned.starts_with('0') {
+        return None;
+    }
+    if whole == unsigned.len() {
+        return plain.parse().ok().map(Kind::Int);
+    }
+    let rest = &unsigned[whole..];
+    let after_point = rest.strip_prefix('.');
+    if after_point.is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()))
+        || rest
+            .contains(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')))
+    {
+        return None;
+    }
+    plain.parse().ok().map(Kind::Float)
+}

@@ -1,8 +1,8 @@
 //! What a `Canvas` paints: lines as braille dots, eight in a cell, and areas as blocks.
 
 use mosaic_paint::{
-    Affine, Border, Canvas, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap, PlacedGlyph,
-    RRect, Rect, Renderer, Shadow, Stroke,
+    Affine, Border, Canvas, Computed, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap,
+    PlacedGlyph, Point, RRect, Rect, Renderer, Shadow, Stroke,
 };
 use mosaic_scene::{CellPainter, CellsDrawing, CellsText};
 
@@ -62,6 +62,25 @@ impl<'a> Split<'a> {
         }
     }
 
+    /// Moves a thin line that is level or upright, such as one of a grid, so that it fills one row of dots rather than half
+    /// of two.
+    fn to_dots(&self, bounds: &Rect, width: f32) -> Option<Affine> {
+        let m = self.lines.current_transform();
+        let is_turned = m.b != 0.0 || m.c != 0.0 || m.a == 0.0 || m.d == 0.0;
+        if is_turned || width * m.mean_scale() > 1.5 {
+            return None;
+        }
+        let from = m.apply(Point::new(bounds.left, bounds.top));
+        let to = m.apply(Point::new(bounds.right, bounds.bottom));
+        let by = |from: f32, to: f32, scale: f32| match (from - to).abs() < 0.05 {
+            true => (from.floor() + 0.5 - from) / scale,
+            false => 0.0,
+        };
+        let x = by(from.x, to.x, m.a);
+        let y = by(from.y, to.y, m.d);
+        (x != 0.0 || y != 0.0).then(|| Affine::translate(x, y))
+    }
+
     /// Lines are never thinner than a dot.
     fn thick(&self, width: f32) -> f32 {
         width.max(1.0 / self.lines.current_transform().mean_scale().max(1e-3))
@@ -115,7 +134,19 @@ impl Painter for Split<'_> {
             width: self.thick(stroke.width),
             ..*stroke
         };
-        self.lines.stroke_path(path, &stroke, paint);
+        match self.to_dots(&path.bounds(), stroke.width) {
+            Some(m) => {
+                self.lines.save();
+                self.lines.transform(&m);
+                self.lines.stroke_path(path, &stroke, paint);
+                self.lines.restore();
+            }
+            None => self.lines.stroke_path(path, &stroke, paint),
+        }
+    }
+
+    fn computed(&mut self, computed: &Computed<'_>) {
+        self.of(&computed.rect).computed(computed);
     }
 
     // Letters are characters, and come separately.

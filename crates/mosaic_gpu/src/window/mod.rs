@@ -20,6 +20,8 @@ mod wgl;
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::AtomicBool;
 
 use mosaic_paint::{IRect, Pixmap};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
@@ -101,6 +103,79 @@ impl Drop for Inner {
     }
 }
 
+/// Compiled programs that contexts of OpenGL give each other.
+#[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+type Shared = Rc<RefCell<crate::gl::Programs>>;
+#[cfg(any(target_arch = "wasm32", target_vendor = "apple"))]
+type Shared = ();
+
+/// Everything that takes long before the first picture, so that no window has to wait for it: the driver is loaded, and
+/// all shaders are compiled. It can be made on any thread, and is used by [`Gpu::prepared`].
+///
+/// With Metal that is the graphics processor itself. With OpenGL it is a list of compiled programs, because a context
+/// belongs to a display; what the driver has loaded and remembered stays in the process.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Prepared {
+    info: Info,
+    #[cfg(target_vendor = "apple")]
+    inner: Inner,
+    #[cfg(not(target_vendor = "apple"))]
+    programs: crate::gl::Programs,
+}
+
+// SAFETY: objects of Metal that aren't encoders can be used on all threads, one after the other, and no encoder is open. All
+// counted references to what is inside of `inner` are in there too, so they change threads together.
+#[cfg(target_vendor = "apple")]
+unsafe impl Send for Prepared {}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Prepared {
+    /// Does it, which takes from a few milliseconds to a second. If `stop` becomes true meanwhile, it ends early with an
+    /// error, after the shader that is being compiled.
+    ///
+    /// For a processor that software only emulates, shaders are compiled if `emulated` is true. Otherwise the result just
+    /// says that it is one.
+    ///
+    /// # Errors
+    /// If there is no driver that is good enough, with the reason.
+    pub fn new(emulated: bool, stop: &AtomicBool) -> Result<Self, String> {
+        #[cfg(target_vendor = "apple")]
+        {
+            // There is none that is emulated.
+            let _ = emulated;
+            let gpu = Gpu::offscreen()?;
+            let info = gpu.info();
+            gpu.with_renderer(|renderer| renderer.prepare(stop))
+                .map_err(|lost| lost.to_string())??;
+            let inner = Rc::try_unwrap(gpu.0).map_err(|_| "it is in use")?;
+            let inner = inner.into_inner();
+            Ok(Self { info, inner })
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            let programs = Shared::default();
+            programs.borrow_mut().collects = true;
+            let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+            // SAFETY: this handle stands for the only display there is, or for none.
+            let context = unsafe { Context::new(display, None) }?;
+            let gpu = Gpu::with(context, &programs, |device| device)?;
+            let info = gpu.info();
+            if emulated || !info.software {
+                gpu.with_renderer(|renderer| renderer.prepare(stop))
+                    .map_err(|lost| lost.to_string())??;
+            }
+            drop(gpu);
+            let programs = programs.take();
+            Ok(Self { info, programs })
+        }
+    }
+
+    /// What was found.
+    pub fn info(&self) -> &Info {
+        &self.info
+    }
+}
+
 /// A graphics processor. Clones are the same one.
 #[derive(Clone)]
 pub struct Gpu(Rc<RefCell<Inner>>);
@@ -115,9 +190,62 @@ impl Gpu {
     /// The handles must be valid, the one of the display as long as the result is used.
     pub unsafe fn new(display: RawDisplayHandle, window: RawWindowHandle) -> Result<Self, String> {
         // SAFETY: the caller promises the same.
-        Self::with(unsafe { Context::new(display, Some(window)) }?, |device| {
-            device
-        })
+        Self::with(
+            unsafe { Context::new(display, Some(window)) }?,
+            &Shared::default(),
+            |device| device,
+        )
+    }
+
+    /// Like [`new`](Self::new), without what was done before.
+    ///
+    /// # Errors
+    /// If there is no driver that is good enough for this window, with the reason.
+    ///
+    /// # Safety
+    /// As for [`new`](Self::new).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub unsafe fn prepared(
+        prepared: Prepared,
+        display: RawDisplayHandle,
+        window: RawWindowHandle,
+    ) -> Result<Self, String> {
+        // SAFETY: the caller promises the same.
+        unsafe { Self::after(prepared, display, Some(window)) }
+    }
+
+    /// Like [`offscreen`](Self::offscreen), without what was done before: for tests.
+    ///
+    /// # Errors
+    /// If there is no driver that is good enough, with the reason.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub fn offscreen_prepared(prepared: Prepared) -> Result<Self, String> {
+        let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+        // SAFETY: this handle stands for the only display there is, or for none.
+        unsafe { Self::after(prepared, display, None) }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    unsafe fn after(
+        prepared: Prepared,
+        display: RawDisplayHandle,
+        window: Option<RawWindowHandle>,
+    ) -> Result<Self, String> {
+        #[cfg(target_vendor = "apple")]
+        {
+            // One is as good as another for all windows.
+            let _ = (display, window);
+            Ok(Self(Rc::new(RefCell::new(prepared.inner))))
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            let programs = Rc::new(RefCell::new(prepared.programs));
+            programs.borrow_mut().collects = false;
+            // SAFETY: the caller promises the same.
+            let context = unsafe { Context::new(display, window) }?;
+            Self::with(context, &programs, |device| device)
+        }
     }
 
     /// Connects to a driver for painting pictures that aren't shown.
@@ -135,11 +263,16 @@ impl Gpu {
     ) -> Result<Self, String> {
         let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
         // SAFETY: this handle stands for the only display there is, or for none.
-        Self::with(unsafe { Context::new(display, None) }?, wrap)
+        Self::with(
+            unsafe { Context::new(display, None) }?,
+            &Shared::default(),
+            wrap,
+        )
     }
 
     fn with(
         context: Context,
+        programs: &Shared,
         wrap: impl FnOnce(Box<dyn Device>) -> Box<dyn Device>,
     ) -> Result<Self, String> {
         if !context.enter(None) {
@@ -148,7 +281,11 @@ impl Gpu {
         // SAFETY: the context is current now, and before everything else that uses the device. Functions are looked up by
         // their names in the driver that it comes from.
         #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
-        let device = unsafe { crate::Gl::load(&mut |name| context.find(name)) }?;
+        let mut device = unsafe { crate::Gl::load(&mut |name| context.find(name)) }?;
+        #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+        device.share(programs.clone());
+        #[cfg(any(target_arch = "wasm32", target_vendor = "apple"))]
+        let () = programs;
         #[cfg(target_arch = "wasm32")]
         let device = crate::Gl::web()?;
         #[cfg(target_vendor = "apple")]
@@ -194,6 +331,19 @@ impl Gpu {
     /// If the context is gone.
     pub fn with_renderer<T>(&self, work: impl FnOnce(&mut Renderer) -> T) -> Result<T, Lost> {
         self.enter(None, work)
+    }
+
+    /// Makes the context of OpenGL current for other code that uses it, such as kernels of `mosaic_compute`, and returns `false` if it is gone.
+    /// Everything that is bound has to be bound again afterwards. This isn't possible while something is painted.
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    pub fn make_current(&self) -> bool {
+        self.enter(None, |_| ()).is_ok()
+    }
+
+    /// Finds a function of OpenGL that belongs to the context, or returns null.
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    pub fn find(&self, name: &std::ffi::CStr) -> *const std::ffi::c_void {
+        self.0.borrow().context.find(name)
     }
 
     fn enter<T>(
@@ -422,7 +572,7 @@ impl Window {
                 // Nothing is known about the pixels next to the picture. The next one will have the right size.
                 let device = renderer.device();
                 device.begin(&Pass {
-                    target: window,
+                    target: Some(window),
                     depth: None,
                     resolve: None,
                     load: Load::Clear([0.0; 4]),
@@ -463,5 +613,37 @@ impl Drop for Window {
             // The surface can't go away while it is current.
             let _ = self.gpu.enter(None, |_| ());
         }
+    }
+}
+
+#[cfg(all(test, not(any(target_arch = "wasm32", target_vendor = "apple"))))]
+mod tests {
+    use super::*;
+
+    /// Painting the same wouldn't show it, because a context compiles again what it can't take.
+    #[test]
+    fn another_context_takes_all_compiled_programs() {
+        let stop = AtomicBool::new(false);
+        let prepared = match Prepared::new(true, &stop) {
+            Ok(prepared) => prepared,
+            Err(reason) => return eprintln!("skipped: {reason}"),
+        };
+        // Pipelines share some.
+        let count = prepared.programs.compiled.take();
+        assert!(count > 0);
+        if prepared.programs.len() == 0 {
+            return eprintln!("skipped: this driver doesn't give compiled programs away");
+        }
+        assert_eq!(prepared.programs.len(), count);
+        let programs = Rc::new(RefCell::new(prepared.programs));
+        programs.borrow_mut().collects = false;
+        let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+        // SAFETY: this handle stands for the only display there is, or for none.
+        let context = unsafe { Context::new(display, None) }.unwrap();
+        let gpu = Gpu::with(context, &programs, |device| device).unwrap();
+        gpu.with_renderer(|renderer| renderer.prepare(&stop))
+            .unwrap()
+            .unwrap();
+        assert_eq!(programs.borrow().compiled.get(), 0);
     }
 }

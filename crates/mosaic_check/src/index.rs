@@ -162,7 +162,7 @@ impl SemanticIndex {
             if !seen.insert(given.at) {
                 continue;
             }
-            // Parameters of functions without a body have no definition yet.
+            // Parameters of events have no definition yet, and those of functions in files that nobody looks at.
             let known = by_place.get(&given.declared).copied();
             let id = known.unwrap_or_else(|| {
                 let kind = DefinitionKind::Param;

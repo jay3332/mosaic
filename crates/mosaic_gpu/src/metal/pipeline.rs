@@ -168,19 +168,23 @@ impl Pipelines {
         descriptor.setVertexDescriptor(Some(&vertices));
         // SAFETY: there are 8 of them.
         let color = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
-        color.setPixelFormat(pixel_format(info.format));
-        let to = match info.mix {
+        color.setPixelFormat(info.format.map_or(MTLPixelFormat::Invalid, pixel_format));
+        // What the new color, the old one and the old opacity are multiplied with.
+        type By = MTLBlendFactor;
+        let by = match info.mix {
+            _ if info.format.is_none() => None,
             Mix::Replace => None,
-            Mix::Over => Some(MTLBlendFactor::OneMinusSourceAlpha),
-            Mix::Plus => Some(MTLBlendFactor::One),
-            Mix::Screen => Some(MTLBlendFactor::OneMinusSourceColor),
+            Mix::Over => Some((By::One, By::OneMinusSourceAlpha, By::OneMinusSourceAlpha)),
+            Mix::Plus => Some((By::One, By::One, By::One)),
+            Mix::Screen => Some((By::One, By::OneMinusSourceColor, By::OneMinusSourceColor)),
+            Mix::Times => Some((By::Zero, By::SourceColor, By::OneMinusSourceAlpha)),
         };
-        if let Some(to) = to {
+        if let Some((new, old, old_alpha)) = by {
             color.setBlendingEnabled(true);
-            color.setSourceRGBBlendFactor(MTLBlendFactor::One);
-            color.setSourceAlphaBlendFactor(MTLBlendFactor::One);
-            color.setDestinationRGBBlendFactor(to);
-            color.setDestinationAlphaBlendFactor(to);
+            color.setSourceRGBBlendFactor(new);
+            color.setSourceAlphaBlendFactor(By::One);
+            color.setDestinationRGBBlendFactor(old);
+            color.setDestinationAlphaBlendFactor(old_alpha);
         }
         descriptor.setRasterSampleCount(info.samples.max(1) as usize);
         let depth = info.depth != Depth::Ignore;

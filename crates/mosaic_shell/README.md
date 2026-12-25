@@ -21,7 +21,8 @@ impl App for Program {
 - **GPU**: with `Presentation::External` the frame has no pixels, and `cx.raw_window(id)` gives the handles of `raw-window-handle`. The rhythm of
   frames is the same.
 - **Our own GPU renderer**: with the feature `gpu`, `gpu::Graphics` decides whether `mosaic_gpu` can paint a window, does so, and lets it go on with pixels
-  when it can't. The environment variable `MOSAIC_RENDERER` forces `cpu` or `gpu`. Metal on macOS and
+  when it can't. The environment variable `MOSAIC_RENDERER` forces `cpu` or `gpu`. Windows open with pixels
+  and change to it when another thread has got it ready, so the first frame never waits for a driver. Metal on macOS and
   iOS, OpenGL on Linux, BSD and Windows.
 - **Text input**: tell `set_text_input` about the focused field. Text then arrives as `Ime` events or as the `text` of keys, never as both.
 - **Waiting costs nothing**: a window without events doesn't wake the processor. The tests count that.
@@ -48,16 +49,16 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 
 | | empty | without accessibility | with accessibility | start to first frame to end | bare window | memory, its own part |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,712 | 818,160 | 5.6 ms | | 6.6 MB, 3.0 |
+| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,728 | 818,176 | 5.6 ms | | 6.6 MB, 3.0 |
 | Windows Server 2025 (msvc) | 103,936 | 178,176 | 361,984 | 58 ms | 77 ms | 23.3 MB, 5.4 |
-| macOS 26, arm64 | 285,904 | 389,168 | 527,904 | 302 ms | 267 ms | 82.0 MB, 17.6 |
-| iOS, arm64 | | 404,048 | 556,232 | | | |
-| Android, arm64 (`.so`) | | 438,168 | 578,552 | | | |
+| macOS 26, arm64 | 285,904 | 389,104 | 527,840 | 302 ms | 267 ms | 82.0 MB, 17.6 |
+| iOS, arm64 | | 403,992 | 556,168 | | | |
+| Android, arm64 (`.so`) | | 438,184 | 578,568 | | | |
 
 The start is the median of 20, with accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the
 system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
 times as long in the next run; both times in a row are from one run. From `App::start` to the first frame it takes 70 to 150 ms in the iOS simulator.
-An Android app of only this has 332,289 bytes for one processor, 34,120 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.0 to 1.6
+An Android app of only this has 332,289 bytes for one processor, 34,120 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.1 to 1.9
 s (Android 15) from the launcher's intent to the first frame, and 36 and 27 MB of memory (PSS). Ten seconds of waiting cost 0.00 ms of processor time
 on Linux, Windows and Android, and 0 to 2.3 ms with 0 to 3 wake-ups on macOS.
 
@@ -77,7 +78,9 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 - **Linux, FreeBSD**: one thread that waits in `poll`. libX11, libwayland-client, libxkbcommon and the others are loaded when the program runs, so it
   starts everywhere, and falls back from Wayland to X11. Pixels go through shared memory, on X11 with Present for the rhythm. D-Bus for preferences,
   dialogs (portal, else zenity or kdialog) and accessibility is a small client of our own in `src/unix/bus.rs`, and `src/unix/access` is an adapter from
-  accesskit_consumer to AT-SPI.
+  accesskit_consumer to AT-SPI. Preferences come from the portal, and without one from `gsettings` in GNOME and `kdeglobals` in KDE, and change while
+  a program runs in both cases. Title bars are KDE's own there. In GNOME they are ours, with the buttons, their order and the clicks that the user has
+  set. `MOSAIC_TITLE_BAR=own` shows ours everywhere, and `MOSAIC_DISPLAY=x11` or `wayland` chooses the system.
 - **Windows** 10 and later: GDI bitmaps, and a layered window when it is transparent; UI Automation through accesskit_windows.
 - **macOS** 11 and later: a pool of IOSurfaces shown by a layer, CADisplayLink from macOS 14 and a timer before; accesskit_macos.
 - **iOS** 14 and later: the same surfaces and CADisplayLink; accesskit_ios.
@@ -90,8 +93,8 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 | | |
 | --- | --- |
 | X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens. |
-| GNOME 46 to 51 | Its real shell without a display: exact pictures at scales 1, 1.25, 1.5 and 2, mouse, keys and fingers, our title bar, a window that is dragged to a display with another scale. In 46 also: the clipboard and what is dragged from GTK windows, a composition of ibus, the places that a screen reader gets. Only in 46 and by hand: light and dark, contrast, less motion, file dialogs, Qt programs, Chinese and Japanese input, what Orca would say, X11 programs, also with ibus. |
-| KDE's KWin 5.27, 6.5 and 6.6 | The same without a display, with KWin's title bar. In 5.27 also: the clipboard with Klipper, dragging, Chinese input with fcitx5, keyboard layouts, the places that a screen reader gets. Only in 5.27 and by hand: light and dark, file dialogs, Qt programs. Never with Plasma's panel, and never in KWin 6.7 or later. |
+| GNOME 46 and 50 | Its real shell without a display, with the tests of everything that this list names. Pictures are exact at scales 1, 1.25, 1.5 and 2, and at 3 by hand, also for odd sizes, while a window lies on two displays with different scales, and after its display was turned off and on. Our title bar: buttons, their order, clicks, menu, dragging by mouse and finger, all edges and corners with their pointers, maximized, half of the screen, full screen, minimized, displays smaller than the window. Pointers have the size of the desktop. Clipboard, files, links and text dragged from GTK programs, ibus, the places that a screen reader gets, links that raise the browser, preferences with and without a portal, programs of X11 at scale 1. By hand only in 46: high contrast in pictures, another workspace, file dialogs, Qt programs, Chinese and Japanese input, what Orca would say, the magnifier, ibus in programs of X11. 47 to 49 and 51 have only run the first three tests. |
+| KDE's KWin 5.27 and 6.6 | The same without a display, with KWin's title bar and with ours, Chinese input with fcitx5, keyboard layouts, colors that change while a program runs, and programs of X11 at scale 1.5. KWin 6.6 runs as a window in sway there, which can't turn off a display, and the klipper of Plasma 5, which keeps the text of programs that end, does nothing with it. By hand only in 5.27: windows without a title bar, another desktop, file dialogs, Qt programs. 6.5 has only run the first three tests. Never with Plasma's panel, and never in KWin 6.7 or later. |
 | Windows Server 2025, which has the desktop of Windows 11 | Everything below. Also in Wine 9 with 100 % and 150 % scale. Never on Windows 10. |
 | macOS 26 on arm64 | Everything below. Never on Intel or on older versions, so the timer for macOS 11 to 13 has not run. |
 | iOS 26 simulators, an iPhone and an iPad | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, files that are saved and chosen, accessibility. Never on real ones. |
@@ -113,8 +116,9 @@ lines list the environment variables that make it run by itself, and its keys.
 - **Everywhere**: a real display with 120 Hz or more, because the second one of the Mac says that it has 120 and shows 60, and the emulator of Android
   gets to 70; a computer that sleeps and wakes, displays that are plugged in and out, dragging files in, and listening to the screen reader: the tests
   only read what it would.
-- **Linux**: GNOME and KDE with a graphics card and real displays, KWin 6.8, touch and pens of real devices, fractional scales on X11 that change
-  while a window moves between displays, locking the screen, logging out.
+- **Linux**: GNOME and KDE with a graphics card and real displays, KWin 6.7 and later, fingers, pens, wheels with fine steps and trackpads of real
+  devices (the end of a movement on a trackpad in GNOME can't be played), Plasma's panel, fractional scales on X11 that change while a window moves
+  between displays, locking the screen, logging out.
 - **Windows**: the on-screen keyboard of a tablet, pens and fingers of real devices, flicker while resizing, two displays with different scales.
 - **macOS**: accents by holding a key, a trackpad with its phases, logging out with a window that asks about unsaved changes, macOS 11 to 13.
 - **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, an iPad with several windows, a mouse and
@@ -142,6 +146,11 @@ crates/mosaic_shell/tests/phones/ios.sh screen iPhone
 crates/mosaic_shell/tests/phones/emulator.sh 35 emulator.log && crates/mosaic_shell/tests/phones/android.sh screen
 ```
 
+Emulators of Android stop answering now and then. `android.sh` then ends with 75, and the workflow starts a new one, once. Each time it says so in a
+warning; a test that fails is never repeated. Once in more than twenty runs the iPad simulator showed all of the probe and its dialog in black for more
+than a minute, while the keys still arrived. The cause isn't known. If a test of iOS fails, `system.log` has what the system said about the program,
+and `work.log` how much it worked.
+
 In the workflow, the Japanese input method of Windows takes ten minutes to install, so its test only runs there when the workflow is started by hand, or
 when the message of the commit has the words "input method".
 
@@ -150,7 +159,7 @@ On Debian or Ubuntu everything is there after
 ```sh
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \
     dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n \
-    gnome-shell pipewire gir1.2-gdkpixbuf-2.0 kwin-wayland kwin-wayland-backend-virtual breeze \
+    gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland kwin-wayland-backend-virtual breeze \
     gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace
 ```
 

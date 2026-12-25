@@ -45,6 +45,7 @@ dependencies, and every format can be left out.
 - **SVG**: shapes, paths, groups, transforms, `use`, nested `svg`, strokes with all joins, caps and dashes, linear and
   radial gradients, opacity, `clipPath`, `mask`, and style sheets with simple selectors. Left out: text, filters,
   patterns, markers, pictures inside, `foreignObject`, scripts, animation. What is left out is not drawn, the rest is.
+  `left_out` says whether there was text, a picture, a `foreignObject` or a `use` without its target.
 
 ## Sizes
 
@@ -52,6 +53,8 @@ dependencies, and every format can be left out.
 picture. This also takes less memory, as rows are made smaller while they are decoded, except in animations. A JPEG is
 decoded at 1/2, 1/4 or 1/8 of its size when that leaves at least twice the target. An SVG has no pixels of its own, so it
 is drawn at this size even if it is larger.
+
+`Options::raw` gives the numbers of a still picture as the file has them, for pictures that aren't colors.
 
 Smaller sizes are averages over the area of each new pixel, in linear light and premultiplied. Larger ones are
 Catmull-Rom.
@@ -139,7 +142,7 @@ The last one is small because it is written with a palette, which Pillow does on
 ## Tests
 
 - `tests/corpus.rs` compares decoded pixels with those of Pillow, ImageMagick and, for SVG, resvg.
-- `tests/target.rs` checks smaller sizes, limits, and files that end early.
+- `tests/target.rs` checks smaller sizes, limits, raw numbers, and files that end early.
 - `tests/hostile.rs` changes the files at random and checks that nothing panics, takes long, or allocates much.
 
 `tests/data/generate.py` makes the files again, which needs Pillow, NumPy, resvg_py and ImageMagick. It gives the same

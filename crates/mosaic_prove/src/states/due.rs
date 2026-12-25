@@ -1,12 +1,11 @@
 //! What runs by itself in a turn after its first code: watches, loads, tasks that waited for others, what appears and disappears.
 
 use mosaic_abi::EventId;
-use mosaic_ir::{CellId, CellKind, Ty, TyId};
+use mosaic_ir::{CellId, CellKind, Component, Expr, FuncBody, FuncId, Ty, TyId};
 use mosaic_solver::Formula;
 
 use super::follow::{Act, Code as Any, Done, RootCode, finds, is_outside, is_quiet};
-use super::reads::reads_of;
-use super::turns::{Point, Turns};
+use super::turns::{Cause, Point, Turns};
 use crate::boxes::NodeId;
 use crate::exec::{IssueKind, Machine, Waits};
 use crate::math::{Range, is_false};
@@ -19,25 +18,24 @@ const MOST_ROUNDS: usize = 8;
 /// Steps of the solver to see whether something is due.
 const STEPS_OF_DUE: u64 = 20_000;
 
+/// How deep types are looked into.
+const MOST_DEPTH: usize = 8;
+
 /// What a component does by itself when cells change.
 pub(super) struct Due {
-    /// For each watch: the value it has seen last.
-    watched: Vec<Value>,
-    /// For each load: the values of what is certainly read, when it was started last.
+    /// For each watch: the value it has seen last, and what the value was when that was looked at last.
+    watched: Vec<(Value, Value)>,
     loads: Vec<Load>,
-    /// How many cells had been set when loads were looked at last.
-    pub touched: usize,
     /// How much could change what comes from outside when that was looked at last.
     others: usize,
     reloads: usize,
 }
 
+/// An `async computed`.
 struct Load {
     cell: CellId,
-    /// Read whenever the call is made.
-    surely: Vec<(CellId, Value)>,
-    /// Everything that it can read.
-    maybe: Vec<CellId>,
+    /// Its inputs, with the values that they had when it was started last.
+    inputs: Vec<(CellId, Value)>,
 }
 
 impl Turns<'_> {
@@ -48,26 +46,58 @@ impl Turns<'_> {
         let mut due = Due {
             watched: Vec::new(),
             loads: Vec::new(),
-            touched: self.case.machine.touched_since(0).len(),
             others: 0,
             reloads: 0,
         };
         for watch in &comp.watches {
-            due.watched.push(self.m().code(&watch.value, Some(&scope)));
+            let value = self.m().code(&watch.value, Some(&scope));
+            due.watched.push((value.clone(), value));
         }
-        for (id, cell) in comp.cells.iter_enumerated() {
-            if let CellKind::Async { call, .. } = &cell.kind {
-                let reads = reads_of(self.case.machine.program, comp, call);
-                let surely = reads.surely.into_iter();
-                let surely = surely.map(|id| (id, self.m().cell(&scope, id))).collect();
-                due.loads.push(Load {
-                    cell: id,
-                    surely,
-                    maybe: reads.maybe,
-                });
-            }
+        for (cell, inputs) in self.loads_of(comp) {
+            let inputs = self.values_of(&inputs);
+            due.loads.push(Load { cell, inputs });
         }
         due
+    }
+
+    /// The first turn of a component whose cells have their first values: its loads start, one after the other. Then watches remember what
+    /// they see.
+    pub fn first(&mut self) {
+        let scope = self.case.scope.clone();
+        let mut due = self.due();
+        for index in 0..due.loads.len() {
+            let inputs: Vec<_> = due.loads[index].inputs.iter().map(|(id, _)| *id).collect();
+            due.loads[index].inputs = self.values_of(&inputs);
+            self.run(RootCode::Load(due.loads[index].cell), Some(&scope), Vec::new());
+        }
+        due.watched = self.due().watched;
+        self.settle(&mut due);
+    }
+
+    /// The `async computed` of a component with their inputs.
+    fn loads_of(&mut self, comp: &Component) -> Vec<(CellId, Vec<CellId>)> {
+        let program = self.case.machine.program;
+        let id = self.case.scope.instance().comp;
+        let mut loads = Vec::new();
+        for (cell, decl) in comp.cells.iter_enumerated() {
+            let CellKind::Async { call, text, .. } = &decl.kind else {
+                continue;
+            };
+            let text = text.as_deref().cloned();
+            let text = text.unwrap_or_else(|| mosaic_ir::text::load(program, id, &call.expr));
+            if text.waits {
+                let what = "an `async computed` that needs the size of the component";
+                self.outside_if(Formula::TRUE, what);
+            }
+            loads.push((cell, text.inputs));
+        }
+        loads
+    }
+
+    fn values_of(&mut self, cells: &[CellId]) -> Vec<(CellId, Value)> {
+        let scope = self.case.scope.clone();
+        let values = cells.iter().map(|id| (*id, self.m().cell(&scope, *id)));
+        values.collect()
     }
 
     /// Runs what is due until nothing is.
@@ -156,15 +186,16 @@ impl Turns<'_> {
         let mut any = Vec::new();
         for (index, watch) in comp.watches.iter().enumerate() {
             let now = self.m().code(&watch.value, Some(&scope));
-            let before = due.watched[index].clone();
-            if now.is_same(&before) {
+            let (before, last) = due.watched[index].clone();
+            if now.is_same(&last) {
                 continue;
             }
+            due.watched[index].1 = now.clone();
             let path = self.m().path.clone();
-            let mut differs = !self.m().equal(&now, &before);
-            if self.m().has_floats(watch.value.expr.ty) {
-                // `0.0` and `-0.0` are equal, but not identical.
-                differs = differs | self.perhaps("whether a number has changed its sign");
+            let mut differs = self.differs(&now, &before, watch.value.expr.ty);
+            if self.needs_size(&watch.value.expr) {
+                // It remembers nothing before the size is known.
+                differs = differs & self.perhaps("whether the size is known");
             }
             let differs = path & differs;
             if !self.is_possible(&differs) {
@@ -174,13 +205,40 @@ impl Turns<'_> {
             if only_look {
                 continue;
             }
-            due.watched[index] = self.m().join(&differs, now, before);
+            if self.may_be_early(due) && self.reads_size(watch.func) {
+                let what = "a `watch` that reads the size before it is known";
+                self.outside_if(differs.clone(), what);
+            }
+            due.watched[index].0 = self.m().join(&differs, now, before);
             self.only_if(&differs, |t| {
                 t.cancel(RootCode::Func(watch.func), &scope);
                 t.run(RootCode::Func(watch.func), Some(&scope), Vec::new());
             });
         }
         Formula::or(any)
+    }
+
+    /// Whether code reads the size of the component. Before the first layout that is the size of the window.
+    pub fn needs_size(&self, code: &Expr) -> bool {
+        let program = self.case.machine.program;
+        let comp = self.case.scope.instance().comp;
+        mosaic_ir::text::needs_size(program, comp, code).is_some()
+    }
+
+    fn reads_size(&self, func: FuncId) -> bool {
+        match &self.case.machine.program.funcs[func].body {
+            FuncBody::Expr(body) => self.needs_size(body),
+            _ => false,
+        }
+    }
+
+    /// Whether the turn can come before the first layout. Events and tasks that they start come later.
+    fn may_be_early(&self, due: &Due) -> bool {
+        match self.cause {
+            Cause::Start | Cause::Answer | Cause::Outside => true,
+            Cause::GoOn(_) => !due.loads.is_empty(),
+            Cause::Event(..) | Cause::Mount | Cause::Appear => false,
+        }
     }
 
     /// Tasks of some code end, because it starts again.
@@ -208,13 +266,7 @@ impl Turns<'_> {
 
     fn loads(&mut self, due: &mut Due, only_look: bool) -> Formula {
         let scope = self.case.scope.clone();
-        let touched = self.case.machine.touched_since(due.touched).to_vec();
-        due.touched += touched.len();
-        let (reloads, others) = {
-            let log = self.log();
-            let others = Formula::or(log.others[due.others..].to_vec());
-            (log.reloads[due.reloads..].to_vec(), others)
-        };
+        let reloads = self.log().reloads[due.reloads..].to_vec();
         due.reloads += reloads.len();
         let mut any = Vec::new();
         for index in 0..due.loads.len() {
@@ -225,31 +277,16 @@ impl Turns<'_> {
                     must.push(when.clone());
                 }
             }
-            let mut values = Vec::new();
-            for (id, before) in due.loads[index].surely.clone() {
+            let mut inputs = Vec::new();
+            for (id, before) in due.loads[index].inputs.clone() {
                 let now = self.m().cell(&scope, id);
                 if !now.is_same(&before) {
-                    must.push(!self.m().equal(&now, &before));
+                    let ty = self.component().cells[id].ty;
+                    must.push(self.differs(&now, &before, ty));
                 }
-                values.push((id, now));
+                inputs.push((id, now, before));
             }
-            let load = &due.loads[index];
-            let is_touched = touched
-                .iter()
-                .any(|(home, id)| home.id() == scope.id() && load.maybe.contains(id));
-            let program = self.case.machine.program;
-            let reads_service = load.maybe.iter().any(|id| {
-                let cells = &program.comps[scope.instance().comp].cells;
-                matches!(cells[*id].kind, CellKind::Service(..) | CellKind::Context(_))
-            });
-            let mut when = Formula::or(must);
-            if is_touched {
-                when = when | self.perhaps("whether something that a load reads has changed");
-            } else if reads_service {
-                let may = self.perhaps("whether something that a load reads has changed");
-                when = when | (may & &others);
-            }
-            when = self.m().path.clone() & when;
+            let when = self.m().path.clone() & Formula::or(must);
             if !self.is_possible(&when) {
                 continue;
             }
@@ -257,12 +294,9 @@ impl Turns<'_> {
             if only_look {
                 continue;
             }
-            let mut surely = Vec::new();
-            for ((id, now), (_, before)) in values.into_iter().zip(due.loads[index].surely.clone())
-            {
-                surely.push((id, self.m().join(&when, now, before)));
-            }
-            due.loads[index].surely = surely;
+            let inputs = inputs.into_iter();
+            let inputs = inputs.map(|(id, now, before)| (id, self.m().join(&when, now, before)));
+            due.loads[index].inputs = inputs.collect();
             self.only_if(&when, |t| {
                 t.cancel(RootCode::Load(cell), &scope);
                 t.m().set_cell(&scope, cell, Value::case(0, Vec::new()));
@@ -271,6 +305,16 @@ impl Turns<'_> {
         }
         // What starting a load has set isn't a change of what they read, unless a load reads another one.
         Formula::or(any)
+    }
+
+    /// Whether a value counts as another one than before.
+    fn differs(&mut self, now: &Value, before: &Value, ty: TyId) -> Formula {
+        let mut differs = !self.m().equal(now, before);
+        if self.m().has_floats(ty, 0) {
+            // `0.0` and `-0.0` are equal, but not identical.
+            differs = differs | self.perhaps("whether a number has changed its sign");
+        }
+        differs
     }
 
     /// What components inside do by themselves.
@@ -393,7 +437,7 @@ impl Turns<'_> {
     }
 }
 
-fn strip_await(e: &mosaic_ir::Expr) -> &mosaic_ir::Expr {
+fn strip_await(e: &Expr) -> &Expr {
     match &e.kind {
         mosaic_ir::ExprKind::Await(inner) => inner,
         _ => e,
@@ -411,27 +455,32 @@ fn finds_defer(program: &mosaic_ir::Program, code: Any<'_>) -> bool {
 }
 
 impl Machine<'_> {
-    /// Whether values of a type have numbers with a sign for zero.
-    fn has_floats(&self, ty: TyId) -> bool {
-        !matches!(
-            self.base(ty),
-            Ty::Bool | Ty::Int(_) | Ty::Str | Ty::Char | Ty::Color | Ty::Void
-        ) && !self.is_plain_enum(ty)
-    }
-
-    fn is_plain_enum(&self, ty: TyId) -> bool {
+    /// Whether values of a type may have numbers with a sign for zero.
+    fn has_floats(&self, ty: TyId, depth: usize) -> bool {
+        let has = |ty: &TyId| self.has_floats(*ty, depth + 1);
+        // Types of the program can have parameters. What they stand for here is written in the type of the value.
+        let has_part = |ty: &TyId, args: &[TyId]| match self.program.types.get(*ty) {
+            Ty::Param(index, _) => args.get(*index as usize).is_none_or(has),
+            _ => has(ty),
+        };
+        if depth > MOST_DEPTH {
+            return true;
+        }
         match self.base(ty) {
-            Ty::Enum(id, _) => {
-                let cases = &self.program.enums[*id].cases;
-                let mut parts = cases.iter().flat_map(|case| case.payload.iter());
-                parts.all(|(_, ty)| {
-                    matches!(
-                        self.base(*ty),
-                        Ty::Bool | Ty::Int(_) | Ty::Str | Ty::Char | Ty::Color
-                    )
-                })
+            Ty::Bool | Ty::Int(_) | Ty::Str | Ty::Char | Ty::Color | Ty::Void | Ty::Never => false,
+            Ty::Optional(item) | Ty::List(item) | Ty::Set(item) => has(item),
+            Ty::Map(key, item) => has(key) || has(item),
+            Ty::Tuple(parts) => parts.iter().any(has),
+            Ty::Struct(id, args) => {
+                let mut fields = self.program.structs[*id].fields.iter();
+                fields.any(|field| has_part(&field.ty, args))
             }
-            _ => false,
+            Ty::Enum(id, args) => {
+                let cases = self.program.enums[*id].cases.iter();
+                let mut parts = cases.flat_map(|case| &case.payload);
+                parts.any(|(_, ty)| has_part(ty, args))
+            }
+            _ => true,
         }
     }
 }

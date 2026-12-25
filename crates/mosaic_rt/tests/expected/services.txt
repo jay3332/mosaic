@@ -4,7 +4,6 @@ storage removed: none
 random: 0.236456 0.369271
 clock: 1700000000000, offset 3600000, time 0
 upper: STRASSE
-> finish
 write: ok
 write bytes: ok
 read: Grüße
@@ -22,7 +21,6 @@ share: 1
 chosen: 0
 > wait 40
 frame: 1
-> finish
 get: 200
   header: yes, no
   body: Grüße

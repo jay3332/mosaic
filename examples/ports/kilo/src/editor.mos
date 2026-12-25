@@ -1,0 +1,329 @@
+//! The editor without its looks: what every key does with the text, the cursor and the window.
+
+import buffer.{Buffer, Place}
+import screen.{cell_at, scrolled}
+import search.{Search}
+import syntax.{syntax_for}
+
+/// How much text the window has room for.
+export struct Room {
+  lines: int
+  columns: int
+}
+
+export struct Editor {
+  buffer: Buffer
+  cursor: Place = Place(0, 0)
+  /// The first row that is shown.
+  top: int = 0
+  /// The first cell of the rows that is shown.
+  left: int = 0
+  search: Search? = none
+
+  /// The cell of its row that the cursor stands on.
+  computed cursor_cell: int = cell_at(buffer.line(cursor.row), cursor.column)
+
+  /// Moves the window as little as possible, so that the cursor is in it.
+  mutating func follow(room: Room) {
+    top = scrolled(top, to: cursor.row, size: room.lines)
+    left = scrolled(left, to: cursor_cell, size: room.columns)
+  }
+
+  /// What is typed or pasted goes into the text, or into the query.
+  mutating func write(text: string, room: Room) {
+    if let now = search {
+      look(now.longer(text, buffer.rows), room)
+    } else {
+      cursor = buffer.insert(text, cursor)
+      follow(room)
+    }
+  }
+
+  mutating func start_search() { search = Search(cursor: cursor, top: top, left: left) }
+
+  /// Shows what a search has found in the first line of the window.
+  mutating func look(next: Search, room: Room) {
+    search = next
+    if let place = next.found {
+      cursor = place
+      top = place.row
+      left = 0
+      follow(room)
+    }
+  }
+
+  /// What a key does that types nothing. `false` if it does nothing.
+  mutating func press(key: NamedKey, room: Room) -> bool {
+    if let now = search { return press_in_search(key, now, room) }
+    match key {
+      case enter => cursor = buffer.break_row(cursor)
+      case tab => cursor = buffer.insert("\t", cursor)
+      case backspace | delete => cursor = buffer.remove_before(cursor)
+      case left => cursor = buffer.step(cursor, .left)
+      case right => cursor = buffer.step(cursor, .right)
+      case up => cursor = buffer.step(cursor, .up)
+      case down => cursor = buffer.step(cursor, .down)
+      case page_up => cursor = buffer.page(cursor, .up, top, room.lines)
+      case page_down => cursor = buffer.page(cursor, .down, top, room.lines)
+      case home => cursor = Place(cursor.row, 0)
+      case end => cursor = Place(cursor.row, buffer.line(cursor.row).count)
+      case _ => return false
+    }
+    follow(room)
+    return true
+  }
+
+  mutating func press_in_search(key: NamedKey, now: Search, room: Room) -> bool {
+    match key {
+      case backspace | delete => look(now.shorter(buffer.rows), room)
+      case right | down => look(now.next(buffer.rows, step: 1), room)
+      case left | up => look(now.next(buffer.rows, step: -1), room)
+      case enter => search = none
+      case escape {
+        cursor = now.cursor
+        top = now.top
+        left = now.left
+        search = none
+      }
+      // Would take the keyboard somewhere else.
+      case tab {}
+      case _ => return false
+    }
+    return true
+  }
+}
+
+const room = Room(lines: 4, columns: 10)
+
+func opened(text: string) -> Editor = Editor(buffer: Buffer.from(text, syntax_for("a.c")))
+
+test "writes a small program" {
+  var e = opened("")
+  e.write("int main() {", room)
+  e.press(.enter, room)
+  e.press(.tab, room)
+  e.write("return 0", room)
+  e.press(.backspace, room)
+  e.write("1;", room)
+  e.press(.enter, room)
+  e.write("}", room)
+  expect e.buffer.text() == "int main() {\n\treturn 1;\n}\n"
+  expect e.cursor == Place(2, 1)
+}
+
+test "a paste is one change" {
+  var e = opened("ab\n")
+  e.press(.right, room)
+  e.write("1\n2\n3\n4\n5", room)
+  expect e.buffer.text() == "a1\n2\n3\n4\n5b\n"
+  expect e.cursor == Place(4, 1) && e.top == 1 && e.buffer.changes == 1
+}
+
+test "the window follows the cursor" {
+  var e = opened("0123456789abcdef\n" + "x\n".repeated(9))
+  e.press(.end, room)
+  expect e.cursor == Place(0, 16) && e.left == 7
+  for _ in 0..<9 { e.press(.left, room) }
+  expect e.cursor.column == 7 && e.left == 7
+  e.press(.left, room)
+  expect e.left == 6
+  for _ in 0..<4 { e.press(.down, room) }
+  expect e.cursor == Place(4, 1) && e.top == 1 && e.left == 1
+  e.press(.home, room)
+  expect e.left == 0
+  // A smaller window keeps the cursor where it is, and moves.
+  e.follow(Room(lines: 2, columns: 10))
+  expect e.cursor == Place(4, 0) && e.top == 3
+}
+
+test "the cursor goes by cells behind tabs" {
+  var e = opened("\t\tab\n")
+  e.press(.end, room)
+  expect e.cursor_cell == 17 && e.left == 8
+}
+
+test "Page Down leaves the text, and typing there adds the rows" {
+  var e = opened("a\nb")
+  e.press(.page_down, room)
+  expect e.cursor == Place(3, 0) && e.top == 0
+  let before = e.buffer
+  e.press(.enter, room)
+  e.press(.backspace, room)
+  expect e.buffer == before
+  e.write("e", room)
+  expect e.buffer.text() == "a\nb\n\ne\n"
+}
+
+test "keys in an empty file" {
+  var e = opened("")
+  let before = e
+  let keys: List<NamedKey> = [.left, .right, .up, .down, .home, .end, .page_up, .backspace, .delete]
+  for key in keys { e.press(key, room) }
+  e.start_search()
+  e.write("a", room)
+  e.press(.down, room)
+  e.press(.enter, room)
+  expect e == before
+  // The row is there now, and the cursor is below it.
+  e.press(.enter, room)
+  expect e.buffer.text() == "\n" && e.cursor == Place(1, 0)
+}
+
+test "a window with a single cell" {
+  let room = Room(lines: 1, columns: 1)
+  var e = opened("ab\ncd\n")
+  e.press(.page_down, room)
+  expect e.cursor == Place(1, 0) && e.top == 1
+  e.press(.end, room)
+  expect e.cursor == Place(1, 2) && e.left == 2
+  e.press(.page_up, room)
+  expect e.cursor == Place(0, 2) && e.top == 0
+}
+
+test "Escape ends a search where it began, and Enter where it is" {
+  var e = opened("one\ntwo\nthree\nfour\nfive\nsix\n")
+  e.press(.down, room)
+  e.press(.right, room)
+  let before = e
+  e.start_search()
+  e.write("fi", room)
+  // What is found stands in the first line of the window.
+  expect e.cursor == Place(4, 0) && e.top == 4
+  e.press(.escape, room)
+  expect e == before
+  e.start_search()
+  e.write("fi", room)
+  e.press(.enter, room)
+  expect e.search == none && e.cursor == Place(4, 0)
+  expect e.buffer == before.buffer
+}
+
+test "a search shows the start of the rows" {
+  var e = opened("0123456789abcdef\nabc\n")
+  e.press(.end, room)
+  e.start_search()
+  e.write("ab", room)
+  expect e.cursor == Place(0, 10) && e.left == 1
+  e.press(.down, room)
+  expect e.cursor == Place(1, 0) && e.left == 0
+  e.press(.up, room)
+  e.press(.up, room)
+  expect e.cursor == Place(1, 0)
+}
+
+test "a search that finds nothing stays where it is" {
+  var e = opened("one\ntwo\n")
+  e.start_search()
+  e.write("two", room)
+  e.write("x", room)
+  expect e.cursor == Place(1, 0) && e.search?.query == "twox"
+  e.press(.down, room)
+  expect e.cursor == Place(1, 0)
+  e.press(.backspace, room)
+  e.press(.down, room)
+  expect e.cursor == Place(1, 0) && e.search?.found == Place(1, 0)
+}
+
+test "keys that mean nothing are left to others" {
+  var e = opened("a\n")
+  expect !e.press(.escape, room)
+  expect !e.press(.insert, room)
+  e.start_search()
+  expect !e.press(.page_down, room)
+  expect e.press(.tab, room)
+}
+
+// The ends were worked out with a model of the logic in `kilo.c`, which was written while reading it. `<>^v` are arrows, `P` and `N` are
+// Page Up and Page Down, `~` is Enter and `#` is Backspace. The four numbers are the row and column of the cursor, `top` and `left`.
+test "the same keys end in the same place as in the original" {
+  let room = Room(lines: 4, columns: 12)
+  let keys: Map<char, NamedKey> = [
+    '<': .left,
+    '>': .right,
+    '^': .up,
+    'v': .down,
+    'P': .page_up,
+    'N': .page_down,
+    '~': .enter,
+    '#': .backspace,
+  ]
+  for (start, typed, (row, column, top, left), text) in [
+    ("", "v>>#####~~yz>#P^#####xxxx^^<x<<<<", (0, 0, 0, 0), "xxxxx\n\nyz\n"),
+    ("one\n", "P<<<<xx>><<<<>xvvP^^^yzxxyzNNNN", (3, 0, 0, 0), "yzxxyzxxxone\n"),
+    (
+      "one\ntwo and more\n\nfour\n",
+      "~xyzyz>>>>NNNN    >>>>^^^^^xNNN",
+      (6, 0, 3, 0),
+      "\nxxyzyzone\ntwo and more\n\nfour\n    \n",
+    ),
+    (
+      "\tif (x) {\n\t\ty(1, 2);\n\t}\n}\n",
+      "<<<<PP##NNxxxxNNNNNN##~~~P NvN",
+      (8, 0, 5, 0),
+      "\tif (x) {\n \t\ty(1, 2);\n\t}\n}\nxxxx\n\n\n\n",
+    ),
+    (
+      "a long row that is wider than the window\nshort\nanother row that is too wide\n",
+      "xxxx>x<<<<N<xx^^^^xxxxyzyzyzyz",
+      (0, 17, 0, 6),
+      "xxxxaxxxxyzyzyzyzx long row that is wider than the window\nshort\nanother row that is too widexx\n",
+    ),
+    ("one\n", "##yzNN>yz#^>#>>>>>^^^^P^^^^^xxxx", (0, 4, 0, 0), "xxxxyzone\n\ny\n"),
+    (
+      "one\ntwo and more\n\nfour\n",
+      "<<~~PNNNN^N##    >yz~>>>>^^^^~~",
+      (7, 0, 5, 0),
+      "\n\none\ntwo and more\n\n\n\nfour\n    \nyz\n\n",
+    ),
+    (
+      "a long row that is wider than the window\nshort\nanother row that is too wide\n",
+      " <<<<>yzyzyzyz>v~NN>#xxxxyzPPPP",
+      (0, 6, 0, 0),
+      " yzyzyzyza long row that is wider than the window\nshort\n\nanother row that is too wide\nxxxxyz\n",
+    ),
+    (
+      "one\ntwo and more\n\nfour\n",
+      "x^~~^^^^>NNNNN>#~~~~##    #Nvv",
+      (11, 0, 8, 0),
+      "x\n\none\ntwo and more\n\nfour\n\n\n\n\n   \n",
+    ),
+    (
+      "\tif (x) {\n\t\ty(1, 2);\n\t}\n}\n",
+      "~~<<v<<vvvv<yzyzyzyz~~~~NN<<<^",
+      (7, 0, 7, 0),
+      "\n\n\tif (x) {\n\t\ty(1, 2);yzyzyzyz\n\n\n\n\n\t}\n}\n",
+    ),
+  ] {
+    var e = opened(start)
+    for c in typed {
+      if let key = keys[c] { e.press(key, room) } else { e.write("$c", room) }
+    }
+    expect e.buffer.text() == text
+    expect e.cursor == Place(row, column) && e.top == top && e.left == left
+  }
+}
+
+// Thousands of keys in the order of a small generator. Whatever they do, the comments are those of a file that is read again,
+// and the cursor is in the text and in the window.
+test "any keys" {
+  let keys: List<NamedKey> =
+    [.enter, .backspace, .delete, .left, .right, .up, .down, .page_up, .page_down, .home, .end, .escape, .tab]
+  let texts = ["/*", "*/", "//", "\"", "x", "1", " ", "/* a\nb */", "\n"]
+  var seed = 1
+  var e = opened("/* a\nb\n*/ c\n\n\tint d;\n")
+  for _ in 0..<2000 {
+    seed = (seed * 75 + 74) % 65537
+    let which = seed % 40
+    if which < texts.count {
+      e.write(texts[which], room)
+    } else if which == 39 && e.search == none {
+      e.start_search()
+    } else {
+      e.press(keys[which % keys.count], room)
+    }
+    expect e.buffer.rows == Buffer.from(e.buffer.text(), syntax_for("a.c")).rows
+    expect e.cursor.column in 0..e.buffer.line(e.cursor.row).count
+    expect e.cursor.row in e.top..<e.top + room.lines
+    expect e.cursor_cell in e.left..<e.left + room.columns
+  }
+}

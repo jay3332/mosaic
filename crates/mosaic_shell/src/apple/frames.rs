@@ -4,14 +4,14 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use objc2::encode::{Encode, Encoding};
-use objc2::rc::Retained;
 use objc2::{msg_send, sel};
-use objc2_foundation::{NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes};
-use objc2_quartz_core::{CADisplayLink, CALayer};
+use objc2_foundation::NSObjectProtocol;
+use objc2_quartz_core::CALayer;
 
 use super::now;
 use super::run_loop::Wake;
 use super::surface::Screen;
+use super::system::link::Link;
 use crate::app::{PixelFormat, Target};
 use crate::geometry::{Damage, Metrics};
 use crate::options::{Presentation, WindowId};
@@ -27,8 +27,8 @@ pub(super) struct Frames {
     urgent: Cell<bool>,
     /// Nobody can see them.
     stopped: Cell<bool>,
-    /// Calls the window with every picture of the display. Not there before macOS 14.
-    link: RefCell<Option<Retained<CADisplayLink>>>,
+    /// Asks for every picture of the display. Not there before macOS 14.
+    link: RefCell<Option<Link>>,
     /// When the last one was drawn, and for when.
     last: Cell<(f64, f64)>,
     screen: RefCell<Option<Screen>>,
@@ -49,11 +49,11 @@ impl Frames {
         }
     }
 
-    /// Shows them in a layer inside this one, if they are pixels.
+    /// Shows them in a layer inside this one, if they are pixels. If they aren't any more, the last ones stay until there is something else.
     pub(super) fn set_layer(&self, parent: &CALayer, opaque: bool) {
-        let is_pixels = self.presentation.get() == Presentation::Pixels;
-        self.screen
-            .replace(is_pixels.then(|| Screen::new(parent, opaque)));
+        if self.presentation.get() == Presentation::Pixels {
+            self.screen.replace(Some(Screen::new(parent, opaque)));
+        }
     }
 
     /// From the next one on. The layer has to be set again.
@@ -62,12 +62,7 @@ impl Frames {
         self.invalidate();
     }
 
-    pub(super) fn set_link(&self, link: Retained<CADisplayLink>) {
-        // SAFETY: a valid link. Common modes include those in which the user drags or resizes something.
-        unsafe {
-            link.setPaused(true);
-            link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
-        }
+    pub(super) fn set_link(&self, link: Link) {
         self.link.replace(Some(link));
     }
 
@@ -84,12 +79,15 @@ impl Frames {
             );
         }
         let most = most.max(60.0);
-        if let Some(link) = &*self.link.borrow()
-            && link.respondsToSelector(sel!(setPreferredFrameRateRange:))
-        {
-            // SAFETY: the method exists and has this type.
-            let () =
-                unsafe { msg_send![link, setPreferredFrameRateRange: Rates(60.0, most, most)] };
+        if let Some(link) = &*self.link.borrow() {
+            link.with(move |link| {
+                if link.respondsToSelector(sel!(setPreferredFrameRateRange:)) {
+                    // SAFETY: the method exists and has this type.
+                    let () = unsafe {
+                        msg_send![link, setPreferredFrameRateRange: Rates(60.0, most, most)]
+                    };
+                }
+            });
         }
     }
 
@@ -118,15 +116,13 @@ impl Frames {
     pub(super) fn end(&self) {
         self.stop(true);
         if let Some(link) = self.link.take() {
-            // SAFETY: a valid link.
-            unsafe { link.invalidate() };
+            link.end();
         }
     }
 
     fn pause(&self, on: bool) {
         if let Some(link) = &*self.link.borrow() {
-            // SAFETY: a valid link.
-            unsafe { link.setPaused(on) };
+            link.pause(on);
         }
     }
 
@@ -154,6 +150,12 @@ impl Frames {
                 .is_none()
                 .then(|| self.last.get().0 + period)
         }
+    }
+
+    /// When the picture will be seen that the display has asked for since the last call.
+    #[cfg(target_os = "macos")]
+    pub(super) fn asked(&self) -> Option<f64> {
+        self.link.borrow().as_ref()?.take()
     }
 
     /// The display is ready for another picture. Whether one is wanted; if not, it stops asking.
@@ -202,7 +204,11 @@ impl Frames {
                     time,
                     previous: None,
                 };
-                app.frame(shell, self.window, target);
+                let shown = app.frame(shell, self.window, target);
+                if shown != Damage::NONE {
+                    // Together with the first picture of the graphics processor.
+                    self.screen.replace(None);
+                }
                 return;
             }
             let drawing = self

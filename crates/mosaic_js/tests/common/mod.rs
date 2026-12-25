@@ -10,9 +10,10 @@ pub mod values;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// A folder for the files of one test, empty at first.
+/// A folder for the files of one test, empty at first. `RUN=2` gives other ones, for the same test at the same time.
 pub fn folder(name: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let run = std::env::var("RUN").unwrap_or_default();
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name.to_owned() + &run);
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("a folder for a test");
     folder

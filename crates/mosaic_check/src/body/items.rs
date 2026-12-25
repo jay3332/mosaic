@@ -10,7 +10,7 @@ use super::{Body, Frame, LocalName, Ret, Want};
 use crate::checker::{Checker, GlobalState, Mention};
 use crate::decl::{DefaultOf, FuncInfo, ModuleId, Owner, Source, TypeParams};
 use crate::effects::Effect;
-use crate::index::Meaning;
+use crate::index::{DefinitionKind, Meaning};
 use crate::members::Env;
 use crate::syms::sym;
 
@@ -24,14 +24,25 @@ impl<'a> Checker<'a> {
         }
         self.service_cells_without_types();
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
-            self.function_body(id);
+            if self.is_stopped() {
+                return;
+            }
+            if self.is_looked_at(self.funcs[id].module) {
+                self.function_body(id);
+            }
         }
         for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
-            self.global(id);
+            if self.is_looked_at(self.globals[id].module) {
+                self.global(id);
+            }
         }
+        self.parameters_without_code();
         self.all_defaults();
         for id in (0..self.contexts.len()).map(|i| mosaic_ir::ContextId(i as u32)) {
             let place = self.contexts[id];
+            if !self.is_looked_at(place.module) {
+                continue;
+            }
             let ty = self.program.contexts[id].ty;
             let env = Env::module(place.module);
             let (code, effects, _) = self.constant_code(&place.ast.default, Some(ty), env, None);
@@ -41,9 +52,31 @@ impl<'a> Checker<'a> {
         self.private_types_of_constants();
     }
 
+    /// Defines the parameters of functions that have no body here, for editors. Those of others are defined with their code.
+    fn parameters_without_code(&mut self) {
+        for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
+            let info = &self.funcs[id];
+            let has_code = info.source.func().is_none_or(|ast| ast.body.is_some());
+            if has_code || !self.is_looked_at(info.module) {
+                continue;
+            }
+            let Some(sig) = info.sig.clone() else {
+                continue;
+            };
+            for param in sig.params.iter().filter(|p| !p.span.is_empty()) {
+                let kind = DefinitionKind::Param;
+                let def = self.index.define(param.name, kind, param.span, None, None);
+                self.index.definitions[def].meaning = Meaning::Type(param.ty);
+            }
+        }
+    }
+
     /// Finds the types of states and computed values of services whose types aren't written, for the code that uses them.
     fn service_cells_without_types(&mut self) {
         for id in (0..self.services.len()).map(|i| mosaic_ir::ServiceId(i as u32)) {
+            if !self.is_looked_at(self.services[id].place.module) {
+                continue;
+            }
             for cell in 0..self.program.services[id].cells.len() as u32 {
                 self.service_cell_type(id, cell);
             }

@@ -11,7 +11,8 @@ fn whole() -> Script {
     let mut script = Script::default();
     let mut runtime = Runtime::with(Parts::all());
     for (_, text) in MODULES {
-        for item in read::module(text, &mut mosaic_js::js::Vars::default()).expect("it can be read") {
+        for item in read::module(text, &mut mosaic_js::js::Vars::default()).expect("it can be read")
+        {
             let name: &'static str = item.name.as_str().to_owned().leak();
             let var = runtime.var(&mut script.vars, name);
             script.exports.push((var, Symbol::new(name)));
@@ -43,9 +44,17 @@ fn survives_reading_and_writing() {
         for (module, _) in MODULES {
             put(&format!("src/{module}.js"), "export * from '../all.mjs';");
         }
-        for file in ["value.node.mjs", "ownership.node.mjs", "check.js", "reference.json"] {
+        for file in [
+            "value.node.mjs",
+            "ownership.node.mjs",
+            "check.js",
+            "reference.json",
+        ] {
             let from = common::runtime().join("tests").join(file);
-            put(&format!("tests/{file}"), &std::fs::read_to_string(from).unwrap());
+            put(
+                &format!("tests/{file}"),
+                &std::fs::read_to_string(from).unwrap(),
+            );
         }
         put(
             "run.mjs",
@@ -56,7 +65,11 @@ fn survives_reading_and_writing() {
              if (failed.length || n < 20) { console.log(n, failed.join('\\n')); process.exit(1) }\n\
              console.log(n, 'tests');",
         );
-        println!("{name}: {} bytes, {}", text.code.len(), common::node(&folder, "run.mjs", &[]));
+        println!(
+            "{name}: {} bytes, {}",
+            text.code.len(),
+            common::node(&folder, "run.mjs", &[])
+        );
     }
 }
 

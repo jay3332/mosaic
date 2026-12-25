@@ -4,9 +4,11 @@
 use mosaic_ir::{builder::*, *};
 
 use self::acting::{Acting, acting};
+use self::library::{Library, Types, library};
 use super::generate::Rng;
 
 mod acting;
+mod library;
 
 type T = TypeTable;
 
@@ -15,43 +17,6 @@ pub struct Numbers {
     pub program: Program,
     pub comp: CompId,
     pub starts: Vec<FuncId>,
-}
-
-/// Functions that every program has.
-struct Library {
-    count: FuncId,
-    at: FuncId,
-    get: FuncId,
-    push: FuncId,
-    insert: FuncId,
-    remove: FuncId,
-    slice: FuncId,
-    concat: FuncId,
-    concat_pairs: FuncId,
-    byte: FuncId,
-    clamped: FuncId,
-    saturating: FuncId,
-    wrapping: FuncId,
-    min: FuncId,
-    max: FuncId,
-    clamp: FuncId,
-    is_empty: FuncId,
-    pop: FuncId,
-    index_of: FuncId,
-    fill: FuncId,
-    small: RefinedId,
-}
-
-struct Types {
-    ints: TyId,
-    maybe: TyId,
-    small: TyId,
-    maybe_small: TyId,
-    maybe_byte: TyId,
-    byte: TyId,
-    grid: TyId,
-    step: TyId,
-    pairs: TyId,
 }
 
 #[derive(Clone, Copy)]
@@ -84,8 +49,20 @@ pub fn numbers(seed: u64) -> Numbers {
     let ints = b.list(T::INT);
     let maybe = b.optional(T::INT);
     let pair = b.tuple(&[T::INT, T::INT]);
-    let grid = b.strukt("Grid", &[], &[("width", T::INT), ("height", T::INT), ("cells", ints)]);
-    let step = b.enumeration("Step", &[], &[("stay", &[]), ("go", &[T::INT]), ("jump", &[T::INT, T::INT])]);
+    let grid = b.strukt(
+        "Grid",
+        &[],
+        &[("width", T::INT), ("height", T::INT), ("cells", ints)],
+    );
+    let step = b.enumeration(
+        "Step",
+        &[],
+        &[
+            ("stay", &[]),
+            ("go", &[T::INT]),
+            ("jump", &[T::INT, T::INT]),
+        ],
+    );
     let is_small = b.func("is_small", &[("x", T::INT)], T::BOOL, |f| {
         both(at_least(f.param(0), 0), lt(f.param(0), int(10)))
     });
@@ -115,10 +92,24 @@ pub fn numbers(seed: u64) -> Numbers {
         (b.state(comp, "at", int(rng.below(3) as i32)), T::INT, true),
     ];
     let start = b.code(|f| f.list(T::INT, vec![int(1), int(2), int(3)]));
-    cells.push((b.cell(comp, "items", ints, CellKind::State(start)), ints, true));
+    cells.push((
+        b.cell(comp, "items", ints, CellKind::State(start)),
+        ints,
+        true,
+    ));
     let items = cells[2].0;
     let size = b.code(|f| f.call(lib.count, vec![cell(items, ints)]));
-    cells.push((b.cell(comp, "size", T::INT, CellKind::Computed(size)), T::INT, false));
+    cells.push((
+        b.cell(comp, "size", T::INT, CellKind::Computed(size)),
+        T::INT,
+        false,
+    ));
+    let next = b.code(|f| f.call(lib.saturating, vec![cell(cells[0].0, T::INT), int(1)]));
+    cells.push((
+        b.cell(comp, "next", T::INT, CellKind::Computed(next)),
+        T::INT,
+        false,
+    ));
     let acting = acting(&mut b, &lib, &t, comp, &cells);
 
     let mut funcs: Vec<FuncId> = Vec::new();
@@ -170,7 +161,6 @@ pub fn numbers(seed: u64) -> Numbers {
     }
 }
 
-
 fn at_least(a: Expr, least: i32) -> Expr {
     binary(BinaryOp::Ge, a, int(least))
 }
@@ -195,98 +185,16 @@ fn number(value: i32) -> Const {
     Const::Int(value.into())
 }
 
-fn library(b: &mut Builder, t: &Types, small: RefinedId) -> Library {
-    let (ints, maybe) = (t.ints, t.maybe);
-    let list = ("self", ints);
-    let count = b.intrinsic("list.count", &[list], T::INT);
-    let at = b.intrinsic("list.at", &[list, ("index", T::INT)], T::INT);
-    let get = b.intrinsic("list.get", &[list, ("index", T::INT)], maybe);
-    let push = b.intrinsic("list.push", &[list, ("item", T::INT)], T::VOID);
-    let insert = b.intrinsic("list.insert", &[list, ("item", T::INT), ("at", T::INT)], T::VOID);
-    let remove = b.intrinsic("list.remove", &[list, ("at", T::INT)], T::INT);
-    let slice = b.intrinsic("list.slice", &[list, ("start", T::INT), ("end", T::INT)], ints);
-    let concat = b.intrinsic("list.concat", &[list, ("other", ints)], ints);
-    let pairs = t.pairs;
-    let concat_pairs = b.intrinsic("list.concat", &[("self", pairs), ("other", pairs)], pairs);
-    let byte = b.intrinsic("uint8.from", &[("value", T::INT)], t.maybe_byte);
-    let clamped = b.intrinsic("uint8.clamped", &[("value", T::INT)], t.byte);
-    let two = [("a", T::INT), ("b", T::INT)];
-    let saturating = b.intrinsic("saturating_add", &two, T::INT);
-    let wrapping = b.intrinsic("wrapping_mul", &two, T::INT);
-    let least = |f: &mut Body<'_>, op| {
-        if_else(binary(op, f.param(0), f.param(1)), f.param(0), f.param(1))
-    };
-    let min = b.func("min", &two, T::INT, |f| least(f, BinaryOp::Lt));
-    let max = b.func("max", &two, T::INT, |f| least(f, BinaryOp::Gt));
-    let three = [("x", T::INT), ("low", T::INT), ("high", T::INT)];
-    let clamp = b.func("clamp", &three, T::INT, |f| {
-        let top = f.call(min, vec![f.param(0), f.param(2)]);
-        f.call(max, vec![top, f.param(1)])
-    });
-    let is_empty = b.func("is_empty", &[list], T::BOOL, |f| {
-        eq(f.call(count, vec![f.param(0)]), int(0))
-    });
-    let pop = b.declare("pop", &[list], maybe);
-    for f in [push, insert, remove, pop] {
-        b.program.funcs[f].inout_self = true;
-    }
-    b.define(pop, |f| {
-        let last = sub(f.call(count, vec![f.param(0)]), int(1));
-        let gone = f.call_mut(remove, LocalId(0), vec![last]);
-        let gone = f.some(gone);
-        if_else(f.call(is_empty, vec![f.param(0)]), make(ExprKind::None, maybe), gone)
-    });
-    let index_of = b.func("index_of", &[list, ("item", T::INT)], maybe, |f| {
-        let i = f.name("i", T::INT);
-        let found = eq(f.call(at, vec![f.param(0), f.get(i)]), f.param(1));
-        let some = f.some(f.get(i));
-        let end = f.call(count, vec![f.param(0)]);
-        let find = if_only(found, steps(vec![ret(some)]));
-        block(
-            vec![for_range(i, int(0), end, vec![discard(find)])],
-            make(ExprKind::None, maybe),
-        )
-    });
-    let fill = b.func("fill", &[("n", T::INT)], ints, |f| {
-        let none = make(ExprKind::List(vec![]), ints);
-        let (out, declare) = f.var("out", none);
-        let i = f.name("i", T::INT);
-        let more = f.call_mut(push, out, vec![f.get(i)]);
-        let end = if_else(lt(f.param(0), int(9)), f.param(0), int(9));
-        block(vec![declare, for_range(i, int(0), end, vec![discard(more)])], f.get(out))
-    });
-    Library {
-        count,
-        at,
-        get,
-        push,
-        insert,
-        remove,
-        slice,
-        concat,
-        concat_pairs,
-        byte,
-        clamped,
-        saturating,
-        wrapping,
-        min,
-        max,
-        clamp,
-        is_empty,
-        pop,
-        index_of,
-        fill,
-        small,
-    }
-}
-
 impl Gen<'_, '_> {
     fn small_int(&mut self) -> Expr {
         int(*self.rng.pick(&[0, 0, 1, 1, 2, 3, 5, 8, -1, -3]))
     }
 
     fn var_of(&mut self, ty: TyId, is_mutable: bool) -> Option<Var> {
-        let found = self.vars.iter().filter(|v| v.ty == ty && (v.is_mutable || !is_mutable));
+        let found = self
+            .vars
+            .iter()
+            .filter(|v| v.ty == ty && (v.is_mutable || !is_mutable));
         let found: Vec<Var> = found.copied().collect();
         // Mostly the latest ones, which are about what is going on.
         let count = found.len().min(4);
@@ -314,7 +222,11 @@ impl Gen<'_, '_> {
     }
 
     fn know(&mut self, id: LocalId, ty: TyId) {
-        self.vars.push(Var { id, ty, is_mutable: false });
+        self.vars.push(Var {
+            id,
+            ty,
+            is_mutable: false,
+        });
     }
 
     fn list(&mut self) -> Expr {
@@ -328,7 +240,9 @@ impl Gen<'_, '_> {
         {
             return self.f.field(self.f.get(grid.id), 2);
         }
-        let v = self.var_of(self.t.ints, false).expect("a list is a parameter");
+        let v = self
+            .var_of(self.t.ints, false)
+            .expect("a list is a parameter");
         self.f.get(v.id)
     }
 
@@ -409,13 +323,16 @@ impl Gen<'_, '_> {
             };
         }
         let d = depth - 1;
-        match self.rng.below(21) {
+        match self.rng.below(22) {
             0..=2 => add(self.int(d), self.small_int()),
             3 => sub(self.int(d), self.int(d)),
             4 => sub(self.int(d), self.small_int()),
             5 => add(self.int(d), self.int(d)),
             6 => {
-                let op = *self.rng.pick(&[BinaryOp::Mul, BinaryOp::Div, BinaryOp::Rem, BinaryOp::Rem]);
+                let op =
+                    *self
+                        .rng
+                        .pick(&[BinaryOp::Mul, BinaryOp::Div, BinaryOp::Rem, BinaryOp::Rem]);
                 let by = *self.rng.pick(&[2, 3, 7, 10, -2, 1]);
                 binary(op, self.int(d), int(by))
             }
@@ -428,7 +345,8 @@ impl Gen<'_, '_> {
                     BinaryOp::Div,
                     BinaryOp::Rem,
                 ]);
-                binary(op, self.int(d), self.int(d))
+                let by = if self.rng.chance(50) { 0 } else { d };
+                binary(op, self.int(d), self.int(by))
             }
             8 => {
                 let op = *self.rng.pick(&[BinaryOp::Shl, BinaryOp::Shr]);
@@ -446,7 +364,12 @@ impl Gen<'_, '_> {
                 self.f.call(self.lib.clamp, vec![x, low, sub(high, int(1))])
             }
             11 => {
-                let f = *self.rng.pick(&[self.lib.min, self.lib.max, self.lib.saturating, self.lib.wrapping]);
+                let f = *self.rng.pick(&[
+                    self.lib.min,
+                    self.lib.max,
+                    self.lib.saturating,
+                    self.lib.wrapping,
+                ]);
                 let (a, b) = (self.int(d), self.int(d));
                 self.f.call(f, vec![a, b])
             }
@@ -460,7 +383,10 @@ impl Gen<'_, '_> {
                 let value = self.maybe(d);
                 let name = self.name(T::INT);
                 let other = self.int(d);
-                match_on(value, vec![(some(name), self.f.get(name)), (Pattern::None, other)])
+                match_on(
+                    value,
+                    vec![(some(name), self.f.get(name)), (Pattern::None, other)],
+                )
             }
             16 => {
                 let byte = self.int(d);
@@ -473,6 +399,8 @@ impl Gen<'_, '_> {
                 self.f.call(f, args)
             }
             18 => unary(UnaryOp::Neg, self.int(d)),
+            // Between two.
+            21 => binary(BinaryOp::Div, add(self.int(0), self.int(0)), int(2)),
             19 => match self.var_of(self.t.grid, false) {
                 Some(grid) => self.f.field(self.f.get(grid.id), self.rng.below(2) as u32),
                 None => self.small_int(),
@@ -486,7 +414,7 @@ impl Gen<'_, '_> {
 
     fn cond(&mut self, depth: u32) -> Expr {
         let d = depth.saturating_sub(1);
-        match self.rng.below(12) {
+        match self.rng.below(13) {
             0..=3 => {
                 let ops = [
                     BinaryOp::Lt,
@@ -499,6 +427,16 @@ impl Gen<'_, '_> {
                 ];
                 let op = *self.rng.pick(&ops);
                 binary(op, self.int(d), self.int(0))
+            }
+            // Not this one number.
+            12 => {
+                let v = self.var_of(T::INT, false).expect("numbers are parameters");
+                let other = if self.rng.chance(70) {
+                    int(0)
+                } else {
+                    self.small_int()
+                };
+                binary(BinaryOp::Ne, self.f.get(v.id), other)
             }
             // Inside of a list.
             4..=6 => {
@@ -568,7 +506,10 @@ impl Gen<'_, '_> {
                 let then = self.body(depth);
                 let all = if self.rng.chance(50) {
                     let or_else = self.body(depth);
-                    make(ExprKind::If(Box::new(cond), Box::new(then), Some(Box::new(or_else))), T::VOID)
+                    make(
+                        ExprKind::If(Box::new(cond), Box::new(then), Some(Box::new(or_else))),
+                        T::VOID,
+                    )
                 } else {
                     if_only(cond, then)
                 };
@@ -589,7 +530,9 @@ impl Gen<'_, '_> {
             14 | 15 => {
                 let name = self.name(T::INT);
                 let (start, end) = (self.int(0), self.int(1));
-                self.looped(name, T::INT, depth, out, |body| for_range(name, start, end, body));
+                self.looped(name, T::INT, depth, out, |body| {
+                    for_range(name, start, end, body)
+                });
             }
             16 => {
                 let (name, list) = (self.name(T::INT), self.list());
@@ -600,7 +543,10 @@ impl Gen<'_, '_> {
                 let value = self.int(1);
                 let arms = vec![
                     (Pattern::Range(number(0), number(3), true), self.body(depth)),
-                    (Pattern::Or(vec![Pattern::Const(number(-1)), Pattern::Const(number(7))]), self.body(depth)),
+                    (
+                        Pattern::Or(vec![Pattern::Const(number(-1)), Pattern::Const(number(7))]),
+                        self.body(depth),
+                    ),
                     (Pattern::Any, self.body(depth)),
                 ];
                 let mut all = match_on(value, arms);
@@ -663,7 +609,10 @@ impl Gen<'_, '_> {
         out.push(declare);
         let end = self.int(0);
         let (cond, change) = match self.rng.below(6) {
-            0 => (at_least(self.f.get(i), 0), assign_op(BinaryOp::Sub, i, int(1))),
+            0 => (
+                at_least(self.f.get(i), 0),
+                assign_op(BinaryOp::Sub, i, int(1)),
+            ),
             1 => (
                 binary(BinaryOp::Gt, self.f.get(i), end),
                 assign_op(BinaryOp::Sub, i, int(2)),
@@ -672,10 +621,17 @@ impl Gen<'_, '_> {
                 let half = binary(BinaryOp::Div, self.f.get(i), int(2));
                 (binary(BinaryOp::Gt, self.f.get(i), int(0)), assign(i, half))
             }
-            3 => (lt(self.f.get(i), end), assign(i, add(self.f.get(i), int(3)))),
+            3 => (
+                lt(self.f.get(i), end),
+                assign(i, add(self.f.get(i), int(3))),
+            ),
             _ => (lt(self.f.get(i), end), assign_op(BinaryOp::Add, i, int(1))),
         };
-        let cond = if self.rng.chance(25) { both(cond, self.cond(1)) } else { cond };
+        let cond = if self.rng.chance(25) {
+            both(cond, self.cond(1))
+        } else {
+            cond
+        };
         let is_first = self.rng.chance(30);
         self.loops += 1;
         let mut body = self.some_steps(depth - 1);
@@ -693,7 +649,10 @@ impl Gen<'_, '_> {
         let item = self.f.call(self.lib.at, vec![list.clone(), self.f.get(i)]);
         let pair = self.f.tuple(vec![self.f.get(i), item]);
         let one = self.f.list(pair.ty, vec![pair]);
-        let more = make(ExprKind::Call(self.lib.concat_pairs, vec![], vec![self.f.get(pairs), one]), self.t.pairs);
+        let more = make(
+            ExprKind::Call(self.lib.concat_pairs, vec![], vec![self.f.get(pairs), one]),
+            self.t.pairs,
+        );
         let end = self.count(list);
         out.push(declare);
         out.push(for_range(i, int(0), end, vec![assign(pairs, more)]));
@@ -716,7 +675,10 @@ impl Gen<'_, '_> {
         let value = self.int(1);
         let (name, pattern) = if self.rng.chance(50) {
             let name = self.name(self.t.small);
-            let check = make(ExprKind::CheckRefined(self.lib.small, Box::new(value)), self.t.maybe_small);
+            let check = make(
+                ExprKind::CheckRefined(self.lib.small, Box::new(value)),
+                self.t.maybe_small,
+            );
             (name, is(check, some(name)))
         } else {
             let name = self.name(self.t.byte);
@@ -736,7 +698,10 @@ impl Gen<'_, '_> {
         let cases = [
             make(ExprKind::Variant(0, vec![]), self.t.step),
             make(ExprKind::Variant(1, vec![self.int(1)]), self.t.step),
-            make(ExprKind::Variant(2, vec![self.int(0), self.int(1)]), self.t.step),
+            make(
+                ExprKind::Variant(2, vec![self.int(0), self.int(1)]),
+                self.t.step,
+            ),
         ];
         let [stay, go, jump] = cases;
         let value = if_else(self.cond(1), if_else(self.cond(0), go, stay), jump);
@@ -768,7 +733,11 @@ impl Gen<'_, '_> {
             let kind = if self.rng.chance(50) {
                 return out.push(assign_cell(id, value));
             } else {
-                let place = Place { root: PlaceRoot::Cell(id), path: vec![], ty: T::INT };
+                let place = Place {
+                    root: PlaceRoot::Cell(id),
+                    path: vec![],
+                    ty: T::INT,
+                };
                 StmtKind::AssignOp(BinaryOp::Add, place, self.small_int())
             };
             return out.push(stmt(kind));
@@ -784,7 +753,9 @@ impl Gen<'_, '_> {
             return out.push(stmt(StmtKind::Assign(place, value)));
         }
         if let Some(v) = self.var_of(T::INT, true) {
-            let op = *self.rng.pick(&[BinaryOp::Add, BinaryOp::Add, BinaryOp::Sub, BinaryOp::Mul]);
+            let op = *self
+                .rng
+                .pick(&[BinaryOp::Add, BinaryOp::Add, BinaryOp::Sub, BinaryOp::Mul]);
             out.push(match self.rng.below(3) {
                 0 => assign(v.id, value),
                 1 => assign_op(op, v.id, self.small_int()),
@@ -832,6 +803,9 @@ impl Gen<'_, '_> {
             }
         };
         let ret = self.f.program.funcs[func].ret;
-        out.push(discard(make(ExprKind::CallMut(func, vec![], Box::new(place), args), ret)));
+        out.push(discard(make(
+            ExprKind::CallMut(func, vec![], Box::new(place), args),
+            ret,
+        )));
     }
 }

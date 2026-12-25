@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <object class="GtkFilterListModel" id="shown">
+    <property name="model">
+      <object class="GListStore" id="items">
+        <property name="item-type">Item</property>
+      </object>
+    </property>
+    <property name="filter">
+      <object class="GtkCustomFilter" id="filter"/>
+    </property>
+  </object>
+  <template class="TodoWindow" parent="GtkApplicationWindow">
+    <property name="title">To do</property>
+    <property name="default-width">800</property>
+    <property name="default-height">600</property>
+    <child>
+      <object class="GtkScrolledWindow">
+        <property name="hscrollbar-policy">never</property>
+        <child>
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="spacing">12</property>
+            <property name="halign">center</property>
+            <property name="width-request">520</property>
+            <property name="margin-top">16</property>
+            <property name="margin-bottom">16</property>
+            <child>
+              <object class="GtkLabel">
+                <property name="label">To do</property>
+                <property name="xalign">0</property>
+                <style>
+                  <class name="title"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <property name="spacing">8</property>
+                <child>
+                  <object class="GtkEntry" id="draft">
+                    <property name="placeholder-text">What needs doing?</property>
+                    <property name="hexpand">1</property>
+                    <signal name="activate" handler="add" swapped="yes"/>
+                    <signal name="changed" handler="draft_changed" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="add">
+                    <property name="label">Add</property>
+                    <property name="sensitive">0</property>
+                    <signal name="clicked" handler="add" swapped="yes"/>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <property name="spacing">8</property>
+                <child>
+                  <object class="GtkToggleButton" id="all">
+                    <property name="label">All</property>
+                    <property name="active">1</property>
+                    <signal name="toggled" handler="update" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton" id="open">
+                    <property name="label">Open</property>
+                    <property name="group">all</property>
+                    <signal name="toggled" handler="update" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkToggleButton" id="done">
+                    <property name="label">Done</property>
+                    <property name="group">all</property>
+                    <signal name="toggled" handler="update" swapped="yes"/>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="left">
+                <property name="label">0 left</property>
+                <property name="xalign">0</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkListBox" id="list">
+                <property name="selection-mode">none</property>
+                <property name="visible">0</property>
+                <style>
+                  <class name="items"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="empty">
+                <property name="label">Nothing here</property>
+                <property name="xalign">0</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="clear">
+                <property name="label">Clear done</property>
+                <property name="halign">start</property>
+                <property name="visible">0</property>
+                <signal name="clicked" handler="clear_done" swapped="yes"/>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

@@ -8,7 +8,7 @@ mod tree;
 pub(crate) use hands::{Act, Hands, Window, text_field};
 pub(crate) use text::{spoken, text};
 pub use tree::{Item, items};
-pub(crate) use tree::{by_id, can_focus, describe, find, find_all, is_there, place};
+pub(crate) use tree::{by_id, can_focus, describe, find, find_all, is_there, only, place};
 
 #[cfg(test)]
 mod tests;

@@ -534,3 +534,56 @@ component Page { Column { Nest(1, n: 3); Same("a", n: 1); Two(1, n: 2); shown(1,
 >>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
 >> generic.infinite 5:50 `shown([v], n - 1)`: `shown` needs itself with ever larger types: with `List<T>` for `T`, and so on
 >>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+
+## layouts and drawings without their function
+draw Bars(levels: List<float>) {
+  func painting(canvas: Canvas, size: Size) {}
+}
+draw Empty(level: float) {}
+draw Other(level: float) {
+  func half() -> px = 1px * level
+  func other(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, half(), #ff0000) }
+}
+draw Short(level: float) {
+  func paint(canvas: Canvas) { canvas.fill_circle(Point(0px, 0px), 1px * level, #ff0000) }
+}
+layout Lanes(gap: px) {
+  func place(children: Children, limits: Limits) -> Size = Size(gap, limits.width)
+}
+layout Rows(gap: px) {
+  func arrange(children: Children, limits: Limits) { for child in children { child.place(x: gap, y: 0px) } }
+}
+layout Turned(gap: px) {
+  func arrange(limits: Limits, children: Children) -> Size = Size(gap, limits.width)
+}
+component A {
+  Column {
+    Lanes(gap: space.sm) { Bars(levels: [1.0]); Empty(level: 1.0); Other(level: 1.0) }
+    Rows(gap: space.sm) { Short(level: 1.0) }
+    Turned(gap: space.sm) { "a" }
+  }
+}
+>> layout.function 1:6 `Bars`: `Bars` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (certain): call `painting` so: 2:8 `painting` -> `paint`
+>> layout.function 4:6 `Empty`: `Empty` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (likely): add it: 4:27 `` -> ` func paint(canvas: Canvas, size: Size) { … } `
+>> layout.function 5:6 `Other`: `Other` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (certain): call `other` so: 7:8 `other` -> `paint`
+>> layout.function 10:8 `paint`: `Short` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>> layout.function 12:8 `Lanes`: `Lanes` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
+>>   fix (certain): call `place` so: 13:8 `place` -> `arrange`
+>> layout.function 16:8 `arrange`: `Rows` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
+>> layout.function 19:8 `arrange`: `Turned` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
+
+## functions of layouts and drawings that nothing uses
+draw Dot(level: float) {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, half(), #ff0000) }
+  func half() -> px = 1px * level
+  func third() -> px = 1px * level / 3
+}
+layout Same(gap: px) {
+  func arrange(all: Children, room: Limits) -> Size { return Size(gap, room.width) }
+}
+component A { Same(gap: space.sm) { Dot(level: 1.0) } }
+>> warning name.unused 4:8 `third`: nothing in `Dot` uses the function `third`
+>>   fix (likely): remove it: 4:3 `func third() -> px = 1px * level / 3…` -> ``

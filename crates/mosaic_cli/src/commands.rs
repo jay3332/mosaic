@@ -3,10 +3,20 @@
 
 mod about;
 mod check;
+mod dependencies;
+mod lsp;
 mod package;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
+
+/// Which package `add`, `remove` and `update` change.
+const IN: Opt = Opt {
+    name: "in",
+    letter: None,
+    about: "The folder of the package to change. Without it, the package around the current folder",
+    value: Some(Value::Folder),
+};
 
 /// All commands, in the order in which somebody meets them.
 pub const COMMANDS: &[Command] = &[
@@ -103,6 +113,71 @@ pub const COMMANDS: &[Command] = &[
         run: package::fmt,
     },
     Command {
+        name: "add",
+        about: "Adds a dependency",
+        details: "Writes it into `mosaic.toml`, and its commit and the hash of its files into `mosaic.lock`. For a repository, the \
+                  newest version is used, or the newest that begins with the numbers after `@`. If the package is there \
+                  already, its version changes.",
+        arguments: &[Argument {
+            name: "place",
+            about: "A folder, or the address of a Git repository: `../charts`, `github.com/ana/charts`, `github.com/ana/charts@2.1`",
+            value: Value::Folder,
+            needed: true,
+            many: false,
+        }],
+        options: &[
+            Opt {
+                name: "name",
+                letter: None,
+                about: "How imports name it. Without it, the name of the package",
+                value: Some(Value::Word("name", Vec::new)),
+            },
+            IN,
+        ],
+        example: "mosaic add github.com/ana/charts@2",
+        run: dependencies::add,
+    },
+    Command {
+        name: "remove",
+        about: "Removes dependencies",
+        details: "Takes them out of `mosaic.toml`, and what nobody needs then out of `mosaic.lock`. `mosaic check` finds the \
+                  imports that are left.",
+        arguments: &[Argument {
+            name: "name",
+            about: "Names in `[dependencies]`",
+            value: Value::Word("name", complete::dependencies),
+            needed: true,
+            many: true,
+        }],
+        options: &[IN],
+        example: "mosaic remove charts",
+        run: dependencies::remove,
+    },
+    Command {
+        name: "update",
+        about: "Takes the newest versions of dependencies",
+        details: "Those with the same first number are compatible, and others only come with `--newest`. A dependency that is a \
+                  folder has no versions.",
+        arguments: &[Argument {
+            name: "name",
+            about: "Names in `[dependencies]`. Without any, all of them",
+            value: Value::Word("name", complete::dependencies),
+            needed: false,
+            many: true,
+        }],
+        options: &[
+            Opt {
+                name: "newest",
+                letter: None,
+                about: "Also takes versions that aren't compatible. Run `mosaic check` afterwards",
+                value: None,
+            },
+            IN,
+        ],
+        example: "mosaic update charts --newest",
+        run: dependencies::update,
+    },
+    Command {
         name: "outline",
         about: "Shows what a package has, in as few words as possible",
         details: "Components with their properties and events, services, types, functions and tokens of themes.",
@@ -171,6 +246,21 @@ pub const COMMANDS: &[Command] = &[
         options: &[],
         example: "mosaic doctor",
         run: about::doctor,
+    },
+    Command {
+        name: "lsp",
+        about: "Runs the language server, which editors start by themselves",
+        details: "It speaks the Language Server Protocol over standard input and output. `editors/README.md` in the repository of \
+                  Mosaic tells how to set up Visual Studio Code, Neovim, Helix, Zed and Sublime Text.",
+        arguments: &[],
+        options: &[Opt {
+            name: "stdio",
+            letter: None,
+            about: "Changes nothing. Some editors say this to every server",
+            value: None,
+        }],
+        example: "mosaic lsp",
+        run: lsp::lsp,
     },
     Command {
         name: "completions",

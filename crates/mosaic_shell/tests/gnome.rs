@@ -357,3 +357,40 @@ fn programs_of_x11_work_too() {
         desk::x11_works(&mut desk, 1.0);
     }
 }
+
+#[test]
+fn the_pointer_has_the_size_of_the_desktop() {
+    let _alone = alone();
+    let Some(mut desk) = Desk::gnome("gnome-pointer", &[1.0]) else {
+        return;
+    };
+    const INTERFACE: &str = "org.gnome.desktop.interface";
+    let mut portal = desk.portal(&[
+        &format!("{INTERFACE} cursor-theme 'Adwaita'"),
+        &format!("{INTERFACE} cursor-size 24"),
+    ]);
+    let _probe = desk.probe(&[]);
+    let look = |desk: &mut Desk, scale: f64, wanted: f64| {
+        desk.set_scales(&[scale]);
+        let window = desk.find(480.0, 320.0);
+        // The upper part of the pattern has no color that is nearly black.
+        desk.point_in(window, 200.0, 60.0);
+        let mut height = 0;
+        until("the pointer has the right size", || {
+            height = desk.shape_of_pointer().size().1;
+            wanted == 0.0 || (height as f64 / wanted - 1.0).abs() < 0.13
+        });
+        height as f64
+    };
+    let usual = look(&mut desk, 1.0, 0.0);
+    look(&mut desk, 1.25, usual * 1.25);
+    look(&mut desk, 1.5, usual * 1.5);
+    portal.tell(&format!("set {INTERFACE} cursor-size 32"));
+    // From 48 on GNOME draws the usual shapes itself.
+    output(
+        desk.command("gsettings")
+            .args(["set", INTERFACE, "cursor-size", "32"]),
+    );
+    look(&mut desk, 1.0, usual * 32.0 / 24.0);
+    look(&mut desk, 1.25, usual * 1.25 * 32.0 / 24.0);
+}

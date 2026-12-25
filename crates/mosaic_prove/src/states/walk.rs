@@ -449,6 +449,8 @@ impl<'a, 'p> Walk<'a, 'p> {
                 chosen = self.explored.choose(turn, &model)?;
                 // It happens, since it was made to.
                 chosen.extend(self.explored.happens(turn));
+                // Nothing around the component changes in a run.
+                chosen.push(!&self.explored.turns.all[turn].changes_outside);
             }
         }
         let has_next = spot.next.as_ref().and_then(|next| {
@@ -483,14 +485,6 @@ impl<'a, 'p> Walk<'a, 'p> {
         let options = &self.explored.classes[spot.class].options;
         let mut place = vec![self.explored.is_in(options)];
         place.extend(self.in_turn(spot));
-        if std::env::var_os("MOSAIC_TRACE").is_some() {
-            eprintln!("TRACE pins {}", self.explored.model_of(pins.clone()).is_some());
-            for f in &place {
-                if !self.explored.always(pins.clone(), f) {
-                    eprintln!("TRACE not implied: {f:?}");
-                }
-            }
-        }
         let is_there = self.explored.model_of(pins.clone()).is_some()
             && self.explored.always(pins.clone(), &Formula::and(place));
         let found = Found {

@@ -4,8 +4,8 @@ use super::facts::{INF, Lin, Origin, State, ZERO};
 use crate::BinaryOp;
 
 impl State {
-    /// The value of an operation on integers, before asking whether it fits into a type. False when the operands themselves can stop it:
-    /// a divisor of zero, or a shift that is too wide. `bits` is the width of the type, and `lo` and `hi` its ends.
+    /// The value of an operation on integers, before asking whether it fits into a type. False when the operands themselves can
+    /// stop it: a divisor of zero, or a shift that is too wide. `bits` is the width of the type, and `lo` and `hi` its ends.
     pub fn calculate(
         &mut self,
         op: BinaryOp,
@@ -19,7 +19,7 @@ impl State {
             BinaryOp::Sub => (self.difference(a, b), true),
             BinaryOp::Mul => (self.product(a, b), true),
             BinaryOp::Div | BinaryOp::Rem => {
-                let is_safe = self.lo(b) > 0 || self.hi(b) < 0;
+                let is_safe = self.lo(b) > 0 || self.hi(b) < 0 || self.is_not(b) == Some(0);
                 self.assume_ne(b, Lin::constant(0));
                 let value = if op == BinaryOp::Div {
                     self.quotient(a, b)
@@ -58,7 +58,8 @@ impl State {
         for (x, y) in [(a, b), (b, a)] {
             if let Origin::Difference(p, q) = self.origin(y.sym)
                 && q.sym == x.sym
-                && let Some(value) = p.plus(i128::from(y.plus) + i128::from(x.plus) - i128::from(q.plus))
+                && let Some(value) =
+                    p.plus(i128::from(y.plus) + i128::from(x.plus) - i128::from(q.plus))
             {
                 return value;
             }

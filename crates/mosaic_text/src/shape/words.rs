@@ -216,11 +216,13 @@ impl Words {
         let first = out.len();
         out.extend(
             glyphs
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|g| Glyph::unpack(g[0], g[1], start)),
         );
         if info & MOVED != 0 {
-            for (glyph, offset) in out[first..].iter_mut().zip(offsets.chunks_exact(2)) {
+            for (glyph, offset) in out[first..].iter_mut().zip(offsets.as_chunks::<2>().0) {
                 glyph.dx = f32::from_bits(offset[0]);
                 glyph.dy = f32::from_bits(offset[1]);
             }
