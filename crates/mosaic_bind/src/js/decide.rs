@@ -11,8 +11,8 @@ use std::rc::Rc;
 use super::code::{self, Code};
 use super::comment::Comment;
 use super::cross::{
-    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, FUNCTION, Facts, HOOK, Holds, KEPT,
-    KIND, LESS, LIFTED, MIXED, NAME, NOWHERE, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access,
+    Asked, At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, FUNCTION, Facts, HOOK, Holds,
+    KEPT, KIND, LIFTED, MIXED, NAME, NOWHERE, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access,
     body, field_name, has_hooks, is_event, is_hook, is_js_word, number_called, put, quoted,
 };
 use super::tree::{DeclKind, Sig, Ty};
@@ -231,6 +231,8 @@ struct Decide<'a, 'w, 'o> {
     main: Option<Symbol<'a>>,
     /// How many values there are of each type that can be called with `new`.
     makers: BTreeMap<Symbol<'a>, usize>,
+    /// What a function gives of which its caller knows better: `Source` for `getSource<T extends Source>(id): T`.
+    chosen: BTreeSet<Symbol<'a>>,
     /// Every foreign name, to find mistakes in what was asked for.
     all: Vec<String>,
 }
@@ -276,6 +278,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             inside: Vec::new(),
             main: None,
             makers: BTreeMap::new(),
+            chosen: BTreeSet::new(),
             all: Vec::new(),
         }
     }
@@ -362,8 +365,17 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         // The same thing under its own name comes before the default export, and namespaces with everything come last.
         let rank = |it: &Export<'a>| match (&*it.name, it.entity) {
             ("=", _) => 0,
-            (_, Entity::Module(_)) => 3,
-            ("default", _) => 2,
+            (_, Entity::Module(_)) => 4,
+            ("default", _) => 3,
+            // `export { chunk, chunk as inPieces }`
+            (name, Entity::Symbol(symbol))
+                if name != symbol.name
+                    && (exports.iter()).any(|it| {
+                        it.name == symbol.name && it.entity == Entity::Symbol(symbol)
+                    }) =>
+            {
+                2
+            }
             _ => 1,
         };
         let mut sorted: Vec<&Export<'a>> = exports.iter().filter(|it| !it.is_type).collect();
@@ -874,6 +886,18 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         if comment.is_deprecated() {
             return self.leave_out(name, DEPRECATED);
         }
+        // `const bars: Component`, which others take, is more than the fields of a `Component` that can cross.
+        if let (Head::Named(symbol, _), Some(object)) = (&seen.head, &object) {
+            let has = |is_function: bool| {
+                let mut props = object.props.iter();
+                props.any(|it| {
+                    self.cross.is_function(it) == is_function && (is_function || !it.is_optional)
+                })
+            };
+            if has(true) && has(false) {
+                self.cross.opaque.insert(*symbol);
+            }
+        }
         self.cross.is_direct = true;
         self.cross.is_constant = true;
         let crossed = self.cross.cross(seen, At::top(Way::Out, name));
@@ -1145,6 +1169,21 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             };
             self.function(&target, &object.calls);
         }
+        // `class ParseError extends Error`, whose own members are only what an error doesn't have anyway.
+        let message = Prop {
+            name: "message".into(),
+            what: What::Value(Head::String.into()),
+            is_optional: false,
+            is_readonly: true,
+            docs: "",
+            owner: None,
+        };
+        if self.cross.is_error(symbol)
+            && object.prop("message").is_none()
+            && !(shared.iter()).any(|base| self.cross.is_error(*base))
+        {
+            self.member(&message, &name, &prefix, &label, Some(&me), &object);
+        }
         let has_hooks = has_hooks(&object);
         for prop in &object.props {
             if has_hooks && is_hook(prop) {
@@ -1180,7 +1219,16 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             wish: format!("{prefix}_{short}"),
             foreign: full.clone(),
             kind: Kind::Call,
-            callee: format!("{owner}{}", access(&prop.name)),
+            // `afterRegister?(): void` isn't always there.
+            callee: format!(
+                "{owner}{}{}",
+                access(&prop.name),
+                if prop.is_optional && matches!(prop.what, What::Method(_)) {
+                    "?."
+                } else {
+                    ""
+                }
+            ),
             export: None,
             me: me.cloned(),
             class: Some(class.to_owned()),
@@ -1613,7 +1661,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             let form = &forms[*i];
             let mut found: Vec<Result<Candidate, Why>> = Vec::new();
             for (way, params) in (0..).zip(self.params(form)) {
+                self.cross.asked = self.asks(target, form);
                 let mut it = self.candidate(target, form, params, &comments[*i], shown);
+                self.cross.asked = Asked::Nothing;
                 if let Ok(it) = &mut it {
                     it.score -= 2 * way;
                 }
@@ -1663,7 +1713,17 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 it.score -= if needed > PLENTY { 1000 } else { 0 };
             }
         }
-        let best = all.into_iter().rev().max_by_key(|it| it.score);
+        let short: Vec<(Vec<Param>, Vec<String>, Option<Type>)> = all
+            .iter()
+            .map(|it| (it.params.clone(), it.args.clone(), it.result.clone()))
+            .collect();
+        let mut best = all.into_iter().rev().max_by_key(|it| it.score);
+        // `clock(date?)` and `clock(date, format, strict?)` are one function, whose `format` can be left out.
+        if let Some(it) = &mut best {
+            for (params, args, result) in &short {
+                merge(it, params, args, result.as_ref());
+            }
+        }
         match best {
             Some(mut it) => {
                 if it.docs.is_empty() {
@@ -2179,9 +2239,53 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             // for something that is there already.
             Head::Named(..) => self.is_callable(it) || self.has_methods(it) && !works_now(form.sig),
             Head::Object(_) => self.is_callable(it),
+            // `once<F extends () => any>(call: F): F`
+            Head::Generic(generic, env) => (self.types.default_of(generic, env))
+                .is_some_and(|limit| self.is_callable(&self.types.see(&limit))),
             _ => false,
         };
         self.types.parts(&seen).iter().any(is_kept)
+    }
+
+    /// What a function does with the `unknown` that the functions give which it takes.
+    fn asks(&self, target: &Target<'a>, form: &Form<'a>) -> Asked {
+        let name = snake(target.foreign.rsplit('.').next().unwrap_or(""));
+        let has = |all: &[&str]| name.split('_').any(|word| all.contains(&word));
+        if is_event(&name)
+            || has(&[
+                "each",
+                "on",
+                "tap",
+                "subscribe",
+                "listen",
+                "defer",
+                "delay",
+                "timeout",
+                "interval",
+                "debounce",
+                "throttle",
+            ])
+            || !self.gives_data(form)
+        {
+            return Asked::Nothing;
+        }
+        let result = (form.sig.result.as_ref()).map(|ty| self.types.see(&form.ty(ty)).head);
+        let is_whether = has(&[
+            "filter",
+            "find",
+            "some",
+            "every",
+            "reject",
+            "partition",
+            "remove",
+            "until",
+            "while",
+        ]);
+        match result {
+            Some(Head::Bool) => Asked::Whether,
+            _ if is_whether => Asked::Whether,
+            _ => Asked::Value,
+        }
     }
 
     /// Whether a function gives something that is ready, and not nothing, its own object, or something that works on.
@@ -2238,6 +2342,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             })
     }
 
+    fn crossed_result(&mut self, seen: &Seen<'a>, hint: &str) -> Result<Crossed, Why> {
+        self.cross.is_result = true;
+        let out = self.cross.cross(seen, At::top(Way::Out, hint));
+        self.cross.is_result = false;
+        out
+    }
+
     /// The struct that a type is, also if it can be `none`.
     fn struct_of(&self, ty: &Type) -> Option<usize> {
         let Type::Named(name) = (match ty {
@@ -2257,8 +2368,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         comment: &Comment,
         out: &mut Candidate,
     ) -> Result<(), Why> {
-        let can_fail = comment.can_throw() && target.me.is_none()
-            || matches!(form.sig.result, Some(Ty::Is(_, _, true)));
+        let can_fail = comment.can_throw() || matches!(form.sig.result, Some(Ty::Is(_, _, true)));
         let hint = format!("{}Result", hint_of(target));
         let ty = match (&form.sig.result, target.kind, self.cross.this) {
             (_, Kind::New, Some(symbol)) if target.class.is_some() => {
@@ -2269,6 +2379,19 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 Type::Void
             }
             (Some(ty), ..) => {
+                for generic in &form.sig.generics {
+                    let is_told = form.sig.params.iter().any(|param| {
+                        (param.ty.as_ref()).is_some_and(|ty| mentions(ty, generic.name))
+                    });
+                    if let Some(limit) = &generic.limit
+                        && !is_told
+                        && mentions(ty, generic.name)
+                        && let Head::Named(symbol, _) = self.types.see(&form.ty(limit)).head
+                        && !self.cross.is_apart(symbol)
+                    {
+                        self.chosen.insert(symbol);
+                    }
+                }
                 let mut seen = self.types.see(&form.ty(ty));
                 let is_later =
                     |it: &Seen<'a>| matches!(it.head, Head::Own("Promise" | "PromiseLike", _));
@@ -2295,6 +2418,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 // `Howler.mute(true): this` is `Howler`, which everybody has already.
                 let is_only =
                     self.is_only && target.me.is_none() && matches!(seen.head, Head::This);
+                let is_there = !target.callee.ends_with("?.");
                 match seen.head {
                     _ if is_itself || is_list_of_later || is_only => {
                         out.drops = true;
@@ -2302,9 +2426,10 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     }
                     Head::Void | Head::Undefined | Head::Never => Type::Void,
                     // `date.month()`
-                    Head::Number => number_called(&target.foreign),
-                    _ => match self.cross.cross(&seen, At::top(Way::Out, &hint)) {
+                    Head::Number if is_there => number_called(&target.foreign),
+                    _ => match self.crossed_result(&seen, &hint) {
                         Ok(it) => {
+                            let it = if is_there { it } else { it.optional() };
                             out.how = it.how;
                             self.given(it.ty)
                         }
@@ -2602,16 +2727,27 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             .copied()
             .filter(|i| matches!(self.cross.things[*i], Thing::Struct(_)))
             .collect();
+        let mut both = Vec::new();
         for ([taken, given], index) in self.cross.pairs(&structs) {
-            if self.equal(index.0, index.1, &mut Vec::new()) {
+            if out.apart.contains(&given) || self.equal(index.0, index.1, &mut Vec::new()) {
                 continue;
             }
             // Options with all that somebody can say in them are worth more than a way to read them again.
-            if self.cross.rich.contains(&index.0) {
-                out.failed.insert((given, Way::Out), LESS);
+            let fields = |index: usize| match &self.cross.things[index] {
+                Thing::Struct(data) => data.fields.as_slice(),
+                _ => &[],
+            };
+            let is_more = fields(index.0).iter().all(|it| it.can_leave_out)
+                && fields(index.0).len() > fields(index.1).len();
+            if is_more || self.cross.rich.contains(&index.0) {
+                out.apart.insert(given);
             } else {
-                out.both.extend([taken, given]);
+                both.extend([taken, given]);
             }
+        }
+        // What is around them can become one that says more too.
+        if out.apart == self.facts.apart {
+            out.both.extend(both);
         }
         if out != *self.facts {
             return out;
@@ -2620,7 +2756,6 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         let own = |name: &'static str| Holds::Own(name);
         let mut made: BTreeSet<Holds<'a>> =
             [own("Date"), own("Element"), own("Blob"), own("any")].into();
-        let mut is_alive = vec![false; self.made.len()];
         let mut ways: Vec<Ways<'a>> = Vec::new();
         let mut needs: BTreeSet<Holds<'a>> = BTreeSet::new();
         let mut takes: BTreeSet<Holds<'a>> = BTreeSet::new();
@@ -2647,6 +2782,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             });
             ways.push((wants, has));
         }
+        // Constants are there from the beginning.
+        for (_, ty, _) in &self.consts {
+            let mut has = Vec::new();
+            self.walk(ty, Way::Out, &mut |holds, _| has.push(holds));
+            ways.push((Vec::new(), has));
+        }
+        let mut is_alive = vec![false; ways.len()];
         let mut root =
             |all: &mut Vec<Holds<'a>>| all.iter_mut().for_each(|it| *it = self.cross.root_of(*it));
         for (wants, has) in &mut ways {
@@ -2704,6 +2846,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     out.stands.insert(*symbol, other);
                 }
                 _ => _ = out.unmade.insert(*holds),
+            }
+        }
+        // Who gets a `Source` and knows that it is a `GeoJSONSource` has to be able to say so. What only sources have was
+        // looked at before.
+        for base in self.chosen.iter().filter(|_| missing.is_empty()) {
+            for symbol in self.called.keys() {
+                if symbol != base && self.cross.ancestors(*symbol).contains(base) {
+                    out.through.entry(*symbol).or_insert(*base);
+                }
             }
         }
         let has_use = |it: &&Holds<'a>| {
@@ -2835,7 +2986,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         let mut called: HashMap<usize, String> = HashMap::new();
         let mut structs: HashSet<String> = HashSet::new();
         let mut shared: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-        for i in &used {
+        // The whole `Font` has the first right to the name, before `Partial<Font>`.
+        let mut order: Vec<usize> = used.clone();
+        order.sort_by_key(|i| match &self.cross.things[*i] {
+            Thing::Struct(data) => (data.is_second, data.symbol.is_none()),
+            _ => (false, false),
+        });
+        for i in &order {
             let Some(first) = kinds[*i] else { continue };
             if let Thing::Handle(Holds::Symbol(symbol)) = self.cross.things[*i] {
                 let root = self.facts_root(symbol);
@@ -3208,6 +3365,47 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             }
         }
         out
+    }
+}
+
+/// Lets the parameters be left out that a shorter form of the same function doesn't have, if that is one and maybe some
+/// that nobody needs anyway.
+fn merge(it: &mut Candidate, params: &[Param], args: &[String], result: Option<&Type>) {
+    fn bare(ty: &Type) -> &Type {
+        match ty {
+            Type::Optional(ty) => ty,
+            ty => ty,
+        }
+    }
+    let is_optional = |it: &Param| matches!(it.ty, Type::Optional(_));
+    let count = params.len();
+    let is_same = |(a, b): (&Param, &Param)| a.name == b.name && bare(&a.ty) == bare(&b.ty);
+    if count >= it.params.len()
+        || result != it.result.as_ref()
+        || it.args.len() != it.params.len()
+        || !it.args.starts_with(args)
+        || !it.params.iter().zip(params).all(is_same)
+        || it.params[count..]
+            .iter()
+            .filter(|it| !is_optional(it))
+            .count()
+            != 1
+        || (it.params[count..].iter())
+            .zip(&it.args[count..])
+            .any(|(param, arg)| param.name != *arg)
+    {
+        return;
+    }
+    for (i, param) in it.params.iter_mut().enumerate() {
+        if params.get(i).is_none_or(is_optional) && !is_optional(param) {
+            param.ty = Type::Optional(Box::new(param.ty.clone()));
+        }
+    }
+    for param in it.params.iter_mut().rev() {
+        if !is_optional(param) {
+            break;
+        }
+        param.pass = Pass::Optional;
     }
 }
 

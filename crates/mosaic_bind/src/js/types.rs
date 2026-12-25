@@ -128,6 +128,9 @@ pub(super) struct Object<'a> {
     pub symbol: Option<Symbol<'a>>,
     /// The class that its constructors make something of.
     pub class: Option<Symbol<'a>>,
+    /// Whether it is `{ [K in keyof Font]?: … }`, and `Font` for that.
+    pub is_mapped: bool,
+    pub like: Option<Symbol<'a>>,
 }
 
 #[derive(Clone, Debug)]
@@ -650,7 +653,10 @@ impl<'a, 'w> Types<'a, 'w> {
                     if it.members.is_empty()
                         && let [base @ Ty::Name(path, _)] = it.extends.as_slice()
                         && path.rest.is_empty()
-                        && matches!(path.first, "Array" | "ReadonlyArray") =>
+                        && matches!(
+                            path.first,
+                            "Array" | "ReadonlyArray" | "ArrayLike" | "Iterable"
+                        ) =>
                 {
                     let env = self.bind(symbol.scope, &it.generics, &args);
                     let mut seen = self.see(&T::Written(base, env));
@@ -1739,6 +1745,10 @@ impl<'a, 'w> Types<'a, 'w> {
         {
             return Head::Own(name, args.clone());
         }
+        let like = source.as_ref().and_then(|it| match it.head {
+            Head::Named(symbol, _) => Some(symbol),
+            _ => it.name.filter(|name| !self.is_generic(*name)),
+        });
         let source = source.and_then(|it| self.object(&it));
         let keys = self.see(&T::Written(&it.from, env.clone()));
         let value = |key: &Seen<'a>| it.to.as_ref().map_or(Head::Any.into(), |ty| at(ty, key));
@@ -1774,6 +1784,7 @@ impl<'a, 'w> Types<'a, 'w> {
             props.push(prop);
         }
         object.props = props;
+        (object.is_mapped, object.like) = (true, like);
         Head::Object(Fields::Made(Rc::new(object)))
     }
 
