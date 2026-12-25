@@ -10,7 +10,8 @@
 //!
 //! - branches where something that changes is computed from something else that changes. What follows a `break`, `continue` or `return` is a
 //!   side of the branch too, and after a `break` that is the next round as well.
-//! - branches that ask the same and change two values together. The compiler makes one of them, with everything between them.
+//! - branches that change two values together, and ask the same, or one asks what the other changes. The compiler makes one of them, with
+//!   everything between them.
 //!
 //! It puts functions into each other first, so a call counts as a branch if there is one in the function.
 
@@ -639,36 +640,43 @@ impl<'t> Reader<'t> {
         }
     }
 
-    /// Finds branches that ask the same and change two values together.
+    /// Finds branches that belong together and change two values.
     fn groups(&mut self, steps: &[Step<'t>]) {
-        let mut all = Vec::new();
+        let (mut all, mut asking) = (Vec::new(), Vec::new());
         branches(steps, &[], &mut all);
-        let mut asking = Vec::new();
         for (branch, loops) in all {
             let sides: Vec<_> = branch.sides.iter().map(|side| &side.steps[..]).collect();
             let mut changes = Done::of(&sides).changes();
             changes.retain(|place| !place.starts_with("run."));
             let asked = self.asked(&branch.looks);
-            // If the loop doesn't change what it asks, the next round asks the same.
-            let is_again = loops.iter().any(|round| {
-                let mut changes = Done::of(&[&round.body]).changes();
-                changes.insert(round.counter);
-                !meet(&changes, &asked) && !meet(&changes, &branch.looks)
-            });
-            if !asked.is_empty() && !changes.is_empty() {
-                asking.push((branch, asked, changes, is_again));
+            if asked.is_empty() || changes.is_empty() {
+                continue;
             }
+            // If the loop doesn't change what it asks, or only the branch does, the compiler can know what the next round asks.
+            let is_again = loops.iter().any(|round| {
+                let mut others = Done::of(&[&round.body]).changes();
+                others.insert(round.counter);
+                !meet(&others, &asked) && !meet(&others, &branch.looks) || meet(&changes, &asked)
+            });
+            asking.push((branch, asked, changes, is_again));
         }
-        for (i, (branch, asked, changes, is_again)) in asking.iter().enumerate() {
-            let (mut together, mut is_group) = (changes.clone(), *is_again);
-            for (k, (other, its, changes, _)) in asking.iter().enumerate() {
-                let is_same = asked == its || (branch.is_call || other.is_call) && meet(asked, its);
-                if k != i && is_same {
-                    together.extend(changes);
-                    is_group = true;
+        let mut groups: Vec<usize> = (0..asking.len()).collect();
+        for (i, (branch, asked, changes, _)) in asking.iter().enumerate() {
+            for (k, (other, its, others, _)) in asking[..i].iter().enumerate() {
+                let is_close = (branch.is_call || other.is_call) && meet(asked, its);
+                if asked == its || is_close || meet(changes, its) || meet(others, asked) {
+                    let (old, new) = (groups[i], groups[k]);
+                    groups
+                        .iter_mut()
+                        .filter(|g| **g == old)
+                        .for_each(|g| *g = new);
                 }
             }
-            if is_group && together.len() > 1 {
+        }
+        for (i, (branch, _, _, is_again)) in asking.iter().enumerate() {
+            let group = || (0..asking.len()).filter(|&k| groups[k] == groups[i]);
+            let together: Reads = group().flat_map(|k| &asking[k].2).copied().collect();
+            if together.len() > 1 && (*is_again || group().count() > 1) {
                 self.mark(branch);
             }
         }
@@ -783,6 +791,8 @@ int mo_add_int(RUN, int a, int b, uint site) {
         check("if (d) { K s = s + z; } if (!d) { K y = z + 5; }");
         check("bool e = z < 4; if (e) { K s = 1; } if (z > 5) { K y = z; }");
         check("bool e = z < 4; if (e) { s = 1; } if (d) { y = z; }");
+        check("bool e = false; if (d) { K s = s + z; e = true; } if (e) { K y = s; }");
+        check("if (s < 0) { s = 0; } if (s > 9) { s = 9; }");
         check("for (int i = 0; i < 4; i++) { if (d) { K s = 1; t.a = 2; } }");
         check("for (int i = 0; i < 4; i++) { if (i == 2) { s = 1; t.a = 2; } }");
     }
