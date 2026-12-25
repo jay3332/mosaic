@@ -118,3 +118,12 @@ test "nobody moves the clock" {
   let task = spawn slowly("one")
   await task
 }
+
+/// This one fails too: what was found belongs to the window that has closed.
+test "a view of a program that was opened again" {
+  let view = render Office()
+  let button = view.find(.button, "file a")
+  view.restart()
+  view.find(.button, "file a").click()
+  button.click()
+}
