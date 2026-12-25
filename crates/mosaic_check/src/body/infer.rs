@@ -133,7 +133,9 @@ impl<'a> Body<'_, 'a> {
         let declared = match callee.defaults {
             Defaults::None => None,
             Defaults::Func(func, _) => Some(self.c.program.funcs[func].span),
-            Defaults::Struct(id) => Some(self.c.index.definitions[self.c.structs[id].def].span),
+            Defaults::Struct(id) | Defaults::Known(id) => {
+                Some(self.c.index.definitions[self.c.structs[id].def].span)
+            }
         };
         if let Some(declared) = declared {
             self.c.broken.used(declared, given.head());
@@ -371,8 +373,17 @@ impl<'a> Body<'_, 'a> {
             };
             *failed = true;
             let mut diagnostic = Diagnostic::error("call.arguments", arg.span, problem);
-            if let ArgKind::Value { mode: ArgMode::Raw, value, .. } = &arg.kind {
-                let word = Span::new(arg.span.file, value.span.start - "raw ".len() as u32, value.span.start);
+            if let ArgKind::Value {
+                mode: ArgMode::Raw,
+                value,
+                ..
+            } = &arg.kind
+            {
+                let word = Span::new(
+                    arg.span.file,
+                    value.span.start - "raw ".len() as u32,
+                    value.span.start,
+                );
                 diagnostic = diagnostic.note("it stands in front of the whole value of an argument: `border: raw Border(#ff0000)`");
                 if self.c.text(word) == "raw " {
                     diagnostic = diagnostic.fix(FixStatus::Likely, "leave it out", word, "");

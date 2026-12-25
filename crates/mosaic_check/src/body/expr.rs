@@ -404,9 +404,8 @@ impl<'a> Body<'_, 'a> {
                         Some(new) => {
                             diagnostic.fix(FixStatus::Certain, format!("use `{new}`"), span, new)
                         }
-                        None => {
-                            diagnostic.note(format!("`{shown}?` is the type of a `{shown}` or `none`"))
-                        }
+                        None => diagnostic
+                            .note(format!("`{shown}?` is the type of a `{shown}` or `none`")),
                     });
                 }
                 self.error(span)

@@ -204,9 +204,11 @@ impl<'a> Checker<'a> {
                 .any(|c| c.file == at.file && c.start <= at.start && at.end <= c.end);
             // The text next to a fix is read in another way when the fix is there.
             let follows = follows
-                || self.broken.understood.iter().any(|of| {
-                    of.file == at.file && of.start <= at.end && at.start <= of.end
-                });
+                || self
+                    .broken
+                    .understood
+                    .iter()
+                    .any(|of| of.file == at.file && of.start <= at.end && at.start <= of.end);
             let in_broken = self.broken.places.contains_key(&at.file);
             let may_be_lost = matches!(
                 d.code,

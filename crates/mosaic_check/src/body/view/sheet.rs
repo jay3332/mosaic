@@ -3,9 +3,7 @@
 use mosaic_abi::PropId;
 use mosaic_base::IndexVec;
 use mosaic_ir::visit::VisitorMut;
-use mosaic_ir::{
-    Arm, Attr, Code, Expr, ExprKind, Local, LocalId, Rule, StyleCond, Ty, TypeTable,
-};
+use mosaic_ir::{Arm, Attr, Code, Expr, ExprKind, Local, LocalId, Rule, StyleCond, Ty, TypeTable};
 
 /// Values for the properties of one node: some that always hold, and rules, of which later ones win.
 ///

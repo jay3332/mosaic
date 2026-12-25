@@ -38,7 +38,9 @@ impl<'a> Body<'_, 'a> {
             return true;
         } else if matches!(word, "screen" | "viewport" | "display")
             && self.has_facts()
-            && [".width", ".height"].iter().any(|part| self.after(name.span).starts_with(part))
+            && [".width", ".height"]
+                .iter()
+                .any(|part| self.after(name.span).starts_with(part))
         {
             "window".to_owned()
         } else if matches!(word, "value" | "it" | "this" | "x" | "v" | "n") && self.is_condition() {
@@ -82,18 +84,19 @@ impl<'a> Body<'_, 'a> {
         let word = found.name();
         let error = |message: String| Diagnostic::error("style.condition", name.span, message);
         let diagnostic = match (self.in_rule, before) {
-            (true, Some(before)) => {
-                error(format!("`{word}` is about the view with this rule, and not about `self`"))
-                    .fix(FixStatus::Certain, "leave out `self.`", before, "")
-            }
+            (true, Some(before)) => error(format!(
+                "`{word}` is about the view with this rule, and not about `self`"
+            ))
+            .fix(FixStatus::Certain, "leave out `self.`", before, ""),
             (true, None) => error(format!(
                 "`{word}` can only be combined with other conditions here, by `&&`, `||` and `!`"
             )),
-            (false, _) => {
-                error(format!("`{word}` is only known in the condition of a `when`")).note(format!(
-                    "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
-                ))
-            }
+            (false, _) => error(format!(
+                "`{word}` is only known in the condition of a `when`"
+            ))
+            .note(format!(
+                "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
+            )),
         };
         self.report(diagnostic);
         true
@@ -147,7 +150,9 @@ impl<'a> Body<'_, 'a> {
     /// The same for a text that is compared with such a value, or given in place of it: `"fill"`.
     pub(super) fn constant_in_quotes(&mut self, ty: TyId, text: &str) -> Option<String> {
         let word = text.strip_prefix('"')?.strip_suffix('"')?;
-        let is_name = word.chars().all(|c| c.is_alphanumeric() || "_-".contains(c));
+        let is_name = word
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-".contains(c));
         if word.is_empty() || !is_name {
             return None;
         }
@@ -300,9 +305,32 @@ fn interaction_like(word: &str) -> Option<&'static str> {
 /// The names of colors that people know from CSS and from other libraries.
 fn is_color_name(word: &str) -> bool {
     const NAMES: [&str; 26] = [
-        "red", "green", "blue", "white", "black", "gray", "grey", "yellow", "orange", "purple",
-        "pink", "brown", "cyan", "magenta", "teal", "indigo", "violet", "lime", "navy", "gold",
-        "silver", "maroon", "olive", "beige", "transparent", "primary",
+        "red",
+        "green",
+        "blue",
+        "white",
+        "black",
+        "gray",
+        "grey",
+        "yellow",
+        "orange",
+        "purple",
+        "pink",
+        "brown",
+        "cyan",
+        "magenta",
+        "teal",
+        "indigo",
+        "violet",
+        "lime",
+        "navy",
+        "gold",
+        "silver",
+        "maroon",
+        "olive",
+        "beige",
+        "transparent",
+        "primary",
     ];
     NAMES.contains(&word.to_ascii_lowercase().as_str())
 }

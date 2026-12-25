@@ -161,7 +161,9 @@ pub fn make(workspace: &Workspace) -> Made {
     });
     let assets = assets.collect();
     let of_package = workspace.loaded().diagnostics.iter();
-    let errors = of_package.chain(&checked.diagnostics).filter(|d| d.is_error());
+    let errors = of_package
+        .chain(&checked.diagnostics)
+        .filter(|d| d.is_error());
     let troubles = errors.map(|d| Trouble::of(workspace.sources(), d));
     let troubles: Vec<Trouble> = troubles.collect();
     let program = if troubles.is_empty() {

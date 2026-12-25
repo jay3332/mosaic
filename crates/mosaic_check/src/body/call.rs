@@ -11,12 +11,12 @@ use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Want};
-use crate::text::is_inside;
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
+use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`

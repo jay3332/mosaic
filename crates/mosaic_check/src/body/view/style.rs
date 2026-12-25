@@ -548,18 +548,25 @@ impl<'a> Body<'_, 'a> {
                     return StyleCond::All(Vec::new());
                 };
                 let name = found.name();
-                let new = if holds { name.to_owned() } else { format!("!{name}") };
-                let message = format!("`{name}` is a condition itself, and nothing can be compared with it");
-                self.report(
-                    Diagnostic::error("style.condition", e.span, message).fix(
-                        FixStatus::Certain,
-                        format!("write `{new}`"),
-                        e.span,
-                        new,
-                    ),
-                );
+                let new = if holds {
+                    name.to_owned()
+                } else {
+                    format!("!{name}")
+                };
+                let message =
+                    format!("`{name}` is a condition itself, and nothing can be compared with it");
+                self.report(Diagnostic::error("style.condition", e.span, message).fix(
+                    FixStatus::Certain,
+                    format!("write `{new}`"),
+                    e.span,
+                    new,
+                ));
                 let cond = StyleCond::Interaction(found);
-                if holds { cond } else { StyleCond::Not(Box::new(cond)) }
+                if holds {
+                    cond
+                } else {
+                    StyleCond::Not(Box::new(cond))
+                }
             }
         }
     }

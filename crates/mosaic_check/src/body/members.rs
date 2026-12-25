@@ -303,7 +303,9 @@ impl<'a> Body<'_, 'a> {
                 );
                 let word = name.name.as_str();
                 let elsewhere = match (service.as_str(), word) {
-                    ("router", "go" | "goto" | "go_to" | "navigate" | "open" | "to") => Some("push"),
+                    ("router", "go" | "goto" | "go_to" | "navigate" | "open" | "to") => {
+                        Some("push")
+                    }
                     ("router", "pop" | "go_back" | "goBack") => Some("back"),
                     ("focus", "set" | "request" | "focus") => Some("to"),
                     ("clock", "wait" | "delay") => Some("sleep"),

@@ -131,9 +131,8 @@ impl Checker<'_> {
                 let mut tokens = self.tokens_for(literal.module, group);
                 let mut others = Vec::new();
                 if group == "color" {
-                    let is_meant = |(name, _): &(&'static str, _)| {
-                        is_meant_for(literal.name.as_str(), name)
-                    };
+                    let is_meant =
+                        |(name, _): &(&'static str, _)| is_meant_for(literal.name.as_str(), name);
                     (tokens, others) = tokens.into_iter().partition(is_meant);
                 }
                 let value = values.as_ref().and_then(|values| {

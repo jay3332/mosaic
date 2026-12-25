@@ -26,7 +26,7 @@ use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
 
-use self::files::{Done, Work};
+use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
 use self::storage::Storage;
 
@@ -53,6 +53,8 @@ enum Found {
     Http(Result<Reply, HttpFailure>),
     File(Done),
     Agreed(bool),
+    /// Somebody else has changed a file.
+    Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
     Picture(u32, ImageRef, Result<Vec<u8>, String>),
 }
@@ -156,6 +158,7 @@ pub struct System {
     to_here: Sender<Arrival>,
     arrivals: Receiver<Arrival>,
     files: Option<Sender<Job>>,
+    watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
 }
 
@@ -246,6 +249,7 @@ impl System {
             to_here,
             arrivals,
             files: None,
+            watch: Watch::new(),
             requests: HashMap::new(),
         }
     }
@@ -275,8 +279,9 @@ impl System {
     fn with_file(&mut self, id: OperationId, path: &Str, work: Work) {
         let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
         let (folder, path) = (self.folder.clone(), path.to_string());
+        let watch = self.watch.clone();
         let job: Job = Box::new(move || {
-            let done = files::work(&folder, &path, work);
+            let done = watch.work(&folder, &path, work);
             if to_here.send((Some(id), Found::File(done))).is_ok() {
                 wake();
             }
@@ -362,7 +367,21 @@ impl Platform for System {
                 self.on_thread(Some(id), move || Found::Http(http::send(&call, &under_way)));
             }
             Request::ReadFile(path) => self.with_file(id, &path, Work::Read),
-            Request::WriteFile(path, bytes) => self.with_file(id, &path, Work::Write(bytes)),
+            Request::WriteFile {
+                path,
+                data: bytes,
+                overwrite,
+            } => self.with_file(id, &path, Work::Write { bytes, overwrite }),
+            Request::FileChanged(path) => {
+                let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+                self.watch.wait(&self.folder, &path, id, move |id| {
+                    if to_here.send((Some(id), Found::Changed)).is_ok() {
+                        wake();
+                    }
+                });
+            }
+            // Nobody else changes what a program keeps while it is developed.
+            Request::StoredChanged(_) => {}
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
             Request::ListFolder(path) => self.with_file(id, &path, Work::List),
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
@@ -400,6 +419,7 @@ impl Platform for System {
                     Answer::Names(names.map(|names| names.iter().map(|n| Str::new(n)).collect()))
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
+                Found::Changed => Answer::Changed,
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
@@ -412,6 +432,7 @@ impl Platform for System {
         if let Some(under_way) = self.requests.remove(&id) {
             under_way.give_up();
         }
+        self.watch.cancel(id);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -542,7 +563,11 @@ mod tests {
         let mut system = system(&folder);
         for number in 0..50 {
             let text = number.to_string().into_bytes();
-            let write = Request::WriteFile("a.txt".into(), text.clone());
+            let write = Request::WriteFile {
+                path: "a.txt".into(),
+                data: text.clone(),
+                overwrite: true,
+            };
             system.start(OperationId(2 * number), write).unwrap();
             let read = Request::ReadFile("a.txt".into());
             system.start(OperationId(2 * number + 1), read).unwrap();

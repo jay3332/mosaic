@@ -16,7 +16,12 @@ impl Checker<'_> {
             let info = &self.tokens.infos[id];
             info.ast.is_some_and(|ast| ast.ty.is_none()) && self.is_own_theme(info.theme)
         };
-        let own: Vec<TokenId> = self.tokens.infos.indices().filter(|id| is_own(*id)).collect();
+        let own: Vec<TokenId> = self
+            .tokens
+            .infos
+            .indices()
+            .filter(|id| is_own(*id))
+            .collect();
         if own.is_empty() {
             return;
         }
@@ -38,7 +43,9 @@ impl Checker<'_> {
             // What the theme says itself isn't meant again.
             let others = all.filter(|(_, other)| {
                 let of = self.tokens.infos[**other].theme;
-                of != theme && !taken.contains_key(other) && self.theme_chain(theme).any(|t| t == of)
+                of != theme
+                    && !taken.contains_key(other)
+                    && self.theme_chain(theme).any(|t| t == of)
             });
             let mut others: Vec<&str> = others.map(|(name, _)| name.as_str()).collect();
             others.sort_unstable();
@@ -48,7 +55,12 @@ impl Checker<'_> {
             let message = format!("this is a new token, and nothing uses `{whole}`");
             let diagnostic = Diagnostic::warning("name.unused", ast.name.span, message)
                 .note(format!("`{group}.{meant}` is another one"))
-                .fix(FixStatus::Likely, format!("use `{meant}`"), ast.name.span, meant);
+                .fix(
+                    FixStatus::Likely,
+                    format!("use `{meant}`"),
+                    ast.name.span,
+                    meant,
+                );
             self.report(diagnostic);
         }
     }

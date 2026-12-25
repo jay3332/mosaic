@@ -29,7 +29,8 @@ const PAGES: &str = "`router.path` is the current page, `router.push(\"/path\")`
 const SETTLED: &str = "`await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list.";
 const THEME: &str = "Colors come from the theme: `color.text`, `color.accent`, `color.surface`. Others are written `#3366ff` or `oklch(0.6, 0.2, 260)`.";
 const OK: &str = "`.ok(value)` and `.error(reason)` make a `Result`.";
-const EXPECT: &str = "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
+const EXPECT: &str =
+    "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
 const NOTHING: &str = "A missing value is `none`.";
 
 pub(super) const VALUES: &[Foreign] = &[
