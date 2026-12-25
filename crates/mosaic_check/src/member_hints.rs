@@ -1,0 +1,127 @@
+//! What a member that a value doesn't have was most likely meant to be, although it is something else.
+
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_ir::{Ty, TyId, TypeTable};
+use mosaic_syntax::ast::Ident;
+
+use crate::body::unit_word;
+use crate::checker::Checker;
+use crate::decl::{Def, MemberKind};
+use crate::members::{Candidate, Env};
+
+impl Checker<'_> {
+    /// `min(a, b)` for `a.min(b)`, and `(width / 1px).round()` for `width.round()`.
+    pub fn meant_elsewhere(
+        &mut self,
+        diagnostic: &Diagnostic,
+        ty: TyId,
+        name: Ident,
+        object: Span,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        self.meant_function(diagnostic, ty, name, object, env)
+            .or_else(|| self.meant_number(diagnostic, ty, name, object, env))
+    }
+
+    /// A function of the module or the library takes the value first.
+    fn meant_function(
+        &mut self,
+        diagnostic: &Diagnostic,
+        ty: TyId,
+        name: Ident,
+        object: Span,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        let after = &self.project.sources.file(name.span.file).text[name.span.end as usize..];
+        let inside = after.strip_prefix('(')?;
+        let is_empty = inside.trim_start().starts_with(')');
+        let Some(Def::Func(func)) = self.lookup(env.module, name.name).map(|entry| entry.def)
+        else {
+            return None;
+        };
+        let sig = self.sig(func);
+        let takes = sig.params.first()?.ty;
+        let fits = match self.kind(takes) {
+            Ty::Param(at, _) => {
+                let bounds = sig.generics.get(*at as usize)?.bounds.clone();
+                let mut bounds = bounds.iter();
+                bounds.all(|(of, args)| self.implements(ty, *of, args, env))
+            }
+            _ => takes == ty,
+        };
+        let rest = &sig.params[1..];
+        let is_enough = match is_empty {
+            true => rest.iter().all(|p| p.has_default),
+            false => !rest.is_empty(),
+        };
+        let dot = self.dot_before(name);
+        let before = &self.project.sources.file(dot.file).text[..dot.start as usize];
+        if !fits || !is_enough || before.ends_with('?') || self.text(dot) != "." {
+            return None;
+        }
+        let edits = vec![
+            Edit {
+                span: object.at_start(),
+                text: format!("{}(", name.name),
+            },
+            Edit {
+                span: Span::new(name.span.file, dot.start, name.span.end + 1),
+                text: if is_empty { "" } else { ", " }.into(),
+            },
+        ];
+        let title = format!("call the function `{}`", name.name);
+        let diagnostic = diagnostic.clone();
+        Some(
+            diagnostic
+                .note(format!(
+                    "`{}` is a function, which takes the value",
+                    name.name
+                ))
+                .fix_edits(FixStatus::Certain, title, edits),
+        )
+    }
+
+    /// A `float` has the member, and the value is one with a unit.
+    fn meant_number(
+        &mut self,
+        diagnostic: &Diagnostic,
+        ty: TyId,
+        name: Ident,
+        object: Span,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        if !matches!(self.kind(ty), Ty::Dim(_)) {
+            return None;
+        }
+        let found = self.value_members(TypeTable::FLOAT, name.name, env);
+        let Some(Candidate::Member { id, .. }) = found.first() else {
+            return None;
+        };
+        let what = match self.members[*id].kind {
+            MemberKind::Mutating(_) => return None,
+            _ => self.members[*id].kind.what(),
+        };
+        let (one, shown) = (unit_word(ty), self.show(ty));
+        let edits = vec![
+            Edit {
+                span: object.at_start(),
+                text: "(".into(),
+            },
+            Edit {
+                span: object.at_end(),
+                text: format!(" / {one})"),
+            },
+        ];
+        let note = format!(
+            "`{}` is {what} of a `float`, which a `{shown}` gives divided by `{one}`",
+            name.name
+        );
+        let title = format!("take its number of `{}`", one.trim_start_matches('1'));
+        Some(
+            diagnostic
+                .clone()
+                .note(note)
+                .fix_edits(FixStatus::Likely, title, edits),
+        )
+    }
+}

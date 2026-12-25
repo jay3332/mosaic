@@ -15,7 +15,7 @@ use kit::window::{Program, Window};
 use kit::{Look, View, boxed, column, icon, row, string, text, view};
 use mosaic_abi::{Align, Axis, EventId, Extent, NodeKind, PropId, Role};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Heard, Host, ImageRef, Key, NamedKey, NodeId, Scene, Size, Value,
+    ArrangeCx, Canvas, EventData, Host, ImageRef, Key, NamedKey, NodeId, Scene, Size, Value,
 };
 use mosaic_tui::Options;
 
@@ -374,9 +374,7 @@ impl Host for Tasks {
         Size::default()
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-        Heard::once(again)
-    }
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}

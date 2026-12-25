@@ -98,6 +98,13 @@ impl<'p> Gen<'p> {
         if let Some(role) = of.element.role {
             elements[inner].set("role", role);
         }
+        if node.kind == NodeKind::Layer {
+            elements[0].set("popover", "manual");
+        }
+        if node.kind == NodeKind::Text && self.options.entry == crate::Entry::Tests {
+            // Tests look for texts.
+            elements[inner].set("data-text", "");
+        }
         if let Some(level) = of.element.level {
             elements[inner].set("aria-level", &level.to_string());
         }
@@ -160,10 +167,13 @@ impl<'p> Gen<'p> {
     /// What a call adds to the root of a component that is always the same element.
     pub(super) fn outer_of_fixed(&mut self, id: UseIx, c: Var) {
         let plan = self.plan();
+        let is_loud = self.frame().is_loud();
+        let outer = std::mem::replace(&mut self.frame().is_late, is_loud);
         for i in 0..plan.uses[id].views.len() {
             let root = js::Expr::from(c).member("_n");
             self.outer(id, i, root);
         }
+        self.frame().is_late = outer;
     }
 
     /// What a call adds to one of the elements that the root of its component can be.
@@ -1029,7 +1039,7 @@ impl<'p> Gen<'p> {
                         self.once(vec![Stmt::expr(set)]);
                     }
                 }
-                if is_inside && self.has_routes() {
+                if is_inside {
                     self.goes_inside(host);
                 }
             }
@@ -1041,9 +1051,7 @@ impl<'p> Gen<'p> {
                 self.set_when_new(stmts, value, bits, None, |value| {
                     js::Expr::call(set, vec![n, value], Span::default())
                 });
-                if self.has_routes() {
-                    self.goes_inside(host);
-                }
+                self.goes_inside(host);
             }
         }
     }

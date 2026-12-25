@@ -161,7 +161,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `tab_index` | `tabindex` |
 | `autofocus` | `autofocus(el)`. Not the attribute, which works only once |
 | `focus_group` | `el._group = 0`, `1` or `2` |
-| `focus_ring` | `--ring`, which the rule for `:focus-visible` in `reset.css` uses |
+| `focus_ring` | `--ring`, which the rule for `:focus-visible` in `reset.css` uses, for the view and what is inside. One that can't be seen counts for the view alone: `outline-color: #0000` |
 | `id` | `id`, only if the program uses it (`focus.to`), or for tests |
 
 ## States

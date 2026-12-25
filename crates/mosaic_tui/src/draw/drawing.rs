@@ -25,7 +25,7 @@ const SEEN: u32 = 108;
 const BRAILLE: [u32; 8] = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80];
 
 /// Blocks, and the dots that they fill.
-const BLOCKS: [(char, u8); 12] = [
+const BLOCKS: [(char, u8); 16] = [
     ('▀', 0b0000_1111),
     ('▂', 0b1100_0000),
     ('▆', 0b1111_1100),
@@ -38,7 +38,15 @@ const BLOCKS: [(char, u8); 12] = [
     ('▞', 0b0101_1010),
     ('▛', 0b0101_1111),
     ('▜', 0b1010_1111),
+    // What is left of others above, for where that has nothing in it.
+    ('▄', 0b1111_0000),
+    ('▐', 0b1010_1010),
+    ('▙', 0b1111_0101),
+    ('▟', 0b1111_1010),
 ];
+
+/// How different the colors of a cell are where nobody would overlook it.
+const EDGE: u32 = 40_000;
 
 /// From this thickness in dots on, a line is an area.
 const THICK: f32 = 2.0;
@@ -87,16 +95,26 @@ impl<'a> Split<'a> {
         if m.b != 0.0 || m.c != 0.0 || m.a <= 0.0 || m.d <= 0.0 {
             return *rect;
         }
-        let side = |from: f32, to: f32, scale: f32, by: f32| {
-            let (first, last) = ((from * scale + by).round(), (to * scale + by).round());
-            // Something thin is a line, and what is there is at least a dot.
-            if (to - from) * scale < 1.0 {
-                return (from, to);
+        // Something thin is a line, and what is there is at least one step.
+        let side = |from: f32, to: f32, scale: f32, by: f32, step: f32| {
+            let on = |v: f32| ((v * scale + by) / step).round() * step;
+            match (to - from) * scale < 1.0 {
+                true => (from, to),
+                false => {
+                    let last = on(to).max(on(from) + step);
+                    ((on(from) - by) / scale, (last - by) / scale)
+                }
             }
-            ((first - by) / scale, (last.max(first + 1.0) - by) / scale)
         };
-        let (left, right) = side(rect.left, rect.right, m.a, m.e);
-        let (top, bottom) = side(rect.top, rect.bottom, m.d, m.f);
+        let (left, right) = side(rect.left, rect.right, m.a, m.e, 1.0);
+        let is_whole = |x: f32| (x * m.a + m.e).round() as i32 % ACROSS == 0;
+        // Characters for a quarter of a cell are as wide as it. With other corners there would be horns.
+        let step = if is_whole(left) && is_whole(right) {
+            1.0
+        } else {
+            2.0
+        };
+        let (top, bottom) = side(rect.top, rect.bottom, m.d, m.f, step);
         Rect {
             left,
             top,
@@ -309,7 +327,11 @@ impl Drawer<'_> {
         };
         let behind = if cell.bg == OWN { own } else { cell.bg };
         let dots = area.map(|(color, a)| mix(behind, color, a));
-        if has_line {
+        // The edge of something is more than a line that ends beside it, but not more than one that is in front.
+        let is_crossed = (0..8).any(|n| line[n].1 >= SEEN && area[n].1 >= SEEN);
+        let is_edge =
+            area.iter().any(|(_, a)| *a < 128) && error(&dots, 0xff, mean(&dots, 0xff)) > EDGE;
+        if has_line && (is_crossed || !is_edge) {
             let bg = if has_area { mean(&dots, 0xff) } else { cell.bg };
             let mut letter = 0x2800;
             let mut seen = 0;
@@ -341,13 +363,27 @@ impl Drawer<'_> {
                 best = (sum, letter, filled);
             }
         }
-        *cell = match best {
-            (_, ' ', _) => Cell::blank(whole),
-            (_, letter, filled) => Cell {
-                text: letter as u32,
-                fg: mean(&dots, filled),
-                ..Cell::blank(mean(&dots, !filled))
-            },
+        let (_, mut letter, mut filled) = best;
+        if letter == ' ' {
+            *cell = Cell::blank(whole);
+            return;
+        }
+        let is_empty = |which: u8| (0..8).all(|n| which >> n & 1 == 0 || area[n].1 == 0);
+        // What is behind it all may only look like its color, so nothing is painted there.
+        if is_empty(filled)
+            && let Some(other) = BLOCKS.iter().find(|(_, other)| *other == !filled)
+        {
+            (letter, filled) = *other;
+        }
+        let bg = if is_empty(!filled) {
+            cell.bg
+        } else {
+            mean(&dots, !filled)
+        };
+        *cell = Cell {
+            text: letter as u32,
+            fg: mean(&dots, filled),
+            ..Cell::blank(bg)
         };
     }
 }
