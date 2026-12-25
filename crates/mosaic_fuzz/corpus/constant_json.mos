@@ -4,7 +4,7 @@
 enum Kind {
   case plain
   case one(float32)
-  case pair(a: int, char)
+  case pair(char, a: int)
 }
 
 struct Thing {
@@ -18,7 +18,7 @@ struct Thing {
 
 func thing() -> Thing = Thing(
   left_out: none,
-  kinds: [.plain, .one(0.1), .pair(7, 'é')],
+  kinds: [.plain, .one(0.1), .pair('é', a: 7)],
   map: [3: none, -1: "\"\\\n/"],
 )
 
@@ -30,6 +30,6 @@ func main() {
   print("${short == json.encode(thing())} ${long == json.encode(thing(), pretty: true)} ${long.lines().count}")
 }
 
-// prints "{\"kinds\":[\"plain\",{\"one\":0.1},{\"pair\":{\"a\":7,\"1\":\"é\"}}],\"map\":{\"3\":null,\"-1\":\"\\\"\\\\\\n/\"},\"color\":\"#ff8000\",\"wait\":1500,\"pair\":[0.1,[true]]}"
+// prints "{\"kinds\":[\"plain\",{\"one\":0.1},{\"pair\":{\"0\":\"é\",\"a\":7}}],\"map\":{\"3\":null,\"-1\":\"\\\"\\\\\\n/\"},\"color\":\"#ff8000\",\"wait\":1500,\"pair\":[0.1,[true]]}"
 // prints "true true 26"
 // ends

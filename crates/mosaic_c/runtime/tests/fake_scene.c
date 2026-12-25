@@ -755,7 +755,9 @@ void mos_clipboard_write_text(mos_str text) {
 void mos_window_set_title(mos_str title) { printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(void) { printf("  the window closes\n"); }
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
-void mos_focus_to(mos_node inside, mos_str id) { printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside); }
+void mos_focus_to(mos_node inside, uint32_t component, mos_str id) {
+  MOS_UNUSED(component);
+  printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside); }
 void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }

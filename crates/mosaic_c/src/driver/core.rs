@@ -28,6 +28,7 @@ const FILES: &[(&str, &str)] = files! {
     "include/mosaic/program.h"
     "include/mosaic/str.h"
     "include/mosaic/task.h"
+    "include/mosaic/test.h"
     "src/base.c"
     "src/circles.c"
     "src/foreign.c"
@@ -41,6 +42,7 @@ const FILES: &[(&str, &str)] = files! {
     "src/route.c"
     "src/str.c"
     "src/task.c"
+    "src/test.c"
 };
 
 /// What a page needs that no system gives there.

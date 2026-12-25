@@ -400,6 +400,32 @@ export service Real for times {
   func now() -> int = 4
 }
 
+## an implementation consumes what its service does too
+service base {
+  func one() -> int = 1
+}
+
+service sum {
+  consume base
+  func total() -> int = base.one()
+}
+
+service Double for sum {
+  consume base
+  func total() -> int = base.one() * 2
+}
+
+service Twice for sum {
+  consume base
+  consume base
+  func total() -> int = base.one() * 2
+}
+
+component App {
+  consume sum
+  "${sum.total()}"
+}
+
 ## tokens that a service uses through functions
 func gap() -> px = space.md
 func wide() -> px = gap() * 2.0
@@ -412,13 +438,14 @@ service Sizes {
 }
 component Home { consume Sizes; Text("a", width: Sizes.first() + gap()) }
 >> token.no_theme 5:24 `wide`: `wide` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
->>   note: `wide` calls `gap`
+>>   1:26 `md`: the token is used here
 >>   note: components, templates and functions that they call can use tokens
 >> token.no_theme 6:24 `gap`: `gap` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
+>>   1:26 `md`: the token is used here
 >>   note: components, templates and functions that they call can use tokens
->> token.no_theme 7:51 `wide`: `wide` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
->>   note: `wide` calls `gap`
+>> token.no_theme 7:42 `map`: this uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
+>>   1:26 `md`: the token is used here
 >>   note: components, templates and functions that they call can use tokens
 >> token.no_theme 8:23 `gaps`: `gaps` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
->>   note: `gaps` calls `gap`
+>>   1:26 `md`: the token is used here
 >>   note: components, templates and functions that they call can use tokens

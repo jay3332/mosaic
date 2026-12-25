@@ -32,7 +32,7 @@ for alpha in 0..<2 { let bravo = [1].first else «{ ‹continue¦print("$alpha")
 «alpha» += 1
 === assign.target
 func alpha(a: int) -> int { ‹var b = a; b¦a› = 2; return a }
-=== type.operator stmt
+=== assign.target stmt
 var alpha = "abc"
 ‹alpha¦«alpha[0]»› = "b"
 === assign.map_entry stmt

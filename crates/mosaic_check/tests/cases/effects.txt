@@ -464,7 +464,7 @@ func start() { let a = load() }
 >>   fix (likely): wait for its result, a `(int, int)`: 6:16 `` -> `await `
 >> async.forgotten 7:11 `load()`: `load` is `async`, and nothing says whether to wait for it
 >>   fix (likely): let it run on its own, and wait for it with `await` later: 7:11 `` -> `spawn `
->> async.task_value 8:16 `load()`: a task can only be named, awaited or left alone, not used as a value
+>> async.forgotten 8:16 `load()`: `load` is `async`, and nothing says whether to wait for it
 >>   fix (likely): wait for its result, an `int`: 8:16 `` -> `await `
 >> async.task_value 12:24 `load()`: a task can only be named, awaited or left alone, not used as a value
 >>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do

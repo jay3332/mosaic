@@ -13,6 +13,86 @@ use crate::effects::EffectKind;
 use crate::members::Candidate;
 
 impl<'a> Body<'_, 'a> {
+    /// The call of an async function stands alone, which starts a task if nothing around it waits.
+    pub(super) fn start(&mut self, call: Expr) -> Expr {
+        let span = call.span;
+        let frame = self.frame();
+        if frame.must_wait && !frame.in_defer {
+            return self.forgotten(span, None, None);
+        }
+        self.effect(EffectKind::Start, span);
+        call
+    }
+
+    /// Reports the call of an async function that nothing waits for. Something may get its result, which has the type given. If it is
+    /// known whether that must be the task itself, only the word that fits is offered.
+    pub(super) fn forgotten(
+        &mut self,
+        span: Span,
+        result: Option<TyId>,
+        is_task: Option<bool>,
+    ) -> Expr {
+        let text = self.c.text(span);
+        let name = text.split(['(', '<']).next().unwrap_or(text);
+        let mut diagnostic = Diagnostic::error(
+            "async.forgotten",
+            span,
+            format!("`{name}` is `async`, and nothing says whether to wait for it"),
+        );
+        // Both are effects, which the function may have to say.
+        let func = self.func.filter(|func| self.c.must_be_pure(*func));
+        let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
+        let (wait, run) = match result {
+            Some(result) => (
+                format!("wait for its result, a `{}`", self.show(result)),
+                "let it run on its own, and wait for it with `await` later",
+            ),
+            None => (
+                "wait until it has ended".to_string(),
+                "let it run on its own",
+            ),
+        };
+        let ways = [(false, "await ", wait), (true, "spawn ", run.to_string())];
+        for (spawns, word, title) in ways {
+            if is_task.is_some_and(|is_task| is_task != spawns) {
+                continue;
+            }
+            let mut edits = vec![Edit {
+                span: span.at_start(),
+                text: word.into(),
+            }];
+            edits.extend(needs.clone());
+            diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
+        }
+        self.report(diagnostic);
+        self.error(span)
+    }
+
+    /// Whether a name stands after `await` where it is first used in the rest of the block, as in `await a` and `await (a, b)`. `None`
+    /// if nothing uses it.
+    pub(super) fn is_awaited_later(&self, name: Symbol, after: Span) -> Option<bool> {
+        let rest = &self.c.project.sources.file(after.file).text[after.end as usize..];
+        let mut depth = 0;
+        let is_end = |c: char| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            depth < 0
+        };
+        let rest = &rest[..rest.find(is_end).unwrap_or(rest.len())];
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let is_alone = |at: &usize| {
+            let after = &rest[at + name.as_str().len()..];
+            !rest[..*at].ends_with(is_part) && !after.starts_with(is_part)
+        };
+        let uses = rest.match_indices(name.as_str()).map(|(at, _)| at);
+        let before = &rest[..uses.into_iter().find(is_alone)?];
+        let is_tuple = |between: &str| between.chars().all(|c| is_part(c) || " (,".contains(c));
+        Some(
+            before
+                .rsplit_once("await")
+                .is_some_and(|(_, b)| is_tuple(b)),
+        )
+    }
+
     /// Whether `await` can stand here.
     pub(super) fn can_wait(&self) -> bool {
         self.frames

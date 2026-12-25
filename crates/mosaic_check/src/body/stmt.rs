@@ -1,6 +1,6 @@
 //! Statements.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
@@ -8,7 +8,6 @@ use super::assigned::Assigned;
 use super::control::to_type;
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, Ret, VarKind};
-use crate::effects::EffectKind;
 use crate::refine::Facts;
 
 impl<'a> Body<'_, 'a> {
@@ -217,30 +216,33 @@ impl<'a> Body<'_, 'a> {
         value: &'a ast::Expr,
         ty: Option<TyId>,
     ) -> Expr {
-        if let Some(ty) = ty {
-            return self.check(value, ty);
-        }
-        let mut inner = value;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        match &inner.kind {
-            ast::ExprKind::Spawn(_) => self.expr(value, None),
-            // Whether the name is for the result or for the task has to be said.
-            ast::ExprKind::Call(_) if self.is_waiting() => {
-                let outer = std::mem::replace(&mut self.task_ok, true);
-                let found = self.expr(inner, None);
-                self.task_ok = outer;
-                let result = match *self.c.kind(found.ty) {
-                    Ty::Task(result) => Some(result),
-                    _ => None,
+        let outer = std::mem::replace(&mut self.task_ok, false);
+        let found = self.expr(value, ty);
+        self.task_ok = outer;
+        let must_wait = matches!(self.c.kind(found.ty), Ty::Task(_))
+            && self.frame().must_wait
+            && !self.frame().in_defer
+            && !self.is_hidden_call(value);
+        let found = match (self.c.kind(found.ty), &found.kind) {
+            (Ty::Task(_), ExprKind::Spawn(_)) if ty.is_none() => found,
+            (Ty::Task(_), ExprKind::Spawn(_) | ExprKind::Local(_)) => self.as_value(found, value),
+            (Ty::Task(result), _) if must_wait => {
+                let result = *result;
+                let is_task = match &pattern.kind {
+                    // The name of a task has no type that can be written.
+                    _ if ty.is_some() => Some(false),
+                    // What is awaited later is the task, and what is used otherwise is its result.
+                    PatternKind::Name(name) => self.is_awaited_later(*name, found.span),
+                    PatternKind::Any => None,
+                    _ => Some(false),
                 };
-                if result.is_some() && !self.is_hidden_call(inner) {
-                    return self.forgotten(found.span, result.map(|ty| (pattern, ty)));
-                }
-                self.as_value(found, inner)
+                self.forgotten(found.span, Some(result), is_task)
             }
-            _ => self.value(value, None),
+            _ => self.as_value(found, value),
+        };
+        match ty {
+            Some(ty) => self.convert(found, ty, value.span),
+            None => found,
         }
     }
 
@@ -525,91 +527,6 @@ impl<'a> Body<'_, 'a> {
             self.report(lost);
         }
         started
-    }
-
-    /// Starts a task by calling an async function, if nothing around it waits.
-    fn start(&mut self, call: Expr) -> Expr {
-        if self.is_waiting() {
-            return self.forgotten(call.span, None);
-        }
-        self.effect(EffectKind::Start, call.span);
-        call
-    }
-
-    /// Whether something around this waits, so that a task isn't started without saying so.
-    fn is_waiting(&mut self) -> bool {
-        let frame = self.frame();
-        frame.must_wait && !frame.in_defer
-    }
-
-    /// An async function is called without `await` or `spawn`. A pattern may get its result, which has the type given.
-    fn forgotten(&mut self, span: Span, bound: Option<(&ast::Pattern, TyId)>) -> Expr {
-        let text = self.c.text(span);
-        let name = text.split(['(', '<']).next().unwrap_or(text);
-        let mut diagnostic = Diagnostic::error(
-            "async.forgotten",
-            span,
-            format!("`{name}` is `async`, and nothing says whether to wait for it"),
-        );
-        // Both are effects, which the function may have to say.
-        let func = self.func.filter(|func| self.c.must_be_pure(*func));
-        let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
-        let (wait, run) = match bound {
-            Some((_, result)) => (
-                format!("wait for its result, a `{}`", self.show(result)),
-                "let it run on its own, and wait for it with `await` later",
-            ),
-            None => (
-                "wait until it has ended".to_string(),
-                "let it run on its own",
-            ),
-        };
-        // What is awaited later is the task, and what is used otherwise is its result.
-        let is_awaited = match bound.map(|(pattern, _)| &pattern.kind) {
-            Some(PatternKind::Name(name)) => self.is_awaited_later(*name, span),
-            Some(_) => Some(false),
-            None => None,
-        };
-        let fits = [is_awaited != Some(true), is_awaited != Some(false)];
-        let ways = [("await ", wait), ("spawn ", run.to_string())];
-        for ((word, title), fits) in ways.into_iter().zip(fits) {
-            if !fits {
-                continue;
-            }
-            let mut edits = vec![Edit {
-                span: span.at_start(),
-                text: word.into(),
-            }];
-            edits.extend(needs.clone());
-            diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
-        }
-        self.report(diagnostic);
-        self.error(span)
-    }
-
-    /// Whether a name stands after `await` where it is first used in the rest of the block, as in `await a` and `await (a, b)`. `None`
-    /// if nothing uses it.
-    fn is_awaited_later(&self, name: Symbol, after: Span) -> Option<bool> {
-        let rest = &self.c.project.sources.file(after.file).text[after.end as usize..];
-        let mut depth = 0;
-        let is_end = |c: char| {
-            depth += i32::from(c == '{') - i32::from(c == '}');
-            depth < 0
-        };
-        let rest = &rest[..rest.find(is_end).unwrap_or(rest.len())];
-        let is_part = |c: char| c.is_alphanumeric() || c == '_';
-        let is_alone = |at: &usize| {
-            let after = &rest[at + name.as_str().len()..];
-            !rest[..*at].ends_with(is_part) && !after.starts_with(is_part)
-        };
-        let uses = rest.match_indices(name.as_str()).map(|(at, _)| at);
-        let before = &rest[..uses.into_iter().find(is_alone)?];
-        let is_tuple = |between: &str| between.chars().all(|c| is_part(c) || " (,".contains(c));
-        Some(
-            before
-                .rsplit_once("await")
-                .is_some_and(|(_, b)| is_tuple(b)),
-        )
     }
 
     /// Something that was evaluated for what it does, with the type `void` or `never`.

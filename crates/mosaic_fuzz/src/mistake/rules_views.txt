@@ -110,7 +110,7 @@ component Bravo { Column { «for a in [1, 2]‹ key a¦› { Alpha(label: "$a") 
 Row(gap: space.‹md¦huge›) { "alpha" }
 === token.no_theme
 const seventeen = ‹1px¦space.md›
-=== const.not_pure
+=== token.no_theme
 func alpha() -> px = space.md
 const eighteen = ‹1px¦alpha()›
 === theme.cycle

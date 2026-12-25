@@ -151,7 +151,7 @@ component Order {
 ```
 The first statement of `mount` prints `first` once, reads 10, takes out 20, and stores 15 in what is left: `[15, 30]`. The second one stops the program, because position 2 doesn't exist any more.]
 
-#error-rule("assign.target")[Something is assigned to that isn't a place: a name bound by `let`, `for` or a pattern, a parameter, a property, a constant, a computed value, a payload, or the result of a call. A text has no places: `text[0]` is a `type.operator`.]
+#error-rule("assign.target")[Something is assigned to that isn't a place: a name bound by `let`, `for` or a pattern, a parameter, a property, a constant, a computed value, a part of a text or a payload, or the result of a call.]
 #error-rule("assign.map_entry")[An entry of a map is followed by another step without `?.`, or used with an operator such as `+=`. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`, or `m[k]?.n += 1`.]
 #error-rule("assign.refined")[A part of a value with a refinement type is assigned to. The condition is about the whole value, so the whole is replaced: `range = range.with(end: 5)`, with a proof or `from`.]
 #error-rule("statement.lost_change", severity: "warning")[A variable of a function or lambda is changed by an assignment, or by a call of a mutating function whose result is `void` or dropped, and on no way from there is the variable read before it gets another value or its block ends. `t += e` doesn't count as reading `t`. Only the last change of each variable is reported.]

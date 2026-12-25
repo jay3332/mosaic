@@ -13,6 +13,7 @@ use mosaic_ir::{
 
 use crate::checker::Checker;
 use crate::lang::Lang;
+use crate::text::is_inside;
 
 impl Checker<'_> {
     /// Warns about changes that come to nothing. Needs to know which cells each function writes.
@@ -28,7 +29,7 @@ impl Checker<'_> {
                 continue;
             };
             if func.locals.iter().any(|l| l.mutable) && !has_errors(code) {
-                let changed = func.inout_self.then(|| LocalId(func.captures));
+                let changed = func.inout_self.then_some(LocalId(func.captures));
                 let lost = lost_in(&self.program, &self.lang, &func.locals, changed, code);
                 found.extend(lost);
             }
@@ -105,8 +106,31 @@ fn lost_in(
         walk.after.live.insert(local.0 as usize);
         walk.end.live.insert(local.0 as usize);
     }
-    Defers(&mut walk.always).expr(code);
+    let mut defers = Defers {
+        reads: &mut walk.always,
+        code: Vec::new(),
+    };
+    defers.expr(code);
+    let mut deferred = defers.code;
     walk.expr(code);
+    // Code after `defer` runs at another time, when everything around it can still be read.
+    while let Some(code) = deferred.pop() {
+        let mut inner = Walk::new(program, lang);
+        for (id, local) in locals.iter().enumerate() {
+            if !is_inside(local.span, code.span) {
+                inner.always.insert(id);
+            }
+        }
+        let mut defers = Defers {
+            reads: &mut inner.always,
+            code: Vec::new(),
+        };
+        defers.expr(&code);
+        deferred.append(&mut defers.code);
+        inner.expr(&code);
+        walk.lost.append(&mut inner.lost);
+        walk.copies.append(&mut inner.copies);
+    }
     let mut lost = walk.lost;
     lost.reverse();
     let diagnostics = lost.into_iter().filter_map(|(local, span)| {
@@ -699,8 +723,11 @@ impl Visitor for Names {
     }
 }
 
-/// Collects the variables that are read by code after `defer`, except for its own.
-struct Defers<'s>(&'s mut BitSet);
+/// Collects the code after each `defer`, and the variables that it reads, except for its own.
+struct Defers<'s> {
+    reads: &'s mut BitSet,
+    code: Vec<Expr>,
+}
 
 impl Visitor for Defers<'_> {
     fn stmt(&mut self, stmt: &Stmt) {
@@ -712,9 +739,10 @@ impl Visitor for Defers<'_> {
             for local in own.iter() {
                 found.remove(local);
             }
-            self.0.union_with(&found);
+            self.reads.union_with(&found);
+            self.code.push(e.clone());
+            return;
         }
-        // Inside of it there can be another one, which reads what this one makes.
         read::walk_stmt(self, stmt);
     }
 }
