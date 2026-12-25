@@ -513,7 +513,7 @@ fn is_mostly_empty(from: f32, height: f32) -> bool {
 }
 
 /// Which of the [traits](Shot::traits) is the size.
-const SIZE: usize = 2;
+const SIZE: usize = 1;
 
 /// Something about a shot.
 #[derive(PartialEq)]
@@ -541,7 +541,6 @@ impl Shot {
         vec![
             // Windows of an app have names of their own.
             Trait::Usual(self.name.clone()),
-            Trait::Usual(props),
             Trait::Said(format!("{}x{}", self.size.width, self.size.height)),
             match around.dark {
                 true => Trait::Said("dark".into()),
@@ -567,6 +566,8 @@ impl Shot {
                 Some(after) => Trait::Said(after),
                 None => Trait::Usual("at the start".into()),
             },
+            // They can be long, and a label ends where there is no more room.
+            Trait::Usual(props),
         ]
     }
 }

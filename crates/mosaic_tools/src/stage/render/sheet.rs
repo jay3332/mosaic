@@ -239,7 +239,12 @@ impl Sheet<'_> {
 }
 
 fn moved(area: IRect, x: i32, y: i32) -> IRect {
-    IRect::new(area.left + x, area.top + y, area.right + x, area.bottom + y)
+    IRect::new(
+        area.left + x,
+        area.top + y,
+        area.width() as i32,
+        area.height() as i32,
+    )
 }
 
 /// The first part of a label stands out.

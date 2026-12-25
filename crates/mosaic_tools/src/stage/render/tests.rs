@@ -82,10 +82,10 @@ fn labels_say_what_differs() {
     let props = r#"[{"label": "Go"}, {"label": "Stop"}, {}]"#;
     let (_, all, group) = labels(&[size, ("props", props), ("text-scale", "1,2")]);
     let expected = [
-        "label: \"Go\", text 1x",
-        "label: \"Go\", text 2x",
-        "label: \"Stop\", text 1x",
-        "label: \"Stop\", text 2x",
+        "text 1x, label: \"Go\"",
+        "text 2x, label: \"Go\"",
+        "text 1x, label: \"Stop\"",
+        "text 2x, label: \"Stop\"",
         "text 1x",
         "text 2x",
     ];
@@ -133,6 +133,10 @@ fn there_is_room_for_everything() {
             let cells = plan.cells.iter();
             let areas = cells.flat_map(|cell| [cell.area, cell.label_area()]);
             let areas: Vec<IRect> = areas.collect();
+            for cell in &plan.cells {
+                let inside = |(_, part): &(usize, IRect)| cell.area.contains(part);
+                assert!(cell.parts.iter().all(inside), "{number}");
+            }
             for (at, area) in areas.iter().enumerate() {
                 assert!(all.contains(area), "{number}: {area:?} in {all:?}");
                 for other in &areas[..at] {
@@ -204,6 +208,14 @@ fn what_is_too_high_comes_in_columns() {
         sheet.scale
     );
     assert!(sheet.pixels.width().max(sheet.pixels.height()) as f32 <= SIDE);
+    // Below its last column the paper is seen, and not another line.
+    let corner = |x: i32, y: i32| sheet.pixels.get(x, y);
+    let (right, bottom) = (
+        sheet.pixels.width() as i32 - 1,
+        sheet.pixels.height() as i32 - 1,
+    );
+    assert_eq!(corner(0, 0), corner(right, bottom));
+    assert_eq!(corner(0, 0), corner(place.area.left, place.area.bottom + 2));
     // Every row is in one of them, and none is cut in two.
     let whole = one.single(0, Some(1.0));
     let free: Vec<bool> = whole.pixels.pixels().chunks(300).map(is_even).collect();
