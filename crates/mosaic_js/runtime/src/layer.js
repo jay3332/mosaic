@@ -194,9 +194,9 @@ export const placeLayer = el => {
   const beside = isBeside(el._layer);
   set('--aw', beside ? width + 'px' : '');
   set('--ah', beside ? height + 'px' : '');
-  const [wide, tall] = sizeOf(el);
+  const [wide, tall] = sizeOf(el), mirrored = isMirrored(el.parentNode);
   if (anchor === 14) left = right = point.x, top = bottom = point.y;
-  if (isMirrored()) [left, right] = [w - right, w - left];
+  if (mirrored) [left, right] = [w - right, w - left];
   // Along an axis, `from` and `to` are the edges of the parent. In the window: middle, start, end. With the parent: start, end, center. Beside it: after, before.
   const place = (how, from, to, length, limit) => {
     let at = { m: (limit - length) / 2, s: gap, e: limit - length - gap, S: from, E: to - length, C: (from + to - length) / 2 }[how];
@@ -205,10 +205,11 @@ export const placeLayer = el => {
       flipped = length > rooms[after] && rooms[1 - after] > rooms[after];
       at = after ^ flipped ? to + gap : from - gap - length;
     }
-    return Math.max(Math.min(at, limit - length), 0) + 'px';
+    return Math.max(Math.min(at, limit - length), 0);
   }, [x, y] = 'mmmsmesmemeeesSaEaCaSbCbaSbSaS'.slice(anchor * 2);
-  set('inset-inline-start', place(x, left, right, wide, w));
-  set('top', place(y, top, bottom, tall, h));
+  const start = place(x, left, right, wide, w);
+  set('left', (mirrored ? w - wide - start : start) + 'px');
+  set('top', place(y, top, bottom, tall, h) + 'px');
   el.toggleAttribute('data-flipped', flipped);
 };
 

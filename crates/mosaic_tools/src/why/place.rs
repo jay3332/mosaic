@@ -296,7 +296,7 @@ pub(super) fn find(
             let tree = stage.tree();
             // Nothing is done to it, so it may be one that is disabled.
             let look = Action::Hover(target.clone());
-            if let Some(why) = stage::refusal(&look, stage.session(), &tree) {
+            if let Some(why) = stage.refusal(&look) {
                 let mut lines = why.lines();
                 let failure = Failure::usage(lines.next().unwrap_or_default());
                 return Err(lines.fold(failure, Failure::hint));
@@ -305,7 +305,7 @@ pub(super) fn find(
             let mut node = *found.first().ok_or_else(missing)?;
             // A name can lead to something inside of a component of the library, such as the input of a text field. Then that
             // component is meant, as in the tree.
-            let is_told = |node| tree.lines.iter().any(|line| line.view.node == node);
+            let is_told = |node: NodeId| tree.line_of(node.to_u64()).is_some();
             while !is_told(node) && !is_own(stage, node) {
                 match stage.session().scene().parent(node) {
                     Some(around) => node = around,
@@ -355,7 +355,7 @@ fn is_own(stage: &mut Stage, node: NodeId) -> bool {
     let window = stage.session().window();
     let (calls, own) = stage.session().runtime().calls_of(window, node);
     let mut places = calls.into_iter().map(|(_, span)| span).chain(own);
-    places.any(|span| stage.play().is_own(span))
+    places.any(|span| stage.is_own(span))
 }
 
 fn is_hidden(failure: Failure) -> Failure {

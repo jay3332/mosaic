@@ -9,6 +9,7 @@ mod check;
 mod dependencies;
 mod diff;
 mod languages;
+mod live;
 mod lsp;
 mod package;
 mod prove;
@@ -31,12 +32,6 @@ const IN: Opt = Opt {
     value: Some(Value::Folder),
 };
 
-const TREE: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
-    name: "source",
-    letter: None,
-    about: "Also says where each view is in the source",
-    value: None,
-}]);
 /// How much `check` and `fix` say.
 const LIMIT: Opt = Opt {
     name: "limit",
@@ -47,14 +42,30 @@ const LIMIT: Opt = Opt {
     })),
 };
 
-const RENDER: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
-    name: "out",
-    letter: Some('o'),
-    about: "A PNG file, or a folder for one file for each picture, or `-` for standard output",
-    value: Some(Value::Path),
-}]);
+const TREE: [Opt; 2 + seeing::AROUND] = seeing::options([
+    Opt {
+        name: "source",
+        letter: None,
+        about: "Also says where each view is in the source",
+        value: None,
+    },
+    seeing::LIVE,
+]);
 
-const TRY: [Opt; 5 + seeing::AROUND] = seeing::options([
+const RENDER: [Opt; 2 + seeing::AROUND] = seeing::options([
+    Opt {
+        name: "out",
+        letter: Some('o'),
+        about: "A PNG file, or a folder for one file for each picture, or `-` for standard output",
+        value: Some(Value::Path),
+    },
+    seeing::LIVE,
+]);
+
+const STATE: [Opt; 1 + seeing::AROUND] = seeing::options([seeing::LIVE]);
+
+const TRY: [Opt; 6 + seeing::AROUND] = seeing::options([
+    seeing::LIVE,
     Opt {
         name: "from",
         letter: Some('f'),
@@ -343,6 +354,8 @@ pub const COMMANDS: &[Command] = &[
                   `--json`, each thing that happens is a line.\n\n\
                   Without a display it runs in the terminal. There, what it prints is shown at its end, or goes straight to standard \
                   error if that is somewhere else. When standard output isn't a terminal, only the first picture is written, as text.\n\n\
+                  While it runs, `mosaic tree`, `render`, `try` and `state` can look at it and use it, and `mosaic apps` lists all that run. \
+                  Only programs of the same user can. With `--hidden`, nobody else sees it.\n\n\
                   It keeps its files and what it has stored apart from those of the finished program: in `mosaic/run` where the system \
                   keeps the data of programs, or in the folder that `MOSAIC_DATA` names.",
         arguments: &[seeing::WHAT],
@@ -351,11 +364,43 @@ pub const COMMANDS: &[Command] = &[
         run: run::run,
     },
     Command {
+        name: "apps",
+        about: "Lists the programs that are running and can be looked at and used",
+        details: "Each has a number, by which `mosaic tree`, `render`, `try` and `state` take it, a name, where it is shown, since when it \
+                  runs, and where it is from. A number is never given to another program, but a program that is started again from the \
+                  same place has its number again.",
+        arguments: &[],
+        options: &[],
+        example: "mosaic apps",
+        run: live::apps,
+    },
+    Command {
+        name: "state",
+        about: "Shows and sets the state of a program",
+        details: "Without a component, it shows everything of the program itself that has a state. A component is named as the actions of \
+                  `mosaic try` do: `Row` for all of them, `Row[2]` for one, and `Row[2].draft` for one state. Values are written as in \
+                  Mosaic, and can be set as they are written, or as JSON. A program that is shown by itself starts anew each time, so \
+                  there `--after` is what comes before.",
+        arguments: &[
+            seeing::WHAT,
+            Argument {
+                name: "component",
+                about: "A component or a service, and each state to set in quotes: `'filter = .mine'`",
+                value: Value::Word("component", Vec::new),
+                needed: false,
+                many: true,
+            },
+        ],
+        options: &STATE,
+        example: "mosaic state 1 Board 'filter = .mine'",
+        run: live::state,
+    },
+    Command {
         name: "tree",
         about: "Shows what is on the screen as text, with what people will have trouble with",
         details: "Each view is a line with its name, role, words, place, size and state, so it says nearly everything that a picture \
                   does. A component is shown by itself: properties that nobody gives get samples, and nothing reaches the network, \
-                  files or the clock.",
+                  files or the clock. A program that is running is shown as it is at that moment, and goes on.",
         arguments: &[seeing::WHAT],
         options: &TREE,
         example: "mosaic tree src/cards.mos:InviteRow --size 390,1280x800 --dark",
@@ -381,7 +426,8 @@ pub const COMMANDS: &[Command] = &[
                   `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
                   `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \
-                  `button \"Delete\" 2`. Time stands still but for `wait`, and nothing reaches the network, files or the clock.",
+                  `button \"Delete\" 2`. Time stands still but for `wait`, and nothing reaches the network, files or the clock.\n\n\
+                  In a program that is running, everything happens as if a person did it, with a real clock, network and files.",
         arguments: &[
             seeing::WHAT,
             Argument {

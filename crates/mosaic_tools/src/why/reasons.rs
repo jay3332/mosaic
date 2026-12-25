@@ -15,7 +15,7 @@ impl Looker<'_> {
     /// What to call a view: `button #save "Save"`, as in an action.
     pub fn view(&mut self, node: NodeId, layers: &[Layer]) -> String {
         let tree = self.stage.tree();
-        match tree.lines.iter().find(|line| line.view.node == node) {
+        match tree.line_of(node.to_u64()) {
             Some(line) => crate::stage::called(&line.view),
             None => self.called(node, layers),
         }

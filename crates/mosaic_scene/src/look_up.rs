@@ -15,11 +15,14 @@ impl Scene {
             .is_some_and(|ix| self.nodes[ix].listens(event))
     }
 
-    /// The layers that are open, from the back to the front.
+    /// The layers that are open, from the back to the front. One that was removed isn't, although it may still be seen.
     pub fn open_layers(&self) -> impl Iterator<Item = NodeId> + '_ {
-        self.layers_in_order()
-            .filter(|&ix| self.nodes[ix].layer().is_some_and(|layer| layer.open))
-            .map(|ix| self.nodes.id(ix))
+        let is_open = |ix: &u32| {
+            let node = &self.nodes[*ix];
+            node.layer().is_some_and(|layer| layer.open) && !node.has(Flags::LEAVING)
+        };
+        let open = self.layers_in_order().filter(is_open);
+        open.map(|ix| self.nodes.id(ix))
     }
 
     /// The part of the box of a node that is in the window and that no view around it cuts off, in px, as of the last
@@ -52,7 +55,7 @@ impl Scene {
         Some(self.nodes.id(self.hit(point)?))
     }
 
-    /// Whether the window goes from right to left.
+    /// Whether the window runs from right to left.
     pub fn is_rtl(&self) -> bool {
         self.rtl
     }
@@ -82,5 +85,10 @@ impl Scene {
         let cache = &self.nodes[self.nodes.find(node)?].cache;
         let size = Size::new(cache.natural_width(), cache.natural_height());
         Some((size, cache.least_width()))
+    }
+
+    /// Whether what is in a view runs from right to left. A view can have a direction of its own.
+    pub fn is_rtl_in(&self, node: NodeId) -> bool {
+        (self.nodes.find(node)).map_or(self.rtl, |ix| self.nodes[ix].is_rtl())
     }
 }

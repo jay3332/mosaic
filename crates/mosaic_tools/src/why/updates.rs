@@ -89,7 +89,7 @@ impl Updates {
             };
             let before = stage.tree();
             // This names what is there instead of what somebody wanted to use.
-            update.refused = stage::refusal(&told.action, stage.session(), &before);
+            update.refused = stage.refusal(&told.action);
             if update.refused.is_none() {
                 let refused = stage.session().act(&told.action).err();
                 update.refused = refused

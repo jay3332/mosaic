@@ -18,6 +18,7 @@ If there is no command `mosaic`, ask whether you may install it: `curl -fsSL htt
    `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good.
    `mosaic try src/main.mos 'type "New item" "Milk"; press enter'` uses the program, and says what each action changed.
    `mosaic why src/main.mos:12 width` says why a view looks as it does, before you guess: what decides a property, what is hidden by that, and how the layout came to a size. `mosaic why App '#save' background --after 'hover #save'` does it for a view with an `id`.
+   All of this starts anew each time. A program that runs keeps what is done in it: `mosaic run` shows it to a person, and `mosaic run --hidden` to nobody but you. `mosaic apps` says its number, and `mosaic tree 1`, `mosaic try 1 '…'`, `mosaic render 1 -o out.png` and `mosaic state 1` look at it and use it, also while a person does. It goes on with your edits.
 5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. `mosaic states src/main.mos:Checkout` lists all states that a component can be in, and out of which nothing leads. Say what you didn't try, such as a real browser.
 6. **Look at what else has changed**: `mosaic diff` runs your version and the last commit next to each other, and says what looks or works differently. First comes what you didn't touch: those are the accidents. `mosaic diff main --component Card` is about one component since another commit.
 7. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
@@ -96,6 +97,7 @@ test "adds an item" {
 | `text-align: center` | `text_align: .center` on the `Text`. `align` is for the children of a container |
 
 - A component has one root view. A `Dialog` behind an `if` and `Toasts()` stand in it, as the last ones of a `Column`.
+- Nothing scrolls by itself, and what doesn't fit is cut off: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. Only in a `SidebarLayout` does `Page` scroll.
 - A block needs `return` to give a value, `= expression` doesn't.
 - A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
 

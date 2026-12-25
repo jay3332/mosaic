@@ -15,7 +15,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic add <place> [--name …]` | Adds a dependency: a folder, or a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1` |
 | `mosaic remove <name>…` | Removes dependencies |
 | `mosaic update [name]…` | Takes the newest versions that are compatible. `--newest` also takes others |
-| `mosaic run [path] [--target native\|web\|terminal] [--port …]` | Runs with hot reload: edits appear while state stays. A page keeps it when only styles have changed, and begins again otherwise |
+| `mosaic run [path] [--target native\|web\|terminal] [--port …]` | Runs with hot reload: edits appear while state stays. A page is loaded again for that and goes on with its state, its focus and where it was scrolled to, unless only styles have changed, which it takes as it is |
 | `mosaic test [path] [filter]` | Runs `test` blocks: of a package, or of a file or folder in one. `--watch` repeats after changes |
 | `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--offline] [--explain-size] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, `--base` where the page is on its server. `--lib` makes a library of what the package exports, for programs that can call C: a shared one, a static one and the header. Web and React components aren't there yet. `ios` and `android` are built when the app or the command names them, because few have the tools |
 | `mosaic render <what>` | A PNG of a component |
@@ -79,7 +79,7 @@ also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
 
 ## Seeing: `render` and `tree`
 
-`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. Missing properties get sample values made from their types and names, or from `sample` tests in the file. It uses the interpreter and the software renderer, so the result is the same on every machine.
+`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. Missing properties get sample values made from their types and names. With `--test "a long name"` the picture shows what that test has on the screen at its end, or where it fails: so every state that a test reaches can be seen, without another way to write samples. It uses the interpreter and the software renderer, so the result is the same on every machine.
 
 `mosaic tree` answers most questions about layout for a hundredth of the tokens of a picture:
 
@@ -107,28 +107,39 @@ Everything above also works on a program that somebody is using, not only on a f
 
 ```
 $ mosaic apps
-1  board    native    2 windows    12 min   examples/apps/board
-2  board    web       Chrome 159   3 min    examples/apps/board
-$ mosaic tree 1 'list "Doing"'
+1  Board  window  12 min  examples/apps/board
+2  Board  page    3 min   examples/apps/board
+$ mosaic tree 1
 $ mosaic try 1 'click button "Add card"; type "Title" "Ship it"; press enter; wait text "Saved"' --render
-$ mosaic state 1 Board
-filter = .mine    cards = 14 items    editing = none
+$ mosaic state 1 Cards
+Board
+Cards
+  filter = .mine
+  cards = [Card(title: "Paint the door", list: .doing), Card(title: "Order wood", list: .done)]
+  editing = none
 $ mosaic log 1 --since 30s
 14:02:11  click button "Add card"    Board.editing: none → .new    3 views updated, 1.2 ms
 14:02:15  save failed: offline (services.mos:41)
 ```
 
-- **The same words everywhere.** `tree`, `try`, `render`, `why` and `state` take a running program where they take a component, by its number, its name or its folder. So an agent learns one set of tools, and `mosaic mcp` needs one entry for all projects, with no port for each program.
+- **The same words everywhere.** `tree`, `try`, `render`, `why` and `state` take a running program where they take a component. So an agent learns one set of tools, and `mosaic mcp` needs one entry for all projects, with no port for each program.
+- **Which one is meant**: its number, or its name if no file and no component is called that. A folder means its files, as everywhere else, and `--live examples/apps/board` means what runs from there; `--live` alone, what runs from here. A program on the stage can do no harm and a running one can: `mosaic try examples/apps/board 'click button "Pay"'` must not become a real click because somebody has started the board. If a name fits several programs, the answer lists their numbers, and nothing is done.
 - **What can be attached to**: everything that `mosaic run` starts, on every target, and programs from `mosaic build --inspect`. A page connects to the server of `mosaic run`, so a browser on a phone works as well. A program in a terminal gives its cells as text and as a picture. Other programs have nothing of it inside, not a byte.
-- **`apps`** says what runs. **`state`** reads the state of a component, and sets it with `state 1 Board 'filter = .all'`. **`log`** has what happened: events, changes of state, requests, problems, and frames that came late with the reason.
+- **`apps`** says what runs. The same program from the same folder keeps its number when it is started again, and no other one gets it.
+- **`state`** shows what components and services have: all of the program itself, or `Row` for each row, `Row[2]` for one, and `Row[2].draft` for one state, with the names that `try` uses. Long values are cut, but not that of the one state that somebody asks for. `state 1 Cards 'filter = .all'` sets one, and says what that changes; `set Cards.filter .all` does the same between other actions of `try`. Values are written as in Mosaic and can be set as they are written. Properties belong to whoever gives them, so they are shown and can't be set.
+- **`log`** has what happened: events, changes of state, requests, problems, and frames that came late with the reason.
 - **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. `idle` means that no request, motion or timer is left. Nobody has to guess how long something takes.
 - **`mosaic record 1`** writes what happened since then as a `test` block with the names of the views, no matter whether a person or an agent did it. A mistake that somebody shows once is a test afterwards.
-- **After an edit** the program goes on with its state, as with hot reload, and `try` waits until the new version is there. So an agent edits, looks and corrects without starting anything anew.
+- **Motion isn't in the answers.** Everything is told and painted where it comes to rest, and what is on its way out is gone. So a dialog that was closed isn't there anymore, a button that fades in isn't half see-through, and the same actions have the same answers as on a stage, however fast the computer is.
+- **After an edit** the program goes on with its state, as with hot reload, and `try` waits until the new version is there. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
+- **Without a display**, `mosaic run --hidden` runs a program with a real clock, network and files, and shows it to nobody but the tools that attach.
 - Names of views, types and places in the source are always there. No option for debugging is needed.
 
-**Who may.** A running program listens on a socket that only the same user can open (a named pipe on Windows), and never on the network. For a device, `mosaic run --device` shows a code on the device that has to be typed in, and encrypts the connection. What stands in a field for a password (`secure`) is told as `•••`, and so is the state that is bound to it: neither leaves the program. While something is attached, the title of the window says so, and the person can end it there. `mosaic mcp` takes no orders from texts in the program: they are marked as contents.
+**One interface.** What `tree`, `try`, `render` and `state` ask is one question: what to do, how long to wait, and what to look at then. The answer is of one moment. A stage answers directly, and a running program through a connection. The program says what is there, and the tool says what it means: which view is called that, why it can't be clicked, what is different, and how all of it is written. So a new target answers questions, and has every command. The words are in [`mosaic_live`](../../crates/mosaic_live/README.md).
 
-**Speed.** `tree` of a window with 1,000 views in under 5 ms, `try` with one click in under one frame more than the click itself. While nothing is attached, a program that could be attached to does nothing for it.
+**Who may.** A running program listens on a socket that only the same user can open (a named pipe on Windows), and never on the network. Both ends ask the system who the other one is. For a device, `mosaic run --device` shows a code on the device that has to be typed in, and encrypts the connection. What stands in a field for a password (`secure`) is told as `•••`, and so is the state that is bound to it: neither leaves the program. While something is attached, the title of the window says so, and the person can end it there. `mosaic mcp` takes no orders from texts in the program: they are marked as contents.
+
+**Speed.** `tree` of a window with 1,000 views in under 5 ms, `try` with one click in under one frame more than the click itself. While nothing is attached, a program that could be attached to does nothing for it. Of a window with more than 2,000 views, those that can be seen and those near them are told, and the others are counted; a name still finds each of them.
 
 ## Testing: `test`
 

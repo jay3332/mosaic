@@ -161,14 +161,20 @@ pub(super) fn compare(old: &mut Stage, new: &mut Stage, with: With) -> Both {
         (None, None) => {}
         (was, is) => {
             // What is on the screen then is only a part.
-            let message = |stop: &crate::stage::Stop| stop.message.clone();
-            let (from, to) = (was.as_ref().map(message), is.as_ref().map(message));
+            let (from, to) = (
+                was.map(|stop| stop.message),
+                is.as_ref().map(|stop| stop.message.clone()),
+            );
             if from != to {
                 let mut found = Found::whole(What::Stop, "stops", from, to);
-                found.at = match (&was, &is) {
-                    (_, Some(is)) => is.span.map(At::New),
-                    (Some(was), None) => was.span.map(At::Old),
-                    (None, None) => None,
+                let place = |stage: &mut Stage| {
+                    let span = stage.session().stopped()?.span();
+                    // Something without a place in the program has an empty one.
+                    span.filter(|span| *span != Span::default())
+                };
+                found.at = match is {
+                    Some(_) => place(new).map(At::New),
+                    None => place(old).map(At::Old),
                 };
                 both.found.push(found);
             }
@@ -232,7 +238,7 @@ impl Side {
             })
         });
         let lines = tree.lines.iter().enumerate();
-        let lines: HashMap<NodeId, usize> = lines.map(|(at, line)| (line.view.node, at)).collect();
+        let lines: HashMap<u64, usize> = lines.map(|(at, line)| (line.number, at)).collect();
         let mut around: Vec<usize> = Vec::new();
         let mut items: Vec<Item> = Vec::new();
         let mut told: Vec<Option<usize>> = Vec::new();
@@ -260,7 +266,7 @@ impl Side {
                 id: line.id.to_string(),
                 words: words.clone(),
             });
-            let own = lines.get(&line.node).copied();
+            let own = lines.get(&line.node.to_u64()).copied();
             is_told.push(own.is_some());
             told.push(own.or_else(|| told[*around.last()?]));
             around.push(at);
@@ -287,14 +293,12 @@ impl Side {
     /// library, it is the component there that the program uses.
     fn places(&self, stage: &mut Stage, at: usize) -> (Option<Span>, Vec<Span>) {
         let line = self.told[at].map(|line| &self.tree.lines[line]);
-        let node = line.map_or(self.all[at].node, |line| line.view.node);
+        let node = line.and_then(|line| NodeId::from_u64(line.number));
+        let node = node.unwrap_or(self.all[at].node);
         let mut places = stage.session().sources_of(node);
         let mut next = self.all.iter().position(|line| line.node == node);
         let is_own = |stage: &Stage, places: &[Span]| {
-            places
-                .iter()
-                .copied()
-                .find(|place| stage.play().is_own(*place))
+            places.iter().copied().find(|place| stage.is_own(*place))
         };
         while let Some(around) = next.and_then(|at| self.items[at].around)
             && is_own(stage, &places).is_none()
@@ -302,9 +306,10 @@ impl Side {
             places.extend(stage.session().sources_of(self.all[around].node));
             next = Some(around);
         }
-        let place = line
-            .and_then(|line| line.source)
-            .filter(|place| stage.play().is_own(*place));
+        let place = (line.is_some())
+            .then(|| stage.session().source_of(node))
+            .flatten()
+            .filter(|place| stage.is_own(*place));
         (place.or_else(|| is_own(stage, &places)), places)
     }
 
@@ -673,11 +678,14 @@ impl Finder<'_> {
 
     /// What people have trouble with in one version only, for views that are in both.
     fn problems(&mut self, old: &mut Stage, new: &mut Stage) {
-        let place = |side: &Side, node: NodeId| side.all.iter().position(|line| line.node == node);
+        let place = |side: &Side, view: u64| {
+            let mut views = side.all.iter();
+            views.position(|line| line.node.to_u64() == view)
+        };
         let all = |stage: &mut Stage, side: &Side| -> Vec<_> {
             let problems = stage.notes().problems.into_iter();
             problems
-                .filter_map(|(problem, _)| Some((place(side, problem.node)?, problem)))
+                .filter_map(|problem| Some((place(side, problem.view)?, problem)))
                 .collect()
         };
         let (before, after) = (all(old, self.old), all(new, self.new));
@@ -691,7 +699,7 @@ impl Finder<'_> {
                     new,
                     *is,
                     What::Problem,
-                    problem.kind.name(),
+                    &problem.kind,
                     None,
                     Some(problem.message.clone()),
                 );
@@ -708,7 +716,7 @@ impl Finder<'_> {
                     new,
                     is,
                     What::Problem,
-                    problem.kind.name(),
+                    &problem.kind,
                     Some(problem.message.clone()),
                     None,
                 );

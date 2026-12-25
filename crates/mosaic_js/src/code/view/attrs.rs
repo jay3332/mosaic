@@ -101,6 +101,7 @@ impl<'p> Gen<'p> {
         self.look_of(css, &of.layer, &host.outer);
         self.meaning(&of.style, &of.layer, &host, Some(&mut elements[inner]));
         self.special(node, &of.style, &of.layer, &host, &mut elements);
+        self.direction_attribute(&node.attrs, &host, elements.first_mut());
         self.theme_of(node, &host, elements.first_mut());
         let mut children = Vec::new();
         if node.kind == NodeKind::Icon {
@@ -246,6 +247,9 @@ impl<'p> Gen<'p> {
         );
         self.gestures(&usage.usage.outer_gestures, &outer);
         self.motions(css, style, layer, &host);
+        let inside = self.go_to(around);
+        self.direction_attribute(&usage.usage.outer, &host, None);
+        self.go_to(inside);
         self.theme_of_root(&usage.usage.outer, &host, around);
     }
 

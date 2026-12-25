@@ -3,7 +3,9 @@
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-use mosaic_tools::stage::{self, Attempt, File, Picture, Steps};
+use mosaic_live::Program;
+use mosaic_tools::live::{self, Meant};
+use mosaic_tools::stage::{Attempt, File, Picture, Steps};
 use mosaic_tools::{Exit, Failure, files, format};
 
 use super::render::{self, Out, file_name};
@@ -36,18 +38,67 @@ pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         return Err(failure.hint("Name a file for the picture: `--out out.png`."));
     }
     let steps = Steps::read(text.trim_start_matches('\n'))?;
-    let around = seeing::one_window(call, "a program is tried")?;
-    let (workspace, subject) = stage::open(what.as_deref())?;
-    let mut attempt = match Attempt::begin(&workspace, &subject, &around) {
-        Ok(attempt) => attempt,
-        Err(refusal) => return seeing::refused(refusal, &workspace, output),
+    let around = seeing::one(call)?;
+    let what = live::open(what.as_deref(), call.has("live"))?;
+    let pictures = Pictures {
+        out,
+        each,
+        is_wanted: call.has("render"),
+        scale: call.has("scale").then_some(around.scale),
     };
-    let scale = call.has("scale").then_some(around.scale);
+    match what {
+        Meant::Running(program) => {
+            seeing::has_its_own(call)?;
+            let folder = render::folder_of(program.hello());
+            let attempt = Attempt::running(program, None).map_err(live::failure)?;
+            go(attempt, &steps, pictures, folder, call, output)
+        }
+        Meant::Stage(workspace, subject) => {
+            let attempt = match Attempt::begin(&workspace, &subject, &around) {
+                Ok(attempt) => attempt,
+                Err(refusal) => return seeing::refused(refusal, &workspace, output),
+            };
+            go(
+                attempt,
+                &steps,
+                pictures,
+                render::usual_folder(&workspace),
+                call,
+                output,
+            )
+        }
+    }
+}
+
+/// Which pictures somebody wants.
+struct Pictures {
+    out: Option<Out>,
+    /// One after each action.
+    each: bool,
+    is_wanted: bool,
+    scale: Option<f32>,
+}
+
+/// Does everything with a program, and takes pictures. Those without a name go into `usual`.
+fn go<P: Program>(
+    mut attempt: Attempt<P>,
+    steps: &Steps,
+    pictures: Pictures,
+    usual: PathBuf,
+    call: &Call,
+    output: &mut Output,
+) -> Result<Exit, Failure> {
+    let Pictures {
+        out,
+        each,
+        is_wanted,
+        scale,
+    } = pictures;
     let goes_on = call.has("go-on");
     let mut files = Vec::new();
     match out {
         Some(Out::Folder(folder)) if each => {
-            let mut take = |attempt: &mut Attempt| {
+            let mut take = |attempt: &mut Attempt<P>| {
                 let steps = &attempt.tried().steps;
                 let label = match steps.last() {
                     Some(step) => format!("{} {}", steps.len(), step.action),
@@ -55,31 +106,30 @@ pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
                 };
                 let number = steps.len();
                 let name = file_name([&label[..]].into_iter()) + ".png";
-                save(
-                    folder.join(name),
-                    &attempt.picture(scale),
-                    number,
-                    &mut files,
-                )
+                let picture = attempt.picture(scale).map_err(live::failure)?;
+                save(folder.join(name), &picture, number, &mut files)
             };
             take(&mut attempt)?;
-            attempt.act_each(&steps, goes_on, &mut take)?;
+            attempt.act_each(steps, goes_on, &mut take)?;
         }
         out => {
             if each {
-                attempt.begin_film(&steps, scale);
+                attempt.begin_film(steps, scale).map_err(live::failure)?;
             }
-            attempt.act_all(&steps, goes_on);
-            if call.has("render") || out.is_some() {
+            attempt.act_all(steps, goes_on);
+            if is_wanted || out.is_some() {
                 let (picture, first) = match attempt.end_film() {
                     Some(mut film) => (film.sheet(), 0),
-                    None => (attempt.picture(scale), attempt.tried().steps.len()),
+                    None => {
+                        let picture = attempt.picture(scale).map_err(live::failure)?;
+                        (picture, attempt.tried().steps.len())
+                    }
                 };
-                let name = file_name([&attempt.stage().name()[..], "tried"].into_iter()) + ".png";
+                let name = file_name([&attempt.tried().name[..], "tried"].into_iter()) + ".png";
                 let path = match out {
                     Some(Out::File(path)) => path,
                     Some(Out::Folder(folder)) => folder.join(name),
-                    _ => render::usual_folder(&workspace).join(name),
+                    _ => usual.join(name),
                 };
                 save(path, &picture, first, &mut files)?;
             }

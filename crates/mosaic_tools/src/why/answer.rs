@@ -6,7 +6,7 @@ use mosaic_base::{SourceMap, Span};
 use super::value::number_of;
 use super::{Now, Origin, Ran, Reason, Said, Step, Update, Updates, Used, Why};
 use crate::answer::{Answer, Exit};
-use crate::stage::Notes;
+use crate::stage::{Notes, stop_text};
 use crate::style::{Style, printable, width};
 
 /// Columns with two spaces between them. The last one has no end. Cells that are too long don't push the others away.
@@ -49,10 +49,7 @@ fn notes_json(notes: &Notes) -> Vec<(String, Json)> {
 }
 
 fn notes_text(notes: &Notes, style: Style) -> String {
-    let stop = notes
-        .stop
-        .as_ref()
-        .map(|stop| stop.text(&notes.sources, style));
+    let stop = notes.stop.as_ref().map(|stop| stop_text(stop, style));
     stop.unwrap_or_default() + &notes.rest_text(style)
 }
 

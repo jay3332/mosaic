@@ -8,7 +8,10 @@
 //! ```
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use mosaic_text::{Cursor, Family, FontDb, Paragraph, ParagraphStyle, Span, TextStyle};
 use std::{
     fmt::Write,
@@ -341,8 +344,7 @@ fn segments(case: &Case) -> Vec<usize> {
 #[test]
 fn punctuation_is_as_in_chromium() {
     let Some(path) = std::env::var_os("CHROMIUM") else {
-        println!("CHROMIUM isn't set, so nothing is compared");
-        return;
+        return left_out("CHROMIUM names no browser");
     };
     let cases = cases();
     let Some(theirs) = browser(path.to_str().unwrap(), &cases) else {

@@ -1,5 +1,6 @@
 //! A program of its own in a terminal of the system, behind which the emulator is.
 
+use crate::left_out::left_out;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -58,6 +59,7 @@ impl Session {
     pub fn shell(size: (u16, u16)) -> Option<Self> {
         const BASH: &str = "/bin/bash";
         if !std::path::Path::new(BASH).exists() {
+            left_out("there is no bash");
             return None;
         }
         let args = ["--norc", "--noprofile", "-i"];

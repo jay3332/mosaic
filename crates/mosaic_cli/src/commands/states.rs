@@ -1,7 +1,7 @@
 //! `mosaic states`.
 
 use mosaic_tools::states::States;
-use mosaic_tools::{Exit, Failure};
+use mosaic_tools::{Exit, Failure, stage};
 
 use super::seeing;
 use crate::arguments::Call;
@@ -13,7 +13,7 @@ pub fn states(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         let failure = Failure::usage("the answer can't be a drawing and JSON");
         return Err(failure.hint("Leave out `--as` or `--json`."));
     }
-    let (workspace, subject) = seeing::open(call)?;
+    let (workspace, subject) = stage::open(call.names().first().map(String::as_str))?;
     let states = match States::of(&workspace, &subject) {
         Ok(states) => states,
         Err(refusal) => return seeing::refused(refusal, &workspace, output),
