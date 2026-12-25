@@ -41,12 +41,8 @@ impl Cx<'_> {
 
     /// The parameter of an argument, and the text of its value.
     fn given(&self, needs: &mut Needs, ty: TyId, name: &str) -> (String, String) {
-        let value = if self.layouts.get(ty).by_pointer() {
-            format!("(*{name})")
-        } else {
-            name.to_owned()
-        };
-        (format!("{}{name}", self.param_ty(needs, ty)), value)
+        let head = format!("{}{name}", self.param_ty(needs, ty));
+        (head, self.value_of(name, ty))
     }
 
     /// The type that a call gives, and the kind of its operation.
@@ -69,7 +65,9 @@ impl Cx<'_> {
     }
 
     /// For a function in C.
-    pub(super) fn define_c_later(&self, out: &mut Pieces, func: FuncId, foreign: &Foreign) {
+    pub(super) fn define_c_later(&self, out: &mut Pieces, func: FuncId, foreign: &mut Foreign) {
+        let above = self.above(foreign, func, |name, _| format!("c->{name}"));
+        let foreign = &*foreign;
         let f = &self.program.funcs[func];
         let name = &self.funcs[func];
         let mut needs = Needs::default();
@@ -149,9 +147,17 @@ impl Cx<'_> {
                         _ = writeln!(texts, "  mos_foreign_uncopy({place});");
                     }
                     Wire::Handle { of, .. } => {
-                        if let Some((_, _, close)) = self.close_name(of) {
-                            _ = writeln!(unwanted, "    if ({place}) {close}({place});");
-                        }
+                        let Some((_, _, close)) = self.close_name(of) else {
+                            continue;
+                        };
+                        let close = match foreign.above {
+                            0 => format!("{close}({place})"),
+                            // Another call can have what it keeps open.
+                            count => format!(
+                                "mos_foreign_drop(mos_foreign_from({place}, {close}, mos_above, {count}))"
+                            ),
+                        };
+                        _ = writeln!(unwanted, "    if ({place}) {close};");
                     }
                     _ => {}
                 }
@@ -174,11 +180,12 @@ impl Cx<'_> {
             .map_or(String::new(), |name| format!("  {name} result;\n"));
         let finish = if result.is_empty() { "NULL" } else { "&result" };
         call += &foreign.frees(str::to_owned);
+        // The arguments are there until then, because what the call gives can need the handles among them.
+        let end = format!("{texts}{}  mos_foreign_call_free(&c->call);\n", kept.end);
+        let indented: String = end.lines().map(|line| format!("  {line}\n")).collect();
         // Handles that nobody takes are closed, and nothing is checked.
-        let unwanted_texts = texts.replace("  mos_", "    mos_");
         let done = format!(
-            "{before}{}  mos_foreign_call_free(&c->call);\n  if (!op) {{\n{unwanted}{unwanted_texts}    return;\n  }}\n{result}{taken}{texts}  mos_finished(op, {finish});\n",
-            kept.end
+            "{before}{above}  if (!op) {{\n{unwanted}{indented}    return;\n  }}\n{result}{taken}{end}  mos_finished(op, {finish});\n"
         );
         let kind = self.operation(&mut needs, func);
         params.push("mos_at at".into());
@@ -239,11 +246,23 @@ impl Cx<'_> {
             }
         }
         params.push("mos_at at".into());
-        let taken = self.take_answer(&mut needs, func, true);
-        let finish = self.finish(&mut needs, f.ret);
-        let done = format!(
-            "  mos_answer answer = c->answer;\n  mos_pack_end(&c->args);\n{}  mos_foreign_call_free(&c->call);\n  if (!op && answer.state != MOS_GIVEN) {{\n    mos_answer_end(&answer);\n    return;\n  }}\n{taken}  mos_answer_end(&answer);\n{finish}",
+        let (mut above, mut above_start) = (None, "");
+        if self.keeps_others(func) {
+            above = Some("&c->above");
+            above_start = "  mos_pack_start(&c->above);\n  p->above = &c->above;\n";
+            kept.fields.push_str("  mos_pack above;\n");
+            kept.end.push_str("  mos_pack_end(&c->above);\n");
+        }
+        // The arguments are there until then, because what the call gives can need the handles among them.
+        let end = format!(
+            "  mos_answer_end(&answer);\n  mos_pack_end(&c->args);\n{}  mos_foreign_call_free(&c->call);\n",
             kept.end
+        );
+        let taken = self.take_answer(&mut needs, func, above, Some(&end));
+        let finish = self.finish(&mut needs, f.ret);
+        let unwanted: String = end.lines().map(|line| format!("  {line}\n")).collect();
+        let done = format!(
+            "  mos_answer answer = c->answer;\n  if (!op && answer.state != MOS_GIVEN) {{\n{unwanted}    return;\n  }}\n{taken}{end}{finish}"
         );
         let kind = self.operation(&mut needs, func);
         let (run, run_name, lend, start) = if is_rust {
@@ -272,7 +291,7 @@ impl Cx<'_> {
         ));
         self.push_run_and_done(out, name, &run, &done);
         out.push_function(&format!(
-            "static mos_task *{name}({}) {{\n  {name}_call *c = ({name}_call *)mos_foreign_call_new(sizeof *c, {run_name}, {name}_done, at);\n  c->answer = (mos_answer){{0}};\n  mos_pack *p = &c->args;\n  mos_pack_start(p);\n{lend}{pack}{}{start}}}\n",
+            "static mos_task *{name}({}) {{\n  {name}_call *c = ({name}_call *)mos_foreign_call_new(sizeof *c, {run_name}, {name}_done, at);\n  c->answer = (mos_answer){{0}};\n  mos_pack *p = &c->args;\n  mos_pack_start(p);\n{lend}{above_start}{pack}{}{start}}}\n",
             params.join(", "),
             kept.start
         ));

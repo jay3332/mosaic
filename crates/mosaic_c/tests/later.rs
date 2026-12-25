@@ -32,6 +32,11 @@ int slow_two(Store **a, Store **b);
 void slow_nothing(int32_t n);
 uint8_t *slow_bytes(int32_t n, int32_t *size);
 void free_bytes(uint8_t *bytes);
+typedef struct cursor Cursor; // which needs its store
+Cursor *open_cursor(Store *s);
+Cursor *slow_cursor(Store *s);
+int32_t slow_next(Cursor *c);
+void close_cursor(Cursor *c);
 "#;
 
 /// A `Store` isn't made for several threads: when two use it at once, numbers get lost, and a sanitizer sees it.
@@ -42,16 +47,20 @@ const LIBRARY: &str = r#"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-struct store { int32_t left; };
+struct store { int32_t left, cursors; };
 static int opened;
 static void nap(void) { usleep(2000); }
 Store *open_store(int32_t n) {
   Store *s = malloc(sizeof *s);
-  s->left = n;
+  *s = (Store){n, 0};
   __atomic_add_fetch(&opened, 1, __ATOMIC_SEQ_CST);
   return s;
 }
-void close_store(Store *s) { __atomic_sub_fetch(&opened, 1, __ATOMIC_SEQ_CST); free(s); }
+void close_store(Store *s) {
+  if (s->cursors) abort();
+  __atomic_sub_fetch(&opened, 1, __ATOMIC_SEQ_CST);
+  free(s);
+}
 int32_t open_stores(void) { return __atomic_load_n(&opened, __ATOMIC_SEQ_CST); }
 int32_t take(Store *s) { return s->left--; }
 int32_t slow_take(Store *s) { int32_t n = s->left; nap(); s->left = n - 1; return n; }
@@ -83,6 +92,21 @@ uint8_t *slow_bytes(int32_t n, int32_t *size) {
   return bytes;
 }
 void free_bytes(uint8_t *bytes) { bytes[0] = 'x'; free(bytes); }
+struct cursor { Store *store; };
+Cursor *open_cursor(Store *s) {
+  Cursor *c = malloc(sizeof *c);
+  c->store = s;
+  s->cursors++;
+  __atomic_add_fetch(&opened, 1, __ATOMIC_SEQ_CST);
+  return c;
+}
+Cursor *slow_cursor(Store *s) { nap(); return open_cursor(s); }
+int32_t slow_next(Cursor *c) { return slow_take(c->store); }
+void close_cursor(Cursor *c) {
+  c->store->cursors--;
+  __atomic_sub_fetch(&opened, 1, __ATOMIC_SEQ_CST);
+  free(c);
+}
 "#;
 
 /// Makes async functions of a program, and calls of them.
@@ -298,6 +322,12 @@ fn functions_in_c_run_on_other_threads() {
         close: None,
     });
     let store = l.b.ty(Ty::Opaque(opaque));
+    let below = l.b.program.opaques.push(Opaque {
+        name: "Cursor".into(),
+        foreign: Some("Cursor *".into()),
+        close: None,
+    });
+    let cursor = l.b.ty(Ty::Opaque(below));
     let maybe = l.b.optional(store);
     let note = l.b.strukt("Note", &[], &[("n", T::INT), ("text", T::STR)]);
     let held = l.b.strukt("Held", &[], &[("store", store), ("n", T::INT)]);
@@ -322,6 +352,11 @@ fn functions_in_c_run_on_other_threads() {
     let with_size = l.b.tuple(&[bytes, T::INT]);
     let slow_bytes = l.slow("slow_bytes", &[T::INT], with_size);
     l.b.program.opaques[opaque].close = Some(close);
+    let open_cursor = l.declare("open_cursor", &[store], cursor);
+    let slow_cursor = l.slow("slow_cursor", &[store], cursor);
+    let slow_next = l.slow("slow_next", &[cursor], T::INT);
+    let close_cursor = l.declare("close_cursor", &[cursor], T::VOID);
+    l.b.program.opaques[below].close = Some(close_cursor);
 
     let sums = l.all(&[slow_add; 2]);
     l.case(sums.results, value("(3,7,)"), |_| {
@@ -389,6 +424,49 @@ fn functions_in_c_run_on_other_threads() {
         wait(slow_bytes, vec![int(-3)])
     });
     handles(&mut l, store, open, Some(close), take, slow_take);
+    // Two cursors of one store never run at the same time, nor one with the store itself.
+    let three = l.all(&[slow_next, slow_next, slow_take]);
+    l.case(three.results, value("(5,4,3,)"), |f| {
+        let (s, first) = f.bind("s", f.call(open, vec![int(5)]));
+        let (a, second) = f.bind("a", wait(slow_cursor, vec![f.get(s)]));
+        let (b, third) = f.bind("b", f.call(open_cursor, vec![f.get(s)]));
+        let calls = vec![
+            started(slow_next, vec![f.get(a)]),
+            started(slow_next, vec![f.get(b)]),
+            started(slow_take, vec![f.get(s)]),
+        ];
+        block(vec![first, second, third], wait_all(three, calls))
+    });
+    // The cursor alone keeps its store open.
+    l.case(T::INT, value("5"), |f| {
+        let s = f.call(open, vec![int(5)]);
+        let (c, first) = f.bind("c", wait(slow_cursor, vec![s]));
+        block(vec![first], wait(slow_next, vec![f.get(c)]))
+    });
+    // Closing the store waits for its cursor and closes that first.
+    let closer = l.func("closer_of_both", &[("s", store)], T::INT, |f| {
+        block(vec![discard(f.call(close, vec![f.param(0)]))], int(1))
+    });
+    let two = l.all(&[slow_next, closer]);
+    l.case(two.results, value("(5,1,)"), |f| {
+        let (s, first) = f.bind("s", f.call(open, vec![int(5)]));
+        let (c, second) = f.bind("c", f.call(open_cursor, vec![f.get(s)]));
+        let calls = vec![
+            started(slow_next, vec![f.get(c)]),
+            started(closer, vec![f.get(s)]),
+        ];
+        block(vec![first, second], wait_all(two, calls))
+    });
+    let closed = stop(
+        "extern.closed",
+        "a closed handle was given to a foreign function",
+    );
+    l.case(T::INT, closed, |f| {
+        let (s, first) = f.bind("s", f.call(open, vec![int(5)]));
+        let (c, second) = f.bind("c", f.call(open_cursor, vec![f.get(s)]));
+        let third = discard(f.call(close, vec![f.get(s)]));
+        block(vec![first, second, third], wait(slow_next, vec![f.get(c)]))
+    });
     // Everything is closed by now, also what was cancelled.
     l.case(T::INT, value("0"), |f| f.call(stores, vec![]));
 
@@ -407,6 +485,10 @@ fn functions_in_c_run_on_other_threads() {
         "slow_two",
         "slow_nothing",
         "slow_bytes",
+        "open_cursor",
+        "slow_cursor",
+        "slow_next",
+        "close_cursor",
     ];
     attach(
         &mut l.b.program,

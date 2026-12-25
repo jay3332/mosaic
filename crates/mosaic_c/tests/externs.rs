@@ -60,6 +60,18 @@ void rest_of(const char *text, const char **rest);
 int squares(int n, other **all, int *size);
 const int64_t *cubes(int n);
 int fill(char *buffer);
+/* Queries need the base that they come from. */
+typedef struct base Base;
+typedef struct query Query;
+typedef struct Pair { Query *query; int32_t n; } Pair;
+Base *open_base(int32_t n);
+void close_base(Base *base);
+Query *prepare(Base *base, int32_t n);
+int prepare_two(Base *base, Query **a, Query **b);
+Pair prepare_pair(Pair from);
+int step(Query *query);
+void close_query(Query *query);
+const char *closings(void);
 "#;
 
 const LIBRARY: &str = r#"
@@ -145,6 +157,35 @@ const int64_t *cubes(int n) {
   return n > 8 ? NULL : all;
 }
 int fill(char *buffer) { buffer[0] = 0; return 1; }
+struct base { int32_t n, open; };
+struct query { Base *base; int32_t n; };
+static char closing[64], told[64];
+static void closes(int32_t n) { closing[strlen(closing)] = (char)('0' + n); }
+Base *open_base(int32_t n) {
+  Base *base = malloc(sizeof *base);
+  *base = (Base){n, 0};
+  return base;
+}
+void close_base(Base *base) {
+  if (base->open) strcat(closing, "!");
+  closes(base->n);
+  free(base);
+}
+Query *prepare(Base *base, int32_t n) {
+  Query *query = malloc(sizeof *query);
+  *query = (Query){base, n};
+  base->open++;
+  return query;
+}
+int prepare_two(Base *base, Query **a, Query **b) { *a = prepare(base, 2); *b = prepare(base, 3); return 5; }
+Pair prepare_pair(Pair from) { return (Pair){prepare(from.query->base, from.n), from.n + 1}; }
+int step(Query *query) { return 10 * query->base->n + query->n; }
+void close_query(Query *query) { query->base->open--; closes(query->n); free(query); }
+const char *closings(void) {
+  strcpy(told, closing);
+  memset(closing, 0, sizeof closing);
+  return told;
+}
 "#;
 
 /// Name, name in the library, parameters, result, and which parameters are results.
@@ -454,6 +495,120 @@ fn a_library_in_c() {
     }
 
     run_cases(b, &cases, "boxes", 4);
+}
+
+/// A handle that comes out of a call with another one keeps that open, and is closed before it.
+#[test]
+fn handles_keep_others_open() {
+    let mut b = Builder::new();
+    let [base, query] = ["Base", "Query"].map(|name| {
+        b.program.opaques.push(Opaque {
+            name: name.into(),
+            foreign: Some(format!("{name} *").into()),
+            close: None,
+        })
+    });
+    let [base_ty, query_ty] = [base, query].map(|of| b.ty(Ty::Opaque(of)));
+    let maybe = b.optional(query_ty);
+    let two = b.tuple(&[T::INT, maybe, maybe]);
+    let pair = b.strukt("Pair", &[], &[("query", query_ty), ("n", T::INT)]);
+    let pair_ty = b.struct_ty(pair);
+    let funcs = library(
+        &mut b,
+        &[
+            ("open_base", "open_base", &[T::INT], base_ty, &[]),
+            ("close_base", "close_base", &[base_ty], T::VOID, &[]),
+            ("prepare", "prepare", &[base_ty, T::INT], query_ty, &[]),
+            (
+                "prepare_two",
+                "prepare_two",
+                &[base_ty],
+                two,
+                &[false, true, true],
+            ),
+            ("prepare_pair", "prepare_pair", &[pair_ty], pair_ty, &[]),
+            ("step", "step", &[query_ty], T::INT, &[]),
+            ("close_query", "close_query", &[query_ty], T::VOID, &[]),
+            ("closings", "closings", &[], T::STR, &[]),
+        ],
+    );
+    let [
+        open_base,
+        close_base,
+        prepare,
+        prepare_two,
+        prepare_pair,
+        step,
+        close_query,
+        closings,
+    ] = funcs[..]
+    else {
+        unreachable!()
+    };
+    b.program.opaques[base].close = Some(close_base);
+    b.program.opaques[query].close = Some(close_query);
+
+    let mut cases: Vec<(FuncId, End)> = Vec::new();
+    // What a function gives, and then what was closed when it was done.
+    let shown = b.tuple(&[T::INT, T::STR]);
+    let mut case = |b: &mut Builder, end: End, body: &dyn Fn(&mut Body<'_>) -> Expr| {
+        let name = format!("case{}", cases.len());
+        let inner = b.func(&format!("{name}_inner"), &[], T::INT, |f| body(f));
+        b.program.funcs[inner].is_pure = false;
+        let outer = b.func(&name, &[], shown, |f| {
+            let (n, first) = f.bind("n", f.call(inner, vec![]));
+            let all = vec![f.get(n), f.call(closings, vec![])];
+            block(vec![first], make(ExprKind::Tuple(all), shown))
+        });
+        cases.push((outer, end));
+    };
+    // Nobody has the base any more, but the query needs it.
+    case(&mut b, value("(12,\"21\",)"), &|f| {
+        let opened = f.call(open_base, vec![int(1)]);
+        let (q, first) = f.bind("q", f.call(prepare, vec![opened, int(2)]));
+        block(vec![first], f.call(step, vec![f.get(q)]))
+    });
+    // Closing the base closes its queries, the newest first, and no other handle.
+    case(&mut b, value("(47,\"532174\",)"), &|f| {
+        let (a, first) = f.bind("a", f.call(open_base, vec![int(1)]));
+        let (other, second) = f.bind("other", f.call(open_base, vec![int(4)]));
+        let query = |f: &mut Body<'_>, name, of, n| {
+            let made = f.call(prepare, vec![f.get(of), int(n)]);
+            f.bind(name, made)
+        };
+        let (_, third) = query(f, "q2", a, 2);
+        let (_, fourth) = query(f, "q3", a, 3);
+        let (left, fifth) = query(f, "left", other, 7);
+        let (_, sixth) = query(f, "q5", a, 5);
+        let closed = discard(f.call(close_base, vec![f.get(a)]));
+        block(
+            vec![first, second, third, fourth, fifth, sixth, closed],
+            f.call(step, vec![f.get(left)]),
+        )
+    });
+    // Also those behind `out` parameters and in structs. The last one keeps the first query, and that the base.
+    case(&mut b, value("(5,\"321\",)"), &|f| {
+        let opened = f.call(open_base, vec![int(1)]);
+        let (all, first) = f.bind("all", f.call(prepare_two, vec![opened]));
+        let given = make(ExprKind::Field(Box::new(f.get(all)), 0), T::INT);
+        block(vec![first], given)
+    });
+    case(&mut b, value("(13,\"321\",)"), &|f| {
+        let opened = f.call(open_base, vec![int(1)]);
+        let from = f.call(prepare, vec![opened, int(2)]);
+        let from = make(ExprKind::Struct(vec![from, int(3)]), pair_ty);
+        let (made, first) = f.bind("made", f.call(prepare_pair, vec![from]));
+        let query = make(ExprKind::Field(Box::new(f.get(made)), 0), query_ty);
+        block(vec![first], f.call(step, vec![query]))
+    });
+    case(&mut b, stop("extern.closed", "*"), &|f| {
+        let (a, first) = f.bind("a", f.call(open_base, vec![int(1)]));
+        let (q, second) = f.bind("q", f.call(prepare, vec![f.get(a), int(2)]));
+        let closed = discard(f.call(close_base, vec![f.get(a)]));
+        block(vec![first, second, closed], f.call(step, vec![f.get(q)]))
+    });
+
+    run_cases(b, &cases, "bases", 4);
 }
 
 /// Runs functions in as many ways, each in the order in which they are here, and compares how they end.

@@ -8,15 +8,23 @@
 #include "task.h"
 
 // A handle of a library, in a counted block. The library is asked to close it when its last owner is gone, or when the program ends.
+// One that comes out of a call with others, as a statement comes from a database, keeps those open. They are above it. No two calls with
+// handles that have the same one at the top run at the same time.
 typedef struct mos_foreign_data {
   uint32_t owners;
-  uint64_t line; // of works that have it, or 0 if there was none yet
+  uint32_t below; // how many open handles keep this one
+  uint64_t line; // of works that have it or one below it, or 0 if there was none yet. Only used at the top
   void *handle; // null when it is closed
   void (*close)(void *handle); // null when nothing has to be done
   struct mos_foreign_data *older, *newer;
+  struct mos_foreign_data **above; // those that it keeps, and behind them those at the top
+  uint32_t above_count, top_count, above_room;
+  bool is_marked; // while one above it is closed
 } *mos_foreign;
 
 mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)); // `handle` isn't null
+// The same for one that comes out of a call with these handles, which can be null. If one of them is closed by now, the new one is, too.
+mos_foreign mos_foreign_from(void *handle, void (*close)(void *handle), const mos_foreign *given, uint32_t count);
 void mos_foreign_free(mos_foreign f);
 MOS_INLINE mos_foreign mos_foreign_keep(mos_foreign f) {
   mos_keep(f);
@@ -33,7 +41,8 @@ MOS_INLINE void mos_foreign_set(mos_foreign *slot, mos_foreign value) {
 }
 
 void *mos_foreign_get(mos_foreign f, mos_at at); // stops when it is closed, and waits until no other thread has it
-void *mos_foreign_take(mos_foreign f, mos_at at); // the same, for the function that closes it: from now on it is closed
+// The same, for the function that closes it: from now on it is closed, and so are those below it, the newest first.
+void *mos_foreign_take(mos_foreign f, mos_at at);
 void mos_foreign_end(void); // at the end of the program: closes all that are open, the newest first
 
 const char *mos_foreign_text(mos_str s, mos_at at); // for C, with a zero at its end: stops when there is one in it
@@ -63,6 +72,7 @@ typedef struct mos_pack {
   uint8_t *at;
   size_t count, room;
   struct mos_foreign_call *call; // an async one that gets the handles, or null
+  struct mos_pack *above; // where the handles are noted, for those that the call gives, or null
   union {
     uint8_t first[256]; // most calls need no block
     uint64_t aligned;
@@ -74,6 +84,7 @@ MOS_INLINE void mos_pack_start(mos_pack *p) {
   p->count = 0;
   p->room = sizeof p->first;
   p->call = NULL;
+  p->above = NULL;
 }
 void mos_pack_bytes(mos_pack *p, const void *from, size_t bytes);
 #define MOS_PACK(p, x) mos_pack_bytes(p, &(x), sizeof(x))
@@ -86,6 +97,7 @@ void mos_pack_end(mos_pack *p);
 
 typedef struct mos_unpack {
   const uint8_t *at, *end;
+  const mos_pack *above; // what the handles in it keep open, or null
 } mos_unpack;
 
 // Each says whether there was such a value.

@@ -49,6 +49,8 @@ pub(super) struct Foreign<'p> {
     pub ret: Option<(TyId, Wire)>,
     /// What is known about the memory behind a value that C gives, by the name of its variable, which is `given` for the result.
     memory: BTreeMap<String, Memory>,
+    /// How many handles the call gets that those which it gives keep open.
+    above: usize,
 }
 
 impl Foreign<'_> {
@@ -246,6 +248,7 @@ impl<'p> Cx<'p> {
             params,
             ret,
             memory,
+            above: 0,
         })
     }
 
@@ -462,17 +465,14 @@ impl<'p> Cx<'p> {
                 let close = self
                     .close_name(*of)
                     .map_or("NULL".to_owned(), |(_, _, name)| name);
+                let new = match foreign.above {
+                    0 => format!("mos_foreign_new({value}, {close})"),
+                    count => format!("mos_foreign_from({value}, {close}, mos_above, {count})"),
+                };
                 if *optional {
-                    _ = writeln!(
-                        out,
-                        "  {to} = {value} ? mos_foreign_new({value}, {close}) : NULL;"
-                    );
+                    _ = writeln!(out, "  {to} = {value} ? {new} : NULL;");
                 } else {
-                    _ = writeln!(
-                        out,
-                        "  if (!{value}) {}\n  {to} = mos_foreign_new({value}, {close});",
-                        stop("null")
-                    );
+                    _ = writeln!(out, "  if (!{value}) {}\n  {to} = {new};", stop("null"));
                 }
             }
             Wire::Struct(id) => {
@@ -495,20 +495,20 @@ impl<'p> Cx<'p> {
 
     /// The function that the program calls: gives the arguments the form that C wants, and checks the result.
     pub(super) fn define_c(&self, out: &mut Pieces, func: FuncId, library: ExternId, index: u32) {
-        let Some(foreign) = self.foreign(library, index) else {
+        let Some(mut foreign) = self.foreign(library, index) else {
             return;
         };
         if self.program.funcs[func].is_async {
-            self.define_c_later(out, func, &foreign);
+            self.define_c_later(out, func, &mut foreign);
             return self.use_c(out, library, index, &foreign);
         }
+        let above = self.above(&mut foreign, func, |name, ty| self.value_of(name, ty));
         let f = &self.program.funcs[func];
         let mut needs = Needs::default();
         let ret = self.result_ty(&mut needs, f.ret);
         self.declare_c(out, &foreign);
         let mut params = Vec::new();
         let (mut body, mut args, mut after) = (String::new(), Vec::new(), String::new());
-        let is_close = |wire: &Wire| matches!(wire, Wire::Handle { of, optional: false } if self.program.opaques[*of].close == Some(func));
         let ret_name = self.layouts.name(f.ret).to_owned();
         let parts =
             foreign.params.iter().filter(|p| p.3).count() + usize::from(foreign.ret.is_some());
@@ -542,12 +542,8 @@ impl<'p> Cx<'p> {
                 continue;
             }
             params.push(format!("{}{name}", self.param_ty(&mut needs, *ty)));
-            let value = if self.layouts.get(*ty).by_pointer() {
-                format!("(*{name})")
-            } else {
-                name.clone()
-            };
-            if is_close(wire) {
+            let value = self.value_of(name, *ty);
+            if self.is_closed_by(func, wire) {
                 args.push(format!("mos_foreign_take({value}, at)"));
                 continue;
             }
@@ -605,7 +601,10 @@ impl<'p> Cx<'p> {
         );
         after += &foreign.frees(str::to_owned);
         if parts > 0 {
-            _ = write!(text, "  {ret_name} result;\n{after}  return result;\n");
+            _ = write!(
+                text,
+                "  {ret_name} result;\n{above}{after}  return result;\n"
+            );
         }
         text.push_str("}\n");
         out.need_all(self, &needs);
@@ -656,6 +655,53 @@ impl<'p> Cx<'p> {
             _ => None,
         };
         inside.into_iter().filter_map(of).collect()
+    }
+
+    /// Finds the handles that a call gets, if it gives one: that keeps them open. `place` tells where an argument is, and what comes back is
+    /// a statement that lists them as `mos_above`.
+    pub(super) fn above(
+        &self,
+        foreign: &mut Foreign,
+        func: FuncId,
+        place: impl Fn(&str, TyId) -> String,
+    ) -> String {
+        let is_handle = |(wire, _): &(Wire, String)| matches!(wire, Wire::Handle { .. });
+        let mut gives = Vec::new();
+        let mut given = Vec::new();
+        for (_, wire) in &foreign.ret {
+            self.inside(wire, "", &mut gives);
+        }
+        for (name, ty, wire, is_out) in &foreign.params {
+            if *is_out {
+                self.inside(wire, "", &mut gives);
+            } else if !self.is_closed_by(func, wire) {
+                self.inside(wire, &place(name, *ty), &mut given);
+            }
+        }
+        given.retain(is_handle);
+        if given.is_empty() || !gives.iter().any(is_handle) {
+            return String::new();
+        }
+        foreign.above = given.len();
+        let given: Vec<String> = given.into_iter().map(|(_, place)| place).collect();
+        format!(
+            "  const mos_foreign mos_above[] = {{{}}};\n",
+            given.join(", ")
+        )
+    }
+
+    /// The value of a parameter. Large ones come as a pointer.
+    pub(super) fn value_of(&self, name: &str, ty: TyId) -> String {
+        if self.layouts.get(ty).by_pointer() {
+            format!("(*{name})")
+        } else {
+            name.to_owned()
+        }
+    }
+
+    /// Whether a function is the one that closes the handles of a type.
+    fn is_closed_by(&self, func: FuncId, wire: &Wire) -> bool {
+        matches!(wire, Wire::Handle { of, optional: false } if self.program.opaques[*of].close == Some(func))
     }
 
     /// The memory and handles in a value of a library, with their places.
