@@ -63,10 +63,10 @@ impl States {
         self.maximized || self.fullscreen || self.tiled != Sides::all(false)
     }
 
-    /// What the program hears of it.
+    /// What the program hears of it. Tiled is something else: such a window can still be maximized, and in some desktops all of them are tiled.
     pub(super) fn state(self) -> WindowState {
         WindowState {
-            maximized: self.fills() && !self.fullscreen,
+            maximized: self.maximized && !self.fullscreen,
             fullscreen: self.fullscreen,
             hidden: self.suspended,
         }
@@ -707,7 +707,9 @@ mod tests {
         assert!(!free.left && free.right && free.top && free.bottom);
         assert!(!States::from_list(&[4]).fills());
         assert!(!States::from_list(&[4, 1]).free().right);
-        assert!(s.state().maximized && !States::from_list(&[2, 5]).state().maximized);
+        assert!(!s.state().maximized && States::from_list(&[1, 5]).state().maximized);
+        let both = States::from_list(&[1, 2]).state();
+        assert!(both.fullscreen && !both.maximized);
     }
 
     #[test]

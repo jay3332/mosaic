@@ -231,6 +231,8 @@ fn a_window_fills_the_screen_and_hides() {
 
 #[test]
 fn half_of_the_screen_has_one_edge_to_drag() {
+    const CONTROL: u32 = 29;
+    const M: u32 = 50;
     const SUPER: u32 = 125;
     const ARROW_LEFT: u32 = 105;
     const ARROW_DOWN: u32 = 108;
@@ -241,7 +243,6 @@ fn half_of_the_screen_has_one_edge_to_drag() {
     let mut probe = desk.probe(&[]);
     desk.find(480.0, 320.0);
     desk.chord(SUPER, ARROW_LEFT);
-    probe.wait_for(&["State", "maximized: true"]);
     let height = f64::from(desk::SCREEN.1) - 32.0 - 36.0;
     let half = desk.find(960.0, height);
     assert_eq!((half.left, half.top), (0, 68));
@@ -251,9 +252,14 @@ fn half_of_the_screen_has_one_edge_to_drag() {
     let image = desk.picture(0);
     assert_eq!(image.at(0, 40), [0xeb; 3], "the corner isn't round");
     desk.chord(SUPER, ARROW_DOWN);
-    probe.wait_for(&["State", "maximized: false"]);
     // From 50 on GNOME leaves every window in the corner.
     desk.find(480.0, 320.0);
+    // It isn't maximized, so the probe's key makes it that.
+    desk.chord(SUPER, ARROW_LEFT);
+    desk.find(960.0, height);
+    probe.forget();
+    desk.chord(CONTROL, M);
+    probe.wait_for(&["State", "maximized: true"]);
 }
 
 #[test]
