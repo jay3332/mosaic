@@ -344,7 +344,7 @@ Each child is then placed in its cell as in a `Box`, and moved down by $z(c)$.
 component Letter {
   property text: string
   Grid(columns: 1, rows: [.hug, 1fr, .hug], gap: space.md, height: .fill) {
-    Title("Letter")
+    Heading("Letter")
     Scroll { text }
     Button(on click => {}) { "Answer" }
   }
