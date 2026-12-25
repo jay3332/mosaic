@@ -649,6 +649,7 @@ func d(items: List<int>) -> int {
 }
 >> warning statement.lost_change 4:5 `list.push(3)`: nothing reads `list` after this, so the change is lost
 >> warning statement.lost_change 12:5 `n = 2`: nothing reads `n` after this, so the change is lost
+>> warning statement.lost_change 15:5 `read = 2`: nothing reads `read` after this, so the change is lost
 >> warning statement.lost_change 21:41 `last += 1`: nothing reads `last` after this, so the change is lost
 >>   21:31 `last`: this is a copy, and what it was copied from stays as it is
 
@@ -770,3 +771,5 @@ func main() {
   let parts = (if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } }).slice(1)
   print("${parts.count}")
 }
+>> type.missing_else 2:15 `(if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } })`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case

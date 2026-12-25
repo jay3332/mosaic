@@ -13,7 +13,9 @@ export enum SplitKeep {
 /// Two parts with a line between them that can be dragged. What is too large for a part is cut off at its edge, so put a `Scroll` into it.
 /// A phone has no room for two parts side by side: show one of them there, or use `.vertical`.
 export component SplitPane {
+  /// At the start of the row, or at the top. It keeps its size when the window gets another one.
   property first: View
+  /// At the end of the row, or at the bottom. It gets the rest.
   property second: View
   /// `.horizontal` puts them side by side.
   property axis: Axis = .horizontal
@@ -24,7 +26,7 @@ export component SplitPane {
   /// Neither part gets smaller than this by dragging.
   property least: px = 120px
   property greatest: px = if keep is .share { .unlimited } else { 720px }
-  /// The person let go of the line.
+  /// The line was moved, and let go. A key and a double click move it, too.
   event change?(size: px)
   state now = size ?? 280px
   /// Of the first part.
@@ -152,6 +154,21 @@ test "dragging the line of a split pane changes what it keeps" {
   expect share.by_id("first").bounds.width == 120px
   share.resize(width: 1001px, height: 601px)
   expect share.by_id("first").bounds.width == 250px
+}
+
+test "the arrow keys move the line of a split pane to where they point" {
+  for direction in TextDirection.cases {
+    let view = render TwoParts(keep: .first, size: 200px) with { direction }
+    view.resize(width: 801px, height: 400px)
+    let line = view.find(.separator)
+    line.focus()
+    let before = line.bounds.x
+    view.press(.right)
+    expect line.bounds.x > before
+    view.press(.left)
+    view.press(.left)
+    expect line.bounds.x < before
+  }
 }
 
 test "a split pane goes back to its size, and no part gets too small" {
@@ -304,9 +321,9 @@ component PaneLine {
       done()
     },
     on key(k) {
-      if k.is(.left) || k.is(.up) {
+      if k.leads_back(direction) || k.is(.up) {
         step(-16px)
-      } else if k.is(.right) || k.is(.down) {
+      } else if k.leads_on(direction) || k.is(.down) {
         step(16px)
       } else if k.is(.home) {
         step(least - value)
@@ -334,152 +351,20 @@ component PaneLine {
   }
 }
 
-/// Something with things inside it, for a `Tree`.
-export struct TreeItem {
-  id: string
-  title: Words
-  icon: IconData? = none
-  children: List<TreeItem> = []
-}
-
-/// An item that is visible in a tree, and where it stands.
-struct TreeRow {
-  item: TreeItem
-  /// Of the item it is in. The outermost have none.
-  parent: string
-  level: int
-}
-
-/// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
-export component Tree {
-  property label: Words
-  property items: List<TreeItem>
-  property selected: string = ""
-  /// Ids of the items that are open at first.
-  property open: Set<string> = []
-  event select(id: string)
-  consume focus
-  state opened = open
-  /// The one with the keyboard focus.
-  state at = ""
-  computed rows: List<TreeRow> = visible(items, "", level: 1)
-  /// Without anything to open, titles begin at the edge.
-  computed has_folders = items.any(i => !i.children.is_empty)
-
-  func visible(items: List<TreeItem>, parent: string, level: int) -> List<TreeRow> = items.flat_map(item => {
-    var out = [TreeRow(item, parent: parent, level: level)]
-    if opened.contains(item.id) {
-      out.append(visible(item.children, item.id, level: level + 1))
-    }
-    return out
-  })
-
-  Column(role: .tree, label: label, focus_group: .vertical, font: font.small) {
-    for row in rows key row.item.id {
-      let item = row.item
-      let chosen = selected == item.id
-      let is_folder = !item.children.is_empty
-      let is_open = opened.contains(item.id)
-      Row(
-        id: item.id,
-        role: .tree_item,
-        label: item.title,
-        level: row.level,
-        selected: chosen,
-        expanded: if is_folder { is_open } else { .unset },
-        height: control.entry,
-        pad_x: space.sm,
-        radius: radius.md,
-        cursor: .pointer,
-        background: if chosen { color.accent_soft } else { .clear },
-        color: if chosen { color.on_accent_soft } else { color.text },
-        when hovered && !disabled {
-          set background = if chosen { color.accent_soft.covered(color.hover) } else { color.hover }
-        },
-        when pressed && !disabled {
-          set background = if chosen { color.accent_soft.covered(color.press) } else { color.press }
-        },
-        // Rows touch each other, which leaves no room for a ring.
-        focus_ring: color.focus_edge,
-        when focus_visible { set shadow = shadow.focus },
-        when disabled { set opacity = 50%  set cursor = .not_allowed },
-        on focus => at = item.id,
-        on blur => at = "",
-        on click {
-          select(item.id)
-          if is_folder { opened.toggle(item.id) }
-        },
-        on key(k) {
-          if k.is(.right) && is_folder {
-            if is_open { focus.to(item.children[0].id) } else { opened.toggle(item.id) }
-          } else if k.is(.left) && is_open && is_folder {
-            opened.toggle(item.id)
-          } else if k.is(.left) && row.parent != "" {
-            focus.to(row.parent)
-          } else {
-            return false
-          }
-          return true
-        },
-      ) {
-        if has_folders {
-          // Below the middle of each arrow that it belongs to, but not across the ground of a chosen one.
-          for _ in 1..<row.level {
-            Box(width: 16px, height: .fill, align: .center) {
-              Box(
-                width: 1px,
-                height: .fill,
-                background: if chosen || at == item.id { .clear } else { color.line },
-              )
-            }
-          }
-          Box(width: 16px, height: .fill, align: .center) {
-            if is_folder {
-              Box(
-                size: control.target,
-                align: .center,
-                radius: radius.xs,
-                color: if chosen { color.on_accent_soft } else { color.text_muted },
-                // The arrow keys do the same in the row.
-                tab_index: -1,
-                hidden: true,
-                when hovered && !disabled { set background = color.hover },
-                on click => opened.toggle(item.id),
-              ) {
-                Icon(
-                  .chevron_right,
-                  size: 14px,
-                  rotate: if is_open { 90deg } else { 0deg },
-                  animate: motion.quick,
-                )
-              }
-            }
-          }
-        }
-        Row(fill: true, gap: space.sm, pad_start: if has_folders { space.xs } else { 0px }) {
-          if let mark = item.icon {
-            Icon(
-              mark,
-              size: control.icon,
-              color: if chosen { color.on_accent_soft } else { color.text_muted },
-            )
-          }
-          Text(item.title, fill: true, overflow: .ellipsis)
-        }
-      }
-    }
-  }
-}
-
 /// Goes through numbered pages. Where there is no room for the numbers, it says "160 of 1240".
 export component Pagination {
   /// The page shown, from 1.
   property page: int
+  /// How many pages there are.
   property count: int
+  /// Another page was chosen, from 1. `page: bind page` stores it.
   event change(page: int)
+  /// Where lines begin on the right, what comes before is there, too.
+  computed behind: IconData = if direction == .right_to_left { .chevron_right } else { .chevron_left }
+  computed ahead: IconData = if direction == .right_to_left { .chevron_left } else { .chevron_right }
 
   PageRow(gap: space.xxs, role: .navigation, label: "Pages") {
-    IconButton(icon: .chevron_left, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
+    IconButton(icon: behind, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
     PageNumbers(page: page, shown: places(7), on change(n) => change(n))
     if count > 5 {
       PageNumbers(page: page, shown: places(5), on change(n) => change(n))
@@ -493,12 +378,7 @@ export component Pagination {
         when disabled { set opacity = 50% },
       ) { Text("$page of $count", overflow: .clip) }
     }
-    IconButton(
-      icon: .chevron_right,
-      label: "Next page",
-      disabled: page >= count,
-      on click => change(page + 1),
-    )
+    IconButton(icon: ahead, label: "Next page", disabled: page >= count, on click => change(page + 1))
   }
 
   /// So many numbers, always with the first, the last and the current one. 0 stands for those that are left out. Their count is the same for
@@ -591,6 +471,7 @@ layout EqualCells(gap: px, count: int) {
 /// With `numbered: true`, each step has its number, and a check when it is finished. They stand below each other where there is no room beside
 /// each other, so all titles can be read on a phone too. That is for a page of its own, and the plain ones for the top of a form.
 export component Steps {
+  /// One for each step, in order.
   property titles: List<Words>
   /// The step being done, from 0. The ones before it are finished.
   property current: int
@@ -904,12 +785,17 @@ component TimeTile {
 
 /// Stars from 1 to `high`.
 export component Rating {
+  /// What is rated, for screen readers.
   property label: Words = "Rating"
+  /// How many stars, or 0 for none yet. `value: bind stars` stores a press.
   property value: int = 0
   /// What all people gave together, such as 4.3. It is shown with parts of stars, and can only be read.
   property average: float? = none
+  /// How many stars there can be.
   property high: int = 5
+  /// Shows it only: nobody can change it.
   property read_only: bool = false
+  /// This many stars were chosen, with a press or an arrow key.
   event change?(value: int)
   consume focus
 
@@ -1027,6 +913,9 @@ export component PhotoViewer {
   computed side = if wide { space.group + space.lg } else { 0px }
   computed bar = control.height + space.sm * 2
   computed enlarged = zoom.times > 1.0
+  /// Where lines begin on the right, what comes before is there, too.
+  computed behind: IconData = if direction == .right_to_left { .chevron_right } else { .chevron_left }
+  computed ahead: IconData = if direction == .right_to_left { .chevron_left } else { .chevron_right }
   /// 0 when it is where it belongs, and 1 when it will close.
   computed away = if axis is .vertical { (pulled.y / 160px).clamp(0.0, 1.0) } else { 0.0 }
 
@@ -1191,14 +1080,9 @@ export component PhotoViewer {
               align_self: .center,
               opacity: 100% * (1.0 - away),
             ) {
+              TurnButton(icon: behind, label: "Previous photo", disabled: at == 0, on click => go(at - 1))
               TurnButton(
-                icon: .chevron_left,
-                label: "Previous photo",
-                disabled: at == 0,
-                on click => go(at - 1),
-              )
-              TurnButton(
-                icon: .chevron_right,
+                icon: ahead,
                 label: "Next photo",
                 disabled: at == photos.count - 1,
                 on click => go(at + 1),
@@ -1293,6 +1177,8 @@ gesture Hand {
   state start: Point = .zero
   state places: Map<int, Point> = [:]
   state track: List<(Instant, Point)> = []
+  /// The last press that didn't become a pull.
+  state tapped: (Instant, Point)? = none
 
   /// The middle of all fingers, and how far the first two are apart.
   func measured() -> (Point, px) {
@@ -1334,7 +1220,14 @@ gesture Hand {
       }
     }
     on pointer_up(p) {
-      if p.clicks == 2 { twice(p.position) }
+      // Not `clicks`, which in a browser is 1 for each press.
+      let now = clock.now()
+      if let before = tapped, now.since(before.0) < 400ms && p.position.distance(before.1) < 24px {
+        tapped = none
+        twice(p.position)
+      } else {
+        tapped = (now, p.position)
+      }
       go idle
     }
   }
@@ -1422,10 +1315,13 @@ component PhotoTab {
 
 /// Takes files that are dropped on it, or chosen with its button.
 export component DropZone {
+  /// What to do.
   property title: Words = "Drop files here"
+  /// More about it, such as which files are right.
   property text: Words = ""
   /// Below the words. Without it there is a button that opens the dialog for files, so that it works without a mouse too.
   property children: View? = none
+  /// Files were dropped or chosen, with all that is in them. Text that was dropped comes here, too.
   event files(items: List<DropItem>)
   /// The pointer is over it without files. Nothing happens then, but the view is `hovered`.
   state idle = false
@@ -1602,6 +1498,21 @@ test "a photo alone has no strip, and can be enlarged" {
   expect !view.has(.tab_list, "Photos") && !view.has(.button, "Next photo")
   view.find(.button, "Zoom in").click()
   view.find(.button, "Zoom out").click()
+  expect view.has(.button, "Zoom in")
+}
+
+test "two presses shortly after each other enlarge a photo and make it small again" {
+  let clock = TestClock()
+  let view = render Walk(3) with { clock }
+  let photo = view.find(.tab_panel)
+  photo.click()
+  clock.advance(1s)
+  photo.click()
+  expect view.has(.button, "Zoom in")
+  clock.advance(100ms)
+  photo.click()
+  expect view.has(.button, "Zoom out")
+  photo.double_click()
   expect view.has(.button, "Zoom in")
 }
 

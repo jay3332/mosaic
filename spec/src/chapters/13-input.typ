@@ -191,6 +191,8 @@ If no handler has used the key, the first line of this table that fits applies. 
 
 A key can so do one thing only. Left and Right are those of the keyboard. In a window from right to left, Left goes to the next view of a focus group, while Right still increments.
 
+`k.leads_back(direction)` is true for the plain arrow that leads to the start of a line, and `k.leads_on(direction)` for the one that leads to its end. The library's `Slider`, `SplitPane`, `Tree` and calendars go by these, so that a key moves the focus or the thumb to where it points.
+
 `Key.text` is what the key types with the modifiers that are held, or `""` if it types nothing. With the shortcut key it is what the key would type without that one.
 `Key.base` is the character that the key stands for in shortcuts: what it types without modifiers. If that is no character of ASCII and the key is one that types a Latin letter or a digit on other keyboards, it is that letter or digit, so that `"c"` is the same key on a Greek keyboard. It is `""` if `text` is. Space has `named == .space` and the text `" "` in both.
 `command` is whether Command is held on Apple systems, and Control elsewhere.

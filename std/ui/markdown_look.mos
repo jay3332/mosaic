@@ -3,7 +3,7 @@
 import ui.markdown.{Block, Item, Piece}
 
 /// What all blocks of a text have in common.
-export struct Style {
+export struct MarkdownStyle {
   /// Of its paragraphs. All other fonts follow from it.
   face: Font
   /// Of links, on a ground where the accent would be lost.
@@ -51,7 +51,7 @@ export component Note {
 /// Blocks below each other, each with the room in front of it that it needs.
 export component Blocks {
   property blocks: List<Block>
-  property style: Style
+  property style: MarkdownStyle
   /// How many lists are around it.
   property depth: int = 0
   /// Whether it is in a list without empty lines, whose items stand close to each other.
@@ -101,7 +101,7 @@ func is_flat(block: Block) -> bool = match block {
 
 component One {
   property block: Block
-  property style: Style
+  property style: MarkdownStyle
   property depth: int
   match block {
     case heading(level, id, text) =>
@@ -116,7 +116,8 @@ component One {
       when style.ink == none { set color = color.text_muted },
     )
     // On a ground with a color, those of the code couldn't be read.
-    case code(language, text) => Code(text, block: true, language: if style.ink == none { language } else { "" })
+    case code(language, text) =>
+      Code(text, block: true, language: if style.ink == none { language } else { "" })
     case table(columns, head, rows) => Cells(columns, head: head, rows: rows, style: style)
     case picture(picture, label) => Image(
       picture,
@@ -135,7 +136,7 @@ component One {
 component Sentence {
   property pieces: List<Piece>
   property face: Font
-  property style: Style
+  property style: MarkdownStyle
   // Code is wider than the words around it, so it is a little smaller. Letters of another font stand higher or lower in their line: with a lower line of
   // their own they don't push the lines of the words apart.
   computed mono = face.with(
@@ -174,7 +175,7 @@ component Sentence {
 component Items {
   property items: List<Item>
   property first: int?
-  property style: Style
+  property style: MarkdownStyle
   property depth: int
   computed loose = items.any(item => item.loose || !item.blocks.all(is_flat))
   computed digits = if let first = first { "${first + items.count - 1}".count } else { 0 }
@@ -209,7 +210,7 @@ func is_words(item: Item) -> bool = item.blocks.all(block => match block {
 /// The box in front of something to do. It only shows how far that is: a text can't be changed by a press.
 component Done {
   property done: bool
-  property style: Style
+  property style: MarkdownStyle
   /// Not larger than the words, whose margin it stands in.
   computed size = min(16px, style.face.size)
   computed ground = if let ink = style.ink { ink.faded(25%) } else { color.accent }
@@ -239,7 +240,7 @@ component Cells {
   property columns: List<Align>
   property head: List<List<Piece>>
   property rows: List<List<List<Piece>>>
-  property style: Style
+  property style: MarkdownStyle
 
   /// How wide each column would like to be, guessed from its longest text. Rows can't share the widths of what is really in them, and a wrong guess only
   /// means that a text has two lines.

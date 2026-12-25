@@ -2,11 +2,14 @@
 
 /// One month, for choosing a day. Its title leads to other months and years.
 export component Calendar {
+  /// What the day is for, for screen readers.
   property label: Words = "Date"
+  /// The chosen day, or `none`.
   property value: Date?
   /// Days before and after these can't be chosen. Where all of them are long ago or go back many years,
   /// as with a date of birth, it begins with the years as long as there is no value.
   property earliest: Date? = none
+  /// The last day that can be chosen.
   property latest: Date? = none
   /// The day in the first column. Without it, the one that weeks begin with in the `locale` around the calendar.
   property week_starts: Weekday? = none
@@ -14,6 +17,7 @@ export component Calendar {
   property marked: (Date) -> bool = _ => false
   /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
   property allowed: (Date) -> bool = _ => true
+  /// A day was chosen. `value: bind day` stores it.
   event change(value: Date)
 
   MonthView(
@@ -48,6 +52,9 @@ component MonthView {
   /// Tab goes on to what comes after the calendar.
   event leave?()
   consume clock, focus
+  /// Where lines begin on the right, what comes before is there, too.
+  computed behind: IconData = if direction == .right_to_left { .chevron_right } else { .chevron_left }
+  computed ahead: IconData = if direction == .right_to_left { .chevron_left } else { .chevron_right }
 
   state today: Date = Date.at(clock.now(), clock.utc_offset(clock.now()))
   state place: Date = value ?? today
@@ -201,9 +208,9 @@ component MonthView {
         // Where it began with them, there is nothing to go back to.
         if !k.is(.escape) || needs_year { return false }
         flip()
-      } else if k.is(.left) {
+      } else if k.leads_back(direction) {
         move(-1)
-      } else if k.is(.right) {
+      } else if k.leads_on(direction) {
         move(1)
       } else if k.is(.up) {
         move(-7)
@@ -256,26 +263,26 @@ component MonthView {
       Spacer()
       if !shows_years {
         IconButton(
-          icon: .chevron_left,
+          icon: behind,
           label: "Previous month",
           disabled: month <= (earliest ?? month.plus_days(-1)),
           on click => turn(-1),
         )
         IconButton(
-          icon: .chevron_right,
+          icon: ahead,
           label: "Next month",
           disabled: month.plus_months(1) > (latest ?? month.plus_months(1)),
           on click => turn(1),
         )
       } else if most_year - least_year >= page {
         IconButton(
-          icon: .chevron_left,
+          icon: behind,
           label: "Earlier years",
           disabled: first_year == least_year,
           on click => turn_page(-page),
         )
         IconButton(
-          icon: .chevron_right,
+          icon: ahead,
           label: "Later years",
           disabled: first_year + page > most_year,
           on click => turn_page(page),
@@ -292,9 +299,9 @@ component MonthView {
             gap: space.xs,
             line_gap: line_gap,
             on key(k) {
-              if k.is(.left) {
+              if k.leads_back(direction) {
                 go_year(year_at - 1)
-              } else if k.is(.right) {
+              } else if k.leads_on(direction) {
                 go_year(year_at + 1)
               } else if k.is(.up) {
                 go_year(year_at - across)
@@ -347,9 +354,9 @@ component MonthView {
           gap: space.xs,
           line_gap: line_gap,
           on key(k) {
-            if k.is(.left) {
+            if k.leads_back(direction) {
               go_month(-1)
-            } else if k.is(.right) {
+            } else if k.leads_on(direction) {
               go_month(1)
             } else if k.is(.up) {
               go_month(-months_across)
@@ -512,10 +519,13 @@ component Shown {
 
 /// A date, chosen from a calendar that opens. With `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
 export component DateField {
+  /// What the day is for, above the field.
   property label: Words
+  /// The chosen day, or `none`.
   property value: Date?
   /// As in a `Calendar`. With both of them a date of birth begins with the years.
   property earliest: Date? = none
+  /// The last day that can be chosen.
   property latest: Date? = none
   /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
   property allowed: (Date) -> bool = _ => true
@@ -523,11 +533,15 @@ export component DateField {
   property week_starts: Weekday? = none
   /// Takes the date away. With it, there is a button for that below the calendar: `clear: () => due = none`.
   property clear: (() -> void)? = none
+  /// Shown while there is no value.
   property placeholder: Words = "Choose"
+  /// A line of help below it.
   property hint: Words = ""
+  /// What is wrong with the value; empty when it is fine. It replaces the hint.
   property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
+  /// A day was chosen. `value: bind day` stores it.
   event change(value: Date)
   consume focus
   state open = false
@@ -593,20 +607,27 @@ export component DateField {
 /// A time of day, chosen from hours and minutes that open. The `locale` around it says whether a day has 24 hours or twice 12. With
 /// `hide_label` it is only as wide as it has to be.
 export component TimeField {
+  /// What the time is for, above the field.
   property label: Words
+  /// The chosen time, or `none`.
   property value: Time?
   /// Times before and after these can't be chosen.
   property earliest: Time? = none
+  /// The last time that can be chosen.
   property latest: Time? = none
   /// How far the minutes to choose from are apart.
   property step: Duration = 5min
   /// Takes the time away. With it, there is a button for that below the times: `clear: () => reminder = none`.
   property clear: (() -> void)? = none
+  /// Shown while there is no value.
   property placeholder: Words = "Choose"
+  /// A line of help below it.
   property hint: Words = ""
+  /// What is wrong with the value; empty when it is fine. It replaces the hint.
   property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
+  /// A time was chosen. `value: bind time` stores it.
   event change(value: Time)
   consume focus
   state open = false
@@ -804,6 +825,17 @@ test "the arrow keys go through the days, but not beyond the latest" {
   expect view.find(.button, "Next month").disabled
   view.press(.enter)
   expect view.events == [.change(Date(2026, 2, 3))]
+}
+
+test "the arrow keys lead to the day where they point, also where lines begin on the right" {
+  let clock = TestClock(at: Date(2026, 1, 14).start())
+  let view = render Calendar(value: Date(2026, 1, 14)) with { clock, direction: .right_to_left }
+  view.find(.button, "Wednesday, January 14, 2026").focus()
+  view.press(.left)
+  expect view.find(.button, "Thursday, January 15, 2026").focused
+  view.press(.right)
+  view.press(.right)
+  expect view.find(.button, "Tuesday, January 13, 2026").focused
 }
 
 test "a time has an hour first, and then minutes" {

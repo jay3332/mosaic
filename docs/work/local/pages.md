@@ -1,29 +1,69 @@
 # The first steps of web sites made of files
 
 Status: working
-Updated: 2026-12-25 06:01 UTC
-Paths: `std/core/services.mos` for the router; what the steps 6, 1, 3 and 7 of [the design](../../design/websites.md#21-in-which-order) name
+Updated: 2026-12-25 08:06 UTC
+Paths: `std/core/services.mos` for the router; `std/ui/{markdown*,code}.mos`; `page(…)` in `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `editors/`; what steps 1 and 6 of [the design](../../design/websites.md#21-in-which-order) name
 
 On [the sixth machine](machine-6.md). The branch stands on `local/library-2` and is joined after it.
 
 ## Done
 
-Nothing is finished yet.
+- **Step 4, wishes of the router**: `push`, `replace` and `back` put their wish into a list, and the service carries it out after the handler, in the same turn. Two tests in `crates/mosaic_interp/tests/library/services.mos`.
+- **Step 3, `page(…)`**: a component says what is true of the page that it is shown on: `page(title: book?.title ?? "Library")`, with `description`, `picture`, `listed`, `about` and `also`. In the grammar, the checker, the interpreter, the formatter, the language server, all editors, chapter 8, the guide and the skill. The interpreter gives the title to the window: of several components that say one, the last in the order of the tree counts, so an inner one goes before the one around it. When none is left, the window gets its own title back. The rest is only kept, for the step *Pages*.
+- **Step 7, `markdown`**: `import markdown.{Markdown}`. CommonMark with GitHub's tables, boxes, notes and addresses, `::name{…}` for components in a text, `parse`, `parts`, `summary`, `with_links`, and a reader for the head of a file.
+- **Step 7, `code`**: `Code(text, block: true, language: "swift")` has colors in 17 languages, out of a group `code` in the theme. `import code` gives the parts of a program, for whoever shows them in another way.
+- **Modules of the library that need an import** are in one table now, `crates/mosaic_check/src/library.rs`: `code` and `markdown`. A module whose name begins like theirs, such as `ui.markdown_blocks`, can't be imported at all.
+
+**The parser of `glow` is fast enough**, which step 1 wanted to know: 3 MB of Markdown in 19 files take 1.6 s, and as one file 3.1 s. The new module needs 2.1 s and 1.7 s. The limit was 10 s, so the parser stays in Mosaic.
 
 ## To go on
 
 | Step | What | How far |
 | --- | --- | --- |
-| 4 | Wishes of the router | Written, with two tests in `crates/mosaic_interp/tests/library/services.mos`. They haven't run yet. `push`, `replace` and `back` put their wish into a list, and a `watch` of the service carries it out, after the handler and in the same turn |
-| 6 | The library without `layout` | Not begun |
-| 1 | Contents | Not begun. `asset.text` and `asset.names` come with `local/library-2-asset` |
-| 3 | `page(…)` | Not begun |
-| 7 | `markdown`, `code`, `feed`, `facts`, `url` | Not begun |
+| 1 | `asset.bytes`, `asset.value<T>` out of JSON and TOML, pictures in such files, `[assets]` | Being built on `local/pages-contents`, on top of `local/library-2-asset` |
+| 1 | Computed paths, `for` around them, constants without a limit | Being built on `local/pages-paths` |
+| 3 | `window.set_title` goes | After the generators know `page` |
+| 6 | The library without `layout` | Waits for `min_width: .hug` ([`language-3`](../board.md#language-3)) and for `pad` below 0 |
+| 7 | `markdown.files<T>` | After step 1. `url` comes with `local/library-2-core`. `feed` and `facts` wait, because only steps 2 and 8 use them |
 
 ## How it was tested
 
+| What | Result |
+| --- | --- |
+| Tests of the module `markdown` and of the library's part of it | 33 and 4 pass |
+| CommonMark, all 652 examples, with `tools/commonmark.py` | 573 the same, 79 differ on purpose, 0 wrong. The tool lists each with its reason |
+| GitHub's additions | 16 of 23 the same, 7 differ on purpose |
+| 95 nasty texts of up to several 100,000 characters | None stops the program, none is slow |
+| Random texts against pandoc, 48,500 | 91 differ. Those that were looked at are pandoc's mistakes or decided on purpose |
+| Tests of `Code` and the module `code` | 25 pass |
+| 5,400 random or damaged programs in all 17 languages | The parts always give the text back |
+| Contrast of all colors of `code` on three grounds, 288 looks | At least 5.04 to 1 |
+| Tree-sitter's own tests, and all files of the library | 33 of 33, 661 sources |
+
+RUNS
+
+Each module had a second look by somebody who hadn't built it: 18 and 5 corrections, each with a test where one is possible.
+
 ## Questions
+
+1. **A picture in the text of a stranger is loaded from wherever the text says**, so that place learns that somebody reads it. The documentation says so, and `show:` can leave pictures out. Should `Markdown` have a switch for it?
+2. The titles of notes (`Note`, `Tip`) and "Code in Swift" are English in every language until the library is translated. Right for now?
+3. `Markdown` allows 32 levels of quotes and lists. What is deeper is text. Enough?
+4. A program with several languages in `Code` brings the tables of all 17, about 9,000 letters. With one constant language it brings only that one. Is that all right?
+5. A member called `code` is hidden by the group `code` of the theme, so one writes `self.code`. A milder rule is possible in `crates/mosaic_check/src/body/names.rs`.
+6. The checker looks at the contrast of the colors in a theme, but not at those of `code`. Should it?
+7. Code on a page from right to left shows the end of a long line first. Nothing in Mosaic can say that a part is written from left to right, as `dir="ltr"` does on the web. Is that something for `texts`?
 
 ## For others
 
+- **The cloud, for JavaScript and C**: `Component.page` in the intermediate form is a list of `(PageFact, Code)`. A generator needs only `PageFact::Title`: `setTitle` or `mos_window_set_title`, once for each turn in which the title changed, by the rule above. `crates/mosaic_interp/src/runtime/page.rs` has 131 lines and shows it. Until then both leave `page(…)` out, and the examples keep `window.set_title`.
+- **`mosaic_scene`**: a link in a `Text` shows no ring when it has the focus, in native programs (`ring` in `crates/mosaic_scene/src/paint.rs`). In a browser it has an outline.
+- **`mosaic_interp`**: a test with many `render`s gets slow: 500 small views take 9 s, 1,000 take 81 s.
+- **`messages-4`**: `elsewhere` in `crates/mosaic_check/src/names.rs` leaves out the library. Whoever writes `Markdown` without an import isn't told what to import.
+- **Whoever adds a word to the language** adds it to `std/ui/code.mos`, too.
+
 ## Findings
+
+- `docs/design/additions.md` says at the entry about `Code` that `Code("ls")` can stand in a `Text`. It can't, because its outermost view is a `Text`.
+- `Span` has no `background`, so code in a sentence has no ground, as it has on GitHub.
+- A component can't read the font around it.

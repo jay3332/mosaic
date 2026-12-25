@@ -34,10 +34,11 @@ component Files {
     Heading(title)
     Text("${people.count} people")
     Text("${size.text(digits: 1)} GB")
-    for person in people key person.name {
-      Text("${person.name} was invited".by(person.is_new))
+    for person in people key person.name { Text("${person.name} was invited".by(person.is_new)) }
+    Text {
+      "I agree to the "
+      Span("terms", color: color.text_accent)
     }
-    Text { "I agree to the " Span("terms", color: color.text_accent) }
     Link(raw "GitHub", href: "https://github.com")
   }
 }

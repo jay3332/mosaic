@@ -412,6 +412,22 @@ component Timer {
 }
 ```
 
+## page
+
+What is true of the page that the component is shown on: `title`, `description`, `picture`, `listed`, `about` and `also`. The title is that of the window on every target, and the rest is for search engines and links. Of several components that say something, the inner one counts. It has no layout and no effect.
+
+```mosaic
+component Recipe {
+  property name: string
+  property about: string
+  page(title: name, description: about)
+  Column(gap: space.md) {
+    Heading(name)
+    Text(about)
+  }
+}
+```
+
 ## context, provide, consume
 
 A `context` is a value for a part of the tree: `provide` sets it for everything inside, and `consume` reads it. `consume` also asks for a service, and `provide clock = TestClock() { … }` puts another one in its place.

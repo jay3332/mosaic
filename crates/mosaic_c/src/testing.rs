@@ -441,6 +441,7 @@ impl Maker<'_> {
             funcs: gives,
             watches: Vec::new(),
             mounts: Vec::new(),
+            page: Vec::new(),
             blocks,
             implements: None,
             specs: Vec::new(),
