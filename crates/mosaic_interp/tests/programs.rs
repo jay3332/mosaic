@@ -557,6 +557,57 @@ hi
 }
 
 #[test]
+fn focus_finds_the_control_in_a_component() {
+    check(
+        "focus_inside",
+        r#"
+component Field {
+  property name: string
+  Column(gap: 4px) {
+    Text(name)
+    TextInput(id: "input", label: name, value: "", on change(_) {})
+  }
+}
+component Email {
+  Field(name: "Email")
+}
+component App {
+  consume focus
+  Column {
+    Field(name: "Name", autofocus: true)
+    Email(id: "email")
+    Column(id: "group") { Field(name: "Street") }
+    Button(label: "email", on click => focus.to("email")) { "email" }
+    Button(label: "group", on click => focus.to("group")) { "group" }
+    Button(label: "other", on click => focus.to("input")) { "other" }
+  }
+}
+func focused(view: TestView) -> string =
+  ["Name", "Email", "Street"].filter(n => view.find(.text_field, n).focused).join(" ")
+
+test "focus inside" {
+  let view = render App()
+  print(focused(view))
+  view.find(.button, "email").click()
+  print(focused(view))
+  view.find(.button, "group").click()
+  print(focused(view))
+  // An `id` belongs to the component that writes it.
+  view.find(.button, "other").click()
+  print("nothing ${focused(view)}")
+}
+
+/* log
+Name
+Email
+Street
+nothing 
+*/
+"#,
+    );
+}
+
+#[test]
 fn long_lists_make_only_what_is_shown() {
     check(
         "lazy lists",

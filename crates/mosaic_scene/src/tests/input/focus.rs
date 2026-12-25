@@ -215,7 +215,7 @@ fn groups_in_groups() {
     stage.key(NamedKey::Tab);
     assert_eq!(stage.focused(), "d");
     stage.key(NamedKey::Right);
-    assert_eq!(stage.focused(), "e");
+    assert_eq!(stage.focused(), "f");
 }
 
 #[test]
@@ -330,6 +330,23 @@ fn autofocus() {
     stage.put_in("a", row().with([block(1.0, 1.0, RED), wants()]));
     stage.check();
     assert_ne!(stage.focused(), "c");
+}
+
+#[test]
+fn autofocus_of_a_view_that_has_the_control_inside() {
+    let wants = |inside| {
+        column()
+            .slot(PropId::Autofocus, 0)
+            .p(PropId::Autofocus, yes())
+            .with(inside)
+    };
+    let stage = Stage::new(column().with([
+        stop(),
+        wants(vec![block(1.0, 1.0, RED), row().with([stop()])]),
+    ]));
+    assert_eq!(stage.focused(), "f");
+    let nothing = Stage::new(column().with([wants(vec![block(1.0, 1.0, RED)])]));
+    assert_eq!(nothing.focused(), "");
 }
 
 #[test]
