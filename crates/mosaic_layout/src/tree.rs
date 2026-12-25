@@ -141,6 +141,12 @@ pub trait Tree {
     fn kind(&self, id: Self::Id) -> NodeKind;
     /// What the node asks for.
     fn style(&self, id: Self::Id) -> &LayoutStyle;
+    /// Whether start is at the right side of a node, for its padding and for what is in it. Where the node itself stands
+    /// goes by its parent. `window` says the same of the window, which is the answer for nodes that have no other.
+    /// Another answer than before counts as a change of the style.
+    fn is_rtl(&self, _id: Self::Id, window: bool) -> bool {
+        window
+    }
     /// The node it is in. `None` for the root and for nodes that are not in the tree.
     fn parent(&self, id: Self::Id) -> Option<Self::Id>;
     /// The nodes in it, in order.

@@ -559,7 +559,7 @@ impl<'p> Needs<'p> {
             CellKind::Item | CellKind::Bound => {
                 let mut held = Held::default();
                 each_named_in_view(comp, cell, &mut |e, code| {
-                    let own = Some(&code.expr).filter(|_| !code.locals.is_empty());
+                    let own = (!code.locals.is_empty()).then_some(&code.expr);
                     held.and(this.value(e, At { code: own, ..at }));
                 });
                 held

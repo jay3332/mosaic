@@ -150,6 +150,9 @@ impl<'a> Body<'_, 'a> {
         {
             diagnostic = diagnostic.note(attaches(&text));
         }
+        if let Def::Service(id) = def {
+            diagnostic = diagnostic.note(self.c.instead_of_service(id));
+        }
         self.report(diagnostic);
     }
 

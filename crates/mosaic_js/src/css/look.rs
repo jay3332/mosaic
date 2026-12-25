@@ -48,6 +48,13 @@ const SIDED_ALIGNS: &[&str] = &["var(--start,left)", "center", "var(--end,right)
 /// The last line of a paragraph isn't stretched.
 const LAST_LINES: &[&str] = &["auto", "auto", "auto", "left"];
 const SIDED_LAST_LINES: &[&str] = &["auto", "auto", "auto", "var(--start,left)"];
+/// What the lines of a view do if what is in it goes from left to right, and if it goes from right to left. A view with a `direction` of its own
+/// takes one of these from the views around it.
+const TURNED_ALIGNS: [(&str, &str, &[&str]); 2] = [
+    ("--al", "--ll", TEXT_ALIGNS),
+    ("--ar", "--lr", &["right", "center", "left", "justify"]),
+];
+const TURNED_LAST_LINES: [&[&str]; 2] = [LAST_LINES, &["auto", "auto", "auto", "right"]];
 const FITS: &[&str] = &["cover", "contain", "fill", "none"];
 /// `Align` as a point of the box.
 const POINTS: &[&str] = &[
@@ -93,6 +100,8 @@ const _: () = assert!(SIDED.len() == POINTS.len());
 pub(crate) struct Setting {
     /// The page can be shown from right to left.
     pub can_mirror: bool,
+    /// Some view has a `direction` of its own.
+    pub turns: bool,
     /// Some font in the program has `tracking`, so that every font has to say what it has.
     pub has_tracking: bool,
     /// Some font in the program has digits of equal width.
@@ -173,6 +182,14 @@ pub(crate) fn add(
             "text-align-last",
             Format::Word(last_lines),
         );
+    }
+    if setting.turns {
+        for ((name, last, aligns), last_lines) in TURNED_ALIGNS.into_iter().zip(TURNED_LAST_LINES) {
+            copy(PropId::TextAlign, name, Format::Word(aligns));
+            if setting.has_justified {
+                copy(PropId::TextAlign, last, Format::Word(last_lines));
+            }
+        }
     }
     copy(PropId::CaretColor, "--caret", Format::Color);
     copy(PropId::SelectionColor, "--picked", Format::Color);

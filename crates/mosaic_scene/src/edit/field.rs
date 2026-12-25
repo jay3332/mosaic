@@ -325,9 +325,9 @@ pub(super) fn block_of(node: &Node) -> Option<&Block> {
 /// The content box of a node relative to its corner, in px.
 pub(super) fn content_box(scene: &Scene, ix: u32) -> Rect {
     let node = &scene.nodes[ix];
-    let [top, right, bottom, left] = scene.geometry().insets(&node.layout);
+    let [top, right, bottom, left] = scene.geometry().insets(node);
     // It can be smaller than what is inside while it comes or goes.
-    let rect = node.full_rect(scene.rtl);
+    let rect = node.full_rect();
     Rect {
         x: rect.x - node.rect().x + left,
         y: top,
@@ -518,7 +518,7 @@ pub(super) fn show(scene: &mut Scene, ix: u32, part: Rect) {
         let Some(scroll) = node.scroll() else {
             continue;
         };
-        let [top, _, _, left] = scene.geometry().borders(&node.layout);
+        let [top, _, _, left] = scene.geometry().borders(node);
         let s = scene.window.scale;
         let (left, top) = (left / s, top / s);
         let near = |now: f32, from: f32, size: f32, room: f32| {

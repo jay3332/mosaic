@@ -4,7 +4,7 @@
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read::walk_expr};
-use mosaic_ir::{CellId, CompId, Expr, ExprKind, FuncBody, FuncId, ServiceId};
+use mosaic_ir::{CompId, Component, Expr, ExprKind, FuncBody, FuncId, ServiceId};
 
 use mosaic_syntax::ast::ItemKind;
 
@@ -167,6 +167,24 @@ impl Checker<'_> {
             diagnostic = diagnostic.label(consumed.name.span, "it is needed here");
         }
         let place = self.services[service].place.ast.name.span;
+        let known = self.implementers_of(service);
+        if let Some(sig) = &self.services[service].made {
+            let open = sig.sig.params.iter().filter(|p| !p.has_default);
+            let open: Vec<Symbol> = open.map(|p| p.name).collect();
+            let values: Vec<String> = open.iter().map(|p| format!("{p}: …")).collect();
+            let made = format!("{name}({})", values.join(", "));
+            let have = if open.len() == 1 { "has" } else { "have" };
+            let open = list_of_names(open.iter());
+            return diagnostic
+                .label(
+                    place,
+                    format!("{open} {have} no value, so it is only there where it is made"),
+                )
+                .note(match is_app {
+                    true => format!("make it in the app: `provide {name} = {made}`"),
+                    false => format!("give it one: `with {{ {name}: {made} }}`"),
+                });
+        }
         let bodies = "it has functions without a body, so it needs an implementation";
         diagnostic = diagnostic.label(place, bodies);
         let is_own = user.is_some_and(|comp| self.comps[comp].sort == Sort::Service(service));
@@ -176,16 +194,9 @@ impl Checker<'_> {
                 "an implementation of `{name}` that uses `{name}` gets the one around it, and there is none around the {place}"
             ));
         }
-        let is_implementation = |comp: &&mosaic_ir::Component| {
-            let of = comp.implements.as_ref().map(|i| i.service);
-            // One that uses the service itself wouldn't be enough.
-            of == Some(service) && comp.name != name && !comp.consumes.contains(&service)
-        };
-        let known: Vec<_> = self
-            .program
-            .comps
-            .iter()
-            .filter(is_implementation)
+        // One that uses the service itself wouldn't be enough.
+        let known: Vec<_> = (known.into_iter())
+            .filter(|comp| !comp.consumes.contains(&service))
             .collect();
         let ready: Vec<Symbol> = (known.iter())
             .filter(|comp| comp.props.iter().all(|p| p.default.is_some()))
@@ -216,6 +227,31 @@ impl Checker<'_> {
                 );
                 diagnostic.note(format!("give it one: `with {{ {name}: {example}() }}`"))
             }
+        }
+    }
+
+    /// What implements a service, besides the service itself.
+    fn implementers_of(&self, service: ServiceId) -> Vec<&Component> {
+        let name = self.program.services[service].name;
+        let is_one = |comp: &&Component| {
+            let of = comp.implements.as_ref().map(|i| i.service);
+            of == Some(service) && comp.name != name
+        };
+        self.program.comps.iter().filter(is_one).collect()
+    }
+
+    /// What to write for a service that can't be made itself.
+    pub fn instead_of_service(&self, service: ServiceId) -> String {
+        let name = self.program.services[service].name;
+        let known = self.implementers_of(service);
+        let names = list_of_names(known.iter().map(|comp| comp.name));
+        match &known[..] {
+            [] => format!(
+                "it leaves functions open, which an implementation has: `service My{} for {name} {{ … }}`",
+                capital(name.as_str())
+            ),
+            [_] => format!("it leaves functions open, and {names} implements it"),
+            _ => format!("it leaves functions open, and {names} implement it"),
         }
     }
 
@@ -252,10 +288,14 @@ impl Checker<'_> {
     }
 }
 
+/// `LogOf` for `log_of`.
 fn capital(name: &str) -> String {
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
+    let words = name.split('_').filter(|word| !word.is_empty());
+    words.fold(String::new(), |mut all, word| {
+        let mut chars = word.chars();
+        all.extend(chars.next().into_iter().flat_map(char::to_uppercase));
+        all.push_str(chars.as_str());
+        all
     })
 }
 

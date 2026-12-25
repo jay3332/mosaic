@@ -94,10 +94,11 @@ pub(crate) struct ServiceInfo<'a> {
     pub place: Place<&'a ast::Service>,
     /// Functions and cells by name.
     pub members: Map<Symbol, ServiceMember>,
-    /// How its own implementation is made, if it has code for everything.
+    /// How its own implementation is made, if it has code for everything. Its properties may lack values.
     pub made: Option<Arc<ViewSig>>,
-    /// Stands for the missing implementation if the service leaves something open, so that its code is checked by itself. It
-    /// isn't in the program.
+    /// Where its own code is checked: what `made` makes, or `shape`. What takes it over doesn't report its mistakes again.
+    pub home: Option<CompId>,
+    /// Stands for the missing implementation if the service leaves something open. It isn't in the program.
     pub shape: Option<CompId>,
 }
 
@@ -435,6 +436,7 @@ impl<'a> Checker<'a> {
             self.unused_declarations();
         }
         self.finish_diagnostics();
+        self.assets.extend(self.project.fonts());
         let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,

@@ -4,7 +4,7 @@ use mosaic_paint::{IRect, Pixmap};
 
 use super::Drawer;
 use super::picture::straight;
-use crate::color::{Depth, OWN, mix};
+use crate::color::{Depth, OWN, ansi, mix, unless_pale};
 use crate::grid::{Cell, attr};
 
 /// Dots in a cell.
@@ -74,7 +74,11 @@ impl Drawer<'_> {
                 return dot;
             }
             let (x, y) = ((x - part.left) * ACROSS, (y - part.top) * DOWN);
-            sharp(dot, areas, x + n as i32 % ACROSS, y + n as i32 / ACROSS)
+            let (color, a) = sharp(dot, areas, x + n as i32 % ACROSS, y + n as i32 / ACROSS);
+            match self.look.depth {
+                Depth::Ansi => (unless_pale(color), a),
+                _ => (color, a),
+            }
         });
         let has_line = line.iter().any(|(_, a)| *a >= SEEN);
         let has_area = area.iter().any(|(_, a)| *a > 0);
@@ -160,14 +164,23 @@ impl Drawer<'_> {
             };
             return;
         }
+        let fg = tone(&dots, filled, is_sharp);
         let bg = if is_empty(!filled) {
             cell.bg
         } else {
             tone(&dots, !filled, is_sharp)
         };
+        if self.look.depth == Depth::Ansi && !is_empty(!filled) && ansi(fg) == ansi(bg) {
+            // Two parts of the same gray aren't a line that has to be told from what is behind it.
+            *cell = Cell {
+                attrs: attr::AREA,
+                ..Cell::blank(bg)
+            };
+            return;
+        }
         *cell = Cell {
             text: letter as u32,
-            fg: tone(&dots, filled, is_sharp),
+            fg,
             attrs: attr::AREA,
             ..Cell::blank(bg)
         };

@@ -241,11 +241,12 @@ impl Scene {
             return false;
         };
         let (vertical, horizontal) = (kind != 1, kind != 0);
+        let rtl = self.nodes[group].is_rtl();
         let forward = match named {
             NamedKey::Down if vertical => true,
             NamedKey::Up if vertical => false,
-            NamedKey::Right if horizontal => !self.rtl,
-            NamedKey::Left if horizontal => self.rtl,
+            NamedKey::Right if horizontal => !rtl,
+            NamedKey::Left if horizontal => rtl,
             NamedKey::Home => true,
             NamedKey::End => false,
             _ => return false,

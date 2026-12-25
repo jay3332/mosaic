@@ -8,12 +8,16 @@
 //! | [`trouble`] | Mistakes, in words for what lies over the program |
 //! | [`world`] | This computer, as programs see it |
 //! | [`browser`] | Gives a page to browsers, made by the generator for the web |
+//! | [`live`] | Tools look at the program and use it, while a person does |
 //! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
+//! | [`hidden`] | Runs a program that only tools see |
 //! | [`interrupt`] | Ctrl+C in the terminal ends what is in a window |
 //! | [`tell`] | Tells whoever started it what happens |
 
 mod browser;
+mod hidden;
 mod interrupt;
+mod live;
 mod preview;
 mod shown;
 mod source;
@@ -33,6 +37,7 @@ use std::time::Instant;
 
 use mosaic_base::obj;
 use mosaic_interp::Look;
+use mosaic_live::Hello;
 use mosaic_tools::stage::{self, Subject, Surroundings};
 use mosaic_tools::{Color, Exit, Failure, Workspace};
 
@@ -92,6 +97,8 @@ pub struct Run {
     pub json: bool,
     /// Whether messages have colors.
     pub color: Color,
+    /// Shows it to nobody but the tools that look at it, so it needs no display.
+    pub is_hidden: bool,
 }
 
 /// Runs a program until somebody closes it. This has to be called on the main thread, because some systems only have windows there.
@@ -102,6 +109,14 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
     let start = Instant::now();
     tell::begin(run.json, run.color);
     let (workspace, subject) = stage::open(run.what.as_deref())?;
+    if run.is_hidden {
+        if run.port.is_some() || run.target.is_some_and(|target| target != Target::Native) {
+            let failure = Failure::usage("`--hidden` runs a program as it is in a window");
+            return Err(failure.hint("Leave out `--target` and `--port`, or `--hidden`."));
+        }
+        let (show, source) = prepare(run, Target::Native, None, workspace, subject, start);
+        return hidden::run(show, source);
+    }
     let (target, why) = target(&run, &source::targets(&workspace))?;
     if target == Target::Web {
         return browser::run(&run, workspace, &subject);
@@ -152,6 +167,16 @@ fn prepare(
     start: Instant,
 ) -> (Show, Source) {
     let what = source::title(&workspace, &subject);
+    let hello = Hello {
+        target: match target {
+            _ if run.is_hidden => "hidden",
+            Target::Native => "window",
+            Target::Terminal => "terminal",
+            Target::Web => "page",
+        }
+        .to_owned(),
+        ..source::hello(&workspace, &subject)
+    };
     let around = Surroundings {
         terminal: target == Target::Terminal,
         ..run.around.clone()
@@ -165,6 +190,7 @@ fn prepare(
     let show = Show {
         run,
         what,
+        hello,
         why,
         start,
     };
@@ -176,6 +202,8 @@ struct Show {
     run: Run,
     /// What is shown, for messages.
     what: String,
+    /// Who the program is, for tools that look for it.
+    hello: Hello,
     /// Why it isn't where somebody may expect it.
     why: Option<&'static str>,
     /// When the command began.
@@ -200,17 +228,34 @@ impl Show {
         }
     }
 
-    /// The first picture is there.
-    fn tell_shown(&self) {
+    /// The first picture is there. Tools call the program by this number.
+    fn tell_shown(&self, number: Option<u32>) {
         let ms = self.start.elapsed().as_secs_f64() * 1000.0;
-        let fields = obj! { "what" => self.what.as_str(), "target" => Target::Native.name(), "ms" => ms.round() };
+        let fields = obj! {
+            "what" => self.what.as_str(),
+            "target" => Target::Native.name(),
+            "ms" => ms.round(),
+            "number" => number,
+        };
         tell::event("shown", fields, |style| {
-            let hint = "Save a change, and it shows at once. Ctrl+C or closing the window ends it.";
-            let where_it_runs = match self.why {
-                Some(why) => why.to_owned(),
-                None => format!("{} runs in a window.", style.bold(&self.what)),
+            let what = style.bold(&self.what);
+            let where_it_runs = match (self.why, self.run.is_hidden) {
+                (Some(why), _) => why.to_owned(),
+                (None, true) => format!("{what} runs, and nobody sees it but tools."),
+                (None, false) => format!("{what} runs in a window."),
             };
-            format!("{where_it_runs}\n{}\n", style.dim(hint))
+            let end = match self.run.is_hidden {
+                true => "Ctrl+C ends it.",
+                false => "Ctrl+C or closing the window ends it.",
+            };
+            let look = number.map(|number| {
+                format!(" `mosaic tree {number}` and `mosaic try {number}` look at it and use it.")
+            });
+            let hint = format!(
+                "Save a change, and it shows at once. {end}{}",
+                look.unwrap_or_default()
+            );
+            format!("{where_it_runs}\n{}\n", style.dim(&hint))
         });
     }
 

@@ -1,0 +1,59 @@
+//! Views that are values: whether they fill decides how wide what is around them gets, however they come there.
+
+struct Entry {
+  name: string
+  content: () -> View
+  note: View? = none
+}
+
+component Card {
+  property label: string
+  property children: View
+  Box(role: .group, label: label, background: #eeeeee, pad: 8px) { children }
+}
+
+component Wide {
+  property text: string
+  Column(width: .fill, background: #ccddee) { Text(text) }
+}
+
+func either(is_short: bool) -> View {
+  if is_short { Text("Short") } else { Wide("From a function") }
+}
+
+func again(i: int) -> View = if i > 0 { again(i - 1) } else { either(false) }
+
+component Page {
+  property entries: List<Entry>
+  property more: (int) -> View
+  property last: ((string) -> View)? = none
+  state chosen = 0
+
+  func title(i: int) -> View {
+    if i == chosen { Wide(entries[i].name) } else { Text(entries[i].name) }
+  }
+
+  Column(gap: 4px, pad: 16px, align: .start) {
+    for (i, entry) in entries.enumerated() key entry.name {
+      Card("title") { title(i) }
+      Card("content") { entry.content() }
+      if let note = entry.note { Card("note") { note } }
+    }
+    for i in [1, 2] key i { Card("more") { more(i) } }
+    Card("either") { either(true) }
+    Card("again") { again(2) }
+    if let last = last { Card("last") { last("Chosen $chosen") } }
+    Button("Next", on click => chosen = (chosen + 1) % entries.count)
+  }
+}
+
+component App {
+  Page(
+    entries: [
+      Entry("First", content: () => Wide("One")),
+      Entry("Second", content: () => Text("Two"), note: Wide("A note")),
+    ],
+    more: i => if i == 1 { Wide("More") } else { Text("Less") },
+    last: text => Wide(text),
+  )
+}

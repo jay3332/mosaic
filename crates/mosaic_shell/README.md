@@ -130,7 +130,7 @@ lines list the environment variables that make it run by itself, and its keys.
 
 ### Running the tests
 
-`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass, or fail on Linux with `MOSAIC_ALL_TESTS=1`. They start their own
+`cargo test -p mosaic_shell`. Tests whose programs are missing say `left out: …` and pass, or fail on Linux with `MOSAIC_ALL_TESTS=1`. They start their own
 display servers and message buses and leave the desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
 permission to control the computer (System Settings, Privacy & Security, Accessibility) and to record the screen, or most tests are skipped. With
 `MOSAIC_SCREEN=folder` they leave pictures there.

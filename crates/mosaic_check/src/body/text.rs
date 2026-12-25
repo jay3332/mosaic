@@ -174,7 +174,8 @@ impl<'a> Body<'_, 'a> {
         } else if let Some(inside) = self.value_inside(ty)
             && self.c.is_describable(inside, &self.env)
         {
-            diagnostic = self.wrap_in_string(diagnostic, at, "show its `value`", ".value");
+            let title = "show its `value`";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, at.at_end(), ".value");
         } else if let Some(of) = self.c.lang.describable
             && matches!(
                 self.c.kind(ty),

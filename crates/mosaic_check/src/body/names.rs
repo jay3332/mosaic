@@ -147,6 +147,21 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// `store()` for a service that leaves functions open: what to say about it isn't that `store` has to be consumed.
+    pub(super) fn open_service(&mut self, name: Ident) -> Option<Target<'a>> {
+        let Some(Named::Entry(entry)) = self.find(name.name) else {
+            return None;
+        };
+        let Def::Service(id) = entry.def else {
+            return None;
+        };
+        if self.c.services[id].made.is_some() {
+            return None;
+        }
+        self.c.index.refer(name.span, self.c.services[id].place.def);
+        Some(Target::NotAValue(entry.def))
+    }
+
     /// Whether a name stands for a service here, or for `window` as a component knows it.
     pub(super) fn stands_for_service(&mut self, name: Symbol) -> bool {
         let need = match self.find(name) {
