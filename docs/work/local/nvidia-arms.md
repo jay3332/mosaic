@@ -1,7 +1,7 @@
 # Values that NVIDIA's compiler for Vulkan mixes up in short branches
 
 Status: working
-Updated: 2026-12-25 15:06 UTC
+Updated: 2026-12-25 15:17 UTC
 Paths: crates/mosaic_shader, docs/work/findings/nvidia-vulkan-branch.md
 
 ## Done
@@ -48,18 +48,36 @@ writes as GLSL and WGSL, with the rule of `branches.rs` written a second time in
 | Programs that are wrong | Before | With the rule |
 | --- | --- | --- |
 | glslang: 600 with one branch, as in the hand-over | 14 | 0 |
-| glslang: 1,200 each of 11 kinds: more variables, nested, in loops, long, with `break` and `continue` | 80 | 2 of these 80, both the other mistake below. All 1,200 of `plain` were run again: 0 |
+| glslang: 1,200 each of 11 kinds: more variables, nested, in loops, long, with `break` and `continue` | 80 | 2 of these 80, both the other mistake below. All programs of three kinds were run again: 0 of 3,600 |
 | glslang: 1,200 with `float` | 14 | 0 |
 | glslang: 1,200 each of 7 kinds with other seeds | not run | 0 |
 | glslang: 4,800 with branches that ask the same | 11 | 0 |
 | glslang: 4,800 where one branch asks what another one sets | 5 | 0 |
 | naga 31: 600 with one branch | 13 | 0 |
 | naga 31: 1,200 each of 6 kinds | 49 | 0, with the rule before the last case was added |
-| Chrome's WebGPU: 1,200 each, one after the other and in loops | 20 | 0 |
+| Chrome's WebGPU: 600 with one branch | 13 | 0 |
+| Chrome's WebGPU: 1,200 each, one after the other, nested, and in loops | 27 | 0 |
+| Chrome's WebGPU: 1,200 each with `break` and `continue`, with `float`, and where one branch asks what another one sets | 0 of the last 1,200, the others were not run | 0 |
 | CUDA, with the driver's compiler and with `ptxas` of 12.8: 6,606 | 0 | not needed |
 
-`cargo test`, `cargo fmt --check` and `cargo clippy -D warnings` of `mosaic_shader` and `mosaic_compute` pass on GitHub (Linux) for `26e80be31`. That includes the unit tests of the rule and the random functions through `naga` and in the
+`cargo test`, `cargo fmt --check` and `cargo clippy -D warnings` of `mosaic_shader` and `mosaic_compute` pass on GitHub (Linux) for `578f08172`, with the shared branch (`dd9724077`) in it. That includes the unit tests of the rule and the random functions through `naga` and in the
 interpreter. No card takes part there.
+
+## What it costs
+
+Loops of 10,000 rounds that do nothing but branch, for a million items, in GLSL with the rule written in Python: `quiet python3 cost.py 1000000 25 "as it is,flags,store"`, the middle of 25 runs, in ms on the
+card. Measured under limits, times vary.
+
+| Loop | As it is | With the rule | With a store in every branch |
+| --- | --- | --- | --- |
+| A swap, `if x > y` | 1.92 | 4.59 | 4.72 |
+| Counting and adding where a number is even | 2.28 | 2.27: the rule leaves it alone | 3.73 |
+| Collatz | 2.53 | 5.75 | 5.42 |
+| `if y > 100000 { y -= 100000; k += 1 }` | 1.81 | 5.02 | 5.03 |
+| Mandelbrot | 3.26 | 6.08 | 6.02 |
+| No branch | 0.96 | 0.96 | 0.96 |
+
+So a branch that the rule keeps costs a jump, which is much in a loop that does nothing else. These are the worst cases.
 
 ## Should mosaic_compute compare a few items with the processor?
 
@@ -79,7 +97,8 @@ So it's a net below the tests, not in place of them. I haven't written it.
 ## What is left
 
 - **Products that the compiler takes for 0** (`((x * x) & 255) + x` with `x = b * c + 8`) are another mistake of the same compiler, without a branch. This branch doesn't cure it; `local/nvidia-products` does.
-- **The text of the crate itself** hasn't been on the card with the last form of the rule yet, neither the functions of the hand-over nor seeds 67 and 70. The same goes for the cost.
+- **The text of the crate itself** hasn't been on the card with the last form of the rule yet, neither the functions of the hand-over nor seeds 67 and 70. The same goes for the cost of the kernels in
+  `mosaic_compute`. That needs one more build.
 - The random functions of the crate make such branches with whole numbers. Those with `float` were only in my own programs.
 - No program that `mosaic build` makes runs kernels on a card yet: only `mosaic_compute` uses `Kernel`, and nothing uses `mosaic_compute`. Effects don't change, because they are GLSL and Metal.
 
