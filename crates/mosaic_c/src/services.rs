@@ -237,13 +237,34 @@ pub fn is_async_call(program: &Program, e: &Expr) -> bool {
     }
 }
 
+/// Goes through what an `await` waits for. `call` gets each call that it starts itself: the only one, or the parts of a tuple. Everything
+/// else, such as the arguments, is left to `visitor`.
+fn walk_awaited<V: Visitor>(visitor: &mut V, of: &Expr, call: &mut dyn FnMut(&mut V, &Expr)) {
+    match &of.kind {
+        ExprKind::Tuple(parts) => {
+            for part in parts {
+                walk_awaited(visitor, part, call);
+            }
+        }
+        ExprKind::Block(stmts, Some(value)) => {
+            for stmt in stmts {
+                visitor.stmt(stmt);
+            }
+            walk_awaited(visitor, value, call);
+        }
+        _ => call(visitor, of),
+    }
+}
+
 /// Whether a function starts calls that it doesn't wait for.
 fn starts_tasks(program: &Program, func: FuncId) -> bool {
     struct Starts<'p>(&'p Program, bool);
     impl Visitor for Starts<'_> {
         fn expr(&mut self, e: &Expr) {
             match &e.kind {
-                ExprKind::Await(of) => return read::walk_expr(self, of),
+                ExprKind::Await(of) => {
+                    return walk_awaited(self, of, &mut |v, e| read::walk_expr(v, e));
+                }
                 ExprKind::Spawn(_) => self.1 = true,
                 ExprKind::Closure(func, _) => self.1 |= starts_tasks(self.0, *func),
                 _ => self.1 |= is_async_call(self.0, e),
@@ -279,12 +300,17 @@ struct Scan<'p> {
 impl Visitor for Scan<'_> {
     fn expr(&mut self, e: &Expr) {
         // A task that nobody waits for belongs to the instance. A function that gives one to its caller gets it too, which does no harm.
-        let is_awaited =
-            std::mem::replace(&mut self.is_awaited, matches!(e.kind, ExprKind::Await(_)));
+        let is_awaited = std::mem::take(&mut self.is_awaited);
         let is_loose = !is_awaited && is_async_call(self.program, e);
         self.uses |= is_loose;
         self.needs_user |= is_loose;
         match &e.kind {
+            ExprKind::Await(of) => {
+                return walk_awaited(self, of, &mut |scan, call| {
+                    scan.is_awaited = true;
+                    scan.expr(call);
+                });
+            }
             ExprKind::Token(_) => self.sees_theme = true,
             ExprKind::Cell(_)
             | ExprKind::Emit(..)
