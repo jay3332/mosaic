@@ -8,7 +8,7 @@ Paths: as in [`fonts.md`](fonts.md)
 
 ## Native programs
 
-This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with tests. Two small crates of it compile and pass their tests: `cargo test -p mosaic_rt --no-default-features --lib notices` 4 of 4, `cargo test -p mosaic_font --lib` 15 of 15 (its tests in `tests/` didn't run again). **`mosaic_tools`, where most of it is, was never compiled**, so none of the tests there ran, and clippy ran nowhere.
+This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with tests. Two small crates of it compile and pass their tests: `cargo test -p mosaic_rt --no-default-features --lib notices` 4 of 4, `cargo test -p mosaic_font --lib` 15 of 15 (its tests in `tests/` didn't run again). `mosaic_tools`, where most of it is, compiles with it (`cargo check -p mosaic_tools --lib --profile test`), and nothing had to be corrected but an import that was never used. **None of the tests there has run yet**, and clippy ran nowhere.
 
 **What is there**
 - `mosaic_tools/src/build/native_fonts.rs` is new: `native_files` has moved there from `build/fonts.rs`, which is only for pages now. It takes `How { in_terminal, develop, letters }` and gives `Files { all, families, notes, notices }`.
@@ -35,7 +35,7 @@ This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with 
 
 ## Which letters a program can show
 
-This was the beginning of part **b** of [`fonts.md`](fonts.md): `mosaic_tools/src/fonts/letters.rs`. **It was never compiled**, and no test of it ran: the builds were still waiting for their turn when the machine was given up.
+This was the beginning of part **b** of [`fonts.md`](fonts.md): `mosaic_tools/src/fonts/letters.rs`. **It compiles** as a part of `mosaic_tools` (`cargo check -p mosaic_tools --lib --profile test`, without a warning). **Nothing calls it yet**, so no program and no page gets smaller by it.
 
 **What is there**
 - `letters(&program) -> Option<Letters>`, as `fonts.md` asks for it, and `Shown::of(&program)`, which has more: `letters` that are in the program, `others` as the reason why there can be any others (`people can type text`), and `families` that are asked for (`None` if a name is computed). `Shown::uses(&font)` says whether a font can be asked for. The program is the one after `mono` and `opt`.
@@ -64,7 +64,10 @@ This was the beginning of part **b** of [`fonts.md`](fonts.md): `mosaic_tools/sr
 6. A family in `place.font.family = …` is found by the number of the field and the type `string`, not by the struct, so a family can be too many.
 
 **Tests**
-- Written in the file, and not one of them has run: every function that the library has from the runtime is either without text in its result or named in `gives` (this reads `std/core`), constants and numbers, both cases, months in German and Arabic with their digits, every language with a table, what comes from outside, a type that has itself in it, names of families, and two whole programs through the checker.
+- 7 of the 8 tests that need no checker passed when they ran, in a small crate of its own with only this file and what it needs. The eighth found that `usual` had no `ẞ`. That is corrected, and the test compiles, but has not run again since.
+- `every_function_of_the_library_is_known` is the one that matters most. It reads `std/core`: each function that the library has from the runtime gives something without text, or `gives` names it. A new one that nobody has thought about makes it fail.
+- The others: constants and numbers; both cases; months in German and Arabic with their digits; every language with a table; what comes from outside; a type that has itself in it; names of families.
+- `whole_programs` sends two programs through the checker, `mono` and `opt`. It compiles and **has not run yet**.
 - Missing: each kind of handler, `router`, `extern`, JSON, services of the program's own in place of those of the library, a program for each language with all functions of `std/core/locale.mos`, and the test that would find most: run every program in `examples/`, collect the letters in the pictures' trees (`mosaic tree`) in all languages, and compare them with `Shown`.
 
 **Next steps for pages**
