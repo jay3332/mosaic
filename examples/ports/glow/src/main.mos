@@ -4,7 +4,7 @@ import actions.{Action, name_of_key}
 import addresses.{without_percent}
 import documents.{Document}
 import guide.{guide}
-import library.{Found, library, reason}
+import library.{library, reason}
 import look.{Glow, GlowInTerminal, cell_height, cell_width}
 import options.{Command, command_of, options_in_file}
 import pager_view.{PagerView}

@@ -2,7 +2,7 @@
 
 import bars.{Plain, Words}
 import editor.rows.{Rows as TextRows}
-import playground.{Status, counted, playground}
+import playground.{counted, playground}
 import sqlite.{Cell, Rows}
 
 /// How many rows are shown at first, and with each press of the button below them.
