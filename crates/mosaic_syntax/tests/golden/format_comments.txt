@@ -453,3 +453,19 @@ component A {
     """)
   let b = g(1, """${user.name}""")
 }
+
+=== a comment before the size of a view, which has no place for a line to break
+component C {
+  render List() with { a: 0 / type * #0b0c0e80 * "a longer text with quotes and " } at
+    /* a */ (100px, Primary)
+  render List() with { a: 0 / type * #0b0c0e80 * "a longer text with quotes and " } at /* a */ (100px, Primary)
+}
+---
+component C {
+  render List() with {
+    a: 0 / type * #0b0c0e80 * "a longer text with quotes and ",
+  } at /* a */ (100px, Primary)
+  render List() with {
+    a: 0 / type * #0b0c0e80 * "a longer text with quotes and ",
+  } at /* a */ (100px, Primary)
+}

@@ -15,8 +15,14 @@ impl Parser<'_> {
             if self.at(T::Colon) && self.same_line() {
                 return self.colon_block();
             }
-            self.expected("`{`");
-            return self.missing_block();
+            let before = self.missing();
+            let first = self.pool::<Stmt>().len();
+            self.no_brace("`{`", Self::stmt_line);
+            let stmts = self.take_from(first);
+            return Block {
+                span: before.to(self.prev.span),
+                stmts,
+            };
         }
         let start = self.tok.span.start;
         let open = self.pos;
@@ -173,6 +179,9 @@ impl Parser<'_> {
         if starts && !percent {
             return self.crowded_line();
         }
+        if self.at(T::Comma) && self.nth_token(1).newline_before && self.comma_again() {
+            return self.skip_line();
+        }
         self.structural(|p| {
             if percent {
                 let percent = p.prev.span;
@@ -200,6 +209,15 @@ impl Parser<'_> {
         if !starts {
             self.skip_line();
         }
+    }
+
+    /// At the `,` at the end of a line: true when the line before it ended with one, too. They are the rest of one list
+    /// whose bracket is missing.
+    #[cold]
+    fn comma_again(&mut self) -> bool {
+        let last = self.recovery.comma.replace(self.pos);
+        let between = last.and_then(|last| self.tokens.get(last + 1..=self.pos));
+        between.is_some_and(|line| line.iter().filter(|t| t.newline_before).count() == 1)
     }
 
     /// Two statements with nothing in between. The first such place in a line speaks for all of them.

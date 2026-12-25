@@ -164,7 +164,13 @@ impl Parser<'_> {
             needs = self.needs();
             needs_span = Some(self.span_from(start));
         }
-        if self.at(T::Async) && self.same_line() {
+        // Not `func a() async func b()` in a trait.
+        if self.at(T::Async)
+            && matches!(
+                self.nth(1),
+                T::Arrow | T::LBrace | T::Eq | T::Ident | T::Needs | T::Where
+            )
+        {
             self.async_after(word);
             modifiers.is_async = true;
         }
@@ -196,7 +202,7 @@ impl Parser<'_> {
         if self.at(T::Where) && self.same_line() {
             self.bounds_after(&mut generics);
         }
-        let body = match self.tok.kind {
+        let mut body = match self.tok.kind {
             T::Eq => {
                 self.bump();
                 if self.at(T::LBrace) && self.same_line() {
@@ -218,6 +224,9 @@ impl Parser<'_> {
             }
             _ => None,
         };
+        if body.is_none() && !modifiers.is_intrinsic && self.lacks_body() {
+            body = Some(FuncBody::Block(self.block()));
+        }
         Func {
             docs,
             is_private: modifiers.hiding == Hiding::Private,

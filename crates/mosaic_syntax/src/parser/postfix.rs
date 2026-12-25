@@ -46,7 +46,7 @@ impl Parser<'_> {
                     };
                 }
                 T::Question
-                    if self.same_line() && !self.second_touches(T::Colon) && !self.at_ternary() =>
+                    if self.same_line() && !self.at_elvis() && !self.at_ternary() =>
                 {
                     self.bump();
                     if self.wrap() {
