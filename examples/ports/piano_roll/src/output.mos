@@ -1,0 +1,26 @@
+//! Where the messages of the player go.
+//!
+//! Mosaic has no sound and no MIDI yet. So the usual `output` plays nothing: it only keeps what it got last, and the
+//! window can show it. To hear something, write a service with the same functions and give it to the app with
+//! `provide output = …`. The README has one for a browser.
+
+import player.{Sent}
+
+const kept: int = 8
+
+export service output {
+  /// What people read about it.
+  state name: string = "No Sound Output"
+  /// The last messages, the newest first.
+  state recent: List<Sent> = []
+  /// How many there were since the start.
+  state count: int = 0
+
+  /// Gets messages a little before they are to be heard; each says how long.
+  func send(messages: List<Sent>) {
+    if !messages.is_empty {
+      count += messages.count
+      recent = messages.reversed().concat(recent).take(kept)
+    }
+  }
+}

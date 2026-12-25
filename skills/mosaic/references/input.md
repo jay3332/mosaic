@@ -47,8 +47,13 @@ component TaskCard {
 - The innermost view with `on click` gets the click. The ones around it don't.
 - A `drag` goes from `.started`, which comes with the press, to `.ended`, also when it was only a click. No click follows once a mouse has moved 3px, or a finger 10px. `d.x_ratio` is what a slider needs.
 - A drag that ends isn't yet one that was meant: ask for more than 10px before you act on it, or a click with an unsteady hand does both.
+- A `Drag` doesn't know which keys and which button are held. Where Shift, Alt or the right button mean something, use `pointer_down`, `pointer_move`, `pointer_up` and `pointer_cancel`, with a state for what is held.
+- `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
+- A view with `on context_menu` needs `focusable: true` and a `label` too, or the menu key of the keyboard doesn't reach it.
 - A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
 - `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there, so a shortcut that has to work in both is handled in both.
+- Letters as shortcuts, such as `p` for the pencil, are also heard while somebody types into a field. Keep a state for "is typing" in a service, with `on focus` and `on blur` on a `Box` around the field that stays when the field goes, and ask it first in `on key`. Test it: type such a letter into every field.
+- Enter and Space, too: an `on key` around buttons that uses both leaves nobody a way to press one with the keyboard. Let `on focus` and `on blur` around the rows of buttons say that the keyboard is there, and answer `false` to these two keys then. Test it: `find(.button, "Undo").focus()`, then `press(.enter)`.
 - Whatever can be done with a pointer must also work with the keyboard. `mosaic tree` reports what can't.
 
 ## Focus

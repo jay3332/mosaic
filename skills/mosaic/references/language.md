@@ -71,9 +71,23 @@ func first_even(numbers: List<int>) -> int? {
 - A lambda has its own copies of the `var`s around it. What it changes for good is a `state`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
 - Angles are `deg`: `angle.sin()`, `dy.atan2(dx)`. `angle.radians()` and `deg.radians(x)` are for numbers of radians.
+- `match` takes several values at once, and an optional says "nothing yet". This is a table that people can read:
+
+  ```mosaic
+  enum Status { case up  case down  case pending }
+
+  func is_news(before: Status?, now: Status) -> bool = match (before, now) {
+    case (none, _) => true
+    case (.up, .down) | (.down, .up) | (.pending, .down) => true
+    case _ => false
+  }
+  ```
+
+- `text.chars()` and `text.lines()` are functions. `count`, `first`, `last` and `is_empty` of a list aren't.
+- `??` is weaker than a comparison: `(items.last ?? 0.0) > 1.0` needs its parentheses.
 - An `if` that gives a value has an `else`, also for a `T?` or a `View?`: `else { none }`.
 - `text?.count` is `none` when `text` is. `page?.count += 1` and `page?.lines.push(x)` change what is in an optional, or in an entry of a map as in `pages[id]?.count += 1`, and do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
-- `.value` of a `Result` is what is in `ok`, or `none`.
+- `.value` of a `Result` is what is in `ok`, or `none`. `.or(x)` gives the value or `x`. For a `Result<void, E>` the arm is `case ok => …`.
 - A value that needs several statements: `run(() => { … return x })`.
 - List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.
 
@@ -107,7 +121,7 @@ func describe(step: Step, track: Track) -> string = match step {
 - `match` must cover every case.
 - `match` on an optional enum uses the plain cases and `none`: `case top => …`, `case none => …`.
 - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.
-- `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
+- `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait. A trait that you give to `float` can't have functions called `times`, `plus` or `scaled`: the library has these names, and `pow` then gives wrong numbers without a message.
 - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
 - `type Percent = int where self >= 0 && self <= 100` is checked when compiling. `Percent.from(x)` gives `Percent?`.
 

@@ -1,0 +1,188 @@
+//! One line of the list of monitors.
+
+import beat_bar.{BeatBar}
+import config.{config}
+import monitor.{Monitor}
+import monitoring.{monitoring}
+import pieces.{TagChip, UptimePill}
+import places.{Place, go}
+import setup.{BarPlace}
+import tags.{labels}
+import texts
+import tree.{Line}
+
+/// Picks up a line with a mouse. `on drag` would take the finger that wants to scroll the list.
+gesture Lift {
+  /// Where the pointer is now, from the top of the line, and how far it is from where it was pressed.
+  event move(y: px, offset: px)
+  event drop()
+  event cancel()
+  state start: Point = .zero
+
+  when idle {
+    on pointer_down(p) => if p.kind is .mouse && p.button is .primary {
+      start = p.position
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_move(p) => if (p.position.y - start.y).abs() > 6px {
+      claim()
+      go lifted
+    }
+    on pointer_up => go idle
+  }
+  when lifted {
+    on pointer_move(p) => move(p.position.y, p.position.y - start.y)
+    on pointer_up {
+      drop()
+      go idle
+    }
+    on pointer_cancel => cancel()
+  }
+}
+
+/// Every line knows how high it is, so the list can tell which one is under the pointer.
+export func row_height(monitor: Monitor, bar_place: BarPlace) -> px {
+  let words = if monitor.tags.is_empty { 48px } else { 66px }
+  return if bar_place is .bottom { words + 22px } else { words }
+}
+
+func tristate(value: bool?) -> Tristate = match value {
+  case none => .unset
+  case true => .on
+  case false => .off
+}
+
+export component MonitorRow {
+  property line: Line
+  property monitor: Monitor
+  /// None while nothing is being chosen.
+  property is_chosen: bool? = none
+  /// Something is held over this group.
+  property is_target: bool = false
+  event toggle()
+  event turn(is_open: bool)
+  event lift(y: px)
+  event drop()
+  event cancel()
+  /// With a mouse, onto a group.
+  property can_lift: bool = true
+  consume config, monitoring, router
+  state held: px? = none
+
+  computed is_here = router.path == Place.monitor(line.id).path
+  computed is_running = config.tree.is_running(line.id)
+  computed record = monitoring.record(line.id)
+  computed faded: Ratio = if is_running { 100% } else { 45% }
+  computed bar_place = config.settings.bar_place
+
+  func press(k: Key) -> bool {
+    let now = line.is_open else { return false }
+    if k.is(.right) && !now {
+      turn(true)
+    } else if k.is(.left) && now {
+      turn(false)
+    } else {
+      return false
+    }
+    return true
+  }
+
+  // This box stays where it is, so that the way of the pointer can be measured in it
+  Box(
+    width: .fill,
+    z: if held == none { 0 } else { 1 },
+    use Lift(
+      on move(y, offset) => if can_lift {
+        held = offset
+        lift(y)
+      },
+      on drop {
+        held = none
+        drop()
+      },
+      on cancel {
+        held = none
+        cancel()
+      },
+    ),
+  ) {
+    Row(
+      role: if is_chosen == none { .link } else { .checkbox },
+      label: monitor.name,
+      checked: tristate(is_chosen),
+      selected: is_here,
+      expanded: tristate(line.is_open),
+      height: row_height(monitor, bar_place),
+      pad_start: space.sm + 20px * line.depth,
+      pad_end: space.sm,
+      gap: space.sm,
+      radius: radius.md,
+      cursor: .pointer,
+      background: if is_target {
+        color.accent_soft
+      } else if held != none {
+        color.surface_raised
+      } else if is_here {
+        color.hover
+      } else {
+        .clear
+      },
+      border: if is_target { Border(color.accent) } else { Border(.clear) },
+      offset_y: held ?? 0px,
+      shadow: if held == none { .off } else { shadow.lg },
+      animate: if held == none { motion.quick } else { .instant },
+      when hovered { set background = if is_target { color.accent_soft } else { color.hover } },
+      on click => if is_chosen == none { go(.monitor(line.id)) } else { toggle() },
+      on key(k) => press(k),
+    ) {
+      if let chosen = is_chosen {
+        Icon(
+          if chosen { .square_check } else { .square },
+          size: 18px,
+          color: if chosen { color.accent } else { color.text_muted },
+        )
+      }
+      UptimePill(
+        record.stats.day?.share,
+        status: if is_running { record.status } else { none },
+        state_name: if is_running { texts.status_name(record.status) } else { texts.paused },
+      )
+      if let is_open = line.is_open {
+        Box(
+          role: .button,
+          label: if is_open { texts.close_group(monitor.name) } else { texts.open_group(monitor.name) },
+          tab_index: -1,
+          size: 24px,
+          align: .center,
+          radius: radius.sm,
+          color: color.text_muted,
+          when hovered { set background = color.hover  set color = color.text },
+          on click => turn(!is_open),
+        ) {
+          Icon(.chevron_right, size: 16px, rotate: if is_open { 90deg } else { 0deg }, animate: motion.settle)
+        }
+      }
+      Column(fill: true, min_width: 0px, gap: space.xxs) {
+        Text(
+          monitor.name,
+          font: font.label,
+          color: if is_running { color.text } else { color.text_muted },
+          overflow: .ellipsis,
+        )
+        if !monitor.tags.is_empty {
+          Row(gap: space.xs, height: 20px, clip: true) {
+            for tag in labels(monitor.tags, config.tags) { TagChip(tag) }
+          }
+        }
+        if bar_place is .bottom {
+          Box(opacity: faded) { BeatBar(record.beats) }
+        }
+      }
+      if bar_place is .normal {
+        Box(width: if line.depth > 1 { 108px } else { 126px }, opacity: faded) { BeatBar(record.beats) }
+      }
+    }
+  }
+}

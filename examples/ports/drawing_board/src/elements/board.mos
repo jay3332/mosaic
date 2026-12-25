@@ -1,0 +1,284 @@
+//! All elements of a drawing, from the lowest to the highest, and how they belong together.
+
+import elements.element.{Element, Words}
+import elements.marks.{line_ops}
+import elements.outline.{outline_of, way_of}
+import elements.text.{Letters}
+import sloppy.curves.{Cubic, points_on_curves}
+import sloppy.sketcher.{Op, through}
+import vec.{Bounds, Segment, Vec}
+
+export struct Board {
+  /// By id, and from the lowest to the highest.
+  elements: Map<string, Element> = [:]
+  letters: Letters = Letters()
+
+  static func of(elements: List<Element>, letters: Letters = Letters()) -> Board {
+    var out = Board(letters: letters)
+    for e in elements { out.elements[e.id] = e }
+    return out
+  }
+
+  computed all: List<Element> = elements.values
+
+  func get(id: string?) -> Element? = if let known = id { elements[known] } else { none }
+
+  /// The elements with these ids, from the lowest to the highest.
+  func some(ids: Set<string>) -> List<Element> = all.filter(e => ids.contains(e.id))
+
+  /// Adds an element on top, or takes the place of the one with its id.
+  mutating func put(element: Element) { elements[element.id] = element }
+
+  /// Changes an element, and counts the change.
+  mutating func change(id: string, change: (Element) -> Element) {
+    if let old = elements[id] {
+      let new = change(old)
+      if new != old { elements[id] = new.with(version: old.version + 1) }
+    }
+  }
+
+  /// The text inside of a shape, or on an arrow.
+  func label_of(element: Element) -> Element? {
+    let label = get(element.label) else { return none }
+    return if label.words.container == element.id { label } else { none }
+  }
+
+  func container_of(element: Element) -> Element? =
+    if element.kind == .text { get(element.words.container) } else { none }
+
+  /// The elements, and the texts that belong to them.
+  func with_labels(ids: Set<string>) -> Set<string> {
+    var out = ids
+    for e in all {
+      if e.is_label && ids.contains(e.words.container ?? "") { out.insert(e.id) }
+    }
+    return out
+  }
+
+  /// A text on an arrow, where the arrow is now.
+  func placed(element: Element) -> Element {
+    let arrow = container_of(element) else { return element }
+    if arrow.kind != .arrow || arrow.points.count < 2 { return element }
+    let center = if let along = element.words.along { place_along(arrow, along) } else { middle_of(arrow) }
+    return element.with(x: center.x - element.width / 2.0, y: center.y - element.height / 2.0)
+  }
+
+  /// Where the middle of an arrow is: its middle point, or the middle of its middle piece.
+  func middle_of(arrow: Element) -> Vec {
+    let half = arrow.points.count / 2
+    if arrow.points.count % 2 == 1 { return on_board(arrow, arrow.points[half]) }
+    return middle_of_piece(arrow, half - 1)
+  }
+
+  /// A place that counts from the corner of an element, as a place on the board.
+  func on_board(element: Element, point: Vec) -> Vec =
+    point.plus(element.at).turned(center(element), element.angle)
+
+  /// A place on the board, as it counts from the corner of an element.
+  func in_element(element: Element, place: Vec) -> Vec =
+    place.turned(center(element), -element.angle).minus(element.at)
+
+  /// Half of the way between two points of a line.
+  func middle_of_piece(element: Element, piece: int) -> Vec =
+    on_board(element, half_way(piece_places(element, piece)))
+
+  /// A place on a line, from 0 at its start to 1 at its end.
+  func place_along(element: Element, along: float) -> Vec {
+    let places = way_of(element).map(p => p.turned(center(element), element.angle))
+    var left = length_of(places) * along.clamp(0.0, 1.0)
+    for i in 1..<places.count {
+      let step = places[i - 1].distance(places[i])
+      if left <= step {
+        return places[i - 1].toward(places[i], if step == 0.0 { 0.0 } else { left / step })
+      }
+      left -= step
+    }
+    return places.last ?? element.at
+  }
+
+  /// How far along a line the closest place is.
+  func along_at(element: Element, place: Vec) -> float {
+    let places = way_of(element).map(p => p.turned(center(element), element.angle))
+    var before = 0.0
+    var best = float.infinity
+    var found = 0.0
+    for i in 1..<places.count {
+      let piece = Segment(places[i - 1], places[i])
+      let away = piece.distance(place)
+      let length = piece.from.distance(piece.to)
+      if away < best {
+        best = away
+        found = before + (place.distance_squared(piece.from) - away * away).clamp(0.0, length * length).sqrt()
+      }
+      before += length
+    }
+    return if before == 0.0 { 0.0 } else { (found / before).clamp(0.0, 1.0) }
+  }
+
+  /// The box of an element before it is turned.
+  func frame(element: Element) -> Bounds {
+    if element.kind == .freehand { return Bounds.around(element.points).moved(element.at) }
+    if element.kind.is_linear {
+      let ops = line_ops(element)
+      return (if ops.is_empty { Bounds.around(element.points) } else { reach_of(ops) }).moved(element.at)
+    }
+    return placed(element).box
+  }
+
+  func center(element: Element) -> Vec = frame(element).center
+
+  /// The box around an element as it lies on the board.
+  func bounds(element: Element) -> Bounds {
+    let box = frame(element)
+    let (center, angle) = (box.center, element.angle)
+    let own = match element.kind {
+      case freehand => if angle == 0.0 {
+        box
+      } else {
+        Bounds.around(element.points.map(p => p.plus(element.at).turned(center, angle)))
+      }
+      case ellipse {
+        let (w, h) = (box.width / 2.0, box.height / 2.0)
+        let wide = (w * angle.cos()).hypot(h * angle.sin())
+        let high = (h * angle.cos()).hypot(w * angle.sin())
+        return Bounds(center.x - wide, center.y - high, center.x + wide, center.y + high)
+      }
+      case diamond => Bounds.around(
+        [
+          Vec(center.x, box.top),
+          Vec(box.right, center.y),
+          Vec(center.x, box.bottom),
+          Vec(box.left, center.y),
+        ].map(p => p.turned(center, angle)),
+      )
+      case _ {
+        if angle == 0.0 { return with_label(element, box) }
+        if element.kind.is_linear && !element.points.is_empty {
+          let turned = line_ops(element).map(op => op.changed(p => p.plus(element.at).turned(center, angle)))
+          return with_label(element, reach_of(turned))
+        }
+        return Bounds.around(box.corners.map(p => p.turned(center, angle)))
+      }
+    }
+    return own
+  }
+
+  /// The box around an arrow, large enough for its text.
+  func with_label(element: Element, box: Bounds) -> Bounds {
+    if element.kind != .arrow { return box }
+    let label = label_of(element) else { return box }
+    return Bounds.around_all([box, placed(label).box])
+  }
+
+  /// The box around some elements.
+  func bounds_of(some: List<Element>) -> Bounds = Bounds.around_all(some.map(e => bounds(e)))
+}
+
+export func length_of(places: List<Vec>) -> float =
+  (1..<places.count).fold(0.0, (sum, i) => sum + places[i - 1].distance(places[i]))
+
+/// The way from one point of a line to the next.
+export func piece_places(element: Element, piece: int) -> List<Vec> {
+  let points = element.points
+  if element.roundness == none || element.is_elbow { return [points[piece], points[piece + 1]] }
+  let around =
+    [points[max(0, piece - 1)], points[piece], points[piece + 1], points[min(points.count - 1, piece + 2)]]
+  if let .curve(out, into, to) = through(around)[1] {
+    return points_on_curves([points[piece], out, into, to], tolerance: 0.05)
+  }
+  return [points[piece], points[piece + 1]]
+}
+
+func half_way(places: List<Vec>) -> Vec {
+  var left = length_of(places) / 2.0
+  for i in 1..<places.count {
+    let step = places[i - 1].distance(places[i])
+    if left <= step && step > 0.0 { return places[i - 1].toward(places[i], left / step) }
+    left -= step
+  }
+  return places[0]
+}
+
+export extend Op {
+  func changed(change: (Vec) -> Vec) -> Op = match self {
+    case move(p) => Op.move(change(p))
+    case line(p) => Op.line(change(p))
+    case curve(a, b, c) => Op.curve(change(a), change(b), change(c))
+  }
+}
+
+/// The box around curves. It is the curves that count, and not their handles.
+export func reach_of(ops: List<Op>) -> Bounds {
+  var places: List<Vec> = []
+  for i in 1..<ops.count {
+    match ops[i] {
+      case curve(a, b, c) {
+        let curve = Cubic(ops[i - 1].end, a, b, c)
+        places.append([curve.from, c])
+        for t in turning_points(curve.from.x, a.x, b.x, c.x) { places.push(Vec(curve.at(t).x, c.y)) }
+        for t in turning_points(curve.from.y, a.y, b.y, c.y) { places.push(Vec(c.x, curve.at(t).y)) }
+      }
+      case line(p) => places.append([ops[i - 1].end, p])
+      case move(_) {}
+    }
+  }
+  return Bounds.around(places)
+}
+
+/// Where a curve turns around in one direction, between its ends.
+func turning_points(p0: float, p1: float, p2: float, p3: float) -> List<float> {
+  let (i, j, k) = (p1 - p0, p2 - p1, p3 - p2)
+  let a = 3.0 * i - 6.0 * j + 3.0 * k
+  let b = 6.0 * j - 6.0 * i
+  let c = 3.0 * i
+  let root = b * b - 4.0 * a * c
+  if root < 0.0 { return [] }
+  let found = if a == 0.0 {
+    [-c / b]
+  } else {
+    [(-b + root.sqrt()) / (2.0 * a), (-b - root.sqrt()) / (2.0 * a)]
+  }
+  return found.filter(t => t >= 0.0 && t <= 1.0)
+}
+
+const card = Element(id: "card", kind: .rectangle, x: 10.0, y: 20.0, width: 100.0, height: 50.0)
+const arrow =
+  Element(id: "arrow", kind: .arrow, x: 0.0, y: 0.0, width: 100.0, points: [.zero, Vec(100.0, 0.0)])
+
+test "the box of a turned element" {
+  let board = Board()
+  expect board.bounds(card) == Bounds(10.0, 20.0, 110.0, 70.0)
+  let turned = board.bounds(card.with(angle: float.pi / 2.0))
+  expect (turned.width - 50.0).abs() < 0.0001 && (turned.height - 100.0).abs() < 0.0001
+  let round = board.bounds(card.with(kind: .ellipse, angle: float.pi / 4.0))
+  expect round.width < 100.0 && (round.width - round.height).abs() < 0.0001
+  expect round.center.distance(Vec(60.0, 45.0)) < 0.0001
+}
+
+test "a text on an arrow lies on its middle" {
+  let words = Words(text: "yes", container: "arrow")
+  let label = Element(id: "label", kind: .text, x: 0.0, y: 0.0, width: 30.0, height: 20.0, words: words)
+  let board = Board.of([arrow.with(label: "label"), label])
+  expect board.placed(label).at == Vec(35.0, -10.0)
+  let quarter = label.with(words: words.with(along: 0.25))
+  expect board.placed(quarter).at.distance(Vec(10.0, -10.0)) < 0.001
+  expect board.bounds(board.get("arrow") ?? arrow).top == -10.0
+  expect (board.along_at(arrow, Vec(75.0, 9.0)) - 0.75).abs() < 0.001
+}
+
+test "the middle of a round piece is on the curve" {
+  let round = arrow.with(points: [.zero, Vec(50.0, 50.0), Vec(100.0, 0.0)], roundness: .proportional)
+  let board = Board()
+  let place = board.middle_of_piece(round, 0)
+  expect outline_of(round).distance(place) < 0.1
+  expect place.y > place.x
+}
+
+test "putting an element keeps its place" {
+  var board = Board.of([card, arrow])
+  board.change("card", e => e.with(x: 0.0))
+  expect board.all.map(e => e.id) == ["card", "arrow"]
+  expect board.get("card")?.version == 2
+  board.change("card", e => e.with(x: 0.0))
+  expect board.get("card")?.version == 2
+}

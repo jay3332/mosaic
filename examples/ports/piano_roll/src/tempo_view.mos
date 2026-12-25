@@ -1,0 +1,43 @@
+//! The page with the tempo of the song.
+
+import desk.{desk}
+import keyboard.{keys_width}
+import lane_graph.{LaneGraph, tempo_levels}
+import lane_pane.{LaneAxis}
+import roll_view.{TimeBar}
+import ruler.{Ruler, ruler_height}
+import tool_picker.{FollowButton, SnapPicker, ToolPicker}
+
+export component TempoView {
+  consume desk
+
+  Column(width: .fill, height: .fill) {
+    Row(
+      width: .fill,
+      gap: space.sm,
+      pad_x: space.md,
+      pad_y: space.xs,
+      align: .center,
+      border_bottom: color.line,
+      role: .toolbar,
+      label: "Tempo and tools",
+    ) {
+      Heading("Tempo", level: 2, font: font.body.semibold)
+      Spacer()
+      ToolPicker()
+      SnapPicker(choice: desk.tempo_choice, on change(to) => desk.set_tempo_snap(to))
+      FollowButton()
+    }
+    Row(fill: true, width: .fill) {
+      Column(width: keys_width, height: .fill) {
+        Box(width: .fill, height: ruler_height, border_bottom: color.line, border_end: color.line)
+        LaneAxis(lane: .tempo, levels: tempo_levels, fill: true, width: .fill)
+      }
+      Column(fill: true, height: .fill, clip: true, on resize(size) => desk.set_width(size.width / 1px)) {
+        Ruler()
+        LaneGraph(lane: .tempo, snap: desk.tempo_snap, fill: true)
+      }
+    }
+    TimeBar()
+  }
+}

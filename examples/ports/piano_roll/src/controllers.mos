@@ -1,0 +1,191 @@
+//! The names of the 128 controllers, and the ones that have a tab of their own.
+
+import lanes.{Lane}
+
+/// What the pane below the notes shows.
+export enum PaneMode {
+  case velocity
+  case lane(Lane)
+
+  computed name: string = match self {
+    case velocity => "Velocity"
+    case lane(.pitch_bend) => "Pitch Bend"
+    case lane(.tempo) => "Tempo"
+    case lane(.controller(7)) => "Volume"
+    case lane(.controller(10)) => "Panpot"
+    case lane(.controller(11)) => "Expression"
+    case lane(.controller(64)) => "Hold Pedal"
+    case lane(.controller(1)) => "Modulation"
+    case lane(.controller(number)) => controller_name(number)
+  }
+
+  /// With its number, for the list of all.
+  computed long_name: string = match self {
+    case lane(.controller(number)) => "CC$number: ${controllers.get(number) ?? ""}"
+    case _ => name
+  }
+}
+
+/// The tabs of a new window.
+export const first_modes: List<PaneMode> = [
+  .velocity,
+  .lane(.pitch_bend),
+  .lane(.controller(7)),
+  .lane(.controller(10)),
+  .lane(.controller(11)),
+  .lane(.controller(64)),
+  .lane(.controller(1)),
+]
+
+export const all_modes: List<PaneMode> =
+  first_modes.take(2).concat((0..127).map(i => PaneMode.lane(.controller(i))))
+
+export func controller_name(number: int) -> string {
+  let name = controllers.get(number) ?? "Undefined"
+  return if name == "Undefined" { "CC$number" } else { name }
+}
+
+const controllers: List<string> = [
+  "Bank Select",
+  "Modulation",
+  "Breath Controller",
+  "Undefined",
+  "Foot Pedal",
+  "Portamento Time",
+  "Data Entry",
+  "Volume",
+  "Balance",
+  "Undefined",
+  "Pan",
+  "Expression",
+  "Effect Control 1",
+  "Effect Control 2",
+  "Undefined",
+  "Undefined",
+  "Ribbon Controller or General Purpose Slider 1",
+  "Knob 1 or General Purpose Slider 2",
+  "General Purpose Slider 3",
+  "Knob 2 or General Purpose Slider 4",
+  "Knob 3 or Undefined",
+  "Knob 4 or Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Bank Select",
+  "Modulation Wheel",
+  "Breath controller",
+  "Undefined",
+  "Foot Pedal",
+  "Portamento Time",
+  "Data Entry",
+  "Volume",
+  "Balance",
+  "Undefined",
+  "Pan position",
+  "Expression",
+  "Effect Control 1",
+  "Effect Control 2",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Hold Pedal",
+  "Portamento",
+  "Sustenuto Pedal",
+  "Soft Pedal",
+  "Legato Pedal",
+  "Hold 2 Pedal",
+  "Sound Variation",
+  "Resonance",
+  "Sound Release Time",
+  "Sound Attack Time",
+  "Frequency Cutoff",
+  "Sound Control 6",
+  "Sound Control 7",
+  "Sound Control 8",
+  "Sound Control 9",
+  "Sound Control 10",
+  "Decay",
+  "High Pass Filter Frequency",
+  "General Purpose Button 3",
+  "General Purpose Button 4",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Reverb Level",
+  "Tremolo Level",
+  "Chorus Level",
+  "Detune",
+  "Phaser Level",
+  "Data Button Increment",
+  "Data Button Decrement",
+  "NRPN (LSB)",
+  "NRPN (MSB)",
+  "RPN (LSB)",
+  "RPN (MSB)",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "Undefined",
+  "All Sound Off",
+  "All Controllers Off",
+  "Local Keyboard",
+  "All Notes Off",
+  "Omni Mode Off",
+  "Omni Mode On",
+  "Mono Operation",
+  "Poly Operation",
+]
+
+test "names of tabs" {
+  expect first_modes.map(m => m.name)
+    == ["Velocity", "Pitch Bend", "Volume", "Panpot", "Expression", "Hold Pedal", "Modulation"]
+  expect PaneMode.lane(.controller(91)).name == "Reverb Level"
+  expect PaneMode.lane(.controller(3)).name == "CC3"
+}
+
+test "all controllers can be chosen" {
+  expect controllers.count == 128
+  expect all_modes.count == 130
+  expect all_modes[2].long_name == "CC0: Bank Select"
+  expect all_modes[1].long_name == "Pitch Bend"
+}

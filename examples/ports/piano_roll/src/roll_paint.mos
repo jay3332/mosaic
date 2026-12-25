@@ -1,0 +1,117 @@
+//! The pictures of the roll: lanes, beats and notes. Each is made again only when something in it has changed, so
+//! scrolling is the most work, and moving a note the least.
+
+import roll_space.{BeatLine, RollSpace}
+import scales.{is_black, note_name}
+import track.{Note}
+
+/// Lanes for the keys, and a line for each beat.
+export draw Lanes(
+  at: RollSpace,
+  /// The keys of the scale from 0 to 11, when one is shown.
+  scale: List<int>?,
+  beats: List<BeatLine>,
+  lane: Color,
+  lane_dark: Color,
+  lane_scale: Color,
+  line: Color,
+  line_strong: Color,
+) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_rect(Rect(0px, 0px, size.width, size.height), lane)
+    let first = 127 - (float(at.top) / at.per_key).floor()
+    let last = 127 - ((float(at.top) + size.height / 1px) / at.per_key).ceil()
+    for key in max(last, 0)..max(first, 0) {
+      let y = at.y(key)
+      let is_lit = if let scale = scale { scale.contains(key % 12) } else { is_black(key) }
+      if is_lit {
+        let paint = if scale == none { lane_dark } else { lane_scale }
+        canvas.fill_rect(Rect(0px, y, size.width, 1px * at.per_key), paint)
+      }
+      // Below B and E, where two white keys meet, and stronger below C.
+      let edge = y + 1px * at.per_key - 0.5px
+      let color = if key % 12 == 0 { line_strong } else { line }
+      canvas.line(Point(0px, edge), Point(size.width, edge), Stroke(1px, color))
+    }
+    paint_beats(canvas, beats, size.height, line, line_strong)
+  }
+}
+
+func paint_beats(canvas: Canvas, beats: List<BeatLine>, height: px, line: Color, line_strong: Color) {
+  for beat in beats {
+    let x = beat.x + 0.5px
+    let color = if beat.is_measure { line_strong } else { line }
+    canvas.line(Point(x, 0px), Point(x, height), Stroke(1px, color))
+  }
+}
+
+export struct NoteInk {
+  /// The color of a note with the highest velocity.
+  loud: Color
+  quiet: Color
+  edge: Color
+  label: Font
+}
+
+/// Notes of one track. Labels are only drawn where they fit.
+export draw NoteShapes(notes: List<Note>, at: RollSpace, is_drum: bool, ink: NoteInk) {
+  func paint(canvas: Canvas, size: Size) {
+    // There are only as many colors as velocities, and mixing one for each note takes longer than looking it up.
+    var paints: Map<int, Color> = [:]
+    let radius = min(1px * at.per_key * 0.2, 4px)
+    let has_names = !is_drum && at.per_key >= 13.0
+    for note in notes {
+      let paint =
+        paints[note.velocity] ?? ink.quiet.mix(ink.loud, 1x * (0.18 + 0.82 * float(note.velocity) / 127.0))
+      paints[note.velocity] = paint
+      let rect = at.rect(note, is_drum)
+      if is_drum {
+        canvas.fill_circle(rect.center, rect.width / 2 - 1px, paint)
+        canvas.stroke_circle(rect.center, rect.width / 2 - 1px, Stroke(1px, ink.edge))
+      } else {
+        // A gap of a pixel, so that notes one after the other don't look like one.
+        let body = Rect(rect.x + 0.5px, rect.y + 0.5px, max(rect.width - 1px, 2px), rect.height - 1px)
+        canvas.fill_rect(body, paint, radius)
+        canvas.stroke_rect(body, Stroke(1px, ink.edge), radius)
+        let name = if has_names { note_name(note.number) } else { "" }
+        if name != "" && rect.width >= 9px + 1px * 7 * name.count {
+          canvas.text(
+            name,
+            Point(body.x + 4px, body.center.y + ink.label.size * 0.36),
+            ink.label,
+            paint.readable(),
+          )
+        }
+      }
+    }
+  }
+}
+
+/// Notes of other tracks, all in one color.
+export draw GhostShapes(notes: List<Note>, at: RollSpace, is_drum: bool, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let radius = min(1px * at.per_key * 0.2, 4px)
+    for note in notes {
+      let rect = at.rect(note, is_drum)
+      if is_drum {
+        canvas.fill_circle(rect.center, rect.width / 2 - 1px, tint)
+      } else {
+        canvas.fill_rect(
+          Rect(rect.x, rect.y + 0.5px, max(rect.width - 1px, 1px), rect.height - 1px),
+          tint,
+          radius,
+        )
+      }
+    }
+  }
+}
+
+/// Beats behind a lane, and lines across it.
+export draw BeatGrid(beats: List<BeatLine>, line: Color, line_strong: Color, levels: List<px> = []) {
+  func paint(canvas: Canvas, size: Size) {
+    for y in levels {
+      canvas.line(Point(0px, y + 0.5px), Point(size.width, y + 0.5px), Stroke(1px, line))
+    }
+    paint_beats(canvas, beats, size.height, line, line_strong)
+  }
+}

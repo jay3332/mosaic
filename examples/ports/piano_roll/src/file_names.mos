@@ -1,0 +1,29 @@
+//! Names of songs and of their files.
+
+/// A file name without its folder and its ending.
+export func name_of_file(path: string) -> string {
+  let file = path.split("/").last ?? path
+  let parts = file.split(".")
+  return if parts.count > 1 && parts.last != "" { parts.take(parts.count - 1).join(".") } else { file }
+}
+
+/// The name under which a song is saved: the file it came from, or its own name.
+export func file_name(song: string, file: string?) -> string {
+  if let file = file, file != "" { return file }
+  let name = song.trim().chars().map(c => if "\\/:\"*?<>|".contains("$c") { "_" } else { "$c" }).join()
+  return "${if name == "" { "no name" } else { name }}.mid"
+}
+
+test "the name of a song comes from its file" {
+  expect name_of_file("prelude.mid") == "prelude"
+  expect name_of_file("music/op. 28 no. 4.midi") == "op. 28 no. 4"
+  expect name_of_file("prelude") == "prelude"
+  expect name_of_file("prelude.") == "prelude."
+}
+
+test "the name of the file comes from the song" {
+  expect file_name("Prelude", none) == "Prelude.mid"
+  expect file_name("  What? A/B  ", none) == "What_ A_B.mid"
+  expect file_name(" ", none) == "no name.mid"
+  expect file_name("Prelude", "old.midi") == "old.midi"
+}
