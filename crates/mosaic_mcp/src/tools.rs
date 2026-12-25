@@ -14,8 +14,11 @@ use crate::problems;
 use crate::project::Project;
 use crate::skills;
 
-/// How many problems `check` shows. Those that come later often go away with the first ones.
+/// How many problems `check` shows, and how many fixes `fix`. Those that come later often go away with the first ones.
 const LIMIT: usize = 20;
+
+/// The longest answer in bytes, some 10,000 tokens. Clients put longer ones into a file or refuse them.
+const ROOM: usize = 32_000;
 
 /// The longest text that a tool takes, in bytes. Looking for something takes longer the more words there are.
 const LONGEST: usize = 1000;
@@ -270,7 +273,19 @@ impl Arguments {
 }
 
 fn text(text: &str) -> Blocks {
-    vec![obj! { "type" => "text", "text" => text.trim_end() }]
+    let mut text = text.trim_end().to_owned();
+    if text.len() > ROOM {
+        // The last line that ends before.
+        let end = text.as_bytes()[..ROOM]
+            .iter()
+            .rposition(|byte| *byte == b'\n');
+        let rest = text.split_off(end.unwrap_or_else(|| text.floor_char_boundary(ROOM)));
+        let count = rest.trim_start().lines().count();
+        text.push_str(&format!(
+            "\n… {count} more lines. Ask for less, such as one file."
+        ));
+    }
+    vec![obj! { "type" => "text", "text" => text }]
 }
 
 /// The form that people get, without colors and without a frame of a terminal.
@@ -336,11 +351,14 @@ fn fix(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> 
         .unwrap_or(false);
     let fixes = fix_all(asked.workspace, all)?;
     let mut out = String::new();
-    for fix in &fixes.applied {
+    for fix in fixes.applied.iter().take(LIMIT) {
         out.push_str(&format!(
             "fixed {}:{} {}: {}\n",
             fix.file, fix.line, fix.code, fix.title
         ));
+    }
+    if fixes.applied.len() > LIMIT {
+        out.push_str(&format!("and {} more\n", fixes.applied.len() - LIMIT));
     }
     if fixes.applied.is_empty() {
         out.push_str("nothing has a certain fix\n");

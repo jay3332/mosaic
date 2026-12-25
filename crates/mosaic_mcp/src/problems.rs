@@ -1,7 +1,7 @@
 //! Problems in few words.
 //!
-//! It is the same report as that of `mosaic check`, in half the tokens: no frames, no marks below the lines, and no places in
-//! the library. What stays is what an edit needs: the line as it is, to find it again, and what comes instead.
+//! It is the same report as that of `mosaic check`, in about 30 percent fewer tokens: no frames, no marks below the lines, and no
+//! places in the library. What stays is what an edit needs: the line as it is, or as it should be.
 
 use std::fmt::Write;
 
@@ -46,8 +46,10 @@ fn add(out: &mut String, sources: &SourceMap, problem: &Diagnostic) {
         problem.code,
         problem.message
     );
+    let change = problem.fixes.first().map(|fix| change(sources, fix));
+    let has_lines = change.as_ref().is_some_and(|change| change.contains('\n'));
     // An empty place at the start is about the whole file.
-    if !problem.span.is_empty() || problem.span.start > 0 {
+    if !has_lines && (!problem.span.is_empty() || problem.span.start > 0) {
         let line = file.line_text(file.line_index(problem.span.start));
         if !line.trim().is_empty() {
             let _ = writeln!(out, "  | {}", cut(line.trim()));
@@ -70,7 +72,7 @@ fn add(out: &mut String, sources: &SourceMap, problem: &Diagnostic) {
         };
         let _ = write!(out, "  {word}: {}", fix.title);
         if i == 0 {
-            out.push_str(&change(sources, fix));
+            out.push_str(change.as_deref().unwrap_or_default());
         }
         out.push('\n');
     }
