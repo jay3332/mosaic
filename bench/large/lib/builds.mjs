@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { change, take_back } from './changes.mjs'
 import { now } from './client.mjs'
-import { shown } from './screen.mjs'
+import { idle, shown } from './screen.mjs'
 
 /** Runs a command to its end, and gives its time in ms and the most memory that it had itself, in MB. */
 export async function run(command, options = {}) {
@@ -56,6 +56,7 @@ function cargo(base, { live = false, release = 'release' } = {}) {
   const features = live ? ['--features', 'slint/live-preview'] : []
   const profile = (isRelease) => ['--profile', isRelease ? release : 'dev']
   return {
+    live,
     prepare: () => run(['cargo', 'fetch'], options),
     make: (isRelease) => run(['cargo', 'build', ...profile(isRelease), ...features], options),
     clean: (isRelease) => run(['cargo', 'clean', '-p', 'ledger', ...profile(isRelease)], options),
@@ -94,6 +95,8 @@ export function builds(base, plan, programs, pictures) {
    */
   async function develop({ name, at, way }, put, isTrial) {
     const { end, common } = plan[at]
+    const cwd = join(base, at)
+    const changes = [['a component at the end', end], ['the one that others use', common]]
     const program = way.program(false)
     let first
     if (isTrial) {
@@ -106,11 +109,23 @@ export function builds(base, plan, programs, pictures) {
       await way.clean(false)
       put('from nothing but the libraries', (await way.make(false)).time)
     }
-    for (const [what, step] of [['a component at the end', end], ['the one that others use', common]]) {
-      change(join(base, at), step)
+    if (way.live) {
+      // Nobody has to build it again: the program that runs takes the change in, as a preview does.
+      return shown([program], {}, async (screen, child, began) => {
+        await screen.watch(began, child)
+        for (const [what, step] of changes) {
+          await idle(child.pid)
+          put(`after one changed line, ${what}`, (await screen.watch(change(cwd, step), child)).complete)
+          await idle(child.pid)
+          await screen.watch(take_back(cwd, step), child)
+        }
+      })
+    }
+    for (const [what, step] of changes) {
+      change(cwd, step)
       put(`after one changed line, ${what}`, (await way.make(false)).time)
       if (isTrial && first.equals(await look(program))) throw new Error(`the program doesn't show the change of ${step.file}`)
-      take_back(join(base, at), step)
+      take_back(cwd, step)
       // The next change is one to what was there at first.
       await way.make(false)
     }
