@@ -1,6 +1,6 @@
 # Playground
 Status: working
-Updated: 2026-12-25 10:31 UTC
+Updated: 2026-12-25 10:45 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: two steps in `.github/workflows/pages.yml`, and small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
 
 ## Done
@@ -147,7 +147,7 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 | `ROUNDS=6000 SEED=1000`, the test `every_place_is_there` | Passes, 564 s. Examples with random mistakes: every place fits its line and column, every fix can be made, and `changes` make the new text |
 | `NODE_PATH=… node --test playground/test/*.test.mjs`, at 10:05, load 18 to 28 | 104 tests: 102 pass, one is skipped because there is no `prismjs`, and **one failed**: `the list stays while somebody types`. The checker has a new warning for a constant that nothing uses, and the test typed one. It has `export` now and passes, by itself, twice |
 | `cargo run --release -p mosaic_play --example answers \| node playground/test/answers.mjs` | See [below](#the-same-answers-as-natively) |
-| `cargo clippy … --no-deps -D warnings` for `mosaic_play` (with and without `show`), `mosaic_check`, `mosaic_tools` and `mosaic_locale` | Nothing. `mosaic_js` has seven hints in its new part `first/`, which others are building |
+| `cargo clippy … --no-deps -D warnings` for `mosaic_play` (with and without `show`), `mosaic_check`, `mosaic_tools` and `mosaic_locale` | Nothing. Seven hints in the new part `first/` of `mosaic_js` are corrected |
 | `cargo test -p mosaic_js --test views --test places`, at 10:30, without `shows_the_same`, which wasn't run | All pass but **one, `scenarios`**: the checker refuses `spec/model/scenarios/a_root_that_is_replaced.mos` with `layout.cyclic`. One of the two has to change, and neither is from here |
 | `cargo test -p mosaic_locale` | Passes, also the 123,556 texts of `icu` |
 | `cargo test -p mosaic_check --no-fail-fast` | **Three fail**: `examples` (programs in `examples/ports`), `golden` (17 cases) and `lowered`. All three fail with the same cases in an untouched copy of the shared branch at `2a2d88f` |
