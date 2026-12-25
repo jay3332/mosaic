@@ -11,7 +11,7 @@ use std::ptr::NonNull;
 use std::sync::atomic::AtomicBool;
 
 use common::compare;
-use mosaic_gpu::{Gpu, Prepared, Server, Window};
+use mosaic_gpu::{Gpu, Prepared, Window};
 use mosaic_paint::{Color, IRect, Painter, Pixmap, RRect, Rect, Renderer};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
 
@@ -302,6 +302,7 @@ fn what_is_prepared_fits_the_windows() {
 #[test]
 #[ignore = "a part of the test above"]
 fn says_what_is_prepared() {
-    let prepared = Prepared::new(Some(Server::X11), true, &AtomicBool::new(false));
+    let server = Some(mosaic_gpu::Server::X11);
+    let prepared = Prepared::new(server, true, &AtomicBool::new(false));
     println!("prepared by {}", prepared.unwrap().info().driver);
 }

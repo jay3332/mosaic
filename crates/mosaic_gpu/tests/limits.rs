@@ -887,7 +887,9 @@ fn without_memory_everything_has_to_be_made_again() {
         return eprintln!("skipped: a real graphics processor may find that much memory");
     }
     let huge = TextureInfo::new(16384, 16384, Format::Rgba32f);
-    let made = gpu.with_renderer(|r| drop(r.device().texture(&huge)));
+    let made = gpu.with_renderer(|r| {
+        r.device().texture(&huge);
+    });
     assert_eq!(made, Err(Lost));
     assert_eq!(gpu.picture(10, 10, |_| ()).err(), Some(Lost));
 }

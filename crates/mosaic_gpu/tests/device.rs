@@ -995,7 +995,9 @@ fn memory_is_given_back_at_once() {
             d.free_texture(texture);
         }
         d.free_buffer(small);
-        pipelines.map(|p| d.free_pipeline(p));
+        for pipeline in pipelines {
+            d.free_pipeline(pipeline);
+        }
         assert_eq!(d.check(), None);
     })
     .unwrap();
