@@ -317,6 +317,7 @@ impl<'a> Checker<'a> {
             funcs: Vec::new(),
             watches: Vec::new(),
             mounts: Vec::new(),
+            page: Vec::new(),
             blocks: IndexVec::new(),
             implements: None,
             specs: Vec::new(),

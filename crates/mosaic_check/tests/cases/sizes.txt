@@ -336,3 +336,15 @@ component C29 { property x: bool; if x { C30(x: !x) } else { C30(x: x) } }
 component C30 { property x: bool; Column(width: .fill) { if x { "a" } else { "b" } } }
 component Asks { Column(width: .fill) { Box(width: self.width / 2, height: 10px); C0(x: true, width: .fill) } }
 component Root { if self.width > 100px { C0(x: true) } else { C0(x: true) } }
+
+## content of a function that shows itself
+component Card { property content: View; Row { content } }
+component Tree {
+  func branch(n: int) -> View { if n > 0 { Card(content: branch(n - 1)) } else { Text("a") } }
+  Box(fill: true, height: self.width / 2) { Card(content: branch(3)) }
+}
+component Wide {
+  func branch(n: int) -> View { if n > 0 { Card(content: branch(n - 1)) } else { Box(width: self.width / 2, height: 20px) } }
+  Box(fill: true) { Card(content: branch(3)) }
+}
+component Page { Row { Tree(); Wide(); "a" } }

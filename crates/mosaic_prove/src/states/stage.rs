@@ -85,6 +85,8 @@ pub(super) enum Does {
     Answers(Vec<(FuncId, Fixed)>),
     /// Time passes.
     Time,
+    /// A work in the background has its value.
+    Work,
 }
 
 /// A call as it is planned.
@@ -383,9 +385,12 @@ impl<'a> Run<'a> {
             world: world.clone(),
             language: given.language.clone(),
         });
+        let mut runtime = Runtime::new(stage.program.clone(), platform, options);
+        // When they arrive is a step of its own.
+        runtime.hold_works();
         Ok(Self {
             stage,
-            runtime: Runtime::new(stage.program.clone(), platform, options),
+            runtime,
             world,
             window: 0,
             now: 0.0,
@@ -513,6 +518,13 @@ impl<'a> Run<'a> {
                     self.runtime.finished(id, Answer::Foreign(Ok(answer)));
                 }
                 Ok(words)
+            }
+            Does::Work => {
+                self.moment();
+                if !self.runtime.finish_work() {
+                    return Err(Failed::Else(0));
+                }
+                Ok(vec!["the work in the background is done".into()])
             }
             Does::Time => {
                 let before = self.now;

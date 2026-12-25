@@ -218,6 +218,9 @@ pub(super) fn again(
     program: &Program,
     fonts: mosaic_text::FontDb,
 ) -> Option<(Scene, Vec<(NodeId, NodeId)>)> {
+    if scene.pictures.some_stay() {
+        return None;
+    }
     let mut new = Scene::new(fonts);
     new.set_still(true);
     for (_, tokens, dark) in &program.themes {

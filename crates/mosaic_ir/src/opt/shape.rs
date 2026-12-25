@@ -103,7 +103,8 @@ pub(super) fn each_operand<'e>(e: &'e mut Expr, mut f: impl FnMut(&'e mut Expr) 
         | ExprKind::Emit(_, parts)
         | ExprKind::Call(_, _, parts)
         | ExprKind::CallService(_, _, parts)
-        | ExprKind::Closure(_, parts) => parts.iter_mut().all(f),
+        | ExprKind::Closure(_, parts)
+        | ExprKind::Background(_, parts) => parts.iter_mut().all(f),
         ExprKind::Map(entries) => entries.iter_mut().all(|(k, v)| f(k) && f(v)),
         ExprKind::CallValue(callee, args) => f(callee) && args.iter_mut().all(f),
         ExprKind::CallMut(_, _, place, args) => {

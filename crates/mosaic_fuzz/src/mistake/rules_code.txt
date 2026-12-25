@@ -188,6 +188,9 @@ func alpha(a: int) -> int = ‹a¦self›
 struct Alpha { a: int; ‹¦static ›func b() -> int = «self».a }
 === const.type
 const seventeen: ‹int¦() -> void› = ‹1¦() => {}›
+=== const.too_much warning
+const func alpha(a: int) -> int { var b = 0; while b < a { b += 1 }; return b }
+func bravo() -> int = ‹alpha(100)¦«alpha(3000000)»›
 === naming.case
 struct ‹Alpha¦alpha› { a: int }
 === naming.case

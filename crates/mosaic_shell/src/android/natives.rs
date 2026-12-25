@@ -259,6 +259,7 @@ fn appearance(
             [red, green, blue]
         }),
         text_scale: event::text_scale(text_scale),
+        ..Appearance::default()
     };
     if APPEARANCE.replace(new.clone()) != new && state().is_some() {
         reactor::post(Item::Notice(Notice::Appearance));
