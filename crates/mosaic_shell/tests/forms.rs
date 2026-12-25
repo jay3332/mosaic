@@ -217,3 +217,86 @@ fn forms_go_both_ways_in_sway() {
     let mut user = wayland::User::new(&sway.socket(), false);
     goes_both_ways(&mut probe, &other, |probe| wayland::focus(&mut user, probe));
 }
+
+/// A program of ours that does with the clipboard what others don't.
+#[cfg(feature = "x11")]
+fn odd(x: &x11::Desktop, words: &[&str]) -> Command {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/clipboard.py");
+    let mut command = x.command("python3");
+    command.arg(script).args(words);
+    command
+}
+
+#[test]
+#[cfg(feature = "x11")]
+fn several_forms_are_given_at_once() {
+    let _alone = alone();
+    let Some(x) = x11::Desktop::start("x-multiple", false).filter(|_| installed(&["python3"]))
+    else {
+        return;
+    };
+    let mut probe = x.probe(&[("PROBE_TOLD", "1")]);
+    // One that is there, one that is made, a large one that is made, and one that can't be.
+    probe.tell("offer text=abc|later:300:html=<b>|later:100:png=600x400|later:0:application/x-no=@/missing");
+    probe.wait_for(&["done offer"]);
+    let types = [
+        "UTF8_STRING",
+        "text/html",
+        "image/png",
+        "image/gif",
+        "application/x-no",
+    ];
+    let all = output(odd(&x, &["multiple"]).args(types));
+    let html = META.len() + 3;
+    let sizes: Vec<_> = all.lines().map(|l| l.split(' ').nth(1).unwrap()).collect();
+    assert_eq!(sizes[..2], ["3", &html.to_string()]);
+    assert!(sizes[2].parse::<usize>().unwrap() > 720_000, "{all}");
+    assert_eq!(sizes[3..], ["-1", "-1"]);
+}
+
+#[test]
+#[cfg(feature = "x11")]
+fn nobody_can_hold_the_program_up_in_x11() {
+    let _alone = alone();
+    let Some(x) = x11::Desktop::start("x-odd", false).filter(|_| installed(&["python3"])) else {
+        return;
+    };
+    let mut probe = x.probe(&[("PROBE_TOLD", "1")]);
+    let own = |how| {
+        let mut command = odd(&x, &["own", how]);
+        let mut other = Running::start(command.stdout(Stdio::piped()));
+        assert_eq!(other.first_line(), "ready");
+        other
+    };
+    let other = own("nonsense");
+    for (what, answer) in [
+        ("forms", "[Png]"),
+        ("read png", "None"),
+        ("read html", r#"Some(Html(""))"#),
+    ] {
+        probe.tell(what);
+        probe.wait_for(&["notice", answer]);
+    }
+    drop(other);
+    // More than anybody may send.
+    let other = own("endless");
+    probe.tell("read png");
+    probe.wait_for(&["done read"]);
+    probe.tell("title still there");
+    probe.wait_for(&["done title"]);
+    probe.wait_for(&["ClipboardContent", "None"]);
+    drop(other);
+    for how in ["silent", "stuck"] {
+        let _other = own(how);
+        probe.tell("forms");
+        probe.wait_for(&["done forms"]);
+        probe.tell("title still there");
+        probe.wait_for(&["done title"]);
+        probe.wait_for(&["ClipboardForms", "[]"]);
+    }
+    // What others can't have doesn't disturb either.
+    probe.tell("offer text=after all");
+    probe.wait_for(&["done offer"]);
+    let own = output(odd(&x, &["multiple"]).arg("UTF8_STRING"));
+    assert_eq!(own, "UTF8_STRING 9\n");
+}

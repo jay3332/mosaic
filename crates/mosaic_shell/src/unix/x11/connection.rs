@@ -334,22 +334,20 @@ impl Connection {
 
     /// The names of these numbers. What isn't one has none.
     pub(super) fn atom_names(&self, atoms: &[Atom]) -> Vec<String> {
-        let mut atoms: Vec<_> = atoms.iter().copied().filter(|&a| a != 0).collect();
-        let mut names = vec![std::ptr::null_mut(); atoms.len()];
-        // SAFETY: both arrays have as many entries as passed. The names are C strings that are ours, or null for numbers that the server doesn't know,
-        // whose error is ignored.
-        unsafe {
-            let count = atoms.len() as c_int;
-            (self.x.XGetAtomNames)(self.display, atoms.as_mut_ptr(), count, names.as_mut_ptr());
-            let names = names.into_iter().filter(|name| !name.is_null());
-            names
-                .map(|name| {
-                    let text = CStr::from_ptr(name).to_string_lossy().into_owned();
-                    (self.x.XFree)(name.cast());
-                    text
-                })
-                .collect()
-        }
+        // Not all at once with `XGetAtomNames`: after a number that the server doesn't know, libX11 1.8 loses the answers to later requests.
+        let name = |&atom: &Atom| {
+            // SAFETY: the name is a C string that is ours, or null for a number that the server doesn't know. The error is ignored.
+            unsafe {
+                let name = (self.x.XGetAtomName)(self.display, atom);
+                if name.is_null() {
+                    return None;
+                }
+                let text = CStr::from_ptr(name).to_string_lossy().into_owned();
+                (self.x.XFree)(name.cast());
+                Some(text)
+            }
+        };
+        atoms.iter().filter(|&&a| a != 0).filter_map(name).collect()
     }
 
     /// Sends a client message with 32 bit items.
