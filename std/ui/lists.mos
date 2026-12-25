@@ -323,7 +323,7 @@ export component TileList<T> {
   /// Lets people choose several tiles, as in a `RowList`: `chosen: bind picked`, with the keys of those that are chosen. The box of a tile
   /// is in its upper corner. It shows itself under the pointer, on a touch screen, and as long as something is chosen.
   property chosen: Set<string>? = none
-  /// What a tile is called, for assistive technology: "Choose The lake at noon". Without it, the tiles are numbered.
+  /// What a tile is called, for assistive technology: "The lake at noon". A tile without a name in it needs that.
   property name: ((T) -> string)? = none
   event select?(item: T)
   event chosen_change?(chosen: Set<string>)
@@ -383,6 +383,7 @@ export component TileList<T> {
         if pressable {
           Tile(
             id: "tile-${key(item)}",
+            label: if let words = name { words(item) } else { "" },
             name: if let words = name { words(item) } else { "tile ${i + 1}" },
             chosen: if let keys_of = chosen { keys_of.contains(key(item)) } else { none },
             opens: selectable,

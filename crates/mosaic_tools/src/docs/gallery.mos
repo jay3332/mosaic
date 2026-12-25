@@ -18,6 +18,7 @@ component Gallery {
   state stars = 4
   state page = 1
   state chosen = "inbox"
+  state picked: Set<string> = ["Ana"]
   state is_open = false
   state is_asking = false
   state is_searching = false
@@ -117,6 +118,20 @@ component Gallery {
 
     // Pagination
     Pagination(page: bind page, count: 12)
+
+    // SelectionBar
+    SelectionBar(chosen: bind picked, all: people.map(p => p.name)) {
+      Button(on click => people.remove_where(p => picked.contains(p.name))) { "Delete" }
+    }
+
+    // TileList
+    TileList(
+      items: people,
+      key: p => p.name,
+      tile: p => Column(pad: space.lg, align: .center) { Avatar(name: p.name) },
+      name: p => p.name,
+      chosen: bind picked,
+    )
 
     // Steps
     Steps(titles: ["Address", "Payment", "Done"], current: 1)
