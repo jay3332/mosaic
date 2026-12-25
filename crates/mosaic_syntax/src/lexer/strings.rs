@@ -107,6 +107,7 @@ impl Lexer<'_> {
                 } else {
                     self.pos
                 };
+        let in_line = self.is_in_line();
                 self.text_piece(from, end);
                 return self.unclosed_string(end, quote);
             };
@@ -123,7 +124,8 @@ impl Lexer<'_> {
                     self.pos += 1;
                 }
                 b'`' if quote == Quote::Backtick => return self.close_string(from, 1),
-                b'\n' | b'\r' if quote == Quote::Double => {
+                // Also in a `"""…"""` between the braces of a `"…"`.
+                b'\n' | b'\r' if in_line => {
                     let end = self.guess_end(from, self.pos);
                     self.text_piece(from, end);
                     return self.unclosed_string(end, quote);
@@ -350,7 +352,8 @@ impl Lexer<'_> {
         };
         self.pos = end;
         self.push(T::StrEnd, end, end);
-        let message = if quote == Quote::Double {
+        let in_line = quote != Quote::Double && self.is_in_line();
+        let message = if quote == Quote::Double || in_line {
             "this string is not closed on its line"
         } else {
             "this string is never closed"
@@ -371,6 +374,8 @@ impl Lexer<'_> {
 
     /// Where a string without a closing quote most likely ends: before closing brackets that match nothing in it.
     pub(super) fn guess_end(&self, from: usize, line_end: usize) -> usize {
+        } else if in_line {
+            diagnostic = diagnostic.note("The `\"…\"` around it ends with its line.");
         let text = self.text[from..line_end].trim_end();
         let mut end = text.len();
         // How many more closing than opening brackets there are.

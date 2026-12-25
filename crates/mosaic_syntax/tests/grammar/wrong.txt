@@ -359,3 +359,11 @@ service s { private watch a { } }
 private func f() {}
 ---
 struct A { private private a: int }
+---
+const a = "${"""x
+y"""} b"
+---
+const a = "${/* one
+two */ 1}"
+---
+func g() { f() expect() }

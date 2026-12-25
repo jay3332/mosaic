@@ -466,6 +466,9 @@ impl Lexer<'_> {
         if !hex || !matches!(digits.len(), 6 | 8) {
             let span = self.span(start, self.pos);
             let mut diagnostic = Diagnostic::error(
+            if !self.strings.is_empty() {
+                self.break_strings();
+            }
                 "syntax.color",
                 span,
                 format!("`#{digits}` is not a color; colors are `#rrggbb` or `#rrggbbaa`"),
