@@ -1,7 +1,15 @@
 # `Scene3D` in the language
-Status: question
-Updated: 2026-12-25 10:05 UTC
+Status: working
+Updated: 2026-12-25 10:20 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
+
+## Being built
+Steps 1 and 2 are built at the same time, in this worktree, by two agents. Each keeps a section here.
+
+### Step 2, the renderer
+Only `crates/mosaic_3d`. **`local/nvidia` is taken in** (`4d5000bb`, merge `9022141d`), before anything else: it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too, so step 1 needn't do it.
+
+Nothing of the nine points is built yet.
 
 ## Done
 The design, [`space.md`](../../design/space.md), is corrected after two reviews and the answers on the board. One reviewer wrote four programs with it, the other one read it as somebody who has to build it. **Nothing of it is built.** Beside it are:
