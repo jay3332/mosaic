@@ -17,7 +17,7 @@ use crate::hash::{Map, Set};
 struct Name {
     /// There is something that is or can be a name.
     has_one: bool,
-    /// Properties of the component that have it.
+    /// Properties of the component that have it, each of them once.
     props: Vec<CellId>,
 }
 
@@ -28,7 +28,13 @@ impl Name {
     };
     fn add(&mut self, other: Self) {
         self.has_one |= other.has_one;
-        self.props.extend(other.props);
+        // A component can show the same property in two places. If it stood here twice, each level of such components in
+        // one another would take twice as long.
+        for prop in other.props {
+            if !self.props.contains(&prop) {
+                self.props.push(prop);
+            }
+        }
     }
     fn is_empty(&self) -> bool {
         !self.has_one && self.props.is_empty()
