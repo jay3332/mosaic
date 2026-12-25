@@ -6,7 +6,6 @@ import midi.{Message, MidiEvent, TimeSignature, pan, volume}
 import midi_read.{read_midi}
 import midi_write.{write_midi}
 import output_order.{messages, paired}
-import patch.{}
 import song.{Song, conductor_track, empty_song, empty_track}
 import track.{Note, Track, TrackColor, TrackEvent, last_tick}
 

@@ -158,7 +158,7 @@ impl Machine<'_> {
             ExprKind::Concat(parts) => {
                 let parts = self.all(parts, frame);
                 let texts: Vec<Text> = parts.iter().map(|p| self.text(p)).collect();
-                Value::Str(Text::joined(texts))
+                Value::Str(self.one_of_few(Text::joined(texts)))
             }
             ExprKind::Call(func, _, args) => {
                 let args = self.on_side(None, |m| m.all(args, frame));

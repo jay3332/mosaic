@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, OperationId, Platform, Request, decode_picture, picture_from,
+    Answer, FileFailure, OperationId, Platform, Request, Sharing, decode_picture, picture_from,
     picture_of_values,
 };
 use mosaic_interp::value::Image;
@@ -238,10 +238,17 @@ impl Platform for World {
             Request::ReadFile(path) => {
                 Answer::Bytes(self.place(&path).and_then(|p| fs::read(p).map_err(failure)))
             }
-            Request::WriteFile(path, data) => {
+            Request::WriteFile {
+                path,
+                data,
+                overwrite,
+            } => {
+                let write = if overwrite { write } else { write_new };
                 let place = self.place_to_change(&path);
                 Answer::Done(place.and_then(|p| write(&p, &data).map_err(failure)))
             }
+            // Nobody else changes what a preview keeps.
+            Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
             Request::RemoveFile(path) => {
                 let place = self.place_to_change(&path);
                 Answer::Done(place.and_then(|p| fs::remove_file(p).map_err(failure)))
@@ -269,7 +276,7 @@ impl Platform for World {
             }
             Request::Share { text, url, .. } => {
                 say(&format!("A preview shares nothing: {text} {url}\n"));
-                Answer::Agreed(false)
+                Answer::Shared(Sharing::Cancelled)
             }
             Request::Foreign { function, .. } => {
                 return Err(function.missing(mosaic_interp::Code::Unsupported));
@@ -372,6 +379,7 @@ fn failure(error: io::Error) -> FileFailure {
     match error.kind() {
         io::ErrorKind::NotFound => FileFailure::NotFound,
         io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => FileFailure::Denied,
+        io::ErrorKind::AlreadyExists => FileFailure::AlreadyExists,
         _ => FileFailure::Other(error.to_string()),
     }
 }
@@ -393,6 +401,16 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
         fs::rename(&new, path)
     });
     done.inspect_err(|_| drop(fs::remove_file(&new)))
+}
+
+/// The same, but only where nothing is yet, not even from another program that was a moment faster.
+fn write_new(path: &Path, data: &[u8]) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut file = fs::File::create_new(path)?;
+    let done = file.write_all(data);
+    done.inspect_err(|_| drop(fs::remove_file(path)))
 }
 
 /// Where the program at a path keeps its things. Previews never touch what the finished program has.

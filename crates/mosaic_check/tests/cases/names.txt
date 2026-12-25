@@ -19,6 +19,13 @@ func g(x: int?) -> bool = x == nil
 >> syntax.none 2:32 `nil`: `nil` is written `none`
 >>   fix (certain): write `none`: 2:32 `nil` -> `none`
 
+## the direction of the text is a fact
+component A {
+  computed is_mirrored = direction == .right_to_left
+  Text(match direction { case left_to_right => "left"; case right_to_left => if is_mirrored { "right" } else { "" } })
+}
+func f() -> bool = direction == .right_to_left
+
 ## duplicates
 func f() { }
 func f() { }
@@ -434,3 +441,23 @@ struct Layout {
 >> type.mismatch 3:31 `float(2)`: this is a `float`, and a `List<int>` is expected
 >>   note: `float` always means the built-in type, and the function of `Layout` is `self.float`
 >>   fix (likely): call `self.float`: 3:31 `` -> `self.`
+
+## a name after its block
+
+func f(open: bool, items: List<int>) -> int {
+  if open {
+    let size = 3
+    print("$size")
+  }
+  for item in items {
+    print("$item")
+  }
+  return size + item
+}
+
+## what the parser didn't understand, once
+
+func f(x: int) -> int {
+  if x > 3 { return 1 }
+  throw "too small"
+}

@@ -538,7 +538,10 @@ impl<'a> Contrasts<'_, 'a, '_> {
             diagnostic = diagnostic.note(format!("the same goes for {list}"));
         }
         let Some(better) = self.right(say) else {
-            return diagnostic.note("no color with this hue has enough contrast");
+            return diagnostic.note(match others.is_empty() {
+                true => "no color with this hue has enough contrast",
+                false => "no color with this hue has enough contrast to all of them",
+            });
         };
         let name = c.token_name(say.token);
         diagnostic = diagnostic.note(match (better.light, better.dark) {

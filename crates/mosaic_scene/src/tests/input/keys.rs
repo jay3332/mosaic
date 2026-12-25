@@ -42,6 +42,7 @@ fn what_a_key_says() {
     let key = Key {
         named: NamedKey::Character,
         text: "s".into(),
+        base: "s".into(),
         modifiers: Modifiers {
             control: true,
             ..Modifiers::default()

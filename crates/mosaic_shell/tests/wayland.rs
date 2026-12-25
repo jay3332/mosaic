@@ -631,7 +631,14 @@ fn devices_and_displays_come_and_go() {
     probe.wait_for(&["phase: Down"]);
     // Everything is unplugged at once, with a button held down.
     drop(user);
-    probe.wait_for(&["kind: Mouse", "phase: Cancel"]);
+    // Some versions of the desktop let go of it themselves, and others say nothing, which ends the press without a click.
+    let end = probe.wait_for(&["kind: Mouse", "buttons: Buttons(0)"]);
+    assert!(
+        ["phase: Up", "phase: Cancel"]
+            .iter()
+            .any(|w| end.contains(w)),
+        "{end}"
+    );
     probe.wait_for(&["kind: Mouse", "phase: Leave"]);
     probe.forget();
     sway.tell(&["output", "HEADLESS-1", "scale", "2"]);

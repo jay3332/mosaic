@@ -1,0 +1,65 @@
+//! What others can do with the types and the service of `private.mos`.
+
+import private_members.{Light, Note, Page, Pair, Token, session}
+
+service Counting for session {
+  state calls = 0
+  func open(name: string) {
+    calls += 1
+    count += name.count
+  }
+}
+
+extend int {
+  func twice() -> int = self + self
+}
+
+func used(times: int) -> Token {
+  var token = Token.new(1)
+  for _ in 0..<times { let _ = token.use_it() }
+  return token
+}
+
+test "values are made and changed without the private fields" {
+  let page = Page("a", true)
+  expect page.count() == 3 && page.wide
+  var other = page.with(title: "b")
+  other.look()
+  expect other.count() == 4 && other.with(title: "c", wide: false).count() == 4
+  expect Page(wide: true, title: "a") == page
+}
+
+test "a field in front of the others gets its default" {
+  var pair = Pair("a")
+  pair.add("b")
+  expect pair.with(first: "c").all() == ["c", "b"]
+  expect Pair(first: 3).all() == [3]
+}
+
+test "private fields count when values are compared" {
+  expect used(0) == Token.new(1) && used(1) != Token.new(1)
+  expect used(2).is_fine() && !used(3).is_fine()
+  let all = [used(0): 1, used(1): 2, Token.new(1): 3]
+  expect all.count == 2 && all[used(0)] == 3
+}
+
+test "a type is codable if its module says so" {
+  let note = Note("a").marked(7)
+  let text = json.encode([note])
+  expect text == "[{\"text\":\"a\",\"mark\":7}]"
+  expect json.decode<List<Note>>(text).value == [note]
+}
+
+test "members of enums and extensions" {
+  expect Light.on.other() == .off
+  expect 3.four_times() == 12 && 3.twice() == 6
+}
+
+test "services" {
+  let made = session()
+  made.open("me")
+  expect made.is_open && made.count == 3
+  let own = Counting()
+  own.open("abc")
+  expect !own.is_open && own.count == 3 && own.calls == 1
+}

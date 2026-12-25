@@ -23,6 +23,7 @@ INPUT = ROOT / "std/core/input.mos"
 OUTPUT = SPEC / "src/generated/properties.typ"
 
 EDGES = ["top", "end", "bottom", "start"]
+BORDER = ["width", "color", "style"]
 CORNERS = ["top_start", "top_end", "bottom_end", "bottom_start"]
 
 # Arguments that stand for several properties of the ABI.
@@ -31,8 +32,8 @@ SEVERAL = {
     "pad": [f"pad_{e}" for e in EDGES],
     "pad_x": ["pad_start", "pad_end"],
     "pad_y": ["pad_top", "pad_bottom"],
-    "border": [f"border_{e}_width" for e in EDGES] + ["border_color", "border_style"],
-    **{f"border_{e}": [f"border_{e}_width", "border_color", "border_style"] for e in EDGES},
+    "border": [f"border_{e}_{part}" for part in BORDER for e in EDGES],
+    **{f"border_{e}": [f"border_{e}_{part}" for part in BORDER] for e in EDGES},
     "radius": [f"radius_{c}" for c in CORNERS],
 }
 
@@ -47,7 +48,7 @@ UNSET = {
     "selection_color": "theme", "placeholder_color": "color", "level": "unset", "hint": "unset", "value_text": "unset",
 }  # fmt: skip
 # In views.mos and the design, but not in the ABI so far. As soon as it is there, this script asks to take it out here.
-AHEAD = {"theme": {"docs": "", "kind": "Theme", "affects": "layout", "flags": []}}
+AHEAD = {}
 INHERITED = ["color", "font", "text_align", "focus_ring"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {

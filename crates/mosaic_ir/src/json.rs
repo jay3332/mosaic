@@ -1,0 +1,89 @@
+//! Which types stand in JSON in a way of their own.
+//!
+//! They are types of the standard library, found by [`Lang`](crate::Lang).
+
+use crate::{EnumId, Program, StructId, Ty};
+
+/// How values of a type stand in JSON.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum JsonForm {
+    /// By their fields or cases, as all others.
+    Parts,
+    /// `Json`: the value itself. The cases are those of [`JsonCase`].
+    Any,
+    /// A text such as `2026-12-25T09:30:00.250Z`, which `instant_iso` and `parse_instant` of [`const_intrinsics`](crate::const_intrinsics)
+    /// define.
+    Instant,
+    /// A text such as `2026-12-25`: `date_iso`, `parse_date`.
+    Date,
+    /// A text such as `09:30:00`: `time_iso`, `parse_time`.
+    Time,
+}
+
+impl JsonForm {
+    /// What a text that isn't one of these should have been. All runtimes say the same.
+    pub fn expected(self) -> &'static str {
+        match self {
+            Self::Instant => "expected a moment such as 2026-12-25T09:30:00.250Z",
+            Self::Date => "expected a day such as 2026-12-25",
+            Self::Time => "expected a time such as 09:30:00",
+            Self::Parts | Self::Any => "expected another value",
+        }
+    }
+}
+
+/// The cases of `Json`, in their order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(missing_docs)]
+pub enum JsonCase {
+    Null,
+    Bool,
+    Number,
+    Text,
+    List,
+    Object,
+}
+
+/// The types of a program that aren't [`JsonForm::Parts`].
+#[derive(Clone, Copy, Default, Debug)]
+pub struct JsonForms {
+    any: Option<EnumId>,
+    instant: Option<StructId>,
+    date: Option<StructId>,
+    time: Option<StructId>,
+}
+
+impl JsonForms {
+    /// Finds them.
+    pub fn of(program: &Program) -> Self {
+        let find = |wanted: &str| {
+            let mut all = program.lang.structs.iter();
+            all.find(|(name, _)| name.as_str() == wanted)
+                .map(|(_, id)| *id)
+        };
+        let any = program.lang.enums.iter();
+        Self {
+            any: any
+                .filter(|(name, _)| name.as_str() == "Json")
+                .map(|(_, id)| *id)
+                .next(),
+            instant: find("Instant"),
+            date: find("Date"),
+            time: find("Time"),
+        }
+    }
+
+    /// How values of a type stand in JSON.
+    pub fn form(&self, ty: &Ty) -> JsonForm {
+        match ty {
+            Ty::Enum(id, _) if self.any == Some(*id) => JsonForm::Any,
+            Ty::Struct(id, _) => match Some(*id) {
+                id if id == self.instant => JsonForm::Instant,
+                id if id == self.date => JsonForm::Date,
+                id if id == self.time => JsonForm::Time,
+                _ => JsonForm::Parts,
+            },
+            _ => JsonForm::Parts,
+        }
+    }
+}

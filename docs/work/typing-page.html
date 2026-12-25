@@ -1,0 +1,127 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Typing into a text of one's own</title>
+<h1>Typing into a text of one's own</h1>
+<p>This tries what <code>docs/design/typing.md</code> wants of a browser. The box is what a program would show: it holds the text itself, and the browser only says what to change. Below are the text, the selection and everything that the program was told. Please do each step, compare, and write down where the browser differs, with its version and that of the system:</p>
+<ol>
+<li>Type <code>lo there</code> at the end. The text is <code>say hello there</code>, and each key was told once.</li>
+<li>Type <code>xx</code>. It turns bold while you type, and the caret stays behind it.</li>
+<li>Choose a word with a double click or a long press, press <b>Bold</b>, and type. The word is replaced.</li>
+<li>Choose Japanese or Pinyin, type a word, and take a proposal. Nothing is told before the end, then one change. Do it again and cancel: the text is as before.</li>
+<li>On a phone: a word from the row of proposals, a swiped word, a corrected word, and one that was dictated. Each is one change.</li>
+<li>Backspace, a word at once (Option or Ctrl), a line at once (Cmd), and Enter. On a phone, hold Backspace.</li>
+<li>Undo from the menu or by shaking: the browser must not change the box on its own.</li>
+<li>Focus the small field, then the box again: what was selected is still selected.</li>
+</ol>
+<style>.v{font:16px/24px sans-serif;width:300px;outline:1px solid #ccc;white-space:pre-wrap}.v p{margin:0;min-height:24px}
+::highlight(chosen){background:#ddd}</style>
+<button id=bold>Bold</button><input id=find>
+<div class=v id=v contenteditable=true role=textbox aria-multiline=true aria-label=Note></div>
+<script>
+const graphemes = s => [...new Intl.Segmenter('en',{granularity:'grapheme'}).segment(s)].map(p => p.segment);
+const v = document.getElementById('v');
+window.text = 'say hel'; window.sel = [7, 7]; window.log = [];
+const program = {
+  text(more, a, b) { log.push([more, a, b]); if (window.refuse) return; const c = [...text]; text = c.slice(0,a).join('')+more+c.slice(b).join(''); sel = [a+[...more].length, a+[...more].length]; },
+  selection(a, b) { log.push(['sel', a, b]); sel = [a, b]; },
+};
+let texts = [], held = null;
+const esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function render() {
+  if (held) return;
+  const lines = text.split('\n'); let from = 0;
+  while (v.children.length > lines.length) v.lastChild.remove();
+  while (v.children.length < lines.length) v.append(document.createElement('p'));
+  texts = lines.map((l, i) => { const el = v.children[i], html = esc(l).replace(/x+/g, '<b>$&</b>') || '<br>'; if (el.innerHTML !== html) el.innerHTML = html; const t = { el, from, count: [...l].length }; from += t.count + 1; return t; });
+  place();
+}
+const units = (s, n) => [...s].slice(0, n).join('').length;
+function pointAt(n) {
+  const t = texts.findLast(t => t.from <= n) ?? texts[0]; let left = Math.min(n - t.from, t.count);
+  const walk = document.createTreeWalker(t.el, NodeFilter.SHOW_TEXT); let node, last = null;
+  while ((node = walk.nextNode())) { const c = [...node.data].length; if (left <= c) return [node, units(node.data, left)]; left -= c; last = node; }
+  return last ? [last, last.data.length] : [t.el, 0];
+}
+function numberAt(node, offset) {
+  const t = texts.find(t => t.el.contains(node));
+  if (!t) { const next = v.childNodes[offset]; const u = texts.find(t => t.el === next); return u ? u.from : texts.at(-1).from + texts.at(-1).count; }
+  const r = document.createRange(); r.setStart(t.el, 0); r.setEnd(node, offset);
+  return t.from + [...r.toString()].length;
+}
+function place() {
+  const here = document.activeElement === v;
+  const [a, b] = sel.map(pointAt);
+  // Without the focus: painted by the page, and the page's own selection isn't touched.
+  if (!here && sel[0] !== sel[1]) { const r = new Range(); const [f, l] = sel[0] < sel[1] ? [a, b] : [b, a]; r.setStart(...f); r.setEnd(...l); CSS.highlights.set('chosen', new Highlight(r)); }
+  else CSS.highlights.delete('chosen');
+  if (!here) return;
+  const s = getSelection();
+  if (s.anchorNode !== a[0] || s.anchorOffset !== a[1] || s.focusNode !== b[0] || s.focusOffset !== b[1]) s.setBaseAndExtent(...a, ...b);
+}
+const order = (a, b) => a < b ? [a, b] : [b, a];
+// What the page shows now, with a sign for each character that no text shows.
+function shown(list) {
+  let out = [], at = 0;
+  for (const t of texts) { if (list.has(t)) { out.push(...Array(t.from - (t.before ?? 0)).fill('\0')); } }
+  return out;
+}
+function read() { // Characters of what is left in the page.
+  const out = []; let end = 0;
+  for (const t of texts) {
+    if (t.el.isConnected) { if (t !== texts[0]) out.push(...'\0'.repeat(t.from - end)); out.push(...t.el.textContent); }
+    end = t.from + t.count;
+  }
+  return out;
+}
+const observer = new MutationObserver(list => held?.changes.push(...list));
+function let_happen() {
+  if (held) return;
+  held = { composing: arguments[0]?.type === 'compositionstart', over: order(...sel), start: order(...sel)[0], old: read(), changes: [] };
+  observer.observe(v, { childList: true, subtree: true, characterData: true, characterDataOldValue: true });
+}
+function settle() {
+  if (!held) return;
+  const h = held, now = read();
+  h.changes.push(...observer.takeRecords()); observer.disconnect();
+  for (const m of h.changes.reverse()) {
+    if (m.type === 'characterData') m.target.data = m.oldValue;
+    else { m.addedNodes.forEach(n => n.remove()); m.removedNodes.forEach(n => m.target.insertBefore(n, m.nextSibling)); }
+  }
+  held = null; window.undone = v.innerText;
+  let [a, b] = h.over, from = 0, back = 0;
+  while (from < a && h.old[from] === now[from]) from++;
+  while (back < h.old.length - b && now.length - back > from && h.old.at(-1 - back) === now.at(-1 - back)) back++;
+  const more = now.slice(from, now.length - back).join('').replace(/\0/g, '\n'), to = h.old.length - back;
+  const by = order(...sel)[0] - h.start;
+  const cancelled = h.composing && !more && a !== b;
+  if (!cancelled && (more || to > from)) if (!(more === h.old.slice(from, to).join('') && a === b)) program.text(more, from + by, to + by);
+  render();
+}
+v.addEventListener('beforeinput', e => {
+  log2.push([e.inputType, e.cancelable, e.data]);
+  if (window.deaf) return;
+  if (held || !e.cancelable) return void let_happen();
+  if (e.inputType === 'insertCompositionText') return;
+  e.preventDefault();
+  const [r] = e.getTargetRanges(); let [a, b] = r ? order(numberAt(r.startContainer, r.startOffset), numberAt(r.endContainer, r.endOffset)) : order(...sel);
+  const more = e.inputType.startsWith('delete') ? '' : /Paragraph|LineBreak/.test(e.inputType) ? '\n' : e.data ?? e.dataTransfer?.getData('text/plain');
+  if (more == null) return;
+  program.text(more, a, b); render();
+});
+window.log2 = [];
+v.addEventListener('compositionstart', let_happen);
+v.addEventListener('compositionend', () => queueMicrotask(settle));
+document.addEventListener('selectionchange', () => {
+  if (held || document.activeElement !== v) return;
+  const s = getSelection(); if (!v.contains(s.anchorNode)) return;
+  const a = numberAt(s.anchorNode, s.anchorOffset), b = numberAt(s.focusNode, s.focusOffset);
+  if (a !== sel[0] || b !== sel[1]) { program.selection(a, b); place(); }
+});
+v.addEventListener('focus', place); v.addEventListener('blur', place);
+document.getElementById('bold').addEventListener('mousedown', e => { if (window.keep) { e.preventDefault(); if (held) { if (window.how === 'blur') { v.blur(); v.focus(); } else settle(); } } });
+document.getElementById('bold').addEventListener('click', () => log.push('bold'));
+render();
+</script>
+
+<pre id=told style="white-space:pre-wrap;font:13px/18px monospace"></pre>
+<script>
+setInterval(() => { document.getElementById('told').textContent = JSON.stringify(text) + '\nselection ' + sel + '\n\n' + log.slice(-30).map(l => JSON.stringify(l)).reverse().join('\n') }, 100);
+</script>

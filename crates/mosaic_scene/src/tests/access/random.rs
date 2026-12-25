@@ -66,11 +66,11 @@ struct Program {
 impl Program {
     fn new(seed: u64) -> Self {
         let mut world = World::new(300.0, 200.0);
-        world.host.items = Some(Box::new(|scene, node, range| {
+        world.host.items = Some(Box::new(|scene, node, ranges| {
             for old in scene.children(node).collect::<Vec<_>>() {
                 scene.remove(old);
             }
-            for _ in range {
+            for _ in ranges.iter().cloned().flatten() {
                 let item = row().size(50.0, 20.0).role(Role::ListItem).build(scene);
                 scene.insert(node, item, None);
             }

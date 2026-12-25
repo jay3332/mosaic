@@ -31,7 +31,7 @@
     anyOf('as async await break case const continue defer else enum export extend for func if import in is let match ' +
       'return spawn struct trait var while') + END + '(?!\\s*:)',
     anyOf('across app component computed consume context draw event exists explore forall gesture go impl intrinsic ' +
-      'kernel layout mutating on out platform property provide pure render service state static template theme type ' +
+      'kernel layout mutating on out platform private property provide pure render service state static template theme type ' +
       'use vary window') + NAME_AHEAD,
     anyOf('assert bind budget expect given judge key raw verify when where') + VALUE_AHEAD,
     anyOf('needs spec targets with') + '(?=[ \\t]*\\{)',
@@ -123,7 +123,7 @@
     'enum-case': pattern('(?<=[^\\p{L}\\p{N}_)\\]?.}])\\.' + LOWER, { alias: 'symbol' }),
     'class-name': [
       pattern('(?<![\\p{L}\\p{N}_$])' + UPPER),
-      pattern('(?<=[:<(,=>?][ \\t]*)(?:bool|bytes|char|px|string|void|u?int(?:8|16|32|64)?|float(?:32|64)?)' + END +
+      pattern('(?<=[:<(,=>?][ \\t]*)(?:bool|bytes|char|px|string|void|u?int(?:8|16|32|64)?|float(?:2|3|4|32|64)?)' + END +
         '(?![ \\t]*[:.(])', { alias: 'builtin' })
     ],
     function: pattern('(?<![\\p{L}\\p{N}_$])' + LOWER + '(?=' + ARGUMENTS + '\\()'),

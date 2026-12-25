@@ -10,6 +10,7 @@ mod read;
 mod tape;
 mod write;
 
+use mosaic_ir::const_intrinsics::JsonNames;
 use mosaic_ir::{Ty, TyId};
 
 use crate::intrinsics::Intrinsic::Now;
@@ -21,16 +22,28 @@ const DEEPEST: usize = 1000;
 
 pub(crate) const TABLE: &Table = &[
     ("decode", Now(decode_call)),
-    (
-        "encode",
-        Now(|cx, a| encode(cx, cx.param(0), &a[0], a[1].as_bool())),
-    ),
+    ("encode", Now(encode_call)),
     ("json.decode", Now(decode_call)),
-    (
-        "json.encode",
-        Now(|cx, a| encode(cx, cx.param(0), &a[0], a[1].as_bool())),
-    ),
+    ("json.encode", Now(encode_call)),
 ];
+
+/// The value of an argument `names`.
+fn names(value: Option<&Value>) -> JsonNames {
+    match value {
+        Some(Value::Enum(case, _)) => JsonNames::ALL[*case as usize],
+        _ => JsonNames::Same,
+    }
+}
+
+fn encode_call(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    encode(
+        cx,
+        cx.param(0),
+        &args[0],
+        args[1].as_bool(),
+        names(args.get(2)),
+    )
+}
 
 fn decode_call(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     // The result is a `Result<T, JsonError>`.
@@ -47,15 +60,21 @@ fn decode_call(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
             "`decode` doesn't give a `Result`",
         ));
     };
-    decode(cx, ty, args[0].as_str())
+    decode(cx, ty, args[0].as_str(), names(args.get(1)))
 }
 
 /// `json.encode(value)`, for a value of the type `ty`.
-pub fn encode(cx: &Cx<'_>, ty: TyId, value: &Value, pretty: bool) -> Result<Value, Trap> {
-    write::encode(cx.program(), ty, value, pretty).map(Value::from)
+pub fn encode(
+    cx: &Cx<'_>,
+    ty: TyId,
+    value: &Value,
+    pretty: bool,
+    names: JsonNames,
+) -> Result<Value, Trap> {
+    write::encode(cx.program(), ty, value, pretty, names).map(Value::from)
 }
 
 /// `json.decode<T>(text)`, where `ty` is `T`. The result is a `Result<T, JsonError>`.
-pub fn decode(cx: &mut Cx<'_>, ty: TyId, text: &str) -> Result<Value, Trap> {
-    read::decode(cx, ty, text)
+pub fn decode(cx: &mut Cx<'_>, ty: TyId, text: &str, names: JsonNames) -> Result<Value, Trap> {
+    read::decode(cx, ty, text, names)
 }

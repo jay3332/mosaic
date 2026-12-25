@@ -3,7 +3,9 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, View};
+use mosaic_ir::{
+    BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, TypeTable, View,
+};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident, StmtKind};
 
 use super::super::Body;
@@ -16,7 +18,7 @@ use crate::decl::{ModuleId, Source};
 use crate::suggest::similar;
 
 /// The arguments of `semantics(…)`: those of the group "Meaning".
-const MEANING: [&str; 15] = [
+const MEANING: [&str; 16] = [
     "role",
     "label",
     "hint",
@@ -31,6 +33,7 @@ const MEANING: [&str; 15] = [
     "disabled",
     "live",
     "hidden",
+    "inert",
     "href",
 ];
 
@@ -126,21 +129,41 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether there is one view, where the size and look of the component go.
     fn count_roots(&mut self, stmts: &[&'a ast::Stmt]) -> bool {
-        let views: Vec<&'a ast::Stmt> = stmts
+        let mut views: Vec<&'a ast::Stmt> = stmts
             .iter()
             .copied()
             .filter(|s| !matches!(s.kind, StmtKind::Let { .. }))
             .collect();
+        if views.len() > 1 {
+            // A call of something that doesn't exist, such as `useEffect(…)`, isn't meant as a view.
+            views.retain(|s| !self.is_unknown_name(s.span));
+            if views.is_empty() {
+                return false;
+            }
+        }
         match &views[..] {
             [] => {
                 let (comp, _) = self.here();
                 let of = &self.c.program.comps[comp];
                 let (name, span) = (of.name, of.span);
+                // `func render() -> View`, as elsewhere
+                let mut funcs = of.funcs.iter();
+                let render = funcs.find(|(name, func)| {
+                    let func = &self.c.program.funcs[*func];
+                    func.ret == TypeTable::VIEW
+                        && func.params == 0
+                        && !self.c.comps[comp].used.contains(name)
+                });
+                let note = match render {
+                    Some((render, _)) => format!(
+                        "nothing calls `{render}`: write its view directly among the members"
+                    ),
+                    None => "a component has one view among its members, such as a `Column { … }`"
+                        .to_owned(),
+                };
                 self.report(
                     Diagnostic::error("component.root", span, format!("`{name}` shows nothing"))
-                        .note(
-                            "a component has one view among its members, such as a `Column { … }`",
-                        ),
+                        .note(note),
                 );
                 false
             }
@@ -150,6 +173,13 @@ impl<'a> Body<'_, 'a> {
                 false
             }
         }
+    }
+
+    /// Whether a statement starts with a name that was reported as unknown.
+    fn is_unknown_name(&self, stmt: Span) -> bool {
+        self.c.diagnostics.iter().any(|d| {
+            d.code == "name.unknown" && d.span.file == stmt.file && d.span.start == stmt.start
+        })
     }
 
     /// The same for a block of the root view, which can also be empty.

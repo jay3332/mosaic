@@ -271,6 +271,24 @@ impl Eval<'_> {
                     (true, false) => ops::binary(Op::Add, &rest, &by),
                 };
             }
+            "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add"
+            | "saturating_sub" => {
+                let other = number(0, "other");
+                let exact = match name {
+                    "wrapping_mul" => n.wrapping_mul(other),
+                    "wrapping_sub" | "saturating_sub" => n - other,
+                    _ => n + other,
+                };
+                let (low, high) = kind.range();
+                Value::Int(
+                    kind,
+                    if name.starts_with("wrapping") {
+                        ops::wrap(kind, exact)
+                    } else {
+                        exact.clamp(low, high)
+                    },
+                )
+            }
             "clamp" => Value::Int(kind, number(0, "low").max(n.min(number(1, "high")))),
             "pow" => {
                 let (mut result, mut base, mut left) = (1i128, n, number(0, "exponent"));

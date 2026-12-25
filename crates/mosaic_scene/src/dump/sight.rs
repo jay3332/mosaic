@@ -185,7 +185,7 @@ impl<'a> Sight<'a> {
         let mut around = scene.nodes.parent(root);
         let (mut is_off, mut is_hidden) = (false, false);
         while let Some(ix) = around {
-            is_off |= scene.nodes[ix].has(Flags::OWN_DISABLED);
+            is_off |= is_off_itself(&scene.nodes[ix]);
             is_hidden |= is_hidden_itself(scene, ix);
             around = scene.nodes.parent(ix);
         }
@@ -220,7 +220,7 @@ impl<'a> Sight<'a> {
                 end: n + 1,
                 found,
                 opacity: pose.opacity,
-                is_off: is_off || node.has(Flags::OWN_DISABLED),
+                is_off: is_off || is_off_itself(node),
                 is_hidden: is_hidden || is_hidden_itself(scene, ix),
                 is_moving: node.extra().is_some(),
                 is_tilted: pose.rotate % 90.0 != 0.0,
@@ -362,13 +362,16 @@ impl<'a> Sight<'a> {
     pub fn has_border(&self, n: usize) -> bool {
         let node = self.node(n);
         let b = &node.layout.border;
-        node.look.border_color & 0xff != 0
-            && [b.top, b.end, b.bottom, b.start].iter().any(|&w| w > 0.0)
+        node.look.has_border([b.top, b.end, b.bottom, b.start])
     }
 }
 
 fn is_hidden_itself(scene: &Scene, ix: u32) -> bool {
-    yes(&scene.value(ix, PropId::Hidden))
+    scene.nodes[ix].is_inert() || yes(&scene.value(ix, PropId::Hidden))
+}
+
+fn is_off_itself(node: &Node) -> bool {
+    node.has(Flags::OWN_DISABLED) || node.is_inert()
 }
 
 /// How opaque a paint is where it is the least.

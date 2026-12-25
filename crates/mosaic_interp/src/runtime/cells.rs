@@ -6,7 +6,9 @@ use mosaic_base::{Idx, Symbol};
 use mosaic_ir::{BlockId, CellId, CellKind, GlobalId, StructId};
 
 use super::Runtime;
+use crate::code::bits;
 use crate::context::Outside;
+use crate::exec::to_text;
 use crate::instance::{GIVEN, Scope};
 use crate::plan::{Environment, Part, Quick};
 use crate::value::identical;
@@ -235,6 +237,13 @@ impl Runtime {
         match code {
             Quick::Value(value) => Ok(value.clone()),
             Quick::Cell { hops, index } => Ok(scope.slot(*hops, *index).value.borrow().clone()),
+            Quick::Text {
+                hops, index, how, ..
+            } => {
+                self.go_deeper()?;
+                let bits = bits(&scope.slot(*hops, *index).value.borrow());
+                Ok(to_text(*how, bits))
+            }
             Quick::Chunk(chunk) => self.call_chunk(
                 chunk.clone(),
                 Some(scope.clone()),

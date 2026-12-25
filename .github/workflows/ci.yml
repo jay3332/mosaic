@@ -40,8 +40,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Few Macs are free at a time, so branches that aren't merged yet do without.
-        os: ${{ fromJSON(startsWith(github.ref, 'refs/heads/local/') && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest"]') }}
+        # Only twenty jobs run at a time on GitHub. Branches that aren't joined yet do with one system.
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/heads/local/') && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -79,6 +79,7 @@ jobs:
 
   c-runtime-msvc:
     name: C runtime with MSVC
+    if: ${{ !startsWith(github.ref, 'refs/heads/local/') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -103,6 +104,7 @@ jobs:
 
   runtime-mac:
     name: Runtime library on macOS
+    if: ${{ !startsWith(github.ref, 'refs/heads/local/') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

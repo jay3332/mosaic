@@ -1085,3 +1085,55 @@ test "adds" {
     1  constant.numeric.decimal
 }
     }  punctuation.section.block.end
+struct Token {
+    struct  storage.type.struct
+    Token  entity.name.type.struct
+    {  punctuation.section.block.begin
+  private secret: string
+    private  storage.modifier
+    secret  variable.other.property
+    :  punctuation.separator.type
+    string  support.type.primitive
+  private static func a() -> int = 1
+    private  storage.modifier
+    static  storage.modifier
+    func  storage.type.function
+    a  entity.name.function
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    1  constant.numeric.decimal
+  private: bool
+    private  variable.other.property
+    :  punctuation.separator.type
+    bool  support.type.primitive
+}
+    }  punctuation.section.block.end
+service session { private state token: string? = none; private property a: int; private async computed b = 1 }
+    service  storage.type.service
+    session  variable.other.service
+    {  punctuation.section.block.begin
+    private  storage.modifier
+    state  storage.type.state
+    token  variable.other.state
+    :  punctuation.separator.type
+    string  support.type.primitive
+    ?  keyword.operator.optional
+    =  keyword.operator.assignment
+    none  constant.language.none
+    ;  punctuation.terminator.statement
+    private  storage.modifier
+    property  storage.type.property
+    a  variable.other.property
+    :  punctuation.separator.type
+    int  support.type.primitive
+    ;  punctuation.terminator.statement
+    private  storage.modifier
+    async  storage.modifier
+    computed  storage.type.computed
+    b  variable.other.computed
+    =  keyword.operator.assignment
+    1  constant.numeric.decimal
+    }  punctuation.section.block.end

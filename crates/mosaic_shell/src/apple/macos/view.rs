@@ -572,6 +572,7 @@ impl View {
             self.send(Event::Key(Key {
                 named: NamedKey::Process,
                 character: String::new(),
+                base: String::new(),
                 text: String::new(),
                 ..key.clone()
             }));

@@ -113,6 +113,7 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
             delta: point(d.delta),
             velocity: point(d.velocity),
             size: size(d.size),
+            claimed: d.claimed,
         })),
         EventData::Wheel {
             delta,
@@ -122,16 +123,17 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
             modifiers: modifiers(*keys),
         })),
         EventData::Key(k) => {
-            let text = give(k.text.clone());
+            let (text, base) = (give(k.text.clone()), give(k.base.clone()));
             let result = f(at(&abi::Key {
                 named: k.named as u8,
                 text,
                 modifiers: modifiers(k.modifiers),
                 repeated: k.repeated,
                 command: k.command,
+                base,
             }));
-            // SAFETY: this is the owner that was made above.
-            drop(unsafe { take(text) });
+            // SAFETY: these are the owners that were made above.
+            drop(unsafe { (take(text), take(base)) });
             result
         }
         EventData::Size(s) => f(at(&size(*s))),
