@@ -70,6 +70,8 @@ struct Make {
     loops: u32,
     /// Inside of a lambda, which can't change what it captures.
     is_lambda: bool,
+    /// How many values around this one wait.
+    depth: u32,
 }
 
 impl Make {
@@ -95,7 +97,14 @@ impl Make {
         }
     }
 
+    /// A value whose parts can wait.
     fn value(&mut self, ty: T) -> String {
+        if self.depth < 2 && self.below(12) == 0 {
+            self.depth += 1;
+            let value = self.argument(ty);
+            self.depth -= 1;
+            return value;
+        }
         if self.below(3) > 0
             && let Some(name) = self.local(ty)
         {
@@ -159,13 +168,34 @@ impl Make {
     /// `f3(1, "a")`, and what it gives.
     fn call(&mut self) -> (String, T) {
         if self.funcs.is_empty() || self.below(5) == 0 {
-            let (time, name) = (self.below(4), self.value(T::Text));
+            let (time, name) = (self.below(4), self.argument(T::Text));
             return (format!("later({time}, {name})"), T::Text);
         }
         let func = self.below(self.funcs.len());
+        self.call_of(func)
+    }
+
+    fn call_of(&mut self, func: usize) -> (String, T) {
         let (params, ret) = (self.funcs[func].params.clone(), self.funcs[func].ret);
-        let args: Vec<String> = params.into_iter().map(|ty| self.value(ty)).collect();
+        let args: Vec<String> = params.into_iter().map(|ty| self.argument(ty)).collect();
         (format!("f{func}({})", args.join(", ")), ret)
+    }
+
+    /// A value, which sometimes has to be waited for.
+    fn argument(&mut self, ty: T) -> String {
+        let all: Vec<usize> = (0..self.funcs.len())
+            .filter(|f| self.funcs[*f].ret == ty)
+            .collect();
+        if self.below(6) > 0 || all.is_empty() {
+            return self.value(ty);
+        }
+        let func = all[self.below(all.len())];
+        let (call, _) = self.call_of(func);
+        if self.below(3) > 0 {
+            return format!("(await {call})");
+        }
+        let (a, b, value) = (self.value(T::Int), self.value(T::Int), self.value(ty));
+        format!("(if {a} < {b} {{ await {call} }} else {{ {value} }})")
     }
 
     fn declare(&mut self, name: String, ty: T, is_var: bool) {
@@ -391,6 +421,7 @@ fn source(seed: u64) -> String {
         ret: T::Nothing,
         loops: 0,
         is_lambda: false,
+        depth: 0,
     };
     let mut out = String::from(
         "struct Item { name: string, n: int, tags: List<string> }\n\

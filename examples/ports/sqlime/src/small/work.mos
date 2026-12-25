@@ -1,0 +1,297 @@
+//! Expressions, made ready to be worked out for one row after the other.
+
+import bytes.{to_hex}
+import small.trees.{Expr}
+import small.values.{
+  Affinity, compare_cells, converted, float_of, from_truth, is_like, lower_ascii, number_of, quote, text_of,
+  truth, upper_ascii,
+}
+import sqlite.{Cell}
+
+/// The columns that an expression can name.
+export struct Shape {
+  /// The name of the table, or its alias.
+  name: string = ""
+  columns: List<string> = []
+  affinities: List<Affinity> = []
+}
+
+/// Takes a row, and all rows of its group, which only functions such as `count` look at.
+export type Rule = (List<Cell>, List<List<Cell>>) -> Cell
+
+export struct Work {
+  rule: Rule
+  affinity: Affinity = .any
+  /// True if it has a function that looks at the whole group.
+  is_total: bool = false
+}
+
+const totals: List<string> = ["count", "sum", "total", "avg", "min", "max", "group_concat"]
+
+/// Finds what the names in an expression stand for. So a wrong name is found before anything has run.
+export func work(expr: Expr, shape: Shape) -> Result<Work, string> = match expr {
+  case value(cell) => .ok(Work((_, _) => cell))
+  case star => .error("near \"*\": syntax error")
+  case column(table, name) => column_work(table, name, shape)
+  case unary(sign, of) {
+    let inside = work(of, shape)?
+    let rule = inside.rule
+    let own: Rule = if sign == "not" {
+      (row, group) => from_truth(truth(rule(row, group)).map(b => !b))
+    } else {
+      (row, group) => calculated("-", .integer(0), rule(row, group))
+    }
+    return .ok(Work(own, is_total: inside.is_total))
+  }
+  case one_of(a, items) {
+    let left = work(a, shape)?
+    let others = all_work(items, shape)?
+    let rule: Rule = (row, group) => {
+      let same = others.map(o => compared("=", left, o, row, group))
+      return if same.contains(.integer(1)) {
+        Cell.integer(1)
+      } else {
+        if same.contains(.empty) { .empty } else { .integer(0) }
+      }
+    }
+    return .ok(Work(rule, is_total: left.is_total || others.any(o => o.is_total)))
+  }
+  case binary(sign, a, b) {
+    let left = work(a, shape)?
+    let right = work(b, shape)?
+    return .ok(Work(
+      (row, group) => joined(sign, left, right, row, group),
+      is_total: left.is_total || right.is_total,
+    ))
+  }
+  case call(name, args) => call_work(name, args, shape)
+}
+
+export func all_work(exprs: List<Expr>, shape: Shape) -> Result<List<Work>, string> {
+  var out: List<Work> = []
+  for expr in exprs { out.push(work(expr, shape)?) }
+  return .ok(out)
+}
+
+func column_work(table: string, name: string, shape: Shape) -> Result<Work, string> {
+  let shown = if table == "" { name } else { "$table.$name" }
+  if table != "" && table.lower() != shape.name.lower() { return .error("no such column: $shown") }
+  let i = shape.columns.find_index(c => c.lower() == name.lower()) else {
+    return .error("no such column: $shown")
+  }
+  return .ok(Work((row, _) => row.get(i) ?? .empty, affinity: shape.affinities.get(i) ?? .any))
+}
+
+func joined(sign: string, left: Work, right: Work, row: List<Cell>, group: List<List<Cell>>) -> Cell {
+  if !["and", "or", "+", "-", "*", "/", "%", "||", "like"].contains(sign) {
+    return compared(sign, left, right, row, group)
+  }
+  let a = left.rule(row, group)
+  let b = right.rule(row, group)
+  match sign {
+    // Null is "not known", so `null and 0` is known to be false.
+    case "and" => return from_truth(both(truth(a), truth(b)))
+    case "or" => return from_truth(both(truth(a).map(x => !x), truth(b).map(x => !x)).map(x => !x))
+    case _ {}
+  }
+  if a is .empty || b is .empty { return .empty }
+  return match sign {
+    case "||" => .text("${text_of(a)}${text_of(b)}")
+    case "like" => from_truth(is_like(text_of(a), text_of(b)))
+    case _ => calculated(sign, a, b)
+  }
+}
+
+func both(a: bool?, b: bool?) -> bool? {
+  if a == false || b == false { return false }
+  return if a == none || b == none { none } else { true }
+}
+
+/// The numbers next to a column of numbers are read as numbers, also from a text.
+func compared(sign: string, left: Work, right: Work, row: List<Cell>, group: List<List<Cell>>) -> Cell {
+  let (la, ra) = (left.affinity, right.affinity)
+  let to: Affinity = if la is .number | .real || ra is .number | .real {
+    .number
+  } else {
+    if (la is .text && ra is .any) || (la is .any && ra is .text) {
+      .text
+    } else {
+      .any
+    }
+  }
+  let a = converted(left.rule(row, group), to: to)
+  let b = converted(right.rule(row, group), to: to)
+  let order = compare_cells(a, b)
+  if sign == "is" { return from_truth(order is .equal) }
+  if a is .empty || b is .empty { return .empty }
+  return from_truth(match sign {
+    case "=" => order is .equal
+    case "!=" => !(order is .equal)
+    case "<" => order is .less
+    case "<=" => !(order is .greater)
+    case ">" => order is .greater
+    case _ => !(order is .less)
+  })
+}
+
+const most: int64 = 9223372036854775807
+const least: int64 = -9223372036854775807 - 1
+
+/// `none` if there is no room for the result. This has to be known before, since too large a number stops the program.
+func whole_result(sign: string, m: int64, n: int64) -> int64? = match sign {
+  case "+" => if (n >= 0 && m > most - n) || (n < 0 && m < least - n) { none } else { m + n }
+  case "-" => if (n >= 0 && m < least + n) || (n < 0 && m > most + n) { none } else { m - n }
+  case "*" => if m == 0 || n == 0 {
+    0
+  } else {
+    if fits(m, n) { m * n } else { none }
+  }
+  case "/" => if m == least && n == -1 { none } else { m / n }
+  case _ => if n == -1 { 0 } else { m % n }
+}
+
+/// Whether two numbers other than 0 have a product.
+func fits(m: int64, n: int64) -> bool = if (m > 0) == (n > 0) {
+  if n > 0 { m <= most / n } else { m >= most / n }
+} else {
+  if n > 0 { m >= least / n } else { n >= least / m }
+}
+
+/// Integers stay integers as long as there is room for the result.
+func calculated(sign: string, left: Cell, right: Cell) -> Cell {
+  if left is .empty || right is .empty { return .empty }
+  let (a, b) = (number_of(left), number_of(right))
+  let (x, y) = (float_of(a), float_of(b))
+  if (sign == "/" || sign == "%") && y == 0.0 { return .empty }
+  let size = match sign {
+    case "+" => x + y
+    case "-" => x - y
+    case "*" => x * y
+    case "/" => x / y
+    case _ => x
+  }
+  if let .integer(m) = a, let .integer(n) = b, let whole = whole_result(sign, m, n) { return .integer(whole) }
+  if sign == "%" {
+    let (m, n) = (int64.from(whole_part(x)) ?? 0, int64.from(whole_part(y)) ?? 0)
+    return if n == 0 { .empty } else { .real((m % n).to_float()) }
+  }
+  return .real(size)
+}
+
+func whole_part(x: float) -> float = if x < 0.0 { -(-x).floored() } else { x.floored() }
+
+func call_work(name: string, args: List<Expr>, shape: Shape) -> Result<Work, string> {
+  if totals.contains(name) && (args.count == 1 || name == "group_concat") {
+    return total_work(name, args, shape)
+  }
+  let given = all_work(args, shape)?
+  let is_total = given.any(g => g.is_total)
+  let rule: (List<Cell>) -> Cell = match (name, args.count) {
+    case ("iif", 3) => v => if truth(v[0]) ?? false { v[1] } else { v[2] }
+    case ("ifnull", 2) => v => first_of(v)
+    case ("coalesce", _) if args.count >= 2 => v => first_of(v)
+    case ("nullif", 2) => v => if compare_cells(v[0], v[1]) is .equal { .empty } else { v[0] }
+    case ("quote", 1) => v => .text(quote(v[0]))
+    case ("typeof", 1) => v => .text(type_name(v[0]))
+    case ("hex", 1) => v => .text(to_hex(if let .blob(b) = v[0] { b } else { text_of(v[0]).to_bytes() }))
+    case ("upper", 1) => v => from_text(v, t => .text(upper_ascii(t)))
+    case ("lower", 1) => v => from_text(v, t => .text(lower_ascii(t)))
+    case ("trim", 1) => v => from_text(v, t => .text(t.trim()))
+    case ("length", 1) =>
+      v => if let .blob(b) = v[0] { .integer(b.count) } else { from_text(v, t => .integer(t.count)) }
+    case ("replace", 3) => v => from_text(
+      v,
+      t => .text(if text_of(v[1]) == "" { t } else { t.replace(text_of(v[1]), with: text_of(v[2])) }),
+    )
+    case ("instr", 2) =>
+      v => from_text(v, t => .integer(if let i = t.index_of(text_of(v[1])) { i + 1 } else { 0 }))
+    case ("substr", 2) | ("substr", 3) => v => from_text(v, t => .text(part_of(t, v)))
+    case ("abs", 1) => v => size_of(v[0])
+    case ("round", 1) => v => rounded(v[0], 0)
+    case ("round", 2) => v => rounded(v[0], (float_of(v[1])).clamp(0.0, 30.0).round())
+    case _ => return .error(unknown(name))
+  }
+  return .ok(Work((row, group) => rule(given.map(g => g.rule(row, group))), is_total: is_total))
+}
+
+const known: List<string> = [
+  "iif", "ifnull", "coalesce", "nullif", "quote", "typeof", "hex", "upper", "lower", "trim", "length",
+  "replace", "instr", "substr", "abs", "round",
+]
+
+func unknown(name: string) -> string = if known.contains(name) || totals.contains(name) {
+  "wrong number of arguments to function $name()"
+} else {
+  "no such function: $name"
+}
+
+func first_of(values: List<Cell>) -> Cell = values.find(v => !(v is .empty)) ?? .empty
+
+/// Functions of a text give null as soon as one of their values is null.
+func from_text(values: List<Cell>, change: (string) -> Cell) -> Cell =
+  if values.contains(.empty) { .empty } else { change(text_of(values[0])) }
+
+func size_of(cell: Cell) -> Cell = match cell {
+  case empty => .empty
+  case integer(n) if n < 0 => calculated("-", .integer(0), cell)
+  case integer(_) => cell
+  case _ => .real(float_of(cell).abs())
+}
+
+func type_name(cell: Cell) -> string = match cell {
+  case empty => "null"
+  case integer(_) => "integer"
+  case real(_) => "real"
+  case text(_) => "text"
+  case blob(_) => "blob"
+}
+
+/// `substr` counts from 1, or from the end with a negative number.
+func part_of(text: string, values: List<Cell>) -> string {
+  let number = (i: int) => float_of(values[i]).clamp(-1e9, 1e9).truncate()
+  let from = number(1)
+  let start = if from > 0 {
+    from - 1
+  } else {
+    if from < 0 { text.count + from } else { -1 }
+  }
+  if values.count == 2 { return text.slice(max(start, 0)) }
+  let length = number(2)
+  let (low, high) = if length < 0 { (start + length, start) } else { (start, start + length) }
+  return text.slice(max(low, 0), max(high, 0))
+}
+
+func rounded(cell: Cell, digits: int) -> Cell =
+  if cell is .empty { .empty } else { .real(float.parse(float_of(cell).fixed(digits)) ?? 0.0) }
+
+func total_work(name: string, args: List<Expr>, shape: Shape) -> Result<Work, string> {
+  if args.count == 1 && args[0] is .star {
+    return if name == "count" {
+      .ok(Work((_, group) => .integer(group.count), is_total: true))
+    } else {
+      .error(unknown(name))
+    }
+  }
+  if args.is_empty || args.count > 2 { return .error(unknown(name)) }
+  let given = all_work(args, shape)?
+  if given.any(g => g.is_total) { return .error("misuse of aggregate function $name()") }
+  let rule = given[0].rule
+  let total = (values: List<Cell>) => values.fold(Cell.integer(0), (a, b) => calculated("+", a, b))
+  let of_values: (List<Cell>) -> Cell = match name {
+    case "count" => v => .integer(v.count)
+    case "sum" => v => if v.is_empty { .empty } else { total(v) }
+    case "total" => v => .real(float_of(total(v)))
+    case "avg" => v => if v.is_empty { .empty } else { .real(float_of(total(v)) / float(v.count)) }
+    case "min" => v => v.sorted_with(compare_cells).first ?? .empty
+    case "max" => v => v.sorted_with(compare_cells).last ?? .empty
+    case _ => v => if v.is_empty {
+      .empty
+    } else {
+      .text(v.map(text_of).join(if args.count == 1 { "," } else { text_of(given[1].rule([], [])) }))
+    }
+  }
+  return .ok(Work(
+    (_, group) => of_values(group.map(row => rule(row, [])).filter(v => !(v is .empty))),
+    is_total: true,
+  ))
+}

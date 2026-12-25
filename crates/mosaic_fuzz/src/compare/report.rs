@@ -42,6 +42,9 @@ pub fn unquoted(text: &str) -> Option<String> {
         }
         match rest.next()? {
             'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            '0' => out.push('\0'),
             'u' => {
                 let digits: String = rest.by_ref().skip(1).take_while(|c| *c != '}').collect();
                 out.push(char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?);

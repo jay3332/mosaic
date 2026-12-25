@@ -584,11 +584,12 @@ impl Parser<'_> {
             });
             self.missing_expr()
         };
+        let mut value = value;
         let or_else = if self.at(T::Else) {
             self.bump();
             Some(self.beside(Self::block))
         } else {
-            None
+            self.else_leaves(&mut value)
         };
         // In `f(() => let a = 1, b: 2)` and `while x => let a = 1, b` the comma belongs to what is around.
         if self.at(T::Comma)
@@ -610,9 +611,13 @@ impl Parser<'_> {
         }
     }
 
-    fn return_stmt(&mut self) -> StmtKind {
+    pub(super) fn return_stmt(&mut self) -> StmtKind {
         self.bump();
         if !(self.same_line() && self.starts_operand()) {
+            return StmtKind::Return(None);
+        }
+        if self.at(T::LParen) && self.nth(1) == T::RParen && !self.at_lambda() {
+            self.returns_nothing();
             return StmtKind::Return(None);
         }
         let open = self.pos;

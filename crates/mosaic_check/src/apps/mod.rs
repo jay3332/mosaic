@@ -1,0 +1,129 @@
+//! What says how a program is used, and isn't part of its code: `test`, `explore` and `app`.
+//!
+//! [`Checker::apps_and_tests`] runs when all other code was checked. Routes and windows become components that are made
+//! here, so the rules for components hold for them too. What is constant is evaluated by [`Checker::finish_apps`], when
+//! the effects of all functions are known.
+
+mod app;
+mod constants;
+mod explore;
+mod router;
+mod routes;
+mod start;
+mod targets;
+mod windows;
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::CompId;
+use mosaic_syntax::ast::{self, Ident, ItemKind};
+
+use crate::checker::Checker;
+use crate::decl::ModuleId;
+use crate::hash::Map;
+use crate::index::DefinitionId;
+
+pub(crate) use router::ROUTER;
+pub use start::start;
+
+/// What is known of the app while it is checked.
+#[derive(Default)]
+pub(crate) struct Apps<'a> {
+    /// The one that is built.
+    ast: Option<&'a ast::App>,
+    /// `Router`, with its definition.
+    router: Option<(CompId, DefinitionId)>,
+    /// Components for the content of windows.
+    pub windows: Vec<CompId>,
+    constants: Vec<constants::Constant>,
+}
+
+impl<'a> Checker<'a> {
+    /// Checks all tests, explorations and apps of the package that is built.
+    pub fn apps_and_tests(&mut self) {
+        self.finish_router();
+        let root = self.project.root();
+        for module in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
+            if self.is_stopped() {
+                return;
+            }
+            let of = &self.modules[module];
+            if !self.is_looked_at(module) {
+                continue;
+            }
+            // Those of others are checked where they are built, unless somebody reads them.
+            if root.is_some_and(|root| of.package != root) && self.look.files.is_none() {
+                let is_left_out =
+                    |kind: &ItemKind| matches!(kind, ItemKind::Test(_) | ItemKind::Explore(_));
+                if of.ast.items.iter().any(|item| is_left_out(&item.kind)) {
+                    self.partial.insert(module);
+                }
+                continue;
+            }
+            self.tests(module);
+        }
+        self.app();
+        self.unused_router();
+    }
+
+    fn tests(&mut self, module: ModuleId) {
+        let ast = self.modules[module].ast;
+        let mut names: Map<&str, Span> = Map::default();
+        for item in &ast.items {
+            match &item.kind {
+                ItemKind::Test(test) => {
+                    self.broken.unit(item.span);
+                    let name = test.name.value.as_str();
+                    if let Some(first) = names.insert(name, test.name.span) {
+                        self.report(
+                            Diagnostic::error(
+                                "test.duplicate",
+                                test.name.span,
+                                format!("this module already has a test {name:?}"),
+                            )
+                            .label(first, "the first one is here"),
+                        );
+                    }
+                    self.test_code(module, test, name.to_owned(), test.name.span);
+                }
+                ItemKind::Explore(explore) => {
+                    self.broken.unit(item.span);
+                    let start = item.span.start;
+                    let word = Span::new(item.span.file, start, start + "explore".len() as u32);
+                    self.explore(module, explore, word);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Offers the known name that is most likely meant.
+fn or_similar<'n>(
+    diagnostic: Diagnostic,
+    name: Ident,
+    known: impl IntoIterator<Item = &'n str>,
+) -> Diagnostic {
+    match crate::text::similar(name.name.as_str(), known) {
+        Some(better) => {
+            let title = format!("use `{better}`");
+            diagnostic.fix(FixStatus::Likely, title, name.span, better)
+        }
+        None => diagnostic,
+    }
+}
+
+/// Notes where each name was, and reports one that was there already.
+#[derive(Default)]
+struct Once(Map<Symbol, Span>);
+
+impl Once {
+    fn add(&mut self, name: Symbol, span: Span, code: &'static str) -> Result<(), Diagnostic> {
+        match self.0.insert(name, span) {
+            None => Ok(()),
+            Some(first) => Err(
+                Diagnostic::error(code, span, format!("`{name}` is there twice"))
+                    .label(first, "the first one is here"),
+            ),
+        }
+    }
+}

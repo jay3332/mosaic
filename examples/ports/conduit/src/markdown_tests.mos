@@ -1,0 +1,155 @@
+//! What Markdown means, as short texts. `[b]…[/]` around words says how they look.
+
+import markdown.{read_markdown}
+import pieces.{Block, Piece, Style}
+
+func style_name(style: Style) -> string {
+  var out = ""
+  if style.strong { out = "${out}b" }
+  if style.emphasis { out = "${out}i" }
+  if style.struck { out = "${out}s" }
+  if style.code { out = "${out}c" }
+  return if style.link == "" { out } else { "$out>${style.link}" }
+}
+
+func sketch(piece: Piece) -> string = match piece {
+  case words(words, style) => if style == Style() { words } else { "[${style_name(style)}]$words[/]" }
+  case line_break => "|"
+  case picture(address, label) => "(picture $address: $label)"
+}
+
+func sketch_block(block: Block) -> string = match block {
+  case heading(level, pieces) => "h$level ${pieces.map(sketch).join("")}"
+  case paragraph(pieces) => pieces.map(sketch).join("")
+  case quote(inside) => "quote(${inside.map(sketch_block).join("; ")})"
+  case items(items, start) {
+    let shown = items.map(i => i.map(sketch_block).join("; ")).join(", ")
+    "${if let n = start { "list $n" } else { "list" }}($shown)"
+  }
+  case code(text) => "code(${text.replace("\n", with: "|")})"
+  case rule => "rule"
+}
+
+func seen(text: string) -> string = read_markdown(text).map(sketch_block).join("; ")
+
+test "paragraphs" {
+  expect seen("") == ""
+  expect seen("\n  \n") == ""
+  expect seen("one\ntwo\n\nthree") == "one two; three"
+  expect seen("one  \ntwo\\\nthree") == "one|two|three"
+  expect seen("one\r\n\r\ntwo  ") == "one; two"
+}
+
+test "headings" {
+  expect seen("# One\n## Two ##\n###### Six") == "h1 One; h2 Two; h6 Six"
+  expect seen("#no\n####### seven") == "#no ####### seven"
+  expect seen("Title\n===\nOther\n---\n---") == "h1 Title; h2 Other; rule"
+  expect seen("# C#") == "h1 C#"
+  expect seen("text\n# head") == "text; h1 head"
+}
+
+test "styles" {
+  expect seen("a *b* _c_ **d** __e__ ~~f~~") == "a [i]b[/] [i]c[/] [b]d[/] [b]e[/] [s]f[/]"
+  expect seen("***both***") == "[bi]both[/]"
+  expect seen("**a *b* c**") == "[b]a [/][bi]b[/][b] c[/]"
+  expect seen("*a **b***") == "[i]a [/][bi]b[/]"
+  expect seen("**bold**ly") == "[b]bold[/]ly"
+}
+
+test "marks that mean nothing stay" {
+  expect seen("2 * 3 * 4") == "2 * 3 * 4"
+  expect seen("a*") == "a*"
+  expect seen("**open") == "**open"
+  expect seen("**half*") == "*[i]half[/]"
+  expect seen("snake_case_name and __init__.py") == "snake_case_name and [b]init[/].py"
+  expect seen("~one~ ~~") == "~one~ ~~"
+  expect seen("\\*not\\* \\\\ \\a") == "*not* \\ \\a"
+  expect seen("*a _b* c_") == "[i]a _b[/] c_"
+}
+
+test "code in a line" {
+  expect seen("use `*x*` and ``a`b``") == "use [c]*x*[/] and [c]a`b[/]"
+  expect seen("one ` alone") == "one ` alone"
+  expect seen("**`x`**") == "[bc]x[/]"
+  expect seen("` ` `` `") == "[c] [/] `` `"
+}
+
+test "links" {
+  expect seen("[a *b*](https://x.y/z \"Title\") c") == "[>https://x.y/z]a [/][i>https://x.y/z]b[/] c"
+  expect seen("see https://x.y/z. Or (http://a.b)")
+    == "see [>https://x.y/z]https://x.y/z[/]. Or ([>http://a.b]http://a.b[/])"
+  expect seen("<https://x.y>") == "[>https://x.y]https://x.y[/]"
+  expect seen("[a](https://x.y/(b))") == "[>https://x.y/(b)]a[/]"
+  expect seen("[a](/article/tides)") == "[>/article/tides]a[/]"
+  expect seen("*[a*](https://x.y)") == "*[>https://x.y]a*[/]"
+  expect seen("[a] [b](no address) [c") == "[a] [b](no address) [c"
+}
+
+test "pictures" {
+  expect seen("![a *cat*](https://x.y/c.png)") == "(picture https://x.y/c.png: a cat)"
+  expect seen("![a](mailto:x@y.z)") == "a"
+  expect seen("![a](/c.png)") == "a"
+}
+
+test "bad addresses are only words" {
+  expect seen("[click](javascript:alert(1))") == "click"
+  expect seen("[click](JaVaScRiPt:alert(1))") == "click"
+  expect seen("[click](data:text/html;base64,PHNjcmlwdD4=)") == "click"
+  expect seen("[click](//evil.example)") == "click"
+  expect seen("<javascript:alert(1)>") == "<javascript:alert(1)>"
+}
+
+test "HTML is only words" {
+  let script = "<script>alert('x')</script>"
+  expect seen(script) == script
+  expect seen("<img src=x onerror=alert(1)>") == "<img src=x onerror=alert(1)>"
+  expect seen("&lt;b&gt; &amp; &unknown;") == "<b> & &unknown;"
+}
+
+test "lists" {
+  expect seen("- a\n- b\n\n- c") == "list(a, b, c)"
+  expect seen("3. a\n4. b") == "list 3(a, b)"
+  expect seen("- a\n- b\n\n1. c\n2. d") == "list(a, b); list 1(c, d)"
+  expect seen("- a\n  - b\n  - c\n- d") == "list(a; list(b, c), d)"
+  expect seen("1. a\n\n   more\n2. b") == "list 1(a; more, b)"
+  expect seen("- a\nlazy\n\nafter") == "list(a lazy); after"
+  expect seen("* a\n+ b") == "list(a); list(b)"
+  expect seen("In\n2018. a year") == "In 2018. a year"
+  expect seen("- ```\n  x\n  ```\n- b") == "list(code(x), b)"
+  expect seen("* * *") == "rule"
+}
+
+test "quotes" {
+  expect seen("> a\n> b\nlazy\n\nc") == "quote(a b lazy); c"
+  expect seen("> # a\n>\n> > b") == "quote(h1 a; quote(b))"
+  expect seen("> a\n- b") == "quote(a); list(b)"
+}
+
+test "blocks of code" {
+  expect seen("```elm\nx = *1*\n\n  y\n```\nafter") == "code(x = *1*||  y); after"
+  expect seen("~~~\n```\n~~~") == "code(```)"
+  expect seen("    a\n\n      b\n\nc") == "code(a||  b); c"
+  expect seen("```\nnever closed") == "code(never closed)"
+}
+
+test "no text is too much" {
+  // Each of these makes a simple reader look at every character again and again.
+  let hard = [
+    "*a ".repeated(4000),
+    "a* ".repeated(4000),
+    "_a*b ".repeated(3000),
+    "[".repeated(8000),
+    "[a](".repeated(3000),
+    "![a](b)".repeated(1500),
+    "`".repeated(8000),
+    "`a``b".repeated(2000),
+    "> ".repeated(4000),
+    "- ".repeated(4000),
+    "- a${"\n".repeated(4000)}b",
+    "<http://".repeated(1500),
+    "&".repeated(5000),
+    "*".repeated(8000),
+    "a\n".repeated(4000),
+  ]
+  for text in hard { expect !read_markdown(text).is_empty }
+}

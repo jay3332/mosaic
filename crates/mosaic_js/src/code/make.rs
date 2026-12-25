@@ -146,7 +146,7 @@ impl<'p> Gen<'p> {
                 value => {
                     let is_text = matches!(
                         self.types.get(e.ty),
-                        Ty::Str | Ty::Char | Ty::Color | Ty::Dim(Dim::Ratio)
+                        Ty::Str | Ty::Char | Ty::Color | Ty::Float32 | Ty::Dim(Dim::Ratio)
                     );
                     add(Piece::Value(value, is_text));
                 }

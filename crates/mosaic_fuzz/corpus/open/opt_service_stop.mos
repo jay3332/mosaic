@@ -1,0 +1,16 @@
+// Chapter 5, "Order of evaluation": an expression that isn't needed may be left out only if it can't stop the program. The
+// computed value of a service can.
+
+service sum {
+  state a = 2147483647
+  computed total = a + 1
+}
+
+func ignore(x: int) -> string = "ignored"
+
+component App {
+  consume sum
+  "${ignore(sum.total)}"
+}
+
+// stops with int.overflow

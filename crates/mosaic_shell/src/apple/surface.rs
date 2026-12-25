@@ -1,7 +1,7 @@
 //! Memory that the program draws into and the compositor shows without a copy.
 //!
 //! A layer only notices a new picture when it is another object, and the compositor may be reading the last one. So there are two or three, and each
-//! remembers which frame it holds.
+//! remembers which frame it holds. When nothing moves any more, the system may take back the memory of those that aren't shown.
 
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -35,6 +35,7 @@ unsafe extern "C" {
     fn IOSurfaceGetBytesPerRow(surface: Ref) -> usize;
     fn IOSurfaceIsInUse(surface: Ref) -> u8;
     fn IOSurfaceSetValue(surface: Ref, key: &NSString, value: Ref);
+    fn IOSurfaceSetPurgeable(surface: Ref, state: u32, old: *mut u32) -> i32;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -49,6 +50,13 @@ unsafe extern "C" {
 
 const READ_ONLY: u32 = 1;
 
+/// The memory has to stay.
+const KEPT: u32 = 0;
+/// The system may take the memory when it needs some. It doesn't count as that of the program.
+const VOLATILE: u32 = 1;
+/// It has done so.
+const EMPTY: u32 = 2;
+
 /// One picture.
 struct Picture {
     surface: Ref,
@@ -58,9 +66,30 @@ struct Picture {
     stride: u32,
     /// The frame it holds, 0 when its content is undefined.
     frame: u64,
+    /// Whether the system may take its memory.
+    rests: bool,
 }
 
 impl Picture {
+    /// Lets the system take its memory, or keeps that from now on.
+    fn rest(&mut self, on: bool) {
+        if self.rests == on {
+            return;
+        }
+        let (state, mut old) = (if on { VOLATILE } else { KEPT }, KEPT);
+        // SAFETY: a valid surface.
+        let result = unsafe { IOSurfaceSetPurgeable(self.surface, state, &raw mut old) };
+        self.rests = on && result == 0;
+        if old == EMPTY {
+            self.frame = 0;
+        }
+    }
+
+    fn is_in_use(&self) -> bool {
+        // SAFETY: a valid surface.
+        unsafe { IOSurfaceIsInUse(self.surface) != 0 }
+    }
+
     fn new(width: u32, height: u32) -> Option<Rc<std::cell::RefCell<Self>>> {
         let number = NSNumber::new_u32;
         // SAFETY: constants of the system. The keys and the values are what the function expects.
@@ -98,6 +127,7 @@ impl Picture {
             height,
             stride: stride as u32,
             frame: 0,
+            rests: false,
         })))
     }
 
@@ -180,8 +210,7 @@ impl Screen {
         // The compositor takes a new one a little after it was given to the layer, so the last one counts as used in any case.
         let free = |p: &&Shared| {
             let p = p.borrow();
-            // SAFETY: a valid surface.
-            p.frame == 0 || p.frame != self.frame && unsafe { IOSurfaceIsInUse(p.surface) } == 0
+            p.frame == 0 || p.frame != self.frame && !p.is_in_use()
         };
         let newest = self
             .pictures
@@ -220,6 +249,7 @@ impl Screen {
     /// Prepares a frame, or returns none when there is no memory.
     pub(super) fn begin(&mut self, width: u32, height: u32) -> Option<Drawing> {
         let picture = self.acquire(width, height)?;
+        picture.borrow_mut().rest(false);
         let last = self
             .pictures
             .iter()
@@ -256,6 +286,24 @@ impl Screen {
             // SAFETY: layers accept surfaces, which are objects.
             unsafe { self.layer.setContents(Some(&*surface)) };
         });
+    }
+
+    /// Nothing moves any more: the system may have the memory of all pictures but the one that is shown. False if the compositor still uses another
+    /// one.
+    pub(super) fn rest(&self) -> bool {
+        let mut done = true;
+        for picture in &self.pictures {
+            let mut picture = picture.borrow_mut();
+            if picture.frame == self.frame {
+                continue;
+            }
+            if picture.is_in_use() {
+                done = false;
+            } else {
+                picture.rest(true);
+            }
+        }
+        done
     }
 
     /// Makes the layer as large as the window, and changes it further, without animation.

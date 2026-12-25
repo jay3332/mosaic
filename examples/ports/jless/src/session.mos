@@ -1,0 +1,327 @@
+//! The program without its views: what each key and each click does, and what the window shows after it.
+
+import commands.{Copied, read_command}
+import flatjson.{FlatJson, Range}
+import search.{Direction, Search}
+import truncated.{Part}
+import viewer.{Action, Mode, Viewer}
+
+/// More digits than this don't fit. The oldest ones go away.
+export const most_input = 9
+
+/// The first key of a command that has two.
+export enum FirstKey {
+  case print
+  case copy
+  case place
+}
+
+export enum Tone {
+  case info
+  case warning
+  case error
+}
+
+/// Stands in the last line until the next key.
+export struct Message {
+  text: string
+  tone: Tone = .info
+}
+
+/// What the last line asks for.
+export enum Prompt {
+  case command
+  /// With the number that was typed before it.
+  case search(direction: Direction, times: int)
+
+  computed sign: string = match self {
+    case command => ":"
+    case search(direction, _) => direction.sign
+  }
+}
+
+/// What a key needs from the outside.
+export enum Effect {
+  case ask(Prompt)
+  case show(text: string)
+  case help
+  case copy(text: string, name: string)
+  case save(file: string, overwrites: bool)
+  case quit
+  /// There is nothing on this key.
+  case unknown
+}
+
+export struct Session {
+  viewer: Viewer
+  width: int = 80
+  /// Digits for the next command, or the first key of one with two keys.
+  input: string = ""
+  first_key: FirstKey? = none
+  search: Search = Search()
+  message: Message? = none
+  has_numbers: bool = true
+  has_relative_numbers: bool = false
+  /// How many levels of indentation are left out in every line.
+  less_indentation: int = 0
+  /// The parts of long values that somebody has moved, by their rows.
+  moved: Map<int, Part> = [:]
+
+  static func open(json: FlatJson, mode: Mode = .data) -> Session = Session(Viewer(json, mode))
+
+  computed json: FlatJson = viewer.json
+  computed focused_row: int = viewer.focused_row
+
+  // Keys and clicks
+
+  mutating func press(key: Key) -> Effect? {
+    let is_control = key.modifiers.control
+    // This stops the program for a while, and it goes on where it was.
+    if is_control && key.text == "z" { return .unknown }
+    message = none
+    // With Alt or Command it is another key, and there is nothing on those.
+    let is_other = key.modifiers.alt || key.modifiers.meta
+    let c = if is_other { "" } else { key.text }
+    if let first = first_key {
+      first_key = none
+      input = ""
+      return if is_control { none } else { second_key(first, c) }
+    }
+    if is_other {
+      input = ""
+      return .unknown
+    }
+    if is_control && c == "c" || !is_control && c == "q" { return .quit }
+    if key.named == .f1 { return .help }
+    if key.named == .escape {
+      input = ""
+      search.hide()
+      return none
+    }
+    if !is_control && c.count == 1 && "0123456789".contains(c) {
+      if input.is_empty && c == "0" { perform(.first_sibling) } else { add_input(c) }
+      return none
+    }
+    if !is_control, let first = first_key_of(c) {
+      first_key = first
+      input = c
+      return none
+    }
+    let count = int.parse(input)
+    input = ""
+    if let action = action_of(key, count) {
+      perform(action)
+      return none
+    }
+    return if is_control { .unknown } else { other_key(c, count ?? 1) }
+  }
+
+  mutating func add_input(c: string) {
+    input = if input.count < most_input { input + c } else { input.slice(1) + c }
+  }
+
+  func first_key_of(c: string) -> FirstKey? = match c {
+    case "p" => .print
+    case "y" => .copy
+    case "z" => .place
+    case _ => none
+  }
+
+  /// Any other key only ends the command.
+  mutating func second_key(first: FirstKey, c: string) -> Effect? {
+    match first {
+      case place {
+        match c {
+          case "t" => perform(.focus_to_top)
+          case "z" => perform(.focus_to_center)
+          case "b" => perform(.focus_to_bottom)
+          case _ {}
+        }
+        return none
+      }
+      case print | copy {
+        let what = Copied.on_key(c, is_print: first is .print)?
+        match what.text(json, focused_row, viewer.mode) {
+          case ok(text) =>
+            return if first is .print { .show(text) } else { .copy(text, what.name(json, focused_row)) }
+          case error(problem) => message = Message(problem, .warning)
+        }
+        return none
+      }
+    }
+  }
+
+  /// The keys that move. Some of them take the number that was typed before.
+  func action_of(key: Key, count: int?) -> Action? {
+    let times = count ?? 1
+    if key.modifiers.control {
+      return match key.text {
+        case "p" => .up(times)
+        case "n" => .down(times)
+        case "e" => .scroll_down(times)
+        case "y" => .scroll_up(times)
+        case "d" => .jump_down(count)
+        case "u" => .jump_up(count)
+        case "b" => .page_up(times)
+        case "f" => .page_down(times)
+        case _ => none
+      }
+    }
+    return match key.named {
+      case up | backspace => .up(times)
+      case down | enter => .down(times)
+      case left => .left
+      case right => .right
+      case page_up => .page_up(times)
+      case page_down => .page_down(times)
+      case home => .top
+      case end => .bottom
+      case space => .toggle_collapsed
+      case _ => match key.text {
+        case "k" => .up(times)
+        case "j" => .down(times)
+        case "K" => .previous_sibling(times)
+        case "J" => .next_sibling(times)
+        case "g" => count.map(n => Action.jump_to(max(n - 1, 0), make_visible: false)) ?? .top
+        case "G" => count.map(n => Action.jump_to(max(n - 1, 0), make_visible: true)) ?? .bottom
+        case "w" => .down_until_depth_changes
+        case "b" => .up_until_depth_changes
+        case "h" => .left
+        case "l" => .right
+        case "H" => .parent
+        case "c" => .collapse_siblings
+        case "C" => .deep_collapse_siblings
+        case "e" => .expand_siblings
+        case "E" => .deep_expand_siblings
+        case "^" => .first_sibling
+        case "$" => .last_sibling
+        case "%" => .matching_bracket
+        case "m" => .toggle_mode
+        case _ => none
+      }
+    }
+  }
+
+  mutating func other_key(c: string, times: int) -> Effect? {
+    match c {
+      case "n" => jump_to_match(times)
+      case "N" => jump_to_match(times, is_back: true)
+      case "*" => search_key(.forward, times)
+      case "#" => search_key(.backward, times)
+      case "." => move_value(part => part.scrolled_right(times))
+      case "," => move_value(part => part.scrolled_left(times))
+      case ";" => move_value(part => part.at_other_end())
+      case "<" => less_indentation = min(less_indentation + 1, json.max_depth)
+      case ">" => less_indentation = max(less_indentation - 1, 0)
+      case "/" => return .ask(.search(.forward, times))
+      case "?" => return .ask(.search(.backward, times))
+      case ":" => return .ask(.command)
+      case _ => return .unknown
+    }
+    return none
+  }
+
+  /// A click on a line of the window, or the wheel. In the middle of a command, they only end it.
+  mutating func point(action: Action) {
+    let is_waiting = first_key != none
+    message = none
+    first_key = none
+    input = ""
+    if !is_waiting { perform(action) }
+  }
+
+  mutating func resize(width: int, height: int) {
+    self.width = width
+    viewer.perform(.resize(height))
+  }
+
+  /// Moves. If the focus goes away in this way, the matches aren't marked any more.
+  mutating func perform(action: Action) {
+    let row = focused_row
+    let was_collapsed = json.rows[row].is_collapsed
+    viewer.perform(action)
+    if focused_row != row {
+      search.hide()
+    } else if json.rows[row].is_collapsed != was_collapsed {
+      // The next jump may go to a match in what was opened.
+      search.forget_current()
+    }
+  }
+
+  // Searching
+
+  /// An empty input repeats the last search, maybe in the other direction.
+  mutating func start_search(input: string, direction: Direction, times: int) {
+    message = none
+    if input.is_empty {
+      search.direction = direction
+      jump_to_match(times)
+      return
+    }
+    match Search.start(input, json.pretty, direction) {
+      case ok(started) {
+        search = started
+        if search.matches.is_empty {
+          message = nothing_found
+        } else {
+          jump_to_match(times)
+        }
+      }
+      case error(problem) => message = Message("regex parse error: $problem", .error)
+    }
+  }
+
+  computed nothing_found: Message = Message("Pattern not found: ${search.term}", .warning)
+
+  /// Looks for the name of the focused value.
+  mutating func search_key(direction: Direction, times: int) {
+    if let key = json.rows[focused_row].key_range {
+      start_search("${json.text(key)}: ", direction, times)
+    } else {
+      message = Message(
+        "Must be focused on Object key to use '${if direction is .forward { "*" } else { "#" }}'",
+        .warning,
+      )
+    }
+  }
+
+  mutating func jump_to_match(times: int, is_back: bool = false) {
+    if !search.has_searched {
+      message = Message("Type / to search")
+    } else if search.matches.is_empty {
+      message = nothing_found
+    } else {
+      viewer.perform(.jump_to(search.jump(json, focused_row, times, is_back), make_visible: false))
+      show_match()
+    }
+  }
+
+  /// Moves the focused value so that the match can be seen.
+  mutating func show_match() {
+    let range = json.rows[focused_row].inner_range
+    if let found = search.found.current, found.overlaps(range) {
+      let start = max(found.start, range.start) - range.start
+      move_value(part => part.showing(Range(start, min(found.end, range.end) - range.start)))
+    }
+  }
+
+  mutating func move_value(change: (Part) -> Part) {
+    let row = focused_row
+    if let part = line(row).value_part() { moved[row] = change(part) }
+  }
+
+  // Commands
+
+  mutating func run_command(input: string) -> Effect? {
+    message = none
+    match read_command(input) {
+      case quit => return .quit
+      case help => return .help
+      case numbers(shown) => has_numbers = shown ?? !has_numbers
+      case relative_numbers(shown) => has_relative_numbers = shown ?? !has_relative_numbers
+      case write(file, overwrites) => return .save(file, overwrites)
+      case unknown => message = Message("Unknown command: $input", .warning)
+    }
+    return none
+  }
+}

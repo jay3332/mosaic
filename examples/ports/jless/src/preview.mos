@@ -1,0 +1,73 @@
+//! A container in one line: `(3) {a: 1, b: {…}, …}`.
+
+import line.{Line}
+import pieces.{Found, Frame, Strip}
+import truncated.{Part}
+
+export extend Line {
+  /// As many children as there is room for. If not even `(3) {…}` has room, it is empty.
+  func preview(container: int, room: int, is_nested: bool = false) -> Strip {
+    var strip = Strip()
+    let at = json.rows[container]
+    let kind = at.container else { return strip }
+    let count = "(${children(container)}) "
+    if room < (if is_nested { 0 } else { count.count }) + 3 { return strip }
+    if !is_nested { strip.add(count, .count, cells: count.count) }
+    strip.append(found.marked(kind.open, at.range.start, .dimmed, cells: 1))
+    var next = json.first_child(container)
+    while let child = next {
+      next = json.rows[child].next_sibling
+      // The closing bracket needs one cell, and `, …` three.
+      let left = room - strip.cells - (if next == none { 1 } else { 4 })
+      let is_only_child = next == none && json.rows[child].prev_sibling == none
+      let shown = child_preview(child, left, is_only_child)
+      if shown.is_empty {
+        strip.add("…", .dimmed, cells: 1)
+        break
+      }
+      strip.append(shown)
+      if next != none {
+        strip.append(found.marked(", ", json.rows[child].range.end, .dimmed, cells: 2))
+      }
+    }
+    strip.append(found.marked(kind.close, at.range.end - 1, .dimmed, cells: 1))
+    return strip
+  }
+
+  func children(container: int) -> int {
+    let last = json.rows[json.rows[container].pair ?? container].last_child ?? container
+    return json.rows[last].index_in_parent + 1
+  }
+
+  /// `name: value`, or only the value in a list.
+  func child_preview(child: int, room: int, is_only_child: bool) -> Strip {
+    let line = self.with(row: child)
+    if line.place.key_range == none { return value_preview(child, room, is_only_child) }
+    let name = line.name()
+    let frame = line.frame_of(name)
+    // `: ` and at least one cell for the value.
+    let part = Part.beginning(name, room - 3 - frame.cells) else { return Strip() }
+    if part.is_only_dots { return Strip() }
+    var strip = line.named(part, frame, .dimmed, sign: .dimmed)
+    let value = value_preview(child, room - strip.cells, is_only_child)
+    if value.is_empty {
+      strip.add("…", .dimmed, cells: 1)
+    } else {
+      strip.append(value)
+    }
+    return strip
+  }
+
+  /// If a container is the only child, its children are shown too. Otherwise it is only `{…}`.
+  func value_preview(row: int, room: int, is_only_child: bool) -> Strip {
+    let at = json.rows[row]
+    if let kind = at.container {
+      if is_only_child { return preview(row, room, is_nested: true) }
+      return if room < 3 { Strip() } else { Found().marked(kind.collapsed, none, .dimmed, cells: 3) }
+    }
+    let frame = if at.value is .text { Frame.quotes } else { Frame.nothing }
+    let part = Part.beginning(json.text(at.inner_range), room - frame.cells) else { return Strip() }
+    if part.is_only_dots { return Strip() }
+    return found.framed(part, frame, at.range, .dimmed)
+  }
+}

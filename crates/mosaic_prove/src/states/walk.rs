@@ -214,13 +214,16 @@ impl<'a, 'p> Walk<'a, 'p> {
     }
 
     fn only(&self, class: usize) -> Vec<bool> {
-        (0..self.explored.classes.len()).map(|c| c == class).collect()
+        (0..self.explored.classes.len())
+            .map(|c| c == class)
+            .collect()
     }
 
     /// Looks for a run to one place that costs less than the limit. Also gives what it costs.
     fn to(&mut self, index: usize, spot: &Spot, limit: Option<usize>) -> Option<(usize, Found)> {
         let mut there = vec![
-            self.explored.is_in(&self.explored.classes[spot.class].options),
+            self.explored
+                .is_in(&self.explored.classes[spot.class].options),
             spot.holds.clone(),
             self.same_services(),
             self.is_root_of_window(),
@@ -343,7 +346,10 @@ impl<'a, 'p> Walk<'a, 'p> {
             let Some(left) = trip.distances[edge.to] else {
                 continue;
             };
-            let Some(waits) = self.explored.really_waiting(&waits, edge.turn, edge.outcome) else {
+            let Some(waits) = self
+                .explored
+                .really_waiting(&waits, edge.turn, edge.outcome)
+            else {
                 continue;
             };
             let mut class = self.explored.classes[edge.to].waits.iter().zip(&waits);
@@ -508,7 +514,9 @@ impl<'a, 'p> Walk<'a, 'p> {
             let mut facts = found.pins.clone();
             facts.extend(spot.known.iter().cloned());
             let is_so = self.explored.always(facts, &spot.holds);
-            is_so.then_some(()).ok_or_else(|| Some("rounding decides it".into()))
+            is_so
+                .then_some(())
+                .ok_or_else(|| Some("rounding decides it".into()))
         };
         match result {
             Ok(()) => Some(found),

@@ -1,0 +1,377 @@
+//! The frame with the smallest game that is one: count to a goal, one step at a time.
+
+import frame.midend.{Midend, made, seed_of}
+import frame.puzzle.{About, Input, Invented, Params, Puzzle, Reply, Scene, Spot}
+import frame.random.{Random}
+import frame.reading.{Reader, number_in}
+import frame.saving.{SaveError, game_from, save_text}
+import frame.settings.{Setting}
+
+/// How far to count. `is_hard` only matters while a puzzle is made: then the start is odd.
+struct CountParams {
+  goal: int = 3
+  is_hard: bool = false
+}
+
+extend CountParams: Params {
+  static func standard() -> Self = CountParams()
+  static func presets() -> List<Self> = [CountParams(), CountParams(goal: 9, is_hard: true)]
+  func title() -> string = "$goal${if is_hard { " hard" } else { "" }}"
+
+  func decoded(text: string) -> Self {
+    var reader = Reader.over(text)
+    let goal = reader.number()
+    return CountParams(goal: goal, is_hard: if text.ends_with("h") { true } else { is_hard })
+  }
+
+  func encoded(full: bool) -> string = "$goal${if full && is_hard { "h" } else { "" }}"
+  func settings() -> List<Setting> = [Setting(name: "Goal", value: .text("$goal"))]
+  func with_settings(settings: List<Setting>) -> Self = self.with(goal: number_in(settings[0].as_text))
+  func fault(full: bool) -> string? = if goal < 1 {
+    "Goal must be at least one"
+  } else if full && goal > 99 {
+    "Goal must not be too far away"
+  } else {
+    none
+  }
+}
+
+/// Remembers which inputs came.
+struct CountHand {
+  seen: List<string> = []
+  is_loud: bool = false
+}
+
+struct Count {
+  value: int
+  goal: int
+  is_done: bool = false
+  is_helped: bool = false
+}
+
+extend Count: Puzzle<CountParams, CountHand> {
+  static func about() -> About = About(name: "Count", word: "count", short: "", goal: "", controls: [])
+
+  static func invent(params: CountParams, random: Random) -> Invented {
+    var dice = random
+    let start = dice.upto(params.goal)
+    return Invented(desc: "${if params.is_hard { start | 1 } else { start }}", solution: "${params.goal}")
+  }
+
+  static func desc_fault(params: CountParams, desc: string) -> string? =
+    if let start = int.parse(desc), start >= 0 { none } else { "no number" }
+
+  static func start(params: CountParams, desc: string) -> Self =
+    Count(value: int.parse(desc) ?? 0, goal: params.goal)
+
+  func solve(now: Self, known: string?) -> Result<string, string> =
+    if let end = known { .ok("=$end") } else { .error("Nobody knows") }
+
+  func after(move: string) -> Self? {
+    if move == "+" {
+      return self.with(value: value + 1, is_done: is_done || value + 1 == goal)
+    }
+    if move == "=$goal" {
+      return self.with(value: goal, is_done: true, is_helped: true)
+    }
+    return none
+  }
+
+  func is_solved() -> bool = is_done
+  func was_helped() -> bool = is_helped
+  func hand(seed: string) -> CountHand = CountHand()
+
+  func press(hand: CountHand, input: Input) -> (CountHand, Reply) = match input {
+    case letter('+') => (hand, .move("+"))
+    case letter('?') => (hand, .nothing)
+    case press(button, spot) => (hand.with(seen: hand.seen.concat(["down ${button.name} ${spot.x}"])), .hand)
+    case drag(button, spot) => (hand.with(seen: hand.seen.concat(["drag ${button.name} ${spot.x}"])), .hand)
+    case release(button, spot) => (hand.with(seen: hand.seen.concat(["up ${button.name} ${spot.x}"])), .hand)
+    case _ => (hand, .unused)
+  }
+
+  func preferences(hand: CountHand) -> List<Setting> =
+    [Setting(name: "Loud", value: .flag(hand.is_loud), word: "loud")]
+  func with_preferences(hand: CountHand, settings: List<Setting>) -> CountHand =
+    hand.with(is_loud: settings[0].is_on)
+
+  func motion(hand: CountHand, to: Self, forward: bool) -> Duration = if forward { 100ms } else { 50ms }
+  func flash(to: Self) -> Duration = if !is_done && to.is_done { 200ms } else { 0s }
+  func extent() -> (float, float) = (1.0, 1.0)
+  func picture(scene: Scene<Self, CountHand>) -> View { Text("$value") }
+}
+
+/// A game that starts at 0.
+func game(goal: int = 3) -> Midend<CountParams, Count, CountHand> {
+  var game: Midend<CountParams, Count, CountHand> = made(CountParams(), CountParams(), "x")
+  game.open("$goal:0", fresh: "")
+  return game
+}
+
+func plus() -> Input = .letter('+')
+func spot(x: int) -> Spot = Spot(x: x, y: 0, tile: 32)
+
+test "undo, redo, and a move that forgets what was undone" {
+  var g = game()
+  expect !g.can_undo && !g.can_redo && !g.can_restart
+  expect !g.undo() && !g.redo()
+  for _ in 0..<2 { expect g.press(plus()) == .changed }
+  expect g.position.value == 2
+  expect g.undo() && g.undo() && !g.undo()
+  expect g.position.value == 0
+  expect g.redo()
+  expect g.position.value == 1
+  expect g.can_redo
+  g.press(plus())
+  expect !g.can_redo
+  expect g.turns.map(t => t.move) == ["", "+", "+"]
+}
+
+test "undo goes back over a new game, once, and redo comes again" {
+  var g = game()
+  g.press(plus())
+  let old = g.position
+  g.new_game("1")
+  g.press(plus())
+  g.new_game("2")
+  g.new_game("3")
+  expect g.undo()
+  expect g.seed == "2"
+  // Only the last game is kept.
+  expect !g.can_undo && !g.undo()
+  expect g.can_redo && g.redo()
+  expect g.seed == "3"
+
+  g = game()
+  g.press(plus())
+  g.new_game("1")
+  g.undo()
+  expect g.position == old
+  // It has its own list of moves again.
+  expect g.undo() && g.position.value == 0
+  expect g.redo() && g.redo() && !g.redo()
+  expect g.seed == "1"
+  // A move in the old game forgets the new one.
+  g.undo()
+  g.press(plus())
+  expect !g.can_redo
+}
+
+test "a drag and a flash end with the game that is left" {
+  var g = game(goal: 1)
+  g.press(.press(.primary, spot(1)))
+  g.press(plus())
+  g.tick(110ms)
+  expect g.flash == 200ms
+  g.new_game("1")
+  expect !g.is_moving
+  g.undo()
+  expect !g.is_moving && g.held == none && g.hand == CountHand()
+  // Movement that is still going on would end in a flash, too.
+  g.undo()
+  g.press(plus())
+  g.new_game("1")
+  g.undo()
+  expect !g.is_moving
+  g.redo()
+  expect !g.is_moving
+}
+
+test "undo doesn't bring back a game of another size" {
+  var g = game()
+  g.params = CountParams(goal: 9)
+  g.new_game("1")
+  expect !g.can_undo && !g.undo()
+}
+
+test "a restart is a move" {
+  var g = game()
+  g.restart()
+  expect g.turns.count == 1
+  g.press(plus())
+  g.press(plus())
+  g.restart()
+  expect g.position.value == 0
+  expect g.turns.map(t => t.kind) == [.new_game, .move, .move, .restart]
+  expect g.undo() && g.position.value == 2
+}
+
+test "a game ID says the start, and a seed how to make it" {
+  var g = game()
+  expect g.open("7:5", fresh: "") == none
+  expect g.position == Count(value: 5, goal: 7)
+  expect g.id == "7:5" && g.seed_id == none
+  expect g.params.goal == 7
+  expect g.open("9h#moon", fresh: "") == none
+  expect g.seed_id == "9h#moon"
+  let same = g.position
+  // The ID of the same puzzle leaves out how it was made.
+  let id = g.id
+  expect id == "9:${same.value}"
+  expect g.open(id, fresh: "") == none
+  expect g.position == same
+  expect g.seed == none
+}
+
+test "an ID may be only a part" {
+  var g = game()
+  expect g.open("5", fresh: "77") == none
+  expect g.seed_id == "5#77"
+  expect g.open("moon", fresh: "", alone: .seed) == none
+  expect g.seed_id == "5#moon"
+  expect g.open("2", fresh: "", alone: .desc) == none
+  expect g.id == "5:2"
+}
+
+test "how hard the next games are stays with a description, but not with a seed" {
+  var g = game()
+  g.params = CountParams(goal: 9, is_hard: true)
+  expect g.open("4:1", fresh: "") == none
+  expect g.params == CountParams(goal: 4, is_hard: true)
+  // This has to be the same puzzle for everybody.
+  expect g.open("4#a", fresh: "") == none
+  expect g.current == CountParams(goal: 4)
+  expect g.params == CountParams(goal: 4, is_hard: true)
+  expect g.open("6", fresh: "1") == none
+  expect g.params == CountParams(goal: 6)
+}
+
+test "a description may be of a size for which nothing can be made" {
+  var g = game()
+  expect g.open("100:98", fresh: "") == none
+  g.press(plus())
+  let opened: Result<Midend<CountParams, Count, CountHand>, SaveError> = game_from(save_text(g))
+  let .ok(same) = opened else { panic("it can be read") }
+  expect same.position.value == 99
+  // Whoever asks for a new one is told, and nothing is lost.
+  expect g.new_game("1") == "Goal must not be too far away"
+  expect g.open("1", fresh: "", alone: .seed) == "Goal must not be too far away"
+  expect g.open("100#1", fresh: "") == "Goal must not be too far away"
+  expect g.position.value == 99
+}
+
+test "a wrong ID says why and changes nothing" {
+  var g = game()
+  g.press(plus())
+  let before = g
+  expect g.open("0:1", fresh: "") == "Goal must be at least one"
+  expect g.open("0#1", fresh: "") == "Goal must be at least one"
+  expect g.open("3:x", fresh: "") == "no number"
+  expect g.open("", fresh: "") == "Goal must be at least one"
+  expect g == before
+}
+
+test "a game gets presses in order, whatever the buttons do" {
+  var g = game()
+  expect g.press(.drag(.primary, spot(0))) == .unused
+  expect g.press(.release(.primary, spot(0))) == .unused
+  g.press(.press(.primary, spot(1)))
+  // The second button comes while the first one is still down.
+  g.press(.press(.secondary, spot(2)))
+  g.press(.drag(.primary, spot(3)))
+  g.press(.release(.primary, spot(4)))
+  g.press(.release(.secondary, spot(5)))
+  expect g.hand.seen
+    == ["down primary 1", "up primary 2", "down secondary 2", "drag secondary 3", "up secondary 4"]
+}
+
+test "an input can be unused, do nothing, or change something" {
+  var g = game()
+  expect g.press(.letter('x')) == .unused
+  expect g.press(.letter('?')) == .nothing
+  expect g.press(plus()) == .changed
+}
+
+test "the way to a position is shown, and then it may flash" {
+  var g = game(goal: 1)
+  g.press(plus())
+  expect g.is_moving
+  expect g.scene.before?.value == 0
+  g.tick(60ms)
+  expect g.scene.moved == 60ms && g.flash == 0s
+  g.tick(60ms)
+  expect g.scene.before == none
+  // The flash starts within the same step, as in the original.
+  expect g.flash == 200ms && g.scene.flashed == 60ms
+  g.tick(139ms)
+  expect g.is_moving
+  g.tick(1ms)
+  expect !g.is_moving
+  // Undo goes back in its own time, and what was solved stays quiet.
+  g.undo()
+  expect g.motion == 50ms && !g.scene.forward
+  g.tick(50ms)
+  expect !g.is_moving
+}
+
+test "a quick move doesn't wait for the one before" {
+  var g = game()
+  g.press(plus())
+  g.tick(10ms)
+  g.press(plus())
+  expect g.scene.before?.value == 1
+  expect g.scene.moved == 0s
+}
+
+test "solving neither moves nor flashes, and can fail" {
+  var g = game()
+  expect g.solve() == "Nobody knows"
+  expect g.open("3#a", fresh: "") == none
+  expect g.solve() == none
+  expect g.position.ending() == "Auto-solved"
+  expect !g.is_moving
+  expect g.undo() && !g.is_moving
+  expect g.position.ending() == none
+}
+
+test "preferences stay from game to game" {
+  var g = game()
+  expect g.preferences_text() == "one-key-shortcuts=true\nloud=false\n"
+  expect g.read_preferences("loud=true\none-key-shortcuts=false\n") == none
+  expect g.hand.is_loud && !g.one_key
+  g.new_game("1")
+  expect g.hand.is_loud && !g.one_key
+  g.open("5", fresh: "1")
+  expect g.hand.is_loud && !g.one_key
+}
+
+test "a saved game has its undone moves, too" {
+  var g = game()
+  expect g.open("9h#moon", fresh: "") == none
+  for _ in 0..<3 { g.press(plus()) }
+  g.restart()
+  g.undo()
+  g.undo()
+  let text = save_text(g)
+  let opened: Result<Midend<CountParams, Count, CountHand>, SaveError> = game_from(text)
+  let .ok(same) = opened else { panic("it can be read") }
+  expect same.turns == g.turns && same.at == 2
+  expect same.id == g.id && same.seed_id == g.seed_id && same.solution == g.solution
+  expect save_text(same) == text
+}
+
+test "a file may ask for next games of another size" {
+  var g = game()
+  g.press(plus())
+  g.params = CountParams(goal: 9)
+  let opened: Result<Midend<CountParams, Count, CountHand>, SaveError> = game_from(save_text(g))
+  let .ok(read) = opened else { panic("it can be read") }
+  var same = read
+  expect same.position == Count(value: 1, goal: 3)
+  same.restart()
+  expect same.position == Count(value: 0, goal: 3)
+  same.new_game("1")
+  expect same.position.goal == 9
+}
+
+test "a wrong solution in a file is told and does nothing" {
+  var g = game()
+  g.solution = "4"
+  expect g.solve() == "Solve operation failed"
+  expect g.at == 0
+}
+
+test "a seed has fifteen digits and doesn't start with 0" {
+  expect seed_of([0, 0, 9].concat(List.filled(12, 5))) == "109555555555555"
+  expect seed_of([8].concat(List.filled(14, 9))) == "999999999999999"
+}

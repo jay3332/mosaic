@@ -1,0 +1,188 @@
+//! Tests for the blocks of Markdown.
+
+import blocks.{Block, Item, Table, Target, parse}
+
+/// Blocks in short: `h1(Name) p(text) ul[p(a)][p(b)]`.
+func short(blocks: List<Block>) -> string = blocks
+  .map(block => match block {
+    case heading(level, text) => "h$level(${text.replace("\n", with: "/")})"
+    case paragraph(text) => "p(${text.replace("\n", with: "/")})"
+    case quote(blocks) => "q{${short(blocks)}}"
+    case items(items, first) =>
+      "${if let n = first { "ol$n" } else { "ul" }}${items.map(short_item).join("")}"
+    case code(text, language) => "code$language<${text.replace("\n", with: "/")}>"
+    case table(table) => "table(${table.head.join("|")};${table.rows.map(r => r.join("|")).join(";")})"
+    case definitions(terms, texts) => "dl(${terms.join("/")}${texts.map(t => ":${short(t)}").join("")})"
+    case html(text) => "html(${text.replace("\n", with: "/")})"
+    case rule => "rule"
+  })
+  .join(" ")
+
+func short_item(item: Item) -> string {
+  let mark = match item.is_done {
+    case true => "x "
+    case false => "_ "
+    case none => ""
+  }
+  return "[$mark${short(item.blocks)}]"
+}
+
+func read(lines: List<string>) -> string = short(parse(lines.join("\n")).blocks)
+
+test "nothing" {
+  expect read([""]) == ""
+  expect read(["", "  ", "\t", ""]) == ""
+}
+
+test "paragraphs" {
+  expect read(["one", "two", "", "", "three"]) == "p(one/two) p(three)"
+  // Spaces at the start of a line are nothing. Those at its end may be a line break.
+  expect read(["  one", "      two  ", "three  "]) == "p(one/two  /three)"
+  expect read(["one\r", "two\r"]) == "p(one/two)"
+}
+
+test "headings" {
+  expect read(["# One", "## Two ##", "###   Three   # ", "###### Six"]) == "h1(One) h2(Two) h3(Three) h6(Six)"
+  expect read(["#", "## ##"]) == "h1() h2()"
+  expect read(["####### seven", "", "#hash"]) == "p(####### seven) p(#hash)"
+  expect read(["# C#", "# a # b", "   # c", "    # d"]) == "h1(C#) h1(a # b) h1(c) code<# d>"
+  expect read(["text", "# One", "text"]) == "p(text) h1(One) p(text)"
+}
+
+test "headings with a line below" {
+  expect read(["One", "===", "Two", "---"]) == "h1(One) h2(Two)"
+  expect read(["a", "b", "="]) == "h1(a/b)"
+  expect read(["", "==="]) == "p(===)"
+  expect read(["> a", "---"]) == "q{p(a)} rule"
+}
+
+test "rules" {
+  expect read(["---", "***", "___", "- - -", " **  * ** "]) == "rule rule rule rule rule"
+  expect read(["--"]) == "p(--)"
+  expect read(["a", "***", "b"]) == "p(a) rule p(b)"
+  expect read(["-*-"]) == "p(-*-)"
+  expect read(["- a", "- - -", "- b"]) == "ul[p(a)] rule ul[p(b)]"
+}
+
+test "blocks of code" {
+  expect read(["```go", "a", "", "  b", "```", "c"]) == "codego<a//  b> p(c)"
+  expect read(["~~~", "```", "~~~~"]) == "code<```>"
+  expect read(["````", "```", "````"]) == "code<```>"
+  expect read(["```", "never closed", "# x"]) == "code<never closed/# x>"
+  expect read(["  ```", "   a", "  b", " c", "  ```"]) == "code< a/b/c>"
+  expect read(["``` c++ title=x", "```"]) == "codec++<>"
+  expect read(["``` a ``` b"]) == "p(``` a ``` b)"
+  expect read(["text", "```", "code", "```", "text"]) == "p(text) code<code> p(text)"
+}
+
+test "code with an indent" {
+  expect read(["    a", "      b", "", "    c", "", "d"]) == "code<a/  b//c> p(d)"
+  expect read(["\ta"]) == "code<a>"
+  // It can't end a paragraph.
+  expect read(["a", "    b"]) == "p(a/b)"
+}
+
+test "quotes" {
+  expect read(["> a", ">b", ">", "> c"]) == "q{p(a/b) p(c)}"
+  expect read(["> a", "b"]) == "q{p(a/b)}"
+  expect read(["> a", "", "b"]) == "q{p(a)} p(b)"
+  expect read(["> a", "", "> b"]) == "q{p(a)} q{p(b)}"
+  expect read(["> > a", "> b", "c"]) == "q{q{p(a/b/c)}}"
+  expect read(["> # a", "b"]) == "q{h1(a)} p(b)"
+  expect read(["> - a", "b"]) == "q{ul[p(a/b)]}"
+  expect read(["> ```", "> a", "b"]) == "q{code<a>} p(b)"
+  expect read(["> a", "7. b"]) == "q{p(a)} ol7[p(b)]"
+  expect read([">     a"]) == "q{code<a>}"
+  expect read(["a", "> b"]) == "p(a) q{p(b)}"
+}
+
+test "lists" {
+  expect read(["- a", "- b"]) == "ul[p(a)][p(b)]"
+  expect read(["- a", "", "- b"]) == "ul[p(a)][p(b)]"
+  expect read(["* a", "+ b", "- c"]) == "ul[p(a)] ul[p(b)] ul[p(c)]"
+  expect read(["3. a", "7. b", "1) c"]) == "ol3[p(a)][p(b)] ol1[p(c)]"
+  expect read(["- a", "b", "", "c"]) == "ul[p(a/b)] p(c)"
+  expect read(["- a", "", "  b", "", "      c"]) == "ul[p(a) p(b) code<c>]"
+  expect read(["-a", "1.b", "1234567890. c"]) == "p(-a/1.b/1234567890. c)"
+  expect read(["-", "- b", "-", "", "  c"]) == "ul[][p(b)][] p(c)"
+  expect read(["-    a", "-     b"]) == "ul[p(a)][code<b>]"
+}
+
+test "lists in lists" {
+  expect read(["- a", "  - b", "    - c", "- d"]) == "ul[p(a) ul[p(b) ul[p(c)]]][p(d)]"
+  expect read(["1. a", "   - b", "2. c"]) == "ol1[p(a) ul[p(b)]][p(c)]"
+  expect read(["1. a", "  - b"]) == "ol1[p(a)] ul[p(b)]"
+  expect read(["- a", "\t- b"]) == "ul[p(a) ul[p(b)]]"
+  expect read(["-\ta", "\t- b"]) == "ul[p(a) ul[p(b)]]"
+  expect read(["- - a", "  - b"]) == "ul[ul[p(a)][p(b)]]"
+  expect read(["- > a", "  > b", "- ```", "  c", "  ```"]) == "ul[q{p(a/b)}][code<c>]"
+}
+
+test "a list ends a paragraph only sometimes" {
+  expect read(["a", "- b"]) == "p(a) ul[p(b)]"
+  expect read(["a", "1. b"]) == "p(a) ol1[p(b)]"
+  expect read(["The year", "2024. A good one."]) == "p(The year/2024. A good one.)"
+  expect read(["a", "*"]) == "p(a/*)"
+}
+
+test "tasks" {
+  expect read(["- [ ] a", "- [x] b", "- [X] c", "- [y] d", "- [x]e"])
+    == "ul[_ p(a)][x p(b)][x p(c)][p([y] d)][p([x]e)]"
+  expect read(["1. [ ] a", "   - [x] b"]) == "ol1[_ p(a) ul[x p(b)]]"
+}
+
+test "tables" {
+  expect read(["| a | b |", "|---|:-:|", "| 1 | 2 |", "| 3 |", "| 4 | 5 | 6 |", "", "c"])
+    == "table(a|b;1|2;3|;4|5) p(c)"
+  expect read(["a | b", "- | -", "c | d", "> e"]) == "table(a|b;c|d) q{p(e)}"
+  expect read(["| a |", "| - |"]) == "table(a;)"
+  // The two rows have to match.
+  expect read(["| a | b |", "| - |"]) == "p(| a | b |/| - |)"
+  expect read(["| a \\| b | `c\\|d` |", "|-|-|"]) == "table(a | b|`c|d`;)"
+  expect parse("a|b|c|d\n:-|:-:|-:|-").blocks
+    == [Block.table(Table(sides: [.start, .middle, .end, .start], head: ["a", "b", "c", "d"], rows: []))]
+}
+
+test "definitions" {
+  expect read(["Term", ": One", ": Two", "", "Next", ": Three"]) == "dl(Term:p(One):p(Two)) dl(Next:p(Three))"
+  expect read(["A", "B", ":   one", "  more"]) == "dl(A/B:p(one/more))"
+  expect read([": a"]) == "p(: a)"
+}
+
+test "HTML" {
+  expect read(["<!-- a", "", "b --> c", "d"]) == "html(<!-- a//b --> c) p(d)"
+  expect read(["<div>", "a", "", "b"]) == "html(<div>/a) p(b)"
+  expect read(["a", "<p align=center>", "b"]) == "p(a) html(<p align=center>/b)"
+  expect read(["<pre>", "", "a</PRE>", "b"]) == "html(<pre>//a</PRE>) p(b)"
+  expect read(["<my-tag a=\"b\">", "c"]) == "html(<my-tag a=\"b\">/c)"
+  expect read(["<b>a</b> c"]) == "p(<b>a</b> c)"
+  expect read(["a", "<b>"]) == "p(a/<b>)"
+  expect read(["<https://a.b>"]) == "p(<https://a.b>)"
+}
+
+test "links that are defined elsewhere" {
+  let markdown = parse("[A  b]: https://a.b 'T'\n[c]: <d e>\n[c]: f\n[g]: h\n\"i\\\"j\"\ntext")
+  expect short(markdown.blocks) == "p(text)"
+  expect markdown.references
+    == ["a b": Target("https://a.b", title: "T"), "c": Target("d e"), "g": Target("h", title: "i\"j")]
+  let below = parse("[a]:\n  https://a.b\n  'T'\n[c]:\nd\ntext\n\n[e]:\n\nf")
+  expect short(below.blocks) == "p(text) p([e]:) p(f)"
+  expect below.references == ["a": Target("https://a.b", title: "T"), "c": Target("d")]
+  expect parse("[a]: <>").references == ["a": Target("")]
+  expect read(["[a]: b c d"]) == "p([a]: b c d)"
+  expect read(["[a] : b"]) == "p([a] : b)"
+  // They can't end a paragraph, and they can stand in a quote.
+  expect read(["a", "[b]: c"]) == "p(a/[b]: c)"
+  expect parse("> [a]: b").references == ["a": Target("b")]
+}
+
+test "tabs are spaces up to the next column that is a multiple of 4" {
+  expect read(["```", "\ta\tb", "abcd\te", "```"]) == "code<    a   b/abcd    e>"
+}
+
+test "very many levels end somewhere" {
+  let quote = short(parse(">".repeated(500) + " a").blocks)
+  expect quote.starts_with("q{q{q{")
+  expect quote.contains("a)}")
+  expect short(parse("- ".repeated(500) + "a").blocks).starts_with("ul[ul[")
+}

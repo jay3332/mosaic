@@ -15,7 +15,7 @@ const LIST: &str = r#"
 component Line {
   property name: string
   state count: int = 0
-  Row(gap: 8px, padding: 4px) {
+  Row(gap: 8px, pad: 4px) {
     Text("$name: $count")
     Button(label: "Add to $name", on click => count += 1) { "+" }
   }

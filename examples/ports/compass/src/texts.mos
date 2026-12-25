@@ -1,0 +1,81 @@
+//! Every word that the app says. `languages.mos` has them in English and German, and a language that lacks one of them doesn't check.
+//! What destinations and activities are called comes with the data, which is in English.
+
+import dates.{DateRange}
+import models.{TimeOfDay}
+
+export struct Texts {
+  /// January first.
+  months: List<string>
+  short_months: List<string>
+  /// Monday first.
+  weekdays: List<string>
+  short_weekdays: List<string>
+  /// How the number of a day is written in front of a month.
+  day: (int) -> string
+  time_of_day: (TimeOfDay) -> string
+
+  activities: string
+  add_dates: string
+  back: string
+  book_new_trip: string
+  booking_deleted: string
+  cancel: string
+  close: string
+  confirm: string
+  daytime: string
+  delete: string
+  delete_question: (string) -> string
+  email: string
+  error_deleting_booking: string
+  error_loading_activities: string
+  error_loading_booking: string
+  error_loading_continents: string
+  error_loading_destinations: string
+  error_loading_home: string
+  error_login: string
+  evening: string
+  fewer_guests: string
+  guests: (int) -> string
+  home: string
+  loading: string
+  login: string
+  logout: string
+  more_guests: string
+  name_trips: (string) -> string
+  next_month: string
+  no_destinations: string
+  no_trips: string
+  nothing_here: string
+  password: string
+  previous_month: string
+  save: string
+  search: string
+  search_destination: string
+  selected: (int) -> string
+  share_trip: string
+  /// The name of the trip, its dates and its activities.
+  shared_trip: (string, string, string) -> string
+  try_again: string
+  when: string
+  who: string
+  your_chosen_activities: string
+
+  /// `12 - 23 Jun` within one month, and `12 Jun - 23 Jul` otherwise.
+  func date_range(dates: DateRange) -> string {
+    // The original compares only the names of the months, so there a whole year can look like a few days.
+    let same_month = dates.start.first_of_month == dates.end.first_of_month
+    let start = if same_month { day(dates.start.day) } else { short(dates.start) }
+    return "$start - ${short(dates.end)}"
+  }
+
+  /// `23 Jul`.
+  func short(date: Date) -> string = "${day(date.day)} ${short_months[date.month - 1]}"
+
+  /// `Tuesday, 23 July 2024`, to be read aloud.
+  func long(date: Date) -> string =
+    "${weekdays[date.weekday.number]}, ${day(date.day)} ${months[date.month - 1]} ${date.year}"
+
+  /// `July 2024`.
+  func month(date: Date) -> string = "${months[date.month - 1]} ${date.year}"
+}

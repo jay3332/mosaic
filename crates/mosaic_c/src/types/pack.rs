@@ -24,7 +24,7 @@ impl Cx<'_> {
         let ty = self.layouts.base(ty);
         match self.layouts.get(ty).repr {
             Repr::Str => format!("mos_pack_str(p, {place})"),
-            Repr::Foreign(_) => format!("mos_pack_handle(p, mos_foreign_get({place}, at))"),
+            Repr::Foreign(_) => format!("mos_pack_foreign(p, {place}, at)"),
             Repr::Case { .. } => format!("mos_pack_count(p, {place})"),
             _ if self.is_packed(ty) => format!("MOS_PACK(p, {place})"),
             _ => {

@@ -446,6 +446,21 @@ def own_names(bases, regions):
     return "\n".join(out) + "\n"
 
 
+def english_names(bases, regions):
+    """What messages for people who write programs call languages: "German", "German (Belgium)"."""
+    names = lambda kind: read(f"cldr-localenames-full/main/en/{kind}.json")["main"]["en"]["localeDisplayNames"][kind]
+    found, places, scripts = names("languages"), names("territories"), names("scripts")
+    out = []
+    for base in sorted(bases):
+        language, script = split_tag(base)[:2]
+        name = found.get(base) or f"{found[language]} ({scripts[script]})"
+        out.append(f"{base}={name}")
+        for region in sorted(regions.get(base, {})):
+            known = found.get(f"{language}-{region}")
+            out.append(f"{base}-{region}={known or f'{name} ({places.get(region, region)})'}")
+    return "\n".join(out) + "\n"
+
+
 def shared():
     """What belongs to a region or a currency and not to a language."""
     week = supplemental("weekData")["weekData"]
@@ -555,17 +570,19 @@ def main():
             tables[region] = Table(own[region])
             above = parent(region)
             groups.setdefault((above, tuple(difference(tables[region], tables[above]))), []).append(region)
+        # A region that isn't listed gets what is usual in the world, so where that is another one, those like the language are listed.
+        if "001" in own and usual_region(tag) not in own:
+            groups.setdefault((None, ()), []).append(usual_region(tag))
         for (above, changes), names in groups.items():
-            if changes or above:
+            if changes or above or "001" in own:
                 out.append(f"@{' '.join(names)}{'<' + above if above else ''}")
                 out += changes
     text = "\n".join(out) + "\n"
     (OUT / "cldr.txt").write_text(text, encoding="utf-8")
     print(len(bases), "languages,", len(text.encode()), "bytes")
     (OUT / "names.txt").write_text(own_names(bases, regions), encoding="utf-8")
+    (OUT / "english.txt").write_text(english_names(bases, regions), encoding="utf-8")
     (OUT / "shared.txt").write_text(shared(), encoding="utf-8")
-    script = "// Made by tools/cldr.py: data/shared.txt for browsers.\nexport const shared = `" + shared() + "`;\n"
-    (OUT.parent / "web/shared.js").write_text(script, encoding="utf-8")
     (OUT / "matching.txt").write_text(matching(bases, regions), encoding="utf-8")
 
 

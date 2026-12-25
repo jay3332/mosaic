@@ -1,7 +1,5 @@
 //! Which files matter when an editor looks at a few of them: see [`crate::Look::files`].
 
-use std::collections::HashMap;
-
 use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, Span, Symbol};
 use mosaic_syntax::ast::{
@@ -17,7 +15,7 @@ use crate::project::{FileIx, PackageId, Project};
 pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
     let mut finder = Finder {
         project,
-        paths: HashMap::new(),
+        paths: Map::with_capacity_and_hasher(project.files.len(), Default::default()),
         found: Set::default(),
         open: Vec::new(),
     };
@@ -82,7 +80,7 @@ enum Extended {
 
 struct Finder<'a> {
     project: &'a Project,
-    paths: HashMap<(PackageId, &'a str), FileId>,
+    paths: Map<(PackageId, &'a str), FileId>,
     found: Set<FileId>,
     /// Those whose declarations haven't been followed.
     open: Vec<FileId>,
@@ -222,8 +220,19 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
         ItemKind::Alias(_)
         | ItemKind::IntrinsicType(..)
         | ItemKind::Template(_)
-        | ItemKind::Extern(_)
-        | ItemKind::Kernel(_) => {}
+        | ItemKind::Extern(_) => {}
+        ItemKind::Kernel(of) => {
+            let from = out.len();
+            out.extend(of.params.iter().filter_map(default));
+            let code = of.reference.iter();
+            out.extend(
+                code.chain(of.impls.iter().map(|(_, code)| code))
+                    .map(span_of),
+            );
+            out.extend(of.verify.iter().chain(&of.keep).map(|e| e.span));
+            // They can stand in any order.
+            out[from..].sort_by_key(|span| span.start);
+        }
     }
 }
 
@@ -236,10 +245,13 @@ fn constant(of: &Const, out: &mut Vec<Span>) {
 
 fn func(of: &Func, out: &mut Vec<Span>) {
     out.extend(of.params.iter().filter_map(default));
-    match &of.body {
-        Some(FuncBody::Block(block)) => out.push(block.span),
-        Some(FuncBody::Expr(e)) => out.push(e.span),
-        None => {}
+    out.extend(of.body.as_ref().map(span_of));
+}
+
+fn span_of(code: &FuncBody) -> Span {
+    match code {
+        FuncBody::Block(block) => block.span,
+        FuncBody::Expr(e) => e.span,
     }
 }
 

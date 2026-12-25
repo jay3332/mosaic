@@ -15,6 +15,7 @@ pub mod mistakes;
 pub mod outside;
 pub mod parts;
 pub mod report;
+pub mod script;
 #[cfg(feature = "syntax")]
 pub mod syntax;
 #[cfg(feature = "check")]
@@ -58,13 +59,14 @@ impl Job {
         }
     }
 
-    /// The job of running a program that somebody wrote: its only test, or its function `main`.
+    /// The job of running a program that somebody wrote: its only test, or its function `main`, or
+    /// its component `App`.
     pub fn of_file(source: String) -> Self {
         Self {
-            source,
             app: "App".to_string(),
             main: Some("main".to_string()),
-            script: Vec::new(),
+            script: script::script(&source).unwrap_or_default(),
+            source,
         }
     }
 }

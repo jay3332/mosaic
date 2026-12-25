@@ -19,8 +19,8 @@ const accounts: List<Account> = [
   Account("Quarry Street", plan: "Team", seats: 91, revenue: 12300.0, change: -0.11),
 ]
 
-func money(value: float) -> string = "$${value.round().grouped()}"
-func signed(value: float) -> string = "${if value > 0.0 { "+" } else { "" }}${(value * 100.0).round()}%"
+func money(value: float) -> string = value.money("USD", digits: 0)
+func signed(value: float) -> string = "${if value > 0.0 { "+" } else { "" }}${(value * 100%).text(digits: 0)}"
 
 theme Harbor {
   look { hue = 230.0  accent_hue = 255.0  roundness = 1.2 }

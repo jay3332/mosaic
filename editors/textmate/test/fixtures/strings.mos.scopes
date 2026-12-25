@@ -310,6 +310,20 @@ const half_open = 0..<n
     0  constant.numeric.decimal
     ..<  keyword.operator.range
     n  variable.other.readwrite
+const in_hex = 0xc2..0xdf
+    const  storage.type.const
+    in_hex  variable.other.constant
+    =  keyword.operator.assignment
+    0xc2  constant.numeric.hex
+    ..  keyword.operator.range
+    0xdf  constant.numeric.hex
+const in_binary = 0b00..0b11
+    const  storage.type.const
+    in_binary  variable.other.constant
+    =  keyword.operator.assignment
+    0b00  constant.numeric.binary
+    ..  keyword.operator.range
+    0b11  constant.numeric.binary
 const colors = [#ffffff, #1a73e8, #1a73e880]
     const  storage.type.const
     colors  variable.other.constant

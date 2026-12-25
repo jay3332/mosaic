@@ -17,7 +17,9 @@ impl App for Program {
 
 - **Frames** are drawn only when asked for with `request_frame`, or when the system needs one. They come at the rhythm of the display, and
   `target.time` is when the picture will be seen. `target` is a buffer of premultiplied pixels that says how old its content is: `catch_up()`
-  brings it up to date, then only what changed has to be painted, and the returned `Damage` says what to present.
+  brings it up to date, then only what changed has to be painted, and the returned `Damage` says what to present. `follow(shifts, painted)` does the
+  same for a program that knows its frame already: it moves what has moved, and doesn't copy what will be painted anyway.
+- **Metal at 144 Hz** shows a picture about 30 ms after its frame begins, measured on an M1 Max. Before the thread for display links it was about 20 ms.
 - **GPU**: with `Presentation::External` the frame has no pixels, and `cx.raw_window(id)` gives the handles of `raw-window-handle`. The rhythm of
   frames is the same.
 - **Our own GPU renderer**: with the feature `gpu`, `gpu::Graphics` decides whether `mosaic_gpu` can paint a window, does so, and lets it go on with pixels
@@ -82,7 +84,7 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
   a program runs in both cases. Title bars are KDE's own there. In GNOME they are ours, with the buttons, their order and the clicks that the user has
   set. `MOSAIC_TITLE_BAR=own` shows ours everywhere, and `MOSAIC_DISPLAY=x11` or `wayland` chooses the system.
 - **Windows** 10 and later: GDI bitmaps, and a layered window when it is transparent; UI Automation through accesskit_windows.
-- **macOS** 11 and later: a pool of IOSurfaces shown by a layer, CADisplayLink from macOS 14 and a timer before; accesskit_macos.
+- **macOS** 11 and later: up to three IOSurfaces that take turns in a layer, of which only the shown one keeps its memory while nothing moves, CADisplayLink from macOS 14 and a timer before; accesskit_macos.
 - **iOS** 14 and later: the same surfaces and CADisplayLink; accesskit_ios.
 - **Android** 6 (API 23) and later: an activity in `android/java` and `ANativeWindow`; accesskit_android.
 

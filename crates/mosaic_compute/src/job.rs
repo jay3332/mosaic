@@ -23,6 +23,8 @@ const MUCH: f64 = 4.0;
 /// After so many kernels in a row, a result is brought here, so that not everything since the beginning has to run again if the card is lost, and
 /// nobody has to keep it for that.
 const DEEP: u32 = 32;
+/// The last three bits of the reason when an item is too long for a card: `mosaic_shader::Stop::TooLong`.
+const TOO_LONG: u32 = 7;
 
 /// A kernel that runs for the items of lists: see [`Compute::over`]. Nothing happens but in [`Compute::poll`] and [`Compute::wait`].
 ///
@@ -189,7 +191,7 @@ impl Job {
                             code,
                             place: Place::Processor,
                         },
-                        // Too many rounds, or floating-point numbers that are rounded in another way.
+                        // Floating-point numbers that are rounded in another way.
                         Ok(()) => Error::Stopped {
                             at,
                             code: why,
@@ -368,7 +370,13 @@ impl Job {
             if let Some(at) = answer.stopped {
                 // Those before it are done, and so are all pieces before.
                 let why = answer.words.first().copied().unwrap_or(0);
-                self.phase = Phase::Stopped(at, why);
+                if why & 7 == TOO_LONG {
+                    // Of the items on the processor, the first one that stops is the right one, too.
+                    self.kernel.is_long.set(true);
+                    self.fall_back();
+                } else {
+                    self.phase = Phase::Stopped(at, why);
+                }
                 return Ok(true);
             }
             let mut cost = all.costs.get(key);

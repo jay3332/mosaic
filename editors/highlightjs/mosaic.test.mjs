@@ -60,6 +60,8 @@ test('gives each part its class', () => {
     'case .failed(_) => none': 'keyword variable.constant literal',
     'a.b.first == .first': 'variable.constant',
     'let c = #1a73e8': 'keyword number',
+    '0xc2..0xdf': 'number number',
+    '1..9': 'number number',
     'struct Point { x: T }': 'keyword title.class attr type',
     'func area() -> float': 'keyword title.function type',
     "'\\u{41}' + self.x": 'string variable.language',

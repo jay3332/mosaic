@@ -10,10 +10,17 @@ repository.workspace = true
 [features]
 # All languages of CLDR, to make tables of the few that a program has. For tools, not for programs.
 data = []
+# Files with translations: what is in them, what is wrong with them, and changing them. For tools too.
+files = ["data", "dep:mosaic_base", "dep:mosaic_package", "dep:unicode-ident"]
+
+[dependencies]
+mosaic_base = { workspace = true, optional = true }
+mosaic_package = { workspace = true, optional = true }
+unicode-ident = { version = "1", optional = true }
 
 [lints]
 workspace = true
 
 # Tests and examples have all languages.
 [dev-dependencies]
-mosaic_locale = { path = ".", features = ["data"] }
+mosaic_locale = { path = ".", features = ["files"] }

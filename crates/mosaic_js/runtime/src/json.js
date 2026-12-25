@@ -1,8 +1,10 @@
 // JSON. Generated code has a function per type that writes a value as text, and one that reads what `JSON.parse` gives; these are what they are made of.
 // Texts and not objects are built, because objects would move keys like "2" to the front.
+import { float32Text } from './number.js';
 import { stop } from './stop.js';
 
 export const writeNumber = x => x * 0 === 0 ? '' + x : 'null';
+export const writeFloat32 = x => x * 0 === 0 ? float32Text(x) : 'null';
 /** `JSON.stringify` has two short forms more than the language. */
 export const writeText = text => {
   const s = JSON.stringify(text);

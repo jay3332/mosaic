@@ -1,0 +1,66 @@
+//! The picture of a game that is played: it turns fingers, buttons and keys into inputs.
+
+import frame.midend.{Midend}
+import frame.pointing.{Pointing}
+import frame.puzzle.{Input, Params, Puzzle}
+
+/// How large a tile gets at most. A small puzzle would look silly on a large screen.
+const largest_tile: px = 112px
+const largest_side: px = 720px
+
+/// The size of a tile, as a whole number of pixels, so that all lines are equally sharp.
+export func tile_in(room: Size, extent: (float, float)) -> int {
+  let (across, down) = extent
+  let fits = min(min(room.width, largest_side) / across, min(room.height, largest_side) / down)
+  return max((min(fits, largest_tile) / 1px).floor(), 4)
+}
+
+/// Who shows it listens to `key`, which comes here first when the picture has the focus.
+export component Board<P: Params, S: Puzzle<P, U>, U> {
+  property game: Midend<P, S, U>
+  event input(input: Input)
+
+  state pointing = Pointing()
+
+  func give(inputs: List<Input>) {
+    for i in inputs { input(i) }
+  }
+
+  Box(width: .fill, height: .fill, align: .center) {
+    let extent = game.position.extent()
+    // The border takes a pixel on each side.
+    let tile = tile_in(Size(self.width - 2px, self.height - 2px), extent)
+    // The picture stands round a point in the middle. A box as large as the picture would keep its
+    // place open, and the page could never get smaller than it was.
+    Box(size: 0px, align: .center) {
+      Box(background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.sm) {
+        Box(
+          on pointer_down(p) => give(pointing.down(p, tile)),
+          on pointer_move(p) => give(pointing.move(p, tile)),
+          on pointer_up(p) => give(pointing.up(p, tile)),
+          on pointer_cancel(p) => give(pointing.cancel(p, tile)),
+          on long_press => give(pointing.hold(tile)),
+          on context_menu {},
+          width: 1px * (extent.0 * float(tile)),
+          height: 1px * (extent.1 * float(tile)),
+          focusable: true,
+          autofocus: true,
+          role: .image,
+          label: label(),
+          radius: radius.lg,
+        ) { game.position.picture(game.scene) }
+      }
+    }
+  }
+
+  func label() -> string {
+    return [
+      S.about().name,
+      game.current.title(),
+      game.position.ending() ?? "",
+      game.position.status(game.hand),
+    ]
+      .filter(s => s != "")
+      .join(", ")
+  }
+}

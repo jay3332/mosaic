@@ -12,6 +12,7 @@ authors.workspace = true
 mosaic_abi.workspace = true
 mosaic_base.workspace = true
 mosaic_ir.workspace = true
+mosaic_locale = { path = "../mosaic_locale", features = ["data"] }
 
 [dev-dependencies]
 mosaic_check.workspace = true

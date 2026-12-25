@@ -1,0 +1,136 @@
+//! Tests for the pager: scrolling, percent, help, and files of code.
+
+import actions.{Action}
+import documents.{Document}
+import options.{Options}
+import pager.{Pager}
+
+/// A document with `count` lines of text, an empty one above and one below.
+func opened(count: int, height: int = 13) -> Pager {
+  var pager = Pager(
+    Document("docs/a.md", name: "a.md"),
+    body: (1..count).map(i => "$i").join("\\\n"),
+    options: Options(),
+  )
+  pager.resize(80, height)
+  return pager
+}
+
+func after(pager: Pager, keys: string) -> Pager {
+  var pager = pager
+  for key in keys.words() { let _ = pager.press(key) }
+  return pager
+}
+
+test "keys that scroll" {
+  // 100 lines, and 12 rows for them.
+  let pager = opened(98)
+  let top = (keys: string) => after(pager, keys).top
+  expect pager.lines.count == 100 && pager.rows == 12
+  expect top("j") == 1 && top("down down") == 2 && top("j k") == 0 && top("k") == 0
+  expect top("f") == 12 && top("space") == 12 && top("pgdown pgup") == 0 && top("f f b") == 12
+  expect top("d") == 6 && top("d d u") == 6 && top("ctrl+d") == 6
+  expect top("G") == 88 && top("end j f") == 88 && top("G g") == 0
+}
+
+test "percent" {
+  let pager = opened(98)
+  let percent = (keys: string) => after(pager, keys).percent
+  expect percent("") == 0
+  expect percent("j") == 1
+  expect percent("f f") == 27
+  expect percent("G k") == 99
+  expect percent("G") == 100
+  // It fits on the screen.
+  expect opened(3).percent == 100
+  // Halves go to the even number: 1 of 200 lines, then 3 of them.
+  var long = opened(210)
+  expect long.last_top == 200
+  long.scroll_to(1)
+  expect long.percent == 0
+  long.scroll_to(3)
+  expect long.percent == 2
+}
+
+test "what keys ask for" {
+  var pager = opened(98)
+  expect pager.press("c") == .copy(pager.body)
+  expect pager.press("r") == .reload
+  expect pager.press("e") == .edit(pager.document)
+  for key in ["esc", "left", "h", "delete"] { expect pager.press(key) == .close }
+  expect pager.press("x") == none
+}
+
+test "help" {
+  let pager = after(opened(98), "G ?")
+  expect pager.help_height == 8 && pager.rows == 4 && pager.top == 88
+  expect pager.help_lines()[0] == "k/↑      up                  g/home  go to top"
+  expect pager.help_lines()[5] == "d        ½ page down         esc     back to files"
+  // At the end, closing it leaves no empty rows.
+  let bottom = after(pager, "G")
+  expect bottom.top == 96 && after(bottom, "?").top == 88
+  var narrow = pager
+  narrow.resize(48, 24)
+  expect narrow.help_lines().count == 12 && narrow.rows == 9
+}
+
+test "a new size" {
+  var pager =
+    Pager(Document("a.md", name: "a.md"), body: "one two three four five six", options: Options(width: 24))
+  pager.resize(80, 24)
+  expect pager.lines.map(line => line.text) == ["", "  one two three four", "  five six", ""]
+  pager.resize(14, 3)
+  expect pager.lines.map(line => line.text) == ["", "  one two", "  three four", "  five six", ""]
+  pager.scroll_to(9)
+  expect pager.top == 3
+  pager.resize(14, 24)
+  expect pager.top == 0
+  // So low that there is room for the status line only.
+  pager.resize(14, 1)
+  expect pager.rows == 0 && pager.shown == []
+}
+
+test "code" {
+  var pager = Pager(
+    Document("a.go", name: "a.go"),
+    body: "package a\n\nvar b = 1 // ${"long ".repeated(20)}",
+    options: Options(),
+  )
+  pager.resize(40, 24)
+  expect pager.shown.map(line => line.0) == [1, 2, 3]
+  expect pager.columns == 36
+  expect after(pager, "l l").left == 12
+  expect after(pager, "l l h").left == 6
+  expect after(pager, "l ".repeated(40)).left == pager.last_left
+  // At the left side the same key closes the document.
+  var moved = after(pager, "l")
+  expect moved.press("h") == none && moved.press("h") == .close
+}
+
+test "line numbers" {
+  var pager =
+    Pager(Document("a.md", name: "a.md"), body: "one two three", options: Options(shows_line_numbers: true))
+  pager.resize(16, 24)
+  // They take four cells from the text.
+  expect pager.shown.map(line => (line.0, line.1.text))
+    == [(1, ""), (2, "  one two"), (3, "  three"), (4, "")]
+}
+
+test "new model loads document body" {
+  var pager = Pager(
+    Document("a.md", name: "a.md"),
+    body: "---\ntitle: x\n---\n# Hello\n\nSome text",
+    options: Options(),
+  )
+  pager.resize(80, 24)
+  expect pager.lines.map(line => line.text) == ["", "  \u{A0}Hello\u{A0}", "  ", "  Some text", ""]
+  // It is copied with everything in it.
+  expect pager.press("c") == .copy("---\ntitle: x\n---\n# Hello\n\nSome text")
+}
+
+test "links in a document lead to other documents" {
+  var pager =
+    Pager(Document("docs/a.md", name: "a.md"), body: "[b](b.md) [c](https://c.d)", options: Options())
+  pager.resize(80, 24)
+  expect pager.lines[1].pieces.map(p => p.style.link).filter(l => l != "") == ["docs/b.md", "https://c.d"]
+}

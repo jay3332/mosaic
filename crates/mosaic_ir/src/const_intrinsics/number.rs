@@ -3,7 +3,7 @@
 use crate::Dim;
 
 /// `float` as text, the same as JavaScript's `Number.prototype.toString`: the shortest digits that read back as the same
-/// number, without an exponent from `1e-6` up to `1e21`. Both zeros give `0`. `float32` is converted to `float` first.
+/// number, without an exponent from `1e-6` up to `1e21`. Both zeros give `0`.
 pub fn float_to_string(value: f64) -> String {
     if value.is_nan() {
         return "NaN".into();
@@ -21,6 +21,30 @@ pub fn float_to_string(value: f64) -> String {
     } else {
         text
     }
+}
+
+/// `float32` as text, by the same rules with the shortest digits that read back as the same `float32`: `0.1` and not
+/// `0.10000000149011612`.
+pub fn float32_to_string(value: f32) -> String {
+    let size = f64::from(value.abs());
+    if size > 0.0 && size.is_finite() {
+        for digits in 0..9 {
+            // Of two that are as near, this takes the even one, as everybody does.
+            let text = format!("{size:.digits$e}");
+            let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+            let number: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+            let number: u64 = number.parse().unwrap_or(0);
+            let exponent = exponent.parse::<i32>().unwrap_or(0) - digits as i32;
+            // Below a power of two, numbers are closer. Then the nearest digits can be another number, but not the next ones.
+            for number in [number, number + 1] {
+                let near: f64 = format!("{number}e{exponent}").parse().unwrap_or(0.0);
+                if near as f32 == value.abs() {
+                    return float_to_string(near.copysign(value.into()));
+                }
+            }
+        }
+    }
+    float_to_string(value.into())
 }
 
 /// The shortest digits that identify a positive number, and the power of ten of the first one.
@@ -183,8 +207,8 @@ pub fn parse_int(text: &str, least: i64, greatest: i64) -> Option<i64> {
     (least..=greatest).contains(&value).then_some(value)
 }
 
-/// `float.parse`: an optional sign, digits, optionally a point with more digits, and optionally an exponent: `-12.5e-3`. There must be
-/// digits on both sides of a point. Gives the nearest `float`, which is an infinity for something like `1e999`. `None` (`none`) for other text.
+/// `float.parse`: an optional sign, digits, optionally a point with more digits, and optionally an exponent: `-12.5e-3`. On one side of
+/// the point, digits may be missing, as people type `5.` on the way to `5.5`. Gives the nearest `float`, which is an infinity for something like `1e999`. `None` (`none`) for other text.
 pub fn parse_float(text: &str) -> Option<f64> {
     fn digits(text: &str) -> Option<&str> {
         let end = text
@@ -194,9 +218,13 @@ pub fn parse_float(text: &str) -> Option<f64> {
         (end > 0).then(|| &text[end..])
     }
     let unsigned = |text: &'_ str| text.strip_prefix(['+', '-']).unwrap_or(text).len();
-    let mut rest = digits(&text[text.len() - unsigned(text)..])?;
-    if let Some(fraction) = rest.strip_prefix('.') {
-        rest = digits(fraction)?;
+    let number = &text[text.len() - unsigned(text)..];
+    let whole = digits(number);
+    let mut rest = whole.unwrap_or(number);
+    match rest.strip_prefix('.') {
+        Some(fraction) if whole.is_some() => rest = digits(fraction).unwrap_or(fraction),
+        Some(fraction) => rest = digits(fraction)?,
+        None => _ = whole?,
     }
     if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
         rest = digits(&exponent[exponent.len() - unsigned(exponent)..])?;
@@ -373,10 +401,54 @@ mod tests {
         assert_eq!(parse_float("7"), Some(7.0));
         assert_eq!(parse_float("1E+2"), Some(100.0));
         assert_eq!(parse_float("1e999"), Some(f64::INFINITY));
+        assert_eq!(parse_float("5."), Some(5.0));
+        assert_eq!(parse_float("-.5"), Some(-0.5));
+        assert_eq!(parse_float("5.e2"), Some(500.0));
         for bad in [
-            "", ".5", "1.", "+", "e5", "1e", "1e+", "inf", "NaN", "infinity", "1.5.2", " 1",
+            "", ".", "-.", ".e5", "+", "e5", "1e", "1e+", "inf", "NaN", "infinity", "1.5.2", " 1",
         ] {
             assert_eq!(parse_float(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn short_texts_of_float32() {
+        for (value, text) in [
+            (0.1, "0.1"),
+            (-37.777_78, "-37.77778"),
+            (16_777_216.0, "16777216"),
+            (123_456_790.0, "123456790"),
+            (1e10, "10000000000"),
+            (f32::MAX, "3.4028235e+38"),
+            (f32::MIN_POSITIVE, "1.1754944e-38"),
+            (1e-45, "1e-45"),
+            // In the middle of `…2.2` and `…2.3`, and of `…2.7` and `…2.8`.
+            (2_097_152.0 + 0.25, "2097152.2"),
+            (2_097_152.0 + 0.75, "2097152.8"),
+            // A power of two for which the nearest 8 digits are another number.
+            (9.223_372e18, "9223372000000000000"),
+            (-0.0, "0"),
+            (f32::NEG_INFINITY, "-Infinity"),
+        ] {
+            assert_eq!(float32_to_string(value), text);
+        }
+        assert_eq!(float32_to_string(f32::NAN), "NaN");
+        // The library of Rust finds as few digits, and they are the same number.
+        let mut bits = 1u32;
+        while bits < f32::INFINITY.to_bits() {
+            let value = f32::from_bits(bits);
+            let text = float32_to_string(value);
+            assert_eq!(text.parse::<f32>(), Ok(value), "{value:e}");
+            let count = |text: &str| {
+                let digits = text.split('e').next().unwrap_or_default().replace('.', "");
+                digits.trim_matches('0').len()
+            };
+            assert_eq!(count(&text), count(&format!("{value:e}")), "{value:e}");
+            bits += if bits & 0x7f_ffff < 4 { 1 } else { 28_657 };
+        }
+        for exponent in 1..255 {
+            let value = f32::from_bits(exponent << 23);
+            assert_eq!(float32_to_string(value).parse::<f32>(), Ok(value));
         }
     }
 
