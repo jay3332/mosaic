@@ -1,7 +1,7 @@
 # the rest of what is computed ahead
 Status: working
 Updated: 2026-12-25 15:32 UTC
-Paths: this report, `crates/mosaic_check/src/consts.rs`, `codes/expressions.rs` and `codes/tests/mod.rs` there, `crates/mosaic_lsp/src/completion`, `crates/mosaic_ir/src/opt/intrinsic.rs`, `std/core/numbers.mos`, a rule in chapter 5 of `spec`
+Paths: this report, `crates/mosaic_check/src/consts.rs`, `codes/expressions.rs` and `codes/tests/mod.rs` there, `crates/mosaic_lsp/src/completion`, `crates/mosaic_ir/src/opt/intrinsic.rs`, `std/core/numbers.mos`, a rule in chapter 5 of `spec`, `crates/mosaic_fuzz/src/make/library.rs`
 
 ## Done
 
@@ -53,7 +53,19 @@ I found no argument that stops one of these, apart from results that are too lar
 The comments of `fixed` and `rounded` didn't say that they stop. They do now.
 
 ## How it was tested
-Running.
+
+On the Apple M1 Max, beside other builds. "The shared branch" is a copy of its commit, tested in the same way.
+
+**What passes**
+
+- `const_funcs.txt` has five new cases: constants that are too much work, each with one warning and none for those that need them; the same with functions of traits; `(?i)é(` and `(?i)ж(`; and the three functions of numbers.
+- The completion has seven new places. `evaluate.rs` computes `"straße éÿ жё".upper()`, and leaves a Georgian letter alone.
+- For all 480 characters whose case is computed ahead now, `upper`, `lower` and `is_letter` are the same in Rust and in Node (Unicode 17). I compared them once, there is no test for it.
+- `mosaic_ir`, `mosaic_lsp`, `mosaic_fuzz`; `library` and `blocks` of `mosaic_interp --features check`; `tests` and `library` of `mosaic_js`; `blocks_of_the_library` of `mosaic_c`, with one thread.
+- `mosaic check` for the 42 programs and packages in `examples` and `site`: no error, and none has the new warning.
+- Clippy for `mosaic_ir`, `mosaic_check` and `mosaic_lsp`. `spec/check_grammar.py`, `spec/diagnostics.py --check`, `spec/properties.py --check`. `mosaic fmt --check` for `numbers.mos`.
+
+RED
 
 ## Questions
 
@@ -66,6 +78,9 @@ Running.
 - `int.pow` says that the exponent must not be negative. It gives 1 then: `2.pow(-1)`.
 
 I changed none of the three, because programs could see it.
+
+- In `mosaic_fuzz` I changed how random programs use `pow`: the number before the dot is at most 215 now. A power of constants that is too large is a mistake since today, and the test for random interfaces came upon one. So these programs no longer try a power that stops while they run.
+- Clippy with `-D warnings` has something against `crates/mosaic_fuzz/src/shrink/text.rs:77`, `.map_or(i, |close| close)`. It isn't from me, and I left it.
 
 ## To go on
 The tests, and what they find.
