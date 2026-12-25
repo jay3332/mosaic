@@ -670,7 +670,8 @@ impl Canvas<'_> {
         shader: &PixelShader,
     ) {
         let visible = self.visible(&computed.rect);
-        if visible.is_empty() {
+        let opacity = (computed.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        if visible.is_empty() || opacity == 0 {
             return;
         }
         let m = self.r.state.m;
@@ -719,7 +720,7 @@ impl Canvas<'_> {
                 kind: ink::EXTRA,
                 record,
                 extra: Extra::Run(number),
-                ..Ink::color(u32::MAX)
+                ..Ink::color(0x0101_0101 * u32::from(opacity))
             };
             let clip = self.r.state.clip.at(&visible);
             self.quad_with(visible, &cover, &ink, clip, 0, combine);

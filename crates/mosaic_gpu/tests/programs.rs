@@ -10,8 +10,8 @@ mod shader;
 use common::{Difference, compare};
 use mosaic_gpu::Gpu;
 use mosaic_paint::{
-    Affine, Backdrop, Color, Computed, IRect, Painter, PixelShader, Pixmap, Point, Rect, Renderer,
-    png,
+    Affine, Backdrop, Color, Computed, IRect, Painter, PixelShader, Pixmap, Point, Rect, Reference,
+    Renderer, png,
 };
 use mosaic_shader::{Number, OnStop, Pixel, Stop};
 use programs::{BLUE, FUNCTIONS, Function, HEIGHT, WIDTH, background};
@@ -169,7 +169,7 @@ fn without_a_shader_the_picture_is_the_same() {
             p.transform(&Affine::rotate(30.0).around(Point::new(160.0, 120.0)));
             let rect = Rect::new(50.0, 60.0, 180.0, 130.0);
             let reference = |at: Point, behind: &Backdrop| (places.reference)(at, rect, behind);
-            let mut computed = Computed::new(rect, &reference);
+            let mut computed = Computed::new(rect, Reference::Shared(&reference));
             computed.shader = shader;
             computed.values = &places.values;
             p.computed(&computed);
