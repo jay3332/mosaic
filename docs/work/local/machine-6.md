@@ -1,6 +1,6 @@
 # A sixth machine
-Status: working
-Updated: 2026-12-25 20:39 UTC
+Status: off
+Updated: 2026-12-25 20:40 UTC
 Paths: docs/work/local/machine-6.md
 
 ## Done
@@ -47,8 +47,8 @@ At the end of 25 December, by [the rules of the board](../board.md#how-to-hand-o
 | Branch | Last commit | State | Goes on |
 | --- | --- | --- | --- |
 | `local/library-4` | `626663d96` | `ready`. `Site` passes, and what is red in `CI` and in `Whole` is red on the shared branch too | The cloud joins it, or better the next one |
-| `local/library-4-joined` | `a6280e8e2` | `ready`. **The same with the shared branch of 20:20 (`004da028f`) taken in**, so that nobody else has to: 34 files collided. [Its report](library-4.md) on that branch says how each was decided, and which two tests are red only in the joined state | The cloud, in place of `library-4` |
-| `local/pages-2` | `589493b7e` or newer | `ready`, on top of `library-4-joined`. All jobs of `Whole` ran twice, and what was ours is corrected | The seventh, who has it as it was at 20:13 in `local/pages-2-join` |
+| `local/library-4-joined` | `1e483e21f` | `handed over`: finished, to be joined. **The same with the shared branch of 20:20 (`004da028f`) taken in**, so that nobody else has to: 34 files collided. [Its report](library-4.md) on that branch says how each was decided, and which two tests are red only in the joined state | The cloud, in place of `library-4` |
+| `local/pages-2` | `f59c95500` | `handed over`: finished but for four steps, on top of `library-4-joined`. All jobs of `Whole` ran twice, and what was ours is corrected. The last run, [51844074794](https://github.com/jay3332/mosaic/actions/runs/51844074794), was still going when all work was stopped: look at its `Native`, which nobody has seen pass since the shared branch of 20:00 | The seventh, who has it as it was at 20:13 in `local/pages-2-join` |
 | `local/pages-contents`, `local/pages-files`, `local/pages-paths` | `cce6125a2`, `fe35a5261`, `cce5459f5` | All of it is in `pages-2`, with the second look at each | Nobody |
 | `local/library-2-*`, `local/pages-code`, `local/pages-markdown`, `local/lib4-trial` | | Earlier states of parts. What they had is in `library-4` and in `pages-2`, in a later form | Nobody |
 | `local/*-whole` of `lib4`, `library-3` and `pages` | | Only for a run of all tests. Nothing in them is missing elsewhere | Nobody |
@@ -75,3 +75,6 @@ Open work that has no branch yet:
 - `UPDATE=1` of the test `golden` also writes down what is wrong on the shared branch at that time. Look at each case first.
 - A second person who hadn't built a part found mistakes in every one of them, after all tests had passed. For the last two of `pages-2` that was about 20 commits.
 
+Nothing runs on this machine any more, and it has no agents and no timers.
+
+Status: off
