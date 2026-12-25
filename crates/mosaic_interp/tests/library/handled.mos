@@ -32,14 +32,21 @@ component App {
 
 test "a component knows which events are handled" {
   let view = render App()
-  expect view.text() == "alone\nclosed\nBack\nwith back\nclosed\nBack\nwith nothing to do\nclosed\npage\nOpen\nBack\npage\nOpen\nlog: "
+  expect view.text == "alone closed\nBack with back closed\nBack with nothing to do closed\npage Open\nBack page Open\nlog: "
 }
 
 test "in a test, only what the test handles counts" {
-  expect (render Title("a")).text() == "a\nclosed"
-  var backs = 0
-  let view = render Title("a", on back => backs += 1)
-  expect view.text() == "Back\na\nclosed"
-  view.find(.button, "Back").click()
-  expect backs == 1
+  expect (render Title("a")).text == "a closed"
+  expect (render Title("a", on back { })).text == "Back a closed"
+}
+
+test "what goes on goes to the one who listens" {
+  let view = render App()
+  let backs = view.find_all(.button).filter(b => b.text == "Back")
+  expect backs.count == 3
+  backs[0].click()
+  backs[1].click()
+  backs[2].click()
+  view.find_all(.button).filter(b => b.text == "Open")[0].click()
+  expect view.text.ends_with("log: bp3")
 }

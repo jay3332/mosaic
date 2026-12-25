@@ -196,7 +196,8 @@ test "parts of cases have defaults" {
   let made = Piece.heading("One")
   expect made is .heading("One", "", _) && made == .heading("One", number: "", at: [1, 2]) && made != .heading("One", "1")
   expect Piece.more() == .more(next: .line("last", 3), far: 4)
-  expect json.decode<Piece>("{\"line\":{}}").error?.path == "line.0"
+  let missing = match json.decode<Piece>("{\"line\":{}}") { case ok(_) => ""  case error(e) => e.path }
+  expect missing == "line.0"
 }
 
 // These are compared for many arguments, by the tests of the generators.
