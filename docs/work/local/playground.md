@@ -1,6 +1,6 @@
 # Playground
 Status: working
-Updated: 2026-12-25 05:03 UTC
+Updated: 2026-12-25 05:07 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: small commits in `mosaic_check`, `mosaic_tools` and `mosaic_locale`, see *For others*
 
 ## Done
@@ -54,6 +54,8 @@ Plain HTML, CSS and JavaScript in `playground/`, without packages. [`playground/
 **Is a text field good enough for 2,000 lines?** Yes. What wasn't: the undo of the browser, which took 5.2 s to replace 2,000 lines, and a copy with all lines, which cost 19 ms for each key. So undo is our own, and the copy only has the lines that can be seen. With 10,000 lines Enter becomes slow (about 0.1 s). Long lines don't wrap.
 
 ## To go on
+
+**Join this first:** on the shared branch as of `47f2c00`, `mosaic_play` doesn't compile with the feature `show`, because `mosaic_interp::Options` has got a field `shaders`. `b5b9b04` on this branch ("Save unfinished work") is one line and corrects it, and all tests of the crate pass with it. Nothing on the shared branch builds this feature, so nobody saw it: `cargo test -p mosaic_play --features show` should run with the other tests.
 
 For whoever takes over. Nothing is half done: everything that is said under *Done* is on the branch, and was tested as it says. No test is red because of this branch.
 
