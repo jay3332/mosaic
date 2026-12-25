@@ -134,6 +134,29 @@ pub fn path_to(module: &Module, name: Span) -> Option<Vec<Node<'_>>> {
     None
 }
 
+/// The nodes around a place, from the outermost to the smallest.
+pub fn around(module: &Module, place: Span) -> Vec<Node<'_>> {
+    let is_around = |node: &Node| node.span().is_none_or(|span| span.contains_span(place));
+    let items = module.items.iter().map(|item| (0, Node::Item(item)));
+    let mut todo: Vec<(usize, Node)> = items.filter(|(_, node)| is_around(node)).collect();
+    let mut path = Vec::new();
+    let mut best = Vec::new();
+    while let Some((depth, node)) = todo.pop() {
+        path.truncate(depth);
+        path.push(node);
+        // One without a place can be a wrong way.
+        if node.span().is_some() && path.len() > best.len() {
+            best.clone_from(&path);
+        }
+        parts(node, &mut |part| {
+            if is_around(&part) {
+                todo.push((depth + 1, part));
+            }
+        });
+    }
+    best
+}
+
 pub trait ContainsSpan {
     fn contains_span(self, other: Self) -> bool;
 }
@@ -529,7 +552,9 @@ fn member<'a>(member: &'a Member, v: Visitor<'_, 'a>) {
             idents(needs, v);
             v(Node::Block(body));
         }
-        MemberKind::Semantics(args) | MemberKind::Page(args) => args.iter().for_each(|arg| v(Node::Arg(arg))),
+        MemberKind::Semantics(args) | MemberKind::Page(args) => {
+            args.iter().for_each(|arg| v(Node::Arg(arg)))
+        }
         MemberKind::Func(func) => v(Node::Func(func)),
         MemberKind::Spec(it) => spec(it, v),
         MemberKind::View(stmt) => v(Node::Stmt(stmt)),

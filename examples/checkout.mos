@@ -1,6 +1,6 @@
 //! A flow whose states and transitions are proved.
 
-struct Order { number: string }
+export struct Order { number: string }
 enum PayError {
   case declined
   case offline

@@ -1,7 +1,7 @@
 //! `mosaic mcp` and `mosaic skills`
 
 use std::env;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind, IsTerminal};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 
@@ -25,6 +25,11 @@ pub fn mcp(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     if key.is_some() {
         let failure = Failure::usage("`--key` is a part of the address that `--http` serves at");
         return Err(failure.hint("Write both: `mosaic mcp --http 8000 --key <word>`."));
+    }
+    if io::stdin().is_terminal() {
+        output.note(
+            "This waits for a coding agent, which starts it by itself. `mosaic help mcp` says how. Ctrl+C stops it.",
+        );
     }
     match mosaic_mcp::run(project) {
         Ok(()) => Ok(Exit::Fine),

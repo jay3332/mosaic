@@ -14,7 +14,7 @@
 //!   nothing.
 //!
 //! There is no `?:`, and `&&` and `||` have nothing on their right that does more than compute: in older HLSL both sides always run. What was
-//! compared with floating-point numbers is negated as `(x == false)`: see `not` in `lower/ops.rs`.
+//! compared with floating-point numbers is negated as `((uint(x) ^ 1u) != 0u)`: see `not` in `lower/ops.rs`.
 
 /// A language that graphics cards are programmed in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
