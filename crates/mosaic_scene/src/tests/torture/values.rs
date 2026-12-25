@@ -236,7 +236,11 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
         P::StrokeWidth => f(r.below(4) as f32),
         P::Columns => Value::Tracks(Rc::new(match r.below(3) {
             0 => Tracks::Count(r.below(5)),
-            1 => Tracks::Fit(10.0 + r.below(60) as f32),
+            1 => Tracks::Fit {
+                min: 10.0 + r.below(60) as f32,
+                most: r.below(4),
+                fills: r.below(2) == 0,
+            },
             _ => Tracks::List(vec![Extent::Px(30.0), Extent::Fill(1.0), Extent::Hug]),
         })),
         P::Shadow => {
