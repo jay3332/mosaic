@@ -46,7 +46,6 @@ Nothing is half done. What fails on the shared branch `cbee095` and was left: `e
 ## For others
 
 - All tests of the library in `mosaic_js` failed because of `zone_offset`: Node used the time zone of the computer, and for a moment that no calendar has, such as infinity, `utcOffset` gave NaN and not 0. The tests run in UTC now, and `utcOffset` gives 0. All pass.
-- `test_host.rs` in `mosaic_rt` gives `items` the new kind of ranges; the crate didn't compile with `test-host`.
 - `local/pictures` changes `mosaic.h` too and still has `MOS_INTERFACE` 5. Whoever joins both takes 7.
 - `mosaic_preview` and `mosaic_play` know the new requests. In a preview, `files.changed` looks at the file four times a second, `storage.changed` never comes, because nobody else has the texts of a preview, and `share.send` gives `.cancelled`. The page of the playground has no files.
 - **The owner wants hot reload and a live preview in editors for certain** (25 December). Both are in the design and on the board. `mosaic-preview` (`local/preview`) reloads on each save already, and `mosaic/preview` of the language server is still unanswered while the editors have a command for it.
