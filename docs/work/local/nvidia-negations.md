@@ -41,7 +41,7 @@ with nothing to do if it is true, before loops that a compiler has to jump over)
 
 | How the comparison is written | NVIDIA 580.159.04 | Mesa 23.2.1 | Mesa 26.2.4 |
 | --- | --- | --- | --- |
-| `a < b` | **wrong** in 13 uses: `!X`, `if (!X)`, `!X \|\| Y`, stored, passed on, a loop's end, `if (X) { } else { … }`; `!(a != b)` has 16 bits | **wrong** in `min`, `max`, `clamp` | **wrong** in 17 uses: every negation, `X ? 0 : 1`, `else`, early returns, `1.0 - float(X)` |
+| `a < b` | **wrong** in 13 uses: `!X`, `if (!X)`, `!X \|\| Y`, stored, passed on, a loop's end, `if (X) { } else { … }`; `!(a != b)` has 16 bits | **wrong** in `min`, `max`, `clamp` | **wrong** in 17 uses: `!X`, `X == false`, `X ? 0 : 1`, `else`, early returns, a loop's end, `1.0 - float(X)` |
 | `precise bool r = a < b; return r;` in a function | **wrong**, as without | right | right |
 | The same, and `return uint(r) != 0u;` | right | not tried | right, but refused in `300 es` |
 | `uint(a < b) != 0u` | right | **wrong** in `min`, `max`, `clamp` | **wrong** |
