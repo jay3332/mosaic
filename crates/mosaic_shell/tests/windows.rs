@@ -867,7 +867,7 @@ fn many_forms_go_both_ways() {
 fn many_forms_go_to_dot_net_and_back() {
     let _alone = alone();
     if in_wine() {
-        eprintln!("skipped: Wine has no .NET");
+        left_out("Wine has no .NET");
         return;
     }
     let run = |script: &str| {
@@ -1692,7 +1692,7 @@ fn system_window(name: &str) -> Option<RECT> {
 fn notifications_have_numbers() {
     let _alone = alone();
     if in_wine() {
-        eprintln!("skipped: Wine has no notifications");
+        left_out("Wine has no notifications");
         return;
     }
     let mut d = Desktop::start(&[("PROBE_TOLD", "1")]);
@@ -1725,7 +1725,9 @@ fn notifications_have_numbers() {
     let clicked = ["notice Notification(RequestId(1), Clicked)"];
     if d.probe.wait(&clicked, Duration::from_secs(5)).is_none() {
         screen("toast-clicked");
-        eprintln!("skipped: no notification was found to click at {place:?}");
+        left_out(format_args!(
+            "no notification was found to click at {place:?}"
+        ));
     }
     press(VK_ESCAPE);
     d.probe.tell("notify Third|text");
