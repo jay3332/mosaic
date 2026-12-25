@@ -54,7 +54,7 @@ None that are open. These were answered on the board:
 2. The titles of notes stay English until the library is translated, 32 levels are enough, and the tables of 17 languages are all right.
 3. A member can be called like a group of tokens. `code.keyword` is the token if the group has one with that name, and otherwise the member is meant, also for `code` alone.
 4. The colors of the group `code` are checked like the `text` colors: 4.5 on every surface. It goes for those that `Base` has. What a theme adds to the group can be anything, such as a ground.
-5. `Code` gets `direction: .left_to_right` once `texts` has it.
+5. `Code` runs from left to right everywhere, with `text_direction: .left_to_right` of `texts`. On a page that runs from the right, its lines begin on the left of the block, and a long one is first seen from its beginning.
 
 ## For others
 
@@ -68,6 +68,7 @@ None that are open. These were answered on the board:
 - **`mosaic_prove`, its tests**: `tests/locale.rs` finds the functions that it asks about only in its own program, in a commit of its own.
 - **`mosaic_c`**: a function that hands itself on, such as `all.map(shown)` inside of `shown`, gave C that no compiler takes, if somebody used it as a value before it was called: `use of undeclared identifier 'f_shown_value'`. The value was named in a body that stood before it. The function comes first now, in `crates/mosaic_c/src/file.rs`, in a commit of its own, with functions in `tests/std.mos` that do it alone and in a circle.
 - **`mosaic_syntax`**: when a list or map at the top level had lost its `[`, each of its lines got a message of its own, 109 in `examples/ports/glow/src/escapes.mos`. Only its first entry gets one now, in a commit of its own, with two cases in `tests/golden/mistakes.txt`. The test `one_sign_less` had found it in the long tables of `code` and `markdown`.
+- **`mosaic_js`**: `stick_to_end` only knew the way down in browsers, while the scene goes to the end along each axis. A `Scroll` that goes sideways follows its end now, also from right to left: `stickToEnd` in `crates/mosaic_js/runtime/src/scroll.js`, in a commit of its own. The page `tests/from_the_right` shows it with two blocks of code.
 - **Whoever adds a word to the language** adds it to `std/ui/code.mos`, too.
 
 ## Findings
