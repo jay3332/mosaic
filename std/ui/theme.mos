@@ -121,6 +121,18 @@ export theme Base {
     data_6: Color = data(5)
   }
 
+  /// Parts of programs, as `Code` shows them with a `language`.
+  code {
+    word: Color = if look.dark { tone(plain(0.76, 0.95), 0.13) } else { tone(plain(0.47, 0.215), 0.18) }
+    name: Color = if look.dark { tone(0.88, 0.05) } else { tone(0.33, 0.09) }
+    type: Color = if look.dark { beside(-60.0, 0.82, 0.09) } else { beside(-60.0, 0.43, 0.09) }
+    text: Color = if look.dark { beside(-110.0, 0.80, 0.12) } else { beside(-110.0, 0.44, 0.11) }
+    number: Color = if look.dark { beside(65.0, 0.80, 0.11) } else { beside(65.0, 0.46, 0.16) }
+    comment: Color = color.text_muted
+    sign: Color = color.text.mix(color.text_muted, 60%)
+    plain: Color = color.text
+  }
+
   /// Between and around things. Related things are close, and unrelated things are far.
   space {
     xxs: px = 2px
@@ -217,6 +229,9 @@ export theme Base {
   func neutral(lightness: float, chroma: float) -> Color = oklch(lightness, chroma * look.tint, look.hue)
   func tone(lightness: float, chroma: float) -> Color =
     oklch(lightness, chroma * look.vividness, look.accent_hue)
+  /// A color whose hue is as far as this from that of the accent.
+  func beside(turn: float, lightness: float, chroma: float) -> Color =
+    oklch(lightness, chroma * look.vividness, (look.accent_hue + turn + 360.0) % 360.0)
   func soft(hue: float, vividness: float = 1.0) -> Color =
     if look.dark { oklch(0.285, 0.05 * vividness, hue) } else { oklch(0.95, 0.035 * vividness, hue) }
   func on_soft(hue: float, vividness: float = 1.0) -> Color =
