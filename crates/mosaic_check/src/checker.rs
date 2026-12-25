@@ -394,10 +394,8 @@ impl<'a> Checker<'a> {
         self.declare_theme_uses();
         self.bodies();
         self.theme_values();
-        self.used_code();
         self.component_bodies();
         self.apps_and_tests();
-        self.used_code();
         if self.is_stopped() {
             return None;
         }
@@ -408,6 +406,8 @@ impl<'a> Checker<'a> {
     /// Does the rest, which is about the whole program. `None` if it was stopped.
     pub fn finish(mut self) -> Option<Looked> {
         let steps: [fn(&mut Self); _] = [
+            // The library has no mistakes, so nobody has to wait for its code to hear about their own.
+            Self::used_code,
             Self::components_of_functions,
             Self::finish_themes,
             Self::finish_specs,
