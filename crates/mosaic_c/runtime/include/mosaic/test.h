@@ -6,6 +6,7 @@
 #define MOSAIC_TEST_H
 
 #include "inst.h"
+#include "work.h"
 
 typedef mos_inst *mos_service;  // a service as a value. It lives until the test ends, so nobody counts its owners
 typedef uint32_t mos_test_view; // the number of a window
@@ -45,6 +46,7 @@ typedef struct mos_tests {
   uint32_t clock;                              // the number of the service that tells the time
   const mos_kind *test_clock;                  // the implementation that tests move, or null
   double (*clock_starts)(const mos_inst *clock); // the time that it has at first
+  double (*clock_works)(const mos_inst *clock);  // how long everything takes that runs in the background
   int32_t (*random_seed)(const mos_inst *random);
   const char *language; // the first one of the program
 } mos_tests;
@@ -129,6 +131,13 @@ void mos_test_clock_advance(const mos_inst *clock, double ms, mos_at at);
 void mos_test_clock_sleep(mos_op *op, const mos_inst *clock, double ms);
 void mos_test_clock_frame(mos_op *op, const mos_inst *clock);
 double mos_test_random(const mos_inst *random);
+
+// Work in the background of something that `owner` does. It arrives when nothing else is left to do, or as much later as the TestClock around `owner` says.
+mos_task *mos_test_work(mos_inst *owner, const mos_work_kind *kind, mos_fn *given);
+mos_task *mos_test_work_wait(mos_inst *owner);
+// Waits until the TestClock around `owner` has gone on by `ms`. For ever if there is none, because then no time passes.
+mos_task *mos_test_wait(mos_inst *owner, double ms);
+bool mos_test_work_on(void); // lets the first one arrive that waits for no time. False if there is none
 
 // Values for people, as they would be written in a program. Each adds to the string at `to`.
 void mos_tell(mos_str *to, const char *text);

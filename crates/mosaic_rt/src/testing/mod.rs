@@ -63,6 +63,8 @@ pub(crate) struct Tests {
     clock: u32,
     test_clock: *const c_void,
     clock_starts: Option<unsafe extern "C" fn(*const Inst) -> f64>,
+    /// Only the core asks for it.
+    clock_works: Option<unsafe extern "C" fn(*const Inst) -> f64>,
     random_seed: Option<unsafe extern "C" fn(*const Inst) -> i32>,
     language: *const c_char,
 }
@@ -88,6 +90,7 @@ unsafe extern "C" {
     fn mos_test_clock_of(window: *const Frame) -> *const Inst;
     fn mos_test_clock_for(window: *mut Frame) -> *const Inst;
     fn mos_test_leave();
+    fn mos_test_work_on() -> bool;
     fn mos_stop(code: *const c_char, message: *const c_char, bytes: usize, at: At) -> !;
 }
 
@@ -257,6 +260,9 @@ fn endless<T>(message: &str) -> Result<T, Trap> {
     Err(Trap::new(Code::TurnEndless, message))
 }
 
+const ONE_AFTER_THE_OTHER: &str =
+    "the program starts one operation after the other, without an end";
+
 /// Lets the program go on until it has nothing to do. True if there was something.
 fn do_what_is_left() -> Result<bool, Trap> {
     let (mut frames, mut answers) = (0, 0);
@@ -266,7 +272,7 @@ fn do_what_is_left() -> Result<bool, Trap> {
             answers += 1;
             frames = 0;
             if answers > MOMENTS {
-                return endless("the program starts one operation after the other, without an end");
+                return endless(ONE_AFTER_THE_OTHER);
             }
             continue;
         }
@@ -275,6 +281,17 @@ fn do_what_is_left() -> Result<bool, Trap> {
         // Services can have a `mount` too.
         // SAFETY: no turn runs.
         if open.is_empty() && !busy(|| unsafe { mos_mounted() }) {
+            // Works in the background arrive after everything else that is known at once.
+            // SAFETY: as before.
+            if busy(|| unsafe { mos_test_work_on() }) {
+                crate::host::turn_is_over();
+                answers += 1;
+                frames = 0;
+                if answers > MOMENTS {
+                    return endless(ONE_AFTER_THE_OTHER);
+                }
+                continue;
+            }
             return Ok(frames + answers > 0);
         }
         frames += 1;

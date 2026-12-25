@@ -108,6 +108,36 @@ impl Cx<'_> {
         ));
     }
 
+    /// `T_work_kind`: how works in the background with a function of this type run.
+    pub(crate) fn define_work(&self, out: &mut Pieces, function: TyId) {
+        let Repr::Fn { ret, .. } = &self.layouts.get(function).repr else {
+            return;
+        };
+        let mut needs = Needs::default();
+        let name = self.ty(&mut needs, function).to_owned();
+        let call = format!("(({name})work)->call(({name})work)");
+        let (body, kind) = if self.is_unit(*ret) || self.is_never(*ret) {
+            let body = format!("  MOS_UNUSED(result);\n  {call};\n");
+            (body, format!("MOS_WORK_KIND_VOID({name}_work)"))
+        } else {
+            let result = self.ty(&mut needs, *ret).to_owned();
+            let drop = if self.layouts.get(*ret).counted {
+                needs.add(Item::ResultDrop(self.layouts.base(*ret)));
+                self.result_drop_name(*ret)
+            } else {
+                "NULL".into()
+            };
+            let body = format!("  *({result} *)result = {call};\n");
+            let kind = format!("MOS_WORK_KIND({result}, {drop}, {name}_work)");
+            (body, kind)
+        };
+        out.need_all(self, &needs);
+        out.push(&format!(
+            "static void {name}_work(mos_fn *work, void *result) {{\n{body}}}\n\
+             static const mos_work_kind {name}_work_kind = {kind};\n"
+        ));
+    }
+
     /// `T_each_kind`: how `map_async` calls a function of this type.
     pub(crate) fn define_map_async(&self, out: &mut Pieces, function: TyId) {
         let Repr::Fn { params, ret, .. } = &self.layouts.get(function).repr else {
@@ -220,6 +250,30 @@ impl<'p> Fun<'_, 'p> {
         }
     }
 
+    /// `in_background(work)`. In a test, the clock around the code says how long it takes.
+    fn start_work(&mut self, work: &'p Expr, e: &'p Expr) -> Option<(String, Fx)> {
+        let val = self.wanted(work, Want::Own);
+        if self.is_dead {
+            return None;
+        }
+        let function = self.cx.layouts.base(work.ty);
+        self.need(Item::Work(function));
+        let kind = format!("{}_work_kind", self.cx.layouts.name(function));
+        let host = self.host;
+        let start = if !self.cx.options.tests {
+            "mos_background(".to_owned()
+        } else if let Some(owner) = host.task_owner(self, e) {
+            format!("mos_test_work({owner}, ")
+        } else {
+            self.problem(e.span, "this needs a component");
+            return None;
+        };
+        let fx = (val.fx.and(self.cx.value_fx(function)))
+            .and(STOPS)
+            .and(ACTS);
+        Some((format!("{start}&{kind}, (mos_fn *){})", val.at(14)), fx))
+    }
+
     /// Starts an async function of the library.
     pub(crate) fn start_intrinsic(
         &mut self,
@@ -255,6 +309,9 @@ impl<'p> Fun<'_, 'p> {
                 out.unwrap_or("NULL")
             );
             return Some((text, fx));
+        }
+        if name == crate::background::WORK {
+            return self.start_work(&args[0], e);
         }
         if name == "clock.sleep" {
             let time = self.wanted(&args[0], Want::Lent);

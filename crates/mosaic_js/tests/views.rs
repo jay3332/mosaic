@@ -88,7 +88,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
     "crates/mosaic_interp/tests/library/background.mos",
     "crates/mosaic_interp/tests/library/arrivals.mos",
-    "crates/mosaic_js/tests/programs/works.mos",
+    "crates/mosaic_c/tests/programs/works.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",

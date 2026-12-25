@@ -389,8 +389,9 @@ impl<'c, 'p> Views<'c, 'p> {
             out.need(cx, Item::Inst(plan.id));
             out.need(cx, Item::Frame(plan.id, 0));
             let starts = self.own_value(out, plan, "at", ".ms", "double", "0");
+            let works = self.own_value(out, plan, "work", "", "double", "0");
             format!(
-                ", .clock = {}, .test_clock = &{}_kind, .clock_starts = {starts}",
+                ", .clock = {}, .test_clock = &{}_kind, .clock_starts = {starts}, .clock_works = {works}",
                 service.0, plan.name
             )
         });

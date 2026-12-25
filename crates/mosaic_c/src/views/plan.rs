@@ -281,6 +281,8 @@ pub(crate) struct LoadPlan {
     pub name: String,
     pub inputs: Vec<CellId>,
     pub waits: bool,
+    /// A run that is outdated may still arrive, for a while.
+    pub only_computes: bool,
 }
 
 #[derive(Clone, Copy, Debug)]

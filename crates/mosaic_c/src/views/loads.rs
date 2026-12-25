@@ -4,7 +4,7 @@ use mosaic_ir::CellKind;
 
 use super::frame::Writer;
 use super::inst::{links_of, provides};
-use super::plan::Provides;
+use super::plan::{LoadPlan, Provides};
 use super::site::Site;
 use super::text::{Text, not};
 use crate::code::value::Fx;
@@ -92,25 +92,23 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         for load in &plan.loads {
             let span = plan.comp.cells[load.cell].span;
             let cell_field = &plan.cells[load.cell].field;
-            let mut tests = vec![format!("self->reload_{cell_field}")];
-            if load.waits {
-                tests.push(format!("!self->{}_started", load.name));
-            }
-            for (i, cell) in load.inputs.iter().enumerate() {
-                let ty = plan.comp.cells[*cell].ty;
-                let now = site.read_text(&mut t, *cell);
-                let old = format!("self->{}_for_{i}", load.name);
-                let same = cx.op(&mut t.needs, Op::Unchanged, ty, &old, &now);
-                tests.push(not(&same));
-            }
+            let any = self.is_due(&mut t, &site, load);
             let start = self.named(&format!("{}_start", load.name));
-            let body = t.aside(1, |t| {
+            let mut body = t.aside(1, |t| {
                 t.line(&format!("mos_due_load({});", cx.at(span)));
                 t.line(&format!("{start}(self);"));
                 t.line("started = true;");
             });
+            if load.only_computes {
+                let begins = format!(
+                    "if (self->reload_{cell_field} || !mos_may_go_on(&self->{0}_late, &self->inst, &self->{0}_run, {1:?}))",
+                    load.name,
+                    mosaic_ir::OUTDATED_FOR
+                );
+                let inner = body;
+                body = t.aside(1, |t| t.braces(&begins, &inner));
+            }
             let size = if load.waits { "self->has_size && " } else { "" };
-            let any = tests.join(" || ");
             t.braces(
                 &if size.is_empty() {
                     format!("if ({any})")
@@ -119,9 +117,29 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 },
                 &body,
             );
+            if load.only_computes {
+                t.line(&format!("else mos_is_current(&self->{}_late);", load.name));
+            }
         }
         t.line("return started;");
         t
+    }
+
+    /// Whether an `async computed` has to run again: its inputs aren't what they were, or somebody asks for it.
+    fn is_due(&self, t: &mut Text<'v, 'c, 'p>, site: &Site<'v, 'c, 'p>, load: &LoadPlan) -> String {
+        let (plan, cx) = (self.plan, self.views.cx);
+        let mut tests = vec![format!("self->reload_{}", plan.cells[load.cell].field)];
+        if load.waits {
+            tests.push(format!("!self->{}_started", load.name));
+        }
+        for (i, cell) in load.inputs.iter().enumerate() {
+            let ty = plan.comp.cells[*cell].ty;
+            let now = site.read_text(t, *cell);
+            let old = format!("self->{}_for_{i}", load.name);
+            let same = cx.op(&mut t.needs, Op::Unchanged, ty, &old, &now);
+            tests.push(not(&same));
+        }
+        tests.join(" || ")
     }
 
     /// For each `async computed` the function that starts it, and the one that takes the result.
@@ -152,6 +170,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             } else {
                 format!("{c_type}value = *({c_type}*)result;")
             });
+            if load.only_computes {
+                t.line(&format!("mos_is_current(&self->{}_late);", load.name));
+                let any = self.is_due(&mut t, &site, load);
+                t.line(&format!("bool is_outdated = {any};"));
+            }
             t.code(&site, call, &mut |f| {
                 use crate::code::value::{Own, Val};
                 let layouts = &cx.layouts;
@@ -163,10 +186,26 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     };
                     (ty, own)
                 };
-                let store = |f: &mut crate::code::Fun<'_, 'p>, case: u32, val: Val| {
-                    let made = f.variant_of(case, vec![val], cell.ty);
-                    let set = cx.set(&mut f.needs, cell.ty, &place, &made.text);
-                    f.stmt(&set, made.fx);
+                let store = |f: &mut crate::code::Fun<'_, 'p>, case: u32, val: Val, ty| {
+                    let set = |f: &mut crate::code::Fun<'_, 'p>, val: Val| {
+                        let made = f.variant_of(case, vec![val], cell.ty);
+                        let set = cx.set(&mut f.needs, cell.ty, &place, &made.text);
+                        f.stmt(&set, made.fx);
+                    };
+                    if !load.only_computes {
+                        return set(f, val);
+                    }
+                    // One that is outdated is still loading, for what its inputs are now.
+                    let drop = cx.drop(&mut f.needs, ty, &val.text);
+                    let ((), good) = f.inside(|f| {
+                        f.enter();
+                        set(f, val);
+                        f.leave();
+                    });
+                    f.braces("if (!is_outdated)", &good);
+                    if let Some(drop) = drop {
+                        f.line(&format!("else {drop};"));
+                    }
                 };
                 let ready = |f: &mut crate::code::Fun<'_, 'p>, text: &str, ty| {
                     let (_, own) = take(ty);
@@ -183,7 +222,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         is_place: true,
                         ..Val::one(vals, Fx::NONE).owned_by(own)
                     };
-                    store(f, 2, val);
+                    store(f, 2, val, ty);
                 };
                 if !*fallible {
                     ready(f, "value", result);
@@ -212,7 +251,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         is_place: true,
                         ..Val::one(format!("value.as.{}", names[1]), Fx::NONE).owned_by(own)
                     };
-                    store(f, 1, val);
+                    store(f, 1, val, err_ty);
                     f.leave();
                 });
                 f.braces(&format!("if (value.tag == {ok})"), &good);
@@ -221,6 +260,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let cells: Vec<_> = [load.cell].into_iter().chain(load.last).collect();
             if let Some(text) = plan.changed_all(&cells) {
                 t.line(&format!("{text};"));
+            }
+            if load.only_computes {
+                t.line("if (is_outdated) mos_changed(&self->inst, 0, 0);");
             }
             t.needs.add(Item::Inst(plan.id));
             let told = self.named(&format!("{}_told", load.name));
@@ -233,6 +275,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let mut t = Text::new(views);
             let cell_field = &plan.cells[load.cell].field;
             t.line(&format!("self->reload_{cell_field} = false;"));
+            if load.only_computes {
+                t.line(&format!("mos_is_current(&self->{}_late);", load.name));
+            }
             t.line(&format!("mos_run_stop(&self->{}_run);", load.name));
             let loading = views.loading(&mut t.needs, cell.ty);
             let set = cx.set(&mut t.needs, cell.ty, &place, &loading);

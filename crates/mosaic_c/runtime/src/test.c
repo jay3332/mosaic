@@ -84,23 +84,71 @@ mos_inst *mos_test_own(mos_inst *service) {
   return service;
 }
 
-const mos_inst *mos_test_clock_of(const mos_frame *window) {
+static const mos_inst *clock_in(const level *l) {
   const uint32_t number = mos_test_all->clock;
-  const level *l = &whole;
-  for (const level *k = levels; k; k = k->next)
-    if (k->main == window) l = k;
   const level *by = given_by(l, number) ? l : given_by(&whole, number) ? &whole : NULL;
   for (const mos_test_service *s = (by ? by : l)->services; s; s = s->next)
     if (s->number == number && s->usual == !by && s->made && s->made->frame.kind == mos_test_all->test_clock) return s->made;
   return NULL;
 }
 
-const mos_inst *mos_test_clock_for(mos_frame *window) {
+const mos_inst *mos_test_clock_of(const mos_frame *window) {
+  const level *l = &whole;
+  for (const level *k = levels; k; k = k->next)
+    if (k->main == window) l = k;
+  return clock_in(l);
+}
+
+// The clock around something, made now if nobody needed it yet.
+static const mos_inst *clock_around(mos_frame *f) {
   const uint32_t number = mos_test_all->clock;
   uint32_t pos = 0;
-  // One that nobody gives is made by generated code, and `motion: true` needs one that is given.
-  if (given_by(level_of(window, &pos), number) || given_by(&whole, number)) mos_test_use(window, 0, number, "clock", 0);
-  return mos_test_clock_of(window);
+  const level *l = level_of(f, &pos);
+  // One that nobody gives is made by generated code, and `motion: true` and works that take time need one that is given.
+  if (given_by(l, number) || given_by(&whole, number)) mos_test_use(f, 0, number, "clock", 0);
+  return clock_in(l);
+}
+const mos_inst *mos_test_clock_for(mos_frame *window) { return clock_around(window); }
+
+// Work in the background ----------------------------------------------------------------------------------------------
+
+// Those that wait for no time, in their order, linked by `ready_next`.
+static mos_task *works;
+
+static void work_dropped(mos_task *t) {
+  *t->ready_from = t->ready_next;
+  if (t->ready_next) t->ready_next->ready_from = t->ready_from;
+}
+
+static mos_task *wait_for_clock(const mos_inst *clock, double ms) {
+  static const mos_task_kind kind = MOS_OP_KIND_VOID;
+  mos_task *t = mos_op_new(&kind);
+  mos_test_clock_sleep(t, clock, ms);
+  return t;
+}
+mos_task *mos_test_wait(mos_inst *owner, double ms) {
+  static const mos_task_kind never = {sizeof(mos_task), 0, 0, NULL, NULL, NULL};
+  const mos_inst *clock = clock_around(&owner->frame);
+  return clock ? wait_for_clock(clock, ms) : mos_op_new(&never);
+}
+
+mos_task *mos_test_work_wait(mos_inst *owner) {
+  static const mos_task_kind kind = {sizeof(mos_task), 0, 0, NULL, work_dropped, NULL};
+  const mos_inst *clock = clock_around(&owner->frame);
+  double takes = clock ? mos_test_all->clock_works(clock) : 0;
+  if (takes > 0) return wait_for_clock(clock, takes);
+  mos_task *t = mos_op_new(&kind), **last = &works;
+  while (*last) last = &(*last)->ready_next;
+  *last = t, t->ready_from = last;
+  return t;
+}
+
+bool mos_test_work_on(void) {
+  mos_task *t = works;
+  if (!t) return false;
+  work_dropped(t);
+  mos_finished(t, NULL);
+  return true;
 }
 
 // Windows -------------------------------------------------------------------------------------------------------------

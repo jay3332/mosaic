@@ -66,7 +66,7 @@ impl Services {
         let plain = program
             .comps
             .iter_enumerated()
-            .filter(|(_, comp)| keeps_nothing(program, comp))
+            .filter(|(_, comp)| keeps_nothing(program, comp, tests))
             .map(|(id, _)| id.index())
             .collect();
         let mut services = Self {
@@ -208,10 +208,10 @@ impl Services {
     }
 }
 
-fn keeps_nothing(program: &Program, comp: &Component) -> bool {
+fn keeps_nothing(program: &Program, comp: &Component, tests: bool) -> bool {
     matches!(comp.kind, CompKind::Service)
-        // Tasks end with the instance that starts them.
-        && !comp.funcs.iter().any(|(_, func)| starts_tasks(program, *func))
+        // Tasks end with the instance that starts them, and in tests, works ask the clock around it.
+        && !comp.funcs.iter().any(|(_, func)| starts_tasks(program, *func, tests))
         && comp.cells.is_empty()
         && comp.events.is_empty()
         && comp.consumes.is_empty()
@@ -234,6 +234,19 @@ pub fn is_test_service(name: &str) -> bool {
         .any(|t| name.starts_with(t))
 }
 
+/// Whether an expression starts a work in the background, or is a tuple with one.
+fn has_work(program: &Program, e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Call(func, ..) => is_work(program, *func),
+        ExprKind::Tuple(all) => all.iter().any(|e| has_work(program, e)),
+        _ => false,
+    }
+}
+
+fn is_work(program: &Program, func: FuncId) -> bool {
+    matches!(&program.funcs[func].body, FuncBody::Intrinsic(name) if name.as_str() == crate::background::WORK)
+}
+
 /// Whether an expression calls an async function.
 pub fn is_async_call(program: &Program, e: &Expr) -> bool {
     match &e.kind {
@@ -253,9 +266,10 @@ pub fn is_async_call(program: &Program, e: &Expr) -> bool {
 }
 
 /// Whether a function, or one that it makes a value of, starts calls that it doesn't wait for.
-fn starts_tasks(program: &Program, func: FuncId) -> bool {
+fn starts_tasks(program: &Program, func: FuncId, tests: bool) -> bool {
     struct Starts<'p> {
         program: &'p Program,
+        tests: bool,
         found: bool,
         /// Those that were looked at or will be. Functions can give themselves to others.
         funcs: Vec<FuncId>,
@@ -264,6 +278,7 @@ fn starts_tasks(program: &Program, func: FuncId) -> bool {
         fn expr(&mut self, e: &Expr) {
             match &e.kind {
                 ExprKind::Await(of) => {
+                    self.found |= self.tests && has_work(self.program, of);
                     return match &of.kind {
                         ExprKind::Tuple(all) => all.iter().for_each(|e| read::walk_expr(self, e)),
                         _ => read::walk_expr(self, of),
@@ -278,6 +293,7 @@ fn starts_tasks(program: &Program, func: FuncId) -> bool {
     }
     let mut starts = Starts {
         program,
+        tests,
         found: false,
         funcs: vec![func],
     };
@@ -368,6 +384,9 @@ impl Visitor for Scan<'_> {
 impl Scan<'_> {
     fn call(&mut self, func: FuncId) {
         self.calls.push(func);
+        if self.split.all && is_work(self.program, func) {
+            (self.uses, self.needs_user) = (true, true);
+        }
         self.uses |= matches!(&self.program.funcs[func].body, FuncBody::Intrinsic(name) if works_on_instance(name.as_str()));
     }
 }
