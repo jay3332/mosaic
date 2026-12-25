@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { Preview } from './preview';
+import { Previews } from './preview';
 import { Server } from './server';
 import { CommandTasks } from './tasks';
 
@@ -8,12 +8,13 @@ let server: Server | undefined;
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('Mosaic', { log: true });
   const running = (server = new Server(output));
-  const preview = new Preview(running, vscode.Uri.joinPath(context.extensionUri, 'assets', 'icon.png'));
+  const previews = new Previews(context, running);
   context.subscriptions.push(
     output,
     running,
-    preview,
-    vscode.commands.registerCommand('mosaic.openPreview', (uri?: vscode.Uri) => preview.open(uri)),
+    previews,
+    vscode.commands.registerCommand('mosaic.openPreview', (uri?: vscode.Uri) => previews.open(uri)),
+    vscode.commands.registerCommand('mosaic.openAnotherPreview', (uri?: vscode.Uri) => previews.openAnother(uri)),
     vscode.commands.registerCommand('mosaic.restartServer', () => running.restart()),
     vscode.commands.registerCommand('mosaic.showOutput', () => output.show()),
     vscode.tasks.registerTaskProvider(CommandTasks.type, new CommandTasks()),

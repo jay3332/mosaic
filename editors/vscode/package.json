@@ -304,7 +304,7 @@
   },
   "scripts": {
     "build": "node esbuild.mjs",
-    "check": "tsc",
+    "check": "tsc && tsc -p panel",
     "package": "vsce package --no-dependencies",
     "test": "npm run check && npm run build && node --test test/*.test.mjs",
     "vscode:prepublish": "npm run check && node esbuild.mjs --production",

@@ -41,6 +41,7 @@ Three parts, and what they say to each other:
 
    | | |
    |---|---|
+   | `has_app` | Whether the program has an app, also while a component is shown: it is in the list then |
    | `choices.themes` | Names, those of the program first |
    | `choices.languages` | Tags, first the one that the texts in the code are in |
    | `choices.props` | `[{ name, type, kind, options, value, is_given, is_made_up }]`. `type` as in the language: `int`, `string?`. `kind` says what to choose it with: `bool`, `number`, `text`, `case` (one of `options`), or `json`. `value` is what it has, as `props` takes it, and isn't there if JSON can't say it, as for a function |
