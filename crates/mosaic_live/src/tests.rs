@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+use std::time::Duration;
 use std::{fs, process};
 
 use mosaic_base::obj;
@@ -13,6 +14,9 @@ use crate::place::{self, Places};
 use crate::wire;
 use crate::words::{Act, Hello, Lost, Moment, Pixels, Program, Question};
 use crate::{Connection, apps};
+
+/// Longer than anything here takes, also on a computer with much to do.
+const LONG: Duration = Duration::from_secs(600);
 
 /// A folder for one test, which is gone after it.
 struct Folder(PathBuf);
@@ -27,7 +31,7 @@ impl Folder {
     }
 
     fn places(&self) -> Places {
-        Places::only(&self.0)
+        Places::only(&self.0).patient(LONG)
     }
 }
 
@@ -370,6 +374,7 @@ mod on_unix {
         fs::write(&first.0, "").expect("there is nothing yet");
         let places = Places {
             folders: vec![first.0.clone(), second.0.clone()],
+            ..first.places()
         };
         let (door, _wakes) = open(&places, "Shop");
         assert_eq!(door.hello().number, 1);

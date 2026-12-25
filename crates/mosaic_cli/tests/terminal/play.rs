@@ -84,6 +84,7 @@ impl Play {
             let colors = if kind.bits == 24 { "truecolor" } else { "" };
             command.env("COLORTERM", colors);
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");
+            command.env("MOSAIC_LIVE", "off");
             if kind.bits == 4 {
                 command.env("TERM", "xterm-16color");
             }

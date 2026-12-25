@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use mosaic_base::json::Json;
 
 use crate::numbers;
+use crate::patience::Patience;
 use crate::place::{Listener, Places, Stream};
 use crate::wire;
 use crate::words::{Hello, Lost, Moment, Question, WORDS};
@@ -22,30 +23,8 @@ use crate::words::{Hello, Lost, Moment, Question, WORDS};
 const MOST: usize = 8;
 /// What a thread for a tool needs. It holds no answer on its stack.
 const STACK: usize = 256 << 10;
-
-/// How long a tool waits for a program that is busy.
-#[derive(Clone, Copy)]
-struct Times {
-    /// Until it begins with a question. After that nobody waits any more, and it is never asked.
-    begin: Duration,
-    /// From then on until there is an answer, besides what the question itself waits for.
-    answer: Duration,
-}
-
-const TIMES: Times = Times {
-    begin: Duration::from_secs(3),
-    answer: Duration::from_secs(15),
-};
-
-/// The most that a tool waits for an answer that comes, with some time for the way.
-pub(crate) fn longest(question: &Question) -> Duration {
-    TIMES.begin + TIMES.answer + own_wait(question) + Duration::from_secs(2)
-}
-
-fn own_wait(question: &Question) -> Duration {
-    let ms = question.wait.as_ref().map_or(0.0, |wait| wait.within);
-    Duration::try_from_secs_f64(ms / 1000.0).unwrap_or(Duration::from_secs(3600))
-}
+/// How long somebody may be there without a word. It takes the place of a tool.
+const SILENCE: Duration = Duration::from_secs(60);
 
 /// Where a program lets tools in. They can't find it any more when this is gone.
 pub struct Door {
@@ -58,7 +37,6 @@ struct Shared {
     state: Mutex<State>,
     /// Tells the program that there is something to do.
     wake: Box<dyn Fn() + Send + Sync>,
-    times: Times,
 }
 
 #[derive(Default)]
@@ -106,15 +84,6 @@ impl Door {
         hello: Hello,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        Self::with_times(places, hello, wake, TIMES)
-    }
-
-    fn with_times(
-        places: &Places,
-        hello: Hello,
-        wake: impl Fn() + Send + Sync + 'static,
-        times: Times,
-    ) -> io::Result<Self> {
         let mut hello = Hello {
             words: WORDS,
             ..hello
@@ -123,7 +92,6 @@ impl Door {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             wake: Box::new(wake),
-            times,
         });
         let door = Self {
             hello,
@@ -245,10 +213,11 @@ fn serve(shared: &Shared, mut line: Stream, hello: &Json) {
         return;
     };
     // Whoever only wants to know whether somebody is here goes away without a word.
-    let Ok((first, _)) = wire::read(&mut line, wire::QUESTION, Some(shared.times.answer)) else {
+    let first = wire::read(&mut line, wire::QUESTION, Some(SILENCE));
+    let Some(patience) = first.ok().and_then(|(first, _)| Patience::read(&first)) else {
         return;
     };
-    if first.get("words").is_none() || wire::write(&mut line, hello, &[]).is_err() {
+    if wire::write(&mut line, hello, &[]).is_err() {
         return;
     }
     loop {
@@ -258,7 +227,7 @@ fn serve(shared: &Shared, mut line: Stream, hello: &Json) {
             Err(_) => return,
         };
         let answer = match question {
-            Ok(question) => tool.ask(question),
+            Ok(question) => tool.ask(question, patience),
             Err(why) => Err(Lost::Broken(why)),
         };
         // The program goes on with its own things while this is written.
@@ -295,9 +264,8 @@ impl<'a> Tool<'a> {
     }
 
     /// Gives a question to the program, and waits for the answer.
-    fn ask(&self, question: Question) -> Result<Moment, Lost> {
-        let Times { begin, answer } = self.shared.times;
-        let answer = answer + own_wait(&question);
+    fn ask(&self, question: Question, patience: Patience) -> Result<Moment, Lost> {
+        let answer = patience.until_answer(&question);
         let start = Instant::now();
         let (to, news) = mpsc::channel();
         let number = {
@@ -318,7 +286,8 @@ impl<'a> Tool<'a> {
             number
         };
         (self.shared.wake)();
-        if matches!(news.recv_timeout(begin), Err(RecvTimeoutError::Timeout)) {
+        let begun = news.recv_timeout(patience.begin);
+        if matches!(begun, Err(RecvTimeoutError::Timeout)) {
             // Nobody begins with it after this, so whoever asked can be sure that nothing happens.
             let mut state = self.shared.state();
             let count = state.open.len();
@@ -363,27 +332,32 @@ fn wait_for_answer(news: &Receiver<News>, most: Duration) -> Option<Result<Momen
 #[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
-    use crate::words::Program;
-    use crate::{Connection, Places};
+    use crate::place;
 
     const NOW: Duration = Duration::from_millis(20);
     const LATER: Duration = Duration::from_secs(600);
 
-    /// Asks a program whose tools wait only so long, and gives what it had to say, with what is left for the program.
-    fn ask(name: &str, times: Times, program: impl FnOnce(&Door)) -> Result<Moment, Lost> {
+    /// Asks a program that has only so much time, and gives why there was no answer. `program` is what that one does. The tool itself waits as
+    /// long as it takes.
+    fn ask(name: &str, patience: Patience, program: impl FnOnce(&Door)) -> Lost {
         let name = format!("mosaic-door-{}-{name}", std::process::id());
         let folder = std::env::temp_dir().join(name);
-        let places = Places::only(&folder);
         let (wake, wakes) = mpsc::channel();
         let wake = move || {
             let _ = wake.send(());
         };
-        let door = Door::with_times(&places, Hello::default(), wake, times).expect("it opens");
-        let mut tool = Connection::open(&places, 1).expect("it is there");
-        let tool = thread::spawn(move || tool.ask(&Question::default()));
+        let door = Door::open(&Places::only(&folder), Hello::default(), wake).expect("it opens");
+        let mut line = place::connect(&folder, 1).expect("it is there");
+        let mut say = |words: &Json| {
+            wire::write(&mut line, words, &[]).expect("somebody reads");
+        };
+        say(&patience.json());
+        say(&Question::default().json());
+        let mut hear = || wire::read(&mut line, wire::ANSWER, None).expect("somebody writes").0;
+        hear();
         wakes.recv().expect("a question");
         program(&door);
-        let answer = tool.join().expect("the tool is content");
+        let answer = Lost::read(&hear()).expect("there is no answer");
         assert!(door.next().is_none());
         drop(door);
         let _ = std::fs::remove_dir_all(&folder);
@@ -392,35 +366,23 @@ mod tests {
 
     #[test]
     fn nothing_happens_after_a_tool_has_given_up() {
-        let times = Times {
+        let patience = Patience {
             begin: NOW,
             answer: LATER,
         };
-        let answer = ask("busy", times, |_| {});
-        assert!(matches!(
-            answer,
-            Err(Lost::Busy {
-                has_begun: false,
-                ..
-            })
-        ));
+        let lost = ask("busy", patience, |_| {});
+        assert!(matches!(lost, Lost::Busy { has_begun, .. } if !has_begun));
     }
 
     #[test]
     fn a_tool_hears_that_something_may_still_happen() {
-        let times = Times {
+        let patience = Patience {
             begin: LATER,
             answer: NOW,
         };
         let mut kept = None;
-        let answer = ask("late", times, |door| kept = door.next());
-        assert!(matches!(
-            answer,
-            Err(Lost::Busy {
-                has_begun: true,
-                ..
-            })
-        ));
+        let lost = ask("late", patience, |door| kept = door.next());
+        assert!(matches!(lost, Lost::Busy { has_begun, .. } if has_begun));
         // It is too late, and does no harm.
         kept.expect("a question").answer(Ok(Moment::default()));
     }

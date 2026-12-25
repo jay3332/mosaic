@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 09:33 UTC
+Updated: 2026-12-25 09:40 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts. **The first**, which is being built now: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window. The others: log, `wait`, secrets, title, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -19,8 +19,10 @@ All of this is written, with its tests, but **no compiler has seen it yet**: it 
 - The door of `mosaic run` (`crates/mosaic_preview/src/live.rs`), in a window, in a terminal, and with `--hidden`, where only tools see it and no display is needed (`src/hidden.rs`).
 - `mosaic apps`, `mosaic state`, and `tree`, `render`, `try` for a program that is running: by its number, its name, or with `--live` the folder or file it was started from.
 
+- Tests for all of it: a tool and a person in one window (`crates/mosaic_preview/src/shown/tests/live.rs`, where each frame is compared with a picture of everything), and the command against `mosaic run --hidden` (`crates/mosaic_cli/tests/program/live.rs`).
+
 ## Not begun
-- Tests that attach to `mosaic run` from outside, and all measurements.
+- All measurements. `how_long_answers_take` in the tests of `mosaic_preview` is written for them.
 
 ## The design, and where it is from
 Two designs were written without knowing each other: A from the side of the program, B from the side of the agent. They agree on most: the program says what is there and the tool says what it means; actions take the number of a view; nothing is sent unasked; JSON; a socket for each program in a folder of the user, with a check of who is at the other end; at most 8 tools, 2,000 views, 1 MB in and 64 MB out.

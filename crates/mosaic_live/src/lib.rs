@@ -6,6 +6,7 @@
 mod connection;
 mod door;
 mod numbers;
+mod patience;
 mod place;
 #[cfg(all(test, any(unix, windows)))]
 mod tests;
@@ -14,8 +15,8 @@ mod words;
 
 pub use connection::{Apps, Connection, apps};
 pub use door::{Asked, Door};
+pub use patience::PATIENCE;
 pub use place::{Places, VARIABLE};
-
 pub use words::{
     Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys, Look,
     Lost, Moment, Named, Paint, Pixels, Place, Problem, Program, Question, Refused, STATES,

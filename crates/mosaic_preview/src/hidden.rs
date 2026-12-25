@@ -48,7 +48,9 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
     let now = || start.elapsed().as_secs_f64() * 1000.0;
     let (news, orders, bell) = source::load(source, true);
     let (sender, wakes) = channel();
-    let wake = move || drop(sender.send(()).ok());
+    let wake = move || {
+        let _ = sender.send(());
+    };
     let _ = bell.set(Box::new(wake.clone()));
     let is_over = interrupt::listen(wake);
     let live = Live::open(show.hello.clone(), &bell, false);
@@ -81,20 +83,17 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
         trace: Trace::default(),
     };
     let mut hidden = Hidden {
+        show,
         shown: Shown::new(around, orders, false, Some(live)),
         clipboard: None,
+        has_begun: false,
         is_closed: false,
     };
-    let mut is_first = true;
     let mut last = f64::MIN;
     while !hidden.is_closed && !is_over.load(Ordering::Acquire) {
-        hidden.read_news(&news, now(), is_first)?;
+        hidden.read_news(&news, now())?;
         hidden.shown.pass(now());
         let next = hidden.after(now());
-        if is_first && hidden.shown.is_program() {
-            is_first = false;
-            show.tell_shown(hidden.shown.number());
-        }
         let at = next.map(|next| next.max(last + PICTURE));
         if at.is_some_and(|at| at <= now()) {
             last = now();
@@ -121,26 +120,33 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
 
 /// A program with what the system would do for it.
 struct Hidden {
+    show: Show,
     shown: Shown,
     /// Nothing gets to that of the system, which a person uses for other things.
     clipboard: Option<Str>,
+    /// There was a program already.
+    has_begun: bool,
     is_closed: bool,
 }
 
 impl Hidden {
     /// Takes what has come of the files. The first program has to start, and later the one before goes on.
-    fn read_news(&mut self, news: &Receiver<News>, now: f64, is_first: bool) -> Result<(), Failure> {
+    fn read_news(&mut self, news: &Receiver<News>, now: f64) -> Result<(), Failure> {
         for news in news.try_iter() {
-            let is_program = matches!(news, News::Program(_));
+            let is_trouble = matches!(news, News::Trouble(_));
             if let Err(wrong) = self.shown.news(news, now) {
                 let failure = Failure::usage(wrong.to_string());
-                if is_first {
+                if !self.has_begun {
                     return Err(failure);
                 }
                 tell::failed(&failure);
-            } else if is_program && is_first {
-                let size = self.shown.window("").size;
+            } else if !self.has_begun && self.shown.is_program() {
+                self.has_begun = true;
+                let size = self.shown.window(&self.show.what).size;
                 self.resize(Size::new(size.width, size.height), now);
+                self.show.tell_shown(self.shown.number());
+            } else if !self.has_begun && is_trouble {
+                self.show.tell_waiting();
             }
         }
         Ok(())

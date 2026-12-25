@@ -13,8 +13,9 @@ use crate::live::{self, read_value};
 use crate::report::count;
 use crate::style::{Style, printable};
 
-/// The longest value that is shown whole if there are several components.
+/// The longest value that is shown whole if there are several components, and if there is one. Whoever asks for one state gets all of it.
 const LONG: usize = 90;
+const LONGER: usize = 400;
 
 /// Of a component that is there many times, so many are shown.
 const SAME: usize = 20;
@@ -32,6 +33,8 @@ pub struct States {
     pub is_old: bool,
     /// Why the program has stopped.
     pub stop: Option<Stop>,
+    /// The longest value that is written whole for people. Programs always get all of it.
+    pub longest: usize,
 }
 
 impl States {
@@ -51,6 +54,9 @@ impl States {
                 instance.cells.retain(|one| one.name == cell);
             }
             states.instances.retain(|one| !one.cells.is_empty());
+            if states.instances.len() == 1 {
+                states.longest = usize::MAX;
+            }
         }
         if !states.instances.is_empty() {
             return Ok(states);
@@ -72,6 +78,10 @@ impl States {
         })?;
         Ok(Self {
             name: super::heading(&moment),
+            longest: match moment.state.len() {
+                1 => LONGER,
+                _ => LONG,
+            },
             instances: moment.state,
             left_out: moment.state_left_out,
             is_old: moment.is_old,
@@ -114,11 +124,6 @@ impl States {
         let action = Action::Set(name, Given::Json(value));
         Ok(Steps { all: vec![Told { action, text }] })
     }
-
-    /// Whether only one component is shown, which has room for everything.
-    fn is_one(&self) -> bool {
-        self.instances.len() == 1
-    }
 }
 
 /// `Row` for `Row[2]`.
@@ -126,14 +131,14 @@ fn component(name: &str) -> &str {
     name.split('[').next().unwrap_or(name)
 }
 
-fn line(cell: &Cell, is_one: bool, style: Style) -> String {
+fn line(cell: &Cell, longest: usize, style: Style) -> String {
     let kind = match cell.kind {
         CellKind::State => String::new(),
         kind => format!("{} ", kind.name()),
     };
-    let is_long = !is_one && cell.value.chars().count() > LONG;
+    let is_long = cell.value.chars().nth(longest).is_some();
     let value = match is_long {
-        true => cell.value.chars().take(LONG).chain(['…']).collect(),
+        true => cell.value.chars().take(longest).chain(['…']).collect(),
         false => cell.value.clone(),
     };
     let items = match cell.count {
@@ -150,14 +155,13 @@ impl Answer for States {
         if self.is_old {
             out.push_str(&format!("{OLD}\n"));
         }
-        let is_one = self.is_one();
         for same in self.instances.chunk_by(|a, b| component(&a.name) == component(&b.name)) {
             // A few more are no longer than saying so.
             let shown = if same.len() > SAME + 5 { SAME } else { same.len() };
             for instance in &same[..shown] {
                 out.push_str(&format!("{}\n", printable(&instance.name)));
                 let cells = instance.cells.iter();
-                cells.for_each(|cell| out.push_str(&line(cell, is_one, style)));
+                cells.for_each(|cell| out.push_str(&line(cell, self.longest, style)));
             }
             if let Some(last) = same[shown..].last() {
                 let more = same.len() - shown;
@@ -246,10 +250,15 @@ component Row {
 ";
 
     fn stage() -> Stage {
+        stage_of("Mine")
+    }
+
+    fn stage_of(title: &str) -> Stage {
         let mut workspace = Workspace::in_memory("app");
         workspace.set_modules(&[("board.mos", BOARD)]);
         let subject = Subject::find(&workspace, "Board").unwrap();
-        let around = Surroundings::read([("props", "{\"title\": \"Mine\"}")]).unwrap();
+        let props = format!("{{\"title\": \"{title}\"}}");
+        let around = Surroundings::read([("props", props.as_str())]).unwrap();
         Stage::open(&workspace, &subject, &around[0]).unwrap()
     }
 
@@ -289,6 +298,13 @@ Row[\"b\"]
         assert_eq!(text("Row").matches("draft").count(), 2);
         let path = States::of(&mut stage(), "Row[\"b\"]").unwrap().instances[0].path.clone();
         assert_eq!(text(&path), text("Row[\"b\"]"));
+        // Long values are only whole for whoever asks for one.
+        let long = "x".repeat(LONGER + 1);
+        let shown = |name: &str| {
+            let states = States::of(&mut stage_of(&long), name).unwrap();
+            states.text(Style::default()).contains(&long)
+        };
+        assert!(!shown("Board") && shown("Board.title"));
         let failure = States::of(&mut stage(), "Bord").unwrap_err();
         assert!(failure.hints[0].contains("`todos`, `Board`, `Row`"), "{failure:?}");
     }

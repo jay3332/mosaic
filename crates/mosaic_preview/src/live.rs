@@ -78,6 +78,12 @@ impl Live {
         self.door.hello().number
     }
 
+    /// Whether a tool is there, so that everything is noted.
+    #[cfg(test)]
+    pub fn is_used(&self) -> bool {
+        self.is_used
+    }
+
     /// The size that a tool wants for the window, once.
     pub fn wanted_size(&mut self) -> Option<Size> {
         self.wanted_size.take()

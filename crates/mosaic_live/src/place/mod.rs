@@ -2,6 +2,9 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
+
+use crate::patience::Patience;
 
 #[cfg(not(any(unix, windows)))]
 mod nowhere;
@@ -20,10 +23,11 @@ pub(crate) use windows::{Listener, Stream, connect, folders, listen, prepare, wa
 /// The variable that says where programs wait for tools: in this folder, which has to be short. `off` is nowhere.
 pub const VARIABLE: &str = "MOSAIC_LIVE";
 
-/// The folders in which programs of this user can be, the best one first.
+/// The folders in which programs of this user can be, the best one first, and how long a tool waits for one of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Places {
     pub(crate) folders: Vec<PathBuf>,
+    pub(crate) patience: Patience,
 }
 
 impl Places {
@@ -32,7 +36,10 @@ impl Places {
         match std::env::var_os(VARIABLE) {
             Some(off) if off == "off" => None,
             Some(folder) if !folder.is_empty() => Some(Self::only(folder)),
-            _ => Some(Self { folders: folders() }),
+            _ => Some(Self {
+                folders: folders(),
+                patience: Patience::usual(),
+            }),
         }
     }
 
@@ -40,6 +47,16 @@ impl Places {
     pub fn only(folder: impl Into<PathBuf>) -> Self {
         Self {
             folders: vec![folder.into()],
+            patience: Patience::usual(),
+        }
+    }
+
+    /// Tools wait so long until a program begins with what they ask. The usual time is 3 seconds, or what [`PATIENCE`](crate::PATIENCE) says.
+    #[must_use]
+    pub fn patient(self, time: Duration) -> Self {
+        Self {
+            patience: Patience::of(time),
+            ..self
         }
     }
 }

@@ -67,6 +67,8 @@ impl Folder {
         ] {
             command.env_remove(name);
         }
+        // Programs of a test wait for tools of the same test, or for none.
+        command.env("MOSAIC_LIVE", "off");
         command
     }
 
@@ -107,7 +109,7 @@ pub struct Ran {
 }
 
 impl Ran {
-    fn of(output: std::process::Output) -> Self {
+    pub fn of(output: std::process::Output) -> Self {
         let text = |bytes| String::from_utf8(bytes).expect("all output is UTF-8");
         Self {
             code: output.status.code(),

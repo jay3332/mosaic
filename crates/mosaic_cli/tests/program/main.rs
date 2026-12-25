@@ -7,6 +7,7 @@ mod depend;
 mod edit;
 mod find;
 mod languages;
+mod live;
 mod lsp;
 mod render;
 mod seeing;

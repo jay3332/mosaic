@@ -4,18 +4,20 @@ A program that is running, and a tool that looks at it and uses it: the words be
 [`docs/design/tools.md`](../../docs/design/tools.md#a-program-that-is-running). How far it is built is in [`docs/work/local/live.md`](../../docs/work/local/live.md).
 
 ```rust
-// In a tool. The stage of `mosaic_tools` is a `Program` too, without a connection.
-let mut program = apps()?[0].open("mosaic try")?;
-let look = Some(Look::default());
-let before = program.ask(&Question { find: vec![Named::Role(Role::Button, "Save".into())], look, ..Question::default() })?;
+let places = Places::usual().ok_or("MOSAIC_LIVE is off")?;
+
+// In a tool. The stage of `mosaic_tools` is a `Program` too, without a connection. `apps(&places)` finds all that run.
+let mut program = Connection::open(&places, 1)?;
+let find = vec![Named::Role(Role::Button, "Save".into())];
+let before = program.ask(&Question { find, look: Some(Look::default()), ..Question::default() })?;
 let act = Some(Act::Click { view: before.found[0][0], times: 1 });
-let after = program.ask(&Question { act, look, ..Question::default() })?;
+let after = program.ask(&Question { act, look: Some(Look::default()), ..Question::default() })?;
 
 // In a program, on its own thread and between two turns. `wake` rouses that thread.
-let door = Door::open(hello, wake)?;
+let door = Door::open(&places, hello, wake)?;
 while let Some(asked) = door.next() {
-    let moment = answer(&asked.question);
-    asked.answer(moment);
+    let moment = answer(asked.question());
+    asked.answer(Ok(moment));
 }
 ```
 
@@ -27,8 +29,8 @@ while let Some(asked) = door.next() {
   written in Mosaic, because nobody else can. Which view is meant, why something can't be done, what is different, PNG and every sentence are made in the tool, once for all targets.
 - **Numbers for views, never names.** A number never means another view later (`NodeId`), so a click on something that is gone hits nothing else.
 - **Nothing is sent unasked.** So at most one answer waits for a slow reader, and a program that nobody asks does nothing.
-- **JSON, with pixels after it.** Every target reads JSON already. Fields are only added: what is missing has a default, and what is unknown is skipped. The first thing that both say is the number of the
-  words, and a tool knows all older ones.
+- **JSON, with pixels after it.** Every target reads JSON already. What is missing has its usual value, so small answers are short. A field that somebody doesn't know is an error and isn't skipped: a
+  question that is only half understood could do something else than the tool wants. The first thing that both say is the number of the words, so a tool can say when a program is newer than it.
 
 What was left out, and why: a port (every user of the computer and every page in a browser reaches it), a service in the background (one more thing that hangs), files with process numbers (they are used
 again), one call for each small question as Slint has it (five calls for a click and what it changed), and running a whole command in the program (each target would need the reader of actions and all
@@ -62,10 +64,10 @@ A process of the same user is let in. It could read the program's memory as well
 | | At most |
 |---|---|
 | A question | 1 MB |
-| An answer | 64 MB. A picture of 3840x2160 pixels has 33 |
+| An answer | 256 MB of views, and 256 MB of pixels. A picture of 3840x2160 has 33. Memory is only taken as they come |
 | Views in an answer | 2,000, unless the question says something else: those that can be seen, and then those near them. The others are counted, and finding by name reaches all |
 | Tools at the same time | 8 |
-| Until a program counts as busy | 3 s. Then a question that hasn't begun is taken back, so that nothing happens late |
+| Until a program counts as busy | 3 s, or as many seconds as `MOSAIC_PATIENCE` says. Then a question that hasn't begun is taken back, so that nothing happens late. For the answer there are five times as many |
 
 ## Depends on
 

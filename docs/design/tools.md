@@ -104,12 +104,16 @@ Everything above also works on a program that somebody is using, not only on a f
 
 ```
 $ mosaic apps
-1  board    native    2 windows    12 min   examples/apps/board
-2  board    web       Chrome 159   3 min    examples/apps/board
-$ mosaic tree 1 'list "Doing"'
+1  Board  window  12 min  examples/apps/board
+2  Board  page    3 min   examples/apps/board
+$ mosaic tree 1
 $ mosaic try 1 'click button "Add card"; type "Title" "Ship it"; press enter; wait text "Saved"' --render
-$ mosaic state 1 Board
-filter = .mine    cards = 14 items    editing = none
+$ mosaic state 1 Cards
+Board
+Cards
+  filter = .mine
+  cards = [Card(title: "Paint the door", list: .doing), Card(title: "Order wood", list: .done)]
+  editing = none
 $ mosaic log 1 --since 30s
 14:02:11  click button "Add card"    Board.editing: none → .new    3 views updated, 1.2 ms
 14:02:15  save failed: offline (services.mos:41)
@@ -118,10 +122,12 @@ $ mosaic log 1 --since 30s
 - **The same words everywhere.** `tree`, `try`, `render`, `why` and `state` take a running program where they take a component. So an agent learns one set of tools, and `mosaic mcp` needs one entry for all projects, with no port for each program.
 - **Which one is meant**: its number, or its name if no file and no component is called that. A folder means its files, as everywhere else, and `--live examples/apps/board` means what runs from there; `--live` alone, what runs from here. A program on the stage can do no harm and a running one can: `mosaic try examples/apps/board 'click button "Pay"'` must not become a real click because somebody has started the board. If a name fits several programs, the answer lists their numbers, and nothing is done.
 - **What can be attached to**: everything that `mosaic run` starts, on every target, and programs from `mosaic build --inspect`. A page connects to the server of `mosaic run`, so a browser on a phone works as well. A program in a terminal gives its cells as text and as a picture. Other programs have nothing of it inside, not a byte.
-- **`apps`** says what runs. The same program from the same folder keeps its number when it is started again, and no other one gets it. **`state`** reads the state of a component, and sets it with `state 1 Board 'filter = .all'`; `set Board.filter .all` does the same between other actions of `try`. **`log`** has what happened: events, changes of state, requests, problems, and frames that came late with the reason.
+- **`apps`** says what runs. The same program from the same folder keeps its number when it is started again, and no other one gets it.
+- **`state`** shows what components and services have: all of the program itself, or `Row` for each row, `Row[2]` for one, and `Row[2].draft` for one state, with the names that `try` uses. Long values are cut, but not that of the one state that somebody asks for. `state 1 Cards 'filter = .all'` sets one, and says what that changes; `set Cards.filter .all` does the same between other actions of `try`. Values are written as in Mosaic and can be set as they are written. Properties belong to whoever gives them, so they are shown and can't be set.
+- **`log`** has what happened: events, changes of state, requests, problems, and frames that came late with the reason.
 - **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. `idle` means that no request, motion or timer is left. Nobody has to guess how long something takes.
 - **`mosaic record 1`** writes what happened since then as a `test` block with the names of the views, no matter whether a person or an agent did it. A mistake that somebody shows once is a test afterwards.
-- **After an edit** the program goes on with its state, as with hot reload, and `try` waits until the new version is there. So an agent edits, looks and corrects without starting anything anew.
+- **After an edit** the program goes on with its state, as with hot reload, and `try` waits until the new version is there. So an agent edits, looks and corrects without starting anything anew. If the files have mistakes, the program before the edit goes on, and every answer says that it is that one.
 - **Without a display**, `mosaic run --hidden` runs a program with a real clock, network and files, and shows it to nobody but the tools that attach.
 - Names of views, types and places in the source are always there. No option for debugging is needed.
 

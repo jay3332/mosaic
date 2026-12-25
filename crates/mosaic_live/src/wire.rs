@@ -1,12 +1,12 @@
 //! How words get from one program to another: two lengths of four bytes each, then JSON, then pixels.
 
 use std::io::{self, ErrorKind, Read, Write};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mosaic_base::json::Json;
 
-/// How long the rest of something may take once it has begun to come.
-const REST: Duration = Duration::from_secs(10);
+/// How long nothing may come in the middle of something.
+const PAUSE: Duration = Duration::from_secs(10);
 
 /// The most that somebody takes from the other side, in bytes. Memory for it is only taken as it comes.
 #[derive(Clone, Copy)]
@@ -61,9 +61,9 @@ pub(crate) fn read(
     let mut first = [0; 1];
     from.wait_at_most(wait)?;
     from.read_exact(&mut first).map_err(late)?;
-    let end = Instant::now() + REST;
+    from.wait_at_most(Some(PAUSE))?;
     let mut lengths = vec![first[0]];
-    fill(from, &mut lengths, 8, end)?;
+    fill(from, &mut lengths, 8)?;
     let length = |at: usize| {
         let bytes = [
             lengths[at],
@@ -81,21 +81,16 @@ pub(crate) fn read(
         )));
     }
     let (mut text, mut picture) = (Vec::new(), Vec::new());
-    fill(from, &mut text, json, end)?;
-    fill(from, &mut picture, pixels, end)?;
+    fill(from, &mut text, json)?;
+    fill(from, &mut picture, pixels)?;
     let text = String::from_utf8(text).map_err(|why| wrong(why.to_string()))?;
     Ok((Json::parse(&text).map_err(wrong)?, picture))
 }
 
-/// Reads until there are so many bytes, or the time is over.
-fn fill(from: &mut impl Timed, to: &mut Vec<u8>, length: usize, end: Instant) -> io::Result<()> {
+/// Reads until there are so many bytes.
+fn fill(from: &mut impl Timed, to: &mut Vec<u8>, length: usize) -> io::Result<()> {
     const PART: usize = 1 << 16;
     while to.len() < length {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(ErrorKind::TimedOut.into());
-        }
-        from.wait_at_most(Some(left))?;
         let at = to.len();
         to.resize(length.min(at + PART), 0);
         let count = match from.read(&mut to[at..]) {
