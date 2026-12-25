@@ -186,7 +186,7 @@ impl<'a> Body<'_, 'a> {
                 *slot = Some(want);
             }
         }
-        self.flexible_arguments(&mut args, &types, &mut known, &mut failed);
+        self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
 
         for arg in &args {
@@ -408,7 +408,7 @@ impl<'a> Body<'_, 'a> {
                 must_be_pure: must_be_pure(self.c, sig, param),
             });
             if !is_open {
-                arg.found = Some(self.check(arg.value, ty));
+                arg.found = Some(self.check_argument(sig, param, arg.value, ty));
                 arg.done = true;
                 continue;
             }
@@ -504,6 +504,7 @@ impl<'a> Body<'_, 'a> {
 
     fn flexible_arguments(
         &mut self,
+        sig: &Sig,
         args: &mut [Arg<'a>],
         types: &[TyId],
         known: &mut [Option<TyId>],
@@ -522,7 +523,7 @@ impl<'a> Body<'_, 'a> {
             };
             let ty = self.c.fill(types[param], known);
             if !self.c.is_open(ty) {
-                arg.found = Some(self.check(value, ty));
+                arg.found = Some(self.check_argument(sig, param, value, ty));
                 arg.done = true;
                 continue;
             }

@@ -11,7 +11,7 @@ func demo() -> string {
   names.push("Cleo")
   for i in names.indices { names[i] = names[i].upper() }   // `for name in names` gives copies
   let age = ages["Ana"] ?? 0             // a map gives an optional
-  let first = names.get(9) ?? "nobody"   // names[9] would stop the program
+  let first = names.get(9) ?? "nobody"   // names[9] would stop the program. Any whole number type is an index
   let point = (3, "three")               // tuple: point.0, point.1
   return "$first is not ${age + 1}, and ${point.1} costs \$5"
 }

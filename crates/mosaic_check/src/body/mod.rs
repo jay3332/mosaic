@@ -31,6 +31,7 @@ mod ops;
 mod optional;
 mod pattern;
 mod place;
+mod position;
 mod proof;
 mod range;
 mod simple;

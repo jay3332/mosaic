@@ -352,6 +352,9 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`s.to_list()`], [the items as a list, in order],
 )
 
+*Positions.* `i`, `a` and `b` in `xs[i]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.
+A number that no `int` holds is outside of every list, like any other that is too large or negative. A message about it may name the nearest `int`. All other counts and positions of the library are `int`s.
+
 #stop-rule("list.index")[`xs[i]`, `insert` or `remove` is used with a position that the list doesn't have. For `insert` the count is allowed too.]
 
 The other functions of these types are written in Mosaic.

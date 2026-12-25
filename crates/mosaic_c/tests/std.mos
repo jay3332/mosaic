@@ -79,6 +79,13 @@ func swapped(xs: List<string>, i: int, j: int) -> List<string> {
   ys[j] = t
   return ys
 }
+func positions(xs: List<int>, a: int64, b: uint32, c: uint64, d: int8, text: string) -> (List<int>, List<int>, string, int?, int?) {
+  var ys = xs
+  if d >= 0 { ys[d] += 1 }
+  return (ys, ys.slice(a, b), text.slice(d, c), xs.get(a), xs.get(c))
+}
+func position_wide(xs: List<int>, a: int64) -> int = xs[a]
+func position_unsigned(xs: List<int>, a: uint32) -> int = xs[a & 3]
 func behind(tree: Tree?, more: List<Row?>, i: int, n: int) -> (Tree?, List<Row?>, int?) {
   var t = tree
   var rs = more

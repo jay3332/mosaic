@@ -182,6 +182,11 @@ fn collections() {
 }
 
 #[test]
+fn positions() {
+    check_functions("positions.mos", include_str!("library/positions.mos"), "");
+}
+
+#[test]
 fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
 }
