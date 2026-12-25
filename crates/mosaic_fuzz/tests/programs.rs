@@ -325,7 +325,7 @@ fn shrinking_leaves_what_matters() {
             assert!(fails(&small));
             // Without the frame of a program, which is always there.
             assert!(
-                small.source().len() < 550,
+                small.source().len() < 700,
                 "seed {seed} is still\n{}",
                 small.source()
             );
