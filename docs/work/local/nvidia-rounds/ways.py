@@ -23,6 +23,12 @@ bool mo_rounds(uint count, uint site) {
   run.rounds = run.rounds + count;
   return true;
 }
+bool mo_sum(uint count, uint site) {
+  if (run.stop != 0u) { return false; }
+  run.rounds = run.rounds + count;
+  if (run.rounds > 1048576u) { run.stop = site + 7u; return false; }
+  return true;
+}
 const int table[16] = int[16](3, 17, 8, 30, 1, 22, 9, 14, 27, 5, 19, 12, 25, 6, 31, 11);
 float hash(int x, int y) { uint h = uint(x) * 374761393u + uint(y) * 668265263u; h = (h ^ (h >> 13u)) * 1274126177u; return float(h & 65535u) / 65535.0; }
 float noise(float x, float y) {
@@ -58,16 +64,22 @@ LOOPS = {
 WAYS = {
     "today": ("mo_round(8u)", "{", "", ""),
     "today again": ("mo_round(8u) ", "{ ", "", ""),
+    "today, sum": ("mo_sum(1u, 8u)", "{", "", ""),
     # Loops that always take all of their rounds.
+    "round pays, sum": ("mo_sum(1u + COUNTu, 8u)", "{", "", ""),
     "round pays": ("mo_rounds(1u + COUNTu, 8u)", "{", "", ""),
     "only adds": ("mo_rounds(1u, 8u)", "run.rounds = run.rounds + COUNTu; {", "", ""),
     "each adds": ("mo_rounds(1u, 8u)", "EACH {", "", ""),
+    "guard": ("mo_rounds(1u, 8u)", "if (mo_rounds(COUNTu, 16u)) {", "", ""),
     # Loops that something can leave.
+    "added, sum": ("mo_sum(1u, 8u)", "{", "run.rounds = run.rounds + 1u;", ""),
+    "each looks": ("mo_rounds(1u, 8u)", "{", "if (!mo_rounds(1u, 16u)) { break; }", ""),
     "added, check": ("mo_rounds(1u, 8u)", "{", "run.rounds = run.rounds + 1u;", "mo_rounds(0u, 16u);"),
     "added": ("mo_rounds(1u, 8u)", "{", "run.rounds = run.rounds + 1u;", ""),
     "gives back": ("mo_rounds(1u, 8u)", "run.rounds = run.rounds + COUNTu; {", "BACK", ""),
+    "own number": ("mo_rounds(1u, 8u)", "{ OWN", "", "run.rounds = run.rounds + uint(min(i + 1, COUNT));"),
 }
-ALWAYS = ("round pays", "only adds", "each adds")
+ALWAYS = ("round pays, sum", "round pays", "only adds", "each adds", "guard")
 
 
 def shader(loop, way):
@@ -120,4 +132,4 @@ if __name__ == "__main__":
             stop, _, value, rounds = (C.c_uint * 4).from_address(at)
             gl("glUnmapBuffer", C.c_uint, C.c_uint)(0x90D2)
             all_ = sorted(times[way])
-            print(f"  {way:14} least {all_[0] / 1e6:.4f}  middle {all_[len(all_) // 2] / 1e6:.4f} ms   x{all_[0] / min(times['today']):.3f}   value {value:08x} rounds {rounds} stop {stop}", flush=True)
+            print(f"  {way:16} least {all_[0] / 1e6:.4f}  middle {all_[len(all_) // 2] / 1e6:.4f} ms   x{all_[0] / min(times['today']):.3f}   value {value:08x} rounds {rounds} stop {stop}", flush=True)

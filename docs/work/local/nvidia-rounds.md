@@ -23,21 +23,22 @@ Now every round counts that has begun: in loops in loops, in functions that are 
 - The masked loops for NVIDIA's compiler for Vulkan are as they were: a loop with one in it that can end anywhere goes to its last number and skips the rest.
 
 ## Ways to count, on the card
-`nvidia-rounds/ways.py` beside this: 200 rounds of a loop whose number the compiler doesn't know, 2^16 items, the clock of the card, the least of 60 turns, RTX PRO 6000 Blackwell with
-driver 580.159.04. "Today" twice differs by 1 % at most. In the table is the time as a part of today's, where the inner loops aren't counted.
+`nvidia-rounds/ways.py` beside this, twice: 200 rounds of a loop whose number the compiler doesn't know, 2^16 items, the clock of the card, the least of 60 turns, RTX PRO 6000 Blackwell
+at 1,455 MHz with driver 580.159.04. In the table is the time as a part of the one before, when the inner loop wasn't counted. The same shader twice differs by up to 2 %.
 
-| Inner loop | A check in each round | A check around the loop | Added at once, no check | 1 added in each round, no check | Its own counter used afterwards |
-| --- | --- | --- | --- | --- | --- |
-| `break`, search in 16 | 1.57 | | | 1.05 | 3.3 |
-| `break`, search in 100 | | | | 1.08 | |
-| `break`, 12 steps of a ray | 2.49 | | | 1.02 to 1.03 | 1.03 |
-| `break`, 40 steps of a ray in a function | | | | 1.01 | |
-| 5 octaves of noise in a function | | 1.02 | 1.00 to 1.01 | | |
-| 3 rounds in a function | | 1.45 | 0.99 to 1.00 | | |
-| Matrices of 4 × 4 × 4 | | 1.22 | 1.01 | | |
-| Matrices of 6 × 6 × 6 | | | 0.98 | | |
+| Inner loop | Not counted, once more | A check in each round | A check around the loop | Its own counter, added afterwards | **1 added in each round** | **All added at once** |
+| --- | --- | --- | --- | --- | --- | --- |
+| Search in 16 numbers, `break` | 1.00, 1.00 | 2.50, 2.51 | | 3.29, 3.31 | 1.05, 1.04 | |
+| Search in 100 numbers, `break` | 0.99, 1.02 | 6.15, 6.31 | | 1.00, 1.03 | 1.07, 1.09 | |
+| 12 steps of a ray, `break` | 1.00, 1.00 | 1.56, 1.57 | | 1.04, 1.03 | 1.04, 1.03 | |
+| 40 steps of a ray in a function, `break` | 1.00, 1.00 | 1.66, 1.63 | | 1.01, 1.01 | 1.01, 1.00 | |
+| 5 octaves of noise in a function | 0.99, 1.02 | | 1.02, 1.05 | | | 1.01, 1.03 |
+| 3 rounds in a function | 1.00, 1.00 | | 1.45, 1.41 | | | 1.01, 0.99 |
+| Matrices of 4 × 4 × 4 | 0.99, 1.00 | | 1.21, 1.21 | | | 1.02, 1.01 |
+| Matrices of 6 × 6 × 6 | 0.99, 1.02 | | 0.98, 1.03 | | | 0.97, 1.01 |
 
-So nothing looks inside of short loops, and what always takes place is one addition.
+So nothing looks inside of short loops, and what always takes place is one addition. Three more ways were not better: all rounds paid in advance and given back at the `break`, one
+call that counts the round together with the loops in it, and each loop of a nest adding for itself.
 
 ## Not done yet
 - Tests with every compiler, and what `effect` and a kernel with loops in loops cost before and after.
