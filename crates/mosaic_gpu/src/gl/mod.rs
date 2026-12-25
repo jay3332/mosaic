@@ -34,6 +34,8 @@ pub struct Gl {
     info: Info,
     /// Whether it is OpenGL ES, and the version.
     embedded: bool,
+    /// What the driver needs before each text.
+    first: &'static str,
     version: (u32, u32),
     lost: bool,
     buffers: Slots<GlBuffer>,
@@ -212,6 +214,7 @@ impl Gl {
             api,
             info: Info::default(),
             embedded: false,
+            first: "",
             version: (0, 0),
             lost: false,
             buffers: Slots::new(),
@@ -248,6 +251,10 @@ impl Gl {
             return Err(format!("the driver is too old: {version}"));
         }
         (gl.embedded, gl.version) = (embedded, number);
+        #[cfg(not(target_arch = "wasm32"))]
+        if confuses_copies(&version) {
+            gl.first = "#define mo_more 1\n";
+        }
         let name = gl.text(c::RENDERER);
         let driver = format!("{}, {version}", gl.text(c::VENDOR));
         gl.info = Info {
@@ -316,12 +323,12 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         } else {
             FRAGMENT
         };
-        let parts = [version, COMMON, help, text];
+        let parts = [version, self.first, COMMON, help, text];
         let texts = parts.map(|p| p.as_ptr().cast::<c_char>());
         let lengths = parts.map(|p| p.len() as Int);
         let shader = gl!(self.glCreateShader(kind));
-        // Four pointers to texts, with their lengths, which are copied.
-        gl!(self.glShaderSource(shader, 4, texts.as_ptr(), lengths.as_ptr()));
+        // Five pointers to texts, with their lengths, which are copied.
+        gl!(self.glShaderSource(shader, 5, texts.as_ptr(), lengths.as_ptr()));
         gl!(self.glCompileShader(shader));
         let mut ok = 0;
         gl!(self.glGetShaderiv(shader, c::COMPILE_STATUS, &raw mut ok));
@@ -666,6 +673,18 @@ fn owned(text: *const c_char) -> String {
     unsafe { CStr::from_ptr(text) }
         .to_string_lossy()
         .into_owned()
+}
+
+/// Whether the driver is a Mesa that reads a changed list in place of its copy, by its `GL_VERSION`. What `mosaic_shader` writes does something
+/// about it if `mo_more` is 1: see `aparts` in its `shape.rs`.
+#[cfg(not(target_arch = "wasm32"))]
+fn confuses_copies(version: &str) -> bool {
+    let Some((_, mesa)) = version.split_once("Mesa ") else {
+        return false;
+    };
+    let mut numbers = mesa.split(|c: char| !c.is_ascii_digit());
+    let [a, b, c] = [(); 3].map(|()| numbers.next().and_then(|n| n.parse().ok()).unwrap_or(0));
+    ((23, 1, 0)..=(26, 1, 4)).contains(&(a, b, c))
 }
 
 /// Whether a renderer of this name does its work on the processor.
@@ -1253,6 +1272,31 @@ mod tests {
             "zink Vulkan 1.3(NVIDIA)",
         ] {
             assert!(!is_software(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn some_versions_confuse_copies() {
+        for version in [
+            "4.6 (Core Profile) Mesa 23.1.0",
+            "OpenGL ES 3.2 Mesa 23.2.1-1ubuntu3.1~22.04.4",
+            "OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5",
+            "4.6 (Compatibility Profile) Mesa 24.2.0-devel (git-7d6b4b1c3a)",
+            "4.6 (Core Profile) Mesa 26.1.4",
+        ] {
+            assert!(confuses_copies(version), "{version}");
+        }
+        for version in [
+            "3.3 (Core Profile) Mesa 23.0.4",
+            "4.6 (Core Profile) Mesa 26.1.5",
+            "OpenGL ES 3.2 Mesa 26.2.4-1ubuntu1~26.04.1",
+            "4.6.0 NVIDIA 580.159.04",
+            "OpenGL ES 3.2 V@0615.80",
+            "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+            "Mesa",
+            "",
+        ] {
+            assert!(!confuses_copies(version), "{version}");
         }
     }
 }

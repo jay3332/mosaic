@@ -1,5 +1,5 @@
 // Chapter 5, "Membership and tests": `x` in `x in s` is checked against the type of the items. That is `int` here, which holds every
-// `uint8`, so `-2` is right.
+// `uint8`, so `-2` is right. The checker looked for `uint8`s only.
 
 func small() -> uint8 = 5
 

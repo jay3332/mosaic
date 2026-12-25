@@ -12,6 +12,7 @@ use mosaic_abi::Role;
 use mosaic_live::Places;
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::Ask;
+use mosaic_shell::accesskit::{Action, ActionRequest, Node, NodeId, TreeUpdate};
 use mosaic_shell::{Button, Key, Metrics, NamedKey, Point, Pointer, Size, Wheel, WheelUnit};
 use mosaic_text::FontDb;
 use mosaic_tools::Workspace;
@@ -19,6 +20,7 @@ use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::stage::{self, Surroundings};
 
 use super::*;
+use crate::access::Told;
 use crate::preview::PATIENCE;
 use crate::source::{self, Bell, Source, load};
 use crate::world::Place;
@@ -314,6 +316,55 @@ fn a_changed_program_goes_on() {
     assert!(screen.has("Now it is 3"));
 }
 
+const NOTES: &str = "struct Note { title: string }
+enum Kind { case plain  case big(size: int) }
+export component App {
+  state notes: List<Note> = []
+  state kind = Kind.plain
+  Column {
+    Button(on click => { notes.push(Note(title: \"n${notes.count}\")); kind = .big(4) }) { \"Add\" }
+    for note in notes key note.title { Text(\"It is ${note.title}\") }
+    match kind {
+      case .plain => Text(\"plain\")
+      case .big(size) => Text(\"big $size\")
+    }
+  }
+}
+";
+
+#[test]
+fn what_is_new_in_a_type_has_its_default() {
+    let folder = Folder::new("defaults", NOTES);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    screen.click(Role::Button, "Add");
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("It is n1") && screen.has("big 4"));
+    let more = NOTES
+        .replace("title: string }", "title: string  stars: int = 5 }")
+        .replace("size: int)", "size: int, more: int = 6)")
+        .replace(
+            ".big(size) => Text(\"big $size\")",
+            ".big(size, more) => Text(\"big $size $more\")",
+        )
+        .replace(
+            "Text(\"It is ${note.title}\")",
+            "Text(\"It is ${note.title} with ${note.stars}\")",
+        );
+    folder.write(&more);
+    screen.read();
+    assert!(screen.has("It is n1 with 5"));
+    assert!(screen.has("big 4 6"));
+    // Without a default nobody knows what it is, so this state starts again, and the other one stays.
+    folder.write(
+        &more
+            .replace("stars: int = 5", "stars: int = 5  size: int")
+            .replace("title: \"n", "size: 1, title: \"n"),
+    );
+    screen.read();
+    assert!(!screen.has("It is n1 with 5"));
+    assert!(screen.has("big 4 6"));
+}
+
 #[test]
 fn mistakes_lie_over_the_program_until_they_are_corrected() {
     let folder = Folder::new("mistakes", LIST);
@@ -342,6 +393,58 @@ fn mistakes_lie_over_the_program_until_they_are_corrected() {
     screen.read();
     assert!(!screen.is_covered());
     assert!(screen.has("It is 2"));
+}
+
+/// The names that a screen reader hears of, with a new title only where the tree begins.
+fn names(update: &TreeUpdate) -> Vec<String> {
+    let label = |(_, node): &(NodeId, Node)| node.label().or(node.value()).map(str::to_owned);
+    update.nodes.iter().filter_map(label).collect()
+}
+
+#[test]
+fn screen_readers_hear_of_what_lies_on_top() {
+    let folder = Folder::new("access", LIST);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    let mut told = Told::default();
+    let all = told.all(&mut screen.shown, "Tried").unwrap();
+    assert!(
+        names(&all).contains(&"Tried".to_owned()),
+        "the window has a name"
+    );
+    assert!(names(&all).contains(&"Add".to_owned()));
+    let add = all
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("Add"));
+    let press = ActionRequest {
+        action: Action::Click,
+        target_tree: all.tree_id,
+        target_node: add.unwrap().0,
+        data: None,
+    };
+    screen.event(Event::Accessibility(Box::new(press)));
+    assert!(screen.has("It is 1"));
+    // After that, only what is new.
+    let new = told.changes(&mut screen.shown, "Tried").unwrap();
+    assert!(names(&new).contains(&"It is 1".to_owned()));
+    assert!(new.nodes.len() < all.nodes.len() / 2);
+    assert!(told.changes(&mut screen.shown, "Tried").is_none());
+
+    folder.write(&LIST.replace("height: 200px", "hight: 200px"));
+    screen.read();
+    let wrong = names(&told.changes(&mut screen.shown, "Tried").unwrap());
+    assert!(
+        wrong.contains(&"There is a mistake".to_owned()),
+        "{wrong:?}"
+    );
+    assert!(
+        !wrong.contains(&"Add".to_owned()),
+        "the program is behind it"
+    );
+    screen.key(NamedKey::Escape, "");
+    screen.pass(1000.0);
+    let again = names(&told.changes(&mut screen.shown, "Tried").unwrap());
+    assert!(again.contains(&"Add".to_owned()) && again.contains(&"It is 1".to_owned()));
 }
 
 #[test]

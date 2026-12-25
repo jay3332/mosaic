@@ -6,7 +6,7 @@ the pipeline. All are valid for `spirv-val`, and none does anything that Vulkan 
 | | Shader | What happens |
 | --- | --- | --- |
 | 1 | `branch.comp`: a short `if` that changes two variables, one from the other | Wrong whenever the condition is true: 32 of 64 rows |
-| 2 | `product.comp`: `((x * x) & 255) + x` where `x` is a product plus 8 | The product is missing: 48 of 64 rows are wrong |
+| 2 | `product.comp`: `((x * x) & 255) + x` where `x` is a product plus 8 | The product is missing: 48 of 64 rows are wrong. The same can make a loop endless, and then the device is lost |
 | 3 | `sum.comp`: `for (int i = 0; i < m; i++) { sum += i; }` | `vkCreateComputePipelines` ends with SIGILL |
 | 4 | `loops.comp`: a loop to `i & 3` in a loop over `i` | The same, also from a page with WebGPU |
 
@@ -335,6 +335,39 @@ buffer goes through `^ u`, where `u` is a 0 from a uniform. We tried that with t
 ```
 
 </details>
+
+### The same can take away the end of a loop
+
+**This one can hang the card until the driver ends it, so we only read its machine code.**
+
+```glsl
+#version 450
+layout(local_size_x = 1) in;
+layout(std430, binding = 0) buffer Numbers { int n[]; };
+
+void main() {
+  uint row = gl_GlobalInvocationID.x;
+  int b = n[row];
+  int c = int(row) + 3;
+  int sum = 0;
+  for (int i = 0; i < 1000; i++) {
+    int x = b * c + 8;
+    sum = (sum ^ (((x * x) & 255) + i)) * 5;
+  }
+  n[row] = sum;
+}
+```
+
+The compiler takes `(x * x) & 255` for 0, so `((x * x) & 255) + i` and `i` are the same number for it, and it goes on counting from the first one. The loop makes 8 rounds at once, and `R4` is `(x * x) & 255`:
+
+```
+IADD3 R1, PT, PT, R4, 0x8, R1            i = ((x * x) & 255) + 8 + i
+ISETP.EQ.U32.AND P1, PT, R1, 0x3e8, PT   until i == 1000
+@!P1 BRA 0x110
+```
+
+Unless the masked product is 0, `i` can go past 1000, and then the loop goes on until `i` comes to it by chance. A random program with such a loop, through naga, ended with `VK_ERROR_DEVICE_LOST`. The counter is right with `^ u` on `x` as above, with a
+constant that isn't even, and with a mask of so many bits that not all of them are taken for 0.
 
 ## 3. A sum over the counter of a loop ends the process
 

@@ -185,6 +185,43 @@ fn effects_see_the_page() {
     }
 }
 
+/// The same for what is in fields, texts that are cut off, lines under texts, and what is selected.
+#[test]
+fn effects_see_words() {
+    if !common::has_browser() {
+        return;
+    }
+    let steps = [
+        "types Name: !",
+        "types Empty: Words",
+        "selects Note",
+        "selects \"be selected, over\"",
+    ];
+    for (is_dev, scale) in [(true, "1"), (false, "2")] {
+        let app = build(
+            "crates/mosaic_js/tests/pixels/words.mos",
+            &Entry::App,
+            is_dev,
+        );
+        let folder = app.folder.to_str().expect("a path that is text");
+        let mut args = vec![folder, "460x420", scale];
+        args.extend(steps);
+        let mut found = browser("behind.mjs", &args);
+        found.pop();
+        assert_eq!(found.len(), steps.len() + 1);
+        for result in &found {
+            println!("scale {scale}: {result}");
+        }
+        for result in found {
+            let [off, _, all] = result.as_arr().expect("a list") else {
+                panic!("{result}")
+            };
+            let part = off.as_f64().expect("a number") / all.as_f64().expect("a number");
+            assert!(part < 0.0006, "{result}");
+        }
+    }
+}
+
 /// Glass over a drawing with `pixel`, as in the interpreter except for the texts and icons in front.
 #[test]
 fn glass_looks_the_same() {
