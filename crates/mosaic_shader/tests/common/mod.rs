@@ -637,10 +637,14 @@ pub struct Judge {
     /// Whether `+ - *` have to be exact and give NaN where they should. GLSL, WGSL and HLSL allow the compiler to compute `a * b + c` at once, to
     /// divide by multiplying, and to assume that arithmetic never gives NaN.
     pub strict: bool,
-    /// Whether the other functions have to be nearly exact, which Vulkan doesn't promise either.
+    /// Whether the other functions have to be nearly exact, which Vulkan and Direct3D don't promise either.
     pub near: bool,
     /// Whether quotients, roots and numbers near zero have to be exact, too, which few graphics cards promise.
     pub exact: bool,
+    /// Whether numbers near zero may count as zero, in arithmetic and in comparisons.
+    pub flushes: bool,
+    /// Whether zeros keep their sign.
+    pub signs: bool,
     pub problems: Vec<String>,
     pub runs: usize,
     pub stops: usize,
@@ -656,11 +660,21 @@ impl Judge {
             strict,
             near: strict,
             exact: false,
+            flushes: false,
+            signs: true,
             problems: Vec::new(),
             runs: 0,
             stops: 0,
             unpromised: 0,
             worst: Vec::new(),
+        }
+    }
+
+    /// For what has to follow the standard for numbers with a point everywhere.
+    pub fn exact(language: &'static str) -> Self {
+        Self {
+            exact: true,
+            ..Self::new(language, true)
         }
     }
 
@@ -818,6 +832,10 @@ impl Judge {
                 if a.is_nan() && (b.is_nan() || !self.strict && !only_chooses(&case.name)) {
                     return 0.0;
                 }
+                // It was too small before it was rounded.
+                if self.flushes && a.abs() == f32::MIN_POSITIVE && b == 0.0 {
+                    return 0.0;
+                }
                 // Too small for what every graphics card can tell from zero.
                 if !self.exact
                     && a.abs() < f32::MIN_POSITIVE
@@ -828,6 +846,7 @@ impl Judge {
                         && a.is_sign_negative() != b.is_sign_negative()
                         && alike == Alike::Exactly
                         && self.strict
+                        && self.signs
                     {
                         f64::INFINITY
                     } else {
@@ -863,9 +882,14 @@ impl Judge {
         // 1 divided by such a number is too small to be told from 0, and 0 may have no sign.
         let near = case.alike == Alike::Near
             && has(&|x| x.abs() >= 2f32.powi(126) || x.to_bits() == (-0f32).to_bits());
+        // It may be as far off as `exp2(y * log2(x))`. The logarithm of a number around 1 may be off by 2^-21, whatever it is, and `y` multiplies that.
+        let is_steep = matches!(case.name.as_str(), "near_pow" | "near_pow_f32")
+            && (0.5..=2.0).contains(&f32::from_bits(input[0]).abs())
+            && f32::from_bits(input[1]).abs() > 256.0;
         // Infinity becomes NaN on the way to these colors, and then anything.
         let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
-        near && !self.near || mixes && !self.strict
+        let is_tiny = self.flushes && has(&f32::is_subnormal);
+        (near || is_steep) && !self.near || mixes && !self.strict || is_tiny
     }
 
     pub fn finish(mut self) {

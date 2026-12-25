@@ -58,9 +58,7 @@ impl Kernels {
     }
 
     /// Runs all of them, and compares.
-    pub fn check(&self, language: &'static str, run: Run) {
-        let mut judge = Judge::new(language, true);
-        judge.exact = true;
+    pub fn check(&self, mut judge: Judge, run: Run) {
         for job in &self.jobs {
             let (kernel, case) = (&self.kernels[job.kernel], &job.case);
             let (found, least) = over(run, job, kernel.words());

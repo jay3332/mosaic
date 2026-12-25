@@ -18,7 +18,7 @@ use common::random::{random_cases, seeds};
 use common::rounds::random_loops;
 use common::{Case, Judge, translated};
 use mosaic_ir::Program;
-use mosaic_shader::Language;
+use mosaic_shader::{Kernel, Language, translate};
 
 const BOTH: &str = "#include <cmath>
 #include <cstdint>
@@ -36,6 +36,11 @@ namespace hlsl {
 #define ONE(name) static float name(float x) { return std::name(x); }
 ONE(abs) ONE(floor) ONE(trunc) ONE(sqrt) ONE(sin) ONE(cos) ONE(tan) ONE(atan) ONE(exp) ONE(log) ONE(log2)
 static float pow(float x, float y) { return std::pow(x, y); }
+struct uint3 { uint x, y, z; };
+struct uint4 { uint x, y, z, w; };
+template <class T> struct StructuredBuffer { const T* at; T operator[](uint i) const { return at[i]; } };
+template <class T> struct RWStructuredBuffer { T* at; T& operator[](uint i) const { return at[i]; } };
+static void InterlockedMin(uint& at, uint value) { if (value < at) at = value; }
 ";
 const CUDA: &str = "#define __device__
 #define __float_as_uint as_uint
@@ -204,8 +209,7 @@ return fwrite(results.data(), 4, {gives}, file) != {gives} || fclose(file) != 0;
     .unwrap();
     compile(&compiler, folder, &text);
     let words = start(folder, cases.iter().flat_map(|case| case.inputs.concat()));
-    let mut judge = Judge::new(language.name(), true);
-    judge.exact = true;
+    let mut judge = Judge::exact(language.name());
     let mut rest = &words[..];
     for (i, case) in cases.iter().enumerate() {
         let (own, after) = rest.split_at(case.inputs.len() * results(i));
@@ -249,14 +253,66 @@ fn hlsl_and_cuda_compute_the_same() {
     }
 }
 
-/// Runs whole kernels for CUDA, one item after the other.
-fn one_by_one(name: &str, kernels: fn() -> Kernels) {
+/// Kernels in HLSL as C++. What has a register there is a variable, and each kernel is a function that gives these their values and then runs one item.
+fn hlsl(kernels: &Kernels) -> String {
+    let mut out = format!("{HLSL}}}\n");
+    for (i, kernel) in kernels.kernels.iter().enumerate() {
+        let (mut text, mut gives) = (String::new(), String::new());
+        for line in kernel.hlsl.lines() {
+            let Some((name, register)) = line.split_once(" : register(") else {
+                let line = line.strip_prefix("[numthreads(64, 1, 1)] ").unwrap_or(line);
+                text += &line.replace(" : SV_DispatchThreadID", "");
+                text.push('\n');
+                continue;
+            };
+            let (register, rest) = register.split_once(')').expect("its end");
+            let (kind, number) = register.split_at(1);
+            let number: usize = number.parse().expect("a number");
+            if kind == "b" {
+                let inside = rest.trim_matches([' ', '{', '}', ';']);
+                writeln!(text, "static {inside};").unwrap();
+                writeln!(gives, "memcpy(mo_c, all[{number}].data(), sizeof mo_c);").unwrap();
+            } else {
+                let at = number + if kind == "u" { 1 } else { 3 };
+                writeln!(text, "static {name};").unwrap();
+                let name = name.split_once(' ').expect("a type and a name").1;
+                writeln!(gives, "{name}.at = all[{at}].data();").unwrap();
+            }
+        }
+        writeln!(
+            out,
+            "namespace k{i} {{\nusing namespace hlsl;\n{}static void one(std::vector<std::vector<uint>>& all, uint item) {{\n{gives}mo_main(uint3{{item, 0, 0}});\n}}\n}}",
+            short_numbers(&text)
+        )
+        .unwrap();
+    }
+    out
+}
+
+/// Runs whole kernels, one item after the other.
+fn one_by_one(language: Language, name: &str, kernels: fn() -> Kernels) {
     let Some(compiler) = compiler() else {
         return;
     };
     let kernels = kernels();
+    let is_cuda = language == Language::Cuda;
+    let (says, group) = if is_cuda {
+        // Fewer than on a card, and not a divisor of most counts.
+        ("CUDA as C++", 5)
+    } else {
+        // The kernel itself says how many.
+        ("HLSL as C++", Kernel::group() as usize)
+    };
     let mut calls = String::new();
     for (i, kernel) in kernels.kernels.iter().enumerate() {
+        if !is_cuda {
+            writeln!(
+                calls,
+                "case {i}: k{i}::one(all, blockIdx.x * blockDim.x + threadIdx.x); break;"
+            )
+            .unwrap();
+            continue;
+        }
         let lists = kernel.params.iter().filter(|param| param.is_list()).count();
         let lists: String = (0..lists)
             .map(|k| format!(", all[{}].data()", k + 3))
@@ -267,10 +323,19 @@ fn one_by_one(name: &str, kernels: fn() -> Kernels) {
         )
         .unwrap();
     }
+    let own = if is_cuda {
+        format!("{CUDA}{}", kernels.text)
+    } else {
+        // The number of an item comes from the same places.
+        format!(
+            "static struct {{ uint x; }} blockIdx, blockDim, threadIdx;\n{}",
+            hlsl(&kernels)
+        )
+    };
     // The file has the number of the kernel, how many blocks there are and items in each, how many lists of words follow, and before each of them how
     // many it has. All of them come back.
     let text = format!(
-        "{BOTH}{CUDA}{}int main(int, char** files) {{
+        "{BOTH}{own}int main(int, char** files) {{
 FILE* file = fopen(files[1], \"rb\");
 auto read = [&](uint* to, size_t count) {{ if (count && fread(to, 4, count, file) != count) exit(1); }};
 uint head[4];
@@ -285,14 +350,11 @@ file = fopen(files[2], \"wb\");
 for (auto& list : all) if (!list.empty() && fwrite(list.data(), 4, list.size(), file) != list.size()) return 1;
 return fclose(file) != 0;
 }}
-",
-        kernels.text
+"
     );
     in_folder(name, |folder| {
         compile(&compiler, folder, &text);
-        kernels.check("CUDA as C++", &|i, count, given| {
-            // Fewer than on a card, and not a divisor of most counts.
-            let group = 5;
+        kernels.check(Judge::exact(says), &|i, count, given| {
             let mut words = vec![
                 i as u32,
                 count.div_ceil(group) as u32,
@@ -328,15 +390,30 @@ return fclose(file) != 0;
 
 #[test]
 fn kernels_for_cuda_do_the_same() {
-    one_by_one("kernels", kernels::every);
+    one_by_one(Language::Cuda, "cuda-kernels", kernels::every);
 }
 
 #[test]
 fn kernels_for_cuda_with_whole_lists_do_the_same() {
-    one_by_one("whole", kernels::whole);
+    one_by_one(Language::Cuda, "cuda-whole", kernels::whole);
 }
 
 #[test]
 fn kernels_for_cuda_of_long_lists_do_the_same() {
-    one_by_one("lists", kernels::lists);
+    one_by_one(Language::Cuda, "cuda-lists", kernels::lists);
+}
+
+#[test]
+fn kernels_in_hlsl_do_the_same() {
+    one_by_one(Language::Hlsl, "hlsl-kernels", kernels::every);
+}
+
+#[test]
+fn kernels_in_hlsl_with_whole_lists_do_the_same() {
+    one_by_one(Language::Hlsl, "hlsl-whole", kernels::whole);
+}
+
+#[test]
+fn kernels_in_hlsl_of_long_lists_do_the_same() {
+    one_by_one(Language::Hlsl, "hlsl-lists", kernels::lists);
 }

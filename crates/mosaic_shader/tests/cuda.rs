@@ -44,8 +44,7 @@ fn compare(
         .unwrap();
     }
     let loaded = card.compile(compiler, &text, more);
-    let mut judge = Judge::new("CUDA", true);
-    judge.exact = true;
+    let mut judge = Judge::exact("CUDA");
     for (i, case) in cases.iter().enumerate() {
         let (rows, input) = (case.inputs.len(), case.inputs.concat());
         let given = [
@@ -254,7 +253,7 @@ fn on_card(kernels: fn() -> Kernels) {
     let kernels = kernels();
     for compiler in compilers {
         let loaded = card.compile(&compiler, &kernels.text, &[]);
-        kernels.check("CUDA", &|i, count, given| {
+        kernels.check(Judge::exact("CUDA"), &|i, count, given| {
             loaded.run(&format!("mo_main{i}"), count, 64, given)
         });
     }

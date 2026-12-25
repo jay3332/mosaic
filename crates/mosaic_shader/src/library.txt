@@ -322,7 +322,7 @@ float mo_rem_float(float a, float b) {
     left = left - some;
   }
   if (xm == 0u) { return mo_float(negative); }
-  for (uint k = 0u; k < 24u; k++) {
+  for (uint n = 0u; n < 24u; n++) {
     if ((xm >= 8388608u) || (ye == 1u)) { break; }
     xm = xm << 1u;
     ye = ye - 1u;

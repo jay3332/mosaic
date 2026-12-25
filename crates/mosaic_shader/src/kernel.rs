@@ -34,6 +34,8 @@ const ROW: u32 = 2048;
 /// - `cuda` is C++ with the kernel `mo_main`. It takes the numbers as a structure of so many words, and then the addresses of what Metal has
 ///   in the buffers from 1 on. It doesn't matter how many items are in a block. Compile it with [`CUDA_OPTIONS`](crate::CUDA_OPTIONS).
 ///   Positions have 32 bits, so neither a list nor the result may have more than 2^32 words. Other languages have smaller limits of their own.
+/// - `hlsl` has the entry point `mo_main` for shader model 5.0 and later. The numbers are the constant buffer `b0`. `u0` and `u1` are the least
+///   position and the result, and the lists are `t0`, `t1` and so on: structured buffers of `uint`.
 /// - `pixels` is GLSL ES 3.00 for the pixels of textures with rows of 2048 items. Each takes as many textures as its words need, with
 ///   four in each, but one or two if that is all. Those of the lists are `mo_t0`, `mo_t1` and so on. Those of the result are painted in the same
 ///   order, and then comes one with a word that says why an item stopped. The first item has to begin a row.
@@ -51,6 +53,8 @@ pub struct Kernel {
     pub pixels: String,
     /// For cards of NVIDIA.
     pub cuda: String,
+    /// For Direct3D.
+    pub hlsl: String,
     /// The parameters.
     pub params: Vec<Param>,
     /// What it gives for each item.
@@ -178,8 +182,9 @@ impl Kernel {
         let glsl = translated(Language::Glsl)?;
         let wgsl = translated(Language::Wgsl)?;
         let cuda = translated(Language::Cuda)?;
+        let hlsl = translated(Language::Hlsl)?;
         // `stop` looks up in one list what any of them writes.
-        for other in [&glsl, &wgsl, &cuda] {
+        for other in [&glsl, &wgsl, &cuda, &hlsl] {
             debug_assert_eq!(other.sites, module.sites, "{}", decl.name);
         }
         let result = function.result.clone();
@@ -199,6 +204,7 @@ impl Kernel {
                 pixels(&glsl, &params)
             },
             cuda: self::cuda(&cuda, &params),
+            hlsl: self::hlsl(&hlsl, &params),
             params,
             result,
             exact,
@@ -400,6 +406,24 @@ fn cuda(module: &Module, params: &[Param]) -> String {
         groups(params) * 4,
         whole(params),
         buffers(module, params, Language::Cuda, "atomicMin(mo_least, mo_i);")
+    )
+}
+
+fn hlsl(module: &Module, params: &[Param]) -> String {
+    // In front of the functions, because some of them read lists.
+    let lists: String = lists(params)
+        .map(|(k, name)| format!("StructuredBuffer<uint> {name} : register(t{k});\n"))
+        .collect();
+    format!(
+        "{lists}{}cbuffer mo_Numbers : register(b0) {{ uint4 mo_c[{}]; }};\nRWStructuredBuffer<uint> mo_least : register(u0);\nRWStructuredBuffer<uint> mo_o : register(u1);\n[numthreads({GROUP}, 1, 1)] void mo_main(uint3 mo_g : SV_DispatchThreadID) {{\n  uint mo_id = mo_g.x;\n{}}}\n",
+        module.text,
+        groups(params),
+        buffers(
+            module,
+            params,
+            Language::Hlsl,
+            "InterlockedMin(mo_least[0], mo_i);"
+        )
     )
 }
 

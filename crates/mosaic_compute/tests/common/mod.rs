@@ -11,6 +11,8 @@ pub mod orders;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "../../../mosaic_shader/tests/common/mod.rs"]
 pub mod shader;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod whole;
 
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};

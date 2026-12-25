@@ -539,3 +539,36 @@ fn text_of_a_pixel_for_cuda_is_almost_c() {
         }
     }
 }
+
+/// Microsoft's older compiler refuses to change an item of a list in a structure if it only knows the position when the program runs.
+#[test]
+fn lists_that_change_are_in_arrays_in_hlsl() {
+    let source = "struct Row { cells: (int, int), sum: int }
+export func it(a: int, b: int) -> int {
+  var xs = [a, b, 0]
+  var rows = [Row(cells: (a, b), sum: 0), Row(cells: (b, a), sum: 1)]
+  let before = xs
+  xs[a & 1] = b
+  rows[b & 1].sum += xs[a & 1]
+  return rows[a & 1].sum + before[b & 1]
+}";
+    let program = compile(source);
+    let text = |language| {
+        let module = translate(&program, &[find(&program, "it")], language);
+        module.expect("it only computes").text
+    };
+    let (hlsl, glsl) = (text(Language::Hlsl), text(Language::Glsl));
+    let has = |text: &str, name: &str, path: &str| {
+        let mut uses = text.split(name).skip(1);
+        uses.any(|rest| {
+            let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+            rest.starts_with(path)
+        })
+    };
+    for name in ["xs_l", "rows_l"] {
+        assert!(has(&hlsl, name, "[0].at[t"), "{hlsl}");
+        assert!(!has(&hlsl, name, ".at["), "{hlsl}");
+        assert!(has(&glsl, name, ".at[t"), "{glsl}");
+    }
+    assert!(has(&hlsl, "before_l", ".at[t"), "{hlsl}");
+}
