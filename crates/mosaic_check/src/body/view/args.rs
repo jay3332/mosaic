@@ -342,9 +342,16 @@ impl<'a> Body<'_, 'a> {
         if close.is_none()
             && let Some(found) = foreign(text, Place::Argument)
         {
-            if found.same && has(found.write) {
+            if let Some(status) = found.fix
+                && has(found.write)
+            {
+                // Of two that are the same here, one is meant.
+                let status = match mean(args, found.write) {
+                    0 | 1 => status,
+                    _ => FixStatus::Likely,
+                };
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", found.write),
                     name.span,
                     found.write,
@@ -489,9 +496,16 @@ impl<'a> Body<'_, 'a> {
         if close.is_none()
             && let Some(found) = foreign(text, Place::Event)
         {
-            if found.same && has(found.write) {
+            if let Some(status) = found.fix
+                && has(found.write)
+            {
+                // Of two that are the same here, one is meant.
+                let status = match mean(args, found.write) {
+                    0 | 1 => status,
+                    _ => FixStatus::Likely,
+                };
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", found.write),
                     name.span,
                     found.write,
@@ -543,6 +557,16 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// Whether an argument or handler with this name is among the arguments.
+/// How many arguments and handlers have names from elsewhere that are written as `name` here.
+fn mean(args: &[ast::Arg], name: &str) -> usize {
+    let foreign = args.iter().filter_map(|arg| match &arg.kind {
+        ArgKind::Value { name, .. } => foreign(name.as_ref()?.name.as_str(), Place::Argument),
+        ArgKind::On(handler) => foreign(handler.event.name.as_str(), Place::Event),
+        _ => None,
+    });
+    foreign.filter(|found| found.write == name).count()
+}
+
 fn is_given(sig: &ViewSig, args: &[ast::Arg], name: Symbol) -> bool {
     let first = sig.sig.params.first().map(|p| p.name);
     args.iter().enumerate().any(|(i, arg)| match &arg.kind {
