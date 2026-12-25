@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Gives every example in the skills to `mosaic check`: the fenced blocks marked `mosaic`, and the programs, `.mos`.
+"""Gives every example in the skills to `mosaic check` and `mosaic fmt --check`: the fenced blocks marked `mosaic`, and the programs, `.mos`.
 
     python3 skills/check.py                  all skills
     python3 skills/check.py a.md b.mos …     only these files
     python3 skills/check.py --mosaic PATH    with this command, instead of building the one of the repository
 
 A block is a whole program, or, when it has what only stands in a component, the inside of one. Warnings count like errors,
-because people copy what they see here. What is wrong only because the checker isn't finished stands in `KNOWN`.
+because agents copy what they see here. What is wrong only because the checker isn't finished stands in `KNOWN`.
 """
 
 import argparse
@@ -19,6 +19,7 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from textwrap import indent
 
 SKILLS = Path(__file__).resolve().parent
 ROOT = SKILLS.parent
@@ -49,14 +50,14 @@ def blocks(path):
         found = re.match(r"( *)(```+)\s*(\S*)\s*$", line)
         if fence is None and found:
             fence = found[2]
-            indent = len(found[1])
+            depth = len(found[1])
             block = Block(path, number + 1, []) if found[3] == "mosaic" else None
         elif fence is not None and found and found[2] == fence and not found[3]:
             if block:
                 yield block
             fence = None
         elif block and fence is not None:
-            block.lines.append(line[indent:] if not line[:indent].strip() else line)
+            block.lines.append(line[depth:] if not line[:depth].strip() else line)
     if fence is not None:
         sys.exit(f"{shown(path)}: a block isn't closed")
 
@@ -81,13 +82,15 @@ def check(mosaic, block):
     def ask(before, after):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder, "example.mos")
-            file.write_text(before + "\n".join(block.lines) + "\n" + after, encoding="utf-8")
-            command = [mosaic, "check", "--json", "--limit", "all", file]
-            answer = subprocess.run(command, capture_output=True, encoding="utf-8")
-        try:
-            problems = json.loads(answer.stdout)["diagnostics"]
-        except (ValueError, KeyError):
-            sys.exit(f"{shown(block.path)}:{block.first}: `mosaic check` gave no answer\n{answer.stdout}{answer.stderr}")
+            lines = "\n".join(block.lines) + "\n"
+            file.write_text(before + (indent(lines, "  ") if before else lines) + after, encoding="utf-8")
+            problems = []
+            for command in (["check", "--limit", "all"], ["fmt", "--check"]):
+                answer = subprocess.run([mosaic, *command, "--json", file], capture_output=True, encoding="utf-8")
+                try:
+                    problems += json.loads(answer.stdout)["diagnostics"]
+                except (ValueError, KeyError):
+                    sys.exit(f"{shown(block.path)}:{block.first}: no answer\n{answer.stdout}{answer.stderr}")
         for problem in problems:
             problem["line"] -= before.count("\n")
         return problems

@@ -142,9 +142,7 @@ export service store {
 }
 >> export.private_type 5:18 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
 >>   1:8 `Hidden`: `Hidden` is declared here
->>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
->> export.private_type 9:16 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
->>   1:8 `Hidden`: `Hidden` is declared here
+>>   9:16 `Hidden`: the same here
 >>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
 
 ## private fields in JSON
