@@ -16,7 +16,7 @@ A language for user interfaces, with one source for the web, native windows and 
 5. **Say what you didn't try.** No command runs a program or its tests. `mosaic check` finds mistakes in tests, but not whether they pass.
 6. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
 
-The server `mosaic mcp` has the same as tools. If `render` is among them, look at its picture before you say that something looks good.
+The server `mosaic mcp` has most of this as tools. If `render` is among them, look at its picture before you say that something looks good.
 
 ## The language in one example
 

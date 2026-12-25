@@ -40,8 +40,6 @@ app Garden {
 }
 ```
 
-One part of a screen can use another theme: `Column(theme: Orchard.dark) { … }`.
-
 ## States and variants
 
 ```mosaic
