@@ -119,8 +119,9 @@ fn program(is_plain: bool) -> Program {
 }
 
 fn main() {
-    let (flags, names): (Vec<String>, Vec<String>) =
-        std::env::args().skip(1).partition(|arg| arg.starts_with("--"));
+    let (flags, names): (Vec<String>, Vec<String>) = std::env::args()
+        .skip(1)
+        .partition(|arg| arg.starts_with("--"));
     let program = Rc::new(program(flags.iter().any(|flag| flag == "--plain")));
     let platform = Box::new(Memory::default());
     let mut runtime = Runtime::new(program.clone(), platform, Options::default());

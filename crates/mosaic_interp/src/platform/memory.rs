@@ -92,7 +92,7 @@ impl Default for Memory {
 
 impl Memory {
     /// Prepares an answer to requests with a method such as `GET` and an address. Several are given one after the other, and then the last one
-    /// again and again.
+    /// again and again. An answer without an address is from the one that was asked.
     pub fn answer_http(
         &mut self,
         method: &str,
@@ -142,9 +142,13 @@ impl Memory {
         } else {
             script.answers.front().cloned()
         };
-        Ok(Answer::Http(
-            answer.expect("a script has at least one answer"),
-        ))
+        let mut answer = answer.expect("a script has at least one answer");
+        if let Ok(response) = &mut answer
+            && response.url.is_empty()
+        {
+            response.url = Str::new(url);
+        }
+        Ok(Answer::Http(answer))
     }
 }
 
@@ -472,6 +476,7 @@ mod tests {
             headers: vec![],
             body: Str::default(),
             timeout: 30_000.0,
+            redirects: true,
         }
     }
 
@@ -497,6 +502,7 @@ mod tests {
                 status: 200,
                 headers: vec![],
                 body: Str::new(body),
+                url: Str::new("https://a.example/"),
             })
         };
         memory.answer_http("GET", "https://a.example/", page("one"));

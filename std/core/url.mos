@@ -7,8 +7,9 @@
 
 /// Parts of an address: `Url.parse("https://ada.dev/notes?page=2")?.path` is `/notes`.
 ///
-/// All parts stand here as they stand in the address, so a space in a path is `%20`. `url.decode` gives the text of one. `text()`
-/// takes care of what can't stand in a part, so `address with { path: "/my notes" }` works.
+/// All parts stand here as they stand in the address, so a space in a path is `%20`. `url.decode` gives the text of one. `text()` puts
+/// them together, and takes care of what can't stand in a part, so `address.with(path: "/my notes")` works. Others take an address as a
+/// text: `http.get(address.text())`.
 export struct Url {
   /// `https`, in lower case and without its colon.
   scheme: string
