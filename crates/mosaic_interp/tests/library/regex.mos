@@ -1,0 +1,40 @@
+//! Patterns for texts.
+
+/// The positions of all matches: `2-4 7-9`.
+func places(pattern: string, text: string) -> string =
+  Regex.of(pattern).find_all(text).map(m => "${m.start}-${m.end}").join(" ")
+
+/// What each group of the first match has caught.
+func groups(pattern: string, text: string) -> string {
+  let found = Regex.of(pattern).find(text) else { return "nothing" }
+  return found.groups.map(g => g?.text ?? "none").join(",")
+}
+
+/// Where a pattern has a mistake, and what is said about it.
+func mistake(pattern: string) -> string = match Regex.parse(pattern) {
+  case ok(_) => "none"
+  case error(e) => "${e.start}-${e.end}: ${e.message}"
+}
+
+/// Whether a pattern is refused at this place, with a sentence that contains `part`.
+func refuses(pattern: string, start: int, end: int, part: string) -> bool {
+  let said = mistake(pattern)
+  if said.starts_with("$start-$end: ") && said.contains(part) { return true }
+  print("$pattern: $said")
+  return false
+}
+
+const day: Regex = Regex.of("(?<year>\\d{4})-(?<month>\\d\\d)")
+const name: Regex = Regex.of("(\\w+), (\\w+)")
+
+test "the examples of the documentation" {
+  expect Regex.of("\\d+").find("room 12")?.text == "12"
+  expect day.find("from 2026-12 on")?.named("year") == "2026"
+  expect Regex.escape("1+1") == "1\\+1"
+  expect !Regex.of("\\d{4}").matches("12345")
+  expect Regex.of("a*").find_all("baac").map(m => m.text) == ["", "aa", ""]
+  expect name.replace_each("King, Ada", m => "${m.group(2)} ${m.group(1)}") == "Ada King"
+  expect Regex.of("\\s*,\\s*").split("a , b,c") == ["a", "b", "c"]
+  expect Regex.of("a|(b)").find("a")?.group(1) == ""
+  expect groups("a|(b)", "a") == "a,none"
+}
