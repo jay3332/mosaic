@@ -394,6 +394,11 @@ fn sizes() {
     play.rest(1000);
     play.point("The largest heading");
     play.rest(300);
-    assert_eq!(play.screen().text(), before.text());
+    // The dots of what is loading go on in the meantime.
+    let still = |screen: &Emulator| {
+        let is_dots = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c);
+        screen.text().replace(is_dots, "⠿")
+    };
+    assert_eq!(still(play.screen()), still(&before));
     assert_eq!(play.quit(), "");
 }
