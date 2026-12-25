@@ -501,7 +501,7 @@ impl<'p> Gen<'p> {
                         self.reader(field.ty),
                     ];
                     if let Some(default) = &field.default {
-                        part.push(self.default_maker(default));
+                        part.push(self.missing_part(default));
                     } else if matches!(self.types.get(field.ty), Ty::Optional(_)) {
                         part.push(nothing());
                     }
@@ -552,7 +552,7 @@ impl<'p> Gen<'p> {
                 for (at, (name, (_, ty))) in names.iter().zip(&case.payload).enumerate() {
                     let mut part = vec![js::Expr::str(name), g.reader(*ty)];
                     if let Some(default) = case.default_of(at) {
-                        part.push(g.default_maker(default));
+                        part.push(g.missing_part(default));
                     } else if matches!(g.types.get(*ty), Ty::Optional(_)) {
                         part.push(nothing());
                     }
@@ -568,7 +568,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `() => value`, for a part that isn't there.
-    fn default_maker(&mut self, default: &'p mosaic_ir::Code) -> js::Expr {
+    fn missing_part(&mut self, default: &'p mosaic_ir::Code) -> js::Expr {
         let (mut stmts, value) = self.apart(|g| g.code(None, default, Want::Keep));
         stmts.push(Stmt::new(Js::Return(Some(value))));
         js::Func::arrow(Vec::new(), stmts).into()

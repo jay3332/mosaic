@@ -1,7 +1,7 @@
 //! From the program to a page.
 
 use mosaic_base::json::Json;
-use mosaic_base::{Diagnostic, Span, Symbol, obj};
+use mosaic_base::{Diagnostic, Span, obj};
 use mosaic_tools::{Report, View};
 
 use crate::play::{Play, place, problems};
@@ -131,6 +131,7 @@ impl Play {
     /// The way to the generator, which is the one that `mosaic build --target web` takes.
     #[cfg(feature = "web")]
     fn page(&self, dev: bool, run: Option<&str>) -> Result<Page, NoPage> {
+        use mosaic_base::Symbol;
         use mosaic_ir::mono::{MonoOptions, mono_with};
         use mosaic_ir::opt::{OptLevel, OptOptions, opt};
         use mosaic_js::{Entry, Options, generate};

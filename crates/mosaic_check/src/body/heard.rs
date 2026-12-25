@@ -50,7 +50,7 @@ impl<'a> Body<'_, 'a> {
     fn event_named(&mut self, value: &ast::Expr) -> Option<(InstanceName, Span)> {
         let (found, span) = match &value.kind {
             ast::ExprKind::Paren(inner) => return self.event_named(inner),
-            ast::ExprKind::Name(name) => (self.member_named(*name)?, value.span),
+            ast::ExprKind::Name(name) => (self.member_here(*name)?, value.span),
             ast::ExprKind::Member {
                 object,
                 name,

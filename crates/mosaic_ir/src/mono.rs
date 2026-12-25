@@ -386,7 +386,6 @@ impl<'a> Mono<'a> {
             captures: old.captures,
             params: old.params,
             defaults: Vec::new(),
-            part_defaults: Vec::new(),
             inout_self: old.inout_self,
             ret: crate::TypeTable::ERROR,
             is_async: old.is_async,

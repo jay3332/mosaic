@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::Parser;
 use super::super::func::Modifiers;
 use super::super::naming::Case;
-use crate::ast::{CasePart, Func, Type};
+use crate::ast::{CasePart, Func};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {

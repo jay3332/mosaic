@@ -47,6 +47,7 @@ mod private;
 mod proof;
 mod range;
 mod simple;
+mod raw;
 mod spec;
 mod stmt;
 mod target;

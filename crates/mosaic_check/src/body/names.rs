@@ -166,7 +166,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The member of the component that a name stands for by itself.
-    pub(super) fn member_named(&mut self, name: Symbol) -> Option<InstanceName> {
+    pub(super) fn member_here(&mut self, name: Symbol) -> Option<InstanceName> {
         match self.find(name)? {
             Named::Instance(member) => Some(member),
             _ => None,
