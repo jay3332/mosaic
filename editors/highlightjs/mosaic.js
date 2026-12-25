@@ -38,7 +38,7 @@ export default function mosaic(hljs) {
     re`expect(?=\()`,
     re`set(?=[ \t]+${NAME}[ \t]*=)`,
     re`watch(?=[ \t]+(?:\(|${NOT_INFIX}[\p{L}_]))`,
-    re`semantics(?=\([\p{L}_]+:)`,
+    re`(?:page|semantics)(?=\([\p{L}_]+:)`,
     re`(?<=(?:^|[{;])[ \t]*)reference(?=[ \t]*(?:\{|=[ \t]))`,
     re`(?<=^[ \t]*type[ \t]+${UPPER}[ \t]+(?:=[ \t]*"[^"\n]*"[ \t]+)?)close${END}`,
     re`keep(?=[ \t]+if${END})`,

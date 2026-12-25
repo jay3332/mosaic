@@ -39,7 +39,7 @@ exactly one place: a name starting with an upper-case letter may be followed by 
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
 import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.
 **Contextual keywords** (identifiers everywhere else): `component property event state computed consume
-watch mount semantics spec given assert budget provide template theme context service layout draw gesture
+watch mount semantics page spec given assert budget provide template theme context service layout draw gesture
 platform extern kernel test explore app type where needs key on use when set bind raw go expect render with
 reference impl verify keep vary across judge route window targets forall exists self pure intrinsic
 static private mutating as at out close`. Names start with an upper-case letter for types and a lower-case one for values (an error otherwise); the rest of the style is a warning (`naming.case`).
@@ -328,6 +328,7 @@ component TrackList {
 | `watch e [needs …] { … }` or `watch e => s` | Runs after `e` changes, cancelling its previous run. Doesn't run at creation |
 | `mount [needs …] { … }` | Runs once after the first layout. `defer` inside runs when the instance is removed |
 | `semantics(role: …, label: …)` | Accessibility of the root view |
+| `page(title: …, description: …)` | What is true of the page it is shown on, and the title of the window. Of several components the innermost counts. Also `picture`, `listed`, `about` and `also` ([websites.md](websites.md#4-what-a-page-says-about-itself)) |
 | `func`, `async func` | Local helpers that may read and write state |
 | `spec { … }` | See [Specs](#14-specs) |
 

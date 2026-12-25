@@ -21,6 +21,7 @@ export component Counter<T> {
   mount { start() }
   mount needs { net } { load() }
   semantics(role: .button, label: "Count $n")
+  page(title: "Count $n")
   async computed page = await load(n)
   func add(by: int) { n += by }
   async func load() { }
@@ -136,6 +137,14 @@ export component Counter<T> {
             (identifier)
             (implied_member
               (identifier)))
+          (named_argument
+            (identifier)
+            (string
+              (string_content)
+              (interpolation
+                (identifier))))))
+      (page_declaration
+        (arguments
           (named_argument
             (identifier)
             (string

@@ -406,6 +406,8 @@ pub enum MemberKind {
     },
     /// `semantics(role: …)`
     Semantics(Vec<Arg>),
+    /// `page(title: …)`
+    Page(Vec<Arg>),
     /// A local function.
     Func(Func),
     /// `spec { … }`

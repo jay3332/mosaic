@@ -151,6 +151,7 @@ token_kinds! {
         Watch "watch",
         Mount "mount",
         Semantics "semantics",
+        Page "page",
         Spec "spec",
         Given "given",
         Assert "assert",

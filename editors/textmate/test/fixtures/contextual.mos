@@ -17,7 +17,7 @@ func t(state: int, on: bool, raw: A) -> int {
   if state is .on { }
   let d = bind
   f(bind x, on: 2, on key(k) { }, when: 3, when hovered { set x = 1 }, use Tap(1), use: 2, raw: raw 4px, render)
-  g(mount, spec, semantics)
+  g(mount, spec, semantics, page)
   key.is(.down).in(.let).if
   spec
   type.x
@@ -49,6 +49,7 @@ component C {
   mount { }
   mount needs { net } { }
   semantics(role: .button)
+  page(title: "A")
   spec { given on; assert on is .x; budget n < 3 on phone }
   on = false
 }

@@ -20,6 +20,7 @@ mod gesture;
 mod handler;
 mod literal;
 mod native;
+mod page;
 mod render;
 mod root;
 mod sheet;

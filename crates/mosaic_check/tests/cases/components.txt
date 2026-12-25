@@ -384,6 +384,36 @@ component B { semantics(colour: 1, .image, role: "button")  Icon(.star) }
 >> type.mismatch 6:50 `"button"`: this is a `string`, and a `Role` is expected
 >>   fix (certain): use `.button`: 6:50 `"button"` -> `.button`
 
+## what a component says of its page
+struct Post { name: string  cover: image }
+component Letter {
+  property post: Post
+  property page: string = ""
+  state unread = 0
+  page(
+    title: if unread == 0 { post.name } else { "($unread) ${post.name}" },
+    description: "A letter",
+    picture: post.cover,
+    listed: false,
+    about: .object(["name": .text(post.name)]),
+    also: ["/letter.md"],
+  )
+  Text(page, on click => unread += 1)
+}
+component NoPicture { page(picture: none)  "x" }
+component Nothing { page()  "x" }
+
+## a page that isn't right
+component A {
+  page(title: "A")
+  page(description: "B")
+  Text("x")
+}
+component B { page(titel: "x", "y", color: 1, title: 2, title: "z")  "x" }
+service C { page(title: "x") }
+>> syntax.misplaced 7:13 `page`: a service has no place on the screen, so this belongs in a component
+>>   note: A service has `property`, `state`, `computed`, `consume`, `watch`, `mount` and `func`.
+
 ## generic components
 component Choice<T: Equatable> {
   property options: List<T>
