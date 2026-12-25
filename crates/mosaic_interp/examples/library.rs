@@ -1,6 +1,7 @@
-//! How long some things of the library and of changes take: `cargo run --release -p mosaic_interp --example library`.
+//! How long some things of the library and of changes take: `cargo run --release -p mosaic_interp --features check --example library`.
 //!
-//! With names after it, only those run, for a profiler or for counting instructions.
+//! With names after it, only those run, for a profiler or for counting instructions. With `-- --plain`, the program is optimized as little as
+//! for `mosaic run`, and with `--show`, nothing runs, but the functions are printed as the interpreter gets them.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -9,8 +10,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use common::shown::Shown;
+use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime, Value};
+use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_scene::PointerAction;
 
@@ -49,21 +52,21 @@ func same_list(rounds: int) -> int {
   let all = notes(5000)
   let other = all
   var sum = 0
-  for round in 0..<rounds { if all == other { sum += 1 } }
+  for _ in 0..<rounds { if all == other { sum += 1 } }
   return sum
 }
 func other_list(rounds: int) -> int {
   let all = notes(5000)
   let other = notes(5000)
   var sum = 0
-  for round in 0..<rounds { if all == other { sum += 1 } }
+  for _ in 0..<rounds { if all == other { sum += 1 } }
   return sum
 }
 
 func powers(count: int) -> int {
   var sum: float32 = 0.0
   for i in 0..<count {
-    let x: float32 = float(i) * 0.001 + 0.5
+    let x = (float(i) * 0.001 + 0.5).to_float32()
     sum += x.pow(0.41666667)
   }
   return float(sum).round()
@@ -71,7 +74,7 @@ func powers(count: int) -> int {
 func sines(count: int) -> int {
   var sum: float32 = 0.0
   for i in 0..<count {
-    let x: float32 = float(i) * 0.001
+    let x = (float(i) * 0.001).to_float32()
     sum += x.sin()
   }
   return float(sum).round()
@@ -79,7 +82,7 @@ func sines(count: int) -> int {
 func exponentials(count: int) -> int {
   var sum: float32 = 0.0
   for i in 0..<count {
-    let x: float32 = float(i) * 0.0001 - 5.0
+    let x = (float(i) * 0.0001 - 5.0).to_float32()
     sum += x.exp()
   }
   return float(sum).round()
@@ -122,15 +125,37 @@ component App {
 "#;
 
 fn main() {
-    let names: Vec<String> = std::env::args().skip(1).collect();
+    let (flags, names): (Vec<String>, Vec<String>) = std::env::args()
+        .skip(1)
+        .partition(|arg| arg.starts_with("--"));
+    let has = |flag: &str| flags.iter().any(|given| given == flag);
     let wanted = |name: &str| names.is_empty() || names.iter().any(|wanted| wanted == name);
+    let checked = mosaic_check::check(&Project::single("library.mos", SOURCE));
+    assert!(checked.is_ok(), "{:?}", checked.diagnostics);
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = mono_with(checked.program, &options).expect("a program that ends");
     let options = OptOptions {
-        level: OptLevel::Release,
+        level: if has("--plain") {
+            OptLevel::Dev
+        } else {
+            OptLevel::Release
+        },
         // Nothing in the program calls these functions.
         keep_unused: true,
         ..OptOptions::default()
     };
-    let program = Rc::new(opt(common::lower(SOURCE), &options));
+    let program = Rc::new(opt(program, &options));
+    if has("--show") {
+        for (id, func) in program.funcs.iter_enumerated() {
+            if wanted(func.name.as_str()) {
+                println!("{}", mosaic_ir::print::func(&program, id));
+            }
+        }
+        return;
+    }
     let platform = Box::new(Memory::default());
     let mut runtime = Runtime::new(program.clone(), platform, Options::default());
     for (name, size) in CASES.into_iter().filter(|(name, _)| wanted(name)) {

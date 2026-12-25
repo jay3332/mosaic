@@ -26,6 +26,10 @@ mosaic_text.workspace = true
 [dev-dependencies]
 mosaic_syntax.workspace = true
 
+[[example]]
+name = "library"
+required-features = ["check"]
+
 [[test]]
 name = "blocks"
 required-features = ["check"]
