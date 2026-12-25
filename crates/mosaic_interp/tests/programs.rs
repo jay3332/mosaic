@@ -585,11 +585,28 @@ test "no time" {
   }
 }
 
+component Early {
+  consume clock
+  state steps: List<string> = []
+  async func load() -> Result<int, string> {
+    await clock.sleep(0ms)
+    return .ok(steps.count)
+  }
+  async computed count = load()
+  mount { steps.push("mount") }
+  "${count.value ?? -1}"
+}
+
+test "no time is after the first frame" {
+  print(render Early().text)
+}
+
 /* log
 0ms done done
 later done done
 1ms none none
 later done none
+1
 */
 "#,
     );

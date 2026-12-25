@@ -158,6 +158,11 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
+            let open: Vec<u32> = self
+                .windows()
+                .filter(|window| self.needs_frame(*window))
+                .collect();
+            let is_idle = open.is_empty() && !self.has_fresh();
             let answered = self.go_on_with_known()
                 || {
                     let finished = self.platform.finished();
@@ -166,7 +171,8 @@ impl Runtime {
                         true
                     })
                 }
-                || self.fire_due_timers();
+                // As in a window, what waits for no time goes on after the frame, and so after each `mount`.
+                || is_idle && self.fire_due_timers();
             if answered {
                 answers += 1;
                 frames = 0;
@@ -177,11 +183,7 @@ impl Runtime {
                 }
                 continue;
             }
-            let open: Vec<u32> = self
-                .windows()
-                .filter(|window| self.needs_frame(*window))
-                .collect();
-            if open.is_empty() && !self.has_fresh() {
+            if is_idle {
                 return Ok(frames + answers > 0);
             }
             frames += 1;
