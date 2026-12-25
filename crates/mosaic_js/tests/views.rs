@@ -140,6 +140,14 @@ fn test_blocks() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Tests that ask for exact places, or for places in something that is rotated. Only a browser knows those.
+const EXACT: &[&str] = &[
+    "the pointer in a view is where it is without what turns it, and arrows are steps",
+    "a view with a direction lays out what is in it",
+    "the pointer, keys, scrolling and places go by the direction of the view",
+    "layers go beside a view by its direction, and have it inside",
+];
+
 /// The same without a browser, where nothing has an exact place.
 #[test]
 fn test_blocks_in_node() {
@@ -147,6 +155,11 @@ fn test_blocks_in_node() {
     for path in TESTED {
         wrong.extend(differences(path, true, run_tests_in_node));
     }
+    wrong.retain(|wrong| {
+        !EXACT
+            .iter()
+            .any(|name| wrong.contains(&format!("{name:?}")))
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
