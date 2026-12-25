@@ -250,6 +250,40 @@ fn thin_things_keep_what_they_mean() {
     );
 }
 
+/// The part of a bar that is done says that it is as high as the bar.
+#[test]
+fn what_fills_something_thin_is_thin() {
+    let mut world = terminal(20, 6);
+    let all = Value::Extent(Extent::Ratio(1.0));
+    let part = view(NodeKind::Box)
+        .p(PropId::Width, Value::Extent(Extent::Ratio(0.5)))
+        .p(PropId::Height, all.clone())
+        .fill(BLUE);
+    let whole = view(NodeKind::Box)
+        .p(PropId::Width, all.clone())
+        .p(PropId::Height, all)
+        .fill(BLUE);
+    world.add(column().size(160.0, 96.0).with([
+        block(160.0, 6.0, RED).with([part]),
+        block(2.0, 32.0, RED).with([whole.clone()]),
+        block(160.0, 48.0, RED).with([whole]),
+        block(160.0, 4.0, RED).with([block(16.0, 16.0, BLUE)]),
+    ]));
+    let notes = everything(&mut world);
+    let blue = notes.boxes.iter().filter(|(_, color)| *color == BLUE);
+    let seen: Vec<_> = blue.map(|(b, _)| (b.edges, b.meant)).collect();
+    assert_eq!(
+        seen,
+        [
+            (cells(0, 0, 10, 1), [0.0, 6.0]),
+            (cells(0, 1, 1, 3), [2.0, 0.0]),
+            (cells(0, 3, 20, 6), [0.0, 0.0]),
+            // With a size of its own, it says for itself how high it is.
+            (cells(0, 6, 2, 7), [0.0, 0.0]),
+        ]
+    );
+}
+
 #[test]
 fn a_border_takes_cells_if_there_is_room() {
     let mut world = terminal(20, 8);

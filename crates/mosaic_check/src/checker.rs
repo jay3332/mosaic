@@ -409,6 +409,7 @@ impl<'a> Checker<'a> {
         self.check_literals();
         self.index.finish();
         self.leave_out_uses_of_misfits();
+        self.consume_for_all();
         if self.look.files.is_none() {
             self.unused_declarations();
         }
