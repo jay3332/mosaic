@@ -61,8 +61,25 @@ component A {
   Text("${self.space}", color: self.color, pad: space.sm)
 }
 component B { property color: Color; Text("Hi", color: color) }
->> name.not_a_value 6:56 `color`: `color` is a group of tokens, not a value
->>   fix (certain): use the member with this name: `self.color`: 6:56 `color` -> `self.color`
+component C {
+  property code: string
+  state font = 1
+  computed first: string = code.split("\n").first ?? code
+  func bigger() { font += 1 }
+  // The token, though a number has no `body` that could be meant.
+  Text("$code ${code.count} $font", font: font.body, on click => bigger())
+  Text(first, color: code.keyword)
+}
+func faded(color: Color) -> Color = color.faded(50%)
+
+## neither a token nor a member of what is named like a group
+component A {
+  property color: Color = color.accnt
+  state space = 1
+  Text("Hi", color: color.accnt, on click { space.md = 3  color = color.text })
+}
+component B { Text("Hi", color: color) }
+>> 
 
 ## duplicate members
 component A {

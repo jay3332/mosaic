@@ -287,6 +287,12 @@ theme Pale {
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
 >>   fix (likely): use `#6e6e6e`: 2:24 `#c0c0c0` -> `#6e6e6e`
 
+## contrast of the colors of code on surfaces, but not of what a theme adds to them
+theme Pale {
+  code { comment = #c0c0c0  marked = #fff3c4 }
+}
+>> 
+
 ## contrast because of the surface
 theme Pale {
   color {
