@@ -339,7 +339,8 @@ impl WWindow {
         self.states = states;
         self.update_frame(c, g);
         let bar = self.bar();
-        let mut size = Size::new(asked.width, asked.height - bar);
+        // A tiled window may get less than the title bar needs.
+        let mut size = Size::new(asked.width, (asked.height - bar).max(1.0));
         // Zero leaves the choice to us.
         if asked.width <= 0.0 || asked.height <= 0.0 {
             size = if first && self.options.resizable {

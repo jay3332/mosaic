@@ -15,6 +15,8 @@ const A: u32 = 30;
 const MAX: u16 = 7;
 /// `xdg_toplevel.set_min_size`
 const MIN: u16 = 8;
+/// `xdg_surface.set_window_geometry`
+const GEOMETRY: u16 = 3;
 
 #[test]
 fn a_key_is_heard() {
@@ -50,4 +52,17 @@ fn limits_never_contradict_each_other() {
         assert_eq!(server.wait_for("xdg_toplevel", MIN).words, min, "{limits}");
         assert_eq!(server.wait_for("xdg_toplevel", MAX).words, max, "{limits}");
     }
+}
+
+#[test]
+fn a_window_may_have_less_space_than_its_title_bar() {
+    let _alone = alone();
+    let mut server = Server::start("rare-low");
+    let mut probe = server.probe(&[]);
+    const TILED: [u32; 4] = [5, 6, 7, 8];
+    server.forget();
+    server.configure(300, 20, &TILED);
+    probe.wait_for(&["Resized", "width: 300.0, height: 1.0"]);
+    let words = server.wait_for("xdg_surface", GEOMETRY).words;
+    assert_eq!(words, [0, -36i32 as u32, 300, 37]);
 }
