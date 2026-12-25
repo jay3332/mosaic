@@ -71,8 +71,10 @@ impl Case {
     fn check(&self, shows: bool) -> Result<Source, String> {
         let loaded = mosaic_check::load(&self.path);
         let checked = mosaic_check::check(&loaded.project);
+        // Some scenarios of the model have sizes that depend on themselves, to say what happens then.
+        let is_meant = |d: &mosaic_base::Diagnostic| !shows && d.code == "layout.cyclic";
         let wrong: Vec<_> = (loaded.diagnostics.iter().chain(&checked.diagnostics))
-            .filter(|d| d.severity == mosaic_base::Severity::Error)
+            .filter(|d| d.severity == mosaic_base::Severity::Error && !is_meant(d))
             .map(|d| mosaic_base::render::text(loaded.project.sources(), d, false))
             .collect();
         if !wrong.is_empty() {
