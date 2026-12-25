@@ -4,6 +4,7 @@
 //! plan goes through the program once, gives everything to [`crate::css`], and remembers what each view became.
 
 mod elements;
+mod items;
 mod search;
 mod sizes;
 
@@ -16,13 +17,14 @@ use mosaic_base::{Idx, IndexVec, define_index};
 use mosaic_ir::style::{Layer, Style, Styles};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, CompId, CompKind, CompUse, Expr, ExprKind, FuncBody, Node, Pattern,
-    PatternVar, Program, ThemeId, View,
+    BlockId, CellId, CompId, CompKind, CompUse, Expr, ExprKind, Node, Pattern, PatternVar, Program,
+    ThemeId, View,
 };
 
 use super::element::{Element, case, constant};
 use crate::Options;
 use crate::css::{self, Count, Css, Meaning, ViewCss, ViewId};
+use items::Item;
 pub(in crate::code) use search::{is_view, outermost};
 use search::{reachable, readable, values_of_calls};
 
@@ -71,13 +73,6 @@ pub(in crate::code) enum What {
     Use(UseIx),
     /// A text that is used as a view.
     Text,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Item {
-    what: What,
-    /// How often it is in what is around it.
-    count: Count,
 }
 
 /// The nodes that can be the root of a component.
@@ -497,156 +492,6 @@ impl<'p> Plan<'p> {
         matches!(self.program.comps[comp].kind, CompKind::View)
     }
 
-    /// What can be where these views are written.
-    fn items(&self, comp: CompId, views: &'p [View], count: Count) -> Vec<Item> {
-        let mut out = Vec::new();
-        self.add_items(comp, views, count, &mut HashSet::new(), &mut out);
-        out
-    }
-
-    fn add_items(
-        &self,
-        comp: CompId,
-        views: &'p [View],
-        count: Count,
-        seen: &mut HashSet<(CompId, CellId)>,
-        out: &mut Vec<Item>,
-    ) {
-        let block = |id: BlockId| &self.program.comps[comp].blocks[id].views;
-        for view in views {
-            match view {
-                View::Node(node) => out.push(Item {
-                    what: What::Node(self.node_at(node)),
-                    count,
-                }),
-                View::Comp(usage) => out.push(Item {
-                    what: What::Use(self.use_at(usage)),
-                    count: if usage.props.iter().any(|(_, code)| code.needs_size) {
-                        count.maybe()
-                    } else {
-                        count
-                    },
-                }),
-                View::If { then, or_else, .. } => {
-                    for id in [Some(*then), *or_else].into_iter().flatten() {
-                        self.add_items(comp, block(id), count.maybe(), seen, out);
-                    }
-                }
-                View::Match { arms, .. } => {
-                    for arm in arms {
-                        self.add_items(comp, block(arm.body), count.maybe(), seen, out);
-                    }
-                }
-                View::For { body, .. } => {
-                    self.add_items(comp, block(*body), Count::Many, seen, out);
-                }
-                View::ProvideContext { value, body, .. } => {
-                    let waits = value.needs_size;
-                    let count = if waits { count.maybe() } else { count };
-                    self.add_items(comp, block(*body), count, seen, out);
-                }
-                View::ProvideService { value, body, .. } => {
-                    let waits = value.props.iter().any(|(_, code)| code.needs_size);
-                    let count = if waits { count.maybe() } else { count };
-                    self.add_items(comp, block(*body), count, seen, out);
-                }
-                View::Slot { value, .. } => {
-                    self.add_values(comp, &value.expr, count.maybe(), seen, out)
-                }
-            }
-        }
-    }
-
-    /// What a view value can be.
-    fn add_values(
-        &self,
-        comp: CompId,
-        value: &'p Expr,
-        count: Count,
-        seen: &mut HashSet<(CompId, CellId)>,
-        out: &mut Vec<Item>,
-    ) {
-        let any = |what: &What| Item {
-            what: *what,
-            count: Count::Many,
-        };
-        let one = |what| Item { what, count };
-        match &value.kind {
-            ExprKind::ViewBlock(id) => {
-                let views = &self.program.comps[comp].blocks[*id].views;
-                self.add_items(comp, views, count, seen, out);
-            }
-            ExprKind::MakeView(usage) => {
-                if let Some(id) = self.uses_at.get(&address(&**usage)) {
-                    out.push(one(What::Use(*id)));
-                }
-            }
-            ExprKind::Cell(id) => match &self.program.comps[comp].cells[*id].kind {
-                CellKind::Prop => {
-                    if seen.insert((comp, *id)) {
-                        for (from, value) in self.given.get(&(comp, *id)).into_iter().flatten() {
-                            self.add_values(*from, value, count, seen, out);
-                        }
-                    }
-                }
-                CellKind::Computed(code) | CellKind::Let(code) => {
-                    if seen.insert((comp, *id)) {
-                        self.add_values(comp, &code.expr, count, seen, out);
-                    }
-                }
-                CellKind::Bound if self.bound.contains_key(&(comp, *id)) => {
-                    if seen.insert((comp, *id)) {
-                        self.add_values(comp, self.bound[&(comp, *id)], count, seen, out);
-                    }
-                }
-                _ => out.extend(self.loose.iter().map(any)),
-            },
-            ExprKind::CallValue(callee, _) => self.add_values(comp, callee, count, seen, out),
-            ExprKind::If(_, then, or_else) => {
-                self.add_values(comp, then, count, seen, out);
-                if let Some(or_else) = or_else {
-                    self.add_values(comp, or_else, count, seen, out);
-                }
-            }
-            ExprKind::Match(_, arms) => {
-                for arm in arms {
-                    self.add_values(comp, &arm.body, count, seen, out);
-                }
-            }
-            ExprKind::Some(value) => self.add_values(comp, value, count, seen, out),
-            ExprKind::Convert(mosaic_ir::Conversion::TextView, _) => out.push(one(What::Text)),
-            ExprKind::Convert(_, value) => self.add_values(comp, value, count, seen, out),
-            ExprKind::Block(_, Some(value)) => self.add_values(comp, value, count, seen, out),
-            ExprKind::None => {}
-            ExprKind::Call(id, _, _) if self.is_router(*id) => {
-                let routes = self.program.app.iter().flat_map(|app| &app.routes);
-                for (_, comp) in routes {
-                    for item in self.roots_of_route(*comp) {
-                        out.push(item);
-                    }
-                }
-            }
-            _ => {
-                out.push(one(What::Text));
-                out.extend(self.loose.iter().map(any));
-            }
-        }
-    }
-
-    /// A route is shown without a call of its own.
-    fn roots_of_route(&self, comp: CompId) -> Vec<Item> {
-        let Some(block) = self.program.comps[comp].blocks.raw.first() else {
-            return Vec::new();
-        };
-        self.items(comp, &block.views, Count::Many)
-    }
-
-    /// `router.view`
-    pub fn is_router(&self, id: mosaic_ir::FuncId) -> bool {
-        matches!(&self.program.funcs[id].body, FuncBody::Intrinsic(name)
-            if mosaic_ir::intrinsics::normalized(name.as_str()) == "router.view")
-    }
-
     /// The nodes that items stand for.
     fn flat(&self, items: &[Item]) -> Vec<NodeIx> {
         let mut out = Vec::new();
@@ -727,7 +572,7 @@ impl<'p> Plan<'p> {
             let parent = self.nodes[id].view;
             for item in &self.nodes[id].children {
                 for view in self.views_of(item.what) {
-                    sheet.put(parent, view, item.count);
+                    sheet.put_where(parent, view, item.count, &item.choices);
                 }
             }
         }
@@ -849,14 +694,7 @@ impl<'p> Plan<'p> {
         let mut comp = comp;
         for _ in 0..self.comps.len() + 1 {
             match self.roots.get(&comp).map(Vec::as_slice) {
-                Some(
-                    [
-                        Item {
-                            what,
-                            count: Count::One,
-                        },
-                    ],
-                ) => match what {
+                Some([item]) if item.count == Count::One => match &item.what {
                     What::Node(_) => return true,
                     What::Use(id) => comp = self.uses[*id].usage.comp,
                     What::Text => return false,

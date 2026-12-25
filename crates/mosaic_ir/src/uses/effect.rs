@@ -269,6 +269,7 @@ fn cells(program: &Program, known: &Effects, id: CompId) -> Cells {
             | CellKind::SlotParam
             | CellKind::SelfWidth
             | CellKind::SelfHeight
+            | CellKind::SelfIs(_)
             | CellKind::Environment(_) => {
                 out.steady.insert(i);
             }

@@ -78,7 +78,7 @@ pub use page::{Static, page};
 pub use slot::{Format, Part, Reading, Test, each_result};
 pub use value::Longer;
 pub use view::{Meaning, ViewId};
-pub use web::Count;
+pub use web::{Choice, Count};
 pub use when::What;
 
 pub(crate) use motion::motion_script;
@@ -198,12 +198,25 @@ impl<'p> Css<'p> {
 
     /// Says that `child` can be directly in `parent`, and how often. The children of a root are those of all that calls make of it.
     pub fn put(&mut self, parent: ViewId, child: ViewId, count: Count) {
+        self.put_where(parent, child, count, &[]);
+    }
+
+    /// The same for a view that is there only in some cases, such as a branch. Two with other cases of the same choice are never there together. The
+    /// numbers of the choices are up to the parent.
+    pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, choices: &[Choice]) {
         let node = self.views[parent].node;
         let children = self.children.entry(node).or_default();
         let place = *self.places.entry((node, child)).or_insert(children.len());
         match children.get_mut(place) {
-            Some(old) => old.count = Count::Many,
-            None => children.push(Child { view: child, count }),
+            Some(old) => {
+                old.count = Count::Many;
+                old.choices.retain(|choice| choices.contains(choice));
+            }
+            None => children.push(Child {
+                view: child,
+                count,
+                choices: choices.to_vec(),
+            }),
         }
     }
 

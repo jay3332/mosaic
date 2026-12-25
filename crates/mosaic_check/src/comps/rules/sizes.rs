@@ -10,7 +10,7 @@ use mosaic_ir::{
 };
 
 use super::labels::roots;
-use super::walk::{blocks_of, parts};
+use super::walk::{Steps, blocks_of, parts};
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
 
@@ -27,6 +27,13 @@ impl Axis {
         match self {
             Self::X => [PropId::Width, PropId::MinWidth, PropId::MaxWidth],
             Self::Y => [PropId::Height, PropId::MinHeight, PropId::MaxHeight],
+        }
+    }
+    /// The limits that aren't lengths.
+    fn limits(self) -> [PropId; 2] {
+        match self {
+            Self::X => [PropId::MinWidthSize, PropId::MaxWidthSize],
+            Self::Y => [PropId::MinHeightSize, PropId::MaxHeightSize],
         }
     }
     pub fn word(self) -> &'static str {
@@ -134,6 +141,7 @@ struct Sizes<'p> {
     of: CompId,
     /// It uses its size in the other direction too.
     both: bool,
+    steps: Steps,
 }
 
 impl<'p> Sizes<'p> {
@@ -163,7 +171,7 @@ impl<'p> Sizes<'p> {
                 outer.pop();
                 found
             }
-            View::Comp(usage) if depth < self.program.comps.len() => {
+            View::Comp(usage) if depth < self.program.comps.len() && self.steps.next() => {
                 outer.push(call_layer(comp, usage));
                 let found = self.roots(usage.comp, outer, depth + 1);
                 outer.pop();
@@ -194,6 +202,16 @@ impl<'p> Sizes<'p> {
                 if let Some(attr) = values.iter().find(|a| self.circular(user, &a.value)) {
                     return Some(self.needs_itself(attr));
                 }
+            }
+        }
+        // A limit that asks the content.
+        let limits = self.axis.limits();
+        for layer in layers {
+            let of_rules = layer.rules.iter().flat_map(|rule| &rule.attrs);
+            let mut all = layer.attrs.iter().chain(of_rules);
+            let asks = |a: &&Attr| limits.contains(&a.prop) && !is_fixed(program, &a.value.expr);
+            if let Some(attr) = all.find(asks) {
+                return Some(self.depends(attr.value.expr.span, Change::None));
             }
         }
         // The outermost call wins over what the views inside of it say.
@@ -297,6 +315,7 @@ impl<'p> Sizes<'p> {
         let choice = choice?;
         let mut props = self.axis.props().to_vec();
         props.push(PropId::Fill);
+        props.extend(self.axis.limits());
         let written = |view: &View| {
             let (attrs, rules) = match view {
                 View::Node(node) => (&node.attrs, &node.rules),
@@ -346,17 +365,33 @@ pub(super) fn call_layer<'p>(comp: &'p Component, usage: &'p CompUse) -> Layer<'
 }
 
 /// Whether a component can show another one as its root.
-pub(super) fn leads_to(program: &Program, from: CompId, to: CompId, depth: usize) -> bool {
-    from == to
-        || depth < program.comps.len()
-            && roots(&program.comps[from]).into_iter().any(
-                |view| matches!(view, View::Comp(u) if leads_to(program, u.comp, to, depth + 1)),
-            )
+pub(super) fn leads_to(program: &Program, from: CompId, to: CompId) -> bool {
+    let mut seen = Set::default();
+    let mut open = vec![from];
+    while let Some(id) = open.pop() {
+        if id == to {
+            return true;
+        }
+        if seen.insert(id) {
+            let shown = roots(&program.comps[id]).into_iter();
+            open.extend(shown.filter_map(|view| match view {
+                View::Comp(usage) => Some(usage.comp),
+                _ => None,
+            }));
+        }
+    }
+    false
 }
 
-/// The calls that say something about the size of a component.
+fn says_size(usage: &CompUse, axis: Axis) -> bool {
+    let rules = usage.outer_rules.iter().flat_map(|r| &r.attrs);
+    let mut said = usage.outer.iter().chain(rules);
+    said.any(|a| a.prop == axis.props()[0])
+}
+
+/// The calls that say how large the called component is, in one direction.
 struct Sized<'p> {
-    /// By the component that they show, in the order in which they are written.
+    /// By the component that they show, with their number in the order in which they are written.
     calls: Map<CompId, Vec<(usize, &'p Component, &'p CompUse)>>,
     /// The components that can show each one as their root.
     around: Map<CompId, Vec<CompId>>,
@@ -364,40 +399,39 @@ struct Sized<'p> {
 
 impl<'p> Sized<'p> {
     fn new(program: &'p Program, axis: Axis) -> Self {
-        let (mut calls, mut around) = (Map::default(), Map::default());
+        let mut calls: Map<CompId, Vec<_>> = Map::default();
+        let mut around: Map<CompId, Vec<_>> = Map::default();
         let mut count = 0;
         for (id, comp) in program.comps.iter_enumerated() {
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
-            for usage in parts(comp, &blocks).comps {
-                let rules = usage.outer_rules.iter().flat_map(|r| &r.attrs);
-                let mut said = usage.outer.iter().chain(rules);
-                if said.any(|a| a.prop == axis.props()[0]) {
-                    let calls: &mut Vec<_> = calls.entry(usage.comp).or_default();
-                    calls.push((count, comp, usage));
-                    count += 1;
-                }
+            let used = parts(comp, &blocks).comps.into_iter();
+            for usage in used.filter(|usage| says_size(usage, axis)) {
+                calls
+                    .entry(usage.comp)
+                    .or_default()
+                    .push((count, comp, usage));
+                count += 1;
             }
             for view in roots(comp) {
                 if let View::Comp(usage) = view {
-                    let around: &mut Vec<_> = around.entry(usage.comp).or_default();
-                    around.push(id);
+                    around.entry(usage.comp).or_default().push(id);
                 }
             }
         }
         Self { calls, around }
     }
 
-    /// Those of which this component can be the root, in the order in which they are written.
+    /// Those of components that can show this one as their root, in the order in which they are written.
     fn of(&self, comp: CompId) -> Vec<(&'p Component, &'p CompUse)> {
         let mut seen: Set<CompId> = [comp].into_iter().collect();
-        let mut next = vec![comp];
+        let mut open = vec![comp];
         let mut found = Vec::new();
-        while let Some(comp) = next.pop() {
+        while let Some(comp) = open.pop() {
             found.extend(self.calls.get(&comp).into_iter().flatten().copied());
             let around = self.around.get(&comp).into_iter().flatten().copied();
-            next.extend(around.filter(|comp| seen.insert(*comp)));
+            open.extend(around.filter(|comp| seen.insert(*comp)));
         }
-        found.sort_unstable_by_key(|(at, ..)| *at);
+        found.sort_unstable_by_key(|(number, ..)| *number);
         let calls = found.into_iter();
         calls.map(|(_, comp, usage)| (comp, usage)).collect()
     }
@@ -405,16 +439,23 @@ impl<'p> Sized<'p> {
 
 /// What is wrong with the size of a component that uses it.
 enum Wrong {
-    /// The component itself doesn't have one that it can know.
+    /// It depends on what the component shows.
     Own(Why),
-    /// It decides here which root view is shown, and they have different ones.
+    /// It decides here which root view is shown, and they don't all have the same.
     Choice(Span),
-    /// Calls give it one that it can't know.
+    /// Calls let it depend on what the component shows.
     Calls(Vec<Why>),
 }
 
 impl Checker<'_> {
     pub(super) fn sizes(&mut self) {
+        for (of, axis, at, wrong) in self.wrong_sizes() {
+            self.report_size(of, axis, at, wrong);
+        }
+    }
+
+    /// The components that use a size that they can't know, with where they do.
+    fn wrong_sizes(&self) -> Vec<(CompId, Axis, Span, Wrong)> {
         let sized = [OnceCell::new(), OnceCell::new()];
         let mut found = Vec::new();
         for of in (0..self.comps.len()).map(|i| CompId(i as u32)) {
@@ -423,18 +464,16 @@ impl Checker<'_> {
             if self.comps[of].is_broken || self.comps[of].sizes.is_empty() || !has_views {
                 continue;
             }
-            for (axis, sized) in [Axis::X, Axis::Y].into_iter().zip(&sized) {
-                if let Some((at, wrong)) = self.size_of(of, axis, sized) {
+            for axis in [Axis::X, Axis::Y] {
+                if let Some((at, wrong)) = self.size_of(of, axis, &sized[axis as usize]) {
                     found.push((of, axis, at, wrong));
                 }
             }
         }
-        for (of, axis, at, wrong) in found {
-            self.report_size(of, axis, at, wrong);
-        }
+        found
     }
 
-    /// Where a component uses its size, and what is wrong with that.
+    /// Where a component uses its size, and what is wrong with that. `sized` are found when the first one asks for them.
     fn size_of<'p>(
         &'p self,
         of: CompId,
@@ -454,6 +493,7 @@ impl Checker<'_> {
             axis,
             of,
             both: used(axis.other()).is_some(),
+            steps: Steps::new(),
         };
         if let Some(why) = sizes.roots(of, &mut Vec::new(), 0) {
             return Some((at, Wrong::Own(why)));

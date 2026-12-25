@@ -273,7 +273,10 @@ impl Selectors<'_, '_, '_> {
             Some(some) => self.arounds(some, all_contexts),
         };
         let only_parent = match all_contexts.as_slice() {
-            [context] if context.parents.len() == 1 => Some(context.parents[0]),
+            [context] => match context.parents.as_slice() {
+                [parents] if parents.len() == 1 => Some(parents[0]),
+                _ => None,
+            },
             _ => None,
         };
         let mut out = Vec::new();
@@ -620,7 +623,12 @@ impl Selectors<'_, '_, '_> {
                 return vec![AROUND];
             }
             let of = |view: &ViewId| self.cascade.place_by_classes(*view).parent;
-            context.parents.iter().map(of).collect()
+            context
+                .parents
+                .iter()
+                .flat_map(|all| all.iter())
+                .map(of)
+                .collect()
         };
         let (mut ours, mut others) = (Vec::new(), Vec::new());
         for (i, context) in all.iter().enumerate() {
@@ -649,7 +657,7 @@ impl Selectors<'_, '_, '_> {
             if context.parents.is_empty() {
                 names.push("body>".to_string());
             }
-            for view in &context.parents {
+            for view in context.parents.iter().flat_map(|all| all.iter()) {
                 let steps = self.web.form(*view).content() + usize::from(context.is_boxed);
                 let steps = "*>".repeat(steps);
                 names.push(format!("{}>{steps}", self.marker(*view)));

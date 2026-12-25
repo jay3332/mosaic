@@ -83,15 +83,16 @@ float in_shadow(int i, vec3 at, vec3 flat_normal, float softness, float noise) {
     vec4 right = numbers_at(i);
     vec4 up = numbers_at(i + 1);
     vec4 ahead = numbers_at(i + 2);
-    // How much one unit takes, `a`, `b`, and whether rays spread.
+    // How much one unit takes, `a`, `b`, and how far off distances can be, which is negative if rays spread.
     vec4 s = numbers_at(i + 3);
     float half_size = h_tile.z * 0.5;
     vec3 p = vec3(dot(right.xyz, at) + right.w, dot(up.xyz, at) + up.w, dot(ahead.xyz, at) + ahead.w);
     vec3 n = vec3(dot(right.xyz, flat_normal), dot(up.xyz, flat_normal), dot(ahead.xyz, flat_normal));
     vec2 place = p.xy;
     float m = p.z;
+    float off = s.w;
     vec2 change;
-    if (s.w != 0.0) {
+    if (s.w < 0.0) {
         if (p.z <= 0.0) {
             return 1.0;
         }
@@ -100,6 +101,7 @@ float in_shadow(int i, vec3 at, vec3 flat_normal, float softness, float noise) {
         c = c < 0.0 ? min(c, p.z * -0.01) : max(c, p.z * 0.01);
         place *= m;
         change = n.xy / c;
+        off = -off * m * m;
     } else {
         change = -n.xy / (n.z < 0.0 ? min(n.z, -0.01) : max(n.z, 0.01));
     }
@@ -107,7 +109,7 @@ float in_shadow(int i, vec3 at, vec3 flat_normal, float softness, float noise) {
     h_at = vec2(place.x * s.x + 1.0, 1.0 - place.y * s.x) * half_size;
     h_depth = s.y + s.z * m;
     h_slope = vec2(change.x, -change.y) * (s.z * texel);
-    h_slack = 1.5e-5 + (abs(change.x) + abs(change.y)) * (abs(s.z) * texel * 0.02);
+    h_slack = 1.5e-5 + ((abs(change.x) + abs(change.y)) * (texel * 0.02) + off) * abs(s.z);
     return soft(s.x * softness / abs(s.z) * half_size, h_tile.w * half_size, noise);
 }
 

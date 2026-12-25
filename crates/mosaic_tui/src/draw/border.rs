@@ -311,7 +311,12 @@ impl Drawer<'_> {
             }
         };
         for (x, letter) in ends {
-            if contains(&area.clip, x, e.top) {
+            if !contains(&area.clip, x, e.top) {
+                continue;
+            }
+            if is_filled {
+                self.put_part(x, e.top, letter, color, area.opacity);
+            } else {
                 self.put(x, e.top, letter as u32, color, area.opacity);
             }
         }

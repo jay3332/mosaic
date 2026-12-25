@@ -17,13 +17,27 @@ use super::look::needs_helper;
 use super::shortest::shortest;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
-use super::when::{Set, When, choices, sets};
+use super::when::{Beside, Marker, Set, When, choices, sets};
 
 /// A view in another one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Child {
     pub view: ViewId,
     pub count: Count,
+    /// Where it is there only in some cases.
+    pub choices: Vec<Choice>,
+}
+
+/// The number of something that goes one of several ways, and of the way.
+pub type Choice = (u32, u32);
+
+impl Child {
+    /// Whether this one and the other one are never there together.
+    fn is_apart(&self, other: &Self) -> bool {
+        let is_other = |a: &Choice, b: &Choice| a.0 == b.0 && a.1 != b.1;
+        let mut choices = self.choices.iter();
+        choices.any(|a| other.choices.iter().any(|b| is_other(a, b)))
+    }
 }
 
 /// How often a view is directly in another one.
@@ -120,6 +134,8 @@ pub(crate) struct Web<'a, 'p> {
     pub views: &'a IndexVec<ViewId, View>,
     /// By node.
     pub children: &'a HashMap<ViewId, Vec<Child>>,
+    /// Where a view is among those in a node.
+    places: &'a HashMap<(ViewId, ViewId), usize>,
     /// Views that are directly in the window.
     pub window: &'a HashSet<ViewId>,
     /// The nodes that can be the root of each component.
@@ -146,6 +162,8 @@ pub(crate) struct Web<'a, 'p> {
     pub parents: HashMap<ViewId, Vec<ViewId>>,
     /// By node: it, and what calls make of it.
     pub group: HashMap<ViewId, Vec<ViewId>>,
+    /// Nodes that can have another theme than what is around them.
+    themed: HashSet<ViewId>,
 }
 
 /// A component whose width the browser can't be asked for.
@@ -155,7 +173,10 @@ impl<'a, 'p> Web<'a, 'p> {
     pub fn new(
         read: &'a Reader<'p>,
         views: &'a IndexVec<ViewId, View>,
-        children: &'a HashMap<ViewId, Vec<Child>>,
+        (children, places): (
+            &'a HashMap<ViewId, Vec<Child>>,
+            &'a HashMap<(ViewId, ViewId), usize>,
+        ),
         window: &'a HashSet<ViewId>,
         roots: &'a BTreeSet<(CompId, ViewId)>,
         blocks: Vec<Vec<Block>>,
@@ -172,8 +193,12 @@ impl<'a, 'p> Web<'a, 'p> {
         }
         let mut group: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
         let mut calls: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
+        let mut themed = HashSet::new();
         for (id, view) in views.iter_enumerated() {
             group.entry(view.node).or_default().push(id);
+            if view.meaning.has_theme {
+                themed.insert(view.node);
+            }
             if let Some(base) = view.base {
                 calls.entry(base).or_default().push(id);
             }
@@ -182,6 +207,7 @@ impl<'a, 'p> Web<'a, 'p> {
             read,
             views,
             children,
+            places,
             window,
             roots,
             blocks,
@@ -195,6 +221,7 @@ impl<'a, 'p> Web<'a, 'p> {
             merged: HashMap::new(),
             parents,
             group,
+            themed,
         }
     }
 
@@ -210,6 +237,46 @@ impl<'a, 'p> Web<'a, 'p> {
         self.children
             .get(&self.node(view))
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// What is said of a view that is directly in another one.
+    fn child(&self, parent: ViewId, view: ViewId) -> Option<&'a Child> {
+        let place = self.places.get(&(self.node(parent), view))?;
+        self.children_of(parent).get(*place)
+    }
+
+    /// A condition of a view without what can't be.
+    pub fn possible(&self, view: ViewId, when: &When) -> When {
+        when.possible(view.marker(), &|parent, a, b| {
+            let find = |id: Marker| self.child(ViewId(parent), ViewId(id));
+            find(a).is_some_and(|a| find(b).is_some_and(|b| a.is_apart(b)))
+        })
+    }
+
+    /// What a node, with all that calls make of it, knows of some of the others in a view.
+    pub fn beside(&self, parent: ViewId, node: ViewId, others: &[Marker]) -> Beside {
+        if others.is_empty() {
+            return Beside::default();
+        }
+        let (children, group) = (self.children_of(parent), &self.group[&node]);
+        let own: Vec<&Child> = if group.len() < children.len() {
+            let own = group.iter();
+            own.filter_map(|view| self.child(parent, *view)).collect()
+        } else {
+            let own = children.iter().filter(|c| self.node(c.view) == node);
+            own.collect()
+        };
+        let is_apart = |id: &Marker| {
+            let other = self.child(parent, ViewId(*id));
+            other.is_some_and(|other| !own.is_empty() && own.iter().all(|own| own.is_apart(other)))
+        };
+        Beside {
+            own: match own.as_slice() {
+                [own] if own.count != Count::Many => Some(own.view.marker()),
+                _ => None,
+            },
+            apart: others.iter().copied().filter(is_apart).collect(),
+        }
     }
 
     pub fn form(&self, view: ViewId) -> Form {
@@ -396,7 +463,10 @@ impl<'a, 'p> Web<'a, 'p> {
                         *all = std::mem::replace(all, When::never()).or(seen);
                     }
                 }
-                let content = content.shortened(kind);
+                let mut content = content.shortened(kind);
+                for when in &mut content.0 {
+                    *when = self.possible(node, when);
+                }
                 if self.content.get(&node) != Some(&content) {
                     self.content.insert(node, content);
                     for view in &self.group[&node] {
@@ -540,9 +610,7 @@ impl<'a, 'p> Web<'a, 'p> {
 
     /// Whether a node can have another theme than what is around it.
     pub fn has_theme(&self, node: ViewId) -> bool {
-        self.group[&node]
-            .iter()
-            .any(|view| self.views[*view].meaning.has_theme)
+        self.themed.contains(&node)
     }
 
     /// The kinds of what a node is in. `None` is the window.

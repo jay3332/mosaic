@@ -472,6 +472,7 @@ impl Small {
                 match name.as_str() {
                     "dark" => return StyleCond::Dark,
                     "reduced_motion" => return StyleCond::ReducedMotion,
+                    "can_hover" => return StyleCond::CanHover,
                     _ => {}
                 }
             }

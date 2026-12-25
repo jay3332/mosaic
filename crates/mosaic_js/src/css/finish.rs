@@ -115,7 +115,7 @@ fn web<'c, 'p>(css: &'c Css<'p>, query: &dyn Fn(CompId) -> Option<f32>) -> Web<'
     Web::new(
         &css.read,
         &css.views,
-        &css.children,
+        (&css.children, &css.places),
         &css.window,
         &css.roots,
         blocks.collect(),
@@ -300,15 +300,29 @@ impl Page<'_, '_, '_> {
     /// The rules of the layout style sheet that apply to something.
     fn used(&self) -> Used {
         let mut used = Used::default();
-        for (view, classes) in &self.cascade.classes {
-            for context in &self.cascade.contexts[&self.web.node(*view)] {
-                let mut place = context.classes;
+        // Many elements are alike, and all rules are compared with each that isn't.
+        let mut known = HashSet::new();
+        let mut add = |this: Classes, place: rules::Place| {
+            if known.insert((this, place)) {
+                used.add(this, place);
+            }
+        };
+        for (node, group) in &self.web.group {
+            let contexts = self.cascade.contexts[node].iter();
+            let around: HashSet<rules::Place> = contexts.map(|context| context.classes).collect();
+            let views = group.iter().map(|view| &self.cascade.classes[view]);
+            let views: HashSet<&Vec<Classes>> = views.collect();
+            for (around, classes) in around
+                .iter()
+                .flat_map(|around| views.iter().map(move |classes| (around, classes)))
+            {
+                let mut place = *around;
                 for (i, this) in classes.iter().enumerate() {
-                    let inner = match (i, self.web.kind(*view)) {
+                    let inner = match (i, self.web.kind(*node)) {
                         (1, NodeKind::TextInput) => Classes::INPUT.with(Classes::TEXTAREA),
                         _ => Classes::NONE,
                     };
-                    used.add(this.with(inner), place);
+                    add(this.with(inner), place);
                     place = rules::Place {
                         parent: *this,
                         outer: place.parent,
@@ -317,10 +331,10 @@ impl Page<'_, '_, '_> {
             }
         }
         // The page itself, which windows are in.
-        used.add(Classes::COLUMN, rules::Place::default());
+        add(Classes::COLUMN, rules::Place::default());
         for view in &self.web.boxed {
             for around in &self.web.parents[view] {
-                used.add(AROUND, self.cascade.place_by_classes(*around));
+                add(AROUND, self.cascade.place_by_classes(*around));
             }
         }
         used

@@ -44,6 +44,7 @@ pub(super) struct Around {
     pub height: f64,
     pub dark: bool,
     pub reduced_motion: bool,
+    pub can_hover: bool,
     pub rtl: bool,
     /// In place of the themes of the app.
     pub theme: Option<Theme>,
@@ -52,7 +53,7 @@ pub(super) struct Around {
 }
 
 /// What is around a program when it starts, and what the person prefers.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     /// Dark colors are preferred.
     pub dark: bool,
@@ -60,6 +61,19 @@ pub struct Look {
     pub reduced_motion: bool,
     /// Whether the layout runs from right to left. `None` leaves that to the language of the program that is shown.
     pub rtl: Option<bool>,
+    /// The main pointer can be over something without pressing it, as a mouse can and a finger can't.
+    pub can_hover: bool,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            dark: false,
+            reduced_motion: false,
+            rtl: None,
+            can_hover: true,
+        }
+    }
 }
 
 /// Facts about a window of the app, for whoever makes the real one.
@@ -94,6 +108,7 @@ impl Runtime {
             let entry = Entry::Service(*service, Provided::new(How::App(at)));
             self.root.entries.borrow_mut().push(entry);
         }
+        self.on_stop = app.on_stop;
         for (at, window) in app.windows.iter().enumerate() {
             if let Some(number) = self.open(window.comp, Vec::new()) {
                 self.windows[number as usize].of_app = Some(at);
@@ -128,6 +143,7 @@ impl Runtime {
         let mut scene = Scene::new((self.fonts)());
         let rtl = self.is_right_to_left(look);
         scene.set_reduced_motion(look.reduced_motion);
+        scene.set_can_hover(look.can_hover);
         scene.set_rtl(rtl);
         scene.set_still(self.usual.is_still);
         let around = Around {
@@ -135,6 +151,7 @@ impl Runtime {
             height: size.height.into(),
             dark: look.dark,
             reduced_motion: look.reduced_motion,
+            can_hover: look.can_hover,
             rtl,
             theme: theme.or(self.usual.theme),
             changed: self.now.now(),
@@ -276,8 +293,10 @@ impl Runtime {
                 let around = &mut rt.windows[window as usize].around;
                 let was_dark = std::mem::replace(&mut around.dark, look.dark);
                 (around.reduced_motion, around.rtl) = (look.reduced_motion, rtl);
+                around.can_hover = look.can_hover;
                 let scene = rt.scene_of(window);
                 scene.set_reduced_motion(look.reduced_motion);
+                scene.set_can_hover(look.can_hover);
                 scene.set_rtl(rtl);
                 if was_dark != look.dark {
                     rt.show_theme(window)?;
