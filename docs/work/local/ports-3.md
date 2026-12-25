@@ -1,5 +1,5 @@
 # Programs translated to Mosaic, the third four
-Status: ready
+Status: working
 Updated: 2026-12-25 00:58 UTC
 Paths: as on the board: `examples/ports/` and `skills/mosaic-port/`, and in a commit of its own `skills/mosaic/references/`
 
@@ -12,9 +12,9 @@ Four programs, each in `examples/ports/<name>/` with its license, its tests and 
 | Port | From | Lines of the original | Lines here | Tests |
 | --- | --- | --: | --: | --- |
 | `ray_weekend` | C++ | 639 | 547, and 474 for a window and pictures as PNG | 93, of which 88 ran |
-| `sqlime` | JavaScript with SQLite | 1,941 | 3,061 | 83, of which 63 ran |
-| `glow` | Go | 3,698, and the libraries that it is made with | 4,189 | 137, of which 122 ran |
-| `compass` | Dart with Flutter | 4,485 | 2,708 | 102, of which 53 ran |
+| `sqlime` | JavaScript with SQLite | 1,941 | 1,118, and 468 for an editor for code, 242 for calling SQLite, 1,233 for the small engine | 83, of which 63 ran |
+| `glow` | Go | 3,698 | 1,944, and 2,245 for what the original takes from packages, such as the parser | 137, of which 122 ran |
+| `compass` | Dart with Flutter | 4,485 | 2,003, and 705 for drawings in place of photos, a demo server and its places | 102, of which 53 ran |
 
 Lines without tests, comments and blank lines, counted the same way on both sides. The READMEs say what isn't in the port and what is counted, so the numbers compare with care.
 
