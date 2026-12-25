@@ -75,8 +75,8 @@ def in_terminal(program, home):
         if ended:
             code = os.waitstatus_to_exitcode(status)
             break
-        # The first Ctrl+C can belong to a field with a selection.
-        if time.monotonic() - begun > ALIVE + asked:
+        # A program can use Ctrl+C to copy. Twice in a second always ends it, so the later ones come faster.
+        if time.monotonic() - begun > ALIVE + (asked and 1 + 0.3 * asked):
             asked += 1
             try:
                 os.write(terminal, b"\x03")
