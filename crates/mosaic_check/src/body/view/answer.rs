@@ -1,6 +1,7 @@
 //! The answer of a `key` handler: whether it has used the key.
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{Conversion, Expr, ExprKind, Stmt, StmtKind, Ty, TypeTable};
 use mosaic_syntax::ast;
 
@@ -89,6 +90,36 @@ impl Body<'_, '_> {
         })
     }
 
+    /// Reports `on key(k) => k.is(.enter) && await ask()`: the answer would come too late. `code` is what follows `=>`.
+    ///
+    /// Without an answer, as in `on key => await save()`, a handler can wait, and doesn't use the key.
+    pub(super) fn answers_later(&mut self, code: &Expr) {
+        let mut ends = Vec::new();
+        each_end(code, &mut ends);
+        let mut answers = Vec::new();
+        for end in ends {
+            if let End::Value(value) = end
+                && self.c.underlying(value.ty) == TypeTable::BOOL
+            {
+                answers.push(value.span);
+            }
+        }
+        if answers.is_empty() {
+            return;
+        }
+        for span in &answers {
+            self.is_meant_as_result(*span);
+        }
+        let mut waiting = Waiting::default();
+        waiting.expr(code);
+        for (whole, task, name) in waiting.found {
+            let word = Span::new(whole.file, whole.start, whole.start + 5);
+            let is_statement = waiting.statements.contains(&whole) && !answers.contains(&whole);
+            let diagnostic = self.key_waits(word, task, name, is_statement);
+            self.report(diagnostic);
+        }
+    }
+
     /// Whether a value is a `bool`. Something that was reported can be one.
     fn is_answer(&self, value: &Expr) -> bool {
         matches!(
@@ -175,6 +206,33 @@ impl Body<'_, '_> {
                 "write `return true` where the key is used, and `return false` where it isn't";
             self.report(Diagnostic::error(code, ast.event.span, message).note(note));
         }
+    }
+}
+
+/// Each `await` and `spawn` in some code.
+#[derive(Default)]
+struct Waiting {
+    /// All of it, and what is waited for.
+    found: Vec<(Span, Span, &'static str)>,
+    /// Where statements are that are only an expression.
+    statements: Vec<Span>,
+}
+
+impl Visitor for Waiting {
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Await(task) => self.found.push((e.span, task.span, "await")),
+            ExprKind::Spawn(task) => self.found.push((e.span, task.span, "spawn")),
+            _ => {}
+        }
+        read::walk_expr(self, e);
+    }
+
+    fn stmt(&mut self, stmt: &Stmt) {
+        if let StmtKind::Expr(e) = &stmt.kind {
+            self.statements.push(e.span);
+        }
+        read::walk_stmt(self, stmt);
     }
 }
 

@@ -19,6 +19,7 @@ context.not_consumed: let `…` use `…`
 event.unknown: use `…`
 explore.target: use `…`
 function.missing_return: return it
+gesture.claim: call it
 gesture.claim: call it in a lambda
 import.unknown_item: import it from `…`
 import.unused: remove `…` from the import

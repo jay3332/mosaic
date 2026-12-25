@@ -16,7 +16,7 @@ pub(super) struct Assigned {
     pub waits: bool,
     /// There is a `spawn`.
     pub spawns: bool,
-    /// There is a `return` with a value.
+    /// There is a `return` with a value, or a `go`, which gives one in a handler for keys.
     pub returns: bool,
     /// Names of what is called.
     pub calls: Vec<Symbol>,
@@ -62,7 +62,8 @@ impl Assigned {
                 self.expr(value, m);
                 self.in_block(body, m);
             }
-            StmtKind::Break | StmtKind::Continue | StmtKind::Go(_) => {}
+            StmtKind::Go(_) => self.returns = true,
+            StmtKind::Break | StmtKind::Continue => {}
         }
     }
 

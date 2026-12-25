@@ -633,7 +633,7 @@ component Page {
 }
 ```
 
-The first `when` is the starting phase, and `go` ends the handler. A gesture can also have `computed`, `func` and `consume`, which finds services where the view is. Gestures see everything that is pressed on their view, at the same time as others: a click, a drag, a scroll around it. `claim()` ends that: from then on the press belongs to this gesture alone, wherever the pointer goes.
+The first `when` is the starting phase, and `go` ends the handler. A handler for `key` has used the key then. A gesture can also have `computed`, `func` and `consume`, which finds services where the view is. Gestures see everything that is pressed on their view, at the same time as others: a click, a drag, a scroll around it. `claim()` ends that: from then on the press belongs to this gesture alone, wherever the pointer goes.
 Everyone else gets `pointer_cancel`, nothing scrolls, and no click follows. A gesture whose press is claimed by someone else goes back to its first phase, after `on pointer_cancel` if it has one. A drawing surface claims at once, a swipe when it sees that it is one.
 A `drag` claims after 3px with a mouse and 10px with a finger, and so does a `Scroll` that can move that way with a finger; the innermost wins.
 
