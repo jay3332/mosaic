@@ -98,7 +98,8 @@ Pages also need `web/compute.js`: 24,381 bytes, compressed 7,817. A program that
 ## Tests
 
 `cargo test -p mosaic_compute` runs every function of `mosaic_shader`'s tests and random ones on the card, and compares with the interpreter. It also goes
-through long lists, chains of kernels and lost cards. All work is short, because the card draws the screen too. Tests print which cards they found, and compare nothing where there is none.
+through long lists, chains of kernels and lost cards, and `context` through contexts of OpenGL that are lost, have no more memory, or belong to several threads.
+All work is short, because the card draws the screen too. Tests print which cards they found, and compare nothing where there is none.
 
 - `MOSAIC_SEED` and `MOSAIC_SEEDS` choose other random functions.
 - `MOSAIC_ANGLE` is a folder with ANGLE's `libEGL` and `libGLESv2`, for testing OpenGL ES where the system has none. With SwiftShader next to them, no
