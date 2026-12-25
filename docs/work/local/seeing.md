@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 08:34 UTC
+Updated: 2026-12-25 08:50 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -112,7 +112,7 @@ The time of the processor is counted in steps of 10 ms. A program that waits use
 - `mosaic_tui` at 07:43 UTC: 31 of 31 in the library, 106 of 107 in `terminal`. `looks::other_colors` is red. It is red in the table of `effects.md` too, which was written without the changes from here. The cause wasn't looked for.
 - `mosaic_paint`: the 6 tests of `png` and the 3 of `golden` pass (08:12 UTC). Clippy finds two older places in `sides.rs` (`is_multiple_of`), which weren't touched.
 
-- `run`: 12 tests without a window in `crates/mosaic_preview`, TESTS_TERMINAL
+- `run`: 12 tests without a window in `crates/mosaic_preview`, and 31 in a pseudo terminal with the real command (`crates/mosaic_cli/tests/terminal`): changes that keep the state, mistakes, stops, files of a dependency, a new package, storage, the clipboard, and each example while somebody presses keys and the mouse at random (`everything`). That one takes three to four minutes on a busy machine.
 - `run` by hand: in Xvfb, `mosaic new garden` and `mosaic run` as somebody does it for the first time, with clicks, a change of words, two mistakes, a stop and its correction; in sway at a scale of 1.5, `todo.mos` with typing, a mistake and closing by the compositor. The pictures of both, and those of a terminal in dark and light, were looked at. `SIGTERM` ends it with 0.
 
 Not tested: macOS and Windows. Not made: values from a test's `sample`; they come from types and names.
@@ -143,5 +143,6 @@ Not tested: macOS and Windows. Not made: values from a test's `sample`; they com
 - **tools.md**, to propose: `--touch`, `--reduced-motion`, `--time`, `--source`; `--size 390` without a height; whole px in trees; the lines "made up", "waits for" and "left out"; long lists shortened as text.
 - **The shared branch** (`mosaic_tools`, `mosaic_cli`): `crates/mosaic_tools/src/run/{terminal,sheet,source}.rs` are gone, `Watchdog` is public and has `forgive`, `system::folder_for` takes a name, `Workspace` has `forget`. Whoever changes these files there will get a conflict: what they did is in `crates/mosaic_preview/src/{terminal,shown,source}.rs` now, and `problems.mos` is what lies over a program.
 - **`mosaic_tui`**: `Screen` takes several scenes, each in front of the one before. `set_title("")` loses the title that the terminal had.
-- **Fields of one line** (`mosaic_scene`, `edit/change.rs`): line breaks in pasted text go away, so "milk⏎bread" becomes "milkbread". Chromium puts a space there, which is what people want.
+- **`mosaic check --watch`** can answer that a program is right while an editor or a shell writes a file: such a file is empty for a moment, and an empty file has no mistakes. The test `watch::every_change_gives_an_answer` failed once in this way on a busy machine, and passed 8 times in a row afterwards. The cause is likely and not proven. `mosaic run` waits a quarter of a second when a changed file is empty (`source.rs`).
+- **Fields of one line** (`mosaic_scene`, `edit/change.rs`): line breaks in pasted text go away, so "milk⏎bread" becomes "milkbread". Chromium puts a space there (tried), which is what people want.
 - **Three examples have no `app`** and need values: `checkout`, `invite_row`, `kernels`. `run` shows the first two with values that are made up; `checkout` also needs `--with payments=Bank`, which the message says.
