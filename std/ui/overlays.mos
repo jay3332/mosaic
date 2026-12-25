@@ -44,7 +44,7 @@ export component Popover {
     anchor: .below,
     gap: space.xs,
     width: .hug,
-    max_width: 400px,
+    max_width: min(400px, window.width - space.sm),
     pad_end: space.sm,
     transform_origin: .top_start,
     enter: Transition(opacity: 0%, scale: 0.97),
@@ -103,6 +103,8 @@ context menu: MenuHost = MenuHost()
 
 /// Commands attached to the view it is written in: `MenuItem`s, with a `MenuLine` between groups. Show it with `if`, or use
 /// `MenuButton`. For fields and other controls there is `Popover`.
+///
+/// It is as high as its entries, if the window has room for them. With `max_height` it scrolls earlier.
 export component Menu {
   property label: string = "Menu"
   property children: View
@@ -113,6 +115,16 @@ export component Menu {
   state is_by_pointer = false
   state typed = ""
   state typed_at = Instant(0.0)
+  /// Height of all entries.
+  state length = 0px
+  computed room = window.height - 2 * space.sm
+  /// Half an entry at the end shows that there are more.
+  computed visible = if length + 2px > room {
+    let fits = max(((room - space.xs) / control.entry - 0.5).floor(), 1)
+    space.xs + (float(fits) + 0.5) * control.entry
+  } else {
+    room
+  }
 
   /// Goes to the next entry that begins with what was typed.
   func seek(letter: string) {
@@ -137,8 +149,10 @@ export component Menu {
     anchor: .below,
     gap: space.xs,
     width: .hug,
-    max_width: 400px,
+    // This and the padding are the distance to the edges of the window. A menu that has room on neither side of its button lies over it.
+    max_width: min(400px, window.width - space.sm),
     pad_end: space.sm,
+    pad_bottom: if length > window.height / 2 - control.height { space.sm } else { 0px },
     modal: true,
     focus_group: .vertical,
     transform_origin: .top_start,
@@ -147,8 +161,7 @@ export component Menu {
     on dismiss => close(),
   ) {
     Scroll(
-      // Half an entry at the end shows that there are more.
-      max_height: min(space.xs + 12.5 * control.entry, window.height - 2 * space.sm),
+      max_height: visible,
       background: color.surface_raised,
       border: color.line,
       radius: radius.lg,
@@ -166,6 +179,7 @@ export component Menu {
         tab_index: -1,
         when focus_visible { set focus_ring = .clear },
         on hover(inside) => if !inside { focus.to("menu") },
+        on resize(size) => length = size.height,
         on key(k) {
           is_by_pointer = false
           if k.named is .tab {
@@ -268,6 +282,32 @@ export component MenuItem {
       }
     }
   }
+}
+
+component LongMenu {
+  property highest: px = .unlimited
+  Menu(id: "layer", max_height: highest, on close {}) {
+    for i in 1..16 { MenuItem("Entry $i", on click {}) }
+  }
+}
+
+test "a menu is as high as its entries if there is room" {
+  let view = render LongMenu()
+  view.resize(width: 800px, height: 800px)
+  let last = view.find(.menu_item, "Entry 16").bounds
+  let menu = view.by_id("layer").bounds
+  expect last.y >= menu.y && last.y + last.height <= menu.y + menu.height
+  view.resize(width: 800px, height: 300px)
+  expect view.by_id("layer").bounds.height <= 300px
+  view.press(.end)
+  expect view.find(.menu_item, "Entry 16").focused
+  expect view.find(.menu_item, "Entry 16").bounds.y < 300px
+}
+
+test "a menu isn't higher than its `max_height`" {
+  let view = render LongMenu(highest: 200px)
+  view.resize(width: 800px, height: 800px)
+  expect view.by_id("layer").bounds.height == 200px
 }
 
 /// A line between groups of a `Menu`.
