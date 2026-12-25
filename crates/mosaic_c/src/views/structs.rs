@@ -88,7 +88,7 @@ impl<'c, 'p> Views<'c, 'p> {
             if !nodes.is_empty() {
                 lines.push(format!("mos_node {}", nodes.join(", ")));
             }
-            self.piece_fields(&mut needs, plan, frame, &frame.views, &mut lines);
+            self.piece_fields(&mut needs, plan, &frame.views, &mut lines);
             let body: String = lines.iter().map(|l| format!("  {l};\n")).collect();
             _ = writeln!(text, "struct {} {{\n{body}}};", frame.name);
         }
@@ -242,7 +242,6 @@ impl<'c, 'p> Views<'c, 'p> {
         &self,
         needs: &mut Needs,
         plan: &Plan<'p>,
-        frame: &Frame<'p>,
         views: &[Piece<'p>],
         lines: &mut Vec<String>,
     ) {
@@ -253,13 +252,13 @@ impl<'c, 'p> Views<'c, 'p> {
                     if let Some(inner) = &node.inner {
                         self.use_fields(needs, plan, inner, lines);
                     }
-                    self.piece_fields(needs, plan, frame, &node.children, lines);
+                    self.piece_fields(needs, plan, &node.children, lines);
                 }
                 Piece::Comp(usage) => self.use_fields(needs, plan, usage, lines),
                 Piece::Choice(choice) => {
                     lines.push(format!("uint8_t {}", choice.name));
                     for branch in &choice.branches {
-                        self.piece_fields(needs, plan, frame, &branch.views, lines);
+                        self.piece_fields(needs, plan, &branch.views, lines);
                     }
                 }
                 Piece::For(each) => {
@@ -285,7 +284,7 @@ impl<'c, 'p> Views<'c, 'p> {
                             }
                         }
                     }
-                    self.piece_fields(needs, plan, frame, &provide.views, lines);
+                    self.piece_fields(needs, plan, &provide.views, lines);
                 }
             }
         }

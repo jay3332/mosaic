@@ -2,16 +2,17 @@
 
 use std::rc::Rc;
 
-use mosaic_compute::{Arg, Column, Compute, Data, Error, Kernel, Place, Shader};
+use mosaic_compute::{Arg, Column, Compute, Data, Error, Job, Kernel, Place, Shader};
 
 use super::{finish, look, now, say, words};
 
 /// The functions, and which of their parameters are lists. The kernels are in the same order.
-pub const KERNELS: [(&str, &[bool]); 4] = [
+pub const KERNELS: [(&str, &[bool]); 5] = [
     ("step", &[true, false]),
     ("checked", &[true, false]),
     ("rounds", &[true, false]),
     ("pair", &[true, true]),
+    ("most", &[true, true, true, true, true, true, false]),
 ];
 
 /// How many rounds a card does for one item: `mosaic_shader::MOST_CARD_ROUNDS`.
@@ -36,13 +37,21 @@ export func rounds(count: int, end: int) -> int {
 }
 
 export func pair(a: int, b: Color) -> (int, Color, bool, int, int) = (a, b, a > 5, a.wrapping_mul(a), b.red)
+
+export struct Row { a: int, b: int, c: int, d: int, e: int, f: int }
+export struct Table { a: Row, b: Row, c: Row, d: Row, e: Row, f: Row, g: Row, h: Row, i: Row, j: Row }
+
+export func most(a: int, b: int, c: int, d: int, e: int, f: int, all: Table) -> int {
+  let first = a.wrapping_mul(all.a.a).wrapping_add(b.wrapping_mul(c))
+  return first.wrapping_add(d.wrapping_mul(e)).wrapping_add(f.wrapping_mul(all.j.f))
+}
 ";
 
-fn step(x: u32, by: u32) -> u32 {
+pub fn step(x: u32, by: u32) -> u32 {
     (0..20).fold(x, |y, i| y.wrapping_mul(by).wrapping_add(i))
 }
 
-fn step_kernel(shaders: &[Shader]) -> Rc<Kernel> {
+pub fn step_kernel(shaders: &[Shader]) -> Rc<Kernel> {
     Kernel::new(shaders[0].clone(), |items, columns, out| {
         let &[Column::Each(x), Column::Same(&[by])] = columns else {
             panic!("other arguments");
@@ -52,7 +61,7 @@ fn step_kernel(shaders: &[Shader]) -> Rc<Kernel> {
     })
 }
 
-async fn run(
+pub async fn run(
     compute: &mut Compute,
     kernel: &Rc<Kernel>,
     data: &Data,
@@ -215,6 +224,89 @@ pub async fn structures_go_there_and_back(
         results.push(words(compute, &data).await.unwrap());
     }
     assert_eq!(results[0], results[1], "{name}");
+}
+
+/// As many lists, and as many numbers that are the same for all items, as a kernel can have.
+pub async fn the_most_arguments(name: &str, _: bool, compute: &mut Compute, shaders: &[Shader]) {
+    const ITEMS: u32 = 5000;
+    let result = |x: [u32; 6], all: &[u32]| {
+        let both = |a: u32, b: u32| a.wrapping_mul(b);
+        let all = [
+            both(x[0], all[0]),
+            both(x[1], x[2]),
+            both(x[3], x[4]),
+            both(x[5], all[59]),
+        ];
+        all.iter().fold(0, |a: u32, b| a.wrapping_add(*b))
+    };
+    let kernel = Kernel::new(shaders[4].clone(), move |items, columns, out| {
+        let (lists, &[Column::Same(all)]) = columns.split_at(6) else {
+            panic!("other arguments");
+        };
+        for (i, out) in items.zip(out) {
+            let x = std::array::from_fn(|list| match lists[list] {
+                Column::Each(x) | Column::Same(x) => x[i],
+            });
+            *out = result(x, all);
+        }
+        Ok(())
+    });
+    compute.only(Some(Place::Card));
+    let number = |list: u32, i: u32| (i + list * ITEMS).wrapping_mul(0x9e37_79b9);
+    let lists = [0, 1, 2, 3, 4, 5].map(|list| {
+        let all: Vec<u32> = (0..ITEMS).map(|i| number(list, i)).collect();
+        Arg::Each(compute.list(1, all))
+    });
+    // More than once, because a card takes the memory for the numbers again.
+    for first in 3..6 {
+        let all: Rc<[u32]> = (first..first + 60).collect();
+        let args = lists.iter().cloned().chain([Arg::Same(all.clone())]);
+        let job = compute.over(&kernel, args.collect::<Vec<_>>()).unwrap();
+        let data = finish(compute, job).await.unwrap();
+        assert!(data.is_on_card(), "{name}: {:?}", compute.reports());
+        let expected =
+            (0..ITEMS).map(|i| result(std::array::from_fn(|list| number(list as u32, i)), &all));
+        let found = words(compute, &data).await.unwrap();
+        assert!(expected.eq(found.iter().copied()), "{name}");
+    }
+}
+
+/// Several jobs at once, which begin at different times and are of different lengths. The card is lost in the middle.
+pub async fn jobs_in_turns(name: &str, _: bool, compute: &mut Compute, shaders: &[Shader]) {
+    let kernel = step_kernel(shaders);
+    compute.only(Some(Place::Card));
+    let count = |i: u32| i * i * 9000 + 1;
+    let numbers = |i: u32| (0..count(i)).map(move |x| x ^ i << 20);
+    let mut jobs: Vec<(u32, Option<Job>, Option<Data>)> = Vec::new();
+    for turn in 0_u32.. {
+        if let i @ 0..12 = turn / 2
+            && turn.is_multiple_of(2)
+        {
+            let list = compute.list(1, numbers(i).collect::<Vec<_>>());
+            let args = vec![Arg::Each(list), Arg::Same(Rc::new([i]))];
+            jobs.push((i, Some(compute.over(&kernel, args).unwrap()), None));
+        }
+        if turn == 15 {
+            compute.lose();
+            look(compute).await;
+        }
+        for (_, job, result) in &mut jobs {
+            if let Some(running) = job
+                && let Some(data) = compute.poll(running).unwrap()
+            {
+                (*job, *result) = (None, Some(data));
+            }
+        }
+        if turn >= 24 && jobs.iter().all(|(_, job, _)| job.is_none()) {
+            break;
+        }
+        super::pause().await;
+    }
+    for (i, _, data) in jobs {
+        let found = words(compute, &data.unwrap()).await.unwrap();
+        let expected = numbers(i).map(|x| step(x, i));
+        assert!(expected.eq(found.iter().copied()), "{name}, job {i}");
+    }
 }
 
 /// The real card goes away in the middle, and comes back.

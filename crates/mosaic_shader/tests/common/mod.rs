@@ -20,17 +20,24 @@ use mosaic_ir::{FuncBody, FuncId, IntTy, Kernel, Program, Verify};
 use mosaic_shader::{Language, Module, Stop, Type, translate};
 
 /// xorshift64*
-pub struct Rng(u64);
+pub struct Rng {
+    state: u64,
+    /// The last number with a point, for others that are close to it.
+    float: f32,
+}
 
 impl Rng {
     pub fn new(seed: u64) -> Self {
-        Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+        Self {
+            state: seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,
+            float: 1000.1,
+        }
     }
     pub fn next(&mut self) -> u32 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        (self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32) as u32
+        self.state ^= self.state >> 12;
+        self.state ^= self.state << 25;
+        self.state ^= self.state >> 27;
+        (self.state.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32) as u32
     }
     pub fn below(&mut self, n: usize) -> usize {
         self.next() as usize % n
@@ -138,7 +145,7 @@ fn random_int(rng: &mut Rng, ty: IntTy) -> i64 {
 }
 
 fn random_float(rng: &mut Rng) -> f32 {
-    let value = match rng.below(8) {
+    let value = match rng.below(10) {
         0 => rng.pick(&[0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, 2.5, -2.5, 2.0, 3.0]),
         1 => rng.pick(&[
             f32::NAN,
@@ -147,6 +154,9 @@ fn random_float(rng: &mut Rng) -> f32 {
             f32::MAX,
             f32::MIN,
         ]),
+        8 => f32::NAN,
+        // The same, or the same with 16 bits.
+        9 => rng.float * rng.pick(&[1.0, 1.0002, 0.9999]),
         2 => rng.pick(&[
             2147483648.0,
             -2147483648.0,
@@ -162,7 +172,8 @@ fn random_float(rng: &mut Rng) -> f32 {
         _ => (rng.next() as f32 / u32::MAX as f32 - 0.5) * 20.0,
     };
     // Graphics cards may take them for zero.
-    if value.is_subnormal() { 0.0 } else { value }
+    rng.float = if value.is_subnormal() { 0.0 } else { value };
+    rng.float
 }
 
 /// A random value of a type, for the interpreter, and its words for shaders.
@@ -407,8 +418,8 @@ fn put(
 /// How far floating-point results were off, in units in the last place, by function.
 pub struct Judge {
     pub language: &'static str,
-    /// Whether `+ - *` have to be exact, NaN has to be NaN, and the other functions nearly exact. GLSL, WGSL and HLSL allow the compiler
-    /// to compute `a * b + c` at once, to divide by multiplying, and to assume that nothing is NaN.
+    /// Whether `+ - *` have to be exact and give NaN where they should, and the other functions nearly exact. GLSL and WGSL allow the compiler to
+    /// compute `a * b + c` at once, to divide by multiplying, and to assume that arithmetic never gives NaN.
     pub strict: bool,
     pub problems: Vec<String>,
     pub runs: usize,
@@ -458,7 +469,7 @@ impl Judge {
                     expected.len() == kinds.len()
                         && expected.iter().zip(&words[1..]).zip(&kinds).all(
                             |((expected, found), kind)| {
-                                let off = self.off(*expected, *found, kind, case.alike);
+                                let off = self.off(*expected, *found, kind, case);
                                 worst = worst.max(off);
                                 off == 0.0 || off <= self.limit(*expected, kind, case)
                             },
@@ -514,7 +525,7 @@ impl Judge {
             }
             let parts = expected.iter().zip(words).zip(&kinds);
             for ((expected, found), kind) in parts {
-                let off = self.off(*expected, *found, kind, case.alike);
+                let off = self.off(*expected, *found, kind, case);
                 if off != 0.0 && off > self.limit(*expected, kind, case) {
                     self.problems.push(format!(
                         "{}: {:x?} gives {found:#x} and not {expected:#x}",
@@ -549,10 +560,11 @@ impl Judge {
         }
     }
 
-    fn off(&self, expected: u32, found: u32, kind: &Type, alike: Alike) -> f64 {
+    fn off(&self, expected: u32, found: u32, kind: &Type, case: &Case) -> f64 {
         if expected == found {
             return 0.0;
         }
+        let alike = case.alike;
         match kind {
             Type::Color => (0..4)
                 .map(|i| (expected >> (8 * i) & 255).abs_diff(found >> (8 * i) & 255))
@@ -561,7 +573,7 @@ impl Judge {
                 .into(),
             Type::Float => {
                 let (a, b) = (f32::from_bits(expected), f32::from_bits(found));
-                if a.is_nan() && (b.is_nan() || !self.strict) {
+                if a.is_nan() && (b.is_nan() || !self.strict && !only_chooses(&case.name)) {
                     return 0.0;
                 }
                 // Too small for what every graphics card can tell from zero.
@@ -614,7 +626,12 @@ impl Judge {
     }
 }
 
-/// Whether GLSL, WGSL and HLSL leave open what a function gives for these arguments.
+/// Whether a function computes nothing with numbers that have a point, or only what every language does exactly.
+fn only_chooses(name: &str) -> bool {
+    name.starts_with("chosen_") || name.starts_with("small_random")
+}
+
+/// Whether GLSL and WGSL leave open what a function gives for these arguments.
 fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
     let has = |what: &dyn Fn(f32) -> bool| {
         let floats = input.iter().zip(&case.kinds);
@@ -624,14 +641,9 @@ fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
     // 1 divided by such a number is too small to be told from 0, and 0 may have no sign.
     let near = case.alike == Alike::Near
         && has(&|x| x.abs() >= 2f32.powi(126) || x.to_bits() == (-0f32).to_bits());
-    // Except for what looks at the bits, a number can be equal to NaN.
-    let compares =
-        results.contains(&Type::Bool) && !matches!(case.name.as_str(), "is_nan" | "is_itself");
-    // These choose by comparing. Mesa makes the machine's minimum of it, which gives NaN if one of both is that.
-    let chooses = matches!(case.name.as_str(), "smallest" | "greatest" | "clamp_float");
-    // So do colors, and there infinity becomes NaN on the way.
+    // Infinity becomes NaN on the way to these colors, and then anything.
     let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
-    near || mixes || (compares || chooses) && has(&|x| x.is_nan())
+    near || mixes
 }
 
 /// The types of the words of a value.
