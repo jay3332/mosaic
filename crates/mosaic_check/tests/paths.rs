@@ -212,3 +212,72 @@ export const all = down(2)
     );
     assert_eq!(tables(&program), [["1.txt", "2.txt"]]);
 }
+
+/// A function that needs far more work than a constant may take, and ones that use what it gives.
+const HEAVY: &str = r#"
+struct Page { name: string, title: string, size: int }
+func parse(text: string) -> Page {
+  var sum = 0
+  for i in 0..<20_000_000 { sum = (sum + i) % 7 }
+  return Page(name: text, title: "$text $sum", size: sum)
+}
+func shown(page: Page, all: List<Page>) -> string {
+  let (a, b) = (page.title, all.count)
+  return if page.size > 3 && a != "" { "$a of $b" } else { page.name }
+}
+"#;
+
+#[test]
+fn much_work_with_what_is_in_the_files() {
+    let files = [
+        "pages/a.md",
+        "pages/b.md",
+        "pages/a.md.png",
+        "pages/b.md.png",
+    ];
+    let (program, assets) = right(
+        &files,
+        &format!(
+            r#"{HEAVY}
+const names = asset.names("pages").filter(name => name.ends_with(".md"))
+const total = parse("").size
+export const pages = names.map(name => parse(asset.text("pages/$name")))
+export const all = pages.map(page => shown(page, pages))
+export const entries = names.map(name => {{
+  let page = parse(asset.text("pages/$name"))
+  let title = if page.size + total > 3 {{ page.title.upper() }} else {{ "$name: ${{page.title}}" }}
+  let photo: image = asset("pages/$name.png")
+  return (title, photo, shown(page, [page]).count, total)
+}})
+export func read() -> List<string> {{
+  var found: List<string> = []
+  for (i, name) in names.enumerated() {{
+    let page = parse(asset.text("pages/$name"))
+    found.push(page.title)
+    found[i] += "${{page.size}}"
+  }}
+  return found
+}}
+"#
+        ),
+    );
+    assert_eq!(assets, [files[2], files[3]]);
+    let all = tables(&program);
+    let texts = vec![files[0].to_owned(), files[1].to_owned()];
+    assert!(all.contains(&texts), "{all:?}");
+}
+
+/// The path depends on what needs too much work.
+#[test]
+fn too_much_work() {
+    let main = format!(
+        r#"{HEAVY}
+const names = ["a.md", "b.md"]
+export const pages = names.map(name => parse(asset.text(name)).title).map(title => asset.text(title))
+"#
+    );
+    let checked = checked(&["a.md", "b.md"], &main);
+    let messages = checked.diagnostics.iter().map(|d| d.message.as_str());
+    let message = "this path can't be computed while the program is built: it is too much work";
+    assert_eq!(messages.collect::<Vec<_>>(), [message]);
+}
