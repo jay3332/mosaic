@@ -1,4 +1,4 @@
-//! The standard library itself, compiled by the checker: its own tests, the tests in `tests/library`, and `math.mos` against
+//! The standard library itself, compiled by the checker: the tests in `tests/library`, and `math.mos` against
 //! [`mosaic_ir::math`].
 
 use std::rc::Rc;
@@ -129,39 +129,6 @@ fn all_printed(runtime: &mut Runtime) -> String {
 
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
 
-/// The `test` blocks of a file, without the rest of it.
-fn blocks(source: &str) -> String {
-    let mut inside = false;
-    let mut found = String::new();
-    for line in source.lines() {
-        inside |= line.starts_with("test \"");
-        if inside {
-            found += &format!("{line}\n");
-        }
-        inside &= line != "}";
-    }
-    found
-}
-
-/// The `test` blocks in the library and the examples that only call functions. `tests/components` has the others.
-#[test]
-fn blocks_of_the_sources() {
-    let dates = include_str!("../../../std/core/dates.mos");
-    check_functions("dates_test.mos", &blocks(dates), "");
-    let pickers = blocks(include_str!("../../../std/ui/pickers.mos"));
-    let (search, _) = pickers
-        .split_once("test \"the arrow keys")
-        .expect("the second one renders something");
-    check_functions("pickers_test.mos", search, "");
-}
-
-#[test]
-#[ignore = "the checker can't compile kernels yet"]
-fn blocks_about_kernels() {
-    let kernels = include_str!("../../../examples/kernels.mos");
-    check_functions("kernels.mos", kernels, "");
-}
-
 #[test]
 fn text() {
     check_functions("text.mos", include_str!("library/text.mos"), TEXT);
@@ -192,7 +159,6 @@ fn json() {
 const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\n1500ms\nat /next";
 
 #[test]
-#[ignore = "the checker can't compile tests, components and services yet"]
 fn services() {
     check(
         "services.mos",
@@ -204,7 +170,6 @@ fn services() {
 const ANSWERS: &str = "files\nhttp\nnot found\none\n3 bytes\ngone\n200 hello";
 
 #[test]
-#[ignore = "the checker can't compile tests, components and services yet"]
 fn answers() {
     check("answers.mos", include_str!("library/answers.mos"), ANSWERS);
 }
@@ -212,13 +177,11 @@ fn answers() {
 const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, checkbox, checked\nSave, button\nclicks: 0\npainted";
 
 #[test]
-#[ignore = "the checker can't compile tests and components yet"]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
 }
 
 #[test]
-#[ignore = "the checker can't compile tests and kernels yet"]
 fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }

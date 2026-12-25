@@ -10,7 +10,7 @@
 //! gets a second owner of it, and it keeps its place and length. Lists that the loop only reads get the second line, because the compiler has
 //! to expect that a change of an item changes any number.
 
-use std::collections::HashMap;
+use crate::maps::HashMap;
 
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
@@ -158,7 +158,7 @@ impl<'p> Fun<'_, 'p> {
         }
         let mut search = Search {
             cx: self.cx,
-            found: HashMap::new(),
+            found: HashMap::default(),
             branches: 0,
             loops: 0,
         };

@@ -1,5 +1,6 @@
 //! The files that are checked together.
 
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use mosaic_base::source::without_ending;
@@ -26,6 +27,12 @@ static PARSED_STD: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
 pub(crate) struct Package {
     /// The name in its `mosaic.toml`.
     pub name: String,
+    /// The version in its `mosaic.toml`.
+    pub version: String,
+    /// The folder with its `mosaic.toml`, on this machine.
+    pub place: Option<PathBuf>,
+    /// Files that aren't modules, for packages without a place.
+    pub assets: Vec<String>,
     /// The source root as shown in messages, such as `src/`.
     pub folder: String,
     /// Names that imports find other packages under.
@@ -69,6 +76,9 @@ define_index! {
     FileIx;
 }
 
+/// The version of a package that says none, such as a single file.
+const UNKNOWN_VERSION: &str = "0.1.0";
+
 /// The standard library.
 pub(crate) const STD_PACKAGE: PackageId = PackageId(0);
 
@@ -93,6 +103,9 @@ impl Project {
         };
         project.packages.push(Package {
             name: "std".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            place: None,
+            assets: Vec::new(),
             folder: "std/".into(),
             dependencies: Vec::new(),
         });
@@ -123,14 +136,40 @@ impl Project {
     pub fn add_package(&mut self, name: &str, folder: impl Into<String>) -> PackageId {
         self.packages.push(Package {
             name: name.into(),
+            version: UNKNOWN_VERSION.into(),
+            place: None,
+            assets: Vec::new(),
             folder: folder.into(),
             dependencies: Vec::new(),
         })
     }
 
+    /// Sets the version of a package, which its app has unless it says something else.
+    pub fn set_version(&mut self, package: PackageId, version: &str) {
+        self.packages[package].version = version.into();
+    }
+
     /// Lets imports in `of` find the package `on` under `name`.
     pub fn add_dependency(&mut self, of: PackageId, name: &str, on: PackageId) {
         self.packages[of].dependencies.push((name.into(), on));
+    }
+
+    /// Whether a package uses another one, itself or by way of others.
+    pub(crate) fn depends_on(&self, package: PackageId, on: PackageId) -> bool {
+        let mut seen = vec![package];
+        let mut next = 0;
+        while let Some(of) = seen.get(next).copied() {
+            next += 1;
+            for (_, used) in &self.packages[of].dependencies {
+                if *used == on {
+                    return true;
+                }
+                if !seen.contains(used) {
+                    seen.push(*used);
+                }
+            }
+        }
+        false
     }
 
     /// Adds a file. `path` leads to it below the source root of the package: `cards/track_row.mos`.

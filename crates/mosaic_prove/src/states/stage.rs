@@ -23,9 +23,7 @@ use mosaic_scene::{
 
 use super::follow::name_of_method;
 use super::values::Fixed;
-use super::world::{
-    ASKS, CELL, CONTEXT, GIVES, LATER, NUMBER, SHOW, in_world, mark, own_cells,
-};
+use super::world::{ASKS, CELL, CONTEXT, GIVES, LATER, NUMBER, SHOW, in_world, mark, own_cells};
 
 /// Steps of the interpreter that a run may take.
 const MOST_STEPS: u64 = 20_000_000;
@@ -136,6 +134,8 @@ struct World {
     calls: Vec<(FuncId, Vec<Value>)>,
     /// Calls that nobody has answered yet.
     open: Vec<(OperationId, FuncId)>,
+    /// The program asked for something that has no answer in the plan.
+    is_surprised: bool,
     /// What the cells of each instance were when it showed them last: by component, and in the order in which the instances were made.
     cells: HashMap<CompId, BTreeMap<i64, Vec<Value>>>,
     /// How many instances were made.
@@ -143,6 +143,13 @@ struct World {
     /// Answers and values are random, instead of planned.
     #[cfg(test)]
     chance: Option<random::Chance>,
+}
+
+impl World {
+    fn surprise(&mut self, name: &str) -> Trap {
+        self.is_surprised = true;
+        Trap::new(Stop::Unsupported, format!("`{name}` wasn't planned"))
+    }
 }
 
 struct Shared(Rc<RefCell<World>>);
@@ -187,7 +194,6 @@ impl Platform for Shared {
     fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {
         let mut world = self.0.borrow_mut();
         let name = function.name;
-        let unplanned = || Trap::new(Stop::Unsupported, format!("`{name}` wasn't planned"));
         if name == NUMBER {
             world.made += 1;
             return Ok(Value::Int(world.made));
@@ -214,13 +220,14 @@ impl Platform for Shared {
             world.calls.push((func, arguments.to_vec()));
             let planned = world.plan.pop_front();
             let planned = planned.filter(|(method, _)| *method == func);
-            world.answer = planned.ok_or_else(unplanned)?.1;
+            world.answer = planned.ok_or_else(|| world.surprise(name))?.1;
             return Ok(Value::Bool(world.answer.is_some()));
         }
         if name.starts_with(GIVES) {
-            return world.answer.take().ok_or_else(unplanned);
+            return world.answer.take().ok_or_else(|| world.surprise(name));
         }
-        world.values.get(name).cloned().ok_or_else(unplanned)
+        let value = world.values.get(name).cloned();
+        value.ok_or_else(|| world.surprise(name))
     }
 }
 
@@ -261,7 +268,7 @@ impl Stage {
                 }
             }
             let mut words = run.step(step, given).map_err(|failed| match failed {
-                Failed::Else(_) => Failed::Else(index),
+                Failed::Else(_) => run.failed(index),
                 other => other,
             })?;
             for call in &step.calls {
@@ -273,14 +280,14 @@ impl Stage {
             }
             done.steps.push(words);
             if !run.is_as_planned(step) {
-                return Err(Failed::Else(index));
+                return Err(run.failed(index));
             }
             // What the screen brings about by itself has to be planned.
             let next = plan.get(index + 1);
             if !matches!(next, Some(next) if matches!(next.does, Does::Frame)) {
                 run.frame();
                 if !run.is_as_planned(step) {
-                    return Err(Failed::Else(index));
+                    return Err(run.failed(index));
                 }
             }
             done.states.push(run.state());
@@ -322,7 +329,9 @@ impl<'a> Run<'a> {
         let mut world = World::default();
         for (context, value) in &given.contexts {
             let value = to_interp(program, value, program.contexts[*context].ty)?;
-            world.values.insert(format!("{CONTEXT}{}", context.0), value);
+            world
+                .values
+                .insert(format!("{CONTEXT}{}", context.0), value);
         }
         for ((service, cell), value) in &given.services {
             let ty = program.services[*service].cells[*cell as usize].1;
@@ -392,7 +401,19 @@ impl<'a> Run<'a> {
         let ids = &self.stage.cells[comp.0 as usize];
         let types = ids.iter().map(|id| program.comps[comp].cells[*id].ty);
         let cells = types.zip(cells);
-        cells.map(|(ty, value)| Fixed::from_interp(program, ty, value)).collect()
+        cells
+            .map(|(ty, value)| Fixed::from_interp(program, ty, value))
+            .collect()
+    }
+
+    /// Why a step isn't as planned.
+    fn failed(&self, step: usize) -> Failed {
+        match self.runtime.stopped() {
+            Some(trap) if trap.code() == Stop::Unsupported && !self.world.borrow().is_surprised => {
+                Failed::Untried(format!("the interpreter can't run it: {}", trap.message()))
+            }
+            _ => Failed::Else(step),
+        }
     }
 
     /// Whether the last step did what was planned, and nothing else.

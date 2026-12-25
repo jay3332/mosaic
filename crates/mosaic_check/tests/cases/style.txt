@@ -397,3 +397,10 @@ component A {
     Text("a", max_lines: 2, overflow: .ellipsis, selectable: true)
   }
 }
+
+## a mistake in a constant, found by way of a token
+export theme Thin { edge { thin = width } }
+component A { Column(pad: edge.thin) { "a" } }
+const width = twice("a")
+func twice(x: px) -> px = x * 2
+>> type.mismatch 3:21 `"a"`: this is a `string`, and a `px` is expected

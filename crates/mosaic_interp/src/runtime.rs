@@ -3,6 +3,7 @@
 mod cells;
 mod changes;
 mod convert;
+mod cycles;
 mod drive;
 mod events;
 mod frames;

@@ -425,6 +425,11 @@ export extend Color {
   static intrinsic func parse(text: string) -> Color?
 }
 
+/// Different colors of the same strength: `around` itself, and others whose hues are spread evenly around the circle.
+export func palette(around: Color, count: int) -> List<Color> = (0..count).map(
+  i => oklch(around.lightness, around.chroma, (around.hue + 360.0 * float(i) / float(count)) % 360.0),
+)
+
 /// A look: the values of all tokens, declared with `theme`. The name of a theme is a value of this type.
 export intrinsic type Theme
 
@@ -437,6 +442,11 @@ extend Theme {
 
 /// A picture.
 export intrinsic type image
+
+/// A picture that comes with the program: a PNG, JPEG, WebP, GIF or SVG file of the package. `path` is a string without
+/// computed parts, and starts at the folder of `mosaic.toml`.
+export intrinsic func asset(path: string) -> image
+
 export extend image {
   /// A picture at a web address, loaded when first shown.
   static intrinsic func url(address: string) -> image

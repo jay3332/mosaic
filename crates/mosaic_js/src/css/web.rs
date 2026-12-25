@@ -6,14 +6,15 @@ use mosaic_abi::{Axis, NodeKind, Overflow, PropId};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::CompId;
 
-use super::layout::{
-    Form, Main, as_child, axis, has_own_height, has_ratio, has_width_limits, is_plain_column,
-    main_axis, of_content,
+use super::form::{
+    Form, asks_cell, follows_wide, has_own_height, has_own_size, has_plain_height,
+    has_width_limits, is_plain_column,
 };
+use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
 use super::look::needs_helper;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
-use super::when::When;
+use super::when::{When, together};
 
 /// A view in another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +54,14 @@ const SIZE: &[PropId] = &[
     PropId::Axis,
 ];
 
+/// What the size of a picture in a cell depends on.
+const CELL: &[PropId] = &[
+    PropId::Width,
+    PropId::Height,
+    PropId::Fill,
+    PropId::MaxHeight,
+];
+
 /// All views with what is known about them. Lists by view are by [`View::node`] where calls make no difference.
 pub(crate) struct Web<'a, 'p> {
     pub read: &'a Reader<'p>,
@@ -69,6 +78,8 @@ pub(crate) struct Web<'a, 'p> {
     pub content: HashMap<ViewId, Content>,
     /// By node.
     pub forms: HashMap<ViewId, Form>,
+    /// Icons whose height is a padding that follows from the width, in some state. By node.
+    pub padded: HashSet<ViewId>,
     /// The only `Column` in a scroll that stands for what holds the children, with the scroll.
     pub merged: HashMap<ViewId, ViewId>,
     /// The nodes in which a view is.
@@ -111,6 +122,7 @@ impl<'a, 'p> Web<'a, 'p> {
             blocks,
             content: HashMap::new(),
             forms: HashMap::new(),
+            padded: HashSet::new(),
             merged: HashMap::new(),
             parents,
             group,
@@ -195,6 +207,25 @@ impl<'a, 'p> Web<'a, 'p> {
         state
     }
 
+    /// The blocks of a view, and the conditions that matter for these properties.
+    fn conditions(&self, view: ViewId, props: &[PropId]) -> (Vec<Block>, Vec<When>) {
+        let blocks = self.blocks_of(view);
+        let matters = |block: &&Block| {
+            block.change.is_some() || block.values.iter().any(|(prop, _)| props.contains(prop))
+        };
+        let mut whens: Vec<When> = Vec::new();
+        for when in blocks
+            .iter()
+            .filter(matters)
+            .filter_map(|block| block.when.as_ref())
+        {
+            if !whens.contains(when) {
+                whens.push(when.clone());
+            }
+        }
+        (blocks, whens)
+    }
+
     /// Every combination of conditions that matter for these properties, and what is true with it. `None` for one that can't be.
     fn table<T>(
         &self,
@@ -202,20 +233,8 @@ impl<'a, 'p> Web<'a, 'p> {
         props: &[PropId],
         what: &dyn Fn(&State<'_, 'p>) -> T,
     ) -> (Vec<When>, Vec<Option<T>>) {
-        let blocks = self.blocks_of(view);
-        let matters = |block: &Block| {
-            block.change.is_some() || block.values.iter().any(|(prop, _)| props.contains(prop))
-        };
-        let mut whens: Vec<When> = Vec::new();
-        for block in blocks
-            .iter()
-            .filter(|block| !block.is_always() && matters(block))
-        {
-            let when = block.when();
-            if !whens.contains(&when) && whens.len() < MOST {
-                whens.push(when);
-            }
-        }
+        let (blocks, mut whens) = self.conditions(view, props);
+        whens.truncate(MOST);
         // Each row has one condition more than an earlier one.
         let mut together = vec![When::always()];
         for when in &whens {
@@ -247,7 +266,19 @@ impl<'a, 'p> Web<'a, 'p> {
         props: &[PropId],
         is_true: &dyn Fn(&State<'_, 'p>) -> bool,
     ) -> bool {
-        self.table(view, props, is_true).1.contains(&Some(true))
+        let (blocks, whens) = self.conditions(view, props);
+        // Most views are always the same.
+        let sets = together(&whens, &|_, _| true);
+        sets.iter().any(|(on, _)| {
+            let applies = |block: &&Block| match &block.when {
+                None => true,
+                Some(when) => whens
+                    .iter()
+                    .position(|w| w == when)
+                    .is_some_and(|i| on.contains(&i)),
+            };
+            is_true(&self.state(view, blocks.iter().filter(applies)))
+        })
     }
 
     /// The same for a view and all that calls make of it.
@@ -365,8 +396,28 @@ impl<'a, 'p> Web<'a, 'p> {
                 NodeKind::TextInput => Form::Field,
                 NodeKind::Canvas => {
                     let has_aspect = |state: &State<'_, 'p>| state.is_positive(PropId::Aspect);
-                    let is_over = self.group_can(node, SIZE, &has_aspect) || self.has_helper(node);
+                    let is_over = self.group_can(node, SIZE, &has_aspect)
+                        || self.has_helper(node)
+                        || self.around(node).contains(&Some(NodeKind::Grid))
+                            && self.group_can(node, CELL, &asks_cell);
                     if is_over { Form::Over } else { Form::One }
+                }
+                NodeKind::Image => {
+                    let in_grid = |kind: &Option<NodeKind>| *kind == Some(NodeKind::Grid);
+                    let is_over = self.around(node).iter().all(in_grid)
+                        && self.group_can(node, CELL, &asks_cell)
+                        && !self.group_can(node, CELL, &has_own_size);
+                    if is_over { Form::Over } else { Form::One }
+                }
+                NodeKind::Icon => {
+                    if self.group_can(node, SIZE, &|state| !has_plain_height(state)) {
+                        if self.is_padded(node) {
+                            self.padded.insert(node);
+                        }
+                        Form::Over
+                    } else {
+                        Form::One
+                    }
                 }
                 NodeKind::Text => self.form_of_text(node),
                 NodeKind::Grid => {
@@ -396,6 +447,16 @@ impl<'a, 'p> Web<'a, 'p> {
             }
             self.forms.insert(node, form);
         }
+    }
+
+    /// Whether the height of an icon follows from its width in some state, where that isn't just a length.
+    fn is_padded(&self, node: ViewId) -> bool {
+        let around = self.group[&node].iter().filter_map(|v| self.parents.get(v));
+        let in_row = around.flatten().any(|v| self.main(*v) == Main::X);
+        self.group_can(node, SIZE, &|state| {
+            let by_width = in_row || !state.is_positive(PropId::Fill);
+            state.size(PropId::Height).is_own() && by_width && !has_plain_height(state)
+        })
     }
 
     /// Whether a node needs an element of its own for a gradient that goes outward.
@@ -489,7 +550,15 @@ impl<'a, 'p> Web<'a, 'p> {
             }
         };
         if scrolls_itself {
-            return Form::ScrollSelf;
+            let props = [SIZE, &[PropId::AlignSelf, PropId::MinWidth, PropId::Sticky]].concat();
+            let is_wide = |child: &Child| {
+                let kind = self.kind(child.view);
+                child.always && !self.can(child.view, &props, &|state| !follows_wide(kind, state))
+            };
+            return match children {
+                [child] if axis == Axis::Both && is_wide(child) => Form::ScrollBoxed,
+                _ => Form::ScrollSelf,
+            };
         }
         let sticks = |state: &State<'_, 'p>| state.case(PropId::Sticky).unwrap_or(0) != 0;
         let has_least = |state: &State<'_, 'p>| {
@@ -548,6 +617,10 @@ impl<'a, 'p> Web<'a, 'p> {
                 .is_some_and(|parents| parents.len() == 1)
             && !self.window.contains(&view)
             && !self.can(view, &props, &|state| !is_plain_column(kind, state))
+            && !self
+                .children_of(view)
+                .iter()
+                .any(|child| self.asks_height(child.view, Main::Y, true, &mut HashSet::new()))
     }
 
     /// Whether a view in a scroll, or in a row, column or flow in it, has a height that a browser only finds when the height of the scroll is

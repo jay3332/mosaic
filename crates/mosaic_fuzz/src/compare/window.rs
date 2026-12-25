@@ -34,6 +34,10 @@ pub(super) fn show(
     printed: &RefCell<Vec<String>>,
     trees: &mut Vec<String>,
 ) -> Ending {
+    // Time goes on by itself in a window, and in a test only when it says so.
+    if job.source.contains("sleep(0ms)") {
+        return Ending::TooLong;
+    }
     let comp = program
         .comps
         .iter()
@@ -295,7 +299,8 @@ impl Person<'_> {
         Ok(())
     }
 
-    /// Presses a key. What it types goes into the text field with the focus if nothing uses the key.
+    /// Presses a key. What it types goes into the text field with the focus if nothing uses the
+    /// key.
     fn press(&mut self, named: NamedKey, text: &str, modifiers: Modifiers) -> Result<(), Ending> {
         let key = Key {
             named,
@@ -361,7 +366,8 @@ fn key_like(name: &str) -> (NamedKey, &'static str) {
     (named, "")
 }
 
-/// How far to scroll along one axis, for something that starts at `at` in a part of the size `room`.
+/// How far to scroll along one axis, for something that starts at `at` in a part of the size
+/// `room`.
 fn distance(at: f32, size: f32, room: f32) -> f32 {
     let (start, end) = (at, at + size - room);
     if start < 0.0 && end < 0.0 {

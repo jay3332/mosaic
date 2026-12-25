@@ -655,7 +655,9 @@ impl Eval<'_> {
                     },
                     "pop" => Value::optional(items.pop()),
                     "append" => {
-                        items.extend(first(&args).items().iter().cloned());
+                        let more = first(&args).items();
+                        self.pay(items.len() + more.len())?;
+                        items.extend(more.iter().cloned());
                         Value::Unit
                     }
                     "remove_where" => {

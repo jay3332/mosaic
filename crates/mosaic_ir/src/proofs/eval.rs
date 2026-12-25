@@ -705,16 +705,14 @@ impl<'p> Walker<'p> {
     /// The codes of an instance.
     pub fn comp_use(&mut self, usage: &'p CompUse) {
         let mut codes = Vec::new();
-        super::views::comp_use(self.comp, usage, &mut |_, code, slot| {
-            codes.push((code, slot))
+        super::views::comp_use(self.comp, usage, &mut |_, code, goes| {
+            codes.push((code, goes))
         });
-        for (code, slot) in codes {
+        for (code, goes) in codes {
             // Each on its own: which ones run, and in which order, is up to the backend.
             let mark = self.state.mark();
             let value = self.eval(&code.expr);
-            if let Some(slot) = slot {
-                self.write_slot(slot, &value);
-            }
+            self.hand_on(goes, &value, code.expr.ty);
             self.state.undo(mark);
             self.state.is_reached = true;
         }

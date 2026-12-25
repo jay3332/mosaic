@@ -24,11 +24,11 @@ mod views;
 use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
-use mosaic_ir::proofs::Proofs;
+use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, Expr, Func, FuncBody, FuncId, GlobalId, Local, LocalId,
-    Program, Service, ServiceId, Ty, TyId,
+    BinaryOp, CellId, CellKind, Code, CompId, Const, Expr, ExprKind, Func, FuncBody, FuncId,
+    GlobalId, Local, LocalId, Program, Service, ServiceId, Ty, TyId,
 };
 
 use crate::js;
@@ -44,7 +44,8 @@ use types::Types;
 /// What is found out about a program before anything is generated.
 pub struct Facts<'p> {
     program: &'p Program,
-    proofs: Proofs<'p>,
+    /// Only for release builds: finding them takes most of the time.
+    proofs: Option<Proofs<'p>>,
     calls: Calls<'p>,
     /// Readable names of all contexts and then all services.
     scope_names: Vec<Symbol>,
@@ -52,7 +53,7 @@ pub struct Facts<'p> {
 
 impl<'p> Facts<'p> {
     /// Looks at a program, which must be the result of `mono`.
-    pub fn of(program: &'p Program) -> Self {
+    pub fn of(program: &'p Program, options: &Options) -> Self {
         let contexts = program.contexts.iter().map(|context| context.name);
         let services = program.services.iter().map(|service| service.name);
         let mut scope_names: Vec<Symbol> = Vec::new();
@@ -67,9 +68,32 @@ impl<'p> Facts<'p> {
         }
         Self {
             program,
-            proofs: Proofs::of(program),
+            proofs: options.is_release().then(|| Proofs::of(program)),
             calls: Calls::of(program),
             scope_names,
+        }
+    }
+
+    /// Whether an operation certainly doesn't stop the program.
+    fn is_safe(&self, e: &Expr) -> bool {
+        match (&self.proofs, &e.kind) {
+            (Some(proofs), _) => proofs.is_safe(e),
+            (None, ExprKind::Binary(BinaryOp::Div | BinaryOp::Rem, _, by)) => {
+                matches!(by.kind, ExprKind::Const(Const::Int(by)) if by != 0 && by != -1)
+            }
+            _ => false,
+        }
+    }
+
+    /// Bounds of an integer, if something is known about it.
+    fn range(&self, e: &Expr) -> Option<Range> {
+        match (&self.proofs, &e.kind) {
+            (Some(proofs), _) => proofs.range(e),
+            (None, ExprKind::Const(Const::Int(value))) => Some(Range {
+                least: *value,
+                greatest: *value,
+            }),
+            _ => None,
         }
     }
 }

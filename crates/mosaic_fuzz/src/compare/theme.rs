@@ -1,5 +1,5 @@
-//! A theme for programs that the checker gives none, so that their components can be shown: each token
-//! has some value of its type.
+//! A theme for programs that the checker gives none, so that their components can be shown: each
+//! token has some value of its type.
 
 use mosaic_base::Span;
 use mosaic_ir::{Const, Dim, Expr, ExprKind, Program, Theme, Ty, TyId};
@@ -37,9 +37,20 @@ fn value(program: &Program, ty: TyId) -> Expr {
         }
         Ty::Enum(id, _) => {
             let case = &program.enums[*id].cases[0];
-            ExprKind::Variant(0, case.payload.iter().map(|(_, ty)| value(program, *ty)).collect())
+            ExprKind::Variant(
+                0,
+                case.payload
+                    .iter()
+                    .map(|(_, ty)| value(program, *ty))
+                    .collect(),
+            )
         }
-        Ty::Refined(id) => return Expr { ty, ..value(program, program.refined[*id].base) },
+        Ty::Refined(id) => {
+            return Expr {
+                ty,
+                ..value(program, program.refined[*id].base)
+            };
+        }
         other => panic!("a token of the type {other:?}"),
     };
     Expr::new(kind, ty, Span::default())

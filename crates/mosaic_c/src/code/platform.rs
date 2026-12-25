@@ -64,6 +64,12 @@ const LATER: &[(&str, &str, &str)] = &[
 impl Cx<'_> {
     /// `T_op_kind`
     pub(crate) fn define_operation(&self, out: &mut Pieces, ty: TyId) {
+        let kind = self.operation_kind(ty);
+        if self.is_unit(ty) || self.is_never(ty) {
+            return out.push(&format!(
+                "static const mos_task_kind {kind} = MOS_OP_KIND_VOID;\n"
+            ));
+        }
         let mut needs = Needs::default();
         let name = self.ty(&mut needs, ty).to_owned();
         let drop = if self.layouts.get(ty).counted {
@@ -74,9 +80,16 @@ impl Cx<'_> {
         };
         out.need_all(self, &needs);
         out.push(&format!(
-            "static const mos_task_kind {}_op_kind = MOS_OP_KIND({name}, {drop});\n",
-            self.op_name(ty, Op::Read).trim_end_matches("_read")
+            "static const mos_task_kind {kind} = MOS_OP_KIND({name}, {drop});\n"
         ));
+    }
+
+    /// `int_op_kind`: the kind of the operations that give this type.
+    pub(crate) fn operation_kind(&self, ty: TyId) -> String {
+        format!(
+            "{}_op_kind",
+            self.op_name(ty, Op::Read).trim_end_matches("_read")
+        )
     }
 
     /// The function that ends a result which nobody takes.
@@ -268,10 +281,7 @@ impl<'p> Fun<'_, 'p> {
         let base = self.cx.layouts.base(ty);
         self.need(Item::Operation(base));
         let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
-        let kind = format!(
-            "{}_op_kind",
-            self.cx.op_name(base, Op::Read).trim_end_matches("_read")
-        );
+        let kind = self.cx.operation_kind(base);
         let (op, _) = self.temp();
         self.declared += 1;
         if c_type != library {

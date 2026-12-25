@@ -43,10 +43,16 @@ fn refuted(changes: &[(&str, &str)], wrong: usize) -> Refutation {
     let program = flow::compile(&with(changes));
     let answers = answers(&program, "Checkout");
     for (index, answer) in answers.iter().enumerate() {
-        assert_eq!(answer.is_proved(), index != wrong, "statement {index}: {answer}");
+        assert_eq!(
+            answer.is_proved(),
+            index != wrong,
+            "statement {index}: {answer}"
+        );
     }
     let refutation = answers[wrong].refutation();
-    refutation.unwrap_or_else(|| panic!("{}", answers[wrong])).clone()
+    refutation
+        .unwrap_or_else(|| panic!("{}", answers[wrong]))
+        .clone()
 }
 
 #[test]
@@ -63,7 +69,10 @@ fn a_checkout_without_another_try() {
     let found = refuted(&[(button, "")], 0);
     assert_eq!(
         found.steps,
-        ["click button \"Pay\"", "payments.charge answers .error(.offline)"]
+        [
+            "click button \"Pay\"",
+            "payments.charge answers .error(.offline)"
+        ]
     );
 }
 
@@ -72,7 +81,10 @@ fn a_checkout_that_waits_for_ever_after_an_error() {
     let found = refuted(&[("step = .failed(e)", "step = .paying")], 0);
     assert_eq!(
         found.steps,
-        ["click button \"Pay\"", "payments.charge answers .error(.offline)"]
+        [
+            "click button \"Pay\"",
+            "payments.charge answers .error(.offline)"
+        ]
     );
 }
 
@@ -97,7 +109,10 @@ fn a_checkout_that_charges_twice() {
     let button = "Button(on click => pay()) { \"Pay\" }";
     let row = "Row { \"Talking to your bank\" }";
     let found = refuted(&[(row, button)], 1);
-    assert_eq!(found.steps, ["click button \"Pay\"", "click button \"Pay\""]);
+    assert_eq!(
+        found.steps,
+        ["click button \"Pay\"", "click button \"Pay\""]
+    );
 }
 
 /// The state is only changed when the answer is there. The two statements of the example don't notice, but one about two turns does.
@@ -112,12 +127,12 @@ fn a_checkout_that_charges_twice_before_it_says_so() {
     let program = flow::compile(&with(&[statement]));
     let answers = answers(&program, "Checkout");
     assert!(answers.iter().all(Verdict::is_proved), "{}", answers[2]);
-    let late = [
-        statement,
-        ("    step = .paying\n", ""),
-    ];
+    let late = [statement, ("    step = .paying\n", "")];
     let found = refuted(&late, 2);
-    assert_eq!(found.steps, ["click button \"Pay\"", "click button \"Pay\""]);
+    assert_eq!(
+        found.steps,
+        ["click button \"Pay\"", "click button \"Pay\""]
+    );
 }
 
 /// The line of a statement, and the answer that is written behind it.
@@ -173,7 +188,12 @@ fn a_graph_for_tools() {
     let titles: Vec<_> = graph.states.iter().map(|state| state.title()).collect();
     assert_eq!(
         titles,
-        ["step is .review", "step is .paying", "step is .paid", "step is .failed"]
+        [
+            "step is .review",
+            "step is .paying",
+            "step is .paid",
+            "step is .failed"
+        ]
     );
     assert_eq!(graph.starts, [0]);
     let paying = &graph.states[1];
@@ -187,7 +207,11 @@ fn a_graph_for_tools() {
     assert!(pay.certain);
     assert_eq!(pay.calls, ["payments.charge"]);
     assert!(pay.at_once.is_empty());
-    assert!(matches!(&pay.cause, StepCause::Event { .. }), "{:?}", pay.cause);
+    assert!(
+        matches!(&pay.cause, StepCause::Event { .. }),
+        "{:?}",
+        pay.cause
+    );
     let early = find(0, 2).expect("an answer at once");
     assert_eq!(early.at_once, ["payments.charge"]);
     let declined = find(1, 3).expect("an answer");

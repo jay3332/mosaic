@@ -141,8 +141,13 @@ impl<'a> Checker<'a> {
             return;
         }
 
+        // A type by itself is no value.
+        let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 1));
+        let is_type_fine = wanted != Wanted::Value || matches!(next, "(" | "." | "<");
+        let is_wanted =
+            |def: Def| wanted.accepts(def) && (is_type_fine || !matches!(def, Def::Type(_)));
         let accepted = |names: &Map<Symbol, Entry>| {
-            let names = names.iter().filter(|(_, e)| wanted.accepts(e.def));
+            let names = names.iter().filter(|(_, e)| is_wanted(e.def));
             names.map(|(n, _)| n.as_str()).collect::<Vec<_>>()
         };
         let mut own = accepted(&self.modules[module].names);
@@ -264,6 +269,12 @@ impl<'a> Checker<'a> {
         } else {
             format!("{dependency}.{}", module.path)
         })
+    }
+
+    /// Whether another module has something with this name, so that an import could be missing.
+    pub fn is_elsewhere(&self, name: Symbol, from: ModuleId) -> bool {
+        let (found, hidden) = self.elsewhere(name, from, Wanted::Value);
+        !found.is_empty() || hidden.is_some()
     }
 
     /// Other modules that have a name: those that export it, and one that keeps it for itself.

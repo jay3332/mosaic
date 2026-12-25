@@ -628,7 +628,7 @@ pub(super) fn is_never(e: &Expr) -> bool {
 }
 
 /// Whether something in an expression was reported.
-pub(super) fn has_errors(e: &Expr) -> bool {
+pub(crate) fn has_errors(e: &Expr) -> bool {
     let mut found = false;
     mosaic_ir::visit::each_expr(e, &mut |e| {
         found |= matches!(e.kind, ExprKind::Error);

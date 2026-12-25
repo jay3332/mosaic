@@ -34,6 +34,9 @@ moved: 200
   body: Grüße
 nobody there: offline
 no web: failed: The address must begin with http:// or https://
+news from another thread
+foreign: 4
+foreign after it: 2
 > done
   title: A title
   opens https://example.org/

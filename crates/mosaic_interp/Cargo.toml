@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-# Only for `tests/library.rs` and `tests/components`, which compile the standard library with the checker: `cargo test --features check`.
+# Only for `tests/blocks.rs`, `tests/library.rs` and `tests/components`, which compile the standard library with the checker: `cargo test --features check`.
 check = ["dep:mosaic_check"]
 
 [dependencies]
@@ -23,6 +23,10 @@ mosaic_text.workspace = true
 
 [dev-dependencies]
 mosaic_syntax.workspace = true
+
+[[test]]
+name = "blocks"
+required-features = ["check"]
 
 [[test]]
 name = "library"

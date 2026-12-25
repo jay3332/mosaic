@@ -313,6 +313,10 @@ impl<'a> Body<'_, 'a> {
             self.check_share(&left, b);
             self.check_share(&right, a_ast);
         }
+        let (left, right) = match self.moments(op, left, right, span) {
+            Ok(value) => return value,
+            Err(operands) => operands,
+        };
         match self.dimensions(op, left, right, span) {
             Ok(value) => value,
             Err(operands) => {
@@ -403,7 +407,15 @@ impl<'a> Body<'_, 'a> {
     fn shift(&mut self, op: Op, a: Side<'a>, b: &'a ast::Expr, span: Span, want: Want) -> Expr {
         let left = match a.found {
             Some(found) => found,
-            None => self.value(a.ast, want.filter(|_| self.is_flexible(a.ast))),
+            None => {
+                // `float(3 << x)` shifts integers all the same.
+                let is_int = |s: &Self, w: TyId| {
+                    let below = s.c.underlying(s.c.below_optionals(w));
+                    matches!(s.c.kind(below), Ty::Int(_))
+                };
+                let want = want.filter(|w| is_int(self, *w) && self.is_flexible(a.ast));
+                self.value(a.ast, want)
+            }
         };
         let left = self.without_refinement(left);
         let right = self.value(b, Some(TypeTable::INT));
@@ -478,7 +490,9 @@ impl<'a> Body<'_, 'a> {
             self.not_alike(op, &left, &right, a, b);
             return None;
         };
+        let left = self.below_optional(left, ty);
         let left = self.convert(left, ty, a.span);
+        let right = self.below_optional(right, ty);
         Some((left, self.convert(right, ty, b.span)))
     }
 

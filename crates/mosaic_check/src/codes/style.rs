@@ -50,6 +50,44 @@ component Note {
 }
 "#,
     ),
+    warning(
+        "style.never",
+        "The rule can never apply",
+        "The condition of the `when` can't hold, by itself or together with the one of a `when` around it. So the rule does nothing. Correct the condition, or leave the rule out.",
+        r#"
+component Panel {
+  Column(when self.width < 600px {
+    set gap = space.sm
+    when self.width >= 900px { set gap = space.lg }
+  }) { Text("One")  Text("Two") }
+}
+"#,
+        r#"
+component Panel {
+  Column(
+    when self.width < 600px { set gap = space.sm },
+    when self.width >= 900px { set gap = space.lg },
+  ) { Text("One")  Text("Two") }
+}
+"#,
+    ),
+    warning(
+        "style.overridden",
+        "The rule never has an effect",
+        "Whenever this `set` holds, a stronger one gives the same property another value. Of two rules that hold, the later one wins. So write the general rule first, and the more special one after it.",
+        r#"
+template Calm for Button {
+  when hovered && focused { set opacity = 100% }
+  when hovered { set opacity = 80% }
+}
+"#,
+        r#"
+template Calm for Button {
+  when hovered { set opacity = 80% }
+  when hovered && focused { set opacity = 100% }
+}
+"#,
+    ),
     error(
         "style.rule_property",
         "The pointer can only change the look",

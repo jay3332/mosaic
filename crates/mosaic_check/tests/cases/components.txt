@@ -587,3 +587,18 @@ layout Same(gap: px) {
 component A { Same(gap: space.sm) { Dot(level: 1.0) } }
 >> warning name.unused 4:8 `third`: nothing in `Dot` uses the function `third`
 >>   fix (likely): remove it: 4:3 `func third() -> px = 1px * level / 3…` -> ``
+
+## a drawing with a color for each point
+draw Plasma(time: Duration, tint: Color) {
+  func pixel(at: Point, size: Size) -> Color = tint.mix(#ffffff, 50% + 50% * wave(at.x / size.width))
+  func wave(x: float) -> float = (x + time / 1s).sin()
+}
+component Sky { Plasma(time: 1s, tint: color.accent, width: 100px, height: 100px) }
+
+## layouts and drawings without what they need
+draw Nothing(tint: Color) { func other() -> int = 3 }
+layout Nowhere(gap: px) {}
+draw Both { func paint(canvas: Canvas, size: Size) {}; func pixel(at: Point, size: Size) -> Color = #ffffff }
+draw Turned { func paint(size: Size, canvas: Canvas) {} }
+draw Short { func pixel(at: Point) -> Color = #ffffff }
+layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }

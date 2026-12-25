@@ -21,6 +21,7 @@ pub struct IntrinsicInfo {
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
     "ago_text",
+    "asset",
     "char.code",
     "char.from_code",
     "char.is_letter",

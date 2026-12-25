@@ -369,7 +369,8 @@ fn language(var: impl Fn(&str) -> Option<String>) -> String {
     }
 }
 
-fn is_harmless_url(url: &str) -> bool {
+/// Whether an address that content chose may be opened.
+pub(crate) fn is_harmless_url(url: &str) -> bool {
     let Some((scheme, rest)) = url.split_once(':') else {
         return false;
     };

@@ -1,0 +1,25 @@
+// Chapter 15, "Inputs": the inputs are found through functions, lambdas and computed values, not through the
+// default of a property, which isn't used here.
+
+component App {
+  state a = 1
+  mount { a += 1 }
+  Inner(a: a, b: 5)
+}
+
+component Inner {
+  property a: int
+  property b: int = a * 2
+  async computed x = load(b)
+  watch a { print("a is $a") }
+  "hi"
+}
+
+async func load(b: int) -> int {
+  print("load $b")
+  return b
+}
+
+// prints "load 5"
+// prints "a is 2"
+// ends

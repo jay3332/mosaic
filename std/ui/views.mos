@@ -240,3 +240,6 @@ export intrinsic component Layer {
   /// Escape, or a click outside.
   event dismiss?()
 }
+
+/// Shows the view of the first `route` of the app that fits `router.path`. It has no size or look of its own.
+export intrinsic component Router {}

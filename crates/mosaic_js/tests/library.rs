@@ -152,7 +152,7 @@ fn compare(name: &str, original: &Program) {
         let mut wrong = Vec::new();
         let (mut values, mut stops, mut skipped) = (0, 0, Vec::new());
         for (i, some) in wanted.chunks(4000).enumerate() {
-            let facts = Facts::of(&program);
+            let facts = Facts::of(&program, &options);
             let mut g = Gen::new(&facts, &options);
             let mut runs = Vec::new();
             let mut there = Vec::new();

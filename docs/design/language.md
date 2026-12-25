@@ -394,7 +394,7 @@ A component that declares a property or event with one of these names gets it in
 ```mosaic
 theme Studio {
   color {
-    accent = oklch(0.62, 0.19, 259)
+    accent = oklch(0.56, 0.19, 259)
     on_accent = #ffffff
   }
   space { md = 16px }

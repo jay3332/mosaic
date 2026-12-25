@@ -21,6 +21,8 @@ mod events;
 #[cfg(all(any(feature = "desktop", feature = "headless"), any(unix, windows)))]
 mod fonts;
 #[cfg(feature = "runtime")]
+mod foreign;
+#[cfg(feature = "runtime")]
 mod front;
 #[cfg(feature = "runtime")]
 mod host;

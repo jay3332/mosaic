@@ -310,14 +310,31 @@ impl<'a> Validator<'a> {
             self.ensure(matches!(f.body, FuncBody::Kernel(i) if i == id), || {
                 "its function has another body".into()
             });
-            for version in std::iter::once(k.reference).chain(k.impls.iter().map(|(_, f)| *f)) {
+            let versions = std::iter::once((None, k.reference))
+                .chain(k.impls.iter().map(|(target, f)| (Some(*target), *f)));
+            for (target, version) in versions {
                 let v = &program.funcs[version];
-                let same = param_types(v, 0) == param_types(f, 0)
-                    && v.ret == f.ret
+                let on_lanes = target.is_some_and(|target| target != "portable");
+                let fits = |own: TyId, declared: TyId| match on_lanes {
+                    true => self.are_lanes_of(own, declared),
+                    false => own == declared,
+                };
+                let (own, declared) = (param_types(v, 0), param_types(f, 0));
+                let same = own.len() == declared.len()
+                    && own.iter().zip(&declared).all(|(a, b)| fits(*a, *b))
+                    && fits(v.ret, f.ret)
                     && !v.is_async
                     && v.owner.is_none();
                 self.ensure(same, || {
                     format!("version `{}` has another signature", v.name)
+                });
+            }
+            if let Some(keep) = k.keep {
+                let keep = &program.funcs[keep];
+                let fits =
+                    param_types(keep, 0) == [TypeTable::RATIO] && keep.ret == TypeTable::BOOL;
+                self.ensure(fits, || {
+                    format!("`{}` doesn't decide about a speedup", keep.name)
                 });
             }
         }
@@ -331,6 +348,18 @@ impl<'a> Validator<'a> {
                 _ => {}
             }
         }
+    }
+
+    /// Whether `lanes` is the `Lanes<T>` for a type, or for the base of a refinement type.
+    fn are_lanes_of(&self, lanes: TyId, mut ty: TyId) -> bool {
+        while let Ty::Refined(id) = self.program.types.get(ty) {
+            ty = self.program.refined[*id].base;
+        }
+        let Ty::Opaque(id) = self.program.types.get(lanes) else {
+            return false;
+        };
+        let name = self.program.opaques[*id].name;
+        name == format!("Lanes<{}>", crate::print::ty(self.program, ty)).as_str()
     }
 
     fn linked_extern(&mut self, id: FuncId, library: ExternId, index: u32) {

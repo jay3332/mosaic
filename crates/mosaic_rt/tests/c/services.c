@@ -1,7 +1,9 @@
 // Uses every service once, in a `mount`, and prints what comes back.
+#define _DEFAULT_SOURCE // usleep
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "mosaic/program.h"
 
@@ -145,8 +147,47 @@ typedef struct {
     mos_http_result http;
     bool yes;
     double ms;
+    int32_t number;
   } got;
+  mos_foreign box;
 } Mount;
+
+// A function of a foreign library, which must not run twice at the same time with one handle.
+typedef struct {
+  mos_foreign_call call;
+  mos_foreign box;
+  int32_t *box_c, given;
+} take_call;
+static void nothing(mos_work *work) { MOS_UNUSED(work); }
+static void news_arrived(mos_work *work, mos_op *op) {
+  printf("news from another thread%s\n", op ? " for an operation" : "");
+  free(work);
+}
+static void take_run(mos_work *work) {
+  take_call *c = (take_call *)work;
+  c->given = *c->box_c;
+  usleep(5000);
+  if (c->given == 4) {
+    mos_work *news = malloc(sizeof *news);
+    *news = (mos_work){nothing, news_arrived, NULL, 0};
+    mos_work_post(news);
+  }
+  *c->box_c = c->given - 1;
+}
+static void take_done(mos_work *work, mos_op *op) {
+  take_call *c = (take_call *)work;
+  int32_t given = c->given;
+  mos_foreign_drop(c->box);
+  mos_foreign_call_free(&c->call);
+  if (op) mos_finished(op, &given);
+}
+static mos_task *take(mos_foreign box) {
+  static const mos_task_kind kind = MOS_OP_KIND(int32_t, NULL);
+  take_call *c = (take_call *)mos_foreign_call_new(sizeof *c, take_run, take_done, 0);
+  c->box = mos_foreign_keep(box);
+  c->box_c = mos_foreign_lend(box, &c->call, 0);
+  return mos_foreign_call_start(&c->call, &kind);
+}
 
 #define WITH(make, start) ({ mos_op *op = make(); start; op; })
 #define AWAIT(state, call) \
@@ -228,7 +269,18 @@ static bool Mount_run(mos_task *task) {
       // What nobody waits for any more is forgotten, also when it comes.
       mos_run_go(&f->self->run, &f->self->inst, send(0, "/slow", MOS_EMPTY, 20000), NULL);
       mos_run_stop(&f->self->run);
-      AWAIT(24, mos_sleep(20))
+      // Calls that nobody waits for run too, and later ones wait for them, also those that aren't async.
+      static int32_t number = 5;
+      f->box = mos_foreign_new(&number, NULL);
+      mos_run_go(&f->self->run, &f->self->inst, take(f->box), NULL);
+      mos_run_stop(&f->self->run);
+      AWAIT(24, take(f->box))
+      printf("foreign: %d\n", f->got.number);
+      mos_run_go(&f->self->run, &f->self->inst, take(f->box), NULL);
+      mos_run_stop(&f->self->run);
+      printf("foreign after it: %d\n", *(int32_t *)mos_foreign_get(f->box, 0));
+      mos_foreign_drop(f->box);
+      AWAIT(25, mos_sleep(20))
       printf("end\n");
       mos_window_close();
   }

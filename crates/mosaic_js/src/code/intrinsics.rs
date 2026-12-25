@@ -61,7 +61,7 @@ impl<'p> Gen<'p> {
                 unreachable!("`from` gives an optional");
             };
             let to = self.types.int(*to).expect("an integer");
-            let range = self.facts.proofs.range(inner);
+            let range = self.facts.range(inner);
             return self.narrowed(value, to, range);
         }
         let types: Vec<TyId> = args.iter().map(|arg| arg.ty).collect();
@@ -75,9 +75,9 @@ impl<'p> Gen<'p> {
             })
             .collect();
         let values = self.values(&parts);
-        let range = |i: usize| args.get(i).and_then(|arg| self.facts.proofs.range(arg));
+        let range = |i: usize| args.get(i).and_then(|arg| self.facts.range(arg));
         let known = Known {
-            is_safe: self.facts.proofs.is_safe(e),
+            is_safe: self.facts.is_safe(e),
             ranges: [range(1), range(2)],
         };
         self.intrinsic(&name, values, &types, e.ty, known, self.at)
@@ -376,6 +376,7 @@ impl<'p> Gen<'p> {
             "testclock.utc_offset" => int(0),
             // Pictures are their addresses.
             "image.url" => next(),
+            "asset" => js::Expr::binary(Binary::Add, js::Expr::str("assets/"), next()),
             "system.platform" => js::Expr::str("web"),
             "kernel.over" => {
                 let args: Vec<_> = rest.collect();

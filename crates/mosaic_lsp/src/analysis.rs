@@ -8,7 +8,8 @@ use std::thread;
 use mosaic_base::source::SourceFile;
 use mosaic_base::{FileId, Span};
 use mosaic_check::{
-    Checked, Definition, DefinitionId, Here, Look, Meaning, Project, SemanticIndex, look,
+    Checked, Definition, DefinitionId, Here, LOOK_STACK, Look, Meaning, Project, SemanticIndex,
+    look_on_this_thread,
 };
 use mosaic_ir::{TyId, print};
 
@@ -21,10 +22,11 @@ pub struct Analysis {
     pub checked: Checked,
 }
 
+/// Checks are made on the threads of the server themselves, which have a stack of [`LOOK_STACK`] for that.
 impl Analysis {
     /// Checks the code of some files, and as much of others as they need. `None` if it was stopped.
     pub fn among(project: Arc<Project>, files: &[FileId], stop: &AtomicBool) -> Option<Self> {
-        let looked = look(
+        let looked = look_on_this_thread(
             &project,
             &Look {
                 files: Some(files),
@@ -40,7 +42,7 @@ impl Analysis {
 
     /// The same for the file of a place, and what could stand there.
     pub fn here(project: Arc<Project>, at: Span, stop: &AtomicBool) -> Option<(Self, Here)> {
-        let looked = look(
+        let looked = look_on_this_thread(
             &project,
             &Look {
                 files: Some(&[at.file]),
@@ -112,33 +114,45 @@ pub struct Done {
     /// The number of its changes when the job started.
     pub changes: u64,
     /// `None` if it was stopped.
-    pub analysis: Option<Analysis>,
+    pub analysis: Option<Arc<Analysis>>,
 }
 
 /// The thread that checks whole packages, one after the other.
 pub struct Background {
-    jobs: Sender<Job>,
+    jobs: Sender<Task>,
+}
+
+enum Task {
+    Check(Job),
+    /// Frees what an old check has found. This can take longer than an answer.
+    Free(#[expect(dead_code, reason = "it is only dropped")] Arc<Analysis>),
 }
 
 impl Background {
     /// Starts it. Results go to `done`, until nobody listens any more.
     pub fn start(done: impl Fn(Done) -> bool + Send + 'static) -> Self {
-        let (jobs, todo): (Sender<Job>, Receiver<Job>) = channel();
+        let (jobs, todo): (Sender<Task>, Receiver<Task>) = channel();
         thread::Builder::new()
             .name("checking".into())
+            .stack_size(LOOK_STACK)
             .spawn(move || {
-                for job in todo {
+                for task in todo {
+                    let Task::Check(job) = task else {
+                        continue;
+                    };
                     let look_at = Look {
                         stop: Some(&job.stop),
                         ..Look::default()
                     };
                     let is_stopped = job.stop.load(Ordering::Relaxed);
                     let looked = (!is_stopped)
-                        .then(|| look(&job.project, &look_at))
+                        .then(|| look_on_this_thread(&job.project, &look_at))
                         .flatten();
-                    let analysis = looked.map(|looked| Analysis {
-                        project: job.project.clone(),
-                        checked: looked.checked,
+                    let analysis = looked.map(|looked| {
+                        Arc::new(Analysis {
+                            project: job.project.clone(),
+                            checked: looked.checked,
+                        })
                     });
                     let is_wanted = done(Done {
                         package: job.package,
@@ -157,6 +171,11 @@ impl Background {
     /// Adds a job.
     pub fn check(&self, job: Job) {
         // The thread only ends with the server.
-        let _ = self.jobs.send(job);
+        let _ = self.jobs.send(Task::Check(job));
+    }
+
+    /// Takes a check of a whole package that nobody needs any more.
+    pub fn free(&self, old: Arc<Analysis>) {
+        let _ = self.jobs.send(Task::Free(old));
     }
 }
