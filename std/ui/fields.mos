@@ -1152,3 +1152,13 @@ test "a number can't go beyond its last one" {
   let view = render NumberField(label: "Guests", value: 6, high: 6)
   expect view.find(.button, "More").disabled && !view.find(.button, "Less").disabled
 }
+
+test "a word that is wider than a phone breaks beside a box and a circle" {
+  let word = "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant"
+  let box = render Checkbox(label: word, value: false)
+  box.resize(width: 320px, height: 200px)
+  expect box.find(.checkbox, word).bounds.width <= 320px
+  let circles = render RadioGroup(label: "Work", options: [word, "None"], name: it => it, value: "None")
+  circles.resize(width: 320px, height: 200px)
+  expect circles.find(.radio, word).bounds.width <= 320px
+}
