@@ -184,6 +184,109 @@ fn names() {
     }
 }
 
+/// `é` as one character and as two are different names.
+#[test]
+fn names_in_the_composed_form() {
+    // Written with `É` and `é`, which stand for the letters with an accent of their own here.
+    let apart = |text: &str| text.replace('É', "E\u{301}").replace('é', "e\u{301}");
+    let fixes = |text: &str| -> Vec<FixStatus> {
+        let parsed = parse_text(text);
+        let found = parsed.diagnostics.iter();
+        let found = found.filter(|d| d.message.contains("composed form"));
+        found.map(|d| d.fixes[0].status).collect()
+    };
+
+    // One message for each name, and its fix changes all places at once.
+    let own = [
+        "const é = 1\nfunc f() -> int = é + é\n",
+        "const é: int = 1\nexport const a = \"$é ${é}\"\n",
+        "func é() { }\nexport func f() { é() }\n",
+        "struct É { }\nfunc f(a: É) -> É = É()\n",
+        "component É { }\ncomponent B { É { } }\n",
+        "export func f() {\n  let é = 1\n  g(é, a: é)\n  if é == 1 { é.b() }\n}\n",
+        "export func f() {\n  let é: int = 1; g(é)\n}\n",
+        "export func f(xs: List<int>) {\n  for é in xs { g(é) }\n  if let é = a { g(é) }\n}\n",
+        "extend A {\n  func f() {\n    var é = 1\n    é = 2\n  }\n}\n",
+    ];
+    for text in own {
+        let written = apart(text);
+        assert_eq!(warnings(&written).len(), 1, "{text}");
+        assert_eq!(fixes(&written), [FixStatus::Certain], "{text}");
+        assert_eq!(
+            apply_fixes(&written, &parse_text(&written).diagnostics),
+            text
+        );
+        assert_eq!(warnings(text), Vec::<String>::new());
+    }
+
+    // What another file can know, or what this one can know from another.
+    let shared = [
+        "export const é = 1\n",
+        "export func é() { }\n",
+        "export func f(é: int) -> int = é\n",
+        "struct A { é: int }\n",
+        "enum A { case é }\n",
+        "component A { property é: int = 1 }\n",
+        "component A { state é = 1 }\n",
+        "component A { consume a, é }\n",
+        "import é\n",
+        "import a.{é}\n",
+        "import a.{b as é}\n",
+        "const a = b.é\n",
+        "const a = b?.é\n",
+        "const a = b(é: 1)\n",
+        "const é = 1\nconst a = b.é + é\n",
+        "const é = 1\nextend A { func f() -> int = é }\n",
+        "func f() {\n  if a {\n    let é = 1\n  }\n  g(é)\n}\n",
+        "func f() {\n  for é in a { }\n  g(é)\n}\n",
+        "test \"a\" {\n  let é = 1\n  let b = render C() with { é }\n}\n",
+        "extern c \"a.h\" { func é() }\n",
+        "theme A { é { b = 1 } }\n",
+        "func f<É>() { }\n",
+    ];
+    for text in shared {
+        assert_eq!(fixes(&apart(text)), [FixStatus::Likely], "{text}");
+    }
+
+    // Two names must not become one.
+    for text in [
+        "const e\u{301} = 1\nconst é = 2\n",
+        "const e\u{302}\u{323} = 1\nconst ê\u{323} = 2\n",
+        "const \u{212a} = 1\nconst K = 2\n",
+    ] {
+        let found = fixes(text);
+        assert!(
+            !found.is_empty() && found.iter().all(|f| *f == FixStatus::Likely),
+            "{text}"
+        );
+    }
+    // While something else is wrong, nobody knows what the names mean.
+    assert_eq!(
+        fixes("const e\u{301} = 1\nconst a = \n"),
+        [FixStatus::Likely]
+    );
+}
+
+/// Letters of two scripts in one name.
+#[test]
+fn names_in_two_scripts() {
+    for (name, script) in [
+        ("p\u{430}ypal", "Cyrillic ones, such as `\u{430}`, U+0430"),
+        ("\u{3bf}k", "Greek ones, such as `\u{3bf}`, U+03BF"),
+        ("é\u{3b1}", "Greek ones, such as `\u{3b1}`, U+03B1"),
+    ] {
+        let text = format!("const {name} = 1\nconst a = \"${name} ${{{name}}}\"\n");
+        assert_eq!(
+            warnings(&text),
+            [format!("this name has Latin letters and {script}")]
+        );
+    }
+    for name in ["цена_1", "λ", "ωμέγα", "名前_a", "µs", "naïve"] {
+        let text = format!("const {name} = 1\n");
+        assert_eq!(warnings(&text), Vec::<String>::new(), "{name}");
+    }
+}
+
 /// Elsewhere they are mistakes, and are named instead of shown.
 #[test]
 fn between_tokens() {
