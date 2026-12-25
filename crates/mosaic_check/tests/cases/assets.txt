@@ -22,6 +22,17 @@ const l = asset("$folder/cat.txt")
 const m = asset.text("$folder/../../notes.md")
 // file: photos/cat.png
 // file: photos/cat.txt
+>> asset.missing 13:22 `path_of("dog")`: the package has no file `photos/dog.png`
+>>   note: there is `photos/cat.png`
+>> asset.missing 14:17 `path_of("Cat")`: the package has no file `photos/Cat.png`
+>>   note: there is `photos/cat.png`
+>> asset.missing 15:23 `"photo"`: the package has no folder `photo`
+>>   fix (likely): write `photos`: 15:23 `"photo"` -> `"photos"`
+>> asset.kind 17:17 `"$folder/cat.txt"`: `photos/cat.txt`: no kind of asset has the ending `.txt`
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: `asset.text("photos/cat.txt")` is the text of a file
+>> asset.missing 18:22 `"$folder/../../notes.md"`: `photos/../../notes.md`: an asset is a file inside of the package
+>>   note: the path starts at the folder of `mosaic.toml`, and can't lead out of it
 
 ## a `for` around a path
 // file: main.mos
@@ -38,6 +49,11 @@ component Gallery {
 }
 // file: photos/cat.png
 // file: photos/cat.txt
+>> asset.kind 7:37 `"photos/$name"`: `photos/cat.txt`: no kind of asset has the ending `.txt`
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: `asset.text("photos/cat.txt")` is the text of a file
+>> asset.missing 9:77 `"photos/${photo.file}"`: the package has no file `photos/dog.png`
+>>   note: there is `photos/cat.png`
 
 ## a `for` through something that changes
 // file: main.mos
@@ -50,10 +66,24 @@ component Gallery {
     for name in names { Image(asset("photos/$name"), label: name) }
     for country in countries { Image(asset("$country.png"), label: country) }
     Image(asset("photos/$file"), label: "Chosen")
+    Image(asset(if chosen == "cat" { "photos/cat.png" } else { "photos/dog.png" }), label: "One of two")
     for name in ["cat"] { Image(asset(if chosen == name { "photos/cat.png" } else { "photos/dog.png" }), label: name) }
   }
 }
 // file: photos/cat.png
+>> asset.constant 5:21 `chosen`: this path is only known when the program runs: `chosen` is state
+>>   9:11 `asset("photos/$file")`: the file is opened here
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset(name)))`
+>> asset.constant 7:17 `names`: this path is only known when the program runs: `names` is state
+>>   7:31 `asset("photos/$name")`: the file is opened here
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset(name)))`
+>> asset.constant 8:20 `countries`: this path is only known when the program runs: `countries` is a property
+>>   8:38 `asset("$country.png")`: the file is opened here
+>>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
+>> asset.constant 10:20 `chosen`: this path is only known when the program runs: `chosen` is state
+>>   note: files are read when the program is built; to choose between several, write each: `if … { asset("night.png") } else { asset("day.png") }`
+>> asset.constant 11:42 `chosen`: this path is only known when the program runs: `chosen` is state
+>>   note: files are read when the program is built; to choose between several, write each: `if … { asset("night.png") } else { asset("day.png") }`
 
 ## a function that opens a path from its parameter
 // file: main.mos
@@ -68,10 +98,26 @@ component Page {
     Image(in_folder("dog.png"), label: "Dog")
     Image(deeper(chosen), label: "Chosen")
     Image(in_folder("$country.png"), label: country)
-    TextField(value: bind chosen, label: "Name", on_change: new => { print(text(new)) })
+    TextField(value: bind chosen, label: "Name", on change(new) { print(text(new)) })
   }
 }
 // file: photos/cat.png
+>> asset.missing 1:47 `"photos/$name"`: the package has no file `photos/dog.png`
+>>   9:11 `in_folder("dog.png")`: the path comes from here
+>>   note: there is `photos/cat.png`
+>> asset.constant 10:18 `chosen`: this path is only known when the program runs: `chosen` is state
+>>   10:11 `deeper(chosen)`: it goes to `deeper` here
+>>   2:38 `in_folder("$name.png")`: it goes to `in_folder` here
+>>   1:41 `asset("photos/$name")`: the file is opened here
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset(name)))`
+>> asset.constant 11:23 `country`: this path is only known when the program runs: `country` is a property
+>>   11:11 `in_folder("$country.png")`: it goes to `in_folder` here
+>>   1:41 `asset("photos/$name")`: the file is opened here
+>>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
+>> asset.constant 12:78 `new`: this path is only known when the program runs: it is made of `new`
+>>   12:73 `text(new)`: it goes to `text` here
+>>   3:44 `asset.text("$name.txt")`: the file is opened here
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.text(name)))`
 
 ## what a lambda gets
 // file: main.mos
@@ -92,6 +138,9 @@ component Page {
 // file: dog.png
 // file: cat.txt
 // file: dog.txt
+>> asset.constant 6:33 `name => asset("$name.png")`: this path is only known when the program runs: it is made of `name`
+>>   6:41 `asset("$name.png")`: the file is opened here
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset(name)))`
 
 ## a path that is made by a variable
 // file: main.mos
@@ -106,15 +155,26 @@ const all = down(2)
 component Page { state count = 0; Column { for page in pages() { Text(page) }; Text(down(count)); Text(all) } }
 // file: 1.md
 // file: 2.md
+>> asset.missing 4:45 `"$i.md"`: the package has no file `3.md`
+>>   note: there is `1.md`
+>> asset.constant 9:90 `count`: this path is only known when the program runs: `count` is state
+>>   9:85 `down(count)`: it goes to `down` here
+>>   7:69 `asset.text("$i.md")`: the file is opened here
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.text(name)))`
 
 ## a circle through files
 // file: main.mos
 const a = asset.text("$b.txt")
 const b = asset.text("$a.txt")
 const c = asset.text("${c}.txt")
+>> const.cycle 1:24 `b`: the constant `a` needs its own value
+>>   2:24 `a`: `b` uses `a` here
+>> const.cycle 3:25 `c`: the constant `c` can't be made from itself
 
 ## a constant that stops
 // file: main.mos
 const names: List<string> = []
 const a = asset.text("${names[0]}.txt")
 const b = asset.text("${1 / names.count}.txt")
+>> const.stops 2:25 `names[0]`: the constant `a` can't be computed, because an index isn't in its list
+>> const.stops 3:25 `1 / names.count`: the constant `b` can't be computed, because it divides by zero

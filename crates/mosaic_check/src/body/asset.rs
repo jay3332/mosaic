@@ -90,11 +90,13 @@ impl<'a> Body<'_, 'a> {
         path: Span,
     ) -> Expr {
         let ty = called.ret;
+        let is_choice = |path: &Expr| matches!(path.kind, ExprKind::If(..) | ExprKind::Match(..));
         let computed = Computed {
             func,
             wanted,
             ty,
             path,
+            is_choice: called.values.first().is_some_and(is_choice),
         };
         self.c.opener.add(call, computed);
         if let Some(lookup) = self.c.lang.asset_opened {
