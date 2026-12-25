@@ -245,10 +245,28 @@ impl Value {
 fn digits(x: f64) -> (String, i32) {
     let text = format!("{:e}", x.abs());
     let (digits, exponent) = text.split_once('e').expect("`{:e}` writes an exponent");
+    let digits = digits.replace('.', "");
     (
-        digits.replace('.', ""),
+        even_digits(x.abs(), &digits, exponent).unwrap_or(digits),
         exponent.parse::<i32>().expect("the exponent is a number") + 1,
     )
+}
+
+/// JavaScript takes the even digits if two texts of the same length are equally near, and Rust the larger ones. Gives the
+/// others if these are odd and there are two.
+fn even_digits(x: f64, digits: &str, exponent: &str) -> Option<String> {
+    let last = digits.len() - 1;
+    if last == 0 || digits.as_bytes()[last].is_multiple_of(2) {
+        return None;
+    }
+    // A float has at most 767 digits, so this is exact, and in the middle the rest is a 5 and nothing else.
+    let exact = format!("{x:.800e}").replace('.', "");
+    let (exact, _) = exact.split_once('e')?;
+    let (kept, rest) = exact.split_at(digits.len());
+    let is_middle = rest.starts_with('5') && rest[1..].bytes().all(|digit| digit == b'0');
+    let is_even = kept.as_bytes()[last].is_multiple_of(2);
+    let reads_back = format!("{}.{}e{exponent}", &kept[..1], &kept[1..]).parse() == Ok(x);
+    (is_middle && is_even && reads_back).then(|| kept.to_owned())
 }
 
 /// The text of a `float`.
@@ -357,6 +375,10 @@ mod tests {
             (0.000001, "0.000001"),
             (f64::from(0.1f32), "0.10000000149011612"),
             (5e-324, "5e-324"),
+            // In the middle of two texts, as in JavaScript.
+            (2.747_474_670_410_156_3, "2.7474746704101562"),
+            (900_719_925_474_099.3, "900719925474099.2"),
+            (-0.5, "-0.5"),
         ] {
             assert_eq!(float_text(x), text);
         }

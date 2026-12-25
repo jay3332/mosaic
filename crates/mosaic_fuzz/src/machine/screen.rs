@@ -16,6 +16,8 @@ pub struct Item {
     pub checked: Option<bool>,
     /// Whether it does nothing when it is clicked.
     pub is_disabled: bool,
+    /// The level of a heading, or 0.
+    pub level: i128,
     node: usize,
 }
 
@@ -73,6 +75,7 @@ impl Eval<'_> {
                 value: String::new(),
                 checked: None,
                 is_disabled,
+                level: 0,
                 node,
             };
             let checked = || {
@@ -105,7 +108,10 @@ impl Eval<'_> {
                 "Text" => {
                     Some(item("text", self.text_of(node, "text"))).filter(|i| !i.label.is_empty())
                 }
-                "Heading" => Some(item("heading", self.text_of(node, "text"))),
+                "Heading" => Some(Item {
+                    level: self.value_of(node, "level").map_or(2, Value::as_int),
+                    ..item("heading", self.text_of(node, "text"))
+                }),
                 _ => None,
             };
             if let Some(found) = found {
@@ -221,8 +227,8 @@ fn spoken(item: &Item) -> String {
     } else {
         item.role.replace('_', " ")
     };
-    let role = if item.role == "heading" {
-        "heading level 1".to_string()
+    let role = if item.level > 0 {
+        format!("{role} level {}", item.level)
     } else {
         role
     };
