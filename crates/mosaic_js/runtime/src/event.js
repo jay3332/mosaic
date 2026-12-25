@@ -4,6 +4,7 @@ import { turn } from './tree.js';
 import { after } from './task.js';
 import { FOCUSABLE, focusing } from './focus.js';
 import { isBehind } from './layer.js';
+import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
 import { readFiles } from './service.js';
 
@@ -48,9 +49,9 @@ export const onClick = e => {
   if (n?._click) turn(n._click, e, n);
   // The link around something that was clicked, or that is disabled, isn't followed.
   if (link && link !== n) e.preventDefault();                   //?LINK
-  else if (link?._go) {                                         //?ROUTER
+  else if (link?._go && insideOf(link)) {                       //?ROUTER
     e.preventDefault();                                         //?ROUTER
-    turn(link._go, link.getAttribute('href').trim());           //?ROUTER
+    turn(link._go, insideOf(link));                             //?ROUTER
   }                                                             //?ROUTER
 };
 export const onDoubleClick = e => {

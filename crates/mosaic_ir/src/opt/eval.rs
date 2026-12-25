@@ -12,11 +12,11 @@ use std::sync::Arc;
 use mosaic_base::Span;
 
 use super::evaluate::Why;
-use super::intrinsic;
 use super::value::{Keyed, Value, from_const, is_set};
+use super::{intrinsic, json};
 use crate::{
     Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Program, TokenId, TraitId, Ty, TyId,
-    types_util::is_generic,
+    intrinsics::normalized, types_util::is_generic,
 };
 use ops::{convert, unary};
 
@@ -61,6 +61,8 @@ pub(super) struct Eval<'a> {
     pub cells: &'a [Option<Value>],
     /// Values of the tokens of the theme in use, when there is one.
     pub tokens: Option<Tokens<'a>>,
+    /// The tag of the language that is read, if that is known.
+    pub language: Option<&'a str>,
     /// Work that may still be done, in steps of about one expression each.
     pub fuel: u64,
     /// Calls and rounds of loops that may still be done.
@@ -108,6 +110,7 @@ impl<'a> Eval<'a> {
             globals,
             cells: &[],
             tokens: None,
+            language: None,
             fuel,
             rounds: u64::MAX,
             trap: Vec::new(),
@@ -243,9 +246,18 @@ impl<'a> Eval<'a> {
         }
         self.round()?;
         match &func.body {
+            FuncBody::Intrinsic(name)
+                if let Some(tag) = self.language
+                    && crate::intrinsics::normalized(name.as_str()) == crate::locale::CURRENT =>
+            {
+                Ok(Value::Parts(vec![Value::Str(tag.into())].into()))
+            }
             FuncBody::Intrinsic(name) => {
-                let result =
-                    intrinsic::call(self, name.as_str(), args, self.program.types.get(func.ret));
+                let ret = self.program.types.get(func.ret);
+                let result = match normalized(name.as_str()).as_str() {
+                    "json.encode" => self.json(func, &args),
+                    name => intrinsic::call(self, name, args, ret),
+                };
                 self.explain(name.as_str(), result)
             }
             FuncBody::Kernel(kernel) => self.call(self.program.kernels[*kernel].reference, args),
@@ -256,6 +268,39 @@ impl<'a> Eval<'a> {
                 result
             }
             _ => Err(Stop::Unknown),
+        }
+    }
+
+    /// `json.encode`, which needs to know the type of the value.
+    fn json(&mut self, func: &Func, args: &[Value]) -> Result {
+        let ([value, Value::Bool(pretty)], Some(param)) = (args, func.locals.raw.first()) else {
+            return Err(Stop::Unknown);
+        };
+        let Some(ty) = self.known(param.ty) else {
+            self.generic = true;
+            return Err(Stop::Unknown);
+        };
+        // The writer calls itself, so what is deep needs the larger stack.
+        let has_room = self.most_calls == MOST_CALLS;
+        let deepest = if has_room {
+            json::DEEPEST
+        } else {
+            FEW_CALLS as usize
+        };
+        let longest = intrinsic::LONGEST;
+        match json::encode(self.program, ty, value, *pretty, deepest, longest) {
+            Ok(text) => {
+                self.go_through(text.len() / 16)?;
+                Ok(Value::text(text))
+            }
+            Err(json::Failure::TooDeep) if has_room => {
+                self.why = Some(Why::TooDeep);
+                Err(Stop::Trap)
+            }
+            Err(failure) => {
+                self.is_too_deep |= failure == json::Failure::TooDeep;
+                Err(Stop::Unknown)
+            }
         }
     }
 

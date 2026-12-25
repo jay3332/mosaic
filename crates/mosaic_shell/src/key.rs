@@ -508,7 +508,8 @@ mod tests {
         assert_eq!(base_character("ß", Physical::Minus), "ß");
         assert_eq!(base_character("é", Physical::Digit2), "é");
         assert_eq!(base_character("", Physical::KeyZ), "z");
-        assert_eq!(base_character("ั", Physical::Numpad0), "ั");
+        assert_eq!(base_character("ั", Physical::Numpad0), "0");
+        assert_eq!(base_character("ั", Physical::IntlBackslash), "ั");
         // Where only Shift is known.
         assert_eq!(base_without_shift("Ä", true, Physical::Quote), "ä");
         assert_eq!(base_without_shift("С", true, Physical::KeyC), "c");

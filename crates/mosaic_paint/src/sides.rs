@@ -107,7 +107,7 @@ impl Parts<'_> {
             End {
                 outer: corners[corner],
                 line: out * -self.widths[other] + away * -self.widths[side],
-                radii: if side % 2 == 0 {
+                radii: if side.is_multiple_of(2) {
                     radii
                 } else {
                     Point::new(radii.y, radii.x)
@@ -161,7 +161,7 @@ impl Parts<'_> {
             let far = least(half.x, half.y);
             let far = if is_open {
                 let Point { x, y } = end.radii;
-                let radii = if side % 2 == 0 {
+                let radii = if side.is_multiple_of(2) {
                     least(x, y)
                 } else {
                     least(y, x)

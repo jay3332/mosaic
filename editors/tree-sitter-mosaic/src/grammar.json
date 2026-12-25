@@ -987,8 +987,22 @@
           "type": "FIELD",
           "name": "name",
           "content": {
-            "type": "SYMBOL",
-            "name": "type_identifier"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "type_identifier"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "identifier"
+                },
+                "named": true,
+                "value": "type_identifier"
+              }
+            ]
           }
         },
         {
@@ -7764,7 +7778,7 @@
                     "type": "IMMEDIATE_TOKEN",
                     "content": {
                       "type": "PREC",
-                      "value": 2,
+                      "value": 1,
                       "content": {
                         "type": "STRING",
                         "value": "self"

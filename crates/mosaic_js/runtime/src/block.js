@@ -295,7 +295,7 @@ export const show = (r, v, d) => {
   }
 };
 /** Cells that the block of a `View` value depends on have changed. It is updated where it is shown, and only if it still is then. */
-export const refresh = (v, d) => v._live.forEach(b => {
+export const refresh = (v, d) => d < 0 || v._live.forEach(b => {
   b._dirty |= d;
   flag(b, VIEWS);
 });

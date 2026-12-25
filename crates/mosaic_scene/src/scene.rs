@@ -15,7 +15,7 @@ use crate::glyphs::{Glyphs, QuickMap};
 use crate::input::InputState;
 use crate::look::whole;
 use crate::motion::MotionState;
-use crate::node::{Content, Flags, NIL, Nodes, bit, dirty};
+use crate::node::{Content, Flags, NIL, Nodes, Watcher, bit, dirty};
 use crate::picture::Pictures;
 use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
@@ -94,6 +94,8 @@ pub struct Scene {
     pub(crate) repaint: Vec<u32>,
     pub(crate) redraw: Vec<u32>,
     pub(crate) resized: Vec<u32>,
+    /// Nodes with someone who was told a size in this frame, which happens once in each.
+    pub(crate) told: Vec<u32>,
     /// Layers have to be placed again even if nothing moved.
     pub(crate) layers_stale: bool,
     /// Something was scrolled, so views that stick and items of lazy containers may have to change.
@@ -165,6 +167,7 @@ impl Scene {
             repaint: Vec::new(),
             redraw: Vec::new(),
             resized: Vec::new(),
+            told: Vec::new(),
             layers_stale: false,
             scroll_moved: false,
             lazies_stale: false,
@@ -331,14 +334,38 @@ impl Scene {
         }
     }
 
-    /// Calls [`crate::Host::resized`] when the width or the height of this node changes, whichever of them the component
-    /// uses, and makes the node what `SelfWidth` conditions inside it are about. For the root node of a component.
-    /// A direction that was asked for once stays.
+    /// Calls [`crate::Host::resized`] when this node has a new size for an instance that uses its width, its height or both.
+    /// A change of the other side alone is none. For the root node of a component, once for each instance that has it
+    /// as its root: their numbers are 0, 1 and so on.
+    ///
+    /// `SelfWidth` conditions inside the node are about its width then, if one uses that.
     pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
+        self.watch(node, Watcher::new(width, height));
+    }
+
+    /// [`watch_size`](Self::watch_size) for an instance that knows a size already, because its root was another node before. The size of
+    /// this one is no first size for it then. If it was `told` of one in this frame, it hears of this one in the next.
+    pub fn watch_size_after(
+        &mut self,
+        node: NodeId,
+        width: bool,
+        height: bool,
+        knows: Size,
+        told: bool,
+    ) {
+        let mut watcher = Watcher::new(width, height);
+        (watcher.knows, watcher.told) = (Some(knows), told && self.in_frame);
+        if let Some(ix) = self.nodes.find(node).filter(|_| watcher.told) {
+            self.told.push(ix);
+        }
+        self.watch(node, watcher);
+    }
+
+    fn watch(&mut self, node: NodeId, watcher: Watcher) {
         if let Some(ix) = self.nodes.find(node) {
-            let used = &mut self.nodes[ix].own().used;
-            *used = (used.0 || width, used.1 || height);
-            if !self.nodes[ix].has(Flags::WATCHED) {
+            let width = watcher.width;
+            self.nodes[ix].own().watchers.push(watcher);
+            if width && !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);
                 self.nodes[ix].set(Flags::WATCHED);
@@ -730,8 +757,8 @@ impl Scene {
         }
     }
 
-    /// Keeps how a node looked when it was last painted. Call it before changing its look, transition, scroll
-    /// position or place as a layer.
+    /// Keeps how a node looked when it was last painted. Call it before changing its look, whether it is cut, its
+    /// transition, scroll position or place as a layer.
     pub(crate) fn remember(&mut self, ix: u32) {
         let scale = self.window.scale;
         let node = &mut self.nodes[ix];
@@ -744,6 +771,7 @@ impl Scene {
         node.set(Flags::OLD);
         let old = Old {
             look: node.look.clone(),
+            clip: node.layout.clip,
             extra: node.extra().copied(),
             stuck: node.stuck(),
             scrolled: node.scroll().map_or((0, 0), |s| s.pixels(scale)),

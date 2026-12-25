@@ -2,16 +2,15 @@
 
 use mosaic_ir::{BlockId, CellKind, Code, CompKind, HandlerEvent};
 
+use super::facts::needs_dress;
 use super::frame::Writer;
 use super::nodes::{ROOT, When, node_ref};
 use super::plan::{
-    ChoicePiece, FrameKind, How, NodePiece, On, Piece, ProvidePiece, Provides, SlotPiece, UsePiece,
-    Yield, needs_dress, yield_of,
+    FrameKind, How, NodePiece, Piece, ProvidePiece, Provides, SlotPiece, UsePiece, Yield, yield_of,
 };
 use super::reads;
-use super::text::{Text, Value};
-use crate::code::value::{Fx, Own, Stops, Val, prec};
-use crate::code::{Test, tests_of};
+use super::text::{Text, Value, not};
+use crate::code::value::{Fx, Stops};
 use crate::items::{Item, Op};
 
 /// Making views runs any code.
@@ -66,7 +65,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Whether the root of the frame can be another one later, which others have to be told.
-    fn root_changes(&self) -> bool {
+    pub(super) fn root_changes(&self) -> bool {
         self.is_instance() && self.frame().yields == Yield::Changing
     }
 
@@ -95,7 +94,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Computes the `let`s of a block.
-    fn lets(&mut self, t: &mut Text<'v, 'c, 'p>, block: BlockId) {
+    pub(super) fn lets(&mut self, t: &mut Text<'v, 'c, 'p>, block: BlockId) {
         for cell in &self.plan.comp.blocks[block].lets {
             let (of, how) = (&self.plan.comp.cells[*cell], &self.plan.cells[*cell].how);
             let (CellKind::Let(code), How::Let) = (&of.kind, how) else {
@@ -150,6 +149,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             end: "0".into(),
             is_root: false,
         };
+        let around = self.enter_spot(t, Some(&node.layer), When::Both);
+        self.theme(t, &node.layer, &at, When::Both);
         if let Some(inner) = &node.inner {
             self.show_use(t, inner, &inside);
         }
@@ -163,6 +164,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             ));
         }
         self.show_list(t, &node.children, &inside);
+        self.spot = around;
     }
 
     /// The use of a component, a gesture, or what is behind a node.
@@ -180,6 +182,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let var = self.frame().var();
         let field = format!("{var}->{}", usage.name);
         t.need(Item::Frame(of.comp, 0));
+        let around = self.enter_spot(t, usage.outer.as_ref(), When::Both);
         // Making it.
         let is_view = matches!(child.comp.kind, CompKind::View);
         let mut args = vec!["f".to_owned(), usage.pos.to_string(), place.parent.clone()];
@@ -224,6 +227,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let number = views.layers_of(of.comp).to_string();
                 t.need(Item::Style(outer.made.style));
                 let style = &views.style_names[outer.made.style];
+                self.theme(t, outer, &root, When::New);
                 t.line(&format!("mos_node_layer({root}, &{style});"));
                 self.slots(t, outer, &root, &number, When::New);
                 self.listen(t, outer, &root);
@@ -258,6 +262,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             bits |= own;
             body.push_str(&text);
         }
+        self.spot = around;
         if bits == 0 {
             return;
         }
@@ -293,7 +298,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         for slot in &outer.made.slots {
             bits |= match slot.source {
                 mosaic_ir::style::Source::Code { expr, .. } => {
-                    self.bits(&reads::of(program, self.plan.id, expr))
+                    let may_miss = slot.some.is_some();
+                    self.bits(&reads::of_slot(program, self.plan.id, expr, may_miss))
                 }
                 mosaic_ir::style::Source::SelfWidth(_) => self.size_bits(),
             };
@@ -318,6 +324,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         // Without a root view there is nothing yet that shows it, and all of it runs when there is.
         let deeper = if is_one { 1 } else { 2 };
         let text = t.aside(deeper, |t| {
+            self.theme(t, outer, &root, When::Later);
             self.slots(t, outer, &root, &number, When::Later);
             let place = Place {
                 parent: root.clone(),
@@ -381,15 +388,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if is_root {
             body.line(&format!("{ROOT} = root;"));
             if self.plan.uses_size && self.is_instance() {
+                let (width, height) = self.plan.sides;
                 body.line(&format!(
-                    "mos_node_watch_size(root, self, {});",
-                    self.plan.sides
+                    "mos_node_watch_size(root, self, {width}, {height});"
                 ));
             }
         }
         if let Some(outer) = &usage.outer {
             body.need(Item::Style(outer.made.style));
             let style = &self.views.style_names[outer.made.style];
+            self.theme(&mut body, outer, "root", When::New);
             let number = if is_one {
                 body.line(&format!("mos_node_layer(root, &{style});"));
                 self.views.layers_of(usage.usage.comp).to_string()
@@ -425,11 +433,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// After `f->root` got another node.
-    fn new_root(&mut self, t: &mut Text<'v, 'c, 'p>) {
+    pub(super) fn new_root(&mut self, t: &mut Text<'v, 'c, 'p>) {
         if self.plan.uses_size {
+            let (width, height) = self.plan.sides;
             t.line(&format!(
-                "mos_node_watch_size({ROOT}, self, {});",
-                self.plan.sides
+                "mos_node_watch_size({ROOT}, self, {width}, {height});"
             ));
         }
     }
@@ -479,7 +487,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             child.name,
             super::style::wrapped(&entries)
         ));
-        table
+        format!("&{table}")
     }
 
     /// The values for the properties of a new instance, in the order of its parameters. They are evaluated in the order of the source.
@@ -501,484 +509,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let at = props.iter().position(|(c, _)| *c == cell)?;
             values.get(at).map(|v| v.text.clone())
         })
-    }
-
-    // `if` and `match` ---------------------------------------------------------------------------------------------------
-
-    fn show_choice(
-        &mut self,
-        t: &mut Text<'v, 'c, 'p>,
-        choice: &'v ChoicePiece<'p>,
-        place: &Place,
-    ) {
-        let name = self.named(&choice.name);
-        let (var, ty) = (self.frame().var(), &self.frame().name);
-        let inner = Place {
-            parent: place.parent.clone(),
-            end: "before".into(),
-            is_root: place.is_root,
-        };
-        self.remove_choice(choice, &inner);
-        let program = self.views.cx.program;
-        let mut bits = match choice.on {
-            On::If(cond) => self.bits(&reads::of(program, self.plan.id, &cond.expr)),
-            On::Match(value, arms) => {
-                let mut all = self.bits(&reads::of(program, self.plan.id, &value.expr));
-                for guard in arms.iter().filter_map(|a| a.guard.as_ref()) {
-                    all |= self.bits(&reads::of(program, self.plan.id, &guard.expr));
-                }
-                all
-            }
-            On::Size => self.size_bits(),
-        };
-        if choice.waits {
-            bits |= self.size_bits();
-        }
-        let mut body = Text::new(self.views);
-        let decide = body.aside(1, |t| self.decide(t, choice, &inner));
-        let has_before = decide.contains("before");
-        let mut arms = String::new();
-        for (i, branch) in choice.branches.iter().enumerate() {
-            let text = body.aside(2, |t| {
-                if let Some(block) = branch.block {
-                    self.lets(t, block);
-                }
-                self.show_list(t, &branch.views, &inner);
-            });
-            if !text.is_empty() {
-                arms.push_str(&format!("    case {}:\n{text}      break;\n", i + 1));
-            }
-        }
-        let uses_before = crate::code::function::mentions(&arms, "before");
-        if has_before || uses_before {
-            body.line("mos_node before = 0;");
-        }
-        let cond = self.changed(bits);
-        body.braces(
-            &format!(
-                "if ({})",
-                if bits == 0 {
-                    "dirty == UINT32_MAX".into()
-                } else {
-                    cond
-                }
-            ),
-            &decide,
-        );
-        if !arms.is_empty() {
-            body.line(&format!("switch ({var}->{}) {{", choice.name));
-            body.out.push_str(&arms);
-            body.line("}");
-        }
-        t.needs.extend(&body.needs);
-        let head = format!("void {name}({ty} *{var}, uint32_t dirty)");
-        let contents = self.contents_bits(choice);
-        self.function(&head, body, &["dirty"]);
-        let all = bits | contents;
-        if all == 0 {
-            t.line(&format!("if (dirty == UINT32_MAX) {name}({var}, dirty);"));
-        } else {
-            t.line(&format!("if ({}) {name}({var}, dirty);", self.changed(all)));
-        }
-    }
-
-    /// The bits that anything in the branches looks at.
-    fn contents_bits(&self, choice: &ChoicePiece<'p>) -> u32 {
-        let mut all = 0;
-        for branch in &choice.branches {
-            all |= self.bits_of(&branch.views);
-            if let Some(block) = branch.block {
-                for cell in &self.plan.comp.blocks[block].lets {
-                    if let CellKind::Let(code) = &self.plan.comp.cells[*cell].kind {
-                        let read = reads::of(self.views.cx.program, self.plan.id, &code.expr);
-                        all |= self.bits(&read);
-                    }
-                }
-            }
-        }
-        all
-    }
-
-    /// The bits that these views look at, with the items of lists in them.
-    pub(super) fn bits_of(&self, views: &[Piece<'p>]) -> u32 {
-        let (cx, plan) = (self.views.cx, self.plan);
-        let mut all = 0;
-        super::codes::each_piece(views, &mut |code| {
-            all |= match code {
-                Some(code) => self.bits(&reads::of(cx.program, plan.id, &code.expr)),
-                None => self.size_bits(),
-            };
-        });
-        fn frames(views: &[Piece], look: &mut dyn FnMut(usize)) {
-            for piece in views {
-                match piece {
-                    Piece::For(each) => look(each.frame),
-                    Piece::Node(node) => frames(&node.children, look),
-                    Piece::Choice(choice) => {
-                        choice.branches.iter().for_each(|b| frames(&b.views, look));
-                    }
-                    Piece::Provide(provide) => frames(&provide.views, look),
-                    _ => {}
-                }
-            }
-        }
-        frames(views, &mut |frame| all |= plan.bits_in(cx, frame));
-        all
-    }
-
-    /// Finds the branch that there has to be, and makes its nodes if it is another one.
-    fn decide(&mut self, t: &mut Text<'v, 'c, 'p>, choice: &'v ChoicePiece<'p>, place: &Place) {
-        let (var, name) = (self.frame().var(), self.named(&choice.name));
-        let field = format!("{var}->{}", choice.name);
-        t.line(&format!("mos_walk(f, {});", choice.pos));
-        let stand_in = choice.branches.len() + 1;
-        let waiting = if choice.stand_in.is_some() {
-            stand_in
-        } else {
-            0
-        };
-        let site = self.site();
-        let bound = self.bound_cells(choice);
-        // Values that patterns give wait here until the old branch is gone.
-        for (cell, name) in &bound {
-            let ty = t.ty(self.plan.comp.cells[*cell].ty);
-            t.line(&format!("{ty}{name};"));
-        }
-        let write = |t: &mut Text<'v, 'c, 'p>| match choice.on {
-            On::Size => t.line("branch = 1;"),
-            On::If(cond) => {
-                if choice.branches.len() > 1 {
-                    t.line("branch = 2;");
-                }
-                t.code(&site, cond, &mut |f| {
-                    let mut tests = Vec::new();
-                    tests_of(&cond.expr, &mut tests);
-                    let then = |f: &mut crate::code::Fun<'_, 'p>| {
-                        store(f, &site, &bound);
-                        f.stmt("branch = 1", Fx::NONE);
-                    };
-                    f.choose(tests, Box::new(then), None);
-                });
-            }
-            On::Match(value, _) => {
-                t.code(&site, value, &mut |f| {
-                    let ty = value.expr.ty;
-                    let val = f.scrutinee(&value.expr);
-                    self.arms(f, &site, choice, 0, &val, ty, &bound);
-                });
-            }
-        };
-        if choice.waits {
-            t.line(&format!("uint8_t branch = {waiting};"));
-            let body = t.aside(1, |t| {
-                if waiting != 0 && !matches!(choice.on, On::Size) {
-                    t.line("branch = 0;");
-                }
-                write(t);
-            });
-            t.braces("if (self->has_size)", &body);
-        } else if let Some(cond) = self.simple_condition(t, choice, &site) {
-            t.line(&format!("uint8_t branch = {cond};"));
-        } else {
-            t.line("uint8_t branch = 0;");
-            write(t);
-        }
-        // Another branch.
-        let body = t.aside(1, |t| {
-            t.line(&format!("{name}_remove({var}, true);"));
-            let needs_before = place.end == "before";
-            if needs_before {
-                t.line(&format!("before = mos_node_after(f, {});", choice.pos));
-            }
-            t.line(&format!("{field} = branch;"));
-            t.line("dirty = UINT32_MAX;");
-            let mut cases = Vec::new();
-            for (i, branch) in choice.branches.iter().enumerate() {
-                let text = t.aside(1, |t| {
-                    for (cell, from) in &bound {
-                        if self.plan.comp.cells[*cell].block == branch.block {
-                            let ty = self.plan.comp.cells[*cell].ty;
-                            let place = site.place(*cell);
-                            let flag = site.flag(*cell);
-                            let set = self.views.set_new(&mut t.needs, ty, &place, &flag, from);
-                            t.line(&format!("{set};"));
-                        }
-                    }
-                    let stales = self.stales_of(choice, i);
-                    if stales != 0 {
-                        t.line(&format!(
-                            "self->inst.frame.stale |= {};",
-                            self.plan.bit_names(stales)
-                        ));
-                    }
-                    self.make_branch(t, &branch.views, place);
-                });
-                if !text.is_empty() {
-                    cases.push((i + 1, text));
-                }
-            }
-            if let Some(name) = &choice.stand_in {
-                let text = t.aside(1, |t| self.make_stand_in(t, choice, name, place));
-                cases.push((stand_in, text));
-            }
-            for (i, (branch, text)) in cases.iter().enumerate() {
-                let is_only = choice.branches.len() == 1 && choice.stand_in.is_none();
-                let is_last = i + 1 == cases.len() && cases.len() == choice.branches.len();
-                let head = match (i, is_only) {
-                    (0, true) => "if (branch)".to_owned(),
-                    (0, false) => format!("if (branch == {branch})"),
-                    _ if is_last && !choice.waits && matches!(choice.on, On::If(_)) => {
-                        "else".to_owned()
-                    }
-                    _ => format!("else if (branch == {branch})"),
-                };
-                t.braces(&head, text);
-            }
-        });
-        t.braces(&format!("if (branch != {field})"), &body);
-        // The same branch with other values.
-        for (i, branch) in choice.branches.iter().enumerate() {
-            let text = t.aside(1, |t| {
-                for (cell, from) in &bound {
-                    if self.plan.comp.cells[*cell].block == branch.block {
-                        self.set_bound(t, *cell, from, "dirty");
-                    }
-                }
-            });
-            t.braces(&format!("else if (branch == {})", i + 1), &text);
-        }
-    }
-
-    /// `self->draft ? 1 : 2`, if that is all there is to it.
-    fn simple_condition(
-        &self,
-        t: &mut Text<'v, 'c, 'p>,
-        choice: &ChoicePiece<'p>,
-        site: &super::site::Site<'v, 'c, 'p>,
-    ) -> Option<String> {
-        let On::If(cond) = choice.on else { return None };
-        let mut tests = Vec::new();
-        tests_of(&cond.expr, &mut tests);
-        if !tests.iter().all(|t| matches!(t, Test::Plain(_))) {
-            return None;
-        }
-        let mut found = None;
-        let piece = crate::code::function::piece(
-            self.views.cx,
-            site,
-            Some(self.plan.id),
-            cond,
-            t.indent,
-            &mut |f| {
-                let ty = cond.expr.ty;
-                found =
-                    Some(f.complete(ty, |f| f.wanted(&cond.expr, crate::code::args::Want::Lent)));
-            },
-        );
-        if !piece.aside.is_empty() || piece.aside.is_dead {
-            return None;
-        }
-        t.needs.extend(&piece.needs);
-        t.problems.extend(piece.problems);
-        let other = if choice.branches.len() > 1 { 2 } else { 0 };
-        found.map(|val| format!("{} ? 1 : {other}", val.at(prec::OR)))
-    }
-
-    /// The arms of a `match` from one on.
-    #[allow(clippy::too_many_arguments)]
-    fn arms(
-        &self,
-        f: &mut crate::code::Fun<'_, 'p>,
-        site: &super::site::Site<'v, 'c, 'p>,
-        choice: &ChoicePiece<'p>,
-        at: usize,
-        val: &Val,
-        ty: mosaic_ir::TyId,
-        bound: &[(mosaic_ir::CellId, String)],
-    ) {
-        let On::Match(_, arms) = choice.on else {
-            return;
-        };
-        let Some(arm) = arms.get(at) else { return };
-        let mut tests = vec![Test::Known(
-            val.clone().owned_by(match val.own {
-                Own::Given | Own::Slot(_) => Own::Lent,
-                own => own,
-            }),
-            ty,
-            &arm.pattern,
-        )];
-        // The guard can look at what the pattern gave, which isn't in its cell yet.
-        if let Some(guard) = &arm.guard {
-            tests_of(&guard.expr, &mut tests);
-        }
-        let then = |f: &mut crate::code::Fun<'_, 'p>| {
-            store(f, site, bound);
-            f.stmt(&format!("branch = {}", at + 1), Fx::NONE);
-        };
-        let other = |f: &mut crate::code::Fun<'_, 'p>| {
-            self.arms(f, site, choice, at + 1, val, ty, bound);
-        };
-        let is_last = at + 1 == arms.len();
-        f.choose(
-            tests,
-            Box::new(then),
-            if is_last { None } else { Some(Box::new(other)) },
-        );
-    }
-
-    /// The cells that patterns of a choice fill, each with a variable for the new value.
-    fn bound_cells(&self, choice: &ChoicePiece) -> Vec<(mosaic_ir::CellId, String)> {
-        let blocks: Vec<_> = choice.branches.iter().filter_map(|b| b.block).collect();
-        let mut names = crate::names::Names::default();
-        for name in ["branch", "before", "dirty", "f", "self", "b"] {
-            names.reserve(name);
-        }
-        (self.plan.comp.cells.iter_enumerated())
-            .filter(|(_, c)| {
-                matches!(c.kind, CellKind::Bound) && c.block.is_some_and(|b| blocks.contains(&b))
-            })
-            .map(|(cell, c)| {
-                let name = crate::names::local(c.name.as_str());
-                (cell, names.unique(format!("new_{name}")))
-            })
-            .collect()
-    }
-
-    /// Sets a cell to a value that a variable owns, and notes in `dirty` whether it is another one.
-    pub(super) fn set_bound(
-        &self,
-        t: &mut Text<'v, 'c, 'p>,
-        cell: mosaic_ir::CellId,
-        from: &str,
-        dirty: &str,
-    ) {
-        let cx = self.views.cx;
-        let ty = self.plan.comp.cells[cell].ty;
-        let source = super::plan::Source::Cell(cell);
-        let (bits, stales) = (
-            self.plan.dirty.get(&source).copied().unwrap_or(0),
-            self.plan.stales(source),
-        );
-        let place = self.site().place(cell);
-        let mut body = t.aside(1, |t| {
-            let set = cx.set(&mut t.needs, ty, &place, from);
-            t.line(&format!("{set};"));
-            if bits != 0 {
-                t.line(&format!("{dirty} |= {};", self.plan.bit_names(bits)));
-            }
-            if stales != 0 {
-                t.line(&format!(
-                    "self->inst.frame.stale |= {};",
-                    self.plan.bit_names(stales)
-                ));
-            }
-        });
-        let same = cx.op(&mut t.needs, Op::Same, ty, &place, from);
-        t.braces(&format!("if (!{same})"), &body);
-        body = t.aside(1, |t| {
-            if let Some(drop) = cx.drop(&mut t.needs, ty, from) {
-                t.line(&format!("{drop};"));
-            }
-        });
-        t.braces("else", &body);
-    }
-
-    /// Computed cells that depend on what a branch has.
-    fn stales_of(&self, choice: &ChoicePiece<'p>, branch: usize) -> u32 {
-        let of = &choice.branches[branch];
-        let mut all = 0;
-        for (cell, c) in self.plan.comp.cells.iter_enumerated() {
-            if matches!(c.kind, CellKind::Bound) && c.block == of.block && c.block.is_some() {
-                all |= self.plan.stales(super::plan::Source::Cell(cell));
-            }
-        }
-        super::codes::each_provided(&of.views, &mut |pos, _| {
-            all |= self.plan.gives.get(&pos).copied().unwrap_or(0);
-        });
-        all
-    }
-
-    /// Makes the nodes of a branch.
-    fn make_branch(&mut self, t: &mut Text<'v, 'c, 'p>, views: &'v [Piece<'p>], place: &Place) {
-        self.make_list(t, views, &place.parent, &place.end, place.is_root);
-        if place.is_root && matches!(root_piece(views), Some(Piece::Node(_))) {
-            self.new_root(t);
-        }
-    }
-
-    /// Makes the box that is there while the size isn't known.
-    fn make_stand_in(
-        &mut self,
-        t: &mut Text<'v, 'c, 'p>,
-        choice: &ChoicePiece<'p>,
-        name: &str,
-        place: &Place,
-    ) {
-        _ = choice;
-        let style = self.views.stand_in(self.plan.id);
-        t.need(Item::StandIn(self.plan.id));
-        _ = name;
-        t.line(&format!(
-            "{ROOT} = mos_node_new({}, {}, MOS_NODE_BOX, &{style});",
-            place.parent, place.end
-        ));
-        self.new_root(t);
-        if self.plan.is_dressed {
-            t.line(&format!(
-                "if (self->dress) self->dress(self->cx, f, {ROOT});"
-            ));
-        }
-    }
-
-    /// The function that takes the branch away.
-    fn remove_choice(&mut self, choice: &'v ChoicePiece<'p>, place: &Place) {
-        let (var, ty) = (self.frame().var(), self.frame().name.clone());
-        let name = self.named(&format!("{}_remove", choice.name));
-        let mut t = Text::new(self.views);
-        let mut cases = Vec::new();
-        for (i, branch) in choice.branches.iter().enumerate() {
-            let text = t.aside(1, |t| {
-                self.remove_branch(t, &branch.views, place.is_root);
-                if place.is_root && matches!(root_piece(&branch.views), Some(Piece::Node(_))) {
-                    self.undress(t);
-                    t.line(&format!("if (nodes) mos_node_remove({ROOT});"));
-                    t.line(&format!("{ROOT} = 0;"));
-                }
-            });
-            cases.push((i + 1, text));
-        }
-        if choice.stand_in.is_some() {
-            let text = t.aside(1, |t| {
-                self.undress(t);
-                t.line(&format!("if (nodes) mos_node_remove({ROOT});"));
-                t.line(&format!("{ROOT} = 0;"));
-            });
-            cases.push((choice.branches.len() + 1, text));
-        }
-        let field = format!("{var}->{}", choice.name);
-        let mut is_first = true;
-        for (branch, text) in cases {
-            if text.is_empty() {
-                continue;
-            }
-            let word = if is_first { "if" } else { "else if" };
-            t.braces(&format!("{word} ({field} == {branch})"), &text);
-            is_first = false;
-        }
-        t.line(&format!("{field} = 0;"));
-        self.function(
-            &format!("void {name}({ty} *{var}, bool nodes)"),
-            t,
-            &["nodes"],
-        );
-    }
-
-    /// Tells the use that the root is about to go.
-    fn undress(&mut self, t: &mut Text<'v, 'c, 'p>) {
-        if self.plan.is_dressed {
-            t.line("if (self->dress) self->dress(self->cx, f, 0);");
-        }
     }
 
     // Slots --------------------------------------------------------------------------------------------------------------
@@ -1065,7 +595,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                             let set = cx.set(&mut t.needs, value.ty, &place, "given");
                             let drop = cx.drop(&mut t.needs, value.ty, "given");
                             t.line(&format!(
-                                "if (!{same}) {{ {set}; mos_source_stale(&{field}.source, 1), mos_source_changed(&{field}.source, 1); }}"
+                                "if ({}) {{ {set}; mos_source_stale(&{field}.source, 1), mos_source_changed(&{field}.source, 1); }}", not(&same)
                             ));
                             if let Some(drop) = drop {
                                 t.line(&format!("else {drop};"));
@@ -1117,29 +647,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// `(dirty & 3)`
-    fn changed_part(&self, bits: u32) -> String {
+    pub(super) fn changed_part(&self, bits: u32) -> String {
         format!("({})", self.changed(bits))
-    }
-}
-
-/// The view at the root of a branch.
-fn root_piece<'a, 'p>(views: &'a [Piece<'p>]) -> Option<&'a Piece<'p>> {
-    match views.first()? {
-        Piece::Provide(provide) => root_piece(&provide.views),
-        piece => Some(piece),
-    }
-}
-
-/// Puts the values that a pattern gave into the variables for them.
-fn store<'p>(
-    f: &mut crate::code::Fun<'_, 'p>,
-    site: &super::site::Site,
-    bound: &[(mosaic_ir::CellId, String)],
-) {
-    for (cell, val, ty) in site.take_bound() {
-        if let Some((_, name)) = bound.iter().find(|(c, _)| *c == cell) {
-            let val = f.owned(val, ty);
-            f.stmt(&format!("{name} = {}", val.text), val.fx);
-        }
     }
 }

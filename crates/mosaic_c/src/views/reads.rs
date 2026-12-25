@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, Program,
-    ServiceId, Stmt, StmtKind,
+    Block, CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, Program,
+    ServiceId, Stmt, StmtKind, TokenId,
 };
 
 use crate::maps::HashSet;
@@ -36,16 +36,6 @@ impl Reads {
     }
 }
 
-impl Reads {
-    /// Both.
-    pub fn add(&mut self, other: &Self) {
-        self.cells.union_with(&other.cells);
-        self.services.extend(&other.services);
-        self.theme |= other.theme;
-        self.width |= other.width;
-    }
-}
-
 struct Scan<'p> {
     program: &'p Program,
     comp: Option<CompId>,
@@ -58,6 +48,64 @@ pub(crate) fn of(program: &Program, comp: CompId, expr: &Expr) -> Reads {
     let mut scan = Scan::new(program, comp);
     scan.expr(expr);
     scan.found
+}
+
+/// What the program has to compute for the value of a slot. Tokens are left to the scene.
+pub(crate) fn of_slot(program: &Program, comp: CompId, expr: &Expr, may_miss: bool) -> Reads {
+    let mut scan = Scan::new(program, comp);
+    each_computed(expr, may_miss, &mut |_| {}, &mut |e| scan.expr(e));
+    scan.found
+}
+
+/// Whether a value is that of a token, or of one of several.
+pub(crate) fn is_token(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Token(_) => true,
+        ExprKind::Some(of) => is_token(of),
+        ExprKind::Block(stmts, Some(value)) => stmts.is_empty() && is_token(value),
+        ExprKind::If(_, a, Some(b)) => is_token(a) && is_token(b),
+        _ => false,
+    }
+}
+
+/// The only token that a value can be.
+pub(crate) fn token_of(e: &Expr) -> Option<TokenId> {
+    match &e.kind {
+        ExprKind::Token(token) => Some(*token),
+        ExprKind::Some(of) => token_of(of),
+        ExprKind::Block(stmts, Some(value)) if stmts.is_empty() => token_of(value),
+        _ => None,
+    }
+}
+
+/// Whether an `if` in the value of a slot becomes one around the slot, so that a token in it stays one.
+pub(crate) fn chooses_token(cond: &Expr, then: &Expr, or_else: &Expr, may_miss: bool) -> bool {
+    !may_miss
+        && (is_token(then) || is_token(or_else))
+        && !matches!(cond.kind, ExprKind::Is(..) | ExprKind::And(..))
+}
+
+/// Calls `tokens` with the tokens that the value of a slot can be, and `look` with all that has to be computed for it.
+pub(crate) fn each_computed(
+    e: &Expr,
+    may_miss: bool,
+    tokens: &mut dyn FnMut(TokenId),
+    look: &mut dyn FnMut(&Expr),
+) {
+    match &e.kind {
+        ExprKind::Block(stmts, Some(value)) if stmts.is_empty() => {
+            each_computed(value, may_miss, tokens, look);
+        }
+        ExprKind::If(cond, a, Some(b)) if chooses_token(cond, a, b, may_miss) => {
+            look(cond);
+            each_computed(a, may_miss, tokens, look);
+            each_computed(b, may_miss, tokens, look);
+        }
+        _ => match token_of(e) {
+            Some(token) => tokens(token),
+            None => look(e),
+        },
+    }
 }
 
 /// What a cell stands for: itself, and everything that its value is computed from.
@@ -74,16 +122,38 @@ pub(crate) fn of_func(program: &Program, comp: CompId, func: FuncId) -> Reads {
     scan.found
 }
 
-/// The code that gives a property its value when nobody else does, if that value can change.
+/// Whether nothing can come from a block of a component as a value.
+pub(crate) fn is_empty(block: &Block) -> bool {
+    block.views.is_empty() && block.params.is_empty()
+}
+
+/// Whether a value is a view that needs the instance in whose component it is written.
+fn has_block(program: &Program, comp: CompId, expr: &Expr) -> bool {
+    struct Find<'p>(&'p Program, CompId, bool);
+    impl Visitor for Find<'_> {
+        fn expr(&mut self, e: &Expr) {
+            if let ExprKind::ViewBlock(block) = e.kind {
+                self.2 |= !is_empty(&self.0.comps[self.1].blocks[block]);
+            }
+            read::walk_expr(self, e);
+        }
+    }
+    let mut find = Find(program, comp, false);
+    find.expr(expr);
+    find.2
+}
+
+/// The code that gives a property its value when nobody else does, if only the instance can compute it: the value can change, or it is a
+/// view with blocks.
 pub(crate) fn changing_default(
     program: &Program,
     comp: CompId,
     cell: CellId,
 ) -> Option<&mosaic_ir::Code> {
     let prop = program.comps[comp].props.iter().find(|p| p.cell == cell)?;
-    prop.default
-        .as_ref()
-        .filter(|code| of(program, comp, &code.expr) != Reads::default())
+    prop.default.as_ref().filter(|code| {
+        of(program, comp, &code.expr) != Reads::default() || has_block(program, comp, &code.expr)
+    })
 }
 
 impl<'p> Scan<'p> {

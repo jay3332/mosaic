@@ -9,8 +9,8 @@ use mosaic_package::toml_places::{Form as Written, form};
 
 use super::edit::is_name;
 use super::message::{Hole, Message, Part};
-use super::plural::{self, Needed};
-use super::texts::{Texts, Used};
+use super::plural::{self, Example, Needed};
+use super::texts::{Shown, Texts, Used};
 use super::{FILE, FORM, HOLE, MARK, listed};
 use crate::{Form, data};
 
@@ -25,6 +25,8 @@ pub struct File {
     entries: Vec<Entry>,
     /// The entries of each text.
     places: HashMap<Message, Vec<usize>>,
+    /// The texts whose translation has a mistake, with their scopes. They aren't among the entries, but they aren't missing either.
+    wrong: Vec<(Option<String>, Message)>,
 }
 
 /// A text with its translation.
@@ -110,13 +112,14 @@ impl File {
             tag,
             text,
             texts,
-            needed: plural::needed(tag),
+            needed: Vec::new(),
             problems,
             read: File {
                 tag: tag.to_owned(),
                 file,
                 entries: Vec::new(),
                 places: HashMap::new(),
+                wrong: Vec::new(),
             },
             written: Vec::new(),
         };
@@ -136,6 +139,13 @@ impl File {
         entries.find(|entry| entry.scope.as_deref() == scope)
     }
 
+    /// Whether there is a translation for a place in the program that has a mistake, which is told already.
+    pub(super) fn is_wrong(&self, used: &Used) -> bool {
+        let is_here = |scope: &Option<String>| scope.is_none() || *scope == used.scope;
+        let mut wrong = self.wrong.iter();
+        wrong.any(|(scope, text)| *text == used.text && is_here(scope))
+    }
+
     /// The translation for a place in the program, if there is one that is finished and fits. One for its scope comes first.
     pub fn translation(&self, used: &Used) -> Option<&Entry> {
         let fits = |entry: &&Entry| entry.said.is_done() && used.fits(&entry.said);
@@ -150,8 +160,8 @@ struct Reader<'a> {
     tag: &'a str,
     text: &'a str,
     texts: &'a Texts,
-    /// The forms for whole numbers.
-    needed: Vec<Needed>,
+    /// The forms for numbers, by how they are shown.
+    needed: Vec<(Shown, Vec<Needed>)>,
     problems: Vec<Diagnostic>,
     read: File,
     /// Of the entry that is read now.
@@ -238,6 +248,7 @@ impl Reader<'_> {
             also: None,
         };
         let Some(said) = self.said(&entry.value, &around) else {
+            self.read.wrong.push((scope.map(str::to_owned), text));
             return;
         };
         let place = self.read.entries.len();
@@ -305,8 +316,8 @@ impl Reader<'_> {
             self.unknown_hole(&by, entry.span, None, around.text);
             return None;
         }
-        let known = around.used.map(|used| &used.numbers);
-        if known.is_some_and(|numbers| !numbers.contains(&by)) {
+        let known = around.used;
+        if known.is_some_and(|used| used.shown(&by).is_none()) {
             self.error(
                 FORM,
                 entry.span,
@@ -366,7 +377,7 @@ impl Reader<'_> {
     /// The number that has forms where none is named. If the program isn't known there may be none in the answer.
     fn only_number(&mut self, at: Span, around: &Around) -> Option<Option<Hole>> {
         let holes: Vec<&Hole> = match around.used {
-            Some(used) => used.numbers.iter().collect(),
+            Some(used) => used.numbers.iter().map(|number| &number.hole).collect(),
             None => around.text.holes().collect(),
         };
         let left = |hole: &&&Hole| !around.numbers.contains(hole);
@@ -456,6 +467,10 @@ impl Reader<'_> {
         by: Option<Hole>,
         around: &Around,
     ) -> Option<Vec<(Case, Said)>> {
+        let shown = by.as_ref().zip(around.used);
+        let shown = shown.and_then(|(by, used)| used.shown(by));
+        // Of a text that the program doesn't have, that isn't known.
+        let needed = self.needed(shown.unwrap_or(Shown::Whole));
         let mut cases = Vec::new();
         let mut are_right = true;
         for entry in &table.entries {
@@ -472,7 +487,7 @@ impl Reader<'_> {
                     continue;
                 }
             };
-            let around = self.around_case(&case, by.as_ref(), around);
+            let around = self.around_case(&case, by.as_ref(), &needed, around);
             match self.said(&entry.value, &around) {
                 Some(said) => cases.push((case, said)),
                 None => are_right = false,
@@ -481,16 +496,32 @@ impl Reader<'_> {
         if !are_right {
             return None;
         }
-        self.missing_forms(&cases, at);
+        self.missing_forms(&cases, &needed, at);
         Some(cases)
     }
 
+    /// The forms that the language has for numbers that are shown like this.
+    fn needed(&mut self, shown: Shown) -> Vec<Needed> {
+        if let Some((_, needed)) = self.needed.iter().find(|(known, _)| *known == shown) {
+            return needed.clone();
+        }
+        let needed = plural::needed(self.tag, shown);
+        self.needed.push((shown, needed.clone()));
+        needed
+    }
+
     /// What counts in a form of a number.
-    fn around_case<'a>(&self, case: &Case, by: Option<&Hole>, around: &Around<'a>) -> Around<'a> {
+    fn around_case<'a>(
+        &self,
+        case: &Case,
+        by: Option<&Hole>,
+        needed: &[Needed],
+        around: &Around<'a>,
+    ) -> Around<'a> {
         let mut around = around.clone();
         around.numbers.extend(by.cloned());
-        let needed = self.needed.iter().find(|n| Case::Form(n.form) == *case);
-        if matches!(case, Case::Exactly(_)) || needed.is_some_and(|n| n.only().is_some()) {
+        let needed = needed.iter().find(|n| Case::Form(n.form) == *case);
+        if matches!(case, Case::Exactly(_)) || needed.is_some_and(Needed::is_for_one) {
             around.said = by.cloned();
             around.one_is_said = by.is_none();
         } else if let (Some(needed), Case::Form(Form::Zero | Form::One | Form::Two)) =
@@ -501,7 +532,7 @@ impl Reader<'_> {
                 "in {}, `{}` is for {}",
                 self.language(),
                 case.name(),
-                numbers(needed),
+                needed.examples(),
             ));
         }
         around
@@ -546,14 +577,14 @@ impl Reader<'_> {
     }
 
     /// Reports numbers for which nothing is said.
-    fn missing_forms(&mut self, cases: &[(Case, Said)], at: Span) {
+    fn missing_forms(&mut self, cases: &[(Case, Said)], needed: &[Needed], at: Span) {
         let has = |case: Case| cases.iter().any(|(c, _)| *c == case);
         // One that has three numbers here has many more.
         let all_are_exact = |needed: &Needed| {
-            needed.numbers.len() < 3 && needed.numbers.iter().all(|n| has(Case::Exactly(*n as u64)))
+            let is_exact = |n: &Example| n.value.is_some_and(|n| has(Case::Exactly(n)));
+            needed.numbers.len() < 3 && needed.numbers.iter().all(is_exact)
         };
-        let lacking: Vec<&Needed> = self
-            .needed
+        let lacking: Vec<&Needed> = needed
             .iter()
             .filter(|needed| !has(Case::Form(needed.form)) && !all_are_exact(needed))
             .collect();
@@ -564,14 +595,14 @@ impl Reader<'_> {
             "{} needs the form `{}`, for {}",
             self.language(),
             first.form.name(),
-            numbers(first),
+            first.examples(),
         );
         let mut error = Diagnostic::error(FORM, at, message);
         for needed in &lacking[1..] {
             error = error.note(format!(
                 "and `{}`, for {}",
                 needed.form.name(),
-                numbers(needed)
+                needed.examples()
             ));
         }
         self.problems.push(error);
@@ -677,6 +708,9 @@ impl Reader<'_> {
             let wrong = match part {
                 Part::Open(n) if !known.contains(n) => format!("the text has no `<{n}>`"),
                 Part::Open(n) if seen.contains(n) => format!("`<{n}>` is there twice"),
+                Part::Open(n) if let Some(last) = open.last() => {
+                    format!("`<{n}>` stands inside of `<{last}>`, and a part has one style")
+                }
                 Part::Open(n) => {
                     open.push(*n);
                     seen.push(*n);
@@ -714,15 +748,4 @@ impl Reader<'_> {
 fn number(key: &str) -> Option<u64> {
     let is_number = !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit());
     is_number.then(|| key.parse().ok()).flatten()
-}
-
-/// `1, 21, 31, …`
-fn numbers(needed: &Needed) -> String {
-    let more = if needed.numbers.len() < 3 {
-        ""
-    } else {
-        ", …"
-    };
-    let numbers: Vec<String> = needed.numbers.iter().map(usize::to_string).collect();
-    numbers.join(", ") + more
 }

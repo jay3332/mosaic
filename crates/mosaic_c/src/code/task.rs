@@ -628,6 +628,44 @@ impl<'p> Fun<'_, 'p> {
         ))
     }
 
+    /// Whether this calls an async function, which starts a task when nobody awaits the call.
+    pub(crate) fn starts_task(&self, e: &Expr) -> bool {
+        let program = self.cx.program;
+        match &e.kind {
+            ExprKind::Call(func, ..) => program.funcs[*func].is_async,
+            ExprKind::CallService(service, method, _) => {
+                let func = program.services[*service].methods[*method as usize];
+                program.funcs[func].is_async
+            }
+            ExprKind::CallValue(callee, _) => {
+                let ty = self.cx.layouts.base(callee.ty);
+                matches!(program.types.get(ty), Ty::Func { is_async: true, .. })
+            }
+            _ => false,
+        }
+    }
+
+    /// Starts a task whose result nobody wants. False if this does something else.
+    pub(crate) fn starts_quietly(&mut self, e: &'p Expr) -> bool {
+        let of = match &e.kind {
+            ExprKind::Spawn(of) => of,
+            _ => e,
+        };
+        let host = self.host;
+        if !self.starts_task(of) || !self.cx.is_unit(self.task_result(of.ty)) {
+            return false;
+        }
+        let Some(owner) = host.task_owner(self, of) else {
+            return false;
+        };
+        self.enter();
+        if let Some((call, fx)) = self.start_call(of, None) {
+            self.stmt(&format!("mos_task_own({owner}, {call})"), fx);
+        }
+        self.leave();
+        true
+    }
+
     /// `spawn f()`: a task that belongs to the instance.
     pub(crate) fn spawn(&mut self, of: &'p Expr, e: &'p Expr) -> Val {
         let host = self.host;

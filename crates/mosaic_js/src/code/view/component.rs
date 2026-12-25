@@ -99,12 +99,14 @@ impl<'p> Gen<'p> {
         let update = self.updater(o, &mut frame, Vec::new(), Vec::new(), Vec::new());
         self.declare_functions();
         self.out.append(&mut frame.first);
+        self.out.extend(self.body.cells.late());
         self.out.extend(template);
         self.out.append(&mut frame.make);
         self.out.extend(set);
         self.out.extend(update);
         self.out.append(&mut frame.last);
         self.out.extend(watches);
+        self.finish_theme();
         self.out.push(Stmt::new(Js::Return(Some(o.into()))));
         let stmts = self.close(outer);
         js::Func::arrow(params, stmts)
@@ -136,14 +138,18 @@ impl<'p> Gen<'p> {
             let var = self.changing_var(cell.name.as_str());
             params.push(var);
             self.body.cells.bind(prop.cell, var.into());
-            let default =
-                (prop.default.as_ref()).filter(|code| super::super::members::reads_cells(code));
-            if let Some(default) = default {
+            let default = prop.default.as_ref();
+            if let Some(default) = default.filter(|code| super::super::members::reads_cells(code)) {
                 let (mut stmts, value) = self.apart(|g| g.code(Some(comp), default, Want::Keep));
                 stmts.push(Stmt::expr(js::Expr::assign(var.into(), value)));
                 let is_missing = js::Expr::binary(Binary::Eq, var.into(), js::Expr::Null);
-                self.out
-                    .push(Stmt::new(Js::If(is_missing, stmts, Vec::new())));
+                let set = Stmt::new(Js::If(is_missing, stmts, Vec::new()));
+                if super::super::members::has_views(default) {
+                    // The views are there later than anything else.
+                    self.body.cells.add_late(set);
+                } else {
+                    self.out.push(set);
+                }
             }
             if facts.moving.contains(&(comp, prop.cell)) {
                 let new = self.var(cell.name.as_str());
@@ -176,11 +182,7 @@ impl<'p> Gen<'p> {
 
         // Cells.
         self.declare_surroundings(comp, &mut next_bit);
-        for (id, cell) in of.cells.iter_enumerated() {
-            if cell.block.is_none() {
-                self.declare_cell(id);
-            }
-        }
+        self.declare_cells(comp);
         if (of.cells.iter()).any(|cell| matches!(cell.kind, CellKind::Async { .. })) {
             let start = self.call("startLoads", vec![o.into()], Span::default());
             self.out.push(Stmt::expr(start));
@@ -339,7 +341,9 @@ impl<'p> Gen<'p> {
                 set(self, "_e");
             }
             set(self, "_n");
-            self.watch_frame(owner);
+            if is_fixed {
+                self.watch_frame(owner);
+            }
             return Vec::new();
         }
         if matches!(parts.first(), None | Some(Part::Hole(_))) {
@@ -365,6 +369,7 @@ impl<'p> Gen<'p> {
                 }
             };
             let set = js::Expr::assign(Self::member(owner, "_n"), made);
+            let is_element = matches!(part, Part::Element(_));
             if node.is_named() || html::needed(inside) > 0 {
                 let var = node.var(&mut self.script.vars);
                 let mut found = vec![(var, set)];
@@ -373,7 +378,10 @@ impl<'p> Gen<'p> {
             } else {
                 out.push(Stmt::expr(set));
             }
-            self.watch_frame(owner);
+            // Where blocks come and go, each of them does it.
+            if is_element {
+                self.watch_frame(owner);
+            }
             return out;
         }
         let mut end = |part: Option<&Part>| match part {
@@ -391,7 +399,6 @@ impl<'p> Gen<'p> {
             let set = js::Expr::assign(Self::member(owner, name), var.into());
             out.push(Stmt::expr(set));
         }
-        self.watch_frame(owner);
         out
     }
 
@@ -569,8 +576,22 @@ impl<'p> Gen<'p> {
         let around = (self.body.cells.dress())
             .filter(|_| self.frame().at_root)
             .and_then(|dress| Some((dress, plan.root_index(of.comp, What::Use(id))?)));
+        // The size of a component that shows one whose root can be another one later.
+        let b = self.var("b");
+        let n = self.var("n");
+        let watch = if self.frame().at_root {
+            self.watch_root(b, n.into())
+        } else {
+            None
+        };
         if of.outer.is_none() {
             return match around {
+                _ if watch.is_some() => {
+                    let i = self.var("i");
+                    let mut body = Vec::from_iter(watch);
+                    body.extend(around.map(|(dress, first)| dress_with(dress, b, n, i, first)));
+                    (Some(js::Func::arrow(vec![b, n, i], body).into()), None)
+                }
                 None => (None, None),
                 Some((dress, 0)) => (Some(dress.into()), None),
                 Some((dress, first)) => {
@@ -583,7 +604,7 @@ impl<'p> Gen<'p> {
                 }
             };
         }
-        let [b, n, i] = ["b", "n", "i"].map(|name| self.var(name));
+        let i = self.var("i");
         let update = self.changing_var("again");
         let next_bit = self.frame().next_bit;
         let block = self.frame().block;
@@ -629,6 +650,7 @@ impl<'p> Gen<'p> {
             }
         }
         body.append(&mut rest);
+        body.extend(watch);
         if let Some((dress, first)) = around {
             body.push(dress_with(dress, b, n, i, first));
         }

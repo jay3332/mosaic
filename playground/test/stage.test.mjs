@@ -230,6 +230,18 @@ app Harbour {
   await printed('HELLO');
 });
 
+test('the same module makes pages, while a program is shown', options, async () => {
+  await show(COUNTER);
+  const make = (text, more) => page.evaluate(([text, more]) => stage.compile({ 'main.mos': text }, more), [text, more]);
+  const made = await make('func main() { print("made") }\n', { dev: true });
+  assert.equal(made.ok, true, JSON.stringify(made));
+  assert.match(made.js, /made/);
+  assert.match(made.page, /^<!doctype html>/);
+  assert.equal((await make('func main() { print(a) }\n')).diagnostics[0].code, 'name.unknown');
+  await page.mouse.click(200, 50);
+  await printed('now 1');
+});
+
 test('programs with mistakes, without components, and with several', options, async () => {
   assert.equal((await show('component A { Text(b) }\n')).diagnostics[0].code, 'name.unknown');
   assert.match((await show('func f() { print("a") }\n')).reason, /no component/);

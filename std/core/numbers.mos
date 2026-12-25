@@ -34,6 +34,16 @@ export extend int {
     }
     return result
   }
+  /// Adds, and keeps only the bits that fit: after the greatest `int` comes the least.
+  intrinsic func wrapping_add(other: int) -> int
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: int) -> int
+  /// Multiplies, and keeps only the bits that fit.
+  intrinsic func wrapping_mul(other: int) -> int
+  /// Adds, and stops at the least or greatest `int`.
+  intrinsic func saturating_add(other: int) -> int
+  /// Subtracts, and stops at the least or greatest `int`.
+  intrinsic func saturating_sub(other: int) -> int
   /// At least `width` digits, with zeros in front.
   func padded(width: int) -> string = "$self".pad_start(width, '0')
 }
@@ -276,17 +286,6 @@ export extend Ratio {
   func clamp(low: Ratio, high: Ratio) -> Ratio = max(low, min(self, high))
 }
 
-/// Adds, and keeps only the bits that fit.
-export intrinsic func wrapping_add(a: int, b: int) -> int
-/// Subtracts, and keeps only the bits that fit.
-export intrinsic func wrapping_sub(a: int, b: int) -> int
-/// Multiplies, and keeps only the bits that fit.
-export intrinsic func wrapping_mul(a: int, b: int) -> int
-/// Adds, and stops at the least or greatest `int`.
-export intrinsic func saturating_add(a: int, b: int) -> int
-/// Subtracts, and stops at the least or greatest `int`.
-export intrinsic func saturating_sub(a: int, b: int) -> int
-
 extend int: Comparable {
   func compare(other: int) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
@@ -327,26 +326,21 @@ extend string: Comparable {
   func compare(other: string) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
 }
-// Dimensions can be NaN too, which has its place in the order of `float`.
+/// A number with a unit is ordered as a `float`, NaN too.
 extend px: Comparable {
-  func compare(other: px) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 1px).compare(other / 1px) }
+  func compare(other: px) -> Order = (self / 1px).compare(other / 1px)
 }
 extend fr: Comparable {
-  func compare(other: fr) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 1fr).compare(other / 1fr) }
+  func compare(other: fr) -> Order = (self / 1fr).compare(other / 1fr)
 }
 extend deg: Comparable {
-  func compare(other: deg) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 1deg).compare(other / 1deg) }
+  func compare(other: deg) -> Order = (self / 1deg).compare(other / 1deg)
 }
 extend Duration: Comparable {
-  func compare(other: Duration) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 1ms).compare(other / 1ms) }
+  func compare(other: Duration) -> Order = (self / 1ms).compare(other / 1ms)
 }
 extend Ratio: Comparable {
-  func compare(other: Ratio) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 100%).compare(other / 100%) }
+  func compare(other: Ratio) -> Order = (self / 100%).compare(other / 100%)
 }
 extend ByteSize: Comparable {
   func compare(other: ByteSize) -> Order =

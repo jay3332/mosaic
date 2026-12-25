@@ -140,10 +140,10 @@ export intrinsic component View {
   /// what has nothing to say.
   property label: Label = .text("")
   /// More for screen readers to say after the name, such as what happens next. It isn't on the screen.
-  property hint: string = ""
+  property hint: Words = ""
   /// The value of something like a slider in words, such as `"3 of 10"`. Screen readers say it instead of
   /// `value_now`.
-  property value_text: string = ""
+  property value_text: Words = ""
   /// The value of something like a slider for screen readers, between `value_min` and `value_max`.
   property value_now: float = 0.0
   /// The least that `value_now` can be.
@@ -185,8 +185,8 @@ export intrinsic component View {
   /// thing inside a stop of its own.
   property focus_group: Axis? = none
   /// Color of the ring around whatever has the focus from the keyboard, here and inside. `.clear` turns it off for
-  /// views that show the focus themselves. Unless it is set, it is that of the view around, and `color.focus` at the
-  /// outside.
+  /// a view that shows the focus itself, but not for what is inside. Unless it is set, it is that of the view around,
+  /// and `color.focus` at the outside.
   property focus_ring: Color = #00000000
   /// A name for `focus.to`, for tests and for tools. Nobody sees it.
   property id: string = ""
@@ -331,15 +331,15 @@ export intrinsic component Scroll {
 /// Text. Strings in a children block become this.
 export intrinsic component Text {
   /// What it says. Give either this or children.
-  property text: string = ""
+  property text: Words = ""
   /// Strings and `Span`s, instead of `text`.
   property children: View
   /// What happens if there isn't enough room: `.wrap`, the default, goes on in the next line, `.ellipsis` ends with
   /// "…", and `.clip` cuts. The last two let the text get as narrow as it must.
   property overflow: Overflow = .wrap
-  /// Most lines that are shown. 0, the default, is any number, except that `.ellipsis` alone means 1. With `.wrap`,
-  /// nothing shows that lines are missing.
-  property max_lines: int = 0
+  /// Most lines that are shown. Without it, that is one with `.ellipsis`, and any number otherwise. 0 is always any
+  /// number. With `.wrap`, nothing shows that lines are missing.
+  property max_lines: int? = none
   /// Draws a line under the text.
   property underline: bool = false
   /// Draws a line through the text.
@@ -351,7 +351,7 @@ export intrinsic component Text {
 /// Part of a `Text` with its own color, font or link.
 export intrinsic component Span {
   /// What this part says.
-  property text: string
+  property text: Words
   /// Draws a line under this part.
   property underline: bool = false
   /// Draws a line through this part.
@@ -364,7 +364,7 @@ export intrinsic component TextInput {
   /// `value: bind name` is short for.
   property value: string
   /// Shown while the field is empty. It is gone as soon as somebody types, so the field needs a `label` too.
-  property placeholder: string = ""
+  property placeholder: Words = ""
   /// Allows line breaks. Enter then makes one, and only Enter with Command or Control submits.
   property multiline: bool = false
   /// Shows dots instead of characters, and doesn't let anybody copy them.

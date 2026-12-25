@@ -11,6 +11,8 @@ use crate::play::Frame;
 #[derive(Clone)]
 pub struct Memory {
     rate: u32,
+    /// How long it takes to open.
+    opening: Duration,
     parts: Arc<Mutex<Parts>>,
 }
 
@@ -29,7 +31,17 @@ impl Memory {
     pub fn new(rate: u32) -> Self {
         Self {
             rate,
+            opening: Duration::ZERO,
             parts: Arc::default(),
+        }
+    }
+
+    /// One that takes this long to open.
+    #[cfg(test)]
+    pub(crate) fn slow(rate: u32, opening: Duration) -> Self {
+        Self {
+            opening,
+            ..Self::new(rate)
         }
     }
 
@@ -85,7 +97,10 @@ impl Memory {
         self.lock().fill.is_some()
     }
 
-    pub(super) fn open(&self, fill: Fill) -> Box<dyn Device> {
+    pub(crate) fn open(&self, fill: Fill) -> Box<dyn Device> {
+        if !self.opening.is_zero() {
+            std::thread::sleep(self.opening);
+        }
         self.lock().fill = Some(fill);
         Box::new(Open(self.clone()))
     }

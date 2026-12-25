@@ -1,0 +1,18 @@
+// The library has a function `times` of its own beside `pow`. A trait of a program with the same name changed what `pow` calls.
+
+trait Pair {
+  func times(a: float, b: float) -> (float, float)
+}
+
+extend float: Pair {
+  func times(a: float, b: float) -> (float, float) = (0.0, 0.0)
+}
+
+func main() {
+  print(3.0.pow(2.5).fixed(6))
+  print("${1.0.times(2.0, 3.0).0}")
+}
+
+// prints "15.588457"
+// prints "0"
+// ends

@@ -134,6 +134,16 @@ impl<'a> Body<'a, '_> {
         } else {
             self.short(list)
         };
+        if let Shape::Buffer(number) = list.shape {
+            let k = self.temp();
+            let header = format!("int {k} = 0; {k} < int(run.mo_n{number}); {k}++");
+            self.repeat(&header, None, |s| {
+                let item = s.item(list, &Val::new(k, Shape::Int(IntTy::I32)));
+                s.bind(pattern, &item);
+                s.expr(body);
+            });
+            return;
+        }
         let Some((item, count)) = self.cx.shapes.as_list(list.shape) else {
             self.apart(|s| {
                 s.bind(pattern, &Val::error());
