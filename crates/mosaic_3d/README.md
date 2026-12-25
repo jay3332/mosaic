@@ -144,7 +144,8 @@ for what is around.
 `speed driver` paints with a real card and with `Painter` in turns. 1920 by 1080 pixels, in milliseconds, on an RTX PRO 6000 Blackwell Max-Q (OpenGL, driver
 580.159.04) and with eight threads of a Xeon w5-2465X, 25 December 2026. The middle of 60 frames by the clock of the card, when nothing changes, and when
 something small moves, so that shadows are painted again; and of 10 pictures of `Painter`. The program had 12 threads with low priority and at most a third of
-the card, which stayed at 180 of 2,280 MHz all the time:
+the card. Mosaic was at `d80be639`, and the shaders have changed a little since. The system saw the card at 172 to 427 of 2,280 MHz, but mostly while `Painter`
+painted and the card had nothing to do: at which clock it worked isn't known. In a second run, nearly all pictures took two thirds of these times:
 
 | Scene | The card: `LOW` | `MEDIUM` | `HIGH` | `Painter`: `LOW` | `MEDIUM` | `HIGH` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -153,8 +154,8 @@ the card, which stayed at 180 of 2,280 MHz all the time:
 | Glass, holes, reliefs | 0.37, 0.40 | 0.43, 0.45 | 0.52, 0.56 | 203 | 272 | 382 |
 | Particles and an arm | 0.28, 0.29 | 0.32, 0.34 | 0.38, 0.41 | 239 | 344 | 419 |
 
-So even a sleeping card has time for each of them in `HIGH`, and is 460 to 1,030 times faster than `Painter`, which is for single pictures. The commands take
-0.03 to 0.3 ms of the processor. Smaller pictures, one thread and the spreads are in [`bench/machines`](../../bench/machines/linux-xeon-w5-2465x.md).
+So the card has time for each of them in `HIGH`, and is 460 to 1,030 times as fast as `Painter`, which is for single pictures. The commands take 0.03 to 0.3 ms
+of the processor. Smaller pictures, one thread and the spreads are in [`bench/machines`](../../bench/machines/linux-xeon-w5-2465x.md).
 
 Unpacking meshopt gives 200 to 700 MB of vertices in a second, and 900 MB of indices (one thread of the virtual machine). A million vertices of 24 bytes take
 about 40 ms.
