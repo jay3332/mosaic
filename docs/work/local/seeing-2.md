@@ -37,9 +37,10 @@ The same with tools, with `docs/work/local/seeing-2/windows.sh <mosaic> <folder>
 | `cargo test -p mosaic_interp` | 270 pass, 1 is ignored | `4df639f84`, 18:46, and `tool_runs` again at `d60bac620` after a correction in it |
 | `cargo test -p mosaic_interp --features check --test pages --test themes --test blocks --test words` | **not run**, though `runtime/page.rs` has changed | |
 | `cargo test -p mosaic_preview` | 33 pass, `how_long_answers_take` is ignored. `a_tool_uses_every_window` ran 30 times more, because it found two mistakes that didn't show each time | `c30dedafe`, 17:47 |
-| `cargo test -p mosaic_cli --test program` | 110 pass, 2 ignored | `7526d980f`, 17:35 |
+| `cargo test -p mosaic_cli --test program` | 110 pass, 2 ignored | `7526d980f`, 17:35, so **not run** with `--test` in it |
 | `cargo test -p mosaic_cli --test terminal` | 35 pass, 1 ignored, and `gallery::rows` failed, which the shared branch has corrected since | `aefd931d8`, 16:54 |
-| `cargo test -p mosaic_tools -p mosaic_mcp` | `mosaic_mcp` passes. `mosaic_tools`: 209 pass, `prove::tests::what_is_offered_is_proved` fails, as on the shared branch | `aefd931d8`, 16:54 |
+| `cargo test -p mosaic_tools --lib` | 233 pass, and `what_is_asked_for_comes_after_the_end` failed: the test expected a wrong word. It is corrected since, and **not run** again | `d60bac620`, 18:52 |
+| `cargo test -p mosaic_mcp` | passes; **not run** since `--test` came in | `aefd931d8`, 16:54 |
 | `cargo clippy -p mosaic_interp -p mosaic_preview -p mosaic_cli --all-targets --no-deps -- -D warnings` | passes | before `aefd931d8`; **not run** since the tools came in |
 | `cargo check` of `mosaic_play`, `mosaic_lsp` and `mosaic_c` | **not run** to the end | |
 
