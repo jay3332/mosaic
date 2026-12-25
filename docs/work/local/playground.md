@@ -1,6 +1,6 @@
 # Playground
-Status: working
-Updated: 2026-12-25 10:45 UTC
+Status: ready
+Updated: 2026-12-25 11:25 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: two steps in `.github/workflows/pages.yml`, one line in `editors/prism/mosaic.js` and in `crates/mosaic_tools/src/bind.rs`, and small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
 
 ## Done
@@ -153,13 +153,15 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 
 | What | Result |
 |---|---|
-| `cargo test -p mosaic_play`, and with `--features show,web`, on 25 December at 10:00 | 4 + 1 + 13 tests and 2 examples pass, and 10 more with both |
+| `cargo test -p mosaic_play --features show,web`, at 11:00 | 28 tests and 2 examples pass |
 | `ROUNDS=6000 SEED=1000`, the test `every_place_is_there` | Passes, 564 s. Examples with random mistakes: every place fits its line and column, every fix can be made, and `changes` make the new text |
 | `NODE_PATH=… node --test playground/test/*.test.mjs`, at 10:53, with both modules built from the state that is handed in | 118 tests: 115 pass, one is skipped because there is no `prismjs`, and **two failed** because of three examples: `album`, `checkout` and `invite_row` exported components with types that weren't exported, which the checker refuses since this morning. Corrected in `examples/`, the same as in `local/join`, and the two pass |
 | All 26 programs with several files in `examples/`, and the 25 with one, with the module | No errors and no warnings |
 | `cargo run --release -p mosaic_play --example answers \| node playground/test/answers.mjs` | See [below](#the-same-answers-as-natively) |
-| `cargo clippy … --no-deps -D warnings` for `mosaic_play` (with and without `show`), `mosaic_check`, `mosaic_tools` and `mosaic_locale` | Nothing. Seven hints in the new part `first/` of `mosaic_js` are corrected |
+| `cargo clippy … --all-targets --no-deps -D warnings` for `mosaic_play` (with and without `show,web`), `mosaic_js` and `mosaic_tools`, and `cargo fmt --check`, at 11:02 | Nothing |
+| `CI` on GitHub for `1361f71ba`, against the same for the shared branch at `dcc1c2a24` | Red in the same places with the same messages, and nowhere else: `order` of `mosaic_rt`, two tests of `mosaic_compute` in a browser, `springs` of `motion.page.js`, two hints in `mosaic_check`, and four programs of the guide whose exported components use types that aren't exported |
 | `cargo test -p mosaic_js --test views --test places`, at 10:30, without `shows_the_same`, which wasn't run | All pass but **one, `scenarios`**: the checker refuses `spec/model/scenarios/a_root_that_is_replaced.mos` with `layout.cyclic`. One of the two has to change, and neither is from here |
+| `Try` on GitHub for `1361f71ba`: all tests of `mosaic_js`, `mosaic_play` and `mosaic_tools` | Three failed. Two in `mosaic_tools::stage`, because their program exported a component with a type that isn't exported: corrected in the tests. One in `mosaic_js`, `a_ring_can_be_clear_in_one_theme_only`: **it fails in the same way on the shared branch at `dcc1c2a24`** |
 | `cargo test -p mosaic_locale` | Passes, also the 123,556 texts of `icu` |
 | `cargo test -p mosaic_check --no-fail-fast` | **Three fail**: `examples` (programs in `examples/ports`), `golden` (17 cases) and `lowered`. All three fail with the same cases in an untouched copy of the shared branch at `2a2d88f` |
 | `cargo test -p mosaic_tools --no-fail-fast`, at 10:20 | 168 tests and 8 examples pass |
@@ -218,6 +220,7 @@ One of them took longer than 20 s: it shows 200,000 buttons, where a random chan
 
 - **`mosaic_js`**, from me: **some programs took minutes or never ended**, such as `dashboard`, `uptime` and `fluid` with `dev`. The conditions of styles were written out as products, up to 256 of them inside each other. `css/when.rs` now looks for one way in which conditions can hold together instead of writing down all of them. `dashboard` needs 2 s here in place of more than a minute. The first version of this, on the branch until 10:20, left out a rule where one component is in two places, such as what a `Dialog` and a `Sheet` have inside. That is corrected. Compared with the slow search, for the 32 programs of `examples/` that become a page with both: 23 sheets are the same letter by letter. Nine are smaller, such as `uptime` (142 kB, now 83), `puzzles`, `sonner`, `board`, `syncups`, `player`, `mail` and `piano_roll`, because rules are gone that can never apply, and in `fluid` nine that say the same became one. Seven of the nine were opened in Chromium in both versions, in four widths, light and dark, with random presses, and all computed styles of all elements compared, more than 80,000 in all. Nothing is different but values that are just moving, in `sonner` and `uptime`, and those are as different between two runs of the old version. **The other two aren't covered by that**: `puzzles` stops at once in both, and `fluid` paints without a pause, so the comparison never came to an end. An earlier version of this report said that all sheets were identical, which was wrong. Somebody else has compared the search with trying out all combinations, for random conditions, and found no difference.
 - **`mosaic_js`**, from me, older than that: **where a component is called twice in one box, a rule of a parent was missing for one of them**. Corrected in `css/cascade.rs`, with a test in `tests/css/source.rs`.
+- **`CI` runs neither `mosaic_js` nor `mosaic_tools`**, so nobody sees it when they break. On the shared branch at `dcc1c2a24`, `cargo test -p mosaic_js --test css` has two failures. One comes from the example `album`, corrected here. The other is `a_ring_can_be_clear_in_one_theme_only`: the test wants `--ring:inherit` for the dark theme, and the sheet doesn't have it. It has `--ring` only inside of `@media(prefers-color-scheme:light)`, so the ring from outside holds in the dark anyway, and the sheet is right. Whoever wrote the test should say which of the two it shall be.
 - **`mosaic_js`**, found by reading the sheets, not corrected, all seen in Chromium:
   1. **An empty text has no height on the web.** `css-mapping.md` and `typing.md` promise it one line, and the engine does it. The rule `:empty::before` waits for the class `e`, and nothing sets it. So everything below `Text(problem)` jumps when the message comes. The class has to be on the element that holds the letters, which is the inner `span` with `max_lines` or `.ellipsis`.
   2. When a rule depends on `self.width` of two components, only the first one gets into `@container` (`css/selector.rs`, `container` takes the first with `find_map`). `finish.rs` already writes such conditions inside each other, so it only has to give a list.
