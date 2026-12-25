@@ -5,13 +5,13 @@ use std::collections::{BTreeSet, HashMap};
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::StyleValue;
-use mosaic_ir::{CompId, Expr, ExprKind};
+use mosaic_ir::{CompId, Expr, ExprKind, TokenId};
 
 use super::cascade::{AROUND, Cascade};
 use super::look::Setting;
 use super::motion::Transition;
 use super::names::Names;
-use super::print::{self, Writer};
+use super::print::{self, Writer, sides_at_once};
 use super::rules::{self, Classes, Decl, Used};
 use super::selector::{GroupMeaning, Selectors};
 use super::setting::{queries, settings, usual_motion};
@@ -20,7 +20,7 @@ use super::slot::{Format, Part, Reading};
 use super::state::{Reader, Val};
 use super::symbol::{Owner, Symbol, Symbols};
 use super::theme::{Place, named_token};
-use super::value::bare;
+use super::value::{bare, token_in};
 use super::view::{Blocks, ViewId};
 use super::web::{AsksItself, Web};
 use super::{Css, Leaf, Played, Sheet, Target, Toggle, Value, ViewCss};
@@ -248,7 +248,7 @@ impl Page<'_, '_, '_> {
                 Some(e) => self.leaf(e, reading, &target),
             });
             let value = Value {
-                slot: *slot,
+                slot: own.same.get(slot).copied().unwrap_or(*slot),
                 reading: reading.clone(),
                 leaves: leaves.collect(),
                 target,
@@ -263,10 +263,20 @@ impl Page<'_, '_, '_> {
     }
 
     fn leaf(&self, e: &Expr, reading: &Reading, target: &Target) -> Leaf {
-        let text = match bare(e).kind {
-            ExprKind::None => None,
+        let of_token = |id: TokenId, format: Format| {
+            let reading = Reading::new(Part::Whole, format);
+            self.css.read.text(&Val::Token(id), reading)
+        };
+        let text = match (&bare(e).kind, token_in(e)) {
+            (ExprKind::None, _) => None,
             // A part of a token can be missing.
-            ExprKind::Token(id) => self.css.read.text(&Val::Token(id), reading.clone()),
+            (ExprKind::Token(id), _) => self.css.read.text(&Val::Token(*id), reading.clone()),
+            (_, Some((case, id))) => match (reading.part, &reading.format) {
+                // The first case of a `Paint` is a color.
+                (_, Format::Paint(_)) if case == 0 => of_token(id, Format::Color),
+                (Part::Payload, format) => of_token(id, format.clone()),
+                _ => return Leaf::Computed,
+            },
             _ => self.css.read.constant(e, reading),
         };
         match text {
@@ -358,7 +368,7 @@ impl Page<'_, '_, '_> {
                 names.join(" ")
             }),
             toggles: toggles.collect(),
-            values: values.collect(),
+            values: sides_at_once(values.collect()),
             has_gradient: view.base.is_none() && self.settings[&view.node].has_helper,
             enter: played(PropId::Enter),
             exit: played(PropId::Exit),

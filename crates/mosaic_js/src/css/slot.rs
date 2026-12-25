@@ -300,6 +300,9 @@ impl Test {
         if matches!(e.kind, ExprKind::None) {
             return Some(self == Self::None);
         }
+        if let (Some((case, _)), Self::Tag(tag)) = (value::token_in(e), self) {
+            return Some(case == u32::from(tag));
+        }
         mosaic_ir::style::Constant::new(e)?;
         let stroke = || float(Part::IconStroke.of(e)) > 0.0;
         Some(match self {

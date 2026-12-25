@@ -23,8 +23,8 @@ use source::Case;
 
 /// After every so many steps the pictures are compared.
 const PICTURES: usize = 20;
-/// Programs in which each picture says something that is nowhere else: how a view leaves, and what its edges look like.
-const PICTURES_ALWAYS: &[&str] = &["leaving", "looks"];
+/// Programs in which each picture says something that is nowhere else: how a view leaves, what its edges look like, and which rules its size chooses.
+const PICTURES_ALWAYS: &[&str] = &["leaving", "looks", "sizes"];
 
 fn root() -> PathBuf {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -262,7 +262,7 @@ fn library() {
         })
         .into();
     cases.push(Case::new(&gallery));
-    for name in ["pages", "corners", "leaving", "looks"] {
+    for name in ["pages", "corners", "leaving", "looks", "sizes"] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
         ));
