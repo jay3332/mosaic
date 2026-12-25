@@ -383,8 +383,8 @@ export component Sky {
 }
 ` });
   await printed('sunny');
-  await until(() => document.querySelector('#played').textContent.includes('GET https://example.com/sky'));
-  assert.match(await page.locator('#played').textContent(), /^Stand-ins: weather \(Sunny\), http \(nobody answers\)/);
+  await until(() => document.querySelector('#around').textContent.includes('GET https://example.com/sky'));
+  assert.match(await page.locator('#around').textContent(), /^Stand-ins: weather \(Sunny\), http \(nobody answers\)/);
   await page.locator('#more').click();
   await page.getByLabel('weather').selectOption('Rainy');
   await printed('rainy');
@@ -394,5 +394,5 @@ test('files that the component does not need may have errors', options, async ()
   page = await editor.open();
   await say(page, { 'a.mos': 'export component A { "a" }', 'b.mos': 'const b: int = "b"' }, { component: 'a.A' });
   await shows('a.A');
-  assert.match(await line().textContent(), /Shown without b\.mos/);
+  assert.equal(await page.locator('#around').textContent(), 'Without b.mos, because of errors there');
 });
