@@ -26,7 +26,7 @@ export intrinsic func bytes(path: string) -> Bytes
 ///
 /// It means what `json.decode<T>` gives for the same data: names, defaults, what may be missing. A mistake in the file is an error of the build,
 /// with its line in the file, and a name that `T` doesn't have is a warning. The type is written, as in `asset.value<Menu>("menu.toml")`,
-/// or expected as here.
+/// or expected as here. Give a long list a name with `const`: in a function it is made at each call, like one that is written there.
 ///
 /// It can also have pictures, which JSON has only as texts. `"photo": "mug.jpg"` for a field `photo: image` is the picture beside the file, and comes
 /// with the program like `asset("mug.jpg")`. An address such as `https://example.com/mug.jpg` is like `image.url(…)`.

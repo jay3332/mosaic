@@ -503,7 +503,7 @@ fn folders_outside_of_the_package() {
         "docs/guide/dishes.json",
         "[{ \"photo\": \"pictures/a.svg\" }]",
     );
-    let code = "struct Dish { photo: image }
+    let code = "export struct Dish { photo: image }
 export const text = asset.text(\"guide/start.md\")
 export const names = asset.names(\"guide\")
 export const inner = asset.names(\"guide/pictures\")
