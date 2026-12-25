@@ -238,7 +238,7 @@ impl Action {
             Self::Shortcut(key) => Hands::new(session).shortcut(key),
             Self::Drag(target, by) => {
                 let node = find(session, target)?;
-                Hands::new(session).drag(node, *by)
+                Hands::new(session).drag(node, *by, 0.0)
             }
             Self::Scroll(target, by) => {
                 let node = find(session, target)?;
@@ -412,7 +412,9 @@ impl Target {
                     Trap::new(Code::TestNotFound, message)
                 })
             }
-            Self::Role(role, label) => testing::find(scene, *role, label).only(&self.to_string()),
+            Self::Role(role, label) => {
+                testing::find(scene, None, *role, label).only(&self.to_string())
+            }
             Self::Text(_) => testing::only(scene, self.all(scene), &format!("view {self}")),
         }
     }
@@ -427,7 +429,7 @@ impl Target {
                 .copied()
                 .into_iter()
                 .collect(),
-            Self::Role(role, label) => testing::find(scene, *role, label).found,
+            Self::Role(role, label) => testing::find(scene, None, *role, label).found,
             Self::Text(text) => {
                 let items = testing::items(scene);
                 let is_control = |item: &&Item| testing::can_focus(scene, item.node);

@@ -101,7 +101,11 @@ pub(super) struct Portal {
 
 impl Portal {
     /// Connects, and reads the user's preferences.
-    pub(super) fn connect(wake: Arc<Wake>, appearance: &mut Appearance) -> Self {
+    pub(super) fn connect(
+        wake: Arc<Wake>,
+        settings: Settings,
+        appearance: &mut Appearance,
+    ) -> Self {
         let mut portal = Self {
             bus: Bus::session(),
             pending: Vec::new(),
@@ -110,7 +114,7 @@ impl Portal {
             owner: String::new(),
             wake,
             finished: Finished::default(),
-            settings: Settings::default(),
+            settings,
             restyled: false,
             elsewhere: false,
             gnome: Arc::default(),

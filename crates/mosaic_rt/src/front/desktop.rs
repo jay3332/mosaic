@@ -10,7 +10,7 @@ use mosaic_shell::{
 use super::keys;
 use super::title::Title;
 use crate::abi::{self, c_text};
-use crate::ops::{self, Answer, Arrival, Ticket, arrive, finish};
+use crate::ops::{self, Answer, Arrival, Sharing, Ticket, arrive, finish};
 use crate::runtime::{at_work, with};
 use crate::services::{self, Wish, files};
 use crate::turns::{self, Appearance, Turns};
@@ -234,11 +234,10 @@ impl Program {
                 title,
                 url,
             } => {
-                let is_shared = services::tell::share(&title, &text, &url);
-                if !is_shared {
+                if !services::tell::share(ticket, &title, &text, &url) {
                     cx.write_clipboard(&services::shared_text(&text, &url));
+                    finish(ticket, &Answer::Shared(Sharing::Copied));
                 }
-                finish(ticket, &Answer::Done(true));
             }
         }
     }

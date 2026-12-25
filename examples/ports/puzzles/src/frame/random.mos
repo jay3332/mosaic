@@ -23,15 +23,15 @@ func with_block(hash: Hash, block: List<int>) -> Hash {
   var e = hash.e
   for t in 0..<80 {
     let mixed = if t < 20 {
-      wrapping_add((b & c) | (d & (b ^ -1)), 0x5a827999)
+      ((b & c) | (d & (b ^ -1))).wrapping_add(0x5a827999)
     } else if t < 40 {
-      wrapping_add(b ^ c ^ d, 0x6ed9eba1)
+      (b ^ c ^ d).wrapping_add(0x6ed9eba1)
     } else if t < 60 {
-      wrapping_add((b & c) | (b & d) | (c & d), -0x70e44324)
+      ((b & c) | (b & d) | (c & d)).wrapping_add(-0x70e44324)
     } else {
-      wrapping_add(b ^ c ^ d, -0x359d3e2a)
+      (b ^ c ^ d).wrapping_add(-0x359d3e2a)
     }
-    let next = wrapping_add(wrapping_add(rotated(a, 5), mixed), wrapping_add(e, words[t]))
+    let next = rotated(a, 5).wrapping_add(mixed).wrapping_add(e.wrapping_add(words[t]))
     e = d
     d = c
     c = rotated(b, 30)
@@ -39,11 +39,11 @@ func with_block(hash: Hash, block: List<int>) -> Hash {
     a = next
   }
   return Hash(
-    a: wrapping_add(hash.a, a),
-    b: wrapping_add(hash.b, b),
-    c: wrapping_add(hash.c, c),
-    d: wrapping_add(hash.d, d),
-    e: wrapping_add(hash.e, e),
+    a: hash.a.wrapping_add(a),
+    b: hash.b.wrapping_add(b),
+    c: hash.c.wrapping_add(c),
+    d: hash.d.wrapping_add(d),
+    e: hash.e.wrapping_add(e),
   )
 }
 
@@ -110,7 +110,7 @@ export struct Random {
     for i in 0..<20 {
       let shift = 24 - i % 4 * 8
       if ((seed[i / 4] >> shift) & 255) != 255 {
-        seed[i / 4] = wrapping_add(seed[i / 4], 1 << shift)
+        seed[i / 4] = seed[i / 4].wrapping_add(1 << shift)
         return
       }
       seed[i / 4] = seed[i / 4] ^ (255 << shift)

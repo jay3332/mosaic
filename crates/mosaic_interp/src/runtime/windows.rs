@@ -38,6 +38,9 @@ pub(super) struct Window {
     pub next: Option<f64>,
     /// Something has happened since the last frame.
     pub is_stale: bool,
+    /// Motion takes time in this window of a test: `motion: true`. Then `next` leaves out what moves, which gets its
+    /// frames while a test lets time pass.
+    pub is_moving: bool,
 }
 
 /// What a program can know about a window and the system.
@@ -172,6 +175,7 @@ impl Runtime {
             of_app: None,
             next: None,
             is_stale: true,
+            is_moving: false,
         });
         self.windows.len() as u32 - 1
     }
@@ -408,7 +412,8 @@ impl Runtime {
         });
     }
 
-    /// Ends the program: windows from the last to the first, then services from the last made to the first, each in a turn.
+    /// Ends the program: windows from the last to the first, each in a turn, then all services from the last to the first in
+    /// one.
     pub fn end(&mut self) {
         let open: Vec<u32> = self.windows().collect();
         open.into_iter()
@@ -419,19 +424,22 @@ impl Runtime {
         {
             self.turn("the end of a test", |rt| rt.cancel(&task));
         }
-        while self.stopped.is_none()
-            && let Some(service) = self.services.last().cloned()
-        {
-            self.end_service(&service);
+        if self.services.is_empty() {
+            return;
         }
-    }
-
-    pub(super) fn end_service(&mut self, service: &Rc<Scope>) {
-        self.turn("the end of a service", |rt| {
-            rt.remove_scope(service)?;
-            rt.services.retain(|other| !Rc::ptr_eq(other, service));
+        self.turn("the end of the services", |rt| {
+            // One that is made by a `defer` here is the last then.
+            while let Some(service) = rt.services.last().cloned() {
+                rt.end_service(&service)?;
+            }
             Ok(())
         });
+    }
+
+    pub(super) fn end_service(&mut self, service: &Rc<Scope>) -> Result<(), Trap> {
+        self.remove_scope(service)?;
+        self.services.retain(|other| !Rc::ptr_eq(other, service));
+        Ok(())
     }
 
     // Time and answers

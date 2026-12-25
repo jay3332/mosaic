@@ -150,10 +150,13 @@ features! {
     bindings,
     /// `watch`.
     watches,
-    /// `-` before unsigned numbers.
-    unsigned_minus,
-    /// `a ?? none` where `a` is an optional in an optional.
+    /// Every form of `a ?? b` that is still an optional: `a` can be an optional in an optional, and `b`
+    /// `none`, an `if` or a `match`.
     nested_none,
+    /// `m[k] = none` where the entries of `m` are optionals.
+    none_entries,
+    /// Statements in a block before its value, which has a refinement type.
+    refined_blocks,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,
     /// Layout, themes, layers, focus, gestures and more whose behavior isn't predicted here. Four

@@ -9,6 +9,8 @@ pub(crate) mod folder;
 pub(crate) mod http;
 pub(crate) mod storage;
 pub(crate) mod tell;
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
+pub(crate) mod watch;
 
 #[cfg(target_os = "android")]
 pub(crate) mod android;
@@ -25,7 +27,7 @@ use crate::core::{borrow, give_new, keep};
 use crate::nodes::Number;
 use crate::ops::Ticket;
 #[cfg(any(feature = "terminal", feature = "test-host"))]
-use crate::ops::{Answer, finish};
+use crate::ops::{Answer, Sharing, finish};
 use crate::runtime::{Focus, with};
 
 /// Something that only the front can do.
@@ -104,10 +106,10 @@ pub(crate) fn refuse(wish: &Wish) {
         Wish::Copy { ticket, .. }
         | Wish::SaveAs { ticket, .. }
         | Wish::AskToNotify(ticket)
-        | Wish::Notify { ticket, .. }
-        | Wish::Share { ticket, .. } => {
+        | Wish::Notify { ticket, .. } => {
             finish(*ticket, &Answer::Done(false));
         }
+        Wish::Share { ticket, .. } => finish(*ticket, &Answer::Shared(Sharing::Cancelled)),
         Wish::Title(_) | Wish::Close | Wish::OpenUrl(_) => {}
     }
 }
@@ -175,10 +177,10 @@ pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
 /// # Safety
 /// `id` is a string of the program.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_focus_to(inside: Number, id: TextRef) {
+pub unsafe extern "C" fn mos_focus_to(inside: Number, component: u32, id: TextRef) {
     // SAFETY: the caller promises it.
     let id = unsafe { keep(id) };
-    with(|rt| rt.focus = Some(Focus::To(inside, id)));
+    with(|rt| rt.focus = Some(Focus::To(inside, component as u16, id)));
 }
 
 /// `focus.clear`

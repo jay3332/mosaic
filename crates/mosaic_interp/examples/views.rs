@@ -1,6 +1,7 @@
 //! How long it takes to make and update views: `cargo run --release -p mosaic_interp --example views`.
 //!
-//! With a number after it, only so many of the steps are done, for a profiler.
+//! With a number after it, only so many of the steps are done, for a profiler. `again 500` makes 1,000 rows and removes them so often, without
+//! frames, and `frames 500` with them.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -79,9 +80,25 @@ fn main() {
     let ms = |since: Instant| since.elapsed().as_secs_f64() * 1e3;
     println!("{:20} {:8.2} ms", "start", ms(started));
     println!("{:20} {:>8}    {:>8}    parts removed", "", "turn", "frame");
-    let count = std::env::args()
-        .nth(1)
-        .map_or(STEPS.len(), |arg| arg.parse().expect("a number"));
+    let mut args = std::env::args().skip(1);
+    let first = args.next();
+    if let Some(what @ ("again" | "frames")) = first.as_deref() {
+        let rounds: usize = args.next().map_or(1, |arg| arg.parse().expect("a number"));
+        let start = Instant::now();
+        for _ in 0..rounds {
+            for at in [0, 7] {
+                let x = 10.0 + 20.0 * at as f32;
+                shown.pointer(0, PointerAction::Down, 0, x, 10.0);
+                shown.pointer(0, PointerAction::Up, 0, x, 10.0);
+                if what == "frames" {
+                    shown.frame(16.0);
+                }
+            }
+        }
+        println!("{:20} {:8.2} ms", what, ms(start) / rounds as f64);
+        return;
+    }
+    let count = first.map_or(STEPS.len(), |arg| arg.parse().expect("a number"));
     for (name, at) in STEPS.into_iter().take(count) {
         let (x, y) = (10.0 + 20.0 * at as f32, 10.0);
         let (x, y) = if at < 20 { (x, y) } else { (10.0, 130.0) };

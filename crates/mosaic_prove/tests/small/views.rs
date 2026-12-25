@@ -532,12 +532,15 @@ impl Small {
             "border_width" => &[P::BorderTop, P::BorderEnd, P::BorderBottom, P::BorderStart],
             "border" => {
                 self.attribute("border_width", &one_px(value.span), comp, block, out);
-                &[P::BorderColor]
+                &P::BORDER_COLORS
             }
             "border_top" | "border_bottom" => {
                 let side = format!("{name}_width");
                 self.attribute(&side, &one_px(value.span), comp, block, out);
-                &[P::BorderColor]
+                match name {
+                    "border_top" => &[P::BorderTopColor],
+                    _ => &[P::BorderBottomColor],
+                }
             }
             _ => {
                 let prop = PropId::from_name(name);
@@ -563,6 +566,10 @@ impl Small {
             ValueKind::Transition => known("Transition"),
             ValueKind::Tracks => known("Tracks"),
             ValueKind::Icon => known("IconData"),
+            ValueKind::Enum if prop == PropId::Theme => {
+                let theme = self.opaque(Symbol::new("Theme"));
+                Some(self.b.optional(theme))
+            }
             ValueKind::Enum => known(match prop {
                 PropId::Align | PropId::AlignSelf | PropId::TransformOrigin => "Align",
                 PropId::Justify => "Justify",
@@ -570,7 +577,10 @@ impl Small {
                 PropId::Sticky => "Sticky",
                 PropId::Overflow => "Overflow",
                 PropId::TextAlign => "TextAlign",
-                PropId::BorderStyle => "LineStyle",
+                PropId::BorderTopStyle
+                | PropId::BorderEndStyle
+                | PropId::BorderBottomStyle
+                | PropId::BorderStartStyle => "LineStyle",
                 PropId::Cursor => "Cursor",
                 PropId::Blend => "Blend",
                 PropId::Fit => "Fit",

@@ -17,8 +17,6 @@ use crate::ops::Ops;
 use crate::services::Wish;
 use crate::services::clock::{Fake, Random};
 use crate::services::storage::Problem;
-#[cfg(not(target_family = "wasm"))]
-use crate::services::storage::Storage;
 use crate::styles::{Known, Sheet};
 
 /// Something that only the main thread uses.
@@ -63,7 +61,8 @@ pub(crate) struct Window {
 
 /// What `focus.to` and `focus.clear` want when the turn is over.
 pub(crate) enum Focus {
-    To(Number, mosaic_scene::Str),
+    /// Inside of this node, in the code of the component with this number.
+    To(Number, u16, mosaic_scene::Str),
     Clear,
 }
 
@@ -89,8 +88,6 @@ pub(crate) struct Runtime {
     pub rounds: u32,
     /// The last of them did, too.
     pub goes_on: bool,
-    #[cfg(not(target_family = "wasm"))]
-    pub storage: Option<Storage>,
     pub storage_problem: Problem,
     pub random: Random,
     /// Time and random numbers of a test.
@@ -99,6 +96,8 @@ pub(crate) struct Runtime {
     pub data: Option<PathBuf>,
     /// What the user speaks, such as `en-US`.
     pub language: String,
+    /// Which clocks this place has, once somebody has looked.
+    pub zone: Option<crate::turns::Zone>,
     /// Whether a part of a window has its own theme.
     pub has_parts: bool,
     /// Whether a slot of a node depends on the theme.
@@ -142,13 +141,12 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         is_sizing: false,
         rounds: 0,
         goes_on: false,
-        #[cfg(not(target_family = "wasm"))]
-        storage: None,
         storage_problem: Problem::None,
         random: Random::default(),
         fake: None,
         data: None,
         language: "en".to_owned(),
+        zone: None,
         has_parts: false,
         has_themed: false,
     }
@@ -242,12 +240,12 @@ impl Runtime {
 
     /// The theme that is right for a window.
     pub fn theme_for(&self, dark: bool) -> u8 {
-        if crate::front::is_terminal() {
-            self.app.terminal_theme
-        } else if dark {
-            self.app.dark_theme
-        } else {
-            self.app.light_theme
+        let app = self.app;
+        match (crate::front::is_terminal(), dark) {
+            (true, true) => app.terminal_dark_theme,
+            (true, false) => app.terminal_theme,
+            (false, true) => app.dark_theme,
+            (false, false) => app.light_theme,
         }
     }
 
@@ -335,20 +333,40 @@ impl Runtime {
                 let scenes = self.windows.iter_mut().filter_map(Window::scene);
                 scenes.for_each(|scene| scene.focus(None, false));
             }
-            Some(Focus::To(inside, id)) => {
+            Some(Focus::To(inside, component, id)) => {
                 let inside = if inside == 0 {
                     let open = self.windows.iter().find(|window| window.is_open());
                     open.map_or(0, |window| window.root)
                 } else {
                     inside
                 };
-                let Some((scene, node)) = self.at(inside) else {
+                let Some((window, node)) = self
+                    .nodes
+                    .get(inside)
+                    .and_then(|entry| Some((entry.window, entry.node?)))
+                else {
                     return;
+                };
+                let (nodes, sheet) = (&self.nodes, &self.sheet);
+                let Some(scene) = self.windows[usize::from(window)].scene() else {
+                    return;
+                };
+                // The outermost look that has an id counts.
+                let is_from_there = |node: NodeId| {
+                    let entry = nodes
+                        .number(window, node)
+                        .and_then(|number| nodes.get(number));
+                    let looks = entry.into_iter().flat_map(|entry| {
+                        let layers = entry.more.iter().flat_map(|more| more.layers.iter().rev());
+                        layers.copied().chain([entry.style])
+                    });
+                    let mut givers = looks.filter_map(|look| sheet.giver_of_id(look));
+                    component == 0 || givers.next().is_none_or(|of| of == 0 || of == component)
                 };
                 let id = mosaic_scene::Value::Str(id);
                 let mut work = vec![node];
                 while let Some(node) = work.pop() {
-                    if scene.prop(node, mosaic_abi::PropId::Id) == id {
+                    if scene.prop(node, mosaic_abi::PropId::Id) == id && is_from_there(node) {
                         // The first one in it that can have it, if it can't itself.
                         scene.focus(Some(node), true);
                         return;

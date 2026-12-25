@@ -36,7 +36,7 @@ enum Known {
 
 /// How far something may be away to be proposed.
 const FAR_LENGTH: f64 = 0.5;
-const FAR_COLOR: f64 = 0.2;
+const FAR_COLOR: f64 = 0.1;
 const FAR_ALPHA: u32 = 64;
 const FAR_FONT: f64 = 0.35;
 const FAR_MOTION: f64 = 1.0;
@@ -54,8 +54,9 @@ impl Known {
                 None
             }
             (Self::Color(_, a), Self::Color(_, b)) => {
-                let parts = a.iter().zip(b).map(|(a, b)| (a - b) * (a - b));
-                near(parts.sum::<f64>().sqrt(), FAR_COLOR)
+                // Another hue looks more wrong than a lighter or darker one.
+                let [light, x, y] = [(a[0] - b[0]) / 2.0, a[1] - b[1], a[2] - b[2]];
+                near(light.hypot(x).hypot(y), FAR_COLOR)
             }
             (Self::Font(a, x), Self::Font(b, y)) => {
                 near(part(a, b) + (x - y).abs() / 2000.0, FAR_FONT)
@@ -128,8 +129,11 @@ impl Checker<'_> {
             for literal in &literals {
                 let (kind, group) = group_of(literal.name.as_str());
                 let mut tokens = self.tokens_for(literal.module, group);
+                let mut others = Vec::new();
                 if group == "color" {
-                    tokens.retain(|(name, _)| is_meant_for(literal.name.as_str(), name));
+                    let is_meant =
+                        |(name, _): &(&'static str, _)| is_meant_for(literal.name.as_str(), name);
+                    (tokens, others) = tokens.into_iter().partition(is_meant);
                 }
                 let value = values.as_ref().and_then(|values| {
                     let (_, value) = evaluator.in_theme(values, literal.value.as_ref()?);
@@ -137,13 +141,17 @@ impl Checker<'_> {
                 });
                 let mut nearest: Option<(f64, &str, Known)> = None;
                 if let (Some(value), Some(values)) = (value, &values) {
-                    for (name, id) in &tokens {
+                    // A token for something else is only meant if it has the very same value.
+                    let all = tokens.iter().map(|token| (token, true));
+                    let all = all.chain(others.iter().map(|token| (token, false)));
+                    for ((name, id), is_meant) in all {
                         let token = evaluator.written(values, *id, Span::default());
                         let token = token.and_then(|token| known(&self.program, &token));
                         let Some(token) = token else {
                             continue;
                         };
                         if let Some(distance) = value.distance(token)
+                            && (is_meant || distance == 0.0)
                             && nearest.is_none_or(|(least, ..)| distance < least)
                         {
                             nearest = Some((distance, name, token));

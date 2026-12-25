@@ -26,7 +26,6 @@ pub(crate) const SEES: Fx = Fx {
 /// Functions that give their result at once.
 const NOW: &[(&str, &str, Fx)] = &[
     ("clock.now", "mos_clock_now", SEES),
-    ("clock.utc_offset", "mos_clock_utc_offset", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
@@ -37,6 +36,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("window.close", "mos_window_close", ACTS),
     ("window.open_url", "mos_window_open_url", ACTS),
     ("window.set_title", "mos_window_set_title", ACTS),
+    ("zone_offset", "mos_clock_utc_offset", SEES),
 ];
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
@@ -44,6 +44,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
     ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
+    ("files.changed", "mos_files_changed", "uint8_t"),
     ("files.choose", "mos_files_choose", "mos_drop_items"),
     ("files.list", "mos_files_list", "mos_file_names"),
     ("files.read", "mos_files_read", "mos_file_text"),
@@ -59,7 +60,8 @@ const LATER: &[(&str, &str, &str)] = &[
     ("http.send", "mos_http_send", "mos_http_result"),
     ("notifications.ask", "mos_notifications_ask", "bool"),
     ("notifications.show", "mos_notifications_show", "bool"),
-    ("share.send", "mos_share_send", "bool"),
+    ("share.send", "mos_share_send", "uint8_t"),
+    ("storage.changed", "mos_storage_changed", "uint8_t"),
 ];
 
 impl Cx<'_> {
@@ -156,7 +158,7 @@ impl<'p> Fun<'_, 'p> {
         if name == "focus.to" {
             let id = self.wanted(&args[0], Want::Lent);
             return self.called(
-                format!("mos_focus_to(0, {})", id.text),
+                format!("mos_focus_to(0, 0, {})", id.text),
                 e.ty,
                 id.fx.and(ACTS),
             );
@@ -177,7 +179,8 @@ impl<'p> Fun<'_, 'p> {
                     ..Val::one(format!("({ty}){{mos_clock_now()}}"), fx)
                 }
             }
-            "clock.utc_offset" => {
+            // The number of the time zone only says when to ask again.
+            "zone_offset" => {
                 let at = &vals[0];
                 let ms = if at.is_place {
                     at.member("ms")

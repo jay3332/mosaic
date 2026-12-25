@@ -2,25 +2,41 @@
 
 /// How a line is drawn.
 export struct Stroke {
+  /// How thick it is, half of it on each side.
   width: px
+  /// Its color. For a gradient, fill a shape instead.
   color: Color
+  /// How its ends look.
   cap: LineCap = .butt
   /// Lengths of dashes and gaps; empty is a continuous line.
   dash: List<px> = []
 }
 /// Ends of a line. (abi)
-export enum LineCap { case butt  case round  case square }
+export enum LineCap {
+  /// Ends exactly where the line does.
+  case butt
+  /// Ends in a half circle around the last point.
+  case round
+  /// Goes on behind the last point by half of its width.
+  case square
+}
 
 /// A shape made of lines and curves.
 export struct Path {
+  /// The steps that draw it, in order.
   commands: List<PathCommand> = []
 
+  /// Goes to a place without drawing, to begin there.
   mutating func move_to(p: Point) { commands.push(.move(p)) }
+  /// A straight line from the last place to `p`.
   mutating func line_to(p: Point) { commands.push(.line(p)) }
+  /// A curve from the last place to `p`, pulled toward `control` on its way.
   mutating func quad_to(control: Point, p: Point) { commands.push(.quad(control, p)) }
+  /// A curve from the last place to `p`. It leaves toward `control1`, and arrives from `control2`.
   mutating func cubic_to(control1: Point, control2: Point, p: Point) {
     commands.push(.cubic(control1, control2, p))
   }
+  /// A straight line back to where this part of it began, without ends there.
   mutating func close() { commands.push(.close) }
 
   /// Reads the `d` of a path in SVG, such as `M4 12h16`, with every command that SVG has. Arcs become curves. Gives `none` for anything
@@ -32,10 +48,15 @@ export struct Path {
 }
 /// One step of a [Path].
 export enum PathCommand {
+  /// As `move_to`.
   case move(Point)
+  /// As `line_to`.
   case line(Point)
+  /// As `quad_to`: the control point, and then the end.
   case quad(Point, Point)
+  /// As `cubic_to`: both control points, and then the end.
   case cubic(Point, Point, Point)
+  /// As `close`.
   case close
 }
 
@@ -249,27 +270,57 @@ func arc_curves(
 /// What a `draw` paints on. Later calls cover earlier ones.
 export intrinsic type Canvas
 export extend Canvas {
+  /// A filled rectangle, with round corners if there is a `radius`.
   intrinsic func fill_rect(rect: Rect, paint: Paint, radius: px = 0px)
+  /// A line around a rectangle, half of it inside and half outside.
   intrinsic func stroke_rect(rect: Rect, stroke: Stroke, radius: px = 0px)
+  /// A filled circle.
   intrinsic func fill_circle(center: Point, radius: px, paint: Paint)
+  /// A line around a circle, half of it inside and half outside.
   intrinsic func stroke_circle(center: Point, radius: px, stroke: Stroke)
+  /// A straight line.
   intrinsic func line(from: Point, to: Point, stroke: Stroke)
   /// Part of a circle. 0deg points right and angles grow clockwise.
   intrinsic func arc(center: Point, radius: px, start: deg, sweep: deg, stroke: Stroke)
-  intrinsic func fill_path(path: Path, paint: Paint)
+  /// Fills what is inside of a path. `fill_rule` says what that is where it goes around something more than once: with `.even_odd`, a
+  /// second outline in the first one is a hole.
+  intrinsic func fill_path(path: Path, paint: Paint, fill_rule: FillRule = .nonzero)
+  /// A line along a path.
   intrinsic func stroke_path(path: Path, stroke: Stroke)
   /// Text with its baseline starting at `at`.
-  intrinsic func text(text: string, at: Point, font: Font, color: Color, align: TextAlign = .start)
+  intrinsic func text(text: Words, at: Point, font: Font, color: Color, align: TextAlign = .start)
   /// Width of a line of text. [Font.measure] gives the same outside of drawings, and knows about lines and heights too.
-  intrinsic func measure(text: string, font: Font) -> px
+  intrinsic func measure(text: Words, font: Font) -> px
+  /// A picture that covers a rectangle, as with `.cover`. What sticks out is cut.
   intrinsic func image(source: image, rect: Rect)
   /// Saves position, turn, size and clip until `restore`.
   intrinsic func save()
+  /// Goes back to how it was at the last `save`.
   intrinsic func restore()
+  /// Moves everything that is painted after this.
   intrinsic func translate(by: Point)
+  /// Turns everything that is painted after this, clockwise around where `Point.zero` is.
   intrinsic func rotate(by: deg)
+  /// Makes everything that is painted after this larger or smaller. `Point.zero` stays where it is.
   intrinsic func scale(by: float)
-  intrinsic func clip(rect: Rect, radius: px = 0px)
+  /// Cuts everything that follows, until `restore`, at the edge of a [Rect] or a [Path]. `radius` is for the corners of a rectangle, and
+  /// `fill_rule` for a path, as in `fill_path`.
+  func clip<S: ClipShape>(area: S, radius: px = 0px, fill_rule: FillRule = .nonzero) {
+    area.clip(self, radius, fill_rule)
+  }
+  intrinsic func clip_rect(rect: Rect, radius: px)
+  intrinsic func clip_path(path: Path, fill_rule: FillRule)
+}
+
+/// What a canvas can be cut to.
+export trait ClipShape {
+  func clip(canvas: Canvas, radius: px, fill_rule: FillRule)
+}
+extend Rect: ClipShape {
+  func clip(canvas: Canvas, radius: px, fill_rule: FillRule) { canvas.clip_rect(self, radius) }
+}
+extend Path: ClipShape {
+  func clip(canvas: Canvas, radius: px, fill_rule: FillRule) { canvas.clip_path(self, fill_rule) }
 }
 
 /// Paints a `draw` that has `pixel` where no graphics card does it: the color in the middle of each square of 1px.
@@ -305,7 +356,9 @@ export extend Layer {
 
 /// The size a `layout` may use. A side without a limit is `px.unlimited`.
 export struct Limits {
+  /// How wide it may get.
   width: px
+  /// How high it may get. Mostly without a limit, because the result says how high it is.
   height: px
 }
 

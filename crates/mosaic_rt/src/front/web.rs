@@ -14,7 +14,7 @@ use mosaic_scene::{
 
 use super::surface::Surface;
 use crate::abi::{self, Op};
-use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Ticket, arrive, finish};
+use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
 use crate::runtime::{Main, at_work, with};
 use crate::services::http::{Call, Reply};
 use crate::services::storage::Problem;
@@ -31,6 +31,7 @@ unsafe extern "C" {
     fn read(to: *mut u8);
     /// 0 when it worked, 1 when there is no room, 2 when the browser doesn't allow it.
     fn store(key: *const u8, key_length: usize, text: *const u8, length: usize) -> u32;
+    fn wait_stored(request: u32, key: *const u8, length: usize);
     fn forget(key: *const u8, key_length: usize) -> u32;
     fn random_bits() -> u32;
     fn now() -> f64;
@@ -107,6 +108,8 @@ enum Waiting {
     Paste,
     Files(Ticket),
     Done(Ticket),
+    Shared(Ticket),
+    Changed(Ticket),
     Http(Ticket),
 }
 
@@ -184,6 +187,15 @@ fn problem(number: u32) -> Problem {
         1 => Problem::Full,
         _ => Problem::Refused,
     }
+}
+
+pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
+    let ticket = crate::runtime::with(|rt| rt.ops.add(op));
+    page!(wait_stored(
+        wait_for(Waiting::Changed(ticket)),
+        key.as_ptr(),
+        key.len()
+    ));
 }
 
 /// Words with a 0 behind each.
@@ -366,7 +378,7 @@ fn fulfill(wish: Wish) {
             url,
         } => {
             let parts = words([title.as_str(), &text, &url]);
-            let request = wait_for(Waiting::Done(ticket));
+            let request = wait_for(Waiting::Shared(ticket));
             page!(share(request, parts.as_ptr(), parts.len()));
         }
     }
@@ -588,27 +600,29 @@ const KEYS: [(&str, NamedKey); 29] = [
 extern "C" fn mos_page_key(
     name: *mut u8,
     length: usize,
+    base: *mut u8,
+    base_length: usize,
     held: u32,
     repeated: bool,
     command: bool,
 ) -> bool {
-    let name = taken_text(name, length);
+    let (name, base) = (taken_text(name, length), taken_text(base, base_length));
     let named = KEYS.iter().find(|(other, _)| *other == name);
     let named = match named {
         Some((_, key)) => *key,
         None if name.chars().count() == 1 => NamedKey::Character,
         None => NamedKey::Other,
     };
-    let text = match named {
-        NamedKey::Character if command => name.to_lowercase(),
-        NamedKey::Character | NamedKey::Space => name,
-        _ => String::new(),
+    let (text, base) = match named {
+        NamedKey::Character | NamedKey::Space => (name, base),
+        _ => (String::new(), String::new()),
     };
     input(Input::Key {
         time: page!(now()),
         key: Key {
             named,
             text: Str::new(&text),
+            base: Str::new(&base),
             modifiers: modifiers(held),
             repeated,
             command,
@@ -661,12 +675,30 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
     });
 }
 
-/// A message was shown, or something was shared; or not.
+/// Something was shared (0), copied (1), or not (2).
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_shared(request: u32, how: u32) {
+    event(|| {
+        if let Some(Waiting::Shared(ticket)) = answered(request) {
+            let how = match how {
+                0 => Sharing::Shared,
+                1 => Sharing::Copied,
+                _ => Sharing::Cancelled,
+            };
+            finish(ticket, &Answer::Shared(how));
+        }
+        true
+    });
+}
+
+/// A message was shown, or not; or a text of the storage has changed.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_done(request: u32, yes: bool) {
     event(|| {
-        if let Some(Waiting::Done(ticket)) = answered(request) {
-            finish(ticket, &Answer::Done(yes));
+        match answered(request) {
+            Some(Waiting::Done(ticket)) => finish(ticket, &Answer::Done(yes)),
+            Some(Waiting::Changed(ticket)) => finish(ticket, &Answer::Changed),
+            _ => {}
         }
         true
     });

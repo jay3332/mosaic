@@ -7,7 +7,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::expr::{can_be_none, lacks_else};
-use super::flexible::{is_flexible, is_int_arithmetic};
+use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
 use super::proof::is_constant;
 use super::{Body, LocalName, Part, VarKind, Want};
@@ -121,12 +121,7 @@ impl<'a> Body<'_, 'a> {
             && self.vars[*var].span == pattern.span
         {
             // `_` would also match `none`.
-            let text = self.c.text(value.span);
-            let test = if text.contains(' ') {
-                format!("({text}) != none")
-            } else {
-                format!("{text} != none")
-            };
+            let test = self.with_test(value.span, "!= none");
             let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
             let word = before.trim_end().strip_suffix("let");
             let whole = Span::new(
@@ -252,10 +247,7 @@ impl<'a> Body<'_, 'a> {
             let mut values = Vec::with_capacity(branches.len());
             let mut ends = Vec::with_capacity(branches.len());
             for branch in branches {
-                let (value, end) = self.branch(branch, |b, block| {
-                    let value = b.block_value(block, want);
-                    b.settle(value, ty, block)
-                });
+                let (value, end) = self.branch(branch, |b, block| b.block_as(block, ty));
                 values.push(value);
                 ends.push(end);
             }
@@ -269,9 +261,14 @@ impl<'a> Body<'_, 'a> {
         let mut found: Vec<Option<Expr>> = vec![None; branches.len()];
         let mut ends: Vec<End> = vec![None; branches.len()];
         let mut parts = Vec::new();
-        for (i, branch) in branches.iter().enumerate() {
+        let is_float = |b: &Branch<'a>| last_value(b.block).is_some_and(is_float_literal);
+        // Float literals come after the others, because they could be `float32`s.
+        let mut order: Vec<usize> = (0..branches.len()).collect();
+        order.sort_by_key(|i| is_float(&branches[*i]));
+        for i in order {
+            let branch = &branches[i];
             let is_flexible = last_value(branch.block).is_some_and(is_flexible);
-            if is_flexible {
+            if is_flexible || is_float(branch) && self.is_all_float32(&parts) {
                 continue;
             }
             let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
@@ -282,6 +279,7 @@ impl<'a> Body<'_, 'a> {
             found[i] = Some(value);
             ends[i] = end;
         }
+        parts.sort_by_key(|p| p.span.start);
         // Only flexible ones: the first that has a type by itself decides.
         if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
             let own = branches.iter().enumerate().find(|(i, b)| {
@@ -336,10 +334,7 @@ impl<'a> Body<'_, 'a> {
                     self.settle(value, ty, branch.block)
                 }
                 None => {
-                    let (value, end) = self.branch(branch, |b, block| {
-                        let value = b.block_value(block, Some(ty));
-                        b.settle(value, ty, block)
-                    });
+                    let (value, end) = self.branch(branch, |b, block| b.block_as(block, ty));
                     ends[i] = end;
                     value
                 }
@@ -408,8 +403,24 @@ impl<'a> Body<'_, 'a> {
 
     // Blocks
 
+    /// The value of a block, converted to a type where it is made, so that what is known there counts.
+    fn block_as(&mut self, block: &'a ast::Block, ty: TyId) -> Expr {
+        let value = self.block_with(block, Some(ty), |b, value| b.settle(value, ty, block));
+        self.settle(value, ty, block)
+    }
+
     /// The value of a block: that of its last statement.
     pub(super) fn block_value(&mut self, block: &'a ast::Block, want: Want) -> Expr {
+        self.block_with(block, want, |_, value| value)
+    }
+
+    /// The value of a block, after something was done with that of its last statement.
+    fn block_with(
+        &mut self,
+        block: &'a ast::Block,
+        want: Want,
+        then: impl FnOnce(&mut Self, Expr) -> Expr,
+    ) -> Expr {
         let Some((last, before)) = block.stmts.split_last() else {
             return self.void(block.span);
         };
@@ -434,6 +445,7 @@ impl<'a> Body<'_, 'a> {
                 Ty::Task(_) => b.as_value(value, e),
                 _ => value,
             };
+            let value = then(b, value);
             b.after_defers(block);
             if stmts.is_empty() {
                 return value;
@@ -493,8 +505,18 @@ impl<'a> Body<'_, 'a> {
     /// An `if` whose value is used, or that is the value of a block.
     pub(super) fn if_value(&mut self, i: &'a ast::If, span: Span, want: Want) -> Expr {
         let Some(or_else) = &i.or_else else {
-            return self.if_statement(i, span);
+            return match want {
+                Some(TypeTable::VOID) => self.if_statement(i, span),
+                Some(_) => self.without_else(i, span, want),
+                None => self.first_right(
+                    span,
+                    &[&|b| b.if_statement(i, span), &|b| {
+                        b.without_else(i, span, None)
+                    }],
+                ),
+            };
         };
+        let reported = self.c.diagnostics.len();
         let (condition, then, otherwise, before) = self.if_head(i);
         let otherwise = Branch {
             block: or_else,
@@ -502,6 +524,7 @@ impl<'a> Body<'_, 'a> {
             facts: otherwise,
         };
         let (values, ty) = self.branch_values(&[then, otherwise], before, want);
+        self.after_test(i, reported);
         if ty == TypeTable::ERROR {
             return self.error(span);
         }
@@ -512,10 +535,24 @@ impl<'a> Body<'_, 'a> {
         Expr::new(ExprKind::If(Box::new(condition), then, otherwise), ty, span)
     }
 
+    /// An `if` whose value is needed, although it has none if its condition is false.
+    fn without_else(&mut self, i: &'a ast::If, span: Span, want: Want) -> Expr {
+        let reported = self.c.diagnostics.len();
+        let (condition, then, otherwise, before) = self.if_head(i);
+        let (then, end) = self.branch(&then, |b, block| b.block_value(block, want));
+        self.after_test(i, reported);
+        self.meet(before, vec![end, Some(otherwise)]);
+        let then = Box::new(self.discarded(then));
+        let kind = ExprKind::If(Box::new(condition), then, None);
+        Expr::new(kind, TypeTable::VOID, span)
+    }
+
     /// An `if` whose value nobody uses.
     pub(super) fn if_statement(&mut self, i: &'a ast::If, span: Span) -> Expr {
+        let reported = self.c.diagnostics.len();
         let (condition, then, otherwise, before) = self.if_head(i);
         let (then, then_end) = self.branch(&then, Self::steps);
+        self.after_test(i, reported);
         let Some(or_else) = &i.or_else else {
             self.meet(before, vec![then_end, Some(otherwise)]);
             let then = Box::new(to_type(then, TypeTable::VOID));
@@ -746,6 +783,12 @@ impl<'a> Body<'_, 'a> {
                 format!("no arm is for {list}")
             },
         );
+        let diagnostic = match self.c.kind(ty) {
+            Ty::Refined(_) => diagnostic.note(format!(
+                "a `match` doesn't look at the condition of `{shown}`; `case _` can be the last arm"
+            )),
+            _ => diagnostic,
+        };
         let mut patterns: Vec<&str> = Vec::new();
         for missing in &coverage.missing {
             patterns.push(&missing.pattern);

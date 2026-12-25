@@ -2,16 +2,42 @@ import data.{Letter, mail}
 
 export component Inbox {
   property folder: string
-  consume mail, router
+  consume mail, router, toasts
   state query = ""
+  state picked: Set<string> = []
   computed letters = mail.letters.filter(
     l =>
       l.folder == folder
       && (l.subject.lower().contains(query.lower()) || l.from.lower().contains(query.lower())),
   )
+  /// The chosen ones that are still shown.
+  computed chosen = letters.filter(l => picked.contains(l.id))
+
+  func move(to: string, done: string) {
+    let ids = chosen.map(l => l.id)
+    let from = folder
+    for id in ids { mail.move(id, to: to) }
+    picked = []
+    toasts.show(done, action: "Undo", run: () => {
+      for id in ids { mail.move(id, to: from) }
+    })
+  }
 
   Page(title: folder.capitalized()) {
-    SearchField(label: "Search mail", value: bind query)
+    if chosen.is_empty {
+      SearchField(label: "Search mail", value: bind query)
+    } else {
+      SelectionBar(chosen: bind picked, all: letters.map(l => l.id)) {
+        if folder != "archive" {
+          Button(icon: .archive, on click => move("archive", done: "Moved to the archive")) { "Archive" }
+        } else {
+          Button(icon: .inbox, on click => move("inbox", done: "Moved to the inbox")) { "Move to inbox" }
+        }
+        if chosen.any(l => !l.read) {
+          Button(icon: .mail_open, on click => for l in chosen { mail.mark_read(l.id) }) { "Mark as read" }
+        }
+      }
+    }
     RowList(
       items: letters,
       key: l => l.id,
@@ -21,10 +47,14 @@ export component Inbox {
         icon: .mail_open,
       ),
       row: letter => LetterRow(letter: letter),
+      name: l => l.subject,
       selectable: true,
+      chosen: bind picked,
       on select(letter) => router.push("/message/${letter.id}"),
     )
   }
+
+  watch folder { picked = [] }
 }
 
 component LetterRow {

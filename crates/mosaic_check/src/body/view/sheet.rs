@@ -3,9 +3,7 @@
 use mosaic_abi::PropId;
 use mosaic_base::IndexVec;
 use mosaic_ir::visit::VisitorMut;
-use mosaic_ir::{
-    Arm, Attr, Code, Const, Expr, ExprKind, Local, LocalId, Rule, StyleCond, Ty, TypeTable,
-};
+use mosaic_ir::{Arm, Attr, Code, Expr, ExprKind, Local, LocalId, Rule, StyleCond, Ty, TypeTable};
 
 /// Values for the properties of one node: some that always hold, and rules, of which later ones win.
 ///
@@ -81,7 +79,28 @@ impl Sheet {
                 attrs: leaving,
             });
         }
-        self.rules.extend(stronger.rules);
+        for rule in stronger.rules {
+            self.hide(&rule, types);
+            self.rules.push(rule);
+        }
+    }
+
+    /// Leaves out what rules say that never counts because another one comes after them.
+    fn hide(&mut self, by: &Rule, types: &TypeTable) {
+        let can_be_none = |a: &&Attr| matches!(types.get(a.value.expr.ty), Ty::Optional(_));
+        let wins = by.attrs.iter().filter(|a| !can_be_none(a));
+        let wins: Vec<PropId> = wins.map(|a| a.prop).collect();
+        if !parts(&by.cond).iter().all(is_plain) {
+            return;
+        }
+        for rule in &mut self.rules {
+            let own = parts(&rule.cond);
+            let mut asked = parts(&by.cond).iter();
+            if asked.all(|part| own.iter().any(|own| is_same(own, part))) {
+                rule.attrs.retain(|a| !wins.contains(&a.prop));
+            }
+        }
+        self.rules.retain(|r| !r.attrs.is_empty());
     }
 
     /// Makes everything depend on a condition.
@@ -121,14 +140,47 @@ impl Sheet {
 fn both(a: StyleCond, b: StyleCond) -> StyleCond {
     let mut all = Vec::new();
     for cond in [a, b] {
-        match cond {
-            StyleCond::All(inner) => all.extend(inner),
-            other => all.push(other),
+        let more = match cond {
+            StyleCond::All(inner) => inner,
+            other => vec![other],
+        };
+        for cond in more {
+            if !all.iter().any(|known| is_same(known, &cond)) {
+                all.push(cond);
+            }
         }
     }
     match all.len() {
         1 => all.swap_remove(0),
         _ => StyleCond::All(all),
+    }
+}
+
+/// What has to hold for a condition.
+fn parts(cond: &StyleCond) -> &[StyleCond] {
+    match cond {
+        StyleCond::All(parts) => parts,
+        one => std::slice::from_ref(one),
+    }
+}
+
+/// Whether [`is_same`] can compare it.
+fn is_plain(cond: &StyleCond) -> bool {
+    is_same(cond, cond)
+}
+
+/// Whether two conditions are surely the same. Those with code never are.
+fn is_same(a: &StyleCond, b: &StyleCond) -> bool {
+    match (a, b) {
+        (StyleCond::Interaction(a), StyleCond::Interaction(b)) => a == b,
+        (StyleCond::Dark, StyleCond::Dark)
+        | (StyleCond::ReducedMotion, StyleCond::ReducedMotion) => true,
+        (StyleCond::SelfWidth(from, below), StyleCond::SelfWidth(a, b))
+        | (StyleCond::WindowWidth(from, below), StyleCond::WindowWidth(a, b)) => {
+            (from, below) == (a, b)
+        }
+        (StyleCond::Not(a), StyleCond::Not(b)) => is_same(a, b),
+        _ => false,
     }
 }
 
@@ -178,7 +230,11 @@ impl VisitorMut for Mover<'_> {
 pub(super) fn part(value: &Expr, index: usize, ty: mosaic_ir::TyId) -> Expr {
     let inner = |e: &Expr| Box::new(part(e, index, ty));
     let kind = match &value.kind {
-        ExprKind::Struct(parts) => return parts[index].clone(),
+        // There are fewer after a mistake in the struct of the library.
+        ExprKind::Struct(parts) => match parts.get(index) {
+            Some(part) => return part.clone(),
+            None => ExprKind::Error,
+        },
         ExprKind::Block(stmts, Some(last)) => ExprKind::Block(stmts.clone(), Some(inner(last))),
         ExprKind::If(cond, then, Some(or_else))
             if then.ty == value.ty && or_else.ty == value.ty =>
@@ -195,15 +251,4 @@ pub(super) fn part(value: &Expr, index: usize, ty: mosaic_ir::TyId) -> Expr {
         _ => ExprKind::Field(Box::new(value.clone()), index as u32),
     };
     Expr::new(kind, ty, value.span)
-}
-
-/// Whether an expression is `false`, `0px` or the like, as far as it is written out.
-pub(in crate::body) fn is_zero(e: &Expr) -> bool {
-    match &e.kind {
-        ExprKind::Const(Const::Float(x)) => *x == 0.0,
-        ExprKind::Const(Const::Int(x)) => *x == 0,
-        ExprKind::Const(Const::Bool(b)) => !b,
-        ExprKind::Convert(_, inner) => is_zero(inner),
-        _ => false,
-    }
 }

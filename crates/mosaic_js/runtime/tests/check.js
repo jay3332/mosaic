@@ -1,4 +1,5 @@
 // What tests are made of, in node and in the browser.
+import { stopped } from '../src/stop.js';
 
 export const tests = [];
 export const test = (name, f) => { tests.push([name, f]) };
@@ -11,6 +12,8 @@ export const same = (found, wanted, note = '') => {
 export const stops = (f, part = '') => {
   let error;
   try { f() } catch (e) { error = e }
+  // The tests after it are for a program that goes on.
+  stopped._by = undefined;
   if (!error) throw Error('should have stopped');
   if (!error.message.includes(part)) throw Error(`stopped with "${error.message}" and not with "${part}"`);
 };

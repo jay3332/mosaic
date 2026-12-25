@@ -1,11 +1,18 @@
 //! Bytes for a terminal, as few as possible.
 
-use crate::color::{Depth, OWN, ansi, brightness, indexed, is_tinted, readable, stands_out};
+use crate::color::{
+    Depth, OWN, ansi, brightness, indexed, is_dark, is_near, is_tinted, readable, stands_out,
+};
 use crate::draw::Look;
 use crate::grid::{Cell, attr, text};
 
 /// A color of the 256 or 16 in a cell: its number, and this. Others end with `ff`.
 const NUMBERED: u32 = 1;
+
+/// Whether one of the 16 colors isn't black, gray or white.
+fn has_hue(n: u32) -> bool {
+    !matches!(n, 0 | 7 | 8 | 15)
+}
 
 /// What a cell looks like in the end, with the colors that the terminal has.
 pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
@@ -18,16 +25,29 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
             out.bg = numbered(out.bg, indexed);
         }
         Depth::Ansi => {
-            out.fg = numbered(out.fg, ansi);
-            out.bg = numbered(out.bg, ansi);
-            if out.text == '▀' as u32 {
+            let is_area = cell.attrs & attr::AREA != 0;
+            let page_color = if page == OWN { look.bg } else { page };
+            out.bg = if out.text == '▀' as u32 && !is_area {
                 // A part of a picture.
-            } else if matches!(out.bg >> 8, 9..15) {
-                // Letters are easier to read on the darker form of a color.
-                out.bg -= 8 << 8;
-            } else if out.bg >> 8 == 15 && is_tinted(cell.bg, look.surface) {
-                // What is chosen on white must not be white.
-                out.bg = 7 << 8 | NUMBERED;
+                numbered(out.bg, ansi)
+            } else {
+                filled(cell, cell.bg, look)
+            };
+            out.fg = match is_area {
+                true => filled(cell, cell.fg, look),
+                false => numbered(cell.fg, ansi),
+            };
+            let page = numbered(page_color, ansi);
+            // The inside of a gray bar has to be as visible as its end.
+            let is_inside = is_area
+                && out.text == text::BLANK
+                && cell.bg != OWN
+                && !is_near(cell.bg, page_color);
+            let is_marked = cell.attrs & attr::MARK != 0 || is_inside;
+            if is_marked && (out.bg == OWN || out.bg == page) {
+                // So few colors have none for something a little lighter or darker.
+                let n = if is_dark(look.bg) { 8 } else { 7 };
+                out.bg = n << 8 | NUMBERED;
             }
             let behind = if out.bg == OWN {
                 numbered(look.bg, ansi)
@@ -36,6 +56,11 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
             };
             if out.fg == OWN || cell.fg == cell.bg {
                 // It is made for what is behind it, or not meant to be seen.
+            } else if is_area && has_hue(out.fg >> 8) {
+                // A part that is as good as the same as the rest of it.
+            } else if is_shape(out.text) && matches!((out.fg >> 8, behind >> 8), (3 | 11, 7 | 15)) {
+                // Nobody has to read a dot, so it doesn't become black, but a light yellow could be overlooked.
+                out.fg = 3 << 8 | NUMBERED;
             } else if !is_block(out.text) {
                 out.fg =
                     u32::from(readable((out.fg >> 8) as u8, (behind >> 8) as u8)) << 8 | NUMBERED;
@@ -70,6 +95,35 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
         }
     }
     out
+}
+
+/// Whether what is behind the letters of two cells looks the same with the colors that the terminal has.
+pub(crate) fn is_same_behind(a: &Cell, b: &Cell, look: &Look, page: u32) -> bool {
+    let behind = |cell| {
+        let cell = reduce(cell, look, page);
+        (cell.bg, cell.attrs & attr::REVERSE)
+    };
+    behind(a) == behind(b)
+}
+
+/// The one of the 16 colors for something that is filled.
+fn filled(cell: &Cell, color: u32, look: &Look) -> u32 {
+    let out = numbered(color, ansi);
+    let quiet = if is_dark(look.bg) { 8 } else { 7 };
+    match out >> 8 {
+        // The nearest color would be the same as if it wasn't faded.
+        n if cell.attrs & attr::FADED != 0 && has_hue(n) => quiet << 8 | NUMBERED,
+        // Letters are easier to read on the darker form of a color.
+        9..15 => out - (8 << 8),
+        // What is chosen on white must not be white.
+        15 if is_tinted(color, look.surface) => 7 << 8 | NUMBERED,
+        _ => out,
+    }
+}
+
+/// Whether a character is a small shape that has a meaning by its color, such as a dot.
+fn is_shape(text: u32) -> bool {
+    matches!(text, 0x25A0..0x2600 | 0x2605 | 0x2022 | 0xB7)
 }
 
 /// Whether a character is a line or an area, which doesn't have to be read.

@@ -5,6 +5,11 @@
 
 const decoder = new TextDecoder(), encoder = new TextEncoder();
 const KINDS = { mouse: 0, touch: 1, pen: 2 };
+// What an American keyboard has where the name of the key doesn't say it.
+const SIGNS = {
+  Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Backquote: "`",
+  Comma: ",", Period: ".", Slash: "/", IntlBackslash: "<",
+};
 const ACTIONS = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric" };
@@ -43,17 +48,20 @@ export async function start(canvas, source) {
   };
   // What the browser doesn't want to keep is there as long as the page.
   const waiting = new Map();
-  const stored = (key) => {
-    if (waiting.has(key)) return waiting.get(key);
+  // What the program knows of the storage.
+  const known = new Map();
+  const look = (key) => {
+    let found = null;
     try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
+      found = waiting.has(key) ? waiting.get(key) : localStorage.getItem(key);
+    } catch {}
+    known.set(key, found);
+    return found;
   };
   // 0 when it worked, 1 when there is no room, 2 when the browser doesn't allow it.
   const store = (key, value) => {
     waiting.set(key, value);
+    known.set(key, value);
     try {
       for (const [key, value] of waiting) {
         if (value === null) localStorage.removeItem(key);
@@ -64,6 +72,7 @@ export async function start(canvas, source) {
     } catch (why) {
       if (why.name !== "QuotaExceededError") return 2;
       waiting.delete(key);
+      look(key);
       return 1;
     }
   };
@@ -78,12 +87,25 @@ export async function start(canvas, source) {
     say: (at, length) => console.log(text(at, length)),
     language: () => keep(navigator.language || "en"),
     stored: (at, length) => {
-      const found = stored(text(at, length));
+      const found = look(text(at, length));
       return found === null ? -1 : keep(found);
     },
     read: (to) => bytes(to, kept.length).set(kept),
     store: (key, keyLength, at, length) => store(text(key, keyLength), text(at, length)),
     forget: (at, length) => store(text(at, length), null),
+    wait_stored: (request, at, length) => {
+      const key = text(at, length);
+      const before = known.get(key);
+      const tell = () => (look(key), wasm.mos_page_done(request, true));
+      // What another page has written since the program looked. Not at once: the program is in the middle of something.
+      if (known.has(key) && look(key) !== before) return queueMicrotask(tell);
+      const heard = (event) => {
+        if (event.storageArea !== localStorage || (event.key !== key && event.key !== null)) return;
+        removeEventListener("storage", heard);
+        tell();
+      };
+      addEventListener("storage", heard);
+    },
     random_bits: () => crypto.getRandomValues(new Uint32Array(1))[0],
     now: () => performance.now(),
     epoch: () => Date.now(),
@@ -140,14 +162,14 @@ export async function start(canvas, source) {
     },
     share: async (request, at, length) => {
       const [title, message, url] = words(at, length);
-      let done = true;
+      let how = navigator.share ? 0 : 1;
       try {
         if (navigator.share) await navigator.share({ ...(title && { title }), ...(message && { text: message }), ...(url && { url }) });
         else await navigator.clipboard.writeText([message, url].filter(Boolean).join("\n"));
       } catch {
-        done = false;
+        how = 2;
       }
-      wasm.mos_page_done(request, done);
+      wasm.mos_page_shared(request, how);
     },
     choose: (request, at, length, many) => {
       const input = document.createElement("input");
@@ -234,6 +256,16 @@ export async function start(canvas, source) {
     return [e.clientX - box.left, e.clientY - box.top];
   };
   const isCommand = (e) => (isApple ? e.metaKey : e.ctrlKey && !e.getModifierState("AltGraph"));
+  // What a key types without Shift and Alt, in Latin letters. Only some browsers know the keyboard. In others, it is a guess for signs.
+  let keys;
+  navigator.keyboard?.getLayoutMap?.().then((map) => (keys = map), () => {});
+  const isLatin = (key) => key && /^[\0-\u024f\u1e00-\u1eff]*$/.test(key);
+  const base = (e) => {
+    const own = e.key.toLowerCase();
+    const isKnown = !e.altKey && !e.getModifierState("AltGraph") && (!e.shiftKey || own !== e.key);
+    const american = SIGNS[e.code] ?? /^(?:Key|Digit)(.)$/.exec(e.code)?.[1].toLowerCase();
+    return [isKnown ? own : keys?.get(e.code), american].find(isLatin) ?? own;
+  };
 
   Object.assign(field.style, { position: "fixed", opacity: 0, border: 0, padding: 0, resize: "none", pointerEvents: "none", overflow: "hidden" });
   field.setAttribute("aria-hidden", "true");
@@ -263,7 +295,7 @@ export async function start(canvas, source) {
     listen(target, "keydown", (e) => {
       if (e.isComposing || e.keyCode === 229 || /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|NumLock|ScrollLock|Dead|Process|Fn)$/.test(e.key)) return;
       const command = isCommand(e);
-      const used = wasm.mos_page_key(...give(e.key), held(e), e.repeat, command);
+      const used = wasm.mos_page_key(...give(e.key), ...give(base(e)), held(e), e.repeat, command);
       if (used) e.preventDefault();
       else if (target === canvas && [...e.key].length === 1 && !command && !e.altKey) wasm.mos_page_text(...give(e.key));
     });
@@ -274,7 +306,7 @@ export async function start(canvas, source) {
     e.preventDefault();
     const [range] = e.getTargetRanges();
     const key = { deleteContentBackward: "Backspace", deleteContentForward: "Delete", deleteWordBackward: "Backspace", insertLineBreak: "Enter", insertParagraph: "Enter" }[e.inputType];
-    if (key) wasm.mos_page_key(...give(key), key === "Backspace" && e.inputType === "deleteWordBackward" ? (isApple ? 4 : 2) : 0, false, false);
+    if (key) wasm.mos_page_key(...give(key), ...give(""), key === "Backspace" && e.inputType === "deleteWordBackward" ? (isApple ? 4 : 2) : 0, false, false);
     else if (e.data ?? e.dataTransfer) {
       if (e.inputType === "insertReplacementText" && range) wasm.mos_page_select(characters(field.value, range.startOffset), characters(field.value, range.endOffset));
       wasm.mos_page_text(...give(e.data ?? e.dataTransfer.getData("text/plain")));

@@ -16,7 +16,7 @@ use mosaic_scene::Size;
 /// Compiles a project, which must have no mistakes.
 fn compile(project: &Project, options: &MonoOptions) -> Program {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -51,12 +51,17 @@ fn show(project: &Project, trap: &Trap) -> String {
 /// Runs the tests of a file, and compares what they print with what it should be.
 #[track_caller]
 fn check(path: &str, source: &str, printed: &str) {
-    let project = Project::single(path, source);
+    check_in(&Project::single(path, source), path, source, printed);
+}
+
+/// The same for a file of a project.
+#[track_caller]
+fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
     let options = MonoOptions {
         tests: true,
         ..MonoOptions::app()
     };
-    let program = compile(&project, &options);
+    let program = compile(project, &options);
     let file = project.find(path);
     let tests = program.tests.iter().enumerate();
     let tests: Vec<usize> = tests
@@ -71,7 +76,7 @@ fn check(path: &str, source: &str, printed: &str) {
             assert!(
                 result.is_ok(),
                 "{name:?}, {level:?}: {}",
-                show(&project, &result.unwrap_err())
+                show(project, &result.unwrap_err())
             );
         }
         assert_eq!(all_printed(&mut runtime), printed, "{level:?}");
@@ -147,7 +152,6 @@ fn locale() {
 }
 
 #[test]
-#[ignore = "the checker can't compile tests and components yet"]
 fn locale_in_views() {
     check(
         "locale_views.mos",
@@ -163,6 +167,43 @@ fn collections() {
         include_str!("library/collections.mos"),
         "",
     );
+}
+
+/// What the key of an item prints when the library sorts three of them.
+const KEYS: &str = "key of 3\nkey of 1\nkey of 1\nkey of 2\nkey of 3\nkey of 2";
+
+#[test]
+fn sorting() {
+    check_functions("sorting.mos", include_str!("library/sorting.mos"), KEYS);
+}
+
+/// The first item whose key can't be worked out stops the program, at its place in the source.
+#[test]
+fn a_key_that_stops() {
+    const SOURCE: &str = "func keys(all: List<int>) -> List<int> = all.sorted(by: n => if n == 3 {
+  10 / (n - 3)
+} else if n == 5 {
+  all[n * 100]
+} else {
+  n
+})
+";
+    let project = Project::single("keys.mos", SOURCE);
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = compile(&project, &options);
+    let file = project.find("keys.mos").expect("it was added");
+    for (level, mut runtime) in runtimes(&program) {
+        for (items, line) in [([1, 3, 5, 2], ":2:"), ([5, 1, 3, 2], ":4:")] {
+            let func = find(&program, file, "keys");
+            let items = Value::list(items.into_iter().map(Value::Int).collect());
+            let trap = runtime.call(func, &mut [items]).unwrap_err();
+            let shown = show(&project, &trap);
+            assert!(shown.contains(line), "{level:?}: {shown}");
+        }
+    }
 }
 
 #[test]
@@ -260,6 +301,16 @@ fn positions() {
 #[test]
 fn angles() {
     check_functions("angles.mos", include_str!("library/angles.mos"), "");
+}
+
+#[test]
+fn vectors() {
+    check_functions("vectors.mos", include_str!("library/vectors.mos"), "");
+}
+
+#[test]
+fn types_that_follow() {
+    check_functions("follow.mos", include_str!("library/follow.mos"), "");
 }
 
 #[test]
@@ -507,7 +558,17 @@ test "it" {
     assert_eq!(result_of_test(source), Ok(()));
 }
 
-const ANSWERS: &str = "files\nhttp\nnot found\none\n3 bytes\ngone\n200 hello";
+#[test]
+fn seams() {
+    check(
+        "seams.mos",
+        include_str!("library/seams.mos"),
+        "undone\nheard the last word",
+    );
+}
+
+const ANSWERS: &str =
+    "files\nhttp\nnot found\nThere is a file with this name already\none\n3 bytes\ngone\n200 hello";
 
 #[test]
 fn answers() {
@@ -529,8 +590,29 @@ fn open_services() {
 }
 
 #[test]
+fn private_members() {
+    let declared = include_str!("library/private.mos");
+    let user = include_str!("library/private_user.mos");
+    let mut project = Project::new();
+    let package = project.add_package("example", "");
+    project.add_file(package, "private_members.mos", declared);
+    project.add_file(package, "private_user.mos", user);
+    check_in(&project, "private_members.mos", declared, "");
+    check_in(&project, "private_user.mos", user, "");
+}
+
+#[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
+}
+
+#[test]
+fn moments() {
+    check(
+        "moments.mos",
+        include_str!("library/moments.mos"),
+        "gone\nsettled",
+    );
 }
 
 #[test]
@@ -542,7 +624,7 @@ fn simd() {
 type One = (&'static str, &'static str, fn(f64) -> f64);
 type Two = (&'static str, &'static str, fn(f64, f64) -> f64);
 
-const ONE: [One; 13] = [
+const ONE: [One; 15] = [
     ("sin", "x.sin()", math::sin),
     ("cos", "x.cos()", math::cos),
     ("tan", "x.tan()", math::tan),
@@ -556,13 +638,27 @@ const ONE: [One; 13] = [
     ("cbrt", "x.cbrt()", math::cbrt),
     ("sin_degrees", "(x * 1deg).sin()", math::sin_degrees),
     ("cos_degrees", "(x * 1deg).cos()", math::cos_degrees),
+    ("sin_float32", "x.to_float32().sin()", |x| {
+        math::sin_float32(narrow(x))
+    }),
+    ("exp_float32", "x.to_float32().exp()", |x| {
+        math::exp_float32(narrow(x))
+    }),
 ];
 
-const TWO: [Two; 3] = [
+const TWO: [Two; 4] = [
     ("atan2", "x.atan2(y) / 1deg", math::atan2),
     ("pow", "x.pow(y)", math::pow),
     ("hypot", "x.hypot(y)", math::hypot),
+    ("pow_float32", "x.to_float32().pow(y)", |x, y| {
+        math::pow_float32(narrow(x), y)
+    }),
 ];
+
+/// The nearest `float32`.
+fn narrow(x: f64) -> f64 {
+    f64::from(x as f32)
+}
 
 /// Numbers at which something changes in the functions.
 const SPECIAL: [f64; 40] = [

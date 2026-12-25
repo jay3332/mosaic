@@ -28,13 +28,13 @@ input::-webkit-search-cancel-button, input::-webkit-inner-spin-button { appearan
 /* @part fieldset */
 fieldset { min-width: auto; }
 
-/* @part img, canvas, svg */
-img, canvas, svg { display: block; }
+/* @part img, canvas, svg. Some browsers draw a ring around a picture that has the focus after a click, too. */
+img, canvas, svg { display: block; outline: none; }
 
 /* @part popover, dialog */
 [popover], dialog { color: inherit; background: none; overflow: visible; inset: auto; width: auto; height: auto; }
 :is([popover], dialog):not(:popover-open, :modal) { display: none; }
-::backdrop { background: var(--scrim, transparent); }
+dialog::backdrop { background: var(--scrim, transparent); }
 
 /* @part exit. What has gone but still shows its exit has only the place that the runtime gives it. Nothing else has a selector as strong as this. */
 .leaves:not(#_) { position: absolute !important; inset: auto !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; grid-area: auto !important; }

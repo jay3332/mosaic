@@ -50,6 +50,10 @@ pub const STORAGE_PROBLEM: &str = "storage_problem";
 /// The language of a program that doesn't say which one it is written in, as in [`Program::languages`].
 pub const DEFAULT_LANGUAGE: &str = "en";
 
+/// The name of the function that the checker makes for a program with translations: it takes the tag of a locale and gives the place of its
+/// language in [`Program::languages`].
+pub const LANGUAGE_INDEX: &str = "language_index";
+
 /// Something about the surroundings that code can ask for everywhere, and that this module hands over.
 struct Fact {
     /// The intrinsic that a mention calls.

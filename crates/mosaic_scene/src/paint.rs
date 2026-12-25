@@ -320,7 +320,7 @@ impl Walk<'_> {
         }
         let widths = self.geometry.borders(&node.layout);
         if !look.background.is_clear() {
-            let inner = behind_border(look, widths, shape);
+            let inner = behind_border(look, widths, shape, self.geometry.rtl);
             filler.fill(self.painter, &look.background, &inner, &to_px(edges));
         }
         if look.shadow.is_some() {
@@ -328,7 +328,7 @@ impl Walk<'_> {
             let inner = shape.inset(top, right, bottom, left);
             filler.shadows(self.painter, look, &inner, true);
         }
-        filler.border(self.painter, look, widths, shape);
+        filler.border(self.painter, look, widths, shape, self.geometry.rtl);
     }
 
     /// Paints what only some kinds of nodes have.
@@ -633,8 +633,7 @@ impl Walk<'_> {
 fn paints_once(node: &Node) -> bool {
     let look = &node.look;
     let b = &node.layout.border;
-    let border =
-        look.border_color & 0xff != 0 && [b.top, b.end, b.bottom, b.start].iter().any(|&w| w > 0.0);
+    let border = look.has_border([b.top, b.end, b.bottom, b.start]);
     let content = match &node.content {
         Content::None | Content::Span(_) | Content::Lazy(_) => 0,
         Content::Image(_) | Content::Icon(_) => 1,

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::NodeKind;
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
 use mosaic_ir::{Code, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
@@ -12,8 +12,8 @@ use super::super::address::Leads;
 use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
-use crate::comps::{EventSig, ViewSig, ViewTarget};
-use crate::decl::{OtherId, ParamSig};
+use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
+use crate::decl::{Def, OtherId, ParamSig};
 use crate::hash::Map;
 use crate::suggest::{SHOWN, Use as Place, foreign};
 use crate::text::{list_of_names, similar};
@@ -146,7 +146,19 @@ impl<'a> Body<'_, 'a> {
                             self.quiet = quiet;
                             continue;
                         }
-                        self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+                        if self.meant_as_use(&call, name, value, arg.span) {
+                            continue;
+                        }
+                        let is_event = call.sig.event(name.name).is_some()
+                            || call.every.event(name.name).is_some();
+                        // It is meant to run when the event happens, so it may have effects.
+                        let quiet = self.quiet;
+                        self.quiet |= is_event;
+                        self.code(|b| match is_event {
+                            true => b.quietly_expr(value),
+                            false => b.expr(value, Some(TypeTable::ERROR)),
+                        });
+                        self.quiet = quiet;
                         if name.name != Symbol::EMPTY {
                             self.unknown_property(&call.sig.clone(), name, given.args);
                         }
@@ -312,6 +324,50 @@ impl<'a> Body<'_, 'a> {
         None
     }
 
+    /// Reports `template: Loud`, which is written `use Loud`.
+    fn meant_as_use(
+        &mut self,
+        call: &Use<'a>,
+        name: Ident,
+        value: &ast::Expr,
+        whole: Span,
+    ) -> bool {
+        const WORDS: [&str; 7] = [
+            "use",
+            "template",
+            "style",
+            "variant",
+            "look",
+            "class",
+            "class_name",
+        ];
+        let of = match &value.kind {
+            ast::ExprKind::Call(call) => &call.callee,
+            _ => value,
+        };
+        let ast::ExprKind::Name(of) = of.kind else {
+            return false;
+        };
+        let entry = self.c.modules[self.env.module].names.get(&of).copied();
+        let is_template = entry.is_some_and(|entry| match entry.def {
+            Def::Other(id) => matches!(self.c.others[id].item.kind, ast::ItemKind::Template(_)),
+            _ => false,
+        });
+        if !is_template || !WORDS.contains(&name.name.as_str()) {
+            return false;
+        }
+        // It is known, so that nothing says that it is never used.
+        self.c.lookup(self.env.module, of);
+        let new = format!("use {}", self.c.text(value.span));
+        let diagnostic = Diagnostic::error(
+            "component.unknown_argument",
+            name.span,
+            format!("`{}` has no property `{}`", call.sig.sig.name, name.name),
+        );
+        self.report(diagnostic.fix(FixStatus::Certain, format!("write `{new}`"), whole, new));
+        true
+    }
+
     fn given_twice(&mut self, name: Symbol, at: Span, first: Span) {
         let mut diagnostic = Diagnostic::error(
             "component.duplicate_argument",
@@ -348,8 +404,20 @@ impl<'a> Body<'_, 'a> {
         };
         // An event with this name, or one that is written like a property elsewhere.
         if sig.event(name.name).is_some() || every.event(name.name).is_some() {
-            self.report(diagnostic.note(format!(
+            diagnostic = diagnostic.note(format!(
                 "`{text}` is an event, which is handled with `on {text} => …`"
+            ));
+            diagnostic.fixes.extend(self.as_handler(name, args));
+            self.report(diagnostic);
+            return;
+        }
+        if let ViewTarget::Comp(comp) = sig.target
+            && let Some(member) = self.c.comps[comp].members.get(&name.name)
+            && matches!(member.kind, InstanceKind::Cell(_, Change::Assigned))
+        {
+            let place = self.c.index.definitions[member.def].span;
+            self.report(diagnostic.label(place, "declared here").note(format!(
+                "`{text}` is a `state`, which belongs to `{of}` alone; a `property` gets its value from outside"
             )));
             return;
         }
@@ -423,6 +491,47 @@ impl<'a> Body<'_, 'a> {
             });
         }
         self.report(diagnostic);
+    }
+
+    /// `click: () => save()` as `on click => save()`.
+    fn as_handler(&self, name: Ident, args: &[ast::Arg]) -> Option<Fix> {
+        let value = args.iter().find_map(|arg| match &arg.kind {
+            ArgKind::Value {
+                name: Some(n),
+                value,
+                ..
+            } if n.span == name.span => Some(value),
+            _ => None,
+        })?;
+        let ast::ExprKind::Lambda(lambda) = &value.kind else {
+            return None;
+        };
+        if lambda.params.iter().any(|p| p.ty.is_some()) {
+            return None;
+        }
+        let params: Vec<&str> = lambda.params.iter().map(|p| p.name.name.as_str()).collect();
+        let params = params.join(", ");
+        // An assignment is a block too, without braces.
+        let arrow = match self.c.text(lambda.body.span).starts_with('{') {
+            true => "",
+            false => "=> ",
+        };
+        let (status, new) = match params.is_empty() {
+            true => (FixStatus::Certain, format!("on {} {arrow}", name.name)),
+            false => (
+                FixStatus::Likely,
+                format!("on {}({params}) {arrow}", name.name),
+            ),
+        };
+        let edits = vec![Edit {
+            span: Span::new(name.span.file, name.span.start, lambda.body.span.start),
+            text: new,
+        }];
+        Some(Fix {
+            status,
+            title: "handle the event".into(),
+            edits,
+        })
     }
 
     /// `Text("a", weight: .bold)`, which is a part of the font. In a layout, it is a share of the space.
@@ -538,8 +647,14 @@ impl<'a> Body<'_, 'a> {
             is_known && !is_given(sig, args, name)
         };
         let close = similar(text, free.clone());
+        // `enter` is a key in a field, and the pointer elsewhere.
+        let named = foreign(text, Place::Event);
+        let here = named.filter(|found| found.fix.is_none() || has(found.write));
+        let found = here
+            .or_else(|| foreign(&format!("mouse_{text}"), Place::Event))
+            .or(named);
         if close.is_none()
-            && let Some(found) = foreign(text, Place::Event)
+            && let Some(found) = found
         {
             if let Some(status) = found.fix
                 && has(found.write)

@@ -55,6 +55,11 @@ impl Track {
         1 << Group::of(self.prop) as u8
     }
 
+    /// Where it goes, and for which property.
+    pub fn goal(&self) -> (PropId, &Value) {
+        (self.prop, &self.goal)
+    }
+
     /// Bits of [`dirty`] for what has to be computed again because it moved.
     pub fn moves(&self, now: f64) -> u8 {
         if now < self.flight.start() && !self.flight.is_over(now) {
@@ -135,7 +140,10 @@ fn look_value(look: &Look, prop: PropId) -> Value {
             };
         }
         P::Shadow => return look.shadow.clone().map_or(Value::Unset, Value::Shadow),
-        P::BorderColor => return Value::Color(look.border_color),
+        P::BorderTopColor => return Value::Color(look.border_colors[0]),
+        P::BorderEndColor => return Value::Color(look.border_colors[1]),
+        P::BorderBottomColor => return Value::Color(look.border_colors[2]),
+        P::BorderStartColor => return Value::Color(look.border_colors[3]),
         P::RadiusTopStart => look.radii[0],
         P::RadiusTopEnd => look.radii[1],
         P::RadiusBottomEnd => look.radii[2],

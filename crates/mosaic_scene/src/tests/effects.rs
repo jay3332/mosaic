@@ -20,6 +20,7 @@ fn pixels(key: u64, value: f32, is_effect: bool, function: Function) -> Pixels {
         key,
         values: Rc::new([value]),
         shader: None,
+        pictures: Rc::default(),
         reference: PixelFunction::Shared(Rc::new(function)),
         is_effect,
     }

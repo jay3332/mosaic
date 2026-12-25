@@ -1,4 +1,4 @@
-//! What an agent can do. Every tool is a command of `mosaic` with the same name.
+//! What an agent can do. Every tool but `render` is a command of `mosaic` with the same name.
 //!
 //! The descriptions are in the context of a model from its first word to its last, so each one says only what the model can't
 //! guess. What a tool answers says the rest, when it is needed. `tests/client` measures how long they are.
@@ -12,13 +12,14 @@ use mosaic_tools::{Answer, Failure, Style, View};
 
 use crate::problems;
 use crate::project::Project;
+use crate::seeing::{self, COMPONENT, DARK, LOCALE, PROPS, SCALE, SIZE, TEXT_SCALE, WITH};
 use crate::skills;
 
 /// How many problems `check` shows, and how many fixes `fix`. Those that come later often go away with the first ones.
-const LIMIT: usize = 20;
+pub const LIMIT: usize = 20;
 
 /// The longest answer in bytes, some 10,000 tokens. Clients put longer ones into a file or refuse them.
-const ROOM: usize = 32_000;
+pub const ROOM: usize = 32_000;
 
 /// The longest text that a tool takes, in bytes. Looking for something takes longer the more words there are.
 const LONGEST: usize = 1000;
@@ -38,30 +39,44 @@ pub struct Tool {
     run: fn(&mut Project, &Arguments) -> Result<Blocks, Failure>,
 }
 
-/// What a tool answers: blocks in the form of the protocol. Those that show something come with a picture,
-/// `{"type": "image", "mimeType": "image/png", "data": "…"}`, beside the text.
-type Blocks = Vec<Json>;
+/// What a tool answers: blocks in the form of the protocol.
+pub type Blocks = Vec<Json>;
 
-struct Parameter {
-    name: &'static str,
-    about: &'static str,
-    kind: Kind,
-    needed: bool,
+pub struct Parameter {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub kind: Kind,
+    pub needed: bool,
 }
 
-#[derive(Clone, Copy)]
-enum Kind {
+impl Parameter {
+    /// The same without its description, for a tool that points to another one.
+    const fn bare(self) -> Self {
+        Self { about: "", ..self }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
     Text,
     Number,
+    /// A number that doesn't have to be whole.
+    Decimal,
     Flag,
+    /// A flag that can also be `both`.
+    Dark,
+    /// An object, or the text of one, which some models write.
+    Object,
 }
 
 impl Kind {
     fn name(self) -> &'static str {
         match self {
-            Self::Text => "string",
+            Self::Text | Self::Dark => "string",
             Self::Number => "integer",
+            Self::Decimal => "number",
             Self::Flag => "boolean",
+            Self::Object => "object",
         }
     }
 
@@ -69,7 +84,13 @@ impl Kind {
         match self {
             Self::Text => value.as_str().is_some(),
             Self::Number => value.as_i64().is_some_and(|number| number > 0),
+            Self::Decimal => value.as_f64().is_some(),
             Self::Flag => value.as_bool().is_some(),
+            Self::Dark => {
+                let words = ["true", "false", "both"];
+                Self::Flag.fits(value) || value.as_str().is_some_and(|word| words.contains(&word))
+            }
+            Self::Object => matches!(value, Json::Obj(_) | Json::Str(_)),
         }
     }
 }
@@ -133,6 +154,31 @@ pub const TOOLS: &[Tool] = &[
         ],
         only_reads: false,
         run: fix,
+    },
+    Tool {
+        name: "tree",
+        about: "Runs the app or a component without a window, and shows as text what is on the screen: each view with its place, \
+                size and words, and problems such as low contrast. Answers most questions about layout.",
+        parameters: &[PATH, COMPONENT, SIZE, DARK, PROPS, WITH, LOCALE, TEXT_SCALE],
+        only_reads: true,
+        run: seeing::tree,
+    },
+    Tool {
+        name: "render",
+        about: "Shows the same as a picture, to see whether it looks good. Takes what `tree` takes.",
+        parameters: &[
+            PATH.bare(),
+            COMPONENT.bare(),
+            SIZE.bare(),
+            DARK.bare(),
+            SCALE,
+            PROPS.bare(),
+            WITH.bare(),
+            LOCALE.bare(),
+            TEXT_SCALE.bare(),
+        ],
+        only_reads: true,
+        run: seeing::render,
     },
     Tool {
         name: "explain",
@@ -236,11 +282,15 @@ impl Tool {
                 let kind = match parameter.kind {
                     Kind::Text => "a text",
                     Kind::Number => "a whole number above 0",
+                    Kind::Decimal => "a number",
                     Kind::Flag => "`true` or `false`",
+                    Kind::Dark => "`true`, `false` or `both`",
+                    Kind::Object => "an object",
                 };
                 return Err(Failure::usage(format!("`{name}` has to be {kind}")));
             }
-            if value.as_str().is_some_and(|text| text.len() > LONGEST) {
+            let is_long = value.as_str().is_some_and(|text| text.len() > LONGEST);
+            if is_long && parameter.kind != Kind::Object {
                 let message = format!("`{name}` can have {LONGEST} letters at most");
                 return Err(Failure::usage(message));
             }
@@ -259,20 +309,21 @@ impl Tool {
 }
 
 /// What a tool was called with, checked.
-struct Arguments(Vec<(&'static str, Json)>);
+pub struct Arguments(Vec<(&'static str, Json)>);
 
 impl Arguments {
-    fn get(&self, name: &str) -> Option<&Json> {
+    pub fn get(&self, name: &str) -> Option<&Json> {
         let found = self.0.iter().find(|(known, _)| *known == name);
         found.map(|(_, value)| value)
     }
 
-    fn text(&self, name: &str) -> Option<&str> {
+    pub fn text(&self, name: &str) -> Option<&str> {
         self.get(name)?.as_str()
     }
 }
 
-fn text(text: &str) -> Blocks {
+/// A text as an answer, which ends where there is no more room.
+pub fn text(text: &str) -> Blocks {
     let mut text = text.trim_end().to_owned();
     if text.len() > ROOM {
         // The last line that ends before.
@@ -285,7 +336,7 @@ fn text(text: &str) -> Blocks {
         }));
         let count = rest.trim_start().lines().count();
         text.push_str(&format!(
-            "\n… {count} more lines. Ask for less, such as one file."
+            "\n… {count} more lines. Ask for less, such as one file or component."
         ));
     }
     vec![obj! { "type" => "text", "text" => text }]

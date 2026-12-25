@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'color', 'json', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'ruler', 'arrange', 'service', 'outside', 'test', 'extern', 'locale',
+  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'ruler', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale',
 ];
 
 /**
@@ -55,5 +55,6 @@ export const parts = {
   LINK: 'views with `href`',
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
+  HOME: '`render … with` services, and with that a place of their own',
   DEV: 'development builds',
 };

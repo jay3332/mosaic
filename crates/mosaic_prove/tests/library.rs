@@ -1,120 +1,152 @@
-//! What `mosaic check --strict` says about the real library and the examples, compiled by the checker.
+//! What `mosaic check` says about the real library and all examples, compiled by the checker.
 //!
-//! `MOSAIC_PROVE_SHOW=1` prints every message, and `MOSAIC_PROVE_ONLY=Slider` looks at one component.
+//! `MOSAIC_PROVE_SHOW=1` prints every message, `MOSAIC_PROVE_ONLY=Slider` looks at components with this in their name, and
+//! `MOSAIC_PROVE_IN=checkout` at programs with this in their path. `MOSAIC_PROVE_STD=std` takes the library from that folder instead of the one
+//! that is built into the checker, to try changes of it.
 
 #![allow(missing_docs)]
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use mosaic_base::{SourceMap, Span, render};
-use mosaic_check::Project;
+use mosaic_base::{Diagnostic, render};
+use mosaic_check::{Project, load};
 use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::{CompId, Expr, ExprKind, Program, Theme};
+use mosaic_ir::{CompId, Program};
 use mosaic_prove::check::{Checker, Options};
 use mosaic_prove::prove::Prover;
 
-/// The share of components, in percent, for which there has to be an answer.
+/// The share of components of the library, in percent, for which it has to be known whether everything fits.
 const ANSWERED: usize = 85;
 
-/// The values of the standard theme as constants: `color.text` is `color_text`.
-fn theme_as_constants() -> String {
-    let theme = include_str!("../../../std/ui/theme.mos");
-    let (_, theme) = theme.split_once("export theme Base {\n").expect("a theme");
-    let (theme, _) = theme.split_once("\n}\n").expect("its end");
-    let lines = || {
-        theme
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-    };
-    let groups: Vec<_> = lines()
-        .filter_map(|line| line.strip_prefix("  ")?.strip_suffix(" {"))
-        .filter(|name| name.chars().all(|c| c.is_ascii_lowercase()))
-        .collect();
-    let mut group = None;
-    let mut out = String::new();
-    for line in lines() {
-        if let Some(name) = groups.iter().find(|name| line == format!("  {name} {{")) {
-            group = Some(name);
-        } else if group.is_some() && line == "  }" {
-            group = None;
-        } else if let Some(name) = group
-            && line.starts_with(|c: char| c == ' ')
-            && !line.starts_with("     ")
-            && !line.is_empty()
-        {
-            out += &format!("const {name}_{}\n", line.trim_start());
-        } else {
-            out += &format!("{line}\n");
-        }
-    }
-    for name in groups {
-        for before in [" ", "(", "-"] {
-            out = out.replace(&format!("{before}{name}."), &format!("{before}{name}_"));
-        }
-    }
-    out
+struct Example {
+    name: String,
+    project: Project,
+    program: Program,
 }
 
-/// Gives the program the standard theme, as long as the checker makes only the names and types of tokens.
-fn add_theme(program: &mut Program) {
-    if !program.themes.is_empty() {
-        return;
-    }
-    let global = |name: String| {
-        let mut all = program.globals.iter_enumerated();
-        let (id, _) = all.find(|(_, global)| global.name == name.as_str())?;
-        Some(ExprKind::Global(id))
-    };
-    let tokens = program.tokens.iter().map(|token| Expr {
-        kind: global(token.name.as_str().replace('.', "_"))
-            .unwrap_or_else(|| panic!("no value for `{}`", token.name)),
-        ty: token.ty,
-        span: Span::default(),
-    });
-    let theme = Theme {
-        name: "Base".into(),
-        values: tokens.collect(),
-        spans: program.tokens.iter().map(|_| Span::default()).collect(),
-        span: Span::default(),
-    };
-    program.themes.push(theme);
+/// Something to look at: a component of a program, or its kernels.
+struct Job<'e> {
+    example: &'e Example,
+    comp: Option<CompId>,
+    name: String,
 }
 
-/// Every component of a file, of the parts of the library that it uses, and of those that need no types. `None` if the file has mistakes,
-/// which is for another test to say.
-fn compile(path: &str, source: &str) -> Option<(Project, Program)> {
-    let project = Project::single(path, format!("{source}\n{}", theme_as_constants()));
+/// What was said about it.
+struct Said {
+    name: String,
+    time: Duration,
+    found: Vec<Diagnostic>,
+}
+
+impl Said {
+    fn has(&self, code: &str) -> bool {
+        self.found.iter().any(|found| found.code == code)
+    }
+}
+
+fn wanted(variable: &str, name: &str) -> bool {
+    std::env::var(variable).is_ok_and(|only| name.contains(&only))
+        || std::env::var_os(variable).is_none()
+}
+
+/// Every `.mos` file in a folder that is a program by itself, and every package.
+fn programs(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).expect("the folder can be read") {
+        let path = entry.expect("the entry can be read").path();
+        if path.join("mosaic.toml").exists() || path.extension().is_some_and(|e| e == "mos") {
+            found.push(path);
+        } else if path.is_dir() {
+            programs(&path, found);
+        }
+    }
+}
+
+fn compile(name: String, mut project: Project) -> Example {
+    if let Some(folder) = std::env::var_os("MOSAIC_PROVE_STD") {
+        let files: Vec<_> = project
+            .files()
+            .filter(|file| project.is_std(*file))
+            .collect();
+        for file in files {
+            let path = project.sources().file(file).path.clone();
+            let path = Path::new(&folder).join(path.trim_start_matches("std/"));
+            let text = std::fs::read_to_string(path).expect("a file of the library");
+            project.set_file(file, text);
+        }
+    }
     let checked = mosaic_check::check(&project);
-    if let Some(found) = checked.diagnostics.iter().find(|found| found.is_error()) {
-        println!("{path} isn't looked at: {}", found.message);
-        return None;
+    let wrong = checked.diagnostics.iter().find(|found| found.is_error());
+    if let Some(found) = wrong {
+        panic!("{}", render::text(project.sources(), found, false));
     }
     let options = MonoOptions {
         keep_all: true,
         ..MonoOptions::default()
     };
-    let mut program = mono_with(checked.program, &options).expect("a program that ends");
-    add_theme(&mut program);
-    Some((project, program))
+    let program = mono_with(checked.program, &options).expect("a program that ends");
+    Example {
+        name,
+        project,
+        program,
+    }
 }
 
-fn sources() -> Vec<(String, String)> {
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-    let files = std::fs::read_dir(folder).expect("the examples");
-    let files = files.map(|file| file.expect("a file").path());
-    let mut files: Vec<_> = files
-        .filter(|path| path.extension().is_some_and(|e| e == "mos"))
-        .collect();
-    files.sort();
-    let read = |path: std::path::PathBuf| {
-        let source = std::fs::read_to_string(&path).expect("a text");
-        (
-            path.file_name().unwrap().to_string_lossy().into_owned(),
-            source,
-        )
-    };
-    files.into_iter().map(read).collect()
+/// The library by itself, and all examples. Generic components of the library are only in programs that use them.
+fn examples() -> Vec<Example> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut paths = Vec::new();
+    programs(&folder, &mut paths);
+    paths.sort();
+    let mut all = Vec::new();
+    if wanted("MOSAIC_PROVE_IN", "std") {
+        all.push(compile("std".into(), Project::new()));
+    }
+    for path in paths {
+        let name = path.strip_prefix(&folder).expect("it is inside");
+        let name = name.to_string_lossy().into_owned();
+        if wanted("MOSAIC_PROVE_IN", &name) {
+            all.push(compile(name, load(&path).project));
+        }
+    }
+    all
+}
+
+/// The components of the library, each once, or those of the examples and their kernels.
+fn jobs(examples: &[Example], of_library: bool) -> Vec<Job<'_>> {
+    let mut seen = HashSet::new();
+    let mut jobs = Vec::new();
+    for example in examples {
+        let sources = example.project.sources();
+        for (id, comp) in example.program.comps.iter_enumerated() {
+            let path = &sources.file(comp.span.file).path;
+            if path.starts_with("std/") != of_library {
+                continue;
+            }
+            let name = match of_library {
+                true => format!("{path} {}", comp.name),
+                false => format!("{}: {path} {}", example.name, comp.name),
+            };
+            if wanted("MOSAIC_PROVE_ONLY", &name) && seen.insert(name.clone()) {
+                jobs.push(Job {
+                    example,
+                    comp: Some(id),
+                    name,
+                });
+            }
+        }
+        if !of_library && std::env::var_os("MOSAIC_PROVE_ONLY").is_none() {
+            jobs.push(Job {
+                example,
+                comp: None,
+                name: format!("{}: kernels", example.name),
+            });
+        }
+    }
+    jobs
 }
 
 /// How long this thread has been running, which other programs matter less for than for the time.
@@ -125,71 +157,107 @@ fn at_work() -> Duration {
     nanos.map_or_else(|| START.elapsed(), Duration::from_nanos)
 }
 
-/// Shows what is said about a component. Whether everything about it is known, and how long that took.
-fn look(
-    checker: &Checker<'_, '_>,
-    sources: &SourceMap,
-    comp: CompId,
-    name: &str,
-) -> (bool, Duration) {
+fn look(job: &Job<'_>, options: Options) -> Said {
     let start = at_work();
-    let said = checker.component(comp);
-    let time = at_work() - start;
-    let is_known = said.iter().all(|found| found.code != "spec.unknown");
-    let codes: Vec<_> = said.iter().map(|found| found.message.as_str()).collect();
-    println!(
-        "{name}: {time:?} {}",
-        if said.is_empty() {
-            "fits".into()
-        } else {
-            codes.join("; ")
+    let sources = job.example.project.sources();
+    let program = &job.example.program;
+    let prover = Prover::new(program);
+    let checker = Checker::new(&prover, sources, options);
+    let found = match job.comp {
+        Some(comp) => checker.component(comp),
+        None => {
+            let kernels = program.kernels.iter_enumerated();
+            let own = kernels.filter(|(_, kernel)| {
+                let file = program.funcs[kernel.reference].span.file;
+                !sources.file(file).path.starts_with("std/")
+            });
+            own.flat_map(|(id, _)| checker.kernel(id)).collect()
         }
-    );
+    };
+    let time = at_work() - start;
+    let messages: Vec<_> = found
+        .iter()
+        .map(|found| format!("{}: {}", found.code, found.message))
+        .collect();
+    let mut shown = format!("{}: {time:?} {}\n", job.name, messages.join("; "));
     if std::env::var_os("MOSAIC_PROVE_SHOW").is_some() {
-        for found in &said {
-            println!("{}", render::text(sources, found, false));
+        for found in &found {
+            shown += &render::text(sources, found, false);
         }
     }
-    (is_known, time)
+    print!("{shown}");
+    Said {
+        name: job.name.clone(),
+        time,
+        found,
+    }
+}
+
+/// Looks at everything with all processors, and shows what took longest.
+fn look_at_all(jobs: &[Job<'_>], options: Options) -> Vec<Said> {
+    let next = AtomicUsize::new(0);
+    let all = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            let work = || {
+                while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let said = look(job, options);
+                    all.lock().expect("no thread stopped").push(said);
+                }
+            };
+            // A component can be many calls deep.
+            let thread = std::thread::Builder::new().stack_size(64 << 20);
+            thread.spawn_scoped(scope, work).expect("a thread");
+        }
+    });
+    let mut all = all.into_inner().expect("no thread stopped");
+    all.sort_by_key(|said| std::cmp::Reverse(said.time));
+    println!("The slowest ones:");
+    for said in all.iter().take(8) {
+        println!("  {}: {:?}", said.name, said.time);
+    }
+    all
+}
+
+/// Those about which something is said with this code.
+fn with<'s>(all: &'s [Said], code: &str) -> Vec<&'s str> {
+    let some = all.iter().filter(|said| said.has(code));
+    let mut names: Vec<_> = some.map(|said| said.name.as_str()).collect();
+    names.sort();
+    names
 }
 
 #[test]
-fn there_is_an_answer_for_most_components() {
-    let only = std::env::var("MOSAIC_PROVE_ONLY").unwrap_or_default();
+fn everything_in_the_library_fits() {
+    let examples = examples();
     let options = Options {
         strict: true,
         fixes: false,
         ..Options::default()
     };
-    let mut seen = HashSet::new();
-    let (mut all, mut known) = (0, 0);
-    let mut slowest = Vec::new();
-    for (path, source) in sources() {
-        let Some((project, program)) = compile(&path, &source) else {
-            continue;
-        };
-        let sources = project.sources();
-        let prover = Prover::new(&program);
-        let checker = Checker::new(&prover, sources, options);
-        for (id, comp) in program.comps.iter_enumerated() {
-            let place = sources.file(comp.span.file).path.to_string();
-            let name = format!("{place} {}", comp.name);
-            if !name.contains(&only) || !seen.insert(name.clone()) {
-                continue;
-            }
-            let (is_known, time) = look(&checker, sources, id, &name);
-            all += 1;
-            known += usize::from(is_known);
-            slowest.push((time, name));
-        }
-    }
-    slowest.sort();
-    println!("{known} of {all} components have an answer");
-    for (time, name) in slowest.iter().rev().take(8) {
-        println!("  {name}: {time:?}");
-    }
+    let all = look_at_all(&jobs(&examples, true), options);
+    let unknown = with(&all, "spec.unknown");
+    println!(
+        "{} of {} aren't known:\n{unknown:#?}",
+        unknown.len(),
+        all.len()
+    );
+    let refuted = with(&all, "spec.refuted");
+    assert!(refuted.is_empty(), "{refuted:#?}");
+    let known = all.len() - unknown.len();
+    assert!(known * 100 >= all.len() * ANSWERED, "only {known}");
+}
+
+#[test]
+fn examples_do_what_they_say() {
+    let examples = examples();
+    let all = look_at_all(&jobs(&examples, false), Options::default());
+    let refuted = with(&all, "spec.refuted");
+    let unknown = with(&all, "spec.unknown");
+    println!("{} looked at", all.len());
     assert!(
-        all > 0 && known * 100 >= all * ANSWERED,
-        "only {known} of {all}"
+        refuted.is_empty() && unknown.is_empty(),
+        "{refuted:#?}\n{unknown:#?}"
     );
 }

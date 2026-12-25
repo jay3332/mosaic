@@ -6,13 +6,13 @@ import editor.rows.{Line, Rows}
 const row_height = 22px
 /// Between the frame and the text.
 const edge = 8px
+/// It grows with the text up to this number of rows. Then the text moves in it.
+const most_rows = 24
 
 export component CodeEditor {
   property code: Code
   property placeholder: string = ""
   property label: string
-  /// It grows with the text up to this number of rows. Then the text moves in it.
-  property most_rows: int = 24
   event change(code: Code)
   consume clipboard
   consume focus
@@ -123,6 +123,7 @@ export component CodeEditor {
       value: "",
       multiline: true,
       caret_color: color.text,
+      focus_ring: .clear,
       width: cell * 3,
       height: 24px,
       offset_x: cell * min(rows.cell_of(code.caret), columns),

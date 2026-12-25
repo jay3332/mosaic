@@ -2,6 +2,9 @@
 #include "mosaic/inst.h"
 
 #include "mosaic/program.h"
+#ifdef MOS_TESTS
+#include "mosaic/test.h"
+#endif
 
 const mos_app *mos_program;
 uint32_t mos_turn = 1;
@@ -19,24 +22,40 @@ void mos_fn_free(mos_fn *fn) {
 
 // Order ---------------------------------------------------------------------------------------------------------------
 
+// What a frame is in. A service in a test belongs to a window, but stands before it like all others: see mos_test_own.
+static const mos_frame *outer(const mos_frame *f) {
+#ifdef MOS_TESTS
+  if (f->pos >= MOS_TEST_ITSELF) return NULL;
+#endif
+  return f->up;
+}
+
 static uint32_t depth_of(const mos_frame *f) {
   uint32_t depth = 0;
-  while ((f = f->up)) depth++;
+  while ((f = outer(f))) depth++;
   return depth;
+}
+
+static uint32_t place_in(const mos_frame *f) {
+#ifdef MOS_TESTS
+  if (f->pos >= MOS_TEST_ITSELF) return 0;
+#endif
+  return f->pos;
 }
 
 // Below 0 when `a` comes before `b` in the tree: parents before what is in them, and the rest as written. Services come first.
 static int order(const mos_frame *a, const mos_frame *b) {
   if (a == b) return 0;
   int deeper = 0;
-  if (a->up != b->up) {
+  if (outer(a) != outer(b)) {
     uint32_t da = depth_of(a), db = depth_of(b);
-    for (; da > db; da--) a = a->up, deeper = 1;
-    for (; db > da; db--) b = b->up, deeper = -1;
+    for (; da > db; da--) a = outer(a), deeper = 1;
+    for (; db > da; db--) b = outer(b), deeper = -1;
     if (a == b) return deeper;
-    while (a->up != b->up) a = a->up, b = b->up;
+    while (outer(a) != outer(b)) a = outer(a), b = outer(b);
   }
-  if (a->pos != b->pos) return a->pos < b->pos ? -1 : 1;
+  uint32_t pa = place_in(a), pb = place_in(b);
+  if (pa != pb) return pa < pb ? -1 : 1;
   return a->index <= b->index ? -1 : 1; // when `a` is only a place: before what is there
 }
 
@@ -131,8 +150,10 @@ static void free_cells(void *block, const void *how) {
   mos_free(block, kind->size);
 }
 void mos_frame_free(mos_frame *f) {
+  mos_frame *self = f->keeps_self ? ((mos_block *)f)->self : NULL;
   if (f->kind->drop && !(f->flags & MOS_FRAME_EMPTY)) mos_free_deep(f, f->kind, free_cells);
   else mos_free(f, f->kind->size);
+  if (self) mos_frame_drop(self);
 }
 
 // `on appear` of a node: a frame at its place, that isn't in any other list.
@@ -186,7 +207,12 @@ void mos_frame_remove(mos_frame *f, bool nodes) {
   if (f->flags & MOS_FRAME_INST) end_tasks((mos_inst *)f, false);
   if (f->kind->disappear && !(f->flags & MOS_FRAME_UNSEEN)) f->kind->disappear(f);
   if (f->flags & MOS_FRAME_INST) end_tasks((mos_inst *)f, true);
-  if (f->kind->visit && f->owners > 1) mos_circle_maybe(f);
+  if (f->owners > 1) {
+    // Until now it was enough that the frame around it was there.
+    mos_frame *self = f->flags & MOS_FRAME_ITEM && !f->keeps_self ? ((mos_block *)f)->self : NULL;
+    if (self) f->keeps_self = true, mos_frame_keep(self);
+    if (f->kind->visit) mos_circle_maybe(f);
+  }
   mos_frame_drop(f);
 }
 
@@ -206,6 +232,7 @@ mos_node mos_node_after(mos_frame *f, uint32_t pos) {
     if (!f->kind->at) return 0;
     mos_node n = f->kind->at(f, pos, index);
     if (n != MOS_END) return n;
+    if (f->flags & MOS_FRAME_NEW) return f->root;
     if (f->flags & MOS_FRAME_ITEM) pos = f->pos, index = f->index + 1;
     else pos = f->pos + 1u, index = 0;
   }
@@ -362,6 +389,10 @@ void mos_settle(void) {
   mos_turn++;
 }
 
+#if defined(MOS_TESTS)
+bool mos_test_is_settled(void) { return !(mos_tasks_ready() || queue.count || later.count); }
+#endif
+
 bool mos_mounted(void) {
   if (!unseen.count) return false;
   row now = unseen;
@@ -398,7 +429,8 @@ static uint32_t window_order;
 
 // While the main component of a window is made, it has no window yet.
 static window *opening;
-static mos_around nowhere = {.owners = MOS_STATIC}; // for services that are there without a window
+static const mos_kind empty_window = {.name = "nothing", .size = sizeof(mos_frame)};
+static mos_around nowhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME, .now.storage_problem = MOS_NO_CASE}; // for services that are there without a window
 
 static mos_around *around_of(const mos_frame *f) {
   while (f && f->up) f = f->up;
@@ -406,19 +438,64 @@ static mos_around *around_of(const mos_frame *f) {
     if (w->main == f) return w->around;
   return opening ? opening->around : windows ? windows->around : &nowhere;
 }
-mos_around *mos_around_of(mos_frame *up) {
-  mos_around *a = around_of(up);
+mos_around *mos_around_of(mos_frame *up, uint32_t pos) {
+  const void *own = mos_provided(up, pos, (uint32_t)MOS_AROUND_ID);
+  mos_around *a = own ? (mos_around *)(uintptr_t)own : around_of(up);
   mos_keep(a);
   return a;
 }
-void mos_around_free(mos_around *a) { mos_free(a, sizeof *a); }
+const mos_around *mos_around_at(const mos_frame *f) {
+  const void *own = f ? mos_provided(f->up, f->pos, (uint32_t)MOS_AROUND_ID) : NULL;
+  return own ? own : around_of(f);
+}
+void mos_around_free(mos_around *a) {
+  if (a->outer) {
+    if ((*a->at = a->next)) a->next->at = a->at;
+    mos_around_drop(a->outer);
+  }
+  mos_free(a, sizeof *a);
+}
 
-mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surroundings *around) {
+static void around_changed(mos_around *a, mos_surroundings new) {
+  if (a->theme != MOS_NO_THEME) new.theme = (uint8_t)a->theme, new.dark = mos_program->themes[a->theme].dark;
+  mos_surroundings old = a->now;
+  a->now = new;
+  uint32_t cells = 0;
+  if (old.window_width != new.window_width) cells |= 1 << MOS_AROUND_WIDTH;
+  if (old.window_height != new.window_height) cells |= 1 << MOS_AROUND_HEIGHT;
+  if (old.dark != new.dark) cells |= 1 << MOS_AROUND_DARK;
+  if (old.reduced_motion != new.reduced_motion) cells |= 1 << MOS_AROUND_REDUCED_MOTION;
+  if (old.right_to_left != new.right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
+  if (old.theme != new.theme) cells |= 1 << MOS_AROUND_THEME;
+  if (old.fonts != new.fonts) cells |= 1 << MOS_AROUND_FONTS;
+  if (old.storage_problem != new.storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
+  mos_source_stale(&a->source, cells);
+  mos_source_changed(&a->source, cells);
+  for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
+}
+
+void mos_around_enter(mos_around **at, mos_frame *up, uint32_t pos, uint32_t theme) {
+  mos_around *a = *at;
+  if (!a) {
+    mos_around *outer = mos_around_of(up, pos);
+    *at = a = mos_alloc(sizeof *a);
+    *a = (mos_around){.owners = 1, .now = outer->now, .theme = MOS_NO_THEME, .outer = outer, .next = outer->first, .at = &outer->first};
+    if (a->next) a->next->at = &a->next;
+    outer->first = a;
+  }
+  if (a->theme == theme) return;
+  a->theme = theme;
+  around_changed(a, a->outer->now);
+}
+
+static window *begin_window(const mos_surroundings *around) {
   window *w = mos_alloc(sizeof *w);
   *w = (window){NULL, mos_alloc(sizeof(mos_around)), windows};
-  *w->around = (mos_around){1, *around, {NULL, 0}};
-  opening = w;
-  w->main = mos_program->windows[number].open(root);
+  *w->around = (mos_around){.owners = 1, .now = *around, .theme = MOS_NO_THEME};
+  return opening = w;
+}
+static mos_frame *end_window(window *w, mos_frame *main) {
+  w->main = main;
   opening = NULL;
   w->main->pos = 1;
   w->main->index = window_order++;
@@ -426,23 +503,17 @@ mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surrounding
   windows = w;
   return w->main;
 }
-
-void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) {
-  mos_around *a = around_of(main);
-  mos_surroundings old = a->now;
-  a->now = *around;
-  uint32_t cells = 0;
-  if (old.window_width != around->window_width) cells |= 1 << MOS_AROUND_WIDTH;
-  if (old.window_height != around->window_height) cells |= 1 << MOS_AROUND_HEIGHT;
-  if (old.dark != around->dark) cells |= 1 << MOS_AROUND_DARK;
-  if (old.reduced_motion != around->reduced_motion) cells |= 1 << MOS_AROUND_REDUCED_MOTION;
-  if (old.right_to_left != around->right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
-  if (old.theme != around->theme) cells |= 1 << MOS_AROUND_THEME;
-  if (old.fonts != around->fonts) cells |= 1 << MOS_AROUND_FONTS;
-  if (old.storage_problem != around->storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
-  mos_source_stale(&a->source, cells);
-  mos_source_changed(&a->source, cells);
+mos_frame *mos_window_open(uint32_t number, mos_node root, const mos_surroundings *around) {
+  window *w = begin_window(around);
+  return end_window(w, mos_program->windows[number].open(root));
 }
+mos_frame *mos_window_show(mos_view view, mos_node root, const mos_surroundings *around) {
+  window *w = begin_window(around);
+  mos_frame *main = view.kind->show(view.of, NULL, 0, root, 0);
+  return end_window(w, main ? main : mos_frame_new(&empty_window, 0, NULL, 0, root));
+}
+
+void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) { around_changed(around_of(main), *around); }
 
 void mos_window_closed(mos_frame *main) {
   window **at = &windows;
@@ -457,12 +528,13 @@ void mos_window_closed(mos_frame *main) {
 
 void mos_end(void) {
   while (windows) mos_window_closed(windows->main);
+  bool ends = global_count > 0;
   while (global_count) {
     mos_inst *i = globals[--global_count].inst;
-    memset(globals[global_count].slot, 0, sizeof i);
+    if (globals[global_count].slot) memset(globals[global_count].slot, 0, sizeof i);
     mos_frame_remove(&i->frame, false);
-    mos_settle();
   }
+  if (ends) mos_settle();
   if (globals) mos_free(globals, global_room * sizeof *globals);
   globals = NULL, global_room = 0;
   row *rows[] = {&queue, &later, &unseen};
@@ -470,6 +542,9 @@ void mos_end(void) {
     for (uint32_t j = 0; j < rows[i]->count; j++) mos_frame_drop(rows[i]->items[j]);
     row_free(rows[i]);
   }
+#if defined(MOS_TESTS)
+  mos_test_end();
+#endif
   mos_circles_free(true);
   mos_foreign_end();
   mos_turn = 1, window_order = 0;
@@ -826,6 +901,8 @@ void mos_lazy_update(mos_lazy *lazy, const mos_each_kind *kind, void *cx, uint32
   }
   lazy->count = count;
   show_part(lazy, kind, cx, from, to, up, pos);
+  // One that has the focus is found by its number, and may have another place now.
+  mos_node_exist(node, lazy->each.from, lazy->each.from + lazy->each.count);
 }
 
 void mos_lazy_remove(mos_lazy *lazy, bool nodes) {
@@ -965,5 +1042,9 @@ const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id) {
       const void *found = up->kind->provided(up, pos, id);
       if (found) return found;
     }
+#if defined(MOS_TESTS)
+  return mos_test_provided(id);
+#else
   return NULL;
+#endif
 }

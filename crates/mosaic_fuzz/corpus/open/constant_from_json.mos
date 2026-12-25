@@ -1,0 +1,8 @@
+// Chapter 5, "Constant expressions": a constant that stops is an error, also when what it reads is JSON.
+
+const numbers = json.decode<List<int>>("[1, 2]").or([])
+const first: int = if numbers.count == 2 { panic("it stops") } else { 1 }
+
+func main() { print("$first") }
+
+// error const.stops in line 4

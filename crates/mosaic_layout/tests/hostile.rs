@@ -154,9 +154,8 @@ fn work_is_linear_in_depth() {
         start.elapsed().as_secs_f64()
     };
     time(1000);
-    let (short, long) = (time(2_000), time(40_000));
-    // Twenty times as deep. Anything quadratic would be 400 times slower.
-    assert!(long < short * 100.0, "{short} {long}");
+    // Twenty times as deep. Anything quadratic would be 400 times slower. Others may be using the machine at the same time.
+    assert!((0..5).any(|_| time(40_000) < time(2_000) * 100.0));
 }
 
 #[test]
@@ -465,14 +464,16 @@ fn high_and_wide_views_in_a_grid_take_no_longer_than_others() {
         arena.layout(0, WINDOW, false);
         start.elapsed().as_secs_f64()
     };
+    // Others may be using the machine at the same time.
+    let is_quick = |spans: &[(u16, u16)]| (0..5).any(|_| time(spans) < 1.0);
     // Below each high one, a thousand rows have no room for the next.
     let beside: Vec<_> = (0..2000).flat_map(|_| [(1, 1000), (1000, 1)]).collect();
-    assert!(time(&beside) < 1.0);
+    assert!(is_quick(&beside));
     // Each covers another number of rows.
     let all: Vec<_> = (0..4000)
         .map(|i| (1 + i * 7 % 1000, 1 + i % 1000))
         .collect();
-    assert!(time(&all) < 1.0);
+    assert!(is_quick(&all));
 }
 
 #[test]

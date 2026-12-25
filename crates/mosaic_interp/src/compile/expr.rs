@@ -235,7 +235,13 @@ impl<'p> Compiler<'p> {
             }
             ExprKind::Concat(parts) => {
                 let d = self.value(d);
-                let (at, n) = self.values_in_a_row(parts);
+                let (at, mut n) = (self.top.values, 0);
+                for part in parts {
+                    let d = self.new_value();
+                    self.value_into(part, d);
+                    self.leave_number(d);
+                    n += 1;
+                }
                 self.emit(Op::Concat { d, at, n });
             }
             ExprKind::If(cond, then, or_else) => {
@@ -546,10 +552,12 @@ impl<'p> Compiler<'p> {
         }
         let (a, b) = (self.value(a), self.value(b));
         match op {
-            BinaryOp::Eq => self.emit(Op::EqV { d, a, b }),
-            BinaryOp::Ne => {
-                self.emit(Op::EqV { d, a, b });
-                self.emit(Op::Not { d, s: d });
+            BinaryOp::Eq | BinaryOp::Ne => {
+                let by_memory = self.source.facts.equals_itself[ty];
+                self.emit(Op::EqV { d, a, b, by_memory });
+                if op == BinaryOp::Ne {
+                    self.emit(Op::Not { d, s: d });
+                }
             }
             _ => self.emit(Op::Compare { op, d, a, b }),
         }

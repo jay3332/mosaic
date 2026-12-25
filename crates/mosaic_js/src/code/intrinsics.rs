@@ -5,7 +5,7 @@
 use mosaic_base::Span;
 use mosaic_ir::intrinsics::normalized;
 use mosaic_ir::proofs::Range;
-use mosaic_ir::{CellId, Conversion, Expr, ExprKind, IntTy, JsonOp, Ty, TyId};
+use mosaic_ir::{CellId, Conversion, Expr, ExprKind, IntTy, Ty, TyId};
 
 use super::expr::Held;
 use super::ops::fround;
@@ -319,9 +319,11 @@ impl<'p> Gen<'p> {
             "float.floored" => method(global("Math"), "floor", vec![next()]),
             "float.sqrt" => method(global("Math"), "sqrt", vec![next()]),
             "float.to_float32" => fround(next()),
-            "wrapping_add" => binary(Binary::BitOr, binary(Binary::Add, next(), next()), int(0)),
-            "wrapping_sub" => binary(Binary::BitOr, binary(Binary::Sub, next(), next()), int(0)),
-            "wrapping_mul" => method(global("Math"), "imul", vec![next(), next()]),
+            "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add"
+            | "saturating_sub" => {
+                let ty = self.types.int(ret).expect("only whole numbers have it");
+                self.fitting(name, ty, next(), next())
+            }
             "panic" => self.call("stop", vec![js::Expr::str("program.panic"), next()], at),
             // Colors
             "color.red" => binary(Binary::UShr, next(), int(24)),
@@ -333,15 +335,19 @@ impl<'p> Gen<'p> {
             "color.alpha" => binary(Binary::BitAnd, next(), int(255)),
             // JSON
             "encode" | "json.encode" => {
-                let (value, pretty) = (next(), next());
-                self.json(JsonOp::Encode, value, types[0], ret, Some(pretty), at)
+                let (value, pretty, names) = (next(), next(), next());
+                self.encode(value, types[0], Some(pretty), Some(names), at)
             }
-            "decode" | "json.decode" => self.json(JsonOp::Decode, next(), types[0], ret, None, at),
+            "decode" | "json.decode" => {
+                let (text, names) = (next(), next());
+                self.decode(text, ret, Some(names), at)
+            }
             "clock.now" => {
                 let now = self.call("turnTime", Vec::new(), at);
                 self.struct_of(ret, vec![now])
             }
-            "clock.utc_offset" => {
+            // The number of the time zone only says when to ask again.
+            "zone_offset" => {
                 let moment = next();
                 let moment = self.part(moment, types[0], 0);
                 self.call("utcOffset", vec![moment], at)
@@ -380,7 +386,6 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testclock.utc_offset" => int(0),
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -506,7 +511,9 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.remove" => "testRemoveFile",
         "files.list" => "testList",
         "files.choose" => "testChoose",
-        "files.save_as" | "notifications.ask" | "notifications.show" | "share.send" => "testRefuse",
+        "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
+        "share.send" => "testShare",
+        "files.changed" | "storage.changed" => "testNever",
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
         "window.set_title" | "window.close" | "window.open_url" => "idle",
@@ -519,6 +526,7 @@ fn in_test(name: &str) -> Option<&'static str> {
 fn direct(name: &str) -> Option<&'static str> {
     Some(match name {
         "string.count" => "count",
+        "string.cells" => "cellsOfText",
         "string.chars" => "chars",
         "string.from_chars" => "fromChars",
         "string.graphemes" => "graphemes",
@@ -530,6 +538,12 @@ fn direct(name: &str) -> Option<&'static str> {
         "char.from_code" => "fromCode",
         "char.is_letter" => "isLetter",
         "char.is_space" => "isSpace",
+        "instant_iso" => "isoInstant",
+        "instant_parse" => "parseInstant",
+        "date_iso" => "isoDate",
+        "date_parse" => "parseDay",
+        "time_iso" => "isoTime",
+        "time_parse" => "parseSeconds",
         "int.parse" => "parseInt32",
         "int.from" => "intFrom",
         "int64.to_int" => "toInt",
@@ -538,8 +552,6 @@ fn direct(name: &str) -> Option<&'static str> {
         "float.parse" => "parseFloat64",
         "float.fixed" => "fixed",
         "decimal" => "decimal",
-        "saturating_add" => "satAdd",
-        "saturating_sub" => "satSub",
         "print" => "print",
         "oklch" => "oklch",
         "color.from_channels" => "rgba",
@@ -560,6 +572,8 @@ fn direct(name: &str) -> Option<&'static str> {
         "storage.get" => "getKept",
         "storage.set" => "setKept",
         "storage.remove" => "removeKept",
+        "storage.changed" => "keptChanged",
+        "files.changed" => "fileChanged",
         "files.read" => "readText",
         "files.read_bytes" => "readBytes",
         "files.write" | "files.write_bytes" => "writeFile",

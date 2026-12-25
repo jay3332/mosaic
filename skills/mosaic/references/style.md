@@ -1,6 +1,6 @@
 # Style
 
-Look comes from the theme through tokens. `mosaic docs tokens` lists them all.
+Look comes from the theme through tokens. `mosaic docs tokens` says what each is for.
 
 | Group | Tokens |
 |---|---|
@@ -12,36 +12,33 @@ Look comes from the theme through tokens. `mosaic docs tokens` lists them all.
 | `motion` | `quick settle enter exit page` |
 | `control` | `small 28 · height 36 · large 44 · icon 16 · target 24 · track 24 · entry 32 · line 40 · bar 56` |
 
-`font.code` shows every character as itself. Other fonts may draw `!=` or `->` as one sign: `font.with(ligatures: false)` stops that.
-
-**Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark, also with your own colors. `mosaic tree` reports other combinations that can't be read.
+**Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark, also with your own colors.
 
 ## A theme
-
-A few knobs change the look:
 
 ```mosaic
 theme Orchard {
   look {
-    hue = 140.0          // of grays and backgrounds
-    accent_hue = 150.0   // of what stands out
+    hue = 140.0 // of grays and backgrounds
+    accent_hue = 150.0 // of what stands out
     vividness = 0.9
-    tint = 1.4           // how much of the hue the grays have
-    roundness = 1.5      // 0 is square
-    density = 1.0        // 0.8 for tools, 1.2 for calm pages
-    depth = 0.6          // shadows
+    tint = 1.4 // how much of the hue the grays have
+    roundness = 1.5 // 0 is square
+    density = 1.0 // 0.8 for tools, 1.2 for calm pages
+    depth = 0.6 // shadows
     title_font = "system_serif"
   }
+  color { accent = oklch(0.62, 0.19, 30.0) } // what is made from it follows
+  space { gutter: px = 20px } // one of your own, `space.gutter`
 }
 
 app Garden {
-  theme = Orchard        // the dark form is made from it
-  window Main { Text("Hello") }
+  theme = Orchard // the dark form is made from it
+  window Main {
+    Column(pad: space.gutter) { "Hello" }
+  }
 }
 ```
-
-Single tokens can be set too, `color { accent = oklch(0.62, 0.19, 30.0) }`, and everything made from them follows. Add your own with `space { gutter: px = 20px }`, then `space.gutter`.
-One part of a screen can use another theme: `Column(theme: Orchard.dark) { … }`.
 
 ## States and variants
 
@@ -55,19 +52,16 @@ template Pill(tint: Color) for Button {
 
 component Filter {
   property name: string
-  property active: bool
   event toggle()
-  Button(use Pill(if active { color.accent } else { color.surface_raised }), color: if active { color.on_accent } else { color.text }, on click => toggle()) { name }
+  Button(use Pill(color.accent), color: color.on_accent, on click => toggle()) { name }
 }
 ```
 
-- `when` knows `hovered pressed focused focus_visible disabled selected checked`, `self.width < 480px`, `dark` and the component's properties, joined with `&& || !`.
+- `when` stands in templates and in the arguments of a view. It knows `hovered pressed focused focus_visible disabled selected checked`, `self.width < 480px`, `dark` and the component's properties, joined with `&& || !`.
 - The call wins over templates, and templates win over the component itself.
-- A look used twice is a template. A structure used twice is a component.
-- Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
+- A look used twice is a template. A structure used twice is a component. Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
 - Under the pointer, something neutral gets `color.hover` over its own ground, and something filled gets `…_strong`. Pressed is `color.press`.
-- `color.fill` is the ground of marks, tracks and wells. It shows on every surface, and `surface_sunken` doesn't.
-- The chosen one of a few things in such a well has `color.chosen` and `color.on_chosen`.
+- `color.fill` is the ground of marks, tracks and wells. It shows on every surface, and `surface_sunken` doesn't. The chosen one of a few things in such a well has `color.chosen` and `color.on_chosen`.
 - What touches the edge of a `Scroll` or a card draws its ring inside: `when focus_visible { set focus_ring = color.focus_edge  set shadow = shadow.focus }`.
 - `raw` in front of a color or spacing literal says "on purpose". Look for a token first.
 
@@ -79,7 +73,14 @@ component Notice {
   property text: string
   Column(gap: space.sm) {
     if open {
-      Text(text, pad: space.md, background: color.accent_soft, color: color.on_accent_soft, radius: radius.md, enter: .slide_up, exit: .fade)
+      Text(
+        text,
+        pad: space.md,
+        background: color.accent_soft,
+        color: color.on_accent_soft,
+        enter: .slide_up,
+        exit: .fade,
+      )
     }
     Box(height: 4px, width: if open { 100% } else { 20% }, background: color.accent, animate: motion.settle)
   }
@@ -87,29 +88,14 @@ component Notice {
 ```
 
 - `animate:` moves changes of this view's own size, place and look, `enter:` and `exit:` views that come and go: `.fade .slide_up .slide_down .grow .expand`.
-- `motion.quick` for answers to the pointer, `motion.settle`, a spring, for things that move. Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
+- `motion.quick` for answers to the pointer, `motion.settle` for things that move. Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
 - `Transition(…, repeats: .forever)` runs without any code. People who prefer less motion automatically get none.
 - What follows the pointer has `animate: if dragging { .instant } else { motion.settle }`, and glides when the finger lets go.
 - `animate`, `enter` and `exit` have one motion for everything. Two speeds need two views, one in the other, and the inner one says `with_parent: true` in its `exit`.
 
 ## Drawing
 
-A `draw` paints what views can't show, and is used like a component. `mosaic docs Canvas` lists what it can paint.
-
-```mosaic
-/// A ring that fills up.
-draw Ring(part: Ratio, tint: Color) {
-  func paint(canvas: Canvas, size: Size) {
-    let line = Stroke(4px, tint, cap: .round)
-    canvas.arc(center: size.center, radius: size.shortest / 2 - 2px, start: -90deg, sweep: 360deg * part, stroke: line)
-  }
-}
-
-component Upload {
-  property part: Ratio
-  Ring(part: part, tint: color.accent, size: 48px, label: "Uploading")
-}
-```
+A `draw` paints what views can't show, and is used like a component: `Ring(part: 40%, size: 48px, label: "Uploading")`. `mosaic docs draw` has it in full, and `mosaic docs Canvas` lists what it can paint.
 
 - Shapes that should touch need whole pixels, `let left = (size.width / 10.0 * i).rounded()`, or a line shows between them.
 - `font.body.measure("Total", width: 200px)` says how wide and high a `Text` would be, and in how many lines, before it is there. `canvas.measure` does it inside of a `draw`.

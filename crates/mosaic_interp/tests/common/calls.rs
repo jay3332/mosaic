@@ -3,7 +3,7 @@
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::builder::{self, discard, make};
 use mosaic_ir::{
-    BinaryOp, CellKind, ContextId, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId,
+    BinaryOp, CellKind, Const, ContextId, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId,
     TypeTable as T,
 };
 use mosaic_syntax::ast::{self, ArgKind};
@@ -312,6 +312,18 @@ impl Lower {
                     ExprKind::Call(func, vec![], vec![value, change, at_once]),
                     ty,
                 )
+            }
+            // `later.since(earlier)` of two `Instant`s, as in the standard library.
+            (Ty::Struct(..), "since") => {
+                let [(_, earlier)] = args[..] else {
+                    panic!("one argument")
+                };
+                let earlier = self.expr(env, earlier, Some(of));
+                let (at, ty) = self.field_of(of, "ms".into());
+                let ms = |instant| make(ExprKind::Field(Box::new(instant), at), ty);
+                let between = builder::binary(BinaryOp::Sub, ms(value), ms(earlier));
+                let ms = make(ExprKind::Const(Const::Float(1.0)), self.named("Duration"));
+                builder::binary(BinaryOp::Mul, ms, between)
             }
             (Ty::Service(_, comp), _) => {
                 let func = self.infos[comp].funcs[&name];

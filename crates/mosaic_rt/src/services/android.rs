@@ -12,6 +12,8 @@ use jni::{Env, EnvUnowned, JavaVM, jni_sig, jni_str};
 
 use super::http::{Call, Reply};
 use crate::ops::HttpProblem;
+#[cfg(feature = "desktop")]
+use crate::ops::{Answer, Arrival, Sharing, Ticket, arrive};
 
 unsafe extern "C" {
     /// The one of the program, which calls `mos_main`.
@@ -100,8 +102,8 @@ pub(crate) fn notify(_: &str, title: &str, text: &str) -> bool {
 }
 
 #[cfg(feature = "desktop")]
-pub(crate) fn share(title: &str, text: &str, url: &str) -> bool {
-    java(|env, class| {
+pub(crate) fn share(ticket: Ticket, title: &str, text: &str, url: &str) -> bool {
+    let is_open = java(|env, class| {
         let title = env.new_string(title)?;
         let (text, url) = (env.new_string(text)?, env.new_string(url)?);
         env.call_static_method(
@@ -112,7 +114,12 @@ pub(crate) fn share(title: &str, text: &str, url: &str) -> bool {
         )?
         .z()
     })
-    .unwrap_or(false)
+    .unwrap_or(false);
+    if is_open {
+        // What becomes of it isn't told.
+        arrive(Arrival::Answer(ticket, Answer::Shared(Sharing::Shared)));
+    }
+    is_open
 }
 
 /// What Java has thrown, as a problem of a request.

@@ -2,13 +2,11 @@
 //! is compared by `std.rs`.
 
 use mosaic_base::Span;
-use mosaic_c::code::Fun;
-use mosaic_c::code::value::Val;
-use mosaic_c::{Cx, Host, Options, Target};
+use mosaic_c::{Options, Target};
 use mosaic_check::Project;
-use mosaic_ir::mono::{MonoOptions, mono, mono_with};
+use mosaic_ir::mono::mono;
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{CellId, Expr, ExprKind, FuncBody, FuncId, Optimize, Program, Test};
+use mosaic_ir::{FuncId, Optimize, Program, Test};
 
 /// The C of a finished program that prints one text, whose numbers can't be known before it runs.
 fn made(text: &str, languages: &[&str]) -> String {
@@ -17,7 +15,7 @@ fn made(text: &str, languages: &[&str]) -> String {
     );
     let project = Project::single("app.mos", source);
     let checked = mosaic_check::check(&project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -73,43 +71,16 @@ fn a_program_can_have_all_languages() {
     assert!(text.contains("uint8_t text["));
 }
 
-/// Reads any cell as the fact `locale`.
-struct Here;
-
-impl Host for Here {
-    fn expr<'p>(&self, fun: &mut Fun<'_, 'p>, e: &'p Expr) -> Option<Val> {
-        matches!(e.kind, ExprKind::Cell(_)).then(|| fun.locale_here(e.ty))
-    }
-}
-
 #[test]
-fn the_host_can_ask_for_the_locale_of_the_system() {
-    let source = "func here(locale: Locale) -> Locale = locale\n";
+fn a_component_can_ask_for_the_locale_of_the_system() {
+    let source = "component App {\n  consume locale\n  Text(locale.tag)\n}\n";
     let project = Project::single("app.mos", source);
     let checked = mosaic_check::check(&project);
     assert!(checked.is_ok(), "{:?}", checked.diagnostics);
-    let keep = MonoOptions {
-        keep_all: true,
-        ..MonoOptions::default()
-    };
-    let mut program = mono_with(checked.program, &keep).expect("a program that ends");
-    let here = {
-        let mut funcs = program.funcs.iter_enumerated();
-        funcs
-            .find(|(_, f)| f.name == "here")
-            .expect("it is there")
-            .0
-    };
-    let FuncBody::Expr(body) = &mut program.funcs[here].body else {
-        panic!("it has a body");
-    };
-    body.kind = ExprKind::Cell(CellId(0));
     let target = Target::parse("x86_64-linux-gnu").expect("a target");
-    let mut options = Options::release(target, Optimize::Balanced);
-    options.exports = vec![here];
-    let roots = |_: &Cx| (vec![here], Vec::new());
-    let output = mosaic_c::generate_with(&program, project.sources(), &options, &Here, roots);
-    assert!(output.problems.is_empty(), "{:?}", output.problems);
+    let options = Options::release(target, Optimize::Balanced);
+    let output = mosaic_c::whole::translate(checked.program, project.sources(), &options, None);
+    let output = output.expect("a program");
     let text: String = output.files.iter().map(|file| file.text.as_str()).collect();
     assert!(text.contains("{mos_locale_here(MOS_STR("), "{text}");
 }

@@ -15,7 +15,7 @@ use super::trace::Log;
 use crate::exec::is_same;
 use crate::instance::{Due, Flags, GIVEN, Scope};
 use crate::plan::{CompPlan, Dep, Environment, Readers};
-use crate::value::identical;
+use crate::value::identical_in;
 use crate::{Trap, Value};
 
 /// Counts changes.
@@ -72,7 +72,7 @@ impl Changes {
         let slot = &block.cells[index as usize];
         let old = {
             let mut place = slot.value.borrow_mut();
-            if is_same(&place, &value) {
+            if is_same(&place, &value, || block.is_opaque(index)) {
                 return;
             }
             std::mem::replace(&mut *place, value)
@@ -297,7 +297,7 @@ impl Runtime {
     /// Sets a cell of a block or instance while views are updated or made. True if the value is another one.
     pub(crate) fn replace(&self, scope: &Rc<Scope>, index: u16, value: Value) -> bool {
         let slot = &scope.cells[index as usize];
-        if identical(&slot.value.borrow(), &value) {
+        if identical_in(scope.is_opaque(index), &slot.value.borrow(), &value) {
             return false;
         }
         let old = slot.value.replace(value);

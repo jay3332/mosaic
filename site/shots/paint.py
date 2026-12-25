@@ -100,6 +100,8 @@ def paint(job, painter, out, work):
     done.parent.mkdir(parents=True, exist_ok=True)
     part = done.with_suffix(".part")
     image.save(part, format="WEBP", lossless=True, quality=100, method=4)
+    # A picture that is full of noise, as the ray tracer paints it, is stored like a photograph.
+    if part.stat().st_size * 5 > image.width * image.height: image.save(part, format="WEBP", quality=85, method=6)
     os.replace(part, done)
     return f"{file} {image.width}x{image.height}, {done.stat().st_size:,} bytes", True
 

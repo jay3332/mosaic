@@ -37,19 +37,24 @@ test "stops at the last page" {
 mosaic test
 ```
 
+`mosaic test` is being written. Until it is there, `mosaic check` finds mistakes in the code of a test, but doesn't run it.
+
 - `render App()` makes the component, on a screen that nobody sees.
 - `view.find(.button, "Read")` looks for a button with this name, the way a person would. If there is none, or more than one, the test fails and lists what there is.
 - `expect` says what must be true. If it isn't, you see both sides of the comparison.
 
-Since a test looks for things by their role and name, it goes on working when you change the layout or the colors. And if it can't find a button, somebody with a screen reader can't either.
+Since a test looks for things by their role and name, it goes on working when you change the layout or the colors. And if it can't find a button, somebody with a screen reader can't either. `mosaic tree` shows the role and the name of everything on the screen.
 
 | On the screen | On a view that was found |
 |---|---|
 | `find(role, name)`, `find_all(role)`, `has(role, name)` | `click()`, `double_click()`, `type("…")`, `hover()`, `drag(by)` |
 | `text`, everything that can be read | `text`, `value`, `label` |
 | `press(.enter)`, `type("…")`, `shortcut("s")` | `checked`, `selected`, `disabled`, `focused` |
-| `spoken`, what is read aloud | `bounds`, where it is |
-| `events`, what it told its parent | |
+| `spoken`, what is read aloud | `bounds`, where it is without motion |
+| `events`, what it told its parent | `shown`, how it is painted at this moment |
+| `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
+
+`mosaic docs TestView` and `mosaic docs Found` have the rest.
 
 ## What a component says
 
@@ -93,21 +98,22 @@ Why 5 and then 3, and not 4? The component only asks for a change. Nobody in the
 In a test no time passes, unless you say so. So a test for something that takes an hour is as fast as any other, and has the same result every time:
 
 ```mosaic
-const all = ["Emma", "Dune", "Kindred", "Beloved"]
+const titles = ["Emma", "Dune", "Kindred", "Beloved"]
+
+async func search(words: string) -> List<string> needs { clock } {
+  if words == "" { return titles }
+  await clock.sleep(300ms)
+  return titles.filter(title => title.lower().contains(words.lower()))
+}
 
 export component Search {
   consume clock
   state query = ""
-  state found = all
+  async computed found = search(query)
 
   Column(pad: space.xl, gap: space.md) {
     SearchField(value: bind query)
-    for title in found { Text(title) }
-  }
-
-  watch query {
-    await clock.sleep(300ms)
-    found = all.filter(title => title.lower().contains(query.lower()))
+    for title in found.value ?? [] { Text(title) }
   }
 }
 
@@ -126,6 +132,34 @@ test "searches when nobody types any more" {
 `TestClock` is a clock that you move by hand. `with { clock }` gives it to the component in place of the real one. That works because time is a [service](10-shared-state.md), like everything that comes from outside.
 
 `clock.advance(1h)` lets an hour pass as it does while somebody watches: whatever happens every minute happens sixty times. `clock.skip(1h)` is what a program notices of a computer that has slept: an hour has passed at once, and whatever slept goes on a single time. Try your timer with both.
+
+Things that move are at their end at once in a test, so it never has to wait for an animation. To look at one on its way, ask for `motion: true`:
+
+```mosaic
+export component Notice {
+  state is_open = true
+
+  if is_open {
+    Column(id: "notice", exit: Transition(opacity: 0%, motion: linear(200ms))) {
+      Text("Saved")
+      Button(on click => is_open = false) { "Close" }
+    }
+  }
+}
+
+test "fades away" {
+  let clock = TestClock()
+  let view = render Notice() with { clock, motion: true }
+  let notice = view.by_id("notice")
+  view.find(.button, "Close").click()
+  clock.advance(100ms)
+  expect notice.shown.opacity > 40% && notice.shown.opacity < 60%
+  view.settle()
+  expect view.text == ""
+}
+```
+
+`shown` is how a view is painted at this moment: its `box`, `opacity`, `scale` and `rotate`. `settle` lets time pass until nothing moves any more. And `drag(by: Point(80px, 0px), over: 160ms)` is a hand that takes its time, so what it lets go of has a speed.
 
 ## Without a network
 
@@ -172,7 +206,37 @@ test "says when there is no connection" {
 
 `FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough.
 
-You need this for what is outside of the program. Storage, files and the clipboard are empty at the beginning of each test, and nothing of them stays, so a test never touches those of your computer.
+Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
+
+## What was kept the last time
+
+Storage, files and the clipboard need no other service. A test has its own, which are empty at the beginning and gone at the end, so it never touches those of your computer. If the program should find something there, put it in before `render`:
+
+```mosaic
+struct Book { title: string }
+
+export component Shelf {
+  consume storage
+  state books = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+
+  Column(pad: space.xl, gap: space.md) {
+    for book in books { Text(book.title) }
+    Button(disabled: books.is_empty, on click => books = []) { "Remove all" }
+  }
+
+  watch books { storage.set("books", json.encode(books)) }
+}
+
+test "still has the books of yesterday" {
+  storage.set("books", json.encode([Book(title: "Emma")]))
+  let view = render Shelf()
+  expect view.text.contains("Emma")
+  view.find(.button, "Remove all").click()
+  expect storage.get("books") == "[]"
+}
+```
+
+A test may use services directly, without `consume`.
 
 Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`.
 
@@ -204,15 +268,13 @@ test "the note is still there" {
 
 A view that you have found before is gone after it. Find it again.
 
-Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
-
 ## Other sizes
 
 `render App() at (390px, 844px)` makes a screen of the size of a phone. If there are services too, they come first: `render App() with { clock } at (390px, 844px)`. Without a size it is 1280 by 800.
 
 ## What not to test
 
-- **Not the look.** `mosaic diff` compares pictures and layout with the last version that you saved in Git, and shows what has changed. A test for "the title is 28 pixels high" only says that you have written 28.
+- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff`, which is being written too, compares pictures and layout with the last version in Git, and shows what has changed.
 - **Not every line.** Test what the program promises to people.
 
 Some promises can't be tested, because there are too many cases: "no text sticks out, at any width". They can be *proved*, and that is the next chapter.

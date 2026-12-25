@@ -100,7 +100,7 @@ pub(crate) struct Inst {
     /// They are known.
     pub is_sized: Cell<bool>,
     pub size_changed: Cell<u64>,
-    /// The number of the frame in which it heard of another size last. See [`crate::Runtime`]'s `frame_count`.
+    /// The number of the frame in which it heard of another size than its first last. See [`crate::Runtime`]'s `frame_count`.
     pub resized_in: Cell<u64>,
     /// When the code that draws or places ran last.
     pub looked: Cell<u64>,
@@ -344,6 +344,12 @@ impl Scope {
         &at.cells[index as usize]
     }
 
+    /// Whether the value of a cell can have functions or views in it.
+    pub(crate) fn is_opaque(&self, index: u16) -> bool {
+        let cell = self.plan.cells[self.block][index as usize];
+        self.plan.opaque.contains(cell.index())
+    }
+
     /// The block instance around it that belongs to a block of the source, which it is itself in or directly.
     pub(crate) fn at_block(self: &Rc<Self>, block: BlockId) -> &Rc<Self> {
         let mut at = self;
@@ -553,12 +559,12 @@ impl Level {
         })
     }
 
-    /// What the implementations see that nobody provides, and where they are kept.
-    pub(crate) fn defaults(&self) -> (Rc<Self>, Rc<RefCell<Vec<Entry>>>) {
+    /// Where the implementations and values are kept that nobody provides, and the level that has them.
+    pub(crate) fn defaults(&self) -> (&Self, &Rc<RefCell<Vec<Entry>>>) {
         let mut level = self;
         loop {
             match (&level.defaults, level.around.as_deref()) {
-                (Some(defaults), _) => return (level.hiding(None), defaults.clone()),
+                (Some(defaults), _) => return (level, defaults),
                 (None, Some(around)) => level = around,
                 (None, None) => unreachable!("every place is inside of what the program provides"),
             }
@@ -573,12 +579,8 @@ impl Level {
         }
     }
 
-    /// The same for the implementation of one of its services.
-    pub(crate) fn without(&self, service: ServiceId) -> Rc<Self> {
-        self.hiding(Some(service))
-    }
-
-    fn hiding(&self, hidden: Option<ServiceId>) -> Rc<Self> {
+    /// The same level for the implementation of one of its services, or for one that nobody provides.
+    pub(crate) fn hiding(&self, hidden: Option<ServiceId>) -> Rc<Self> {
         Rc::new(Self {
             around: self.around.clone(),
             entries: self.entries.clone(),

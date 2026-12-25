@@ -90,6 +90,7 @@ impl<'a> Checker<'a> {
             ("Ratio", TypeTable::RATIO),
             ("ByteSize", TypeTable::BYTES),
             ("View", TypeTable::VIEW),
+            (crate::language::NAME, TypeTable::STR),
             ("ViewFacts", TypeTable::VIEW_REF),
         ] {
             add(name, TypeDef::Plain(ty));
@@ -369,7 +370,13 @@ impl<'a> Checker<'a> {
             return;
         }
         if !self.modules[module].is_std {
-            self.check_reserved(name);
+            let reported = self.diagnostics.len();
+            if self.check_reserved(name) && matches!(def, Def::Type(_)) {
+                // It would be the name of a value.
+                for diagnostic in &mut self.diagnostics[reported..] {
+                    diagnostic.fixes.clear();
+                }
+            }
         }
         let entry = Entry {
             def,
@@ -389,6 +396,10 @@ impl<'a> Checker<'a> {
             }
             return;
         }
+        // `app.duplicate` says it.
+        if self.is_app(def) && self.is_app(old.def) {
+            return;
+        }
         self.report(
             Diagnostic::error(
                 "name.duplicate",
@@ -400,6 +411,13 @@ impl<'a> Checker<'a> {
             )
             .label(old.span, "the first one is here"),
         );
+    }
+
+    fn is_app(&self, def: Def) -> bool {
+        match def {
+            Def::Other(id) => matches!(self.others[id].item.kind, ItemKind::App(_)),
+            _ => false,
+        }
     }
 
     fn is_template(&self, def: Def) -> bool {
@@ -902,7 +920,9 @@ impl<'a> Checker<'a> {
 /// Whether a name always means a built-in type.
 pub(crate) fn is_reserved(name: Symbol) -> bool {
     static NAMES: LazyLock<Set<Symbol>> = LazyLock::new(|| {
-        let others = ["image", "int8", "int16", "uint16", "uint32", "uint64"];
+        let others = [
+            "float2", "float3", "float4", "image", "int8", "int16", "uint16", "uint32", "uint64",
+        ];
         let names = RESERVED.iter().map(|(name, _)| *name).chain(others);
         let lower = names.filter(|n| n.starts_with(|c: char| c.is_ascii_lowercase()));
         lower.map(Symbol::new).collect()

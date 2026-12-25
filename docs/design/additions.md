@@ -702,7 +702,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 - JSON: `names: .camel` (also `.kebab`, `.pascal`) for `json.encode` and `json.decode` (89); a type `Json` for any value, with `null` in it, which also answers how to send one (92); `Instant`, `Date` and `Time` are texts as everybody writes them, `"2026-12-25T09:30:00.250Z"`, with `parse` and `iso` (91).
 - `Regex` (90): written in Mosaic, so that it is the same everywhere and costs nothing where it isn't used. Its time is linear in the text. `Regex.parse(text)` gives an error with a place for people, and `matches`, `find`, `find_all`, `replace` and `split` do the rest. A pattern that is written out is checked when the program is.
-- `image.pixels(width: 2, bytes)`: four bytes for each pixel, red, green, blue and alpha, not multiplied (132). `Font` has `ligatures: bool`, which `font.code` turns off (135). `Path.parse("M10 0…")` (99).
+- `image.pixels(bytes, width: 2)`: four bytes for each pixel, red, green, blue and alpha, not multiplied (132). `Font` has `ligatures: bool`, which `font.code` turns off (135). `Path.parse("M10 0…")` (99).
 - `text.cells`, the width in a terminal (45). `trim_start`, `trim_end` (139). `list.swap(i, j)` (100). `wrapping_…` for all whole numbers, and `sqrt`, `abs` and the others for `float32`, whose `min(x, 0.5)` works (129, 139). `sin` and `cos` are exact at multiples of 30deg, `tan` at those of 45deg (139).
 - `router.back(to: "/")` (137). `share.send` gives `.shared`, `.copied` or `.cancelled` (138). `files.write(…, overwrite: false)` with `FileError.already_exists` (100). `files.changed(path)` and `storage.changed(key)`, which end with the next change by somebody else (134, 97).
 - `Found.find` and `find_all` look inside of what was found (98).
@@ -818,7 +818,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 - Names in the type of a function: `cell: (left: T, right: T, at: int) -> R` (156). They mean nothing to the checker, and are shown by `mosaic docs` and in editors.
 - **The last moment** (150): `on stop(problem) { … }` in the `app`. It runs once after the program has stopped, before the window closes, with the states as the stopped code left them. It can read services and write with `files` and `storage`, and nothing else in the program runs any more. It isn't `async`, and if it stops too, that is the end. On the web, the page then shows what it shows today. Chapter 1 stays true: nobody can catch a stop. The guide gets a page about data from outside: `max(n, 1)` before a division, `int.from`, and a test with broken files.
 - **Kernels that read anywhere** (148): a list that is one value for all items is a buffer, and `field[at - 1]` reads it. This is what Metal, WGSL and CUDA have. An index outside of the list stops the program, as everywhere. On a card, the read gives 0, a flag is set, and the program stops when the results come back. A card without such buffers (WebGL 2) leaves the work to the processor.
-- **`pixel` reads pictures** (149): `picture.at(x, y)` for a property of the type `image`, with parts of its width and height, smooth between the pixels, and `smooth: false` for cells. `image.pixels` also takes a `List<float32>`, one number for each pixel, which `picture.value(x, y)` reads: for heat maps, terrains, sound, and light that is brighter than white.
+- **`pixel` reads pictures** (149): `picture.at(x, y)` for a property of the type `image`, with parts of its width and height, smooth between the pixels, and `smooth: false` for cells. `image.values(numbers, width: 2)` makes a picture of a `List<float32>`, one number for each pixel, which `picture.value(x, y)` reads: for heat maps, terrains, sound, and light that is brighter than white.
 
 **Events**
 
@@ -896,7 +896,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 9. **Caret and selection of a field** (medium): `selection: bind selection` on `TextInput`, for mentions and smileys. Positions count scalar values like `slice`, and are always between two clusters.
 10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
-11. **Choosing several rows** (medium): a value `Chosen<K>` with keys, for `Table`, `Tree` and `RowList`: click, Shift, arrows, long press.
+11. **Choosing several rows of a `Tree`** (small), as `RowList`, `Table` and `TileList` do it ([21](#21-what-the-third-round-of-the-look-asked-for)). To assistive technology, a property that says that several can be chosen.
 12. **HTTP that lasts** (medium): `await http.send(request, part: bytes => …)`. A socket is an instance of a service, `provide socket = Socket(url) { … }`, with `send`, `next` and `connected`. No handles in states.
 13. **`InputKind`** (small): user name, street, postal code, city, country, card. Without `username`, password managers guess.
 14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
@@ -913,3 +913,47 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 22. Paste of pictures and files; pinch and zoom; facts of a page for search engines; `secrets` in the system's keychain; signing in; `History<T>` for undo; pictures and PDF of a view, and printing.
 
 **Left out on purpose.** Keeping whole pages alive in `Router`: their data would be old when one comes back, and [9](#9-scrolling-to-a-place) brings back the place. `bind` into a part of a property: two of them in one handler would lose the first change. A stream type: `state`, an async function that gives the next one, and one that ends when it is over do it all. Widgets, watches, trays, shortcuts for the whole system, sensors and vibration: packages over `extern`, because no two systems have the same.
+
+## 21 What the third round of the look asked for
+
+Ten more screens and all pictures of the site, painted with the new library ([`local/look.md`](../work/local/look.md), L 28 to L 63).
+
+**Rules that change**, for all runtimes:
+
+| | Rule | Why |
+| --- | --- | --- |
+| A word that is too long (L 28) | A text is never wider than the room that it gets. A word that doesn't fit breaks where its language allows a hyphen, if `hyphens` is on, and otherwise between any two letters. The least width that a row counts with stays that of the longest word. In CSS: `overflow-wrap: break-word` and `max-width: 100%` | German compounds and addresses otherwise stick out of narrow columns, and nobody notices before a user does |
+| Limits in percent (L 30) | `min_width`, `max_width`, `min_height` and `max_height` take what `width` and `height` take: `max_width: 50%` | It was refused for no reason |
+| `max_lines: 0` (L 29) | Means "as many as needed", also with `overflow: .ellipsis` | It says so |
+| Where a layer stands (L 30) | `Layer(gap: -8px)` lays it 8px over its view, in all runtimes. The `gap` of what lays out children can't be negative | The web did it, the scene took it as 0 |
+| Arrow keys in a grid (L 32) | `focus_group: .both` goes to what is next in the direction of the arrow, by where things are on the screen, and not by their order | A calendar, a plan of seats, a grid of tiles |
+| Who has the last word about the focus (L 54) | A layer that closes gives the focus back, unless the program has moved it since the layer began to close: then `focus.to` counts | It worked only from a `watch` |
+| `href: "#part"` (L 45) | Goes to the view with `id: "part"` in the same page and scrolls to it, as on the web. `scroll.to("part")` does it from code (L 41). A name that no view has is an error where the checker sees all of them, as for routes | Lists of contents are in every long page |
+
+**Added:**
+
+- `child.least_width` in a `layout`: how narrow a child can be without cutting anything off (L 31). `Bar` stops guessing.
+- In tests (L 47, 48, 51): `view.address` and `view.go("/a/b")`, as somebody does it with the address bar; the clipboard's shortcuts, with a clipboard that belongs to the test; `alt:` for keys; `find(.button, "Remove", at: 1)`; a stand-in for `log`. The tree of a failed test writes spaces that aren't ordinary as `\u{2009}`, and a search that fails only because of them says so (L 49).
+- `expect` in a function outside of a `test` (L 38). Only tests and functions of the same kind can call it. A function that only calls `panic` isn't unused code.
+- `mosaic test` compares each `kernel` that has an `impl` with its `reference`, for a hundred random inputs, and `mosaic explore` for as many as there is time (L 63).
+- `data.size: ByteSize`, which can be compared with `10mb`, and `b` as a unit (L 58).
+
+**Corrections:** a button that is busy keeps its name and says that it is busy apart from it; `spoken` leaves out empty groups and doesn't say a `label` twice (L 50); the runner prints mistakes as `mosaic check` does (L 52); `mosaic explain turn.endless`, and the message names the step and the view (L 43); `Scene::problems` knows that what is behind an open dialog can't be reached, and that `clip` cuts off (L 60); what does nothing is a warning: `label` on something inside of a button, `value_text` on a field for text, `theme:` on a view (L 45). A `Badge` never cuts off its text.
+
+**Letters that Inter changes** (L 62): "5x5" becomes "5×5" and "->" an arrow. The library's copy of Inter comes without these replacements. Whoever wants them loads the font as it is.
+
+**Messages:** L 33 to L 37, 44, 46, 55, 58 and 61, as they are described there. A type of one's own that hides a component of the library stays allowed, and each message about it says so (L 37).
+
+**For the library:** amounts of money; days with rooms as columns. One and many ("1 answer", "2 answers") belongs to `Words` ([`languages.md`](languages.md)), and reading a number in the user's form too (L 57).
+
+**In the library:** choosing several of many, a countdown, a viewer for photos and steps with numbers. The rules, so that others follow them:
+
+- `chosen: bind picked` is a `Set<string>` of keys, on `RowList`, `Table`, `TileList` and `Tree`, where an open folder and what is in it are chosen each for itself. What is chosen is `checked`, and has a box. The one that is open stays `selected`, and both can be used at the same time.
+- A press on the box changes one. Where a press on the row opens nothing, it changes the row too. Shift takes everything from the last one that was changed. Shift and an arrow key take one more, or give one back on the way back. Space changes one, Control or Command and A choose all, and Escape lets go of all.
+- The box at the head of a table chooses the rows that are shown. Keys of rows that are filtered away stay chosen, so a program that filters decides what happens with them.
+- `SelectionBar` takes the place of what stands above the list as long as something is chosen. It has the same height, so that nothing jumps.
+- `TileList` shows its boxes under the pointer, on a touch screen, and as long as something is chosen.
+- `Countdown` reckons from the moment that it goes to, so it is never late. It says aloud what is left only at a few marks, and not each second.
+- `PhotoViewer` has the colors of the app and isn't always dark. `theme: BaseDark` makes it so.
+
+**Not changed:** `mosaic fmt` still writes one argument on each line when a call doesn't fit into 110 columns (L 39). Four short arguments on six lines are easier to compare than a line that breaks in the middle, and one rule for all is worth more than the lines.

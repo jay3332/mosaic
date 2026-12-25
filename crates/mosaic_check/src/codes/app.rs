@@ -74,7 +74,7 @@ app Greeter {
     error(
         "app.setting",
         "The app has no such setting",
-        "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
+        "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
         r#"
 component Hello { Text("Hello") }
 
@@ -316,6 +316,29 @@ test "adds" { expect 2 + 2 == 4 }
         r#"
 test "adds small numbers" { expect 1 + 1 == 2 }
 test "adds larger numbers" { expect 2 + 2 == 4 }
+"#,
+    ),
+    error(
+        "test.motion",
+        "Motion without a clock that the test can move",
+        "In a test, whatever moves is at its end at once. With `motion: true` it takes its time, and that only passes when the test says so: with `clock.advance`, `settle`, or `drag` with `over`.",
+        r#"
+component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
+
+test "comes in" {
+  let view = render Hello() with { motion: true }
+  expect view.text == "Hello"
+}
+"#,
+        r#"
+component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
+
+test "comes in" {
+  let clock = TestClock()
+  let view = render Hello() with { clock, motion: true }
+  clock.advance(100ms)
+  expect view.text == "Hello"
+}
 "#,
     ),
     error(

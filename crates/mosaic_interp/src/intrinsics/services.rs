@@ -26,6 +26,10 @@ pub(super) const TABLE: &Table = &[
         "clipboard.write_text",
         Later(|cx, a| Ok(Wait::Done(cx.platform().copy_text(a[0].as_str()).into()))),
     ),
+    (
+        "files.changed",
+        Later(|_, a| wait(Request::FileChanged(path(a)), changed)),
+    ),
     ("files.choose", Later(choose)),
     (
         "files.list",
@@ -49,17 +53,9 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "files.write",
-        Later(|_, a| {
-            wait(
-                Request::WriteFile(path(a), a[1].as_str().as_bytes().to_vec()),
-                nothing,
-            )
-        }),
+        Later(|_, a| write(a, a[1].as_str().as_bytes().to_vec())),
     ),
-    (
-        "files.write_bytes",
-        Later(|_, a| wait(Request::WriteFile(path(a), bytes(&a[1])), nothing)),
-    ),
+    ("files.write_bytes", Later(|_, a| write(a, bytes(&a[1])))),
     ("focus.clear", act!(|cx, _a| cx.focus(None))),
     (
         "focus.to",
@@ -76,6 +72,10 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, _| Ok(cx.platform().random().into())),
     ),
     ("share.send", Later(share)),
+    (
+        "storage.changed",
+        Later(|_, a| wait(Request::StoredChanged(path(a)), changed)),
+    ),
     (
         "storage.get",
         Now(|cx, a| Ok(cx.platform().stored(a[0].as_str()).map(Value::Str).into())),
@@ -106,6 +106,15 @@ pub(super) const TABLE: &Table = &[
 
 fn wait(request: Request, finish: Finish) -> Result<Wait> {
     Ok(Wait::Operation(request, finish))
+}
+
+fn write(args: &[Value], data: Vec<u8>) -> Result<Wait> {
+    let request = Request::WriteFile {
+        path: path(args),
+        data,
+        overwrite: args[2].as_bool(),
+    };
+    wait(request, nothing)
 }
 
 fn path(args: &[Value]) -> Str {
@@ -195,13 +204,14 @@ fn response(answer: std::result::Result<HttpResponse, HttpFailure>) -> Value {
     }
 }
 
-/// The `Result` of something with a file. The cases of `FileError` are `not_found`, `denied` and `failed`.
+/// The `Result` of something with a file. The cases of `FileError` are `not_found`, `denied`, `failed` and `already_exists`.
 fn file<T>(answer: std::result::Result<T, FileFailure>, value: impl FnOnce(T) -> Result) -> Result {
     match answer {
         Ok(content) => value(content),
         Err(FileFailure::NotFound) => Ok(Value::error(Value::case(0, []))),
         Err(FileFailure::Denied) => Ok(Value::error(Value::case(1, []))),
         Err(FileFailure::Other(message)) => Ok(failed(&message)),
+        Err(FileFailure::AlreadyExists) => Ok(Value::error(Value::case(3, []))),
     }
 }
 
@@ -231,6 +241,13 @@ fn nothing(_: &mut Cx<'_>, answer: Answer) -> Result {
         wrong(&answer)
     };
     file(answer, |()| Ok(Value::ok(Value::Void)))
+}
+
+fn changed(_: &mut Cx<'_>, answer: Answer) -> Result {
+    match answer {
+        Answer::Changed => Ok(Value::Void),
+        other => wrong(&other),
+    }
 }
 
 fn names(_: &mut Cx<'_>, answer: Answer) -> Result {
@@ -284,5 +301,11 @@ fn notify(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
 
 fn share(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     let [text, title, url] = [0, 1, 2].map(|i| args[i].as_str().clone());
-    wait(Request::Share { text, title, url }, agreed)
+    wait(
+        Request::Share { text, title, url },
+        |_, answer| match answer {
+            Answer::Shared(how) => Ok(Value::case(how as u32, [])),
+            other => wrong(&other),
+        },
+    )
 }

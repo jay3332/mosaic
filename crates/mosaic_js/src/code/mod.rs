@@ -5,6 +5,7 @@
 //! its value. Who asks for several values uses [`Gen::values`], which keeps their order when a later one has statements.
 
 mod call;
+mod calls;
 mod constants;
 mod equal;
 mod expr;
@@ -21,11 +22,13 @@ mod stmt;
 mod tasks;
 mod testing;
 mod types;
-mod views;
+mod view;
 
 use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
+use mosaic_ir::const_intrinsics::JsonNames;
+use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
@@ -129,19 +132,31 @@ pub struct Gen<'p> {
     funcs: HashMap<FuncId, Var>,
     globals: HashMap<GlobalId, constants::Place>,
     helpers: HashMap<(Helper, TyId), Var>,
+    /// Types that stand in JSON in a way of their own.
+    json_forms: JsonForms,
+    /// How the JSON that is made or read now has its names.
+    names: JsonNames,
     todo: VecDeque<Todo>,
+    /// The next block waits at its end for the removal of the instance.
+    parks: bool,
     /// Finished items, sorted later.
     items: Vec<(Order, Item)>,
     /// Packages that foreign functions come from.
     packages: HashMap<Symbol, Var>,
     tasks: tasks::Facts,
     members: members::Facts,
+    /// What is read of services.
+    services: calls::Calls,
     /// The implementation of each service where nothing else is provided.
     defaults: Defaults,
     /// The languages of the program, if something needs them.
     speech: Option<locale::Speech>,
     /// Functions that make services.
     makers: HashMap<CompId, Var>,
+    /// Functions that make them with the default values of their properties.
+    default_makers: HashMap<CompId, Var>,
+    /// What is known about views.
+    views: view::Views<'p>,
     /// What the program needs and nobody generates yet.
     pub missing: Vec<Missing>,
     /// How many constants there are at the top.
@@ -177,13 +192,13 @@ enum Helper {
     /// A text for a key.
     Key,
     /// A value as JSON.
-    Write,
+    Write(JsonNames),
     /// A value from JSON.
-    Read,
+    Read(JsonNames),
     /// The name of a key in JSON.
-    WriteKey,
+    WriteKey(JsonNames),
     /// A key from its name in JSON.
-    ReadKey,
+    ReadKey(JsonNames),
     /// A text for people, when a test fails.
     Show,
     /// An object for a foreign function.
@@ -196,6 +211,7 @@ enum Todo {
     Func(FuncId),
     Helper(Helper, TyId),
     Service(CompId),
+    Component(CompId),
 }
 
 /// What is known while a function or code is generated.
@@ -216,6 +232,8 @@ struct Body<'p> {
     defers: u32,
     /// In an expression that needs no statements, so nothing in it has to be asked for that.
     is_simple: bool,
+    /// It runs at any time, and not only while views are made or updated. So what views have computed can be out of date.
+    is_later: bool,
     /// Cells that code can see, by their numbers in the component.
     cells: members::Cells,
 }
@@ -262,6 +280,7 @@ impl Body<'_> {
             first: Vec::new(),
             defers: 0,
             is_simple: false,
+            is_later: false,
             cells: members::Cells::default(),
         }
     }
@@ -282,13 +301,19 @@ impl<'p> Gen<'p> {
             funcs: HashMap::new(),
             globals: HashMap::new(),
             helpers: HashMap::new(),
+            json_forms: JsonForms::of(program),
+            names: JsonNames::Same,
             todo: VecDeque::new(),
+            parks: false,
             items: Vec::new(),
             packages: HashMap::new(),
             tasks: tasks::Facts::of(program, &defaults),
             members: members::Facts::of(program),
+            services: calls::Calls::of(program),
             speech: None,
             makers: HashMap::new(),
+            default_makers: HashMap::new(),
+            views: view::Views::default(),
             defaults,
             missing: Vec::new(),
             count: 0,
@@ -309,6 +334,8 @@ impl<'p> Gen<'p> {
             return Err(self.missing);
         }
         self.add_languages();
+        // Other constants can be made of themes.
+        self.script.items.splice(0..0, self.views.take_themes());
         self.runtime.link(&mut self.script);
         if self.options.is_release() {
             crate::small::make_small(&mut self.script);
@@ -318,6 +345,20 @@ impl<'p> Gen<'p> {
 
     /// Generates everything that is used and wasn't generated yet.
     pub fn finish(&mut self) {
+        loop {
+            self.finish_todo();
+            if !self.finish_themes() {
+                break;
+            }
+        }
+        self.items.sort_by_key(|(order, _)| *order);
+        let items = std::mem::take(&mut self.items);
+        self.script
+            .items
+            .extend(items.into_iter().map(|(_, item)| item));
+    }
+
+    fn finish_todo(&mut self) {
         while let Some(next) = self.todo.pop_front() {
             match next {
                 Todo::Func(id) => {
@@ -342,6 +383,7 @@ impl<'p> Gen<'p> {
                     };
                     self.items.push((Order::Helper(var.0), item));
                 }
+                Todo::Component(comp) => self.finish_component(comp),
                 Todo::Service(comp) => {
                     let value = self.service(comp);
                     let item = Item {
@@ -354,11 +396,6 @@ impl<'p> Gen<'p> {
                 }
             }
         }
-        self.items.sort_by_key(|(order, _)| *order);
-        let items = std::mem::take(&mut self.items);
-        self.script
-            .items
-            .extend(items.into_iter().map(|(_, item)| item));
     }
 
     // Variables
@@ -469,10 +506,10 @@ impl<'p> Gen<'p> {
             Helper::Same => "same",
             Helper::Compare => "compare",
             Helper::Key => "keyOf",
-            Helper::Write => "write",
-            Helper::Read => "read",
-            Helper::WriteKey => "nameOf",
-            Helper::ReadKey => "readKey",
+            Helper::Write(_) => "write",
+            Helper::Read(_) => "read",
+            Helper::WriteKey(_) => "nameOf",
+            Helper::ReadKey(_) => "readKey",
             Helper::Show => "show",
             Helper::Give => "give",
             Helper::Take => "take",
@@ -490,10 +527,10 @@ impl<'p> Gen<'p> {
             Helper::Same => self.equality(ty, equal::Relation::Same),
             Helper::Compare => self.comparison(ty),
             Helper::Key => self.key_function(ty),
-            Helper::Write => self.json_writer(ty),
-            Helper::Read => self.json_reader(ty),
-            Helper::WriteKey => self.json_key_writer(ty),
-            Helper::ReadKey => self.json_key_reader(ty),
+            Helper::Write(names) => self.with_names(names, |g| g.json_writer(ty)),
+            Helper::Read(names) => self.with_names(names, |g| g.json_reader(ty)),
+            Helper::WriteKey(names) => self.with_names(names, |g| g.json_key_writer(ty)),
+            Helper::ReadKey(names) => self.with_names(names, |g| g.json_key_reader(ty)),
             Helper::Show => self.show_function(ty),
             Helper::Give => self.struct_giver(ty),
             Helper::Take => self.struct_taker(ty),
@@ -618,6 +655,7 @@ impl<'p> Gen<'p> {
             result,
             owner,
             cells,
+            is_later: true,
             ..Body::new()
         };
         let outer = std::mem::replace(&mut self.body, new);
@@ -670,6 +708,7 @@ impl<'p> Gen<'p> {
             reads: count_reads(code.locals.len(), &code.expr),
             owner: self.body.owner.clone(),
             cells: self.body.cells.clone(),
+            is_later: self.body.is_later,
             first: std::mem::take(&mut self.body.first),
             ..Body::new()
         };
@@ -711,7 +750,7 @@ impl<'p> Gen<'p> {
 
     /// The cell's variable.
     fn cell_value(&self, cell: CellId) -> js::Expr {
-        self.body.cells.read(cell)
+        self.body.cells.read_at(cell, self.body.is_later)
     }
 }
 

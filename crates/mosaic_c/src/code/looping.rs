@@ -67,6 +67,7 @@ impl<'p> Fun<'_, 'p> {
             }
             StmtKind::Assign(place, e) => self.assign(place, e),
             StmtKind::AssignOp(op, place, e) => self.assign_op(*op, place, e, stmt),
+            StmtKind::Expr(e) if self.starts_quietly(e) => {}
             StmtKind::Expr(e) => self.eval_to(e, &Dest::None),
             StmtKind::Return(value) => match value {
                 Some(value) => self.eval_to(value, &Dest::Return),
@@ -92,7 +93,7 @@ impl<'p> Fun<'_, 'p> {
                     scope.ends.push(End::Defer(body));
                 }
             }
-            StmtKind::Expect(e) => self.problem(e.span, "tests don't run in a compiled program"),
+            StmtKind::Expect(e) => self.expect(e),
         }
     }
 

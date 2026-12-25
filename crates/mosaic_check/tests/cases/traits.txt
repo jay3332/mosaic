@@ -259,3 +259,9 @@ func d<U: Hand>(start: () -> U) { start().press(1) }
 >>   note: a lambda can call it: `() => start.press(…)`
 >> assign.mutating 19:35 `start()`: `press` changes the value it is called on, and this is the result of an expression
 >>   note: only a `var`, a `state` or a part of one can change
+
+## a trait on a type of the library changes nothing in the library
+trait Scaled { func times(factor: float) -> Self  func plus(a: float, b: float) -> string }
+extend float: Scaled { func times(factor: float) -> float = self * factor  func plus(a: float, b: float) -> string = "" }
+const power = 3.0.pow(2.5)
+const own = 3.0.times(2.5)

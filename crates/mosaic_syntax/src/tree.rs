@@ -233,6 +233,7 @@ impl From<&Func> for Tree {
             .flag(func.is_async, "async")
             .flag(func.is_static, "static")
             .flag(func.is_mutating, "mutating")
+            .flag(func.is_private, "private")
             .flag(func.is_pure, "pure")
             .flag(func.is_intrinsic, "intrinsic")
             .with(&func.name)
@@ -274,6 +275,7 @@ impl From<&Param> for Tree {
 impl From<&Field> for Tree {
     fn from(field: &Field) -> Self {
         Tree::new("field")
+            .flag(field.is_private, "private")
             .with(&field.name)
             .docs(field.docs.as_ref())
             .with(&field.ty)
@@ -284,14 +286,22 @@ impl From<&Field> for Tree {
 impl From<&TypeMember> for Tree {
     fn from(member: &TypeMember) -> Self {
         match member {
-            TypeMember::Const(docs, c) => constant("const", c).docs(docs.as_ref()),
+            TypeMember::Const {
+                docs,
+                is_private,
+                decl,
+            } => constant("const", decl)
+                .flag(*is_private, "private")
+                .docs(docs.as_ref()),
             TypeMember::Computed {
                 docs,
+                is_private,
                 is_intrinsic,
                 name,
                 ty,
                 value,
             } => Tree::new("computed")
+                .flag(*is_private, "private")
                 .flag(*is_intrinsic, "intrinsic")
                 .with(name)
                 .docs(docs.as_ref())
@@ -410,7 +420,9 @@ impl From<&Member> for Tree {
             MemberKind::Spec(s) => s.into(),
             MemberKind::View(s) => Tree::new("view").with(s),
         };
-        tree.docs(member.docs.as_ref()).at(member.span)
+        tree.flag(member.is_private, "private")
+            .docs(member.docs.as_ref())
+            .at(member.span)
     }
 }
 
@@ -772,6 +784,7 @@ impl From<&Expr> for Tree {
             ),
             ExprKind::Tuple(parts) => Tree::new("tuple").all(parts),
             ExprKind::Paren(inner) => Tree::new("paren").with(&**inner),
+            ExprKind::Raw(text) => Tree::new("raw").with(&**text),
             ExprKind::Unary(op, inner) => Tree::new(match op {
                 UnaryOp::Not => "!",
                 UnaryOp::Neg => "neg",

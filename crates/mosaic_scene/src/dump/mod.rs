@@ -155,11 +155,7 @@ impl Scene {
             states: self.dump_states(ix, item),
             opacity: self.geometry().pose(ix, When::Now).opacity,
             scroll: scroll.filter(|scroll| scroll.most != Point::default()),
-            items: node.lazy().map(|lazy| {
-                let (first, count) = lazy.numbers();
-                let here = node.children.for_layout().len() as u32;
-                (first..first + here, count)
-            }),
+            items: node.lazy().map(|lazy| (lazy.ranges(), lazy.count())),
             events: {
                 let events = EventId::ALL.iter().copied();
                 let events = events.filter(|&event| node.listens(event));
@@ -206,8 +202,9 @@ impl Scene {
         say(node.is(Interaction::Hovered) && node.events != 0, "hovered");
         say(node.is(Interaction::Pressed) && node.events != 0, "pressed");
         say(node.layer().is_some_and(|layer| layer.modal), "modal");
-        say(node.look.clip, "clip");
+        say(node.layout.clip, "clip");
         say(crate::look::yes(&self.value(ix, PropId::Hidden)), "hidden");
+        say(node.is_inert(), "inert");
         say(node.has(Flags::LEAVING), "leaving");
         states
     }
@@ -250,8 +247,8 @@ pub struct Line {
     pub opacity: f32,
     /// How far it is scrolled, if there is more than what is on the screen.
     pub scroll: Option<Scrolled>,
-    /// For a list that only makes the items on the screen: which ones, and how many there are.
-    pub items: Option<(Range<u32>, u32)>,
+    /// For a list that only makes the items on the screen: which ones, in ranges that don't touch, and how many there are.
+    pub items: Option<(Vec<Range<u32>>, u32)>,
     /// Events that the program listens to.
     pub events: Vec<EventId>,
 }
@@ -314,7 +311,12 @@ impl fmt::Display for Line {
             scroll.write(&mut out);
         }
         if let Some((here, count)) = &self.items {
-            let _ = write!(out, " items {}..{} of {count}", here.start, here.end);
+            let _ = write!(out, " items ");
+            for (n, range) in here.iter().enumerate() {
+                let comma = if n == 0 { "" } else { ", " };
+                let _ = write!(out, "{comma}{}..{}", range.start, range.end);
+            }
+            let _ = write!(out, " of {count}");
         }
         for (n, event) in self.events.iter().enumerate() {
             out.push_str(if n == 0 { "  on " } else { ", " });

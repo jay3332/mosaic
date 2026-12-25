@@ -14,7 +14,7 @@ use crate::intrinsics::Wait;
 use crate::platform::{Answer, OperationId};
 use crate::stack::Saved;
 use crate::task::{Body, Pending, State, Task, Told};
-use crate::value::{identical, unchanged};
+use crate::value::{identical_in, unchanged};
 use crate::{Closure, Trap, Value};
 
 impl Runtime {
@@ -291,7 +291,7 @@ impl Runtime {
                 let mut watches = scope.inst().watches.borrow_mut();
                 let state = &mut watches[at];
                 state.seen = self.now.now();
-                if identical(&state.known, &value) {
+                if identical_in(watch.is_opaque, &state.known, &value) {
                     continue;
                 }
                 state.known = value;

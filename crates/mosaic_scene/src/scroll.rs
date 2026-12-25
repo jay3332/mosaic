@@ -26,8 +26,8 @@ pub(crate) struct ScrollNode {
     pub sticks: bool,
     /// It showed the end when its content was last laid out, or it is new.
     pub at_end: bool,
-    /// What the program last heard.
-    told: (Point, Size, Size),
+    /// What the program last heard. After the first layout it is told only if the offset isn't 0.
+    told: Option<(Point, Size, Size)>,
     pub bars: Bars,
     /// What its position on the screen is rounded to.
     pub grid: Grid,
@@ -58,7 +58,7 @@ impl ScrollNode {
     }
 
     /// The largest offset, the way the axis goes.
-    fn end(&self, axis: Axis, rtl: bool) -> Point {
+    pub fn end(&self, axis: Axis, rtl: bool) -> Point {
         let x = if rtl { f32::MIN } else { f32::MAX };
         self.clamped(
             match axis {
@@ -101,15 +101,8 @@ impl Scene {
                 continue;
             }
             self.nodes[ix].clear(Flags::SCROLL_CHECK);
-            let view = self.finished_tree();
-            let content: Size = content_size(&view, ix).into();
-            let node = &self.nodes[ix];
-            let (rect, b) = (node.rect(), node.layout.border);
-            let viewport = Size {
-                width: (rect.width - b.start.max(0.0) - b.end.max(0.0)).max(0.0),
-                height: (rect.height - b.top.max(0.0) - b.bottom.max(0.0)).max(0.0),
-            };
-            let (axis, rtl) = (node.layout.axis, self.rtl);
+            let (viewport, content) = self.scroll_sizes(ix);
+            let (axis, rtl) = (self.nodes[ix].layout.axis, self.rtl);
             let Some(scroll) = self.nodes[ix].scroll_mut() else {
                 continue;
             };
@@ -128,6 +121,18 @@ impl Scene {
                 scroll.at_end = true;
             }
         }
+    }
+
+    /// The size of the part of a scroll that is visible and of everything inside, as layout has just made them.
+    pub(crate) fn scroll_sizes(&self, ix: u32) -> (Size, Size) {
+        let content = content_size(&self.finished_tree(), ix).into();
+        let node = &self.nodes[ix];
+        let (rect, b) = (node.rect(), node.layout.border);
+        let viewport = Size {
+            width: (rect.width - b.start.max(0.0) - b.end.max(0.0)).max(0.0),
+            height: (rect.height - b.top.max(0.0) - b.bottom.max(0.0)).max(0.0),
+        };
+        (viewport, content)
     }
 
     /// Boxes for functions of the layout crate that only look at them.
@@ -207,15 +212,16 @@ impl Scene {
     pub(crate) fn tell_scrolls(&mut self) {
         for at in 0..self.scrolls.len() {
             let ix = self.scrolls[at];
-            if !self.nodes[ix].listens(EventId::Scroll) {
+            let node = &self.nodes[ix];
+            if !node.listens(EventId::Scroll) || node.has(Flags::SCROLL_CHECK) {
                 continue;
             }
             let Some(scroll) = self.nodes[ix].scroll_mut() else {
                 continue;
             };
             let now = (scroll.offset, scroll.viewport, scroll.content);
-            if scroll.told != now {
-                scroll.told = now;
+            let before = scroll.told.replace(now);
+            if before.map_or(now.0 != Point::default(), |before| before != now) {
                 let data = EventData::Scroll {
                     offset: now.0,
                     viewport: now.1,
@@ -234,24 +240,29 @@ impl Scene {
             if !node.has(Flags::ATTACHED) {
                 continue;
             }
-            let along_y = matches!(node.layout.sticky, Sticky::Top | Sticky::Bottom);
-            let position = self
-                .scroll_around(ix, along_y)
-                .and_then(|scroll| self.nodes[scroll].scroll())
-                .map(|s| {
-                    // What is painted counts, so that it doesn't tremble at the edge.
-                    let (x, y) = s.pixels(self.window.scale);
-                    let scale = self.window.scale;
-                    mosaic_layout::Point::new(x as f32 / scale, y as f32 / scale)
-                })
-                .unwrap_or_default();
-            let shift: Point = sticky_shift(&self.finished_tree(), ix, position, self.rtl).into();
+            let shift = self.stuck_by(ix);
             if shift != self.nodes[ix].stuck() {
                 self.remember(ix);
                 self.nodes[ix].own().stuck = shift;
                 self.mark_paint(ix, Flags::MOVED);
             }
         }
+    }
+
+    /// How far a view with `sticky` is moved, as its scroll is scrolled now.
+    pub(crate) fn stuck_by(&self, ix: u32) -> Point {
+        let along_y = matches!(self.nodes[ix].layout.sticky, Sticky::Top | Sticky::Bottom);
+        let position = self
+            .scroll_around(ix, along_y)
+            .and_then(|scroll| self.nodes[scroll].scroll())
+            .map(|s| {
+                // What is painted counts, so that it doesn't tremble at the edge.
+                let (x, y) = s.pixels(self.window.scale);
+                let scale = self.window.scale;
+                mosaic_layout::Point::new(x as f32 / scale, y as f32 / scale)
+            })
+            .unwrap_or_default();
+        sticky_shift(&self.finished_tree(), ix, position, self.rtl).into()
     }
 
     /// The nearest scroll around a node that goes up and down, or sideways.

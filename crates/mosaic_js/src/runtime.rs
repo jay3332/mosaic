@@ -14,8 +14,8 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "color" "json" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
-    "canvas" "ruler" "arrange" "service" "outside" "test" "extern" "locale"
+    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
+    "canvas" "ruler" "arrange" "service" "outside" "test" "hands" "extern" "locale"
 }
 
 macro_rules! parts {
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME DEV
 }
 
 /// Parts that follow from others.
@@ -45,6 +45,8 @@ const FOLLOW: &[(Part, &[Part])] = {
     &[
         (PARK, &[MOUNT, TASKS]),
         (EXIT, &[ENTER, AFTER, STAGE]),
+        (DEEP, &[EXIT]),
+        (THEME, &[SCOPE]),
         (PLACES, &[ENTER, AFTER, STAGE]),
         (LAYER, &[FIRST, GONE, AFTER, SHOW]),
         (SHARED, &[GONE, AFTER, SHOW]),
@@ -67,6 +69,7 @@ const NEEDS: &[(&str, Part)] = {
     use Part::*;
     &[
         ("start", TASKS),
+        ("startValue", TASKS),
         ("begin", TASKS),
         ("runTest", TASKS),
         ("watch", WATCH),
@@ -77,6 +80,7 @@ const NEEDS: &[(&str, Part)] = {
         ("follow", SCOPE),
         ("service", SCOPE),
         ("serve", SCOPE),
+        ("newHome", HOME),
         ("localeHere", SCOPE),
         ("fontsHere", SCOPE),
         ("storageHere", SCOPE),
@@ -87,6 +91,7 @@ const NEEDS: &[(&str, Part)] = {
         ("viewWith", SLOT),
         ("eachKeyed", KEYS),
         ("gone", GONE),
+        ("platformView", GONE),
         ("parked", PARK),
         ("mount", MOUNT),
         ("readInt", LONG),
@@ -166,8 +171,20 @@ impl Runtime {
     /// # Panics
     /// When the program uses a name that the runtime doesn't have.
     pub fn link(mut self, script: &mut Script) {
+        let mut asked = Asked(vec![false; script.vars.len()]);
+        for item in &script.items {
+            asked.expr(&item.value);
+        }
+        walk::stmts(&mut asked, &script.start);
+        for (var, _) in &script.exports {
+            asked.0[var.0 as usize] = true;
+        }
         for (name, part) in NEEDS {
-            if self.vars.contains_key(name) {
+            if self
+                .vars
+                .get(name)
+                .is_some_and(|var| asked.0[var.0 as usize])
+            {
                 self.parts.add(*part);
             }
         }
@@ -175,6 +192,7 @@ impl Runtime {
             .map(|(name, var)| (Symbol::new(name), *var))
             .collect();
         let mut found: Vec<Item> = Vec::new();
+        let mut names = std::collections::HashSet::new();
         for (name, text) in MODULES {
             let text = with_parts(text, self.parts);
             let items = read::module(&text, &mut script.vars).unwrap_or_else(|(at, what)| {
@@ -182,6 +200,11 @@ impl Runtime {
                 panic!("{name}.js, line {line} without the parts that aren't used: {what}")
             });
             for item in items {
+                debug_assert!(
+                    names.insert(item.name),
+                    "`{}` is twice in the runtime",
+                    item.name
+                );
                 let var = *top
                     .entry(item.name)
                     .or_insert_with(|| script.vars.add(item.name));
@@ -236,6 +259,18 @@ impl Runtime {
         let before = script.items.len();
         script.items.splice(0..0, kept);
         script.of_runtime = script.items.len() - before;
+    }
+}
+
+/// Which variables something mentions.
+struct Asked(Vec<bool>);
+
+impl Visit for Asked {
+    fn expr(&mut self, e: &Expr) {
+        if let Expr::Var(var) = e {
+            self.0[var.0 as usize] = true;
+        }
+        walk::expr(self, e);
     }
 }
 

@@ -45,6 +45,7 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 - the scene sends an event to one node (#sec("input-events"));
 - a timer is due, or another operation has finished (#sec("async-await"));
 - the size or a setting of the window has changed: `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`;
+- the person has followed a link to a place in the app (#sec("apps-routes")), or is in another time zone now (#sec("async-builtin"));
 - layout has found new sizes, or there are new instances to mount (#sec("execution-layout"));
 - a test calls something (#sec("tests-running")).
 
@@ -210,6 +211,8 @@ Everything that is made is in the tree at once. An event that a child sends whil
   + Send `disappear` to each of its nodes that listens to it, in reverse tree order.
   + If it is an instance, run the `defer`s that its ended `mount`s have left (#sec("execution-layout")). The `mount` that ended last comes first, and in each the last `defer`.
 ]
+
+If something is removed by an `if`, a `match`, a `for` or a slot, one thing comes before this: the code of `exit` of each view in it runs once more, in tree order, whether it is out of date or not (#sec("views-motion-enter")). All cells are still there then. An implementation may leave out the `exit` of a view that doesn't show it because what is around it leaves too.
 
 All of this happens within the step of the turn that caused it. For the program, the nodes are gone afterwards. What the screen still shows of them is only a picture (#sec("views-motion-enter")).
 

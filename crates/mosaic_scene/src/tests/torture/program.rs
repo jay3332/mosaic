@@ -128,7 +128,9 @@ impl Program {
         let mut made = Made {
             kind: Some(kind),
             variant: r.below(8),
-            watched: one_in(r, 6),
+            watchers: (0..r.below(12).saturating_sub(9))
+                .map(|_| (one_in(r, 2), one_in(r, 2), None))
+                .collect(),
             theme: one_in(r, 12).then(|| r.below(2) as usize),
             ..Made::default()
         };
@@ -486,9 +488,11 @@ impl Program {
             }
             115 => {
                 if let Some(node) = self.any_view(scene) {
-                    note!(self, "watch {node:?}");
-                    scene.watch_size(node, true, true);
-                    self.made.get_mut(&node).expect("made").watched = true;
+                    let sides = (one_in(&mut self.random, 2), one_in(&mut self.random, 2));
+                    note!(self, "watch {node:?} {sides:?}");
+                    let made = self.made.get_mut(&node).expect("made");
+                    made.watchers.push((sides.0, sides.1, None));
+                    scene.watch_size(node, sides.0, sides.1);
                 }
             }
             116 => {
@@ -744,35 +748,33 @@ impl Host for Program {
         made::draw(self.made[&node].variant, canvas, size);
     }
 
-    fn resized(
-        &mut self,
-        scene: &mut Scene,
-        node: NodeId,
-        size: Size,
-        again: bool,
-    ) -> crate::Heard {
-        note!(self, "  resized {node:?} {size:?}");
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size) {
+        note!(self, "  resized {node:?} {size:?} for {watcher}");
         assert!(scene.is_alive(node));
-        assert!(self.made[&node].watched);
-        assert!(size.width.is_finite() && size.height.is_finite());
-        if !again {
-            self.maybe_act(scene, 8);
+        let made = self.made.get_mut(&node).expect("made");
+        let (width, height, heard) = &mut made.watchers[watcher];
+        if let Some(before) = heard.replace(size) {
+            let other = (before.width != size.width, before.height != size.height);
+            assert!(*width && other.0 || *height && other.1, "no new size");
         }
-        crate::Heard::once(again)
+        assert!(size.width.is_finite() && size.height.is_finite());
+        self.maybe_act(scene, 8);
     }
 
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
-        note!(self, "  items {range:?} of {node:?}");
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
+        note!(self, "  items {ranges:?} of {node:?}");
         let names = self.made[&node].items.clone().expect("a list");
-        assert!(range.end as usize <= names.len(), "{range:?}");
-        let wanted = &names[range.start as usize..range.end as usize];
+        let apart = ranges.windows(2).all(|two| two[0].end < two[1].start);
+        assert!(apart && ranges.iter().all(|range| !range.is_empty()));
+        let wanted = ranges.iter().cloned().flatten();
+        let wanted: Vec<_> = wanted.map(|item| names[item as usize]).collect();
         for child in scene.children(node).collect::<Vec<_>>() {
             let (_, name) = self.made[&child].item.expect("an item");
             if !wanted.contains(&name) {
                 self.remove(scene, child);
             }
         }
-        for &name in wanted {
+        for &name in &wanted {
             let children: Vec<NodeId> = scene.children(node).collect();
             let old = children
                 .into_iter()

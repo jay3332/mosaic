@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Interaction, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
-use mosaic_scene::{Modifiers, NamedKey, NodeId, Scene, Size};
+use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size};
 
 use super::Intrinsic::Now;
 use super::Table;
@@ -40,10 +40,12 @@ pub(super) const TABLE: &Table = &[
         "found.drag",
         Now(|cx, a| {
             hands(cx, a, |hands, node, a| {
-                hands.drag(node, drawing::point(&a[1]))
+                hands.drag(node, drawing::point(&a[1]), a[2].as_float())
             })
         }),
     ),
+    ("found.find", Now(find)),
+    ("found.find_all", Now(find_all)),
     (
         "found.focus",
         Now(|cx, a| hands(cx, a, |hands, node, _| hands.focus(node))),
@@ -72,6 +74,7 @@ pub(super) const TABLE: &Table = &[
         "found.selected",
         Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).selected)),
     ),
+    ("found.shown", Now(shown)),
     (
         "found.text",
         Now(|cx, a| look(cx, a, |scene, node| testing::text(scene, Some(node)))),
@@ -91,6 +94,10 @@ pub(super) const TABLE: &Table = &[
     ("testview.press", Now(press)),
     ("testview.resize", Now(resize)),
     ("testview.restart", Now(restart)),
+    (
+        "testview.settle",
+        Now(|cx, a| cx.settle(window(&a[0])).map(|()| Value::Void)),
+    ),
     (
         "testview.shortcut",
         Now(|cx, a| keys(cx, a, |hands, a| hands.shortcut(a[1].as_str()))),
@@ -153,6 +160,10 @@ impl Window for Rendered<'_, '_> {
     fn act(&mut self, act: &mut Act<'_>) -> Result<(), Trap> {
         self.cx.act(self.window, act)
     }
+
+    fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        self.cx.pass(self.window, by)
+    }
 }
 
 /// Answers a question about a view.
@@ -189,15 +200,40 @@ fn keys(
 
 fn bounds(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let (window, node) = found(cx, &args[0])?;
-    let Some((at, size)) = testing::place(cx.scene(window)?, node) else {
+    let place = cx.look_at_rest(window, |scene| testing::place(scene, node))?;
+    let Some((at, size)) = place else {
         return Err(Trap::new(
             Code::TestGone,
             "this view isn't shown, so it has no bounds",
         ));
     };
-    Ok(Value::structure(
-        [at.x, at.y, size.width, size.height].map(|side| f64::from(side).into()),
-    ))
+    Ok(rect(at, size))
+}
+
+/// `Rect`
+fn rect(at: Point, size: Size) -> Value {
+    Value::structure([at.x, at.y, size.width, size.height].map(|side| f64::from(side).into()))
+}
+
+/// How a view is painted, also while it leaves.
+fn shown(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let Handle::Found { window, node } = *args[0].as_handle() else {
+        unreachable!("{:?} instead of a Found", args[0]);
+    };
+    let Some(shown) = cx.scene(window)?.shown(node) else {
+        return Err(Trap::new(
+            Code::TestGone,
+            "this view isn't on the screen any more",
+        ));
+    };
+    let [opacity, scale, rotate] =
+        [shown.opacity, shown.scale, shown.rotate].map(|part| f64::from(part).into());
+    Ok(Value::structure([
+        rect(shown.at, shown.size),
+        opacity,
+        scale,
+        rotate,
+    ]))
 }
 
 fn fill(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
@@ -211,8 +247,17 @@ fn role(value: &Value) -> Role {
     Role::from_u8(value.as_case() as u8).expect("the cases of `Role` are those of the scene")
 }
 
+/// Where to look: in a window, or in a view of it.
+fn place(cx: &mut Cx<'_>, value: &Value) -> Result<(u32, Option<NodeId>), Trap> {
+    if let Handle::TestView(window) = value.as_handle() {
+        return Ok((window.get(), None));
+    }
+    found(cx, value).map(|(window, view)| (window, Some(view)))
+}
+
 fn find(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
-    let (window, role, label) = (window(&args[0]), role(&args[1]), args[2].as_str());
+    let (window, view) = place(cx, &args[0])?;
+    let (role, label) = (role(&args[1]), args[2].as_str());
     let name = role.name();
     let what = if label.is_empty() {
         name.to_owned()
@@ -221,13 +266,13 @@ fn find(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     };
     Ok(found_value(
         window,
-        testing::find(cx.scene(window)?, role, label).only(&what)?,
+        testing::find(cx.scene(window)?, view, role, label).only(&what)?,
     ))
 }
 
 fn find_all(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
-    let window = window(&args[0]);
-    let all = testing::find_all(cx.scene(window)?, role(&args[1]));
+    let (window, view) = place(cx, &args[0])?;
+    let all = testing::find_all(cx.scene(window)?, view, role(&args[1]));
     Ok(Value::list(
         all.into_iter()
             .map(|node| found_value(window, node))
@@ -237,10 +282,12 @@ fn find_all(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 
 fn has(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let scene = cx.scene(window(&args[0]))?;
-    Ok((!testing::find(scene, role(&args[1]), args[2].as_str())
-        .found
-        .is_empty())
-    .into())
+    Ok(
+        (!testing::find(scene, None, role(&args[1]), args[2].as_str())
+            .found
+            .is_empty())
+        .into(),
+    )
 }
 
 fn by_id(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {

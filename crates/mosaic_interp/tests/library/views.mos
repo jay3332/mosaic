@@ -46,6 +46,34 @@ test "the mouse" {
   expect handle.bounds.width == 40px
 }
 
+component Question {
+  state is_asking = false
+  state deleted = 0
+  Column {
+    Button(on click => is_asking = true) { "Delete" }
+    Text("deleted: $deleted")
+    if is_asking {
+      Layer(role: .dialog, label: "Delete it?", anchor: .window, on dismiss => is_asking = false) {
+        Column(role: .group, label: "Answers") {
+          Button(on click => is_asking = false) { "Keep" }
+          Button(on click { deleted += 1; is_asking = false }) { "Delete" }
+        }
+      }
+    }
+  }
+}
+
+test "inside of a part of the screen" {
+  let view = render Question()
+  view.find(.button, "Delete").click()
+  expect view.find_all(.button).count == 3
+  let dialog = view.find(.dialog, "Delete it?")
+  expect dialog.find_all(.button).count == 2 && dialog.find_all(.dialog).count == 0
+  expect dialog.find(.group).find(.button, "Keep").text == "Keep"
+  dialog.find(.button, "Delete").click()
+  expect view.text.contains("deleted: 1") && !view.has(.dialog)
+}
+
 component Picture {
   Canvased(width: 60px, height: 40px)
 }
@@ -106,4 +134,29 @@ test "the focus" {
     view.find(.button, "Go").click()
     for field in view.find_all(.text_field) { expect field.focused == (field.label == name) }
   }
+}
+
+struct Kept { detail: (() -> View)? = none }
+
+/// Functions that make views are kept like all others, with and without parameters.
+component Keeping {
+  state at_first: (() -> View)? = () => Text("from the start")
+  state kept = Kept()
+  state lines: List<(int) -> View> = []
+  Column {
+    if let view = at_first { view() }
+    if let detail = kept.detail { detail() }
+    for (i, line) in lines.enumerated() key i { line(i) }
+    Button(on click => {
+      kept = Kept(detail: () => Row { Text("later") })
+      lines = [i => Text("line $i"), i => Text("row $i")]
+    }) { "Go" }
+  }
+}
+
+test "views that are kept" {
+  let view = render Keeping()
+  expect view.has(.text, "from the start")
+  view.find(.button, "Go").click()
+  for text in ["from the start", "later", "line 0", "row 1"] { expect view.has(.text, text) }
 }
