@@ -65,7 +65,9 @@ export const runTests = async (browser, address, part = '') => {
       const { program: { tests, runTest }, console } = frame.contentWindow, [, test, given] = tests[i], printed = [];
       console.log = text => { printed.push(text) };
       const late = new Promise(done => setTimeout(done, 20000, 'it takes longer than 20 seconds'));
-      const ended = runTest(test, given).then(() => null, error => String(error?.stack || error).replaceAll(location.origin, '').split('\n').slice(0, 8).join('\n    '));
+      // Only Chromium has the message in the stack.
+      const say = error => error?.stack && !error.stack.includes(error.message) ? `${error}\n${error.stack}` : String(error?.stack || error);
+      const ended = runTest(test, given).then(() => null, error => say(error).replaceAll(location.origin, '').split('\n').slice(0, 8).join('\n    '));
       return [await Promise.race([ended, late]), printed];
     }, i).catch(error => [String(error), []]);
     results.push([name, error || problems.join('\n') || null, printed]);

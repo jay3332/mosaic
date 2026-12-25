@@ -143,6 +143,7 @@ const EXACT: &[&str] = &[
     "a view with a direction lays out what is in it",
     "the pointer, keys, scrolling and places go by the direction of the view",
     "layers go beside a view by its direction, and have it inside",
+    "children of a layout keep the widths that they have themselves",
 ];
 
 /// The same without a browser, where nothing has an exact place.

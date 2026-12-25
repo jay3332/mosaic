@@ -169,6 +169,44 @@ test "the pointer in a view is where it is without what turns it, and arrows are
 theme Day: Base { color { text = #101010 } }
 theme Night: Base { color { text = #202020 } }
 
+/// Each child begins where the last one ends, as wide as it wants to be.
+layout Chain {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    var height = 0px
+    for child in children {
+      child.place(x: x, y: 0px)
+      x += child.width
+      height = max(height, child.height)
+    }
+    return Size(x, height)
+  }
+}
+
+component Chained {
+  state room = 60px
+  Row {
+    Chain(id: "chain") {
+      Button(id: "own", width: room, on click => room += 25px) { "+" }
+      // Neither a part nor a weight says anything here.
+      Row(id: "part", width: 50%) { Box(width: 40px, height: 20px) }
+      Row(id: "weight", width: 1fr) { Box(width: 15px, height: 20px) }
+      Box(id: "held", width: 80px, max_width: 60px) { Box(width: 10px, height: 24px) }
+      Box(id: "high", height: 50%) { Box(width: 12px, height: 16px) }
+    }
+    Box(id: "after", width: 5px, height: 5px)
+  }
+}
+
+test "children of a layout keep the widths that they have themselves" {
+  let view = render Chained()
+  let places = () => ["own", "part", "weight", "held", "high", "after"].map(id => view.by_id(id).bounds.x)
+  expect places() == [0px, 60px, 100px, 115px, 175px, 187px]
+  expect view.by_id("held").bounds.width == 60px && view.by_id("high").bounds.height == 16px
+  view.by_id("own").click()
+  expect places() == [0px, 85px, 125px, 140px, 200px, 212px]
+}
+
 component Ink {
   property given: Color
   computed own = color.text

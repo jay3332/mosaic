@@ -420,6 +420,7 @@ Lines have these rules besides:
 **Custom layouts** are a `<div>` with the class `rel`. Its children are `position: absolute; grid-area: 1 / 1`, which places them in its content box, and get `inset-inline`, `top`, `width` and `height` from the program's `arrange`, which runs in JavaScript.
 
 - In CSS the content of the element is empty, so its widths are given to it: `display: grid; grid-template-columns: minmax(Lpx, Npx)`. `N`, the natural width, is what `arrange` returns with unlimited width, or the natural width of the widest child when that is unlimited too. `L` is the least width of the widest child, or 0 with `clip`.
+- To find out how wide a child wants to be, it gets `width: max-content` for a moment. One with `w` has a width of its own, and nothing is written over that. A width or height in `%`, or a weight, isn't written for a child here, because a custom layout gives no size that it could be a part of: `w` is always a length.
 - Children that aren't placed get `visibility: hidden` and no size.
 - The height is what `arrange` returns with that width and unlimited height, or the natural height of the highest child when that is unlimited too. Then it runs once more with this height.
 - A custom layout has no baseline, and its children say nothing about filling or scrolling.

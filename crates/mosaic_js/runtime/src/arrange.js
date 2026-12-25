@@ -6,8 +6,9 @@ import { now, turn, turnInFrame } from './tree.js';
 /** The size that `px.unlimited` is. */
 export const UNLIMITED = 1000000000;
 export const childOf = el => {
-  const style = el.style, wants = {}, by = word => {
-    if (wants[word] === undefined) style.width = word, style.height = '', wants[word] = parseFloat(getComputedStyle(el).width) || 0;
+  // `w`: a width of its own, which it keeps whatever is in it.
+  const style = el.style, isOwn = el.classList.contains('w'), wants = {}, by = word => {
+    if (wants[word] === undefined) style.width = isOwn ? '' : word, style.height = '', wants[word] = parseFloat(getComputedStyle(el).width) || 0;
     return wants[word];
   };
   const measure = width => {

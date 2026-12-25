@@ -391,7 +391,12 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
 fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let mut look = Look::new(C::M);
     let (image, icon) = (kind == NodeKind::Image, kind == NodeKind::Icon);
-    let (width, height) = (state.size(PropId::Width), state.size(PropId::Height));
+    let size = |prop| match state.size(prop) {
+        // A `layout` gives its children no size that these could be a part of.
+        Size::Part(..) | Size::Fill(_) if state.place.parent.has(C::REL) => Size::Auto,
+        size => size,
+    };
+    let (width, height) = (size(PropId::Width), size(PropId::Height));
     let limit = |prop| state.limit(prop);
     let given_aspect = state.is_positive(PropId::Aspect);
     let has_ratio = has_ratio(kind, state);
