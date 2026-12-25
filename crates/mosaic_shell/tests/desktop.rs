@@ -181,6 +181,22 @@ fn dialogs_end_with_the_portal_that_has_opened_them() {
 }
 
 #[test]
+fn a_dialog_has_one_answer() {
+    let _alone = alone();
+    let Some((x, mut portal, _bus)) = with_portal("early") else {
+        return;
+    };
+    let path = dialog_programs(&x.folder).into_string().unwrap();
+    let mut probe = x.probe(&[("PROBE_TOLD", "1"), ("PATH", &path)]);
+    portal.tell("early 0 file:///one");
+    portal.wait_for(&["early"]);
+    probe.tell("choose Something");
+    probe.wait_for(&["notice Dialog", r#"["/one"]"#]);
+    let second = probe.wait(&["notice Dialog"], Duration::from_millis(500));
+    assert_eq!(second, None);
+}
+
+#[test]
 fn our_own_title_bar_follows_the_theme() {
     let _alone = alone();
     let Some(mut sway) = wayland::Desktop::sway("theme", "") else {
@@ -203,30 +219,35 @@ fn our_own_title_bar_follows_the_theme() {
     until("a light title bar", || bar() > 0xc0);
 }
 
-#[test]
-fn dialogs_come_from_another_program_without_a_portal() {
+/// Programs for dialogs that say how they were started, and answer unless they have to wait for the user. Returns where programs are then.
+fn dialog_programs(folder: &Folder) -> std::ffi::OsString {
     use std::os::unix::fs::PermissionsExt as _;
-    let _alone = alone();
-    let Some(mut x) = x11::Desktop::start("zenity", false).filter(|_| installed(&["dbus-daemon"]))
-    else {
-        return;
-    };
-    let folder = x.folder.join("programs");
-    std::fs::create_dir(&folder).unwrap();
-    // Says how it was started, and answers unless it has to wait for the user.
+    let programs = folder.join("programs");
+    std::fs::create_dir(&programs).unwrap();
     let answers = "#!/bin/sh
 printf '%s\\n' \"${0##*/}\" \"started by $DESKTOP_STARTUP_ID.\" \"$@\" > \"$HOME/asked\"
 if [ -e \"$HOME/slow\" ]; then echo $$ > \"$HOME/slow\"; exec sleep 100; fi
 printf '/one file\\n/two\\n'
 ";
     for name in ["zenity", "kdialog"] {
-        let program = folder.join(name);
+        let program = programs.join(name);
         std::fs::write(&program, answers).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let mut path = folder.clone().into_os_string();
+    let mut path = programs.into_os_string();
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
+    path
+}
+
+#[test]
+fn dialogs_come_from_another_program_without_a_portal() {
+    let _alone = alone();
+    let Some(mut x) = x11::Desktop::start("zenity", false).filter(|_| installed(&["dbus-daemon"]))
+    else {
+        return;
+    };
+    let path = dialog_programs(&x.folder);
     let choose = |x: &x11::Desktop, desktop: &str, key: &str| {
         let mut command = x.command(probe_path(""));
         command

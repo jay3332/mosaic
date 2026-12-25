@@ -2,6 +2,7 @@
 
 - `set <namespace> <key> <GVariant>` changes a preference.
 - `answer <code> <uri>...` answers the dialog that is open.
+- `early <code> <uri>...` answers the next dialog before the program knows that it is open, and ends.
 - `end` ends it, whatever is open.
 - `stranger <line>` lets another program on the bus try to do the same. `stranger lost` says that the portal is gone.
 
@@ -47,6 +48,7 @@ settings = {
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 dialogs = []
 callers = []
+early = []
 waiting = [b""]
 
 
@@ -73,6 +75,10 @@ def called(_bus, sender, _path, _interface, method, parameters, invocation):
         say(f"{method} parent={parent.split(':')[0]} title={title} " + " ".join(f"{k}={options[k]}" for k in sorted(options)))
         path = f"{PATH}/request/{sender[1:].replace('.', '_')}/{options['handle_token']}"
         dialogs.append((sender, path))
+        if early:
+            line(["answer", *early])
+            bus.flush_sync()
+            os._exit(0)
         invocation.return_value(GLib.Variant("(o)", (path,)))
 
 
@@ -120,6 +126,9 @@ def line(words, by=bus):
         results = {"uris": GLib.Variant("as", words[2:]), "other": GLib.Variant("(sat)", ("x", [1, 2]))}
         response = GLib.Variant("(ua{sv})", (int(words[1]), results))
         by.emit_signal(sender, path, "org.freedesktop.portal.Request", "Response", response)
+    elif words[0] == "early":
+        early.extend(words[1:])
+        say("early")
     elif words[0] == "lost":
         lost = GLib.Variant("(sss)", (NAME, bus.get_unique_name(), ""))
         by.emit_signal(callers[-1], "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged", lost)

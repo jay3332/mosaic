@@ -345,6 +345,9 @@ impl Portal {
                 } else if from_portal && message.is_signal(REQUEST, "Response") {
                     if let Some(i) = self.dialogs.iter().position(|d| d.0 == message.path) {
                         let (_, request) = self.dialogs.swap_remove(i);
+                        // It can come before the answer to our call, which then says nothing new.
+                        let same = |p: &(u32, Pending)| matches!(&p.1, Pending::Dialog(r, ..) if *r == request);
+                        self.pending.retain(|p| !same(p));
                         let files = chosen_files(message.body()).unwrap_or_default();
                         queue.push_back(Item::Notice(Notice::Dialog(request, files)));
                     }
