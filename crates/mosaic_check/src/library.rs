@@ -74,6 +74,11 @@ macro_rules! added {
 }
 pub(crate) use added;
 
+/// Makes what every check begins with. Otherwise the first one does it, which takes that one longer.
+pub fn get_ready() {
+    LazyLock::force(&KEPT[0]);
+}
+
 /// The library as every check begins with it, and the same with what is kept to find texts for people.
 static KEPT: [LazyLock<Checker<'static>>; 2] = [
     LazyLock::new(|| Checker::with_library(&ONLY_STD, None, false)),

@@ -29,13 +29,7 @@ pub fn exports(project: &Project, checked: &Checked) -> Exports {
     let mut found = Exports::default();
     let files = project.files();
     for file in files.filter(|file| Some(project.files[FileIx(file.0)].package) == root) {
-        for item in project
-            .parsed(file)
-            .module
-            .items
-            .iter()
-            .filter(|item| item.exported)
-        {
+        for item in project.tree(file).items.iter().filter(|i| i.exported) {
             match &item.kind {
                 ItemKind::Component(ast) if ast.generics.is_empty() => {
                     let mut comps = program.comps.iter_enumerated();

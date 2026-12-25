@@ -77,7 +77,7 @@ impl<'a> Checker<'a> {
 
     /// The type parameter with this name in the declarations around a place, the innermost first.
     fn declared_around(&self, name: Symbol, at: Span) -> Option<&'a Generic> {
-        let items = &self.project.parsed(at.file).module.items;
+        let items = &self.project.tree(at.file).items;
         let item = items.iter().find(|item| is_inside(at, item.span))?;
         let (own, members): (&[Generic], &[TypeMember]) = match &item.kind {
             ItemKind::Func(func) => (&func.generics, &[]),

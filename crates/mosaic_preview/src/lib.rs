@@ -12,6 +12,7 @@
 //! | [`tell`] | Tells whoever started it what happens |
 
 mod interrupt;
+pub mod memory;
 mod preview;
 mod shown;
 mod source;

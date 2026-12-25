@@ -45,7 +45,8 @@ use std::io;
 
 pub use server::serve;
 
-/// Serves the editor that has started this program until it is done. Gives whether it has ended the server in the usual way.
-pub fn run() -> io::Result<bool> {
-    serve(io::BufReader::new(io::stdin()), io::stdout())
+/// Serves the editor that has started this program until it is done. Gives whether it has ended the server in the usual way. For `rest`
+/// see [`serve`].
+pub fn run(rest: impl Fn() + Send + 'static) -> io::Result<bool> {
+    serve(io::BufReader::new(io::stdin()), io::stdout(), rest)
 }

@@ -207,7 +207,10 @@ impl Workspace {
         let mut of_package = self.loaded.diagnostics.iter();
         let mut files = files.into_iter();
         of_package.any(Diagnostic::is_error)
-            || files.any(|file| !self.loaded.project.parsed(file).is_ok())
+            || files.any(|file| {
+                let mistakes = self.loaded.project.mistakes(file);
+                mistakes.iter().any(Diagnostic::is_error)
+            })
     }
 
     /// Everything that is wrong, ordered for people and agents.

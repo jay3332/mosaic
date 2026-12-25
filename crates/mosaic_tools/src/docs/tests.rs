@@ -958,7 +958,7 @@ fn examples_mean_what_was_asked_for() {
 /// What a file declares and imports.
 fn names_of(project: &Project, path: &str) -> Vec<String> {
     let file = project.find(path).unwrap();
-    let module = &project.parsed(file).module;
+    let module = project.tree(file);
     let declared = declarations(project.sources(), file, module).into_iter();
     let declared = declared.filter(|found| found.kind != Kind::Extend);
     let imported = module.items.iter().flat_map(|item| match &item.kind {

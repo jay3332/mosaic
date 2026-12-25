@@ -320,7 +320,7 @@ impl<'a> Checker<'a> {
             return false;
         }
         let file = self.modules[module].file;
-        let items = &self.project.parsed(file).module.items;
+        let items = &self.project.tree(file).items;
         let Some(item) = items.iter().find(|i| is_inside(name.span, i.span)) else {
             return false;
         };

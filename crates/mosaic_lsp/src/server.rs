@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -25,6 +25,10 @@ use crate::{capabilities, requests, transport, uri};
 
 /// When somebody types without a pause, a check that is out of date is finished after all if the last one is older.
 const OLD: Duration = Duration::from_millis(1500);
+
+/// When nothing has happened for this long, memory that is only kept for the next moment is given back. Nobody who types waits so long
+/// between two letters.
+const REST: Duration = Duration::from_millis(300);
 
 /// Something that the server has to do.
 pub(crate) enum Event {
@@ -68,20 +72,29 @@ impl Waiting {
 }
 
 /// Runs a server until the client ends it. Gives whether it ended as it should, after a `shutdown`. It is an error if messages can't
-/// be told apart any more, or nobody hears the answers.
-pub fn serve(input: impl BufRead + Send + 'static, output: impl Write + Send) -> io::Result<bool> {
+/// be told apart any more, or nobody hears the answers. It calls `rest` when nothing has happened for a while, which is the time to give
+/// memory back to the system.
+pub fn serve(
+    input: impl BufRead + Send + 'static,
+    output: impl Write + Send,
+    rest: impl Fn() + Send + 'static,
+) -> io::Result<bool> {
     // It checks code, which needs a large stack.
     thread::scope(|scope| {
         thread::Builder::new()
             .name("answering".into())
             .stack_size(LOOK_STACK)
-            .spawn_scoped(scope, || start(input, output))?
+            .spawn_scoped(scope, || start(input, output, rest))?
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
 }
 
-fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result<bool> {
+fn start(
+    input: impl BufRead + Send + 'static,
+    output: impl Write,
+    rest: impl Fn() + Send + 'static,
+) -> io::Result<bool> {
     let (events, incoming) = channel();
     let waiting = Arc::new(Waiting::default());
     let listener = (events.clone(), waiting.clone());
@@ -89,7 +102,8 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
         .name("listening".into())
         .spawn(move || listen(input, &listener.0, &listener.1))?;
     let done = events.clone();
-    let background = Background::start(move |result| done.send(Event::Checked(result)).is_ok());
+    let done = move |result| done.send(Event::Checked(result)).is_ok();
+    let background = Background::start(done, rest);
     let mut server = Server {
         output,
         events,
@@ -104,6 +118,7 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
         sent: 0,
         state: State::New,
         fetching: HashSet::new(),
+        is_resting: false,
     };
     server.run(&incoming)
 }
@@ -172,6 +187,8 @@ pub(crate) struct Server<W> {
     state: State,
     /// Packages for which others are being fetched, or were.
     fetching: HashSet<u64>,
+    /// Nothing has happened since it gave memory back.
+    is_resting: bool,
 }
 
 impl<W: Write> Server<W> {
@@ -182,14 +199,17 @@ impl<W: Write> Server<W> {
             let event = match queue.pop_front() {
                 Some(event) => event,
                 None => {
+                    for package in self.packages.iter_mut() {
+                        self.background.free(package.take_old());
+                    }
                     self.start_checks();
-                    self.packages.iter_mut().for_each(Package::clean);
-                    match incoming.recv() {
-                        Ok(event) => event,
-                        Err(_) => return Ok(false),
+                    match self.wait(incoming) {
+                        Some(event) => event,
+                        None => return Ok(false),
                     }
                 }
             };
+            self.is_resting = false;
             match event {
                 Event::Closed(Some(problem)) if self.state != State::Ending => {
                     return Err(io::Error::other(problem));
@@ -236,6 +256,25 @@ impl<W: Write> Server<W> {
                 }
             }
         }
+    }
+
+    /// Waits for something to do. `None` if nothing can come any more.
+    fn wait(&mut self, incoming: &Receiver<Event>) -> Option<Event> {
+        let is_checking = self
+            .packages
+            .iter()
+            .any(|package| package.running.is_some());
+        if !is_checking && !self.is_resting {
+            match incoming.recv_timeout(REST) {
+                Err(RecvTimeoutError::Timeout) => {
+                    self.is_resting = true;
+                    self.offered.rest();
+                    self.background.rest();
+                }
+                other => return other.ok(),
+            }
+        }
+        incoming.recv().ok()
     }
 
     /// Sends a message.
@@ -549,9 +588,7 @@ impl<W: Write> Server<W> {
         let Some(analysis) = done.analysis else {
             return Ok(());
         };
-        if let Some(old) = package.set_full(done.changes, analysis) {
-            self.background.free(old);
-        }
+        package.set_full(done.changes, analysis);
         let is_current = package.full().is_some();
         // An editor asks about a document again when that has changed, but not when another one has.
         let is_other = is_current && std::mem::take(&mut package.is_other);

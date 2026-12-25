@@ -281,8 +281,7 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
 
 /// The value in the declaration of a constant or token.
 pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
-    let parsed = analysis.project.parsed(name.file);
-    let item = item_at(&parsed.module.items, name.start)?;
+    let item = item_at(&analysis.project.tree(name.file).items, name.start)?;
     if let ItemKind::Extend(extend) = &item.kind {
         // Icons are the longest list that there is.
         let find = |member: &TypeMember| match member {

@@ -43,7 +43,7 @@ pub fn outline(workspace: &Workspace, only: Option<FileId>) -> Outline<'_> {
     let files = workspace
         .files()
         .filter(|file| only.is_none_or(|only| only == *file))
-        .map(|file| file_outline(sources, file, &workspace.project().parsed(file).module))
+        .map(|file| file_outline(sources, file, workspace.project().tree(file)))
         .filter(|file| !file.declarations.is_empty() || file.tests > 0);
     let others = workspace.loaded().packages.iter().skip(1);
     let version =

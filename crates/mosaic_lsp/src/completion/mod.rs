@@ -9,10 +9,11 @@ pub mod words;
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
-use mosaic_check::{DefinitionId, Here};
+use mosaic_check::{DefinitionId, Here, Project};
 use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -35,21 +36,39 @@ const MOST: usize = 250;
 #[derive(Default)]
 pub struct Offered {
     number: u64,
+    /// What was looked at, and where.
+    asked: Option<(Arc<Project>, Span)>,
+    /// What that has given. It can be made again.
     analysis: Option<Arc<Analysis>>,
 }
 
 impl Offered {
+    /// Gives memory back that isn't needed to answer.
+    pub fn rest(&mut self) {
+        self.analysis = None;
+    }
+
+    /// What was looked at. Ids are the same each time that it is made.
+    fn analysis(&mut self) -> Option<&Analysis> {
+        if self.analysis.is_none() {
+            let (project, at) = self.asked.clone()?;
+            let looked = Analysis::here(project, at, &AtomicBool::new(false));
+            self.analysis = looked.map(|(analysis, _)| Arc::new(analysis));
+        }
+        self.analysis.as_deref()
+    }
+
     /// Answers `completionItem/resolve`.
-    pub fn resolve(&self, item: &Json) -> Json {
+    pub fn resolve(&mut self, item: &Json) -> Json {
         let mut item = item.clone();
         let data = item.get("data").and_then(Json::as_arr).unwrap_or_default();
         let numbers: Vec<i64> = data.iter().filter_map(Json::as_i64).collect();
-        let docs = match (numbers.as_slice(), &self.analysis) {
-            ([number, id], Some(analysis)) if *number == self.number as i64 => {
-                let id = u32::try_from(*id).ok().map(DefinitionId);
+        let docs = match numbers[..] {
+            [number, id] if number == self.number as i64 => self.analysis().and_then(|analysis| {
+                let id = u32::try_from(id).ok().map(DefinitionId);
                 let id = id.filter(|id| (id.0 as usize) < analysis.index().definitions.len());
                 id.map(|id| hover::about(analysis, id, None))
-            }
+            }),
             _ => None,
         };
         if let (Some(docs), Json::Obj(fields)) = (docs, &mut item) {
@@ -63,7 +82,7 @@ impl Offered {
 pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), Problem> {
     let mut offered = Offered {
         number: before.number + 1,
-        analysis: None,
+        ..Offered::default()
     };
     let empty = obj! { "isIncomplete" => false, "items" => Json::Arr(Vec::new()) };
     let offset = question.offset()?;
@@ -105,6 +124,7 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
         let (analysis, here) = looked.ok_or(Problem::Canceled)?;
         list.here = here;
         list.analysis = Some(Arc::new(analysis));
+        offered.asked = Some((probe.project.clone(), probe.name));
         // A space or colon alone asks for something only where few things fit.
         let is_open = matches!(place, Place::Value | Place::Argument);
         if matches!(trigger, Some(" " | ":" | "(" | "," | "{")) && is_open && !list.is_narrow() {
@@ -417,7 +437,7 @@ impl List<'_> {
             self.explored_properties(-100);
         }
         let name = self.probe.name;
-        let items = &self.probe.project.parsed(name.file).module.items;
+        let items = &self.probe.project.tree(name.file).items;
         let app = items.iter().find_map(|item| match &item.kind {
             ItemKind::App(app) if item.span.touches(name.start) => Some(app),
             _ => None,

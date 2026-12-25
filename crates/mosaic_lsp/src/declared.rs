@@ -16,7 +16,7 @@ const LONGEST: usize = 24;
 
 /// The keyword that a member of a component or service is declared with, or `token` for one of a theme.
 pub fn member_word(project: &Project, name: Span) -> Option<&'static str> {
-    let path = path_to(&project.parsed(name.file).module, name)?;
+    let path = path_to(project.tree(name.file), name)?;
     if matches!(path.iter().nth_back(1), Some(Node::ThemeEntry(_))) {
         return Some("token");
     }
@@ -45,7 +45,7 @@ pub fn member_word(project: &Project, name: Span) -> Option<&'static str> {
 
 /// Whether a name is that of a phase of a gesture.
 pub fn is_phase(project: &Project, name: Span) -> bool {
-    let item = item_at(&project.parsed(name.file).module.items, name.start);
+    let item = item_at(&project.tree(name.file).items, name.start);
     match item.map(|item| &item.kind) {
         Some(ItemKind::Gesture(it)) => it.phases.iter().any(|phase| phase.name.span == name),
         _ => false,
@@ -54,7 +54,7 @@ pub fn is_phase(project: &Project, name: Span) -> bool {
 
 /// The declaration of something in a module, or of the module's item that has it as a part.
 pub fn declaration(project: &Project, name: Span) -> Option<Declaration> {
-    let module = &project.parsed(name.file).module;
+    let module = project.tree(name.file);
     let item = item_at(&module.items, name.start)?;
     // Only this item: a module can be long.
     let module = mosaic_syntax::ast::Module {
@@ -77,7 +77,7 @@ pub fn short(value: &str) -> &str {
 
 /// The value of a parameter, property or field that is left out.
 pub fn default_of(project: &Project, name: Span) -> Option<Span> {
-    let module = &project.parsed(name.file).module;
+    let module = project.tree(name.file);
     if let ItemKind::Struct(it) = &item_at(&module.items, name.start)?.kind
         && let Some(field) = it.fields.iter().find(|field| field.name.span == name)
     {
@@ -203,10 +203,10 @@ fn line_of(analysis: &Analysis, span: Span) -> Span {
     let line = file.line_index(span.start);
     let start = file.line_start(line);
     let end = start + file.line_text(line).len() as u32;
-    let comments = &analysis.project.parsed(span.file).comments;
-    let after = comments.iter().map(|comment| comment.span.start);
-    let mut after = after.filter(|at| (span.end..end).contains(at));
-    Span::new(span.file, start, after.next().unwrap_or(end))
+    // The rest of the line is enough to tell a comment from signs in a string.
+    let rest = mosaic_syntax::lex(span.file, &file.text[span.end as usize..end as usize]);
+    let after = rest.comments.first().map(|c| span.end + c.span.start);
+    Span::new(span.file, start, after.unwrap_or(end))
 }
 
 fn whole(found: &Declaration) -> String {

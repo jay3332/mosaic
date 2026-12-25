@@ -326,7 +326,7 @@ pub fn all(project: &Project) -> Vec<IconEntry> {
         .filter(|file| project.is_std(*file) && sources.file(*file).path.starts_with("std/icons/"));
     let mut icons = Vec::new();
     for file in files {
-        for item in &project.parsed(file).module.items {
+        for item in &project.tree(file).items {
             let ItemKind::Extend(set) = &item.kind else {
                 continue;
             };

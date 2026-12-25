@@ -99,9 +99,7 @@ impl List<'_> {
     /// Whether a name is that of a kernel, here or in a module that is imported.
     fn is_kernel(&self, name: Symbol) -> bool {
         let project = &self.probe.project;
-        let mut items = project
-            .files()
-            .flat_map(|file| &project.parsed(file).module.items);
+        let mut items = project.files().flat_map(|file| &project.tree(file).items);
         items.any(|item| matches!(&item.kind, ItemKind::Kernel(it) if it.name.name == name))
     }
 
@@ -519,7 +517,7 @@ impl List<'_> {
         let mut files = project.files();
         files.any(|file| {
             let is_near = file == own || project.is_std(file);
-            let mut items = project.parsed(file).module.items.iter();
+            let mut items = project.tree(file).items.iter();
             is_near
                 && items.any(|item| match &item.kind {
                     ItemKind::Template(template) => {
@@ -545,7 +543,7 @@ impl List<'_> {
             .files()
             .filter(|file| *file == own || project.is_std(*file))
         {
-            for item in &project.parsed(file).module.items {
+            for item in &project.tree(file).items {
                 if (file == own || item.exported)
                     && let Some(entry) = used(&project, item, of, is_argument, 0)
                 {
@@ -674,7 +672,7 @@ fn component(item: &Item, name: &str) -> String {
 
 fn item_of(analysis: &Analysis, id: DefinitionId) -> Option<&Item> {
     let span = analysis.definition(id).span;
-    let items = &analysis.project.parsed(span.file).module.items;
+    let items = &analysis.project.tree(span.file).items;
     item_at(items, span.start)
 }
 
@@ -718,7 +716,7 @@ fn event_takes(analysis: &Analysis, id: DefinitionId) -> Option<bool> {
 /// them, any with this name, which the file may import next.
 pub fn component_called(project: &Project, own: FileId, name: Symbol) -> Option<&Item> {
     let mut imported = HashSet::new();
-    for item in &project.parsed(own).module.items {
+    for item in &project.tree(own).items {
         if let ItemKind::Import(import) = &item.kind
             && import.names.iter().flatten().any(|it| it.name.name == name)
         {
@@ -739,7 +737,7 @@ pub fn component_called(project: &Project, own: FileId, name: Symbol) -> Option<
         }
     };
     let found = project.files().filter_map(|file| {
-        let mut items = project.parsed(file).module.items.iter();
+        let mut items = project.tree(file).items.iter();
         let item = items.find(|item| {
             let is_component = matches!(
                 item.kind,

@@ -3,23 +3,44 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread;
+use std::{mem, thread};
 
 use mosaic_base::source::SourceFile;
 use mosaic_base::{FileId, Span};
 use mosaic_check::{
     Checked, Definition, DefinitionId, Here, LOOK_STACK, LibraryCode, Look, Meaning, Project,
-    SemanticIndex, look_on_this_thread,
+    SemanticIndex, get_ready, look_on_this_thread,
 };
-use mosaic_ir::{TyId, print};
+use mosaic_ir::{FuncBody, Program, TyId, print};
 
 /// What is known of a package at one moment.
 #[derive(Debug)]
 pub struct Analysis {
     /// The files as they were then.
     pub project: Arc<Project>,
-    /// What checking them gave. Of the library it has only the code that the package uses, or that of the files that were asked for.
+    /// What checking them gave. The program has only what [`take_code`] leaves. Of the library the index has only references from code
+    /// that the package uses, or from the files that were asked for.
     pub checked: Checked,
+}
+
+/// What [`take_code`] takes away: everything else, and what functions do.
+type Code = (Program, Vec<FuncBody>);
+
+/// Takes everything out of a program that nobody in an editor asks for, which is most of its memory. Types stay, and what functions look
+/// like from outside.
+fn take_code(program: &mut Program) -> Code {
+    let mut code = mem::take(program);
+    program.types = mem::take(&mut code.types);
+    program.structs = mem::take(&mut code.structs);
+    program.enums = mem::take(&mut code.enums);
+    program.refined = mem::take(&mut code.refined);
+    program.opaques = mem::take(&mut code.opaques);
+    program.traits = mem::take(&mut code.traits);
+    program.funcs = mem::take(&mut code.funcs);
+    let written = program.funcs.iter_mut().map(|func| &mut func.body);
+    let written = written.filter(|body| matches!(body, FuncBody::Expr(_)));
+    let bodies = written.map(|body| mem::replace(body, FuncBody::None));
+    (code, bodies.collect())
 }
 
 /// Checks are made on the threads of the server themselves, which have a stack of [`LOOK_STACK`] for that.
@@ -34,10 +55,7 @@ impl Analysis {
                 ..Look::default()
             },
         )?;
-        Some(Self {
-            project,
-            checked: looked.checked,
-        })
+        Some(Self::new(project, looked.checked).0)
     }
 
     /// The same for the file of a place, and what could stand there.
@@ -51,11 +69,13 @@ impl Analysis {
                 ..Look::default()
             },
         )?;
-        let analysis = Self {
-            project,
-            checked: looked.checked,
-        };
-        Some((analysis, looked.here))
+        Some((Self::new(project, looked.checked).0, looked.here))
+    }
+
+    /// Also gives what isn't kept, because it takes a while to free all of that.
+    fn new(project: Arc<Project>, mut checked: Checked) -> (Self, Code) {
+        let code = take_code(&mut checked.program);
+        (Self { project, checked }, code)
     }
 
     /// Definitions and references.
@@ -125,21 +145,32 @@ pub struct Background {
 
 enum Task {
     Check(Job),
-    /// Frees what an old check has found. This can take longer than an answer.
-    Free(#[expect(dead_code, reason = "it is only dropped")] Arc<Analysis>),
+    /// Frees what old checks have found. This can take longer than an answer.
+    Free(#[expect(dead_code, reason = "it is only dropped")] Vec<Arc<Analysis>>),
+    /// Nothing happens at the moment.
+    Rest,
 }
 
 impl Background {
-    /// Starts it. Results go to `done`, until nobody listens any more.
-    pub fn start(done: impl Fn(Done) -> bool + Send + 'static) -> Self {
+    /// Starts it. Results go to `done`, until nobody listens any more. It calls `rest` for [`Self::rest`].
+    pub fn start(
+        done: impl Fn(Done) -> bool + Send + 'static,
+        rest: impl Fn() + Send + 'static,
+    ) -> Self {
         let (jobs, todo): (Sender<Task>, Receiver<Task>) = channel();
         thread::Builder::new()
             .name("checking".into())
             .stack_size(LOOK_STACK)
             .spawn(move || {
+                get_ready();
                 for task in todo {
-                    let Task::Check(job) = task else {
-                        continue;
+                    let job = match task {
+                        Task::Check(job) => job,
+                        Task::Free(_) => continue,
+                        Task::Rest => {
+                            rest();
+                            continue;
+                        }
                     };
                     // The library has no mistakes, and whoever opens a file of it looks at that by itself.
                     let look_at = Look {
@@ -151,16 +182,13 @@ impl Background {
                     let looked = (!is_stopped)
                         .then(|| look_on_this_thread(&job.project, &look_at))
                         .flatten();
-                    let analysis = looked.map(|looked| {
-                        Arc::new(Analysis {
-                            project: job.project.clone(),
-                            checked: looked.checked,
-                        })
-                    });
+                    let analysis =
+                        looked.map(|looked| Analysis::new(job.project.clone(), looked.checked));
+                    let (analysis, _code) = analysis.unzip();
                     let is_wanted = done(Done {
                         package: job.package,
                         changes: job.changes,
-                        analysis,
+                        analysis: analysis.map(Arc::new),
                     });
                     if !is_wanted {
                         break;
@@ -177,8 +205,15 @@ impl Background {
         let _ = self.jobs.send(Task::Check(job));
     }
 
-    /// Takes a check of a whole package that nobody needs any more.
-    pub fn free(&self, old: Arc<Analysis>) {
-        let _ = self.jobs.send(Task::Free(old));
+    /// Takes checks that nobody needs any more.
+    pub fn free(&self, old: Vec<Arc<Analysis>>) {
+        if !old.is_empty() {
+            let _ = self.jobs.send(Task::Free(old));
+        }
+    }
+
+    /// Says that nobody has asked for anything for a while.
+    pub fn rest(&self) {
+        let _ = self.jobs.send(Task::Rest);
     }
 }

@@ -156,7 +156,7 @@ impl Subject {
                 "`{address}` is an address of an app, and {name} has no `app`"
             )));
         };
-        let items = &workspace.project().parsed(file).module.items;
+        let items = &workspace.project().tree(file).items;
         let routes = items.iter().filter_map(|item| match &item.kind {
             ItemKind::App(app) => Some(&app.routes),
             _ => None,
@@ -372,12 +372,8 @@ fn items(
 ) -> impl Iterator<Item = (FileId, &Item)> {
     let project = workspace.project();
     files.flat_map(|file| {
-        project
-            .parsed(file)
-            .module
-            .items
-            .iter()
-            .map(move |item| (file, item))
+        let items = project.tree(file).items.iter();
+        items.map(move |item| (file, item))
     })
 }
 

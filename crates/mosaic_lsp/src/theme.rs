@@ -45,7 +45,7 @@ impl<'a> Look<'a> {
         let mut themes: HashMap<Symbol, &'a Theme> = HashMap::new();
         let mut used = None;
         for file in project.files() {
-            for item in &project.parsed(file).module.items {
+            for item in &project.tree(file).items {
                 match &item.kind {
                     ItemKind::Theme(theme) => {
                         themes.entry(theme.name.name).or_insert(theme);

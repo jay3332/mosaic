@@ -142,10 +142,9 @@ impl<'a> Checker<'a> {
     /// Takes what the parser found.
     pub fn take_syntax(&mut self, files: &[FileId]) {
         for file in files.iter().copied() {
-            let parsed = self.project.parsed(file);
             let text = &self.project.sources().file(file).text;
-            self.broken.note(file, text, &parsed.diagnostics);
-            for item in &parsed.module.items {
+            self.broken.note(file, text, self.project.mistakes(file));
+            for item in &self.project.tree(file).items {
                 self.broken.unit(item.span);
                 self.broken_members(item);
                 if let ast::ItemKind::Import(_) = &item.kind {
@@ -267,8 +266,8 @@ impl<'a> Checker<'a> {
         self.rename_uses();
         self.diagnostics.iter_mut().for_each(with_articles);
         for file in self.project.files() {
-            let parsed = self.project.parsed(file);
-            self.diagnostics.extend(parsed.diagnostics.iter().cloned());
+            let mistakes = self.project.mistakes(file);
+            self.diagnostics.extend(mistakes.iter().cloned());
         }
         self.diagnostics
             .sort_by_key(|d| (d.span.file, d.span.start, d.span.end, d.code));

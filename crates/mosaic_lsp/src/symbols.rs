@@ -316,7 +316,7 @@ fn symbols_in(package: &Package, query: &str) -> Vec<(i32, Symbol, String)> {
     let project = package.project();
     let mut names: Vec<(i32, &Item, Option<Ident>)> = Vec::new();
     for file in project.files().filter(|file| !project.is_std(*file)) {
-        for item in &project.parsed(file).module.items {
+        for item in &project.tree(file).items {
             let own = name_of(item);
             if let Some(score) = own.and_then(|own| fuzzy::score(query, own.name.as_str())) {
                 names.push((score, item, None));

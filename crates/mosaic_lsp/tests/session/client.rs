@@ -156,7 +156,7 @@ impl Client {
         let (server_in, to) = pipe().expect("a pipe");
         let (from, server_out) = pipe().expect("a pipe");
         let server = thread::Builder::new()
-            .spawn(move || mosaic_lsp::serve(BufReader::new(server_in), server_out))
+            .spawn(move || mosaic_lsp::serve(BufReader::new(server_in), server_out, || {}))
             .expect("a thread");
         let (send, receive) = channel();
         thread::spawn(move || {

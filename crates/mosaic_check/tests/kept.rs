@@ -81,10 +81,8 @@ impl Work {
             }
             10 => {
                 // An item goes to another file, or is there twice.
-                let items: Vec<_> = pieces(&text).into_iter();
-                let items: Vec<_> = items
-                    .filter(|p| !text[p.clone()].starts_with([' ', '\t']))
-                    .collect();
+                let mut items = pieces(&text);
+                items.retain(|item| !text[item.clone()].starts_with([' ', '\t']));
                 let (Some(item), Some((to, other))) = (dice.pick(&items), self.pick(dice)) else {
                     return self.back(dice);
                 };

@@ -271,14 +271,7 @@ impl Play {
         for file in files {
             match formatted(&self.workspace.sources().file(file).text) {
                 Some(text) => new.push((file, text)),
-                None => mistakes.extend(
-                    self.workspace
-                        .project()
-                        .parsed(file)
-                        .diagnostics
-                        .iter()
-                        .cloned(),
-                ),
+                None => mistakes.extend_from_slice(self.workspace.project().mistakes(file)),
             }
         }
         let changed = self.replace(&new);

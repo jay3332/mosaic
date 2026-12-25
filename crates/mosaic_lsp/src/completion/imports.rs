@@ -45,7 +45,7 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
             Kind::Folder
         };
         let mut entry = Entry::new(name, kind, 0);
-        let docs = file.and_then(|file| project.parsed(file).module.docs.clone());
+        let docs = file.and_then(|file| project.tree(file).docs.clone());
         entry.docs = docs.map(|docs| docs.trim().to_owned());
         entry
     });
@@ -64,7 +64,7 @@ pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<E
         return Vec::new();
     };
     let mut given = HashSet::new();
-    for item in &project.parsed(own).module.items {
+    for item in &project.tree(own).items {
         if let ItemKind::Import(import) = &item.kind {
             let names = import.names.iter().flatten().map(|name| name.name);
             given.extend(names.filter(|name| name.span != at).map(|name| name.name));
@@ -80,7 +80,7 @@ pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<E
 }
 
 fn exported(project: &Project, file: FileId) -> impl Iterator<Item = (Ident, &Item)> {
-    let items = project.parsed(file).module.items.iter();
+    let items = project.tree(file).items.iter();
     let items = items.filter(|item| item.exported);
     items.filter_map(|item| Some((name_of(item)?, item)))
 }

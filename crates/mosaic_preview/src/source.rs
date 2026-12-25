@@ -326,10 +326,9 @@ fn missing_assets(workspace: &Workspace, trouble: &Trouble) -> Vec<(String, Path
 
 /// What the `app` of the package is made for, or nothing if it doesn't say.
 pub fn targets(workspace: &Workspace) -> Vec<String> {
-    let items = workspace.files().flat_map(|file| {
-        let module = &workspace.project().parsed(file).module;
-        module.items.iter()
-    });
+    let items = workspace
+        .files()
+        .flat_map(|file| workspace.project().tree(file).items.iter());
     let targets = items.filter_map(|item| match &item.kind {
         ItemKind::App(app) => Some(app.targets.iter().map(|target| target.name.to_string())),
         _ => None,

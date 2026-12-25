@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use mosaic_base::source::without_ending;
-use mosaic_base::{FileId, IndexVec, SourceMap, Span, define_index};
+use mosaic_base::{Diagnostic, FileId, IndexVec, SourceMap, Span, define_index};
 use mosaic_syntax::Parsed;
+use mosaic_syntax::ast::Module;
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
 
@@ -14,13 +15,26 @@ define_index! {
     PackageId;
 }
 
-/// Files of the standard library, parsed once for the whole process. They have the first ids in every project.
-static PARSED_STD: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
+/// Files of the standard library, parsed once for the whole process. They have the first ids in every project. Tokens and comments, a
+/// third of the memory, are left out: see [`Project::parsed`].
+static STD_TREES: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
     let files = STD.iter().enumerate();
-    files
-        .map(|(i, (_, text))| Arc::new(mosaic_syntax::parse(FileId(i as u32), text)))
-        .collect()
+    let trees = files.map(|(i, (_, text))| {
+        let parsed = mosaic_syntax::parse(FileId(i as u32), text);
+        Arc::new(Parsed {
+            // A copy has no spare room in its lists.
+            module: parsed.module.clone(),
+            tokens: Vec::new(),
+            comments: Vec::new(),
+            diagnostics: parsed.diagnostics,
+        })
+    });
+    trees.collect()
 });
+
+/// The same with tokens and comments, for the files that somebody has asked for them.
+static STD_PARSED: LazyLock<Vec<OnceLock<Arc<Parsed>>>> =
+    LazyLock::new(|| STD.iter().map(|_| OnceLock::new()).collect());
 
 /// The library alone.
 pub(crate) static ONLY_STD: LazyLock<Project> = LazyLock::new(Project::with_std);
@@ -52,7 +66,7 @@ pub(crate) struct File {
     pub package: PackageId,
     /// Below the source root: `cards/track_row.mos`.
     pub path: String,
-    /// Made at the first use, and again after a change.
+    /// Made at the first use, and again after a change. One of the library has only the tree, as in [`STD_TREES`].
     parsed: OnceLock<Arc<Parsed>>,
     /// Taken out again. Ids stay as they are.
     removed: bool,
@@ -198,7 +212,7 @@ impl Project {
             removed: false,
         };
         if package == STD_PACKAGE {
-            let _ = file.parsed.set(PARSED_STD[id.0 as usize].clone());
+            let _ = file.parsed.set(STD_TREES[id.0 as usize].clone());
         }
         let ix = self.files.push(file);
         debug_assert_eq!(ix.0, id.0);
@@ -307,14 +321,36 @@ impl Project {
 
     /// Whether the files of the library are those that this program was built with.
     pub(crate) fn has_usual_library(&self) -> bool {
-        let mut files = self.files.iter().zip(PARSED_STD.iter());
+        let mut files = self.files.iter().zip(STD_TREES.iter());
         files.all(|(file, usual)| {
             !file.removed && file.parsed.get().is_some_and(|p| Arc::ptr_eq(p, usual))
         })
     }
 
-    /// Tokens, comments and syntax tree of a file.
+    /// The syntax tree of a file.
+    pub fn tree(&self, file: FileId) -> &Module {
+        &self.kept(file).module
+    }
+
+    /// What the parser has said about a file.
+    pub fn mistakes(&self, file: FileId) -> &[Diagnostic] {
+        &self.kept(file).diagnostics
+    }
+
+    /// Tokens, comments and syntax tree of a file. A file of the library is parsed once more for its tokens and comments, so take
+    /// [`Self::tree`] for all files if that is enough.
     pub fn parsed(&self, file: FileId) -> &Arc<Parsed> {
+        let parsed = self.kept(file);
+        // The last token is always the end of the file.
+        if !parsed.tokens.is_empty() {
+            return parsed;
+        }
+        let text = &self.sources.file(file).text;
+        STD_PARSED[file.0 as usize].get_or_init(|| Arc::new(mosaic_syntax::parse(file, text)))
+    }
+
+    /// What is kept of a file after it was parsed.
+    fn kept(&self, file: FileId) -> &Arc<Parsed> {
         let text = &self.sources.file(file).text;
         let entry = &self.files[FileIx(file.0)];
         entry
@@ -342,7 +378,7 @@ impl Project {
         let threads = threads.min(todo.len()).min(total / LEAST_WORK).min(8);
         if threads < 2 {
             for (_, file) in todo {
-                self.parsed(file);
+                self.kept(file);
             }
             return;
         }
@@ -357,7 +393,7 @@ impl Project {
                         while let Some((_, file)) =
                             todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                         {
-                            self.parsed(*file);
+                            self.kept(*file);
                         }
                     })
                     .expect("starting a thread");

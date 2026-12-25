@@ -30,7 +30,7 @@ pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
             finder.found.insert(file);
             continue;
         }
-        for item in &project.parsed(file).module.items {
+        for item in &project.tree(file).items {
             match &item.kind {
                 ItemKind::Theme(_) => finder.add(file),
                 ItemKind::App(_) if root.is_none_or(|root| entry.package == root) => {
@@ -44,7 +44,7 @@ pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
     for file in of {
         finder.add(*file);
         // All of its code is checked, so all that it imports matters.
-        let module = &project.parsed(*file).module;
+        let module = project.tree(*file);
         for import in imports(module) {
             finder.import(*file, import);
         }
@@ -126,7 +126,7 @@ impl Finder<'_> {
         let Some(first) = path.parts.first() else {
             return Extended::Here;
         };
-        let module = &self.project.parsed(file).module;
+        let module = self.project.tree(file);
         for import in imports(module) {
             if binds(import, |name| name == first.name)
                 && let Some(target) = self.target(file, import)

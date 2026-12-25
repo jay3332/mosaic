@@ -31,10 +31,10 @@ pub struct Package {
     project: Option<Arc<Project>>,
     /// The last check of everything, with the number of changes before it.
     full: Option<(u64, Arc<Analysis>)>,
-    /// The last checks of one file with what it needs, the same way.
+    /// The checks of one file with what it needs since the last change.
     near: Vec<(FileId, Arc<Analysis>)>,
-    /// Those from before the last changes. They are freed when nobody waits for an answer.
-    old: Vec<(FileId, Arc<Analysis>)>,
+    /// Checks from before the last changes. They are freed when nobody waits for an answer.
+    old: Vec<Arc<Analysis>>,
     /// It has changed since the last check began.
     pub is_due: bool,
     /// The check that is running, and what ends it.
@@ -94,13 +94,26 @@ impl Package {
         if self.old.len() > MOST_OLD {
             self.old.clear();
         }
-        self.old.append(&mut self.near);
+        let near = self.near.drain(..).map(|(_, near)| near);
+        self.old.extend(near);
         self.is_due = true;
     }
 
-    /// Frees what isn't needed any more.
-    pub fn clean(&mut self) {
-        self.old.clear();
+    /// Gives what isn't needed any more, for somebody who has the time to free it.
+    pub fn take_old(&mut self) -> Vec<Arc<Analysis>> {
+        let has_full = self.full().is_some();
+        if !has_full {
+            // What it has said is told by now, so the next one doesn't need memory beside it.
+            self.old.extend(self.full.take().map(|(_, full)| full));
+        }
+        for (file, near) in std::mem::take(&mut self.near) {
+            // The check of everything answers what is asked about the files of the package.
+            match has_full && !self.project().is_std(file) {
+                true => self.old.push(near),
+                false => self.near.push((file, near)),
+            }
+        }
+        std::mem::take(&mut self.old)
     }
 
     /// The files as they are, for somebody who keeps them.
@@ -121,16 +134,16 @@ impl Package {
         (*changes == self.changes).then_some(full)
     }
 
-    /// The last check of everything, however old.
+    /// The last check of everything, which can be older than the files, until [`Self::take_old`] is called.
     pub fn last_full(&self) -> Option<&Arc<Analysis>> {
         self.full.as_ref().map(|(_, full)| full)
     }
 
-    /// Keeps the result of a check. Gives the one before.
-    pub fn set_full(&mut self, changes: u64, analysis: Arc<Analysis>) -> Option<Arc<Analysis>> {
+    /// Keeps the result of a check.
+    pub fn set_full(&mut self, changes: u64, analysis: Arc<Analysis>) {
         let old = self.full.replace((changes, analysis));
+        self.old.extend(old.map(|(_, old)| old));
         self.fresh = Instant::now();
-        old.map(|(_, old)| old)
     }
 
     /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to. A check of

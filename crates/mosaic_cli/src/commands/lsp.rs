@@ -14,7 +14,7 @@ pub fn lsp(_: &Call, output: &mut Output) -> Result<Exit, Failure> {
             "This waits for an editor, which starts it by itself. `mosaic help lsp` says more. Ctrl+C stops it.",
         );
     }
-    match mosaic_lsp::run() {
+    match mosaic_lsp::run(mosaic_preview::memory::give_back) {
         Ok(true) => Ok(Exit::Fine),
         Ok(false) => Ok(Exit::Problem),
         // The editor is gone.
