@@ -139,8 +139,8 @@ fn check(name: &str, found: &[u32], ours: impl Fn(usize) -> f64 + Sync) {
     });
 }
 
-/// `float32.sin`, `exp` and `pow` give the same bits as on the processor: for every 251st number, and with `MOSAIC_ALL=1` for each. That takes a
-/// minute.
+/// `float32.sin`, `exp` and `pow` give the same bits as on the processor: for every 251st number, and with `MOSAIC_ALL=1` for each, which takes
+/// some minutes.
 #[test]
 fn functions_of_float32_are_exact() {
     use mosaic_ir::math::{exp_float32, pow_float32, sin_float32};

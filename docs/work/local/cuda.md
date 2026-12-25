@@ -61,11 +61,11 @@ same with both signs. A unit is one in the last place of the exact result, so th
 | `pow` | 4.3 % | 0.002 % | 2.23, and 0.91 with exponents up to 4 |
 | `asin`, `acos`, `atan`, in radians | 5.1 %, 1.5 %, 7.2 % | 0.28 %, 0.58 %, 1.4 % | 2.33, 2.30, 2.19 |
 | `atan2`, in radians | 39.3 % | 7.8 % | 3.07 |
-| `float32.sin`, `float32.exp` | none | none | 0.5 |
+| `float32.sin` up to 1e21, `float32.exp` | none | none | 0.5 |
 | `float32.pow` | 31 pairs | none | 0.50 |
 
 - None gives infinity or no number where the exact result is a number, or the other way round. Zeros have the right sign.
-- `float32.sin` is the nearest number up to 1.4e21. From there on `math.mos` itself isn't: see *For others*. With CUDA it gives what `math.mos` gives.
+- From 1.4e21 on, `float32.sin` of `math.mos` itself isn't the nearest number: see *For others*. With CUDA it gives what `math.mos` gives, for all numbers.
 - Angles are in degrees in Mosaic. So the last four functions of `float` were multiplied by 57.29578, and for this table by its inverse: two more roundings.
 
 ## What exact functions take
@@ -105,9 +105,11 @@ None. What I would like somebody to decide is under *For others*.
   of 1.0987114376326584e31 is -0.358435929, and it gives -0.3584377. The comment at `float32.sin` promises the nearest for "all but a few arguments in a
   billion". `src/math.rs` in `mosaic_ir` does the same, and so does `mo_wide_turns` in `cuda.txt`, on purpose: whoever corrects one corrects all three.
 - **`docs/design/gpu.md`, line 45** says that `sin`, `pow` and the like are the graphics card's. With CUDA that isn't so any more for `float32`.
-- **Counting rounds costs up to half of a tight loop.** `repeat` in `lower/stmt.rs` counts each round. If a loop took all of its rounds at once when it begins, and
-  gave back at `break` and `return` what it didn't need, a kernel that only adds takes 0.59 of the time, and the kernel for blurring in `whole.mos` 0.88 to 0.98.
-  This was measured with texts that I changed by hand, only with CUDA.
+- **Counting rounds costs up to half of a tight loop.** `repeat` in `lower/stmt.rs` counts each round by itself. Results are the same if an innermost loop takes
+  all of its rounds when it begins: it runs to `last`, which is its end or as far as rounds are left, and stops with `TooLong` after that if `last` isn't the end.
+  At `break` and `return` it gives back what it didn't run. A loop around others has to go on counting each round, or a `return` in it could come too late for
+  them. I changed texts for CUDA by hand to measure that: loops of 7 to 31 rounds in another loop take 0.46 to 0.69 of the time, one long loop that only adds 0.6,
+  the kernel for blurring in `whole.mos` 0.88 to 0.98, and loops of 0 to 3 rounds as long as before.
 - **A sum that is checked by one comparison**, `(r < a) != (b < 0)`, and `/` and `%` without the ways around Metal's compiler may be faster in the other languages
   as well: `mo_add_int`, `mo_quotient` and `mo_left` in `cuda.txt`. Only measured with CUDA.
 - **The language has no fused multiply-add.** All of `-fmad=false` is a price for that: a polynomial takes 1.6 times as long. A function `float32.multiply_add`
