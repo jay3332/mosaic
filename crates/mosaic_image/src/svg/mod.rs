@@ -22,6 +22,7 @@ use style::{Paint, Rule, Style, read_lengths, read_rules, without_comments};
 use values::{Length, Point, Scanner, Transform};
 use xml::{Document, MAX_DEPTH};
 
+use crate::color::premultiply;
 use crate::{Error, Format, Info, Options, Orientation, Pixels, check_size};
 
 /// The size for a picture that does not say one.
@@ -85,16 +86,20 @@ fn paint(bytes: &[u8], options: &Options) -> Result<(Pixels, Vec<&'static str>),
         left_out: Vec::new(),
     };
     let mut canvas = Canvas::new(width as usize, height as usize)?;
-    let (view, viewport) = view(&document, 0, size);
-    let transform = Transform::scale(width as f32 / size[0], height as f32 / size[1]).after(view);
     let style = painter.style(0, &Style::default())?;
     let place = Place {
-        transform,
-        viewport,
+        transform: Transform::scale(width as f32 / size[0], height as f32 / size[1]),
+        viewport: size,
         clip: None,
         depth: 0,
     };
-    painter.draw_children(0, &style, place, &mut canvas)?;
+    if style.background[3] > 0 {
+        // Nothing else of the first element changes how this looks, not even its opacity.
+        let mut color = style.background;
+        premultiply(&mut color);
+        canvas.pixels.fill(color);
+    }
+    painter.draw_styled(0, &style, place, &mut canvas)?;
     let pixels = Pixels {
         width,
         height,
@@ -316,9 +321,8 @@ impl<'a> Painter<'a> {
     ) -> Result<(), Error> {
         self.budget.spend(10)?;
         let name = self.name(element);
-        let is_group = matches!(name, "g" | "a" | "switch" | "svg" | "use");
+        let is_drawn = matches!(name, "g" | "a" | "switch" | "svg" | "use") || is_shape(name);
         // An element can contain itself through `use`.
-        let is_drawn = is_group || is_shape(name);
         if place.depth > MAX_DEPTH || !(is_drawn || NOT_DRAWN.contains(&name)) {
             return Ok(());
         }
@@ -332,9 +336,19 @@ impl<'a> Painter<'a> {
             }
             return Ok(());
         }
-        let mut place =
-            place.transformed(style.transform.map_or(Transform::IDENTITY, Transform::read));
+        self.draw_styled(element, &style, place, canvas)
+    }
 
+    /// Draws an element with everything that applies to it as a whole.
+    fn draw_styled(
+        &mut self,
+        element: usize,
+        style: &Style<'a>,
+        place: Place<'_>,
+        canvas: &mut Canvas,
+    ) -> Result<(), Error> {
+        let is_group = !is_shape(self.name(element));
+        let mut place = place.transformed(own_transform(element, style, place.viewport));
         let mut own_clip = Mask::default();
         if let Some(clip) = self.find_kind(style.clip, "clipPath") {
             own_clip = self.clip(clip, element, place)?;
@@ -346,7 +360,7 @@ impl<'a> Painter<'a> {
                 !matches!(style.fill, Paint::None) && !matches!(style.stroke, Paint::None);
             if mask.is_some() || style.opacity < 1.0 && (is_group || has_both) {
                 let mut layer = self.canvas()?;
-                self.draw_content(element, &style, 1.0, place, &mut layer)?;
+                self.draw_content(element, style, 1.0, place, &mut layer)?;
                 let mask = mask
                     .map(|mask| self.mask(mask, element, place))
                     .transpose()?;
@@ -361,7 +375,7 @@ impl<'a> Painter<'a> {
                 }
                 self.spare.push(layer);
             } else {
-                self.draw_content(element, &style, style.opacity, place, canvas)?;
+                self.draw_content(element, style, style.opacity, place, canvas)?;
             }
         }
         own_clip.free(&mut self.budget);
@@ -427,7 +441,12 @@ impl<'a> Painter<'a> {
         place: Place<'_>,
         canvas: &mut Canvas,
     ) -> Result<(), Error> {
+        // The size of the whole picture is already known.
+        let is_whole = outer == 0;
         let side = |name, whole: f32| {
+            if is_whole {
+                return whole;
+            }
             let value = self
                 .document
                 .get(outer, name)
@@ -441,7 +460,7 @@ impl<'a> Painter<'a> {
         if !(size[0] > 0.0 && size[1] > 0.0) {
             return Ok(());
         }
-        let [x, y] = if self.name(element) == "svg" {
+        let [x, y] = if self.name(element) == "svg" && !is_whole {
             self.point(element, ["x", "y"], place.viewport)
         } else {
             [0.0; 2]
@@ -452,7 +471,7 @@ impl<'a> Painter<'a> {
             viewport,
             ..place.transformed(view)
         };
-        if style.is_overflow_visible {
+        if style.is_overflow_visible || is_whole && style.transform.is_none() {
             return self.draw_children(element, style, inner, canvas);
         }
         let clip = self.clip_rect([0.0, 0.0, size[0], size[1]], place)?;
@@ -745,6 +764,34 @@ fn is_shape(name: &str) -> bool {
         name,
         "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon"
     )
+}
+
+/// The transform of an element, around its origin.
+fn own_transform(element: usize, style: &Style<'_>, viewport: Point) -> Transform {
+    let Some(text) = style.transform else {
+        return Transform::IDENTITY;
+    };
+    // The picture as a whole turns around its middle, everything else around where its coordinates start.
+    let default = if element == 0 { "center" } else { "0 0" };
+    let mut origin = viewport.map(|v| v / 2.0);
+    let words = style.origin.unwrap_or(default).split_ascii_whitespace();
+    for (i, word) in words.take(2).enumerate() {
+        match word {
+            "left" => origin[0] = 0.0,
+            "right" => origin[0] = viewport[0],
+            "top" => origin[1] = 0.0,
+            "bottom" => origin[1] = viewport[1],
+            _ => {
+                if let Some(length) = Length::read(word) {
+                    origin[i] = length.of(viewport[i]);
+                }
+            }
+        }
+    }
+    let [x, y] = origin;
+    Transform::translate(x, y)
+        .after(Transform::read(text))
+        .after(Transform::translate(-x, -y))
 }
 
 /// The lines around a rectangle with these bounds.

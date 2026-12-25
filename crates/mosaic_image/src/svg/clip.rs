@@ -4,7 +4,7 @@ use super::raster::{Area, Mask, mul255};
 use super::style::Style;
 use super::values::Transform;
 use super::xml::MAX_DEPTH;
-use super::{Painter, Place, box_transform, is_shape, rectangle};
+use super::{Painter, Place, box_transform, is_shape, own_transform, rectangle};
 use crate::Error;
 
 impl<'a> Painter<'a> {
@@ -25,7 +25,7 @@ impl<'a> Painter<'a> {
             own_clip = self.clip(clip, target, place)?;
             place.clip = Some(&own_clip);
         }
-        place = place.transformed(style.transform.map_or(Transform::IDENTITY, Transform::read));
+        place = place.transformed(own_transform(element, &style, place.viewport));
         if self.document.get(element, "clipPathUnits") == Some("objectBoundingBox") {
             let Some(transform) = box_transform(self.bounds(target, place)?) else {
                 own_clip.free(&mut self.budget);
@@ -56,8 +56,7 @@ impl<'a> Painter<'a> {
         };
         for child in document.children(element).chain(target) {
             let style = self.style(child, style)?;
-            let mut place =
-                place.transformed(style.transform.map_or(Transform::IDENTITY, Transform::read));
+            let mut place = place.transformed(own_transform(child, &style, place.viewport));
             if !style.is_displayed || !style.is_visible || place.depth > MAX_DEPTH {
                 continue;
             }

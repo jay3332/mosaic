@@ -63,6 +63,10 @@ pub(super) struct Style<'a> {
     pub mask: Option<&'a str>,
     pub mask_uses_alpha: bool,
     pub transform: Option<&'a str>,
+    /// What the transform turns around.
+    pub origin: Option<&'a str>,
+    /// Only drawn behind the whole picture.
+    pub background: [u8; 4],
     pub is_overflow_visible: bool,
     pub stop_color: Paint<'a>,
     pub stop_opacity: f32,
@@ -92,6 +96,8 @@ impl Default for Style<'_> {
             mask: None,
             mask_uses_alpha: false,
             transform: None,
+            origin: None,
+            background: [0; 4],
             is_overflow_visible: false,
             stop_color: Paint::Color(BLACK),
             stop_opacity: 1.0,
@@ -117,12 +123,16 @@ impl<'a> Style<'a> {
             mask: new.mask,
             mask_uses_alpha: new.mask_uses_alpha,
             transform: new.transform,
+            origin: new.origin,
+            background: new.background,
             is_overflow_visible: new.is_overflow_visible,
             stop_color: new.stop_color,
             stop_opacity: new.stop_opacity,
             ..*self
         };
-        for (name, value) in document.attributes(element) {
+        // The background is not among the properties that can be attributes.
+        let attributes = document.attributes(element).iter();
+        for (name, value) in attributes.filter(|(name, _)| !name.starts_with("background")) {
             style.set(name, value, self);
         }
         let tag = document.elements[element].name;
@@ -224,6 +234,13 @@ impl<'a> Style<'a> {
             "mask" => put!(mask, id),
             "mask-type" => put!(mask_uses_alpha, |v| Some(v == "alpha")),
             "transform" => put!(transform, |v| Some(Some(v))),
+            "transform-origin" => put!(origin, |v| Some(Some(v))),
+            "background-color" => put!(background, color),
+            // Whatever else is in there, it replaces the color.
+            "background" => put!(background, |v| {
+                let mut words = v.split_ascii_whitespace().take(8);
+                Some(color(v).or_else(|| words.find_map(color)).unwrap_or([0; 4]))
+            }),
             "overflow" => put!(is_overflow_visible, |v| Some(matches!(
                 v,
                 "visible" | "auto"

@@ -309,3 +309,57 @@ fn inherit_means_the_parent() {
         &[((20, 20), RED), ((70, 20), BLUE)],
     );
 }
+
+#[test]
+fn the_first_element_applies_to_the_whole_picture() {
+    let draw = |attributes: &str, places: &[((usize, usize), [u8; 4])]| {
+        let start = "<svg width='100' height='100' viewBox='0 0 10 10'";
+        let inside = "<clipPath id='c'><path d='M0 0h50v100H0z'/></clipPath><path fill='red' d='M1 1h3v8H1z'/>";
+        check(&format!("{start} {attributes}>{inside}</svg>"), places);
+    };
+    draw("opacity='.2'", &[((20, 50), [51, 0, 0, 51])]);
+    // Around the middle, in units of the picture and not of the view box.
+    draw(
+        "transform='rotate(180)'",
+        &[((20, 50), NONE), ((80, 50), RED)],
+    );
+    draw(
+        "style='transform:translate(50px, 0)'",
+        &[((20, 50), NONE), ((65, 50), RED)],
+    );
+    draw(
+        "style='transform:scale(.5);transform-origin:left 0'",
+        &[((10, 20), RED), ((20, 70), NONE)],
+    );
+    draw(
+        "clip-path='url(#c)' transform='translate(20)'",
+        &[((45, 50), RED), ((65, 50), NONE)],
+    );
+    // The background fills the picture, whatever happens to the rest.
+    draw(
+        "style='background: blue none; opacity:0'",
+        &[((20, 50), BLUE), ((99, 99), BLUE)],
+    );
+    draw(
+        "style='background-color:blue;transform:scale(0)'",
+        &[((20, 50), BLUE), ((0, 0), BLUE)],
+    );
+    draw("background='blue'", &[((80, 50), NONE)]);
+}
+
+#[test]
+fn transforms_have_an_origin() {
+    check(
+        &svg(
+            100,
+            "<path fill='red' style='transform:scale(-1,1);transform-origin:center' d='M0 0h20v100H0z'/>\
+             <path fill='blue' transform-origin='30 100%' transform='scale(1 .5)' d='M30 0h20v100H30z'/>",
+        ),
+        &[
+            ((10, 50), NONE),
+            ((90, 50), RED),
+            ((40, 20), NONE),
+            ((40, 80), BLUE),
+        ],
+    );
+}
