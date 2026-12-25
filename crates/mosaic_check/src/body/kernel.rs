@@ -239,8 +239,9 @@ impl<'a> Body<'_, 'a> {
             order.push(param);
         }
         if !failed && !is_list.contains(&true) {
-            failed = true;
             self.no_list(one.name, given);
+            // A list may not be what is needed here.
+            return self.error(span);
         }
         self.effect(EffectKind::Call(func), given.name);
         self.mention(Mention::Func(func), given.name);
