@@ -243,6 +243,7 @@ fn addresses_of_others() {
         "file://",
         "file:///",
         "file:///%2Fserver/x",
+        "file://%2fhome/x",
         "file:///%5cserver/x",
         "http://-oProxyCommand=x/c",
         "http:///x",

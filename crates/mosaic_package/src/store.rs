@@ -130,18 +130,18 @@ impl Note {
         let mut lines = text.lines();
         let mut next = |name: &str| {
             let line = lines.next()?.strip_prefix(name)?;
-            Some(line.strip_prefix(' ')?.to_owned())
+            line.strip_prefix(' ')
         };
         let note = Self {
-            commit: next("commit")?,
-            hash: next("hash")?,
-            folder: next("folder")?,
+            commit: next("commit")?.to_owned(),
+            hash: next("hash")?.to_owned(),
+            folder: next("folder")?.to_owned(),
             size: next("size")?.parse().ok()?,
-            stamp: u64::from_str_radix(&next("stamp")?, 16).ok()?,
+            stamp: u64::from_str_radix(next("stamp")?, 16).ok()?,
             // Most have no such line.
-            moved: next("moved").map(|commit| match &*commit {
+            moved: next("moved").map(|commit| match commit {
                 "" => Moved::Gone,
-                _ => Moved::To(commit),
+                _ => Moved::To(commit.to_owned()),
             }),
         };
         // It is the name of a folder, not a way out.

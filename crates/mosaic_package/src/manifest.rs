@@ -639,17 +639,20 @@ pub(crate) fn is_address(url: &str) -> bool {
                 && !path.starts_with(':')
         }),
     };
-    known && !url.contains(|c: char| c.is_whitespace() || c.is_control())
+    // Most have nothing else, and this is asked for each package in each build.
+    let is_plain = url.bytes().all(|b| b.is_ascii_graphic());
+    known && (is_plain || !url.contains(|c: char| c.is_whitespace() || c.is_control()))
 }
 
 /// Whether the rest of a `file://` address is a folder on this computer. On Windows, `file://server/x` and `file:////server/x`
 /// are on another one, and looking there can sign in to it. This is the same on all systems, so that a file means the same.
 fn is_here(path: &str) -> bool {
-    // As `git` reads it.
-    let path = path.to_ascii_lowercase();
-    let path = path.replace("%2f", "/").replace("%5c", "\\");
-    path.strip_prefix('/')
-        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with(['/', '\\']))
+    path.strip_prefix('/').is_some_and(|rest| {
+        // `git` reads these as `/` and `\`.
+        let first = rest.get(..3).unwrap_or_default();
+        let is_slash = |sign: &str| first.eq_ignore_ascii_case(sign);
+        !rest.is_empty() && !rest.starts_with(['/', '\\']) && !is_slash("%2f") && !is_slash("%5c")
+    })
 }
 
 /// For an address that would work elsewhere: why it can't be used here, with what to write in its place, and that alone.
