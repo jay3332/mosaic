@@ -32,7 +32,11 @@ impl Writer {
             leaves = self.apart(Self::statement);
         }
         self.indent -= 1;
-        for (var, ways) in std::mem::replace(&mut self.deferred, around) {
+        let deferred = std::mem::replace(&mut self.deferred, around);
+        if !deferred.is_empty() {
+            self.may_call();
+        }
+        for (var, ways) in deferred {
             self.apart(|w| w.effect(var, ways));
         }
         self.foci.truncate(names.0);
@@ -45,8 +49,13 @@ impl Writer {
     /// Writes one statement. Says whether what follows is never reached.
     fn statement(&mut self) -> bool {
         let is_sure = self.facts.iter().any(|k| matches!(k, Known::Yes { .. }));
-        let asks = if is_sure || self.doubts > 0 { 9 } else { 0 };
+        let asks = match (self.hidden().is_empty(), is_sure || self.doubts > 0) {
+            (false, _) => 20,
+            (true, may_ask) => 9 * u32::from(may_ask),
+        };
         let leaves = u32::from(self.here.can_leave);
+        // A program soon has something that is known.
+        let guards = if is_sure { 5 } else { 12 };
         let is_nested = u32::from(self.indent > self.top);
         // A block with effects of its own ends what is known about states, so a loop has to foresee it.
         let is_foreseen =
@@ -56,7 +65,7 @@ impl Writer {
         let has_floats = self.types.iter().any(|ty| ty.base == Base::Float);
         match self.rng.weighted([
             asks,
-            5 * leaves,
+            guards * leaves,
             if is_sure { 3 } else { 1 },
             3,
             2,
@@ -299,7 +308,15 @@ impl Writer {
         if foci.is_empty() || self.is_hiding() {
             return self.change_something();
         }
-        let focus = *self.rng.pick(&foci);
+        let own = foci
+            .iter()
+            .filter(|focus| self.foci[**focus].place.is_own_index);
+        let own: Vec<usize> = own.copied().collect();
+        let focus = if own.is_empty() || self.rng.chance(50) {
+            *self.rng.pick(&foci)
+        } else {
+            *self.rng.pick(&own)
+        };
         let ty = self.types[self.foci[focus].ty];
         let place = self.foci[focus].place.clone();
         let [good, other] = [(); 2].map(|()| ty.value(ty.good(&mut self.rng)));
@@ -347,6 +364,7 @@ impl Writer {
         self.here.route = may.map(|_| route);
         self.here.loops += 1;
         let names = self.foci.len();
+        let (line, ask) = (self.line_start(), self.asks.len());
         if let Some(var) = may {
             let ways = Ways {
                 hidden_in_loops: route != Route::Direct,
@@ -383,17 +401,18 @@ impl Writer {
         self.here = here;
         self.foci.truncate(names);
         self.facts = after;
+        self.strange_calls(line, ask);
     }
 
     /// `for i in lower..upper {`
     fn range(&mut self, may: Option<usize>) -> Rounds {
         let i = self.fresh("i");
-        let lower = self.end();
+        let lower = self.end(may);
         let before = self.changes_in(&lower.vars);
         let upper = if self.rng.chance(25) {
             Err(self.int(1))
         } else {
-            Ok(self.end())
+            Ok(self.end(may))
         };
         let is_open = self.rng.chance(40);
         let text = match &upper {
@@ -412,11 +431,16 @@ impl Writer {
         (head, foci)
     }
 
-    /// Something that a range can end with.
-    fn end(&mut self) -> Place {
+    /// Something that a range can end with, often made of what the loop changes.
+    fn end(&mut self, may: Option<usize>) -> Place {
         let places = self.foci.iter().map(|focus| &focus.place);
         let places = places.filter(|place| place.base == Base::Int && place.is_same);
         let places: Vec<&Place> = places.collect();
+        let is_changing = |place: &&&Place| may.is_some_and(|may| place.vars.contains(&may));
+        let changing: Vec<&Place> = places.iter().filter(is_changing).copied().collect();
+        if !changing.is_empty() && self.rng.chance(60) {
+            return (*self.rng.pick(&changing)).clone();
+        }
         if places.is_empty() || self.rng.chance(25) {
             let number = self.rng.below(4).to_string();
             return Place::new(number, Base::Int, Vec::new());
@@ -500,12 +524,19 @@ impl Writer {
         self.indent += 1;
         let mut ends: Vec<End> = Vec::new();
         if self.rng.chance(40) {
+            let before = self.facts.clone();
             let guard = self.apart(|w| w.deciding(|w| w.condition(1)));
             self.line(&format!("case _ if {} {{", guard.text));
             self.facts = guard.yes;
             let leaves = self.block(1, 2);
             self.line("}");
-            ends.push((leaves, std::mem::replace(&mut self.facts, guard.no)));
+            // The specification doesn't say that the opposite of a guard is known in the arms after it.
+            let no = guard.no.into_iter().zip(&before);
+            let no = no.map(|(no, before)| match no {
+                Known::Yes { .. } if no != *before => Known::Perhaps(Doubt::default()),
+                no => no,
+            });
+            ends.push((leaves, std::mem::replace(&mut self.facts, no.collect())));
         }
         let conditions = !same_expression && count != self.changes_of(focus);
         let mut others = self.facts.clone();
@@ -622,8 +653,8 @@ impl Writer {
         self.here.loops = 0;
         self.here.leave = "return".to_string();
         self.here.can_leave = true;
-        let of = if self.rng.chance(50) { "shop." } else { "" };
-        self.line(&format!("let _ = {of}run(() => {{"));
+        let run = *self.rng.pick(&["run", "shop.sell"]);
+        self.line(&format!("let _ = {run}(() => {{"));
         self.block(1, 3);
         self.line("})");
         self.here = here;

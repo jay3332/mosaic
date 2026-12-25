@@ -132,7 +132,7 @@ const SHARED: &[(&str, &str)] = &[
     ),
     (
         "shop",
-        "service shop {\n  func run(act: () -> void) -> int { act(); return 1 }\n  func runs(act: () -> void) -> bool { act(); return true }\n  func ran(act: () -> void) -> int? { act(); return none }\n}\n",
+        "service shop {\n  func sell(act: () -> void) -> int { act(); return 1 }\n  func sells(act: () -> void) -> bool { act(); return true }\n  func sold(act: () -> void) -> int? { act(); return none }\n}\n",
     ),
 ];
 
@@ -174,7 +174,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         expression: 0,
         whole: 0,
         conditions: 0,
-        doubts: rng.weighted([25, 60, 15]) as u32,
+        doubts: rng.weighted([20, 45, 25, 10]) as u32,
         left: rng.range(3, 12) as u32,
         deferred: Vec::new(),
         shadows: Vec::new(),
@@ -281,7 +281,7 @@ impl Writer {
         let is_own = homes.iter().all(|home| *home == self.home) && self.home != Home::Local;
         match self.rng.below(100) {
             // A lambda keeps the values that variables have now, but reads states when it is called.
-            0..12 => {
+            0..18 => {
                 let name = self.fresh("read");
                 let head = format!("let {name} = () => {}\n", place.text);
                 self.declared_in_head(&head);
@@ -290,8 +290,8 @@ impl Writer {
                 place.is_function_value = !place.vars.is_empty();
                 self.readers.push((name, place.vars.clone()));
             }
-            // In a component, the checker takes every call of a function as one that can change the states (4.41).
-            12..22 if is_own && self.home == Home::Field => {
+            // In a component, the checker takes every call of a function for one that can change the states (4.41).
+            18..28 if is_own && self.home == Home::Field => {
                 let name = self.fresh("size");
                 let base = ty.base_type();
                 let member = format!("  func {name}() -> {base} = {}\n", place.text);
@@ -300,7 +300,7 @@ impl Writer {
                 self.readers.push((name, place.vars.clone()));
             }
             // For the checker, a computed value may read any state.
-            22..30 if is_own && self.home == Home::State => {
+            28..36 if is_own && self.home == Home::State => {
                 let name = self.fresh("whole");
                 let member = format!("  computed {name} = {}\n", place.text);
                 self.members.push_str(&member);
@@ -308,7 +308,7 @@ impl Writer {
                 place.vars = self.all_at(Home::State);
                 self.readers.push((name, place.vars.clone()));
             }
-            30..36 if place.base == Base::Int => {
+            36..46 if place.base == Base::Int => {
                 let (name, other) = (format!("pick_{}", self.seed), ty.bad(&mut self.rng));
                 if !self.declared.contains(&name) {
                     self.declared.push_str(&format!(
@@ -397,6 +397,44 @@ impl Writer {
             is_early: false,
         });
         format!("{mark}{text}{BEHIND}")
+    }
+
+    /// Where the next line begins.
+    pub fn line_start(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// Something that runs more than once ends here, and its text and the values that are asked for in it began there. For the checker of
+    /// today, a call of a function value or of a function of a local variable in it may change every state, so it may refuse values that
+    /// are known by the specification (`tests/facts/refused.txt`).
+    pub fn strange_calls(&mut self, line: usize, ask: usize) {
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let is_local = |name: &str| {
+            let mut vars = self.vars.iter();
+            vars.any(|var| var.home == Home::Local && var.name == name)
+                || self.foci.iter().any(|focus| focus.place.text == name)
+                || self.readers.iter().any(|(reader, _)| reader == name)
+        };
+        let text = &self.lines[line..];
+        let is_strange = text.match_indices('(').any(|(at, _)| {
+            let start_of = |text: &str| text.trim_end_matches(is_word).len();
+            let called = &text[..at];
+            // What stands before the dot, if there is one.
+            let name = called[..start_of(called)].strip_suffix('.');
+            let name = name.unwrap_or(called);
+            let start = start_of(name);
+            !name[..start].ends_with('.') && is_local(&name[start..])
+        });
+        if self.home != Home::State || !is_strange {
+            return;
+        }
+        for asked in &mut self.asks[ask..] {
+            let mut vars = asked.vars.iter();
+            if vars.any(|var| self.vars[*var].home == Home::State) {
+                asked.doubt = asked.doubt.or(Some(Ways::NONE));
+            }
+        }
+        self.may_call();
     }
 
     /// The function that all values of a kind have for this program. Extensions are seen in all files, so its name has the seed.

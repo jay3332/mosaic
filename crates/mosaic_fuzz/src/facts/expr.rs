@@ -72,12 +72,21 @@ impl Gives {
         }
     }
 
-    /// The function that runs a lambda and gives this type.
-    pub fn runner(self) -> &'static str {
+    /// The function of the module that runs a lambda and gives this type.
+    fn runner(self) -> &'static str {
         match self {
             Self::Int => "run",
             Self::Bool => "runs",
             Self::Maybe => "ran",
+        }
+    }
+
+    /// The function of a service that does. It has a name of its own, because loops look for functions of the module by the name alone.
+    fn seller(self) -> &'static str {
+        match self {
+            Self::Int => "shop.sell",
+            Self::Bool => "shop.sells",
+            Self::Maybe => "shop.sold",
         }
     }
 }
@@ -438,9 +447,9 @@ impl Writer {
         self.forget(|var| homes[var] == Home::State, Ways::NONE);
     }
 
-    /// For the checker, a call that gets a lambda may change every state, also if the lambda has no effects.
-    fn may_call(&mut self) {
-        self.calls += 1;
+    /// The checker may think here that a call has changed the states. The specification says that they are still known
+    /// (`tests/facts/refused.txt`).
+    pub fn may_call(&mut self) {
         let facts = self.facts.clone();
         self.forget_states();
         // But no wrong value comes from that.
@@ -454,16 +463,21 @@ impl Writer {
         }
     }
 
+    /// The values that something may have changed in one of the ways, as long as some may still be asked for.
+    pub fn hidden(&self) -> Vec<usize> {
+        let is_hidden = |focus: &usize| match &self.facts[*focus] {
+            Known::Perhaps(doubt) => self.doubts > 0 && self.ways_of(doubt) != Ways::NONE,
+            _ => false,
+        };
+        (0..self.facts.len()).filter(is_hidden).collect()
+    }
+
     /// A value whose condition is known, or was known, to give it where its type is asked for.
     pub fn wanted(&mut self) -> Option<usize> {
         let all = 0..self.facts.len();
         let sure = |focus: &usize| matches!(self.facts[*focus], Known::Yes { .. });
         let sure: Vec<usize> = all.clone().filter(sure).collect();
-        let doubtful = |focus: &usize| match &self.facts[*focus] {
-            Known::Perhaps(doubt) => self.doubts > 0 && self.ways_of(doubt) != Ways::NONE,
-            _ => false,
-        };
-        let hidden: Vec<usize> = all.clone().filter(doubtful).collect();
+        let hidden = self.hidden();
         let plain = |focus: &usize| matches!(self.facts[*focus], Known::Perhaps(_));
         let plain: Vec<usize> = all.filter(plain).collect();
         let from = if !hidden.is_empty() && (sure.is_empty() || self.rng.chance(60)) {
@@ -556,11 +570,16 @@ impl Writer {
                 format!("{name}{part}.{}()", self.changer(kind, gives))
             }
             Route::Member => member,
-            Route::Lambda | Route::Service => {
-                let value = self.spoil(kind);
-                let of = if route == Route::Service { "shop." } else { "" };
-                format!("{of}{}(() => {{ {name} = {value} }})", gives.runner())
-            }
+            Route::Lambda => format!(
+                "{}(() => {{ {name} = {} }})",
+                gives.runner(),
+                self.spoil(kind)
+            ),
+            Route::Service => format!(
+                "{}(() => {{ {name} = {} }})",
+                gives.seller(),
+                self.spoil(kind)
+            ),
             Route::Library => match gives {
                 Gives::Int => format!("[1].map(_ => {member}).count"),
                 Gives::Bool => format!("[1].all(_ => {member})"),

@@ -31,40 +31,40 @@ fn folder() -> PathBuf {
 struct Open {
     /// The number of the finding in `docs/work/findings/chapter-4.md`.
     number: String,
-    /// The way in which random programs come upon it, if they do.
-    way: Option<String>,
+    /// In `open.txt`, the way in which random programs come upon it, if they do.
+    note: String,
     program: String,
 }
 
-fn open() -> Vec<Open> {
-    let text = fs::read_to_string(folder().join("open.txt")).expect("the list can be read");
+/// The programs of a list, each of which has a head such as `=== 4.1 same_expression`.
+fn listed(name: &str) -> Vec<Open> {
+    let text = fs::read_to_string(folder().join(name)).expect("the list can be read");
     let entry = |part: &str| {
         let (head, program) = part.split_once('\n').expect("a program follows its number");
-        let mut words = head.split(' ').map(str::to_string);
+        let (number, note) = head.split_once(' ').unwrap_or((head, ""));
+        let [number, note, program] = [number, note, program].map(str::to_string);
         Open {
-            number: words.next().unwrap_or_default(),
-            way: words.next(),
-            program: program.to_string(),
+            number,
+            note,
+            program,
         }
     };
     text.split("\n=== ").skip(1).map(entry).collect()
 }
 
-/// All ways to change something behind the checker's back, without those for which something is open.
-fn ways() -> Ways {
-    let mut ways = Ways::ALL;
-    for Open { number, way, .. } in open() {
-        if let Some(way) = way {
-            assert!(ways.set(&way, false), "{number}: there is no way `{way}`");
-        }
-    }
-    ways
+/// The ways to change something behind the checker's back for which something is open.
+fn open_ways() -> BTreeSet<String> {
+    let notes = listed("open.txt").into_iter().map(|open| open.note);
+    notes.filter(|note| !note.is_empty()).collect()
 }
 
 #[test]
 fn random_programs_have_no_wrong_value() {
     on_large_stack(|| {
-        let ways = ways();
+        let mut ways = Ways::ALL;
+        for way in open_ways() {
+            assert!(ways.set(&way, false), "there is no way `{way}`");
+        }
         let mut judge = Judge::default();
         let seeds: Vec<u64> = (0..1024).collect();
         let mut count = Count::default();
@@ -103,7 +103,7 @@ fn random_programs_have_no_wrong_value() {
 #[test]
 fn what_is_open_still_goes_wrong() {
     on_large_stack(|| {
-        let open = open();
+        let open = listed("open.txt");
         let programs: Vec<Written> = open.iter().map(|o| Written::of(&*o.program)).collect();
         for (open, judged) in open.iter().zip(Judge::default().judge(&programs)) {
             let is_wrong = |kind: &str| kind.starts_with("wrong value");
@@ -120,11 +120,30 @@ fn what_is_open_still_goes_wrong() {
     });
 }
 
+#[test]
+fn what_is_refused_though_it_is_right_still_is() {
+    on_large_stack(|| {
+        let refused = listed("refused.txt");
+        let programs: Vec<Written> = refused.iter().map(|o| Written::of(&*o.program)).collect();
+        for (open, judged) in refused.iter().zip(Judge::default().judge(&programs)) {
+            assert!(
+                !judged.is_accepted && judged.findings.is_empty(),
+                "{}: {}: accepted: {}, found: {:?}. If it is corrected, take this program out of tests/facts/refused.txt:\n{}",
+                open.number,
+                open.note,
+                judged.is_accepted,
+                judged.findings,
+                open.program
+            );
+        }
+    });
+}
+
 /// Random programs come upon every open mistake without knowing it, or they would test nothing once it is corrected.
 #[test]
 fn random_programs_find_what_is_open() {
     on_large_stack(|| {
-        let mut ways: BTreeSet<String> = open().into_iter().filter_map(|open| open.way).collect();
+        let mut ways = open_ways();
         let mut judge = Judge::default();
         let mut found = String::new();
         let mut count = Count::default();

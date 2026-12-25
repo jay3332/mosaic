@@ -35,13 +35,16 @@ pub struct Judged {
 /// What programs have asked for.
 #[derive(Clone, Debug, Default)]
 pub struct Count {
+    /// How many programs there were, and how many of them the checker has accepted.
     pub programs: u64,
+    /// See [`Self::programs`].
     pub accepted: u64,
     /// How many values there were for each of the ways in which they may have changed, and how many of these were refused.
     values: BTreeMap<String, [u64; 2]>,
 }
 
 impl Count {
+    /// Counts a program.
     pub fn add(&mut self, written: &Written, judged: &Judged) {
         self.programs += 1;
         self.accepted += u64::from(judged.is_accepted);
