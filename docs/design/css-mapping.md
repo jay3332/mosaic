@@ -252,7 +252,7 @@ Words used in the tables:
 | `column_span: n` above 1 | `sp` | `--span: n` |
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
-| It goes by its width | | `contain: inline-size`, which `container-type: inline-size` brings along, and `contain-intrinsic-inline-size: 0`, or the lengths among the `columns` of a `Grid` would still count |
+| It goes by its width | | `contain: inline-size`, which `container-type: inline-size` brings along, and `contain-intrinsic-inline-size: 0`, or the lengths among the `columns` of a `Grid` would still count. Not for a `<canvas>`: the style sheet gives it `contain: size` |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
 | Borders | | `border-block-width: top bottom; border-inline-width: start end`. Colors and styles of single edges are logical too: `border-block-start-color`, `border-inline-end-style` and so on. Browsers divide a corner between two edges along the line from its outer to its inner corner |
 

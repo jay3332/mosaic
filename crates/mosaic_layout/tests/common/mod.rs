@@ -603,5 +603,12 @@ pub fn random_tree(seed: u64, choices: Choices) -> Arena {
         node.uses_width = rng.chance(6);
         node.uses_height = rng.chance(6);
     }
+    let mut rng = Rng(seed ^ 0x1_4AD);
+    for node in &mut arena.nodes {
+        if node.kind == Some(NodeKind::Image) && rng.chance(15) {
+            // It isn't there yet.
+            node.picture = Size::new(0.0, 0.0);
+        }
+    }
     arena
 }

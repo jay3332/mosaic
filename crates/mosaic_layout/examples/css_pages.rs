@@ -254,6 +254,15 @@ fn picture(size: Size) -> String {
         })
 }
 
+/// The attribute that says which picture an element shows. One that isn't there yet has none.
+fn source(size: Size) -> String {
+    if size.width > 0.0 {
+        format!(" src=\"{}\"", picture(size))
+    } else {
+        String::new()
+    }
+}
+
 /// Classes and inline style of one element.
 #[derive(Default)]
 struct Look {
@@ -345,7 +354,8 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     // Width
     let in_cell = matches!(parent, Some(NodeKind::Box | NodeKind::Grid));
     let covers = image && matches!(style.height, Extent::Fill(_) | Extent::Ratio(_));
-    if node.uses_width {
+    // The style sheet contains a `<canvas>` along both axes.
+    if node.uses_width && (kind != NodeKind::Canvas || ratio) {
         contain(&mut look);
     }
     match (style.width, style.height) {
@@ -993,18 +1003,14 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
             look.add("rel");
             *html += &look.open("div", "");
             *html += &if kind == NodeKind::Image {
-                format!(
-                    "<img class=\"over\" src=\"{}\"></div>",
-                    picture(node.picture)
-                )
+                format!("<img class=\"over\"{}></div>", source(node.picture))
             } else {
                 "<canvas class=\"over\"></canvas></div>".to_string()
             };
             return;
         }
         NodeKind::Image => {
-            let source = format!(" src=\"{}\"", picture(node.picture));
-            *html += &look.open("img", &source);
+            *html += &look.open("img", &source(node.picture));
             return;
         }
         NodeKind::Icon if has_plain_height(style) => {
