@@ -3756,3 +3756,13 @@ struct A {
 }
 const a = 3
 component B { state on: bool = true  computed off = !on }
+
+=== values in a trait
+trait Named {
+  computed label: string
+  title: string
+  func shown() -> string
+}
+---
+2:3 error syntax.misplaced at `computed`: a trait lists functions only
+    note: Ask for a value with `func label() -> T`.
