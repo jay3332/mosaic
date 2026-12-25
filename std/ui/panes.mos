@@ -27,24 +27,34 @@ export component SplitPane {
   /// The person let go of the line.
   event change?(size: px)
   state now = size ?? 280px
-  /// Of the first part. Before the first layout, nobody knows what `size` is a share of.
+  /// Of the first part.
   state share: float? = none
   state before = 0px
-  /// Room for both parts, without a border around them.
-  state room = 0px
+  /// Room for both parts, without a border around them. Nobody knows it before the first layout.
+  state room: px? = none
   computed across = axis is .horizontal
-  computed limit = max(least, min(greatest, room - least))
-  computed kept = (if keep is .share { room * (share ?? 0.5) } else { now }).rounded().clamp(least, limit)
+  computed limit = max(least, min(greatest, (room ?? .unlimited) - least))
+  computed kept = (if keep is .share { room.map(all => all * (share ?? 0.5)) ?? now } else { now })
+    .rounded()
+    .clamp(least, limit)
   /// Where the line is.
-  computed at = if keep is .second { max(room - kept, 0px) } else { kept }
+  computed at = if keep is .second { beside(kept) } else { kept }
+
+  /// What is left beside a part of this size.
+  func beside(part: px) -> px = max((room ?? 0px) - part, 0px)
+
+  func share_of(part: px) -> float? {
+    let all = room ?? 0px
+    return if all > 0px { part / all } else { none }
+  }
 
   func move(to: px) {
-    set_size(if keep is .second { room - to } else { to })
+    set_size(if keep is .second { beside(to) } else { to })
   }
 
   func set_size(to: px) {
     now = to.rounded().clamp(least, limit)
-    share = if room > 0px { now / room } else { none }
+    share = share_of(now)
   }
 
   func start_over() {
@@ -60,7 +70,7 @@ export component SplitPane {
   func measured(all: Size) {
     room = max(if across { all.width } else { all.height } - 1px, 0px)
     if share == none {
-      share = size.map(s => if room > 0px { s / room } else { 0.5 }) ?? 0.5
+      share = if let start = size { share_of(start) } else { 0.5 }
     }
   }
 
@@ -77,8 +87,8 @@ export component SplitPane {
       PaneLine(
         axis: axis,
         value: at,
-        least: if keep is .second { max(room - limit, 0px) } else { least },
-        greatest: if keep is .second { max(room - least, 0px) } else { limit },
+        least: if keep is .second { beside(limit) } else { least },
+        greatest: if keep is .second { beside(least) } else { limit },
         on start => before = at,
         on move(by) => move(before + by),
         on step(by) => move(at + by),
