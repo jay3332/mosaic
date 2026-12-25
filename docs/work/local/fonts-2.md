@@ -1,7 +1,7 @@
 # `fonts-2`: what is left of the fonts of a package
 
 Status: handed over
-Updated: 2026-12-25 18:43 UTC
+Updated: 2026-12-25 18:47 UTC
 Paths: as in [`fonts.md`](fonts.md)
 
 ## Native programs
@@ -30,3 +30,49 @@ This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with 
 - With any font of its own a program for Windows is an `.msi` and no `.exe` alone (`kinds` in `native::build`). That was so before.
 - `every_kind_of_file_becomes_one_that_a_program_reads` writes a file with `:` in its name, which Windows doesn't allow, so there the test needs another name.
 - Cost for packages without the folder: `native_files` calls `Fonts::of`, which tries to open one folder for each package. Not measured.
+
+## Which letters a program can show
+
+This was the beginning of part **b** of [`fonts.md`](fonts.md): `mosaic_tools/src/fonts/letters.rs`. **It was never compiled**, and no test of it ran: the builds were still waiting for their turn when the machine was given up.
+
+**What is there**
+- `letters(&program) -> Option<Letters>`, as `fonts.md` asks for it, and `Shown::of(&program)`, which has more: `letters` that are in the program, `others` as the reason why there can be any others (`people can type text`), and `families` that are asked for (`None` if a name is computed). `Shown::uses(&font)` says whether a font can be asked for. The program is the one after `mono` and `opt`.
+- `usual(&languages)`: letters that people write in these languages, from the tables of `mosaic_locale`, in both cases, and ASCII. This is for the first file of a page whose letters aren't known, see step 3.
+- It doesn't follow where a text goes: every constant in the program counts, also one that is never shown. So a letter can be too many and none too few.
+
+**What is known**
+- Constants of `string` and `char`, in code, tokens, translations and titles. Not those in patterns, in a constant `panic`, in the name of a family, and constant `href`, `id`, `shared`, `label`, `hint` and `value_text`.
+- Numbers, `bool`, colors and sizes as texts; what `encode` writes (all of ASCII, and the names of fields and cases in both cases); dates in ISO form; tags of languages.
+- What the library writes in a language: all of the table that a finished program gets for it (`data::packed`), with the ten digits of the language.
+- `string.upper` and `string.lower` add the other form of all letters that were found.
+- Functions that only hand on what they get, such as `string.slice` and `list.at`. All of these are in `gives`.
+
+**What counts as not known, and then the whole font goes along**
+- A `TextInput` or a view of the system in the program, and a handler whose parameter has text and that reads it (`change`, `submit`, `key`, `drop`).
+- `http`, `files`, `storage.get`, the clipboard, `string.from_bytes`, `char.from_code`, `decode`, and every function of another language that gives text or gets a function that takes text.
+- A page of a route with a part that is text, and **every program that uses `router`**, see below.
+- A function of the library that `gives` doesn't name and that has text in its result.
+
+**Where I wasn't sure**
+1. **Programs with routes are never known**, because an address goes into `router.path` and somebody could show that. The site is such a program, so it gains nothing yet. Better: count only a `ServiceCell` or `CellKind::Service` of `router` that is read anywhere else than in `router.view(router.path)`, in `Look::app`.
+2. `storage.get` counts as unknown, although most programs only store what they know. It has to stay so if anything typed can be stored.
+3. A text that `label` gives is left out only if it is a constant. Nothing shows it with a font of the program, but I didn't look at `mosaic_scene` for what is drawn for a view without a picture.
+4. `on stop(problem)` has a text from outside. Nothing is drawn after it, so it doesn't count.
+5. In text from right to left a bracket is drawn as its mirror. `skera` adds these signs itself, as long as nobody sets `SUBSET_FLAGS_NO_BIDI_CLOSURE`, so they aren't in `Shown`. I only read that in its source.
+6. A family in `place.font.family = …` is found by the number of the field and the type `string`, not by the struct, so a family can be too many.
+
+**Tests**
+- Written in the file, and not one of them has run: every function that the library has from the runtime is either without text in its result or named in `gives` (this reads `std/core`), constants and numbers, both cases, months in German and Arabic with their digits, every language with a table, what comes from outside, a type that has itself in it, names of families, and two whole programs through the checker.
+- Missing: each kind of handler, `router`, `extern`, JSON, services of the program's own in place of those of the library, a program for each language with all functions of `std/core/locale.mos`, and the test that would find most: run every program in `examples/`, collect the letters in the pictures' trees (`mosaic tree`) in all languages, and compare them with `Shown`.
+
+**Next steps for pages**
+1. `build/web.rs`, `page`: call `Shown::of(&program)` behind `opt`, and give it to `fonts::for_page` in `build/fonts.rs`. For native programs, `build` in `build/native.rs` calls `native_files` before `mono` and `opt`, so there the program has to be made first, or `native_files` called later: `about` needs its files before the compiler runs, and `kinds` needs to know whether there are any.
+2. `build/fonts.rs`: write `for_page` new over `Fonts::of(workspace)` instead of assets. For each font: leave it out with a note if `Shown::uses` says no; whole with a note if `FontFile::fixed` says why; otherwise `kept_smaller`, then `kept(…, "woff2", || to_woff2(…))`. A `.woff2` that stays whole goes along as it is. Names with a hash of the data, `assets/fonts/lato-1a2b3c4d.woff2`, so a server can keep them forever. The licenses (`Fonts::licenses`) go into `assets/fonts/licenses.txt`, and a comment in the CSS isn't needed. Then `packed`, `FontFace` of `mosaic_text` and `stem` go away. The test there says what is expected today.
+3. If the letters aren't known: two files for a font, one with `usual(languages)` and the others with the rest, each with `unicode-range` from `Letters::ranges`. A browser loads the second only when a letter of it is shown. Measure whether that is worth it below 100 kB.
+4. `mosaic run --target web` (`options.develop`): leave the font as it is, as TrueType or as the `.woff2` that is there, without `smaller` and `to_woff2`. Packing Inter takes 9 s, and `run/page` makes the page again after each change. Not measured: the time from a saved file to the new page with a font and without.
+5. `<link rel=preload as=font type=font/woff2 crossorigin>` in the head for fonts of the first screen, at most two. The family and the weight of the first screen are in the CSS that is made in `mosaic_js/src/css/value.rs` (`font`), so the simplest is to preload what the token for the text of a page (`font.body`) names.
+6. `size-adjust`, `ascent-override`, `descent-override` and `line-gap-override` in a second `@font-face` with `src:local(…)`, named in `family_list` (`mosaic_js/src/css/value.rs`) behind the family, so nothing jumps when the font comes. The numbers are in `hhea` and `OS/2`, and the mean width comes from `hmtx` over the letters of the program.
+7. The site: `site/mosaic.toml` has its three fonts already, and `math.woff2` reserves no name that its family has. Look at its page after step 2.
+8. Then the checks that the task asks for: Chromium with a slow network, a second visit that loads nothing, and the widths of 200 texts in the interpreter and in Chromium with the same font.
+
+**Nobody has built any of these eight.** Pages are still as `fonts-mac` made them: WOFF with all letters.
