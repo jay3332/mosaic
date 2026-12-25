@@ -101,4 +101,4 @@ A bundler, a formatter, a linter, a test runner, a router, a library for state, 
 
 ---
 
-[Contents](README.md) · [From SwiftUI](from-swiftui.md)
+[Contents](README.md) · [From SwiftUI](from-swiftui.md) · [From Flutter and Jetpack Compose](from-flutter-and-compose.md) · [From Vue and Svelte](from-vue-and-svelte.md)
