@@ -382,36 +382,40 @@ impl Parser<'_> {
     #[cold]
     pub(in super::super) fn string_prefix(&mut self, prefix: Ident) {
         let mut edits = vec![self.edit(prefix.span.start, prefix.span.end, "")];
+        let mut status = Some(FixStatus::Certain);
         if matches!(prefix.name.as_str(), "f" | "F") {
-            self.python_braces(&mut edits);
+            status = self.python_braces(&mut edits);
         }
         let note = if prefix.name == "f" || prefix.name == "s" {
             "Every string interpolates `$name` and `${expression}`."
         } else {
             "Every string is written the same way; `\\` starts an escape."
         };
-        let edits_braces = edits.len() > 1;
-        self.report(
-            Diagnostic::error(
-                "syntax.quotes",
-                prefix.span,
-                format!("strings have no prefix such as `{}`", prefix.name),
-            )
-            .note(note)
-            .fix_edits(
-                FixStatus::Certain,
-                if edits_braces {
-                    "write a Mosaic string".to_owned()
-                } else {
-                    format!("remove `{}`", prefix.name)
-                },
-                edits,
-            ),
-        );
+        let title = if edits.len() > 1 {
+            "write a Mosaic string".to_owned()
+        } else {
+            format!("remove `{}`", prefix.name)
+        };
+        let mut diagnostic = Diagnostic::error(
+            "syntax.quotes",
+            prefix.span,
+            format!("strings have no prefix such as `{}`", prefix.name),
+        )
+        .note(note);
+        if status != Some(FixStatus::Certain) {
+            diagnostic = diagnostic.note(
+                "A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.",
+            );
+        }
+        if let Some(status) = status {
+            diagnostic = diagnostic.fix_edits(status, title, edits);
+        }
+        self.report(diagnostic);
     }
 
-    /// Adds the `$` to `{…}` in the string at the current token, an f-string.
-    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) {
+    /// Adds the `$` to `{…}` in the string at the current token, an f-string. `None` if a value has a format that nothing
+    /// stands for here.
+    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) -> Option<FixStatus> {
         let start = self.tok.span.start;
         let last = if self.at(T::Str) {
             self.pos
@@ -421,7 +425,10 @@ impl Parser<'_> {
         let end = self.tokens[last].span.end;
         let text = &self.text[start as usize..end as usize];
         let mut bytes = text.bytes().zip(start..).peekable();
+        let mut status = Some(FixStatus::Certain);
         let mut depth = 0u32;
+        // Brackets in the value, and where it begins.
+        let (mut inner, mut value) = (0u32, start);
         while let Some((b, at)) = bytes.next() {
             let doubled =
                 bytes.next_if(|(next, _)| *next == b && matches!(b, b'{' | b'}') && depth == 0);
@@ -431,10 +438,33 @@ impl Parser<'_> {
                 b'{' => {
                     if depth == 0 {
                         edits.push(self.edit(at, at, "$"));
+                        (inner, value) = (0, at + 1);
                     }
                     depth += 1;
                 }
                 b'}' => depth = depth.saturating_sub(1),
+                b'(' | b'[' => inner += 1,
+                b')' | b']' => inner = inner.saturating_sub(1),
+                b':' | b'!' if depth == 1 && inner == 0 => {
+                    let rest = &self.text[at as usize + 1..end as usize];
+                    let format = &rest[..rest.find('}').unwrap_or(0)];
+                    if b == b'!' && !matches!(format, "r" | "s" | "a") {
+                        continue;
+                    }
+                    let value = &self.text[value as usize..at as usize];
+                    let is_simple = value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_.()".contains(&b));
+                    let digits = format.strip_prefix('.').and_then(|f| f.strip_suffix('f'));
+                    match digits.filter(|d| d.len() == 1 && is_simple) {
+                        Some(digits) => {
+                            let after = at + 1 + format.len() as u32;
+                            edits.push(self.edit(at, after, format!(".fixed({digits})")));
+                            status = status.and(Some(FixStatus::Likely));
+                        }
+                        None => status = None,
+                    }
+                }
                 _ => {}
             }
         }
@@ -444,6 +474,7 @@ impl Parser<'_> {
         for brace in found[first..].iter_mut().take_while(|b| b.span.end <= end) {
             brace.name = "".into();
         }
+        status
     }
 
     // Functions as values.

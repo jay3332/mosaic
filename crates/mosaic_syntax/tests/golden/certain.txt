@@ -587,3 +587,43 @@ func f(a: E) -> int {
 }
 3:21 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
     fix (Likely): use braces
+
+=== formats in strings of Python
+func f(x: float) {
+  let a = f"{x:.2f} {x}"
+  let b = f"{a + b:>10}"
+  let c = f"{x!r}"
+  let d = f"{x[1:2]}"
+}
+---
+2:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+    fix (Likely): write a Mosaic string
+3:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+4:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+5:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Certain): write a Mosaic string
+---
+func f(x: float) {
+  let a = f"{x:.2f} {x}"
+  let b = f"{a + b:>10}"
+  let c = f"{x!r}"
+  let d = "${x[1:2]}"
+}
+2:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+    fix (Likely): write a Mosaic string
+3:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+4:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
+5:17 error syntax.unexpected at `:`: `:` doesn't belong here
