@@ -84,6 +84,7 @@ thread_local! {
 
 pub(super) fn show(request: RequestId, notification: Notification) {
     let Some(state) = state() else { return };
+    state.finish.set(Some(finish));
     NOTES.with_borrow_mut(|notes| {
         notes
             .get_or_insert_with(|| Notes::new(&state.options, state.wake.clone()))
@@ -100,7 +101,7 @@ pub(super) fn withdraw(request: RequestId) {
 }
 
 /// The program has ended.
-pub(super) fn finish() {
+fn finish() {
     drop(NOTES.take());
 }
 

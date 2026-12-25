@@ -119,6 +119,8 @@ impl Wake {
 /// Everything about the running program that isn't the program. It is shared between requests of the program and calls from the system, which
 /// can be nested, so nothing stays borrowed while a function of the system runs.
 struct State {
+    /// For what was started at its first use. Programs that never use it don't have the code to end it, either.
+    finish: Cell<Option<fn()>>,
     options: Options,
     wake: Arc<Wake>,
     wake_at: Cell<Option<f64>>,
@@ -200,6 +202,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     window::register()?;
     let helper = create_helper()?;
     let state = Rc::new(State {
+        finish: Cell::new(None),
         options,
         wake: Arc::new(Wake {
             window: helper as usize,
@@ -218,7 +221,9 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     reactor::start(app, Shell::new(Box::new(Native(state.clone()))));
     turn_until_done(&state);
     reactor::end();
-    notes::finish();
+    if let Some(finish) = state.finish.take() {
+        finish();
+    }
     let windows = state.windows.take();
     windows.iter().for_each(|w| w.destroy());
     // SAFETY: our window, on its thread.
