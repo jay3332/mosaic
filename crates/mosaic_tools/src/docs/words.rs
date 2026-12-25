@@ -30,7 +30,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Code", "monospace pre snippet"),
     (
         "Column",
-        "vertical vstack stack flex div below lazyvstack lazycolumn listview",
+        "vertical vstack stack flex div below lazyvstack lazycolumn listview listviewbuilder",
     ),
     (
         "Combobox",
@@ -56,7 +56,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("EmptyState", "placeholder blank nothing results"),
     ("Equatable", "compare equal equality"),
     ("ErrorNote", "alert error message failure errorboundary"),
-    ("Flow", "wrap flex chips tags flexwrap"),
+    ("Flow", "wrap flex chips tags flexwrap flowrow"),
     ("Font", "typography textstyle fontfamily fontweight"),
     (
         "Grid",
@@ -134,19 +134,22 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Tooltip", "hint hover title"),
     ("Transition", "animation appear disappear fade slide"),
     ("Tree", "file explorer hierarchy nested folders outline"),
-    ("View", "attributes modifier style classname"),
+    ("View", "attributes modifier style classname tailwind"),
     ("View.align_self", "position absolute positioned"),
     (
         "View.animate",
-        "animation transition withanimation animatedcontainer animatefloatasstate",
+        "animation transition withanimation animatedcontainer animatefloatasstate animatedpasstate animateflip transitiongroup",
     ),
     ("View.aspect", "ratio"),
     ("View.background", "backgroundcolor"),
     (
         "View.enter",
-        "animation keyframes animatepresence animatedvisibility",
+        "animation keyframes animatepresence animatedvisibility animatedswitcher transitiongroup",
     ),
-    ("View.exit", "animatepresence animatedvisibility"),
+    (
+        "View.exit",
+        "animatepresence animatedvisibility animatedswitcher transitiongroup",
+    ),
     (
         "View.fill",
         "expanded flexible flexgrow fillmaxwidth modifierweight",
@@ -162,17 +165,20 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("View.shadow", "boxshadow elevation"),
     (
         "View.shared",
-        "hero matchedgeometryeffect crossfade layoutid sharedelement",
+        "hero matchedgeometryeffect crossfade layoutid sharedelement sharedtransitionlayout",
     ),
     ("View.width", "frame sizedbox"),
     ("View.z", "zindex"),
     ("ago", "relative time date"),
     ("align", "alignment alignitems center crossaxisalignment"),
-    ("app", "materialapp navhost navigationstack routerview"),
+    (
+        "app",
+        "materialapp navhost navigationstack routerview gorouter",
+    ),
     ("async", "promise future concurrent"),
     (
         "async computed",
-        "await suspense futurebuilder streambuilder useeffect usequery",
+        "await suspense futurebuilder streambuilder useeffect usequery producestate swr task",
     ),
     (
         "bind",
@@ -206,9 +212,9 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("files", "disk filesystem folder directory"),
     (
         "focus",
-        "keyboard bindthis focusnode focusrequester focusstate useref",
+        "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref",
     ),
-    ("for", "loop repeat iterate each foreach vfor"),
+    ("for", "loop repeat iterate each foreach vfor valuekey"),
     ("func", "function method fn define usecallback"),
     ("gap", "margin sizedbox space spacing"),
     (
@@ -232,7 +238,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("match", "switch pattern"),
     (
         "mount",
-        "onmount lifecycle useeffect onappear disposableeffect initstate launchedeffect onmounted",
+        "onmount lifecycle useeffect onappear disposableeffect initstate launchedeffect onmounted task",
     ),
     ("none", "null nil undefined"),
     ("notifications", "push alert"),
@@ -248,7 +254,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("random", "dice uuid"),
     (
         "router",
-        "navigation route page url history navigator navcontroller navigationstack usenavigate userouter",
+        "navigation route page url history navigator navcontroller navigationstack usenavigate userouter gorouter",
     ),
     (
         "self.width",
@@ -256,13 +262,13 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "service",
-        "store global singleton shared changenotifier collectasstate definestore environmentobject keepalive observable observableobject observedobject pinia redux riverpod stateflow stateobject viewmodel writable zustand",
+        "store global singleton shared changenotifier collectasstate definestore environmentobject keepalive observable observableobject observedobject pinia redux riverpod stateflow stateobject viewmodel writable zustand bloc jotai",
     ),
     ("spec", "prove verify invariant"),
     ("spring", "animation bounce"),
     (
         "state",
-        "usestate reactive signal observable mutablestateof ref remember setstate usereducer useref",
+        "usestate reactive signal observable mutablestateof ref remember setstate usereducer useref valuenotifier",
     ),
     (
         "storage",
@@ -272,8 +278,9 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("system", "dark mode platform locale"),
     (
         "template",
-        "style variant class buttonstyle classname styled viewmodifier",
+        "style variant class buttonstyle classname styled viewmodifier tailwind",
     ),
+    ("test", "testwidgets createcomposerule xctest"),
     ("theme", "colorscheme materialtheme themedata"),
     (
         "toasts",

@@ -133,6 +133,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("createPortal", &["Layer"]),
     ("Fragment", &["component"]),
     ("useNavigate", &["router"]),
+    ("Redux", &["service"]),
     ("AnimatePresence", &["View.enter", "View.exit"]),
     // SwiftUI
     ("@State", &["state"]),
@@ -159,6 +160,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("Stepper", &["NumberField", "Steps"]),
     ("ScrollView", &["Scroll"]),
     (".frame", &["View.width"]),
+    (".task", &["async computed", "mount"]),
     ("onAppear", &["mount"]),
     ("withAnimation", &["View.animate"]),
     ("matchedGeometryEffect", &["View.shared"]),
@@ -182,6 +184,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("Scaffold", &["Page", "SidebarLayout"]),
     ("AppBar", &["SidebarLayout"]),
     ("ListView", &["Column", "RowList"]),
+    ("ListView.builder", &["Column"]),
     ("GestureDetector", &["gesture"]),
     ("ElevatedButton", &["Button"]),
     ("MediaQuery", &["self.width"]),
@@ -196,6 +199,8 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("SnackBar", &["toasts", "Toasts"]),
     ("TextEditingController", &["TextField"]),
     ("Wrap", &["Flow"]),
+    ("ValueKey", &["for"]),
+    ("ValueNotifier", &["state"]),
     // Compose
     ("@Composable", &["component"]),
     ("remember", &["state"]),
@@ -213,6 +218,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("animateFloatAsState", &["View.animate"]),
     ("collectAsState", &["service"]),
     ("ViewModel", &["service"]),
+    ("StateFlow", &["service"]),
     ("AndroidView", &["platform"]),
     // Vue
     ("ref", &["state"]),
@@ -220,6 +226,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("watchEffect", &["watch"]),
     ("onMounted", &["mount"]),
     ("onUnmounted", &["defer"]),
+    ("useTemplateRef", &["focus"]),
     ("defineProps", &["property"]),
     ("defineEmits", &["event"]),
     ("defineModel", &["bind"]),
