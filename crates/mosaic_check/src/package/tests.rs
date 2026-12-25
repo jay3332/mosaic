@@ -766,7 +766,7 @@ fn packages_inside_of_a_repository() {
     folder.package("app", "1.0.0", &folder.on("suite", "1.1"));
     let loaded = folder.load("app");
     assert_eq!(loaded.diagnostics.len(), 1, "{:?}", codes(&loaded));
-    assert_eq!(loaded.diagnostics[0].code, "package.file");
+    assert_eq!(loaded.diagnostics[0].code, "package.refused");
     assert_eq!(packages(&loaded), ["app 1.0.0", "suite 1.1.0"]);
 }
 
