@@ -574,6 +574,39 @@ func c(todo: Todo) -> string {
 >> warning statement.lost_change 33:3 `b.take()`: nothing reads `b` after this, so the change is lost
 >>   32:7 `b`: this is a copy, and what it was copied from stays as it is
 
+## changes after defer that nothing reads
+func a() {
+  defer {
+    var list = [1, 2]
+    list.push(3)
+    print("a")
+  }
+}
+func b() {
+  defer {
+    var n = 1
+    print("$n")
+    n = 2
+    var read = 1
+    defer print("$read")
+    read = 2
+  }
+}
+func c() {
+  var n = 1
+  defer { print("$n"); n = 3 }
+  for i in 0..3 { defer { var last = i; last += 1 }; n += i }
+}
+func d(items: List<int>) -> int {
+  var sum = 0
+  if true { defer { sum += 1 }; print("d") }
+  return sum
+}
+>> warning statement.lost_change 4:5 `list.push(3)`: nothing reads `list` after this, so the change is lost
+>> warning statement.lost_change 12:5 `n = 2`: nothing reads `n` after this, so the change is lost
+>> warning statement.lost_change 21:41 `last += 1`: nothing reads `last` after this, so the change is lost
+>>   21:31 `last`: this is a copy, and what it was copied from stays as it is
+
 ## changes that are read
 struct Tray { cups: List<int> }
 extend Tray {
