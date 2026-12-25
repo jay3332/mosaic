@@ -54,7 +54,9 @@ component CopyLink {
   consume clipboard
   state said = ""
   Column(gap: space.sm) {
-    Button(on click => said = if await clipboard.write_text(link) { "Copied" } else { "Copy it by hand: $link" }) { "Copy" }
+    Button(
+      on click => said = if await clipboard.write_text(link) { "Copied" } else { "Copy it by hand: $link" },
+    ) { "Copy" }
     Text(said, live: .polite)
   }
 }

@@ -320,15 +320,15 @@ static bool Mount_run(mos_task *task) {
       AWAIT(23, WITH(http_op, mos_http_send(op, &(mos_request){T("file:///etc/passwd"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000, true})))
       say_http("no web", &f->got.http, NULL);
       // An answer that leads elsewhere is one when the program asks for it, and an error stays one.
-      AWAIT(26, send_as(0, "/moved?a=1#b", MOS_EMPTY, 20000, false))
+      AWAIT(32, send_as(0, "/moved?a=1#b", MOS_EMPTY, 20000, false))
       say_http("not followed", &f->got.http, T("location"));
-      AWAIT(27, send_as(0, "/missing", MOS_EMPTY, 20000, false))
+      AWAIT(33, send_as(0, "/missing", MOS_EMPTY, 20000, false))
       say_http("still missing", &f->got.http, NULL);
-      AWAIT(28, send(0, "/nowhere", MOS_EMPTY, 20000))
+      AWAIT(34, send(0, "/nowhere", MOS_EMPTY, 20000))
       say_http("leads nowhere", &f->got.http, NULL);
-      AWAIT(29, send(6, "/echo", MOS_EMPTY, 20000))
+      AWAIT(35, send(6, "/echo", MOS_EMPTY, 20000))
       say_http("options", &f->got.http, T("content-type"));
-      AWAIT(30, send(5, "/hello", MOS_EMPTY, 20000))
+      AWAIT(36, send(5, "/hello", MOS_EMPTY, 20000))
       say_http("head", &f->got.http, T("x-answer"));
       // What nobody waits for any more is forgotten, also when it comes.
       mos_run_go(&f->self->run, &f->self->inst, send(0, "/slow", MOS_EMPTY, 20000), NULL);

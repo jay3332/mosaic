@@ -393,7 +393,7 @@ fn sine_of_large(x: f64) -> f64 {
     let part = (exponent - 2..exponent + 94).fold(0, |part, i| {
         part << 1 | u128::from(TWO_OVER_PI[i / 32] >> (31 - i % 32) & 1)
     });
-    let turns = digits * part & ((1 << 96) - 1);
+    let turns = (digits * part) & ((1 << 96) - 1);
     let quarter = (turns + (1 << 93)) >> 94;
     let rest = turns as i128 - ((quarter as i128) << 94);
     let angle = rest as f64 * 2.0_f64.powi(-94) * std::f64::consts::FRAC_PI_2;
