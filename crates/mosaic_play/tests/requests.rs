@@ -299,8 +299,8 @@ fn compiling() {
     assert_eq!(string(&answer, "diagnostics.0.code"), "name.unknown");
     // What could be better in the library isn't said to somebody who uses it.
     assert_eq!(list(&answer, "diagnostics").len(), 1, "{answer}");
-    let hello = include_str!("../../../examples/hello.mos");
-    let answer = about(&mut play, "compile", &[("main.mos", hello)], Json::Null);
+    let counter = include_str!("../../../examples/counter.mos");
+    let answer = about(&mut play, "compile", &[("main.mos", counter)], Json::Null);
     if !cfg!(feature = "web") {
         assert!(!is_ok(&answer), "{answer}");
         assert!(!string(&answer, "reason").is_empty(), "{answer}");
@@ -355,9 +355,11 @@ fn components_without_an_app() {
     let mut compile = |more| about(&mut play, "compile", &[("main.mos", text)], more);
     let last = compile(Json::Null);
     assert!(is_ok(&last), "{last}");
-    assert!(string(&last, "js").contains("lagoon") && !string(&last, "js").contains("harbour"));
+    assert!(string(&last, "page").contains("lagoon") && !string(&last, "page").contains("harbour"));
     let first = compile(obj! { "component" => "First" });
-    assert!(string(&first, "js").contains("harbour") && !string(&first, "js").contains("lagoon"));
+    assert!(
+        string(&first, "page").contains("harbour") && !string(&first, "page").contains("lagoon")
+    );
     assert_eq!(
         string(&first, "html")
             .matches("<title>First</title>")
