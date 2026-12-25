@@ -200,11 +200,11 @@ fn thousands_of_errors() {
 
 #[test]
 fn thousands_of_fixes() {
-    // Each of them has parentheses that another language needs.
-    let lines = (0..300).map(|i| format!("export const a{i} = if (true) {{ {i} }} else {{ 0 }}\n"));
+    // Each of them needs a unit, which is only a likely fix: a function around it could be meant.
+    let lines = (0..300).map(|i| format!("export const a{i}: px = {i}1\n"));
     let program = lines.collect::<String>();
     let folder = Folder::package(&program);
-    let text = folder.run(&["fix"]).ended(0);
+    let text = folder.run(&["fix", "--all"]).ended(0);
     let is_fixed = |line: &&str| line.starts_with("fixed ");
     assert_eq!(text.lines().filter(is_fixed).count(), 50, "{text}");
     assert!(
@@ -213,11 +213,13 @@ fn thousands_of_fixes() {
         &text[text.len() - 200..]
     );
     folder.write("src/main.mos", &program);
-    let json = folder.run(&["fix", "--json", "--limit", "7"]).json(0);
+    let json = folder
+        .run(&["fix", "--all", "--json", "--limit", "7"])
+        .json(0);
     let shown = json.at("fixed").and_then(Json::as_arr).unwrap().len();
     assert_eq!((shown, count(&json, "fixed_omitted")), (7, 293));
     folder.write("src/main.mos", &program);
-    let text = folder.run(&["fix", "--limit", "all"]).ended(0);
+    let text = folder.run(&["fix", "--all", "--limit", "all"]).ended(0);
     assert_eq!(text.lines().filter(is_fixed).count(), 300);
 }
 
