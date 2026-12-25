@@ -24,7 +24,7 @@ impl Varying {
     pub fn of(v: &Vertex, draw: &Draw) -> Self {
         let m = &draw.world;
         // Normals of mirrored things point outwards too, but what is to the right is on the left then.
-        let sign = m.determinant().signum();
+        let sign = if m.determinant() < 0.0 { -1.0 } else { 1.0 };
         let t = v.tangent;
         Self {
             at: m.point(v.at),

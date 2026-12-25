@@ -868,19 +868,16 @@ impl FontDb {
         if self.use_system {
             directories.extend(system::directories());
         }
+        let mut paths = system::font_files(&directories);
         // This happens again when a directory is added.
-        let paths = self.files.iter().filter_map(|f| f.path.clone());
-        let mut known: Map<_, _> = paths.map(|path| (path, ())).collect();
-        for path in system::font_files(&directories) {
-            // Directories may contain each other.
-            if known.insert(path.clone(), ()).is_none() {
-                self.files.push(File {
-                    path: Some(path),
-                    data: None,
-                    scanned: false,
-                });
-            }
-        }
+        let known = self.files.iter().filter_map(|f| f.path.as_deref());
+        let known: Map<_, _> = known.map(|path| (path, ())).collect();
+        paths.retain(|path| !known.contains_key(path.as_path()));
+        self.files.extend(paths.into_iter().map(|path| File {
+            path: Some(path),
+            data: None,
+            scanned: false,
+        }));
     }
 
     /// Reads what the chosen files say about themselves.

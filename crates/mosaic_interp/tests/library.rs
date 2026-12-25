@@ -223,6 +223,11 @@ fn a_key_that_stops() {
 }
 
 #[test]
+fn editing() {
+    check_functions("editing.mos", include_str!("library/editing.mos"), "");
+}
+
+#[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }

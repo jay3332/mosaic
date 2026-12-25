@@ -354,7 +354,9 @@ pub(super) fn leads_to(program: &Program, from: CompId, to: CompId, depth: usize
 impl Checker<'_> {
     pub(super) fn sizes(&mut self) {
         for of in (0..self.comps.len()).map(|i| CompId(i as u32)) {
-            if self.comps[of].is_broken || self.comps[of].sizes.is_empty() {
+            // A drawing or layout has no views that could decide its size.
+            let has_views = !self.program.comps[of].blocks.is_empty();
+            if self.comps[of].is_broken || self.comps[of].sizes.is_empty() || !has_views {
                 continue;
             }
             for axis in [Axis::X, Axis::Y] {

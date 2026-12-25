@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::pieces::{FLOATS, Piece, Writing, char_at, float_at, place_of_float};
 use super::table::{COVERED, Domain, EMPTY, Gap, GapNode, Head, List, Table, Type};
@@ -18,8 +18,8 @@ const NARROW: i128 = 256;
 /// The text for one column.
 #[derive(Clone, Debug)]
 struct Cell {
-    pattern: Rc<str>,
-    example: Rc<str>,
+    pattern: Arc<str>,
+    example: Arc<str>,
 }
 
 impl Cell {
@@ -58,7 +58,7 @@ enum At {
 
 pub(super) struct Writer<'t, 'a, T> {
     table: &'t mut Table<'a, T>,
-    done: HashMap<(List, Gap), Rc<[Line]>>,
+    done: HashMap<(List, Gap), Arc<[Line]>>,
     more: bool,
 }
 
@@ -88,12 +88,12 @@ impl<'t, 'a, T: Copy + Eq + Hash> Writer<'t, 'a, T> {
         (missing, self.more)
     }
 
-    fn lines(&mut self, columns: List, gap: Gap, at: At) -> Rc<[Line]> {
+    fn lines(&mut self, columns: List, gap: Gap, at: At) -> Arc<[Line]> {
         if gap == COVERED {
-            return Rc::new([]);
+            return Arc::new([]);
         }
         let Some((ty, rest)) = self.table.split_columns(columns) else {
-            return Rc::new([Vec::new()]);
+            return Arc::new([Vec::new()]);
         };
         let key = (columns, gap);
         if at == At::Inside
@@ -118,7 +118,7 @@ impl<'t, 'a, T: Copy + Eq + Hash> Writer<'t, 'a, T> {
             lines.truncate(MOST);
             self.more = true;
         }
-        let lines: Rc<[Line]> = lines.into();
+        let lines: Arc<[Line]> = lines.into();
         if at == At::Inside {
             self.done.insert(key, lines.clone());
         }

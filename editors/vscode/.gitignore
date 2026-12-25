@@ -3,3 +3,5 @@ dist/
 *.vsix
 # Copied by esbuild.mjs from ../textmate.
 syntaxes/mosaic.tmLanguage.json
+# And from ../../skills.
+agents/mosaic/skills/
