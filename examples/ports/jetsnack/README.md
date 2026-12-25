@@ -77,12 +77,11 @@ Worse than in the original: a picture that goes back to its card is cut off by t
 
 ## How it was tested
 
-- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into gestures yet.
-- There are 33 tests, and 32 pass. 21 only call functions: prices, collections, gradients, the header at each scroll position, swiping, the cart, addresses and the way between the sections, filters and the search.
-- 12 render the whole shop and use it: the way through the sections, to a snack and back, the search, the cart and its messages, the filters, and a small window. Three of them are all tests of the original, with their names.
-- **Swiping doesn't work yet.** Mosaic leaves gestures out of a program, so a row that is pushed aside stays where it is. "a row leaves the cart if it is pushed far enough" doesn't pass for this reason. In a copy in which `on drag` takes the place of the gesture, all 33 tests pass.
+- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing.
+- There are 33 tests, and all of them pass. 21 only call functions: prices, collections, gradients, the header at each scroll position, swiping, the cart, addresses and the way between the sections, filters and the search.
+- 12 render the whole shop and use it: the way through the sections, to a snack and back, the search, the cart and its messages, the filters, a row that is pushed out of the cart, and a small window. Three of them are all tests of the original, with their names.
 - Every page was looked at with a tool that draws the program in one state after the other: light and dark, 320, 360, 390 and 1280 pixels wide, from right to left, and with the focus of the keyboard. The original's pictures in `screenshots/` lay beside them.
-- **Motion hasn't been seen.** The tool shows where things end up. So the springs, the parts that go from a card to its page and back, and the slow colors of the header are written by the specification only. Swiping was seen in the copy with `on drag`.
+- **Motion hasn't been seen.** The tool shows where things end up. So the springs, the parts that go from a card to its page and back, and the slow colors of the header are written by the specification only.
 
 ## Worth reading
 

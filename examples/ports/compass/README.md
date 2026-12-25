@@ -103,13 +103,11 @@ Not good yet:
 
 ## How it was tested
 
-- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into gestures yet.
-- There are 102 tests, and 99 of them pass. 53 are about JSON, dates, the itinerary, booking, addresses, languages, swiping, drawings and the data, and 14 of these ask the demo server and read its answers as the app does. The other 49 use the screens as a person does, with made up places, with those in the app and with the demo server: signing in and out, the whole way to a new trip, sharing, deleting, what is asked only once, and what the screens say when something fails.
-- **Three tests fail:** both "should delete booking" and "fail to delete booking". They push a trip away to the side, and `use Push(…)` does nothing yet when the program runs. They pass in a copy in which the row listens to `drag`. That would also take the finger that wants to scroll, so the program doesn't do it.
+- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing.
+- There are 102 tests, and all of them pass. 53 are about JSON, dates, the itinerary, booking, addresses, languages, swiping, drawings and the data, and 14 of these ask the demo server and read its answers as the app does. The other 49 use the screens as a person does, with made up places, with those in the app and with the demo server: signing in and out, the whole way to a new trip, sharing, deleting, what is asked only once, and what the screens say when something fails.
 - The `spec` of a trip on the home screen hasn't been proven.
 - 62 of the 102 tests have the name that they have in the original, which has 86. These have no test of their own here: "should load screen", "should load widget" and "should load app", because each other test of a screen begins with that; the four about `Command` with `void` and `bool`, because there is no `Command`; and the nine about `ApiClient` and `AuthApiClient`, because the tests of the server ask the same questions through `api.mos`. "Create booking" and "Open a booking" of the integration tests are there once, and not once for each way to get data. One test of the activities is called "should get destinations from cache" in the original, and "should get activities from cache" here.
 - The app was painted by a tool of this repository that isn't finished, with clicks, typing and keys. All screens were looked at with 1280, 700, 390 and 320 pixels, and with 800 by 390, in light and in dark. What was tried there: the whole way from the search to a new trip, once with the mouse and once with the keyboard alone, signing in and out, sharing, deleting, a server that is slow or fails and trying again, no trips, very long names, unknown addresses, German, and right to left.
-- Swiping was tried in such a copy there, too, because that tool doesn't know gestures.
 - **Nobody has seen anything move.** The transitions of colors and rows are written, but the tool shows only their ends.
 - The app hasn't run in a browser or as a program of its own.
 
