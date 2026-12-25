@@ -118,7 +118,7 @@ impl<'p> Scan<'p> {
 impl Visitor for Scan<'_> {
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Cell(cell) => self.cell(*cell),
+            ExprKind::Cell(cell) | ExprKind::Known(cell) => self.cell(*cell),
             ExprKind::Token(_) => self.found.theme = true,
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.called(*func),
             ExprKind::Closure(func, _) => self.called(*func),

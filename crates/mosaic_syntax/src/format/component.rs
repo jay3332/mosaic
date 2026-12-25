@@ -96,6 +96,10 @@ impl<'a> Walker<'a> {
                 self.tok(T::Semantics);
                 self.args(args, true);
             }
+            MemberKind::Page(args) => {
+                self.tok(T::Page);
+                self.args(args, true);
+            }
             MemberKind::Func(func) => self.func(func),
             MemberKind::Spec(spec) => self.spec(spec),
             MemberKind::View(stmt) => self.stmt(stmt),

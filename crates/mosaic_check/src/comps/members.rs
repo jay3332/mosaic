@@ -51,6 +51,7 @@ impl<'a> Checker<'a> {
         let mut views = Vec::new();
         let mut semantics: Vec<&'a [ast::Arg]> = Vec::new();
         let mut first_semantics = None;
+        let mut first_page = None;
         for of in &written {
             match &of.member.kind {
                 MemberKind::Watch { value, needs, body } => {
@@ -76,6 +77,22 @@ impl<'a> Checker<'a> {
                         );
                     }
                     semantics.push(args);
+                }
+                MemberKind::Page(args) => {
+                    let word = self.first_word(of);
+                    if let Some(first) = first_page {
+                        self.report(
+                            Diagnostic::error(
+                                "component.page",
+                                word,
+                                "a component has one `page`, which can say everything",
+                            )
+                            .label(first, "the first one is here"),
+                        );
+                        continue;
+                    }
+                    first_page = Some(word);
+                    self.page_facts(comp, of.module, args);
                 }
                 MemberKind::View(stmt) => views.push(stmt),
                 MemberKind::Spec(spec) => self.spec(comp, of.module, spec, of.quiet),

@@ -362,6 +362,17 @@ component App {
     Box(width: 100px, height: 100px, on click { while true { } })
     Box(width: 100px, height: 100px, on click => print("${deep(0)}"))
     Box(width: 100px, height: 100px, on click => print("${deep(1000)}"))
+    Box(
+      width: 100px,
+      height: 100px,
+      on click {
+        var left = 1
+        while left > 0 {
+          if left == 1 { continue }
+          left -= 1
+        }
+      },
+    )
   }
   func deep(n: int) -> int = if n == 1 { 0 } else { deep(n - 1) + 1 }
 }
@@ -369,19 +380,21 @@ component App {
 
 #[test]
 fn endless_loops_can_be_stopped() {
-    let mut shown = Shown::with(
-        ENDLESS,
-        Options {
-            step_limit: Some(1_000_000),
-            ..Options::default()
-        },
-    );
-    shown.click(0, 50.0, 50.0);
-    assert_eq!(shown.stopped(), Some(Code::Interrupted));
-    assert!(shown.rt.steps() <= 1_100_000, "{}", shown.rt.steps());
-    // Nothing runs from here on.
-    shown.click(0, 50.0, 250.0);
-    assert_eq!(shown.printed(), "");
+    for y in [50.0, 350.0] {
+        let mut shown = Shown::with(
+            ENDLESS,
+            Options {
+                step_limit: Some(1_000_000),
+                ..Options::default()
+            },
+        );
+        shown.click(0, 50.0, y);
+        assert_eq!(shown.stopped(), Some(Code::Interrupted));
+        assert!(shown.rt.steps() <= 1_100_000, "{}", shown.rt.steps());
+        // Nothing runs from here on.
+        shown.click(0, 50.0, 250.0);
+        assert_eq!(shown.printed(), "");
+    }
 
     let options = Options::default();
     let cancel = options.cancel.clone();

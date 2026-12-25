@@ -311,7 +311,7 @@ impl Visitor for TestCode<'_, '_> {
                     self.needs(service, e.span);
                 }
             }
-            ExprKind::Closure(func, _) => self.func(*func),
+            ExprKind::Closure(func, _) | ExprKind::Background(func, _) => self.func(*func),
             ExprKind::MakeService(comp, _) if !self.is_unclear => {
                 self.starts.push(Start {
                     span: e.span,
