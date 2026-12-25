@@ -283,7 +283,8 @@ pub const COMMANDS: &[Command] = &[
         name: "docs",
         about: "Finds and shows documentation of the library and the package",
         details: "A name shows everything about it: `Button`, `List.sorted`, `color.accent`. Other words find what they describe. \
-                  `tokens` lists the tokens of the theme, and nothing gives all names.",
+                  `tokens` lists the tokens of the theme, and nothing gives all names. The guides for coding agents are here as well: `mosaic`, \
+                  `mosaic-design`, `references/state.md`.",
         arguments: &[Argument {
             name: "words",
             about: "A name, or what it should do",

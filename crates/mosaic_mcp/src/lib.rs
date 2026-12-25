@@ -28,7 +28,7 @@ use std::sync::Mutex;
 pub use edited::edited;
 pub use http::{Key, serve as serve_http};
 pub use project::Project;
-pub use skills::{File, SKILLS, Skill};
+pub use skills::{File, Guide, SKILLS, Skill, guide};
 pub use stdio::serve;
 
 /// How many bytes a message can have. The longest useful one asks for a page of documentation.

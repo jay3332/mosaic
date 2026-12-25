@@ -112,6 +112,8 @@ Programs with a test each, in `screens/`. Their look comes from the theme.
 
 ## Read when needed
 
+If you may not open these files, `docs` has them too: the tool with the words `references/state.md`, or `mosaic docs references/state.md`.
+
 | File | For |
 |---|---|
 | [language.md](references/language.md) | Types, texts for people, functions, matching, collections, modules |
