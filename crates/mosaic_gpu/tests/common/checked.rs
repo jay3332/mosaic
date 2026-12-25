@@ -29,6 +29,8 @@ pub struct Seen {
     pub lost_at: Option<usize>,
     /// The pipeline after so many is refused, as by a driver that doesn't like its shader.
     pub refuse: Option<usize>,
+    /// Size and pixels of the window when it was shown last, if anything was painted there.
+    pub shown: Option<(u32, u32, Vec<u32>)>,
 }
 
 impl Seen {
@@ -54,6 +56,8 @@ pub struct Checked {
     inner: Box<dyn Device>,
     info: Info,
     pass: Option<Pass>,
+    /// Size of the window, if it was painted on since it was shown.
+    window: Option<(u32, u32)>,
     seen: Rc<RefCell<Seen>>,
 }
 
@@ -65,6 +69,7 @@ impl Checked {
             inner,
             info,
             pass: None,
+            window: None,
             seen,
         }
     }
@@ -98,6 +103,12 @@ impl Checked {
             }
         };
         IRect::new(0, 0, width as i32, height as i32)
+    }
+
+    fn notice(&mut self, target: Option<Target>) {
+        if let Some(Target::Window(width, height)) = target {
+            self.window = Some((width, height));
+        }
     }
 
     fn noise(&mut self, texture: Texture, info: &TextureInfo) {
@@ -268,6 +279,7 @@ impl Device for Checked {
             self.inner.begin(pass);
         }
         self.pass = Some(*pass);
+        self.notice(pass.target);
         self.ok("begin");
     }
 
@@ -319,6 +331,7 @@ impl Device for Checked {
         let there = IRect::new(at.0, at.1, area.width() as i32, area.height() as i32);
         assert!(area.is_empty() || self.room(to).contains(&there));
         self.inner.copy(from, area, to, at);
+        self.notice(Some(to));
         self.ok("copy");
     }
 
@@ -334,6 +347,12 @@ impl Device for Checked {
     fn submit(&mut self) {
         if self.is_gone() {
             return;
+        }
+        if let Some((width, height)) = self.window.take() {
+            let all = IRect::new(0, 0, width as i32, height as i32);
+            let pixels = self.inner.read(Target::Window(width, height), all);
+            self.ok("read of the window");
+            self.seen.borrow_mut().shown = Some((width, height, pixels));
         }
         self.inner.submit();
         self.ok("submit");
