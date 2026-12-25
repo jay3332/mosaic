@@ -1,5 +1,6 @@
 //! Rules about `self.width` in views that are given to other components: a scene takes the width of the nearest node outward that is watched, so the
-//! condition has to become a slot wherever that is another one.
+//! condition has to become a slot wherever that is another one. A container query finds the nearest root node of a component by its name, which can be
+//! that of another instance.
 
 mod common;
 
@@ -43,21 +44,22 @@ fn is_told(layer: &Layer<'_>) -> bool {
 }
 
 /// Whether each node with a rule gets a slot for it, by the component and the block that it is in, in the order of the program.
+fn told_in(program: &Program, mut styles: Styles) -> Vec<bool> {
+    let mut found = Vec::new();
+    each_with_rules(program, &mut |of| found.push(of.is_told(program, &mut styles)));
+    found
+}
+
+/// The same for a scene.
 fn told(program: &mut Program) -> Vec<bool> {
     text::record(program);
-    let mut styles = Styles::new(program);
-    let mut queries = Styles::for_queries(program);
-    let mut found = Vec::new();
-    each_with_rules(program, &mut |of| match of {
-        Of::Node(node) => {
-            found.push(is_told(&styles.node(program, node).unwrap()));
-            assert!(!is_told(&queries.node(program, node).unwrap()));
-        }
-        Of::Call(usage) => {
-            found.push(is_told(&styles.outer(program, usage).unwrap().unwrap()));
-        }
-    });
-    found
+    told_in(program, Styles::new(program))
+}
+
+/// The same for queries.
+fn told_to_queries(program: &mut Program) -> Vec<bool> {
+    text::record(program);
+    told_in(program, Styles::for_queries(program))
 }
 
 #[derive(Clone, Copy)]
@@ -71,6 +73,13 @@ impl Of<'_> {
         match self {
             Self::Node(node) => std::ptr::from_ref(node).addr(),
             Self::Call(usage) => std::ptr::from_ref(usage).addr(),
+        }
+    }
+
+    fn is_told(self, program: &Program, styles: &mut Styles) -> bool {
+        match self {
+            Self::Node(node) => is_told(&styles.node(program, node).unwrap()),
+            Self::Call(usage) => is_told(&styles.outer(program, usage).unwrap().unwrap()),
         }
     }
 }
@@ -145,6 +154,7 @@ fn a_view_in_a_component_that_watches_its_width() {
         p.b.view(p.page, ROOT, node_with(narrow(), vec![inside, beside]));
         // The root view, what is beside the frame, and what is in it.
         assert_eq!(told(&mut p.b.program), [false, false, is_sized]);
+        assert_eq!(told_to_queries(&mut p.b.program), [false; 3]);
     }
 }
 
@@ -229,6 +239,39 @@ fn a_call_in_a_view_that_is_given() {
     assert_eq!(told(&mut p.b.program), [false, true]);
 }
 
+/// `Page` gives a view to a second `Page`, which shows it. The one in the first root node is as before.
+#[test]
+fn a_view_that_is_given_to_the_same_component() {
+    let mut p = pages(false);
+    let children = p.b.prop(p.page, "children", T::VIEW, None);
+    p.b.view(p.page, p.given, node_with(narrow(), vec![]));
+    let second = instance(p.page, vec![(children, block_of(p.given))]);
+    let shown = vec![
+        node_with(narrow(), vec![]),
+        slot(cell(children, T::VIEW)),
+        View::Comp(Box::new(second)),
+    ];
+    p.b.view(p.page, ROOT, node_with(vec![], shown));
+    assert_eq!(told_to_queries(&mut p.b.program), [false, true]);
+}
+
+/// The same with another component in between: `Page` doesn't use itself then.
+#[test]
+fn a_view_that_somebody_else_gives_to_the_same_component() {
+    let mut p = pages(false);
+    let ty = p.b.program.types.intern(Ty::Func {
+        params: vec![T::VIEW],
+        ret: T::VIEW,
+        is_async: false,
+    });
+    let wrap = p.b.prop(p.page, "wrap", ty, None);
+    p.b.view(p.page, p.given, node_with(narrow(), vec![]));
+    let wrapped = p.b.call_value(cell(wrap, ty), vec![block_of(p.given)]);
+    let shown = vec![node_with(narrow(), vec![]), slot(wrapped)];
+    p.b.view(p.page, ROOT, node_with(vec![], shown));
+    assert_eq!(told_to_queries(&mut p.b.program), [false, true]);
+}
+
 // Random programs
 
 /// An instance while a program is shown.
@@ -240,12 +283,18 @@ struct Instance {
     root: usize,
 }
 
+struct ShownNode {
+    around: Option<usize>,
+    is_watched: bool,
+    /// The components whose root node it is.
+    roots: Vec<CompId>,
+}
+
 /// Shows a program as a scene does, and compares who watches the nearest node.
 struct Shown<'p> {
     program: &'p Program,
     instances: Vec<Instance>,
-    /// The nodes: the one around, and whether somebody watches it.
-    nodes: Vec<(Option<usize>, bool)>,
+    nodes: Vec<ShownNode>,
     asks: Vec<(usize, usize, Asked)>,
 }
 
@@ -274,10 +323,15 @@ impl<'p> Shown<'p> {
         match view {
             View::Node(node) => {
                 let id = self.nodes.len();
-                let watchers = roots.iter().map(|at| self.instances[*at].comp);
-                let watchers = watchers.chain(node.comp.iter().map(|usage| usage.comp));
-                let is_watched = watchers.into_iter().any(|comp| self.is_sized(comp));
-                self.nodes.push((around, is_watched));
+                let comps = roots.iter().map(|at| self.instances[*at].comp);
+                let comps: Vec<CompId> = comps.collect();
+                let watchers = comps.iter().copied();
+                let mut watchers = watchers.chain(node.comp.iter().map(|usage| usage.comp));
+                self.nodes.push(ShownNode {
+                    around,
+                    is_watched: watchers.any(|comp| self.is_sized(comp)),
+                    roots: comps,
+                });
                 for at in roots {
                     self.instances[at].root = id;
                 }
@@ -323,16 +377,21 @@ impl<'p> Shown<'p> {
         }
     }
 
-    /// For each node and call with a rule, whether the scene always takes the right width.
-    fn answers(&self) -> HashMap<usize, bool> {
+    /// For each node and call with a rule, whether the right width is always found: by a scene, or else by a query.
+    fn answers(&self, in_scene: bool) -> HashMap<usize, bool> {
         let mut answers = HashMap::new();
         for (address, of, asked) in &self.asks {
             let mut at = match asked {
                 Asked::Node(id) => *id,
                 Asked::Root(instance) => self.instances[*instance].root,
             };
-            while !self.nodes[at].1 {
-                at = self.nodes[at].0.expect("the component watches its root");
+            let comp = self.instances[*of].comp;
+            let is_found = |node: &ShownNode| match in_scene {
+                true => node.is_watched,
+                false => node.roots.contains(&comp),
+            };
+            while !is_found(&self.nodes[at]) {
+                at = self.nodes[at].around.expect("the component watches its root");
             }
             *answers.entry(*address).or_insert(true) &= at == self.instances[*of].root;
         }
@@ -404,10 +463,10 @@ impl Maker {
     }
 }
 
-/// Whatever is given to whom, a node gets a slot if the scene would take another width, and hardly ever without need.
+/// Whatever is given to whom, a node gets a slot if the scene or the query would take another width, and hardly ever without need.
 #[test]
 fn random_programs_ask_the_right_component() {
-    let (mut slots, mut needless, mut quick) = (0, 0, 0);
+    let (mut slots, mut needless, mut quick) = ([0; 2], [0; 2], [0; 2]);
     for seed in 0..4000 {
         let mut b = Builder::new();
         let grid = b.component("Grid");
@@ -455,23 +514,28 @@ fn random_programs_ask_the_right_component() {
         if shown.is_large() {
             continue;
         }
-        let answers = shown.answers();
-        let mut styles = Styles::new(program);
-        each_with_rules(program, &mut |of| {
-            let Some(right) = answers.get(&of.address()) else {
-                return;
+        for in_scene in [true, false] {
+            let answers = shown.answers(in_scene);
+            let kind = usize::from(in_scene);
+            let mut styles = match in_scene {
+                true => Styles::new(program),
+                false => Styles::for_queries(program),
             };
-            let is_told = match of {
-                Of::Node(node) => is_told(&styles.node(program, node).unwrap()),
-                Of::Call(usage) => is_told(&styles.outer(program, usage).unwrap().unwrap()),
-            };
-            assert!(is_told || *right, "seed {seed}");
-            let is_node = matches!(of, Of::Node(_));
-            slots += usize::from(!right);
-            needless += usize::from(is_told && *right && is_node);
-            quick += usize::from(!is_told);
-        });
+            each_with_rules(program, &mut |of| {
+                let Some(right) = answers.get(&of.address()) else {
+                    return;
+                };
+                let is_told = of.is_told(program, &mut styles);
+                assert!(is_told || *right, "seed {seed}, in a scene: {in_scene}");
+                let is_node = matches!(of, Of::Node(_));
+                slots[kind] += usize::from(!right);
+                needless[kind] += usize::from(is_told && *right && is_node);
+                quick[kind] += usize::from(!is_told);
+            });
+        }
     }
-    eprintln!("{slots} slots, {needless} without need, {quick} conditions of the scene");
-    assert!(slots > 500 && quick > 500 && needless * 5 < slots);
+    eprintln!("queries, scenes: {slots:?} slots, {needless:?} without need, {quick:?} conditions");
+    for kind in 0..2 {
+        assert!(slots[kind] > 200 && quick[kind] > 500 && needless[kind] * 5 < slots[kind]);
+    }
 }

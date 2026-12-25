@@ -143,6 +143,20 @@ fn test_blocks() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Any other programs, to look into something: `FILE=…,…`.
+#[test]
+#[ignore = "needs a file"]
+fn test_blocks_of_a_file() {
+    let files = std::env::var("FILE").expect("FILE has the paths of programs");
+    let mut wrong = Vec::new();
+    for path in files.split(',') {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The same without a browser, where nothing has an exact place.
 #[test]
 fn test_blocks_in_node() {

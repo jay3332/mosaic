@@ -177,8 +177,7 @@ pub struct Styles {
     list: IndexVec<StyleId, Style>,
     ids: HashMap<Style, StyleId>,
     widths: width::Facts,
-    /// `None` if a condition can name the component whose width it is about.
-    passed: Option<Passed>,
+    passed: Passed,
 }
 
 impl Styles {
@@ -187,19 +186,24 @@ impl Styles {
     ///
     /// The program has to stay as it is. A node that wasn't in it is taken for one that the scene can't know the width of.
     pub fn new(program: &Program) -> Self {
-        let mut styles = Self::for_queries(program);
-        styles.passed = Some(Passed::new(program, &styles.widths));
-        styles
+        let widths = width::Facts::new(program);
+        let passed = Passed::new(program, &widths);
+        Self::with(widths, passed)
     }
 
-    /// The same for a backend that can say in a condition of a node whose width it means, as a container query with a name does.
-    /// [`Cond::SelfWidth`] in [`Styles::node`] is then always about the component in which the node is written.
+    /// The same for a backend that can say in a condition of a node whose width it means, as a container query with a name does:
+    /// [`Cond::SelfWidth`] in [`Styles::node`] is then about the nearest root node of the component in which the node is written. Only where that can
+    /// be the one of another instance, the condition becomes a slot. A node that isn't in the program is taken for one where it can't.
     pub fn for_queries(program: &Program) -> Self {
+        Self::with(width::Facts::new(program), Passed::for_queries(program))
+    }
+
+    fn with(widths: width::Facts, passed: Passed) -> Self {
         Self {
             list: IndexVec::new(),
             ids: HashMap::new(),
-            widths: width::Facts::new(program),
-            passed: None,
+            widths,
+            passed,
         }
     }
 
@@ -230,7 +234,7 @@ impl Styles {
         program: &'p Program,
         node: &'p Node,
     ) -> Result<Layer<'p>, TooManySlots> {
-        let other_width = (self.passed.as_ref()).is_some_and(|passed| !passed.node_is_known(node));
+        let other_width = !self.passed.node_is_known(node);
         let mut split = Split::new(program, true, other_width);
         split.attrs(&node.attrs);
         split.rules(&node.rules);
@@ -252,8 +256,8 @@ impl Styles {
         if nothing {
             return Ok(None);
         }
-        let other_width = self.widths.root_uses_size(usage.comp)
-            || (self.passed.as_ref()).is_some_and(|passed| !passed.use_is_known(usage));
+        let other_width =
+            self.widths.root_uses_size(usage.comp) || !self.passed.use_is_known(usage);
         let mut split = Split::new(program, false, other_width);
         split.attrs(&usage.outer);
         split.rules(&usage.outer_rules);

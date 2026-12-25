@@ -7,6 +7,9 @@
 //! This walks through the views of each component with what is watched around them. It finds out for each component where it shows views that are given
 //! to it, until nothing changes any more, and then which views with a condition about `self.width` have only the root node of their
 //! own component around them. Where it can't follow a value, such as a view that goes through a function, it takes the worst.
+//!
+//! A container query of a browser has the name of the component, so only another one of the same kind can be in between. The same walk finds these
+//! places, once for each component that asks for its width.
 
 use std::collections::HashMap;
 
@@ -18,6 +21,15 @@ use crate::{
     Rule, Stmt, StyleCond, Ty, TyId, View,
     visit::{Visitor, read},
 };
+
+/// Whose width a condition finds.
+#[derive(Clone, Copy)]
+enum Finds<'a> {
+    /// That of the nearest node outward whose size is watched, as in a scene.
+    Watched(&'a Facts),
+    /// That of the nearest root node of this component, as with a container query.
+    Named(CompId),
+}
 
 /// The nodes with a watched size from a view outward, up to the root node of the component that is walked through.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -82,69 +94,56 @@ impl Place {
     }
 }
 
-/// The addresses of the nodes and calls that have a condition about `self.width`, and whether the scene knows that width.
+/// The addresses of the nodes and calls that have a condition about `self.width`, and whether the scene or the query finds that width.
 ///
-/// An address is only compared, and one that isn't here means no more than that the scene has to be told.
-#[derive(Debug, Default)]
-pub(super) struct Passed(HashMap<usize, bool>);
+/// An address is only compared. One that isn't here is of a node outside of the program.
+#[derive(Debug)]
+pub(super) struct Passed {
+    known: HashMap<usize, bool>,
+    /// What is said about nodes outside of the program.
+    others: bool,
+}
 
 impl Passed {
+    /// For a scene.
     pub fn new(program: &Program, facts: &Facts) -> Self {
-        if !program.comps.iter().any(asks) {
-            return Self::default();
+        let asking = program
+            .comps
+            .iter_enumerated()
+            .filter(|(_, comp)| asks(comp));
+        let asking: Vec<CompId> = asking.map(|(id, _)| id).collect();
+        Self {
+            known: Walk::new(program).known(Finds::Watched(facts), &asking),
+            others: false,
         }
-        let mut funcs = vec![Vec::new(); program.comps.len()];
-        for (id, func) in program.funcs.iter_enumerated() {
-            if let Some((comp, _)) = func.owner {
-                funcs[comp.index()].push(id);
-            }
-        }
-        let mut walk = Walk {
-            program,
-            facts,
-            shown: program.comps.iter().map(|_| Watched::Nowhere).collect(),
-            funcs,
-            holds: HashMap::new(),
-            comp: CompId::new(0),
-            blocks: Vec::new(),
-            given: None,
-            known: HashMap::new(),
-        };
-        // Only a component that shows what it is given can have another answer when that of one inside of it has changed.
-        let mut work: Vec<CompId> = program.comps.indices().collect();
-        loop {
-            let mut changed = false;
-            work.retain(|id| {
-                let given = walk.component(*id);
-                if let Some(given) = given
-                    && given > walk.shown[*id]
-                {
-                    walk.shown[*id] = given;
-                    changed = true;
-                }
-                given.is_some()
-            });
-            if !changed {
-                break;
-            }
-        }
-        walk.known.clear();
-        for (id, comp) in program.comps.iter_enumerated() {
-            if asks(comp) {
-                walk.component(id);
-            }
-        }
-        Self(walk.known)
     }
 
-    /// Whether a scene takes the right width for the conditions of this node.
+    /// For container queries that have the names of components.
+    pub fn for_queries(program: &Program) -> Self {
+        let mut walk = Walk::new(program);
+        let asking = program
+            .comps
+            .iter_enumerated()
+            .filter(|(_, comp)| asks(comp));
+        let known = asking.flat_map(|(id, _)| walk.known(Finds::Named(id), &[id]));
+        Self {
+            known: known.collect(),
+            others: true,
+        }
+    }
+
+    /// Whether the conditions of this node find the right width.
     pub fn node_is_known(&self, node: &Node) -> bool {
-        self.0.get(&address(node)).is_some_and(|known| *known)
+        self.is_known(address(node))
     }
 
     /// The same for what a call adds to the root node of a component, if nothing in that component watches this node.
     pub fn use_is_known(&self, usage: &CompUse) -> bool {
-        self.0.get(&address(usage)).is_some_and(|known| *known)
+        self.is_known(address(usage))
+    }
+
+    fn is_known(&self, address: usize) -> bool {
+        self.known.get(&address).copied().unwrap_or(self.others)
     }
 }
 
@@ -180,7 +179,7 @@ impl Visitor for Asks {
 /// A walk through the views of one component after the other.
 struct Walk<'a, 'p> {
     program: &'p Program,
-    facts: &'a Facts,
+    finds: Finds<'a>,
     /// What is around the views that a component is given, where it shows them.
     shown: IndexVec<CompId, Watched>,
     /// The functions of each component.
@@ -198,7 +197,69 @@ struct Walk<'a, 'p> {
     known: HashMap<usize, bool>,
 }
 
-impl Walk<'_, '_> {
+impl<'a, 'p> Walk<'a, 'p> {
+    fn new(program: &'p Program) -> Self {
+        let mut funcs = vec![Vec::new(); program.comps.len()];
+        for (id, func) in program.funcs.iter_enumerated() {
+            if let Some((comp, _)) = func.owner {
+                funcs[comp.index()].push(id);
+            }
+        }
+        Self {
+            program,
+            finds: Finds::Named(CompId::new(0)),
+            shown: IndexVec::new(),
+            funcs,
+            holds: HashMap::new(),
+            comp: CompId::new(0),
+            blocks: Vec::new(),
+            given: None,
+            known: HashMap::new(),
+        }
+    }
+
+    /// Whether the right width is found, for each node and call with a condition in these components.
+    fn known(&mut self, finds: Finds<'a>, asking: &[CompId]) -> HashMap<usize, bool> {
+        if asking.is_empty() {
+            return HashMap::new();
+        }
+        self.finds = finds;
+        self.shown = (self.program.comps.iter())
+            .map(|_| Watched::Nowhere)
+            .collect();
+        // Only a component that shows what it is given can have another answer when that of one inside of it has changed.
+        let mut work: Vec<CompId> = self.program.comps.indices().collect();
+        loop {
+            let mut changed = false;
+            work.retain(|id| {
+                let given = self.component(*id);
+                if let Some(given) = given
+                    && given > self.shown[*id]
+                {
+                    self.shown[*id] = given;
+                    changed = true;
+                }
+                given.is_some()
+            });
+            if !changed {
+                break;
+            }
+        }
+        self.known.clear();
+        for id in asking {
+            self.component(*id);
+        }
+        std::mem::take(&mut self.known)
+    }
+
+    /// Whether the size of the root node of a component is watched.
+    fn is_sized(&self, comp: CompId) -> bool {
+        match self.finds {
+            Finds::Watched(facts) => facts.uses_size(comp),
+            Finds::Named(named) => comp == named,
+        }
+    }
+
     /// Walks through a component, and says what is around the views that it is given.
     fn component(&mut self, id: CompId) -> Option<Watched> {
         let comp = &self.program.comps[id];
@@ -206,8 +267,7 @@ impl Walk<'_, '_> {
         self.given = None;
         self.blocks.clear();
         self.blocks.resize(comp.blocks.len(), None);
-        let is_sized = self.facts.uses_width(id) || self.facts.uses_height(id);
-        let watched = if is_sized {
+        let watched = if self.is_sized(id) {
             Watched::Root
         } else {
             Watched::Nowhere
@@ -291,7 +351,11 @@ impl Walk<'_, '_> {
     }
 
     fn node(&mut self, node: &Node, place: Place) {
-        let place = place.node(self.facts.watches_node(node));
+        let is_watched = match self.finds {
+            Finds::Watched(facts) => facts.watches_node(node),
+            Finds::Named(_) => false,
+        };
+        let place = place.node(is_watched);
         self.note(node, &node.rules, place);
         for usage in node.comp.iter().map(|usage| &**usage).chain(&node.gestures) {
             for (_, value) in &usage.props {
@@ -307,7 +371,11 @@ impl Walk<'_, '_> {
     }
 
     fn usage(&mut self, usage: &CompUse, place: Place) {
-        let place = place.node(self.facts.any_uses_size(&usage.outer_gestures));
+        let is_watched = match self.finds {
+            Finds::Watched(facts) => facts.any_uses_size(&usage.outer_gestures),
+            Finds::Named(_) => false,
+        };
+        let place = place.node(is_watched);
         self.note(usage, &usage.outer_rules, place);
         let inside = place.given(self.shown[usage.comp]);
         for (_, value) in &usage.props {
