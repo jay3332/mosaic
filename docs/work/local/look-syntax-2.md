@@ -1,9 +1,16 @@
 # Corrections of the second look at the syntax
-Status: working
-Updated: 2026-12-25 18:50 UTC
+Status: ready
+Updated: 2026-12-25 19:09 UTC
 Paths: `crates/mosaic_lsp/src/formatting.rs` and `closed.rs`, `crates/mosaic_check/src/traits.rs`, `crates/mosaic_base/src/render.rs`, and for the board's answers `crates/mosaic_syntax`, `crates/mosaic_fuzz/src/grammar`, `crates/mosaic_check/src/codes/syntax.rs`, chapters 2 and 3 of `spec`, `spec/check_grammar.py`, `spec/diagnostics.py`, `crates/mosaic_bind/src/write.rs`, `docs/design/language.md` and `docs/guide/02-views.md`, their tests, and this report.
 
 What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and what the board has answered. B1, B3 and C4 are the places in the lists there. Then somebody else tried to break it, and found three more mistakes: they are marked with **second look**.
+
+**Everything that is here is finished and tested. Two things are for a branch of its own, `look-syntax-3`**: that fixes and completion keep the line breaks of a file, which the board has decided (*To go on* has the functions), and the size of `mosaic.wasm`, which nobody measured again after the last corrections. It was 9.3 kB larger, and the board's limit is 10.
+
+**The last commit with code, `88e943453`, was tested at 19:08 UTC**, with the shared branch of 17:58 in it. Where something below says "not run", this is newer:
+- `cargo test -p mosaic_check --test golden`, all files: six cases fail, and they are **the same six, word for word**, as on the shared branch that this is based on (`Whole` 51823602025). So none is from here.
+- `nesting`, `precedence`, `spec`, `lowered`, `targets`, `themes`, `words`, `random` and `random_packages` of `mosaic_check` pass.
+- `cargo clippy --all-targets --no-deps -- -D warnings` is clean for `mosaic_check`, `mosaic_lsp` and `mosaic_syntax`.
 
 ## Done
 
