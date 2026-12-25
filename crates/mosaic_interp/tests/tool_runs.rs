@@ -381,6 +381,7 @@ test "locks" { expect [Lock(code: 1)] == [] }
 }
 
 const ENDS: &str = r#"
+context dark: bool = false
 component Counter {
   state count: int = 1
   Column(on disappear => print("${10 / (count - 3)}")) {
@@ -412,7 +413,7 @@ fn the_end_of_a_test_can_be_seen() {
     let program = Rc::new(common::lower(ENDS));
     let names: Vec<_> = program.tests.iter().map(|test| &*test.name).collect();
     let report = run(ENDS, &TestOptions::default());
-    let mut after = |name: &str| {
+    let after = |name: &str| {
         let at = names.iter().position(|one| *one == name).unwrap();
         let options = common::options();
         let session =
