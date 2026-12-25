@@ -496,7 +496,9 @@ fn the_lock_keeps_the_commit() {
     folder.git("charts", &["tag", "--force", "v1.0.0"]);
     fs::remove_dir_all(folder.at("cache")).unwrap();
     let loaded = folder.load("app");
-    assert_eq!(codes(&loaded), []);
+    let found = codes(&loaded);
+    assert_eq!((found.len(), found[0].0), (1, "package.moved"));
+    assert!(!loaded.diagnostics[0].is_error());
     assert_eq!(loaded.lock.versions[0].commit, first);
     let has = |loaded: &Loaded, text: &str| {
         let files = loaded
