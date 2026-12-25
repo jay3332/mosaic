@@ -290,6 +290,11 @@ fn json() {
     check_functions("json.mos", include_str!("library/json.mos"), JSON);
 }
 
+#[test]
+fn markdown() {
+    check_functions("markdown.mos", include_str!("library/markdown.mos"), "");
+}
+
 const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\n1500ms\nat /next";
 
 #[test]

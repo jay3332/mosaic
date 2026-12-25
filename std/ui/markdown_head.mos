@@ -59,7 +59,7 @@ export func read_head(head: string) -> Result<Head, HeadError> {
 
 /// Reads the lines of a head into a type, which says for each text whether it is a number or `true` and `false`.
 ///
-/// ```
+/// ```mosaic
 /// struct Post { title: string  day: Date  tags: List<string> = []  draft: bool = false }
 /// let post = decode_head<Post>("title: Rice\nday: 2026-12-25\ntags: [food, slow]")
 /// ```

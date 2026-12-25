@@ -19,7 +19,7 @@ import ui.markdown_signs.{entity_name, slug, unescaped}
 ///
 /// It is as wide as what is around it. Lines of more than about 70 letters are hard to read, so give it a `max_width` in a wide window.
 ///
-/// ```
+/// ```mosaic
 /// Markdown(answer, font: font.small)
 /// Markdown(question, color: color.on_accent)
 /// Markdown(guide, link: to => "/guide/$to", max_width: 680px)
@@ -44,7 +44,7 @@ export component Markdown {
 
 /// Shows the notes of GitHub, such as `> [!TIP]`, as a `Callout`, and all else as usual. This is what a `Markdown` without a `show` does.
 ///
-/// ```
+/// ```mosaic
 /// func own(block: Block, usual: View) -> View = match block {
 ///   case tag("forecast", values, _) => Forecast(city: values["city"] ?? "")
 ///   case _ => markdown.notes(block, usual)
@@ -181,7 +181,7 @@ export struct Part {
 
 /// The parts of a text. The first one has no title: it is what stands before the first heading.
 ///
-/// ```
+/// ```mosaic
 /// let titles = markdown.parts(text).map(part => part.title).filter(title => title != "")
 /// ```
 export func parts(text: string) -> List<Part> {
@@ -242,7 +242,7 @@ func shortened(text: string, to: int) -> string {
 ///
 /// An address that is shown itself, as in `<https://example.com>`, doesn't change.
 ///
-/// ```
+/// ```mosaic
 /// let whole = markdown.with_links(text, link: to => if to.starts_with("/") { "https://example.com$to" } else { to })
 /// ```
 export func with_links(text: string, link: (string) -> string) -> string {
