@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
+use std::time::Duration;
 
+use mosaic_base::source::is_code_at;
 use mosaic_base::{Diagnostic, SourceMap, Span};
 use mosaic_interp::Trap;
 use mosaic_ir::Program;
@@ -22,6 +24,9 @@ use crate::trouble::Trouble;
 
 /// Room for programs that are nested as deeply as the parser allows, as in `mosaic_cli`.
 const STACK: usize = 128 << 20;
+
+/// How long an empty file may wait for its content.
+const BETWEEN: Duration = Duration::from_millis(250);
 
 /// How many problems lie over the program. Whoever has more corrects these first.
 const SHOWN: usize = 20;
@@ -109,19 +114,25 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
         } = source;
         let mut watcher = Watcher::for_sources(workspace.watched());
         let mut is_first = true;
+        // Pictures and fonts matter as much as the code that names them.
+        let mut assets = HashMap::new();
         loop {
             let news = match Play::new(&workspace, &subject, &around) {
                 Ok(play) => {
-                    let assets = assets(&workspace, &play);
-                    // Pictures and fonts matter as much as the code that names them.
-                    let mut places = workspace.watched();
-                    places.extend(assets.values().cloned());
-                    places.sort();
-                    watcher.set_places(places);
-                    News::Program(Box::new(loaded(&workspace, play, assets)))
+                    assets = places_of_assets(&workspace, &play);
+                    News::Program(Box::new(loaded(&workspace, play, assets.clone())))
                 }
-                Err(refusal) => News::Trouble(trouble(&workspace, &refusal)),
+                Err(refusal) => {
+                    let trouble = trouble(&workspace, &refusal);
+                    // Those of the last program stay, because its mistake may be somewhere else.
+                    assets.extend(missing_assets(&workspace, &trouble));
+                    News::Trouble(trouble)
+                }
             };
+            let mut places = workspace.watched();
+            places.extend(assets.values().cloned());
+            places.sort();
+            watcher.set_places(places);
             if !send(news) || !watches {
                 return;
             }
@@ -180,10 +191,15 @@ fn trouble(workspace: &Workspace, refusal: &Refusal) -> Trouble {
 /// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders.
 fn has_changed(workspace: &mut Workspace, watcher: &mut Watcher, orders: &Receiver<Order>) -> bool {
     let order = Cell::new(None);
-    let changed = watcher.wait(None, &|| {
+    let mut changed = watcher.wait(None, &|| {
         order.set(orders.try_recv().ok());
         order.get().is_none()
     });
+    let is_empty = |path: &PathBuf| std::fs::metadata(path).is_ok_and(|file| file.len() == 0);
+    if changed.iter().any(is_empty) {
+        // Some programs empty a file before they write it, which can take longer than the watcher waits.
+        changed.extend(watcher.wait(Some(BETWEEN), &|| true));
+    }
     if let Some(Order::Fix) = order.get() {
         match fix(workspace, false) {
             Ok(fixes) => {
@@ -198,7 +214,11 @@ fn has_changed(workspace: &mut Workspace, watcher: &mut Watcher, orders: &Receiv
     }
     match workspace.refresh() {
         // Files without code matter by being there.
-        Ok(is_other) => is_other || changed.iter().any(|p| workspace.file_at(p).is_none()),
+        Ok(false) if changed.iter().any(|p| !is_code_at(p)) => {
+            workspace.forget();
+            true
+        }
+        Ok(is_other) => is_other,
         // The package is gone. It may come back, as it does when somebody goes to another commit.
         Err(failure) => {
             tell::failed(&failure);
@@ -245,11 +265,27 @@ fn own_id(workspace: &Workspace) -> String {
 }
 
 /// Where the files are that the program names with `asset`.
-fn assets(workspace: &Workspace, play: &Play) -> HashMap<String, PathBuf> {
+fn places_of_assets(workspace: &Workspace, play: &Play) -> HashMap<String, PathBuf> {
     let project = workspace.project();
     let place =
         |asset: &mosaic_check::Asset| Some((asset.name.clone(), project.place_of_asset(asset)?));
     play.assets.iter().filter_map(place).collect()
+}
+
+/// Where the files should be that are missing.
+fn missing_assets(workspace: &Workspace, trouble: &Trouble) -> Vec<(String, PathBuf)> {
+    let missing = trouble.problems.iter();
+    let missing = missing.filter(|problem| problem.code == "asset.missing");
+    let name = |problem: &Diagnostic| {
+        let file = trouble.sources.file(problem.span.file);
+        let written = file
+            .text
+            .get(problem.span.start as usize..problem.span.end as usize)?;
+        let name = written.trim_matches('"').to_owned();
+        let place = workspace.package().folder.join(&name);
+        Some((name, place))
+    };
+    missing.filter_map(name).collect()
 }
 
 /// What the `app` of the package is made for, or nothing if it doesn't say.

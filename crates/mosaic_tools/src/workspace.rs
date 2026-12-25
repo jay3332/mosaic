@@ -390,6 +390,12 @@ impl Workspace {
         Ok(has_changed)
     }
 
+    /// Something without code has changed, such as a picture, which [`Self::refresh`] doesn't look at. What was found out about the program
+    /// may be wrong now.
+    pub fn forget(&mut self) {
+        self.found = Found::default();
+    }
+
     /// Folders and files whose changes matter to this program.
     pub fn watched(&self) -> Vec<PathBuf> {
         let mut places = Vec::new();
