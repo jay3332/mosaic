@@ -353,7 +353,7 @@ impl<'p> Gen<'p> {
             }
             // Those of `TestClock` and `TestRandom`, whose first property says where they begin.
             "testrandom.float" | "testclock.now" | "testclock.sleep" | "testclock.frame"
-            | "testclock.advance" => {
+            | "testclock.advance" | "testclock.skip" => {
                 let of = self.owner();
                 let start = self.cells().read(CellId(0));
                 if name == "testrandom.float" {
@@ -371,8 +371,12 @@ impl<'p> Gen<'p> {
                     }
                     name => {
                         args.push(next());
-                        let sleeps = name == "testclock.sleep";
-                        self.call(if sleeps { "testSleep" } else { "advance" }, args, at)
+                        let function = match name {
+                            "testclock.sleep" => "testSleep",
+                            "testclock.skip" => "skip",
+                            _ => "advance",
+                        };
+                        self.call(function, args, at)
                     }
                 }
             }

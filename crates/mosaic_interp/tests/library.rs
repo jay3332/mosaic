@@ -291,6 +291,28 @@ fn services() {
     );
 }
 
+/// What a service says when the program is over, whether it is opened again or not.
+const TESTS: &str = "over after 2\nover after 1\nover after 1";
+
+#[test]
+fn stand_ins_and_restarts() {
+    check("tests.mos", include_str!("library/tests.mos"), TESTS);
+}
+
+/// The result of the only test of a program.
+fn result_of_test(source: &str) -> Result<(), Trap> {
+    let project = Project::single("app.mos", source);
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = Rc::new(compile(&project, &options));
+    let test = program.tests.iter().position(|test| test.name == "it");
+    let platform = Box::new(Memory::default());
+    let mut runtime = Runtime::new(program, platform, Options::default());
+    runtime.run_test(test.expect("a test with this name"))
+}
+
 #[test]
 fn measured_texts() {
     check(
@@ -451,6 +473,38 @@ export component App {
     }
     let tree = session.tree();
     assert!(tree.contains("mouse keyboard keyboard"), "{tree}");
+}
+
+/// Something that was found before a restart is gone, also when something else has its place now.
+#[test]
+fn what_was_found_before_a_restart_is_gone() {
+    let source = r#"
+export component App { Button("Write", on click {}) }
+test "it" {
+  let view = render App()
+  let button = view.find(.button)
+  button.click()
+  view.restart()
+  view.find(.button).click()
+  button.click()
+}
+"#;
+    let trap = result_of_test(source).unwrap_err();
+    assert_eq!(trap.code(), mosaic_interp::Code::TestGone, "{trap}");
+}
+
+#[test]
+fn a_program_is_opened_again_twice() {
+    let source = r#"
+export component App { Text("a") }
+test "it" {
+  let view = render App()
+  view.restart()
+  view.restart()
+  expect view.text == "a"
+}
+"#;
+    assert_eq!(result_of_test(source), Ok(()));
 }
 
 const ANSWERS: &str = "files\nhttp\nnot found\none\n3 bytes\ngone\n200 hello";

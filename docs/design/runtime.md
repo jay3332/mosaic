@@ -77,7 +77,7 @@ awaits it goes to the end of the ready queue. A call that is not awaited, and `s
 **Cancelling** a waiting task: the innermost awaited call first: its pending timer or operation is dropped, its `defer`s run (last first), and so on outward. Nothing else in it runs again. A task that starts when its owner is already removed runs to its first wait and is then cancelled, with all calls that it awaits. Cancelling never touches a running task, because it only happens while a watch or async cell restarts, on
 `reload()`, and while views are removed.
 
-**The clock** stands still during a turn: `clock.now()` gives the time at which its cause happened. **Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each.
+**The clock** stands still during a turn: `clock.now()` gives the time at which its cause happened. **Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each. `skip(t)` sets the time first and then does what is due, as after a computer has slept.
 
 **Stopping.** `panic`, overflow, and the other causes listed in the language definition stop the whole program: development builds show the message, source line and turn; tests fail. Every stop has a code (`int.overflow`, `list.index`, …; appendix E of the specification), which is the same on every target.
 

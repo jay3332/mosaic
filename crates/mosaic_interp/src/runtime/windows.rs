@@ -6,6 +6,7 @@ use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
 use mosaic_scene::{Font, Host, Input, NodeId, Room, Ruler, Scene, Size, StyleId, TextSize};
 
+use super::tests::Rendered;
 use super::{Props, Runtime};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
 use crate::platform::{Answer, OperationId, StorageProblem};
@@ -20,6 +21,8 @@ pub(super) struct Window {
     pub top: Option<Rc<Scope>>,
     /// The rendered component of a test, which is kept for its events.
     pub heard: Option<Rc<Scope>>,
+    /// What a test has rendered here.
+    pub rendered: Option<Rc<Rendered>>,
     /// Which view each node belongs to, by the place of the node in the scene.
     pub nodes: Vec<Option<Rc<NodeView>>>,
     /// The styles of the program that the scene knows.
@@ -161,6 +164,7 @@ impl Runtime {
             scene,
             top: None,
             heard: None,
+            rendered: None,
             nodes: Vec::new(),
             styles: Vec::new(),
             text_style: None,
@@ -398,7 +402,8 @@ impl Runtime {
             };
             let items = [crate::views::Item::Comp(top.clone())];
             let done = rt.remove_items(&items, window);
-            rt.windows[window as usize].top = None;
+            let window = &mut rt.windows[window as usize];
+            (window.top, window.rendered) = (None, None);
             done
         });
     }
@@ -417,12 +422,16 @@ impl Runtime {
         while self.stopped.is_none()
             && let Some(service) = self.services.last().cloned()
         {
-            self.turn("the end of a service", |rt| {
-                rt.remove_scope(&service)?;
-                rt.services.retain(|other| !Rc::ptr_eq(other, &service));
-                Ok(())
-            });
+            self.end_service(&service);
         }
+    }
+
+    pub(super) fn end_service(&mut self, service: &Rc<Scope>) {
+        self.turn("the end of a service", |rt| {
+            rt.remove_scope(service)?;
+            rt.services.retain(|other| !Rc::ptr_eq(other, service));
+            Ok(())
+        });
     }
 
     // Time and answers
