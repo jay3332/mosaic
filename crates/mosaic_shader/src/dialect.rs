@@ -78,7 +78,7 @@ fn tokens<'t>(mut text: &'t str) -> Vec<Token<'t>> {
     all
 }
 
-/// The variables of a function with an item that changes at a computed position. The function begins with its `{`, and others may follow.
+/// The variables of a function in which an item changes at a computed position. The function begins with its `{`, and others may follow.
 fn changed_at_positions<'t>(function: &[Token<'t>]) -> BTreeSet<&'t str> {
     let mut depth = 0;
     let end = function.iter().position(|token| {
@@ -91,26 +91,31 @@ fn changed_at_positions<'t>(function: &[Token<'t>]) -> BTreeSet<&'t str> {
     });
     let statements = function[..end.unwrap_or(function.len())]
         .split(|token| matches!(token, Token::Sign("{" | "}" | ";")));
-    statements
-        .filter_map(|statement| {
-            let mut statement = statement;
-            while let [Token::Space(_), rest @ ..] = statement {
-                statement = rest;
+    let (mut declared, mut changed) = (BTreeSet::new(), BTreeSet::new());
+    for mut statement in statements {
+        while let [Token::Space(_), rest @ ..] = statement {
+            statement = rest;
+        }
+        match statement {
+            [Token::Word(_), Token::Space(_), Token::Word(name), ..] => {
+                declared.insert(*name);
             }
-            // Nothing but an assignment begins like this.
-            let [Token::Word(name), path @ ..] = statement else {
-                return None;
-            };
-            if !matches!(path, [Token::Sign("." | "["), ..]) {
-                return None;
+            // Only an assignment begins like this.
+            [Token::Word(name), path @ ..] if matches!(path[..], [Token::Sign("." | "["), ..]) => {
+                let mut path = path.split(|token| *token == Token::Sign("="));
+                let path = path.next().unwrap_or_default();
+                let is_computed = path
+                    .windows(2)
+                    .any(|two| two[0] == Token::Sign("[") && !matches!(two[1], Token::Number(_)));
+                // Lists in the memory of the card are no variables.
+                if is_computed && declared.contains(name) {
+                    changed.insert(*name);
+                }
             }
-            let path = path.split(|token| *token == Token::Sign("=")).next()?;
-            let is_computed = path
-                .windows(2)
-                .any(|two| two[0] == Token::Sign("[") && !matches!(two[1], Token::Number(_)));
-            is_computed.then_some(*name)
-        })
-        .collect()
+            _ => {}
+        }
+    }
+    changed
 }
 
 impl Language {
@@ -507,8 +512,8 @@ int h(L0 z) { return z.at[1]; }
 "
         );
         assert_eq!(
-            Language::Hlsl.spell("void f(int i) { L0 x = y; x.at[i] = 1; }"),
-            "void f(int i) { L0 x[1]; x[0] = y; x[0].at[i] = 1; }"
+            Language::Hlsl.spell("void f(int i) { L0 x = y; x.at[i] = 1; mo_o[i] = x; }"),
+            "void f(int i) { L0 x[1]; x[0] = y; x[0].at[i] = 1; mo_o[i] = x[0]; }"
         );
         assert_eq!(Language::Glsl.spell(text), text);
     }
