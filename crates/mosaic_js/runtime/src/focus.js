@@ -98,7 +98,8 @@ export const defaultKey = (e, nodes) => {
   if (key === 2) prepareTab();                                                                                      //?GROUP
   if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP
-  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 ? el._more : el._less), true;   //?STEPS
+  // More is up, and where the line goes on.
+  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored() ? el._more : el._less), true;   //?STEPS
   return false;
 };
 

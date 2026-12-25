@@ -13,7 +13,7 @@ use super::check::{Accepted, Checker};
 #[cfg(feature = "interp")]
 use super::interp::Interpreter;
 #[cfg(feature = "interp")]
-use super::levels::{Level, may_differ};
+use super::levels::Level;
 use super::{Backend, Ending, Finding, Job, Outcome};
 use crate::make::Case;
 #[cfg(feature = "interp")]
@@ -230,11 +230,6 @@ impl Parts {
         right: &mut Option<Outcome>,
         found: &mut Vec<Finding>,
     ) {
-        let levels = || {
-            Level::ALL
-                .into_iter()
-                .filter(|l| *l == Level::Dev || !may_differ(&job.source))
-        };
         let has_level = |level: &Level| self.has("opt") || self.has(level.name());
         let has_window = |level: &Level| self.has("window") || self.has(level.window());
         // The name of a backend alone doesn't ask for anything here.
@@ -252,7 +247,7 @@ impl Parts {
         } else if let Ending::Broken(why) = &plain.end {
             found.push(super::broken("interp", why));
         }
-        for level in levels().filter(has_level) {
+        for level in Level::ALL.into_iter().filter(has_level) {
             let fast = accepted.levels.get(level);
             let same = fast.and_then(|fast| super::compare(&plain, level.name(), &run(&fast)));
             found.extend(same.err());
@@ -266,7 +261,7 @@ impl Parts {
             if !job.script.iter().any(|a| matches!(a, Action::Raw(_))) {
                 found.extend(super::compare(&plain, "window", &shown).err());
             }
-            for level in levels().filter(has_window) {
+            for level in Level::ALL.into_iter().filter(has_window) {
                 let fast = accepted.levels.get(level);
                 let same =
                     fast.and_then(|fast| super::compare(&shown, level.window(), &show(&fast)));

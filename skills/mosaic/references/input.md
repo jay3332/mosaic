@@ -55,13 +55,14 @@ component TaskCard {
 - `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
 - A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
 - `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere, `k.text == "p"` a letter. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there.
+- Where a shortcut is also shown, write it once as a value: `const save = Shortcut("s")`, `save.fits(k)` in the handler, and `keys: save` in a `MenuItem`, a `Tooltip` or a `Command`, which show ⌘S or Ctrl+S. `Shortcut.types("n")` is a letter alone, `Shortcut.key(.f5)` a key with a name. Other texts at the end of a `MenuItem` are its `detail`.
 - An `on key` around a field or a button hears each key before it. A letter as a shortcut would be missing in the field: `TextField(…, on focus => typing = true, on blur => typing = false)`, and `if typing { return false }` first. Enter and Space would never press the button: leave them alone, or do the same with `on focus` and `on blur` around the buttons.
 - Whatever can be done with a pointer must also work with the keyboard. `mosaic tree` reports what can't.
 
 ## Focus
 
 - Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside.
-- `autofocus: true` is for the first field of a dialog or a search page. Dialogs and sheets take the focus and give it back when they close.
+- `autofocus: true` is for the first field of a dialog or a search page. What is typed right after the key that opens it goes into it. Dialogs and sheets take the focus and give it back when they close.
 - `focus.to("email")` with `consume focus` moves it to the view with `id: "email"`, such as the first field with a mistake. The `id` stands in the same component: on `VisitCard(id: "visit-3")` where that is used, not on something inside of `VisitCard`. If there is no such view, nothing happens and nothing is said.
 - `focus.to` also brings a `Section(…, id: …, focusable: true)` into view. That is how a list of contents works. A `Link(href: "#part")` leads nowhere.
 - `focus_ring: .clear` takes the ring from this view only. What is inside keeps its own, so set it on the `TextInput`, not on the box around it.

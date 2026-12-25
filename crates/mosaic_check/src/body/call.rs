@@ -193,7 +193,7 @@ impl<'a> Body<'_, 'a> {
                 self.no_arguments("reload", given);
                 self.reload(cell, given.span)
             }
-            Target::Over(kernel, value) => self.call_over(kernel, *value, given),
+            Target::Over(kernel, value) => self.call_over(kernel, *value, given, want),
             Target::Relation(value, name) => self.call_relation(*value, name, given),
             Target::NotAValue(crate::decl::Def::Service(id))
                 if self.c.services[id].made.is_some() =>
@@ -345,6 +345,9 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         }
         self.called(func, given);
+        if callee.sig.name == "types" {
+            self.shortcut_given(called.ret, given);
+        }
         self.finish_call(func, this, called, &callee.sig, given)
     }
 
@@ -654,6 +657,7 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);
+        self.shortcut_given(called.ret, given);
         let expr = Expr::new(ExprKind::Struct(called.values), called.ret, given.span);
         after(called.before, expr)
     }

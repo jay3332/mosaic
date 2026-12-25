@@ -261,7 +261,7 @@ component Gallery {
     // CommandPalette
     if is_searching {
       CommandPalette(
-        commands: [Command("New trip", icon: .plus, keys: "⌘N", run: () => router.push("/new"))],
+        commands: [Command("New trip", icon: .plus, keys: Shortcut("n"), run: () => router.push("/new"))],
         on close => is_searching = false,
       )
     }

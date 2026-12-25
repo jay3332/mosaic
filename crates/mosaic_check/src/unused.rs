@@ -21,6 +21,21 @@ struct Uses {
 }
 
 impl Uses {
+    /// Whether other code uses something by its name, or a token that a theme brings.
+    fn knows(&self, item: &Item, name: Ident) -> bool {
+        let is_inside = |at: &Span| {
+            at.file == item.span.file && item.span.start <= at.start && at.end <= item.span.end
+        };
+        let mut is_known = !self.of(name).iter().all(is_inside);
+        if let ItemKind::Theme(theme) = &item.kind {
+            each_token(&theme.entries, &mut |_, token| {
+                let places = self.names.get(&token).and_then(|def| self.places.get(def));
+                is_known |= places.is_some_and(|places| !places.iter().all(is_inside));
+            });
+        }
+        is_known
+    }
+
     fn of(&self, name: Ident) -> &[Span] {
         let found = self.names.get(&name.span);
         found
@@ -135,8 +150,7 @@ impl Checker<'_> {
         if matches!(&item.kind, ItemKind::Service(service) if service.implements.is_some()) {
             return None;
         }
-        let is_inside = |at: &Span| item.span.start <= at.start && at.end <= item.span.end;
-        if !uses.of(name).iter().all(is_inside) {
+        if uses.knows(item, name) {
             return None;
         }
         let message = format!("nothing in this module uses the {what} `{}`", name.name);
@@ -167,7 +181,7 @@ impl Checker<'_> {
         let is_another =
             |(at, service): &(Span, ServiceId)| is_inside(at) && uses.services.contains(service);
         if let Some((name, what)) = named(&item.kind)
-            && uses.of(name).iter().all(is_inside)
+            && !uses.knows(item, name)
             && !(can_be_another && self.implemented.iter().any(is_another))
         {
             let line = self.whole_line(self.with_docs(item.span));

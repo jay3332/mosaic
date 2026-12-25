@@ -235,7 +235,6 @@ impl<'a> Checker<'a> {
             };
             let reported = self.diagnostics.len();
             let (code, effects, _) = self.constant_code(value, ty, Env::module(module), None);
-            self.unfit_value(value, reported, "app.setting");
             if !is_known {
                 // Nobody knows what belongs there.
                 self.diagnostics.truncate(reported);

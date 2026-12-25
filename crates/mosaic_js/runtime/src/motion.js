@@ -257,7 +257,7 @@ export const motionOf = m => {
 export const transitionOf = (t, usual) => {
   const m = t.$motion ? motionOf(t.$motion) : usual;
   return {
-    _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(${t.$rotate}deg)` },
+    _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(calc(var(--flip,1)*${t.$rotate}deg))` },
     _motion: { ...m, _wait: m._wait + t.$delay },
     _collapse: t.$collapse,
     _alone: !t.$with_parent,                                    //?DEEP

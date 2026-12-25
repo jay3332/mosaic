@@ -183,7 +183,15 @@ impl Clock {
     }
 
     pub(super) fn frame_drawn(&mut self, now: f64) {
-        self.last_frame = now;
+        self.last_frame = match self.present {
+            Some(_) => now,
+            // Nobody says when the display shows a picture, so it counts as one that does at each multiple of the interval, as in
+            // `next_picture`. If the next frame were due an interval after now, the time to draw this one would come on top each time.
+            None => {
+                let r = &self.rhythm;
+                r.shown + r.passed(now) as f64 * r.interval
+            }
+        };
         // An answer that is still on its way belongs to the past.
         self.state = State::Unknown;
     }
@@ -310,6 +318,33 @@ mod tests {
                         r.interval
                     );
                 }
+            }
+        }
+    }
+
+    /// Without the extension.
+    #[test]
+    fn a_timer_draws_as_many_frames_as_there_are_pictures() {
+        let interval = Rhythm::default().interval;
+        for (drawing, pictures) in [(0.5, 1), (10.0, 1), (20.0, 2)] {
+            let mut clock = Clock::new(None, 1);
+            let (mut now, mut seen) = (50_000.0, Vec::new());
+            while seen.len() < 60 {
+                if clock.ready(now) {
+                    seen.push(clock.next_picture(now));
+                    now += drawing;
+                    clock.frame_drawn(now);
+                }
+                // Nobody is woken exactly in time.
+                now = clock.deadline().max(now) + 0.3;
+            }
+            // The first frame comes at any time between two pictures.
+            for pair in seen[1..].windows(2) {
+                let step = pair[1] - pair[0];
+                assert!(
+                    (step - interval * pictures as f64).abs() < 0.001,
+                    "{drawing}: {step}"
+                );
             }
         }
     }
