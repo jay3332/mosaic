@@ -212,7 +212,7 @@ impl<'a> Body<'_, 'a> {
             matches!(
                 d.code,
                 "name.unknown" | "context.not_consumed" | "name.self" | "component.self"
-            ) || !is_inside(d.span, given.span)
+            ) || !is_inside(d.span, value.span)
         });
         self.c.diagnostics.extend(kept);
         checked
