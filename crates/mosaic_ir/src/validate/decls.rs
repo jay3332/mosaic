@@ -503,7 +503,9 @@ impl<'a> Validator<'a> {
                             "gives sizes that aren't lengths".into()
                         });
                     }
-                    DimensionKind::Dark | DimensionKind::ReducedMotion | DimensionKind::CanHover => {
+                    DimensionKind::Dark
+                    | DimensionKind::ReducedMotion
+                    | DimensionKind::CanHover => {
                         self.ensure(item == TypeTable::BOOL, || {
                             "gives a preference that isn't `true` or `false`".into()
                         });
@@ -526,7 +528,7 @@ impl<'a> Validator<'a> {
         }
         if let Some(func) = app.on_stop {
             let func = &program.funcs[func];
-            self.ensure(func.params.len() == 1 && func.ret == TypeTable::VOID, || {
+            self.ensure(func.params == 1 && func.ret == TypeTable::VOID, || {
                 "has an `on stop` that doesn't take one problem".into()
             });
         }
