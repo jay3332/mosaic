@@ -1,7 +1,7 @@
 # The library of additions 18
 
 Status: ready
-Updated: 2026-12-25 05:46 UTC
+Updated: 2026-12-25 05:50 UTC
 Paths: `std/core`, and what its functions need in `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_rt` and `mosaic_text`; the chapters 4, 15, 19 and 20; `language.md`, the guide and the skills; this report
 
 ## Done
@@ -41,11 +41,11 @@ After joining the shared branch at `145ef2eb`:
 
 ## To go on
 
-Nothing is half done. What fails on the shared branch `cbee095` and was left: `each_service_ends_in_a_turn_of_its_own` in `mosaic_interp` (the last line of the log is missing); the end of `seams.mos` there (`clock.now()` in the text of a view is refused; its first two mistakes are corrected here); 26 cases in `mosaic_check` whose messages have changed, which somebody has to read before `UPDATE=1`; programs of `examples` with warnings about `export`, which the board has decided; five tests of `mosaic_fuzz`.
+Nothing is half done. What fails on the shared branch `cbee095` and was left: `each_service_ends_in_a_turn_of_its_own` in `mosaic_interp` (the last line of the log is missing); the end of `seams.mos` there (`clock.now()` in the text of a view is refused; its first two mistakes are corrected here); 26 cases in `mosaic_check` whose messages have changed, which somebody has to read before `UPDATE=1`; programs of `examples` with warnings about `export`, which the board has decided; five tests of `mosaic_fuzz`; `services` in `tests/tests.rs` of `mosaic_js`: with "a watch that is still busy", JavaScript prints `done with a` once more at the end than the interpreter.
 
 ## For others
 
-- The tests of `mosaic_js` run Node in UTC now, as the interpreter's world is. All fifteen tests of the library failed on computers elsewhere, because of `zone_offset`.
+- All tests of the library in `mosaic_js` failed because of `zone_offset`: Node used the time zone of the computer, and for a moment that no calendar has, such as infinity, `utcOffset` gave NaN and not 0. The tests run in UTC now, and `utcOffset` gives 0. All pass.
 - `test_host.rs` in `mosaic_rt` gives `items` the new kind of ranges; the crate didn't compile with `test-host`.
 - `local/pictures` changes `mosaic.h` too and still has `MOS_INTERFACE` 5. Whoever joins both takes 7.
 - `mosaic_preview` and `mosaic_play` know the new requests. In a preview, `files.changed` looks at the file four times a second, `storage.changed` never comes, because nobody else has the texts of a preview, and `share.send` gives `.cancelled`. The page of the playground has no files.
