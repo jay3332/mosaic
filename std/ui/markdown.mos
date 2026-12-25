@@ -10,6 +10,8 @@
 //! `::name{a="1"}` in a line of its own, or `:::name` up to `:::`, is a tag, which can be any component. HTML is shown as the text that it is, and a link
 //! leads only to where any `href` can, so a text from a stranger runs nothing. Its pictures are loaded from wherever it says, and that place learns that
 //! somebody reads it: give it `pictures: .own` or `pictures: .off`.
+//!
+//! `markdown.files("posts")` reads a folder of texts while the program is built, with what stands in the head of each: a blog, or a handbook.
 
 import ui.markdown_blocks.{draft}
 import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
@@ -338,9 +340,9 @@ export struct File<T> {
 /// import markdown.{File, Markdown}
 ///
 /// struct Post { day: Date; tags: List<string> = [] }
-/// const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name").sorted_down(by: post => post.head.day)
+/// const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name")
 ///
-/// for post in posts key post.name { Link(post.title, href: post.address) }
+/// for post in posts.sorted(by: post => post.head.day).reversed() key post.name { Link(post.title, href: post.address) }
 /// ```
 ///
 /// A file can begin with a head, which is what GitHub and many editors know:
