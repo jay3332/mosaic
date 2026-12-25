@@ -544,7 +544,7 @@ impl<'p> Eval<'p> {
             }
             Kind::Await(inner) => return self.await_(f, inner),
             Kind::Spawn(inner) => return self.spawn(f, inner),
-            Kind::Sleep(_) => panic!("a sleep that isn't awaited"),
+            Kind::Sleep(_) | Kind::Background(_) => panic!("{:?} isn't awaited", e.kind),
             // Nobody knows its value.
             Kind::Raw(_) => return Err(Exit::Fuel),
         })

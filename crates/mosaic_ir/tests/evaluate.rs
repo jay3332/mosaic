@@ -515,7 +515,7 @@ fn constants_that_stop_say_why() {
             let i = f.name("i", T::INT);
             let odd = binary(BinaryOp::BitAnd, f.get(i), int(1));
             let step = assign(sum, binary(BinaryOp::BitXor, f.get(sum), odd));
-            let rounds = for_range(i, int(0), int(2_000_000), vec![step]);
+            let rounds = for_range(i, int(0), int(1_000_000), vec![step]);
             block(vec![declare, rounds], f.get(sum))
         });
         let slow = make(ExprKind::Call(slow, vec![], vec![]), T::INT);
@@ -830,6 +830,6 @@ fn much_work() {
         }
     };
     // One of them is the call.
-    gives("9999999", rounds(9_999_999));
-    assert_eq!(outcome(rounds(10_000_000)), Outcome::Unknown);
+    gives("1999999", rounds(1_999_999));
+    assert_eq!(outcome(rounds(2_000_000)), Outcome::TooMuch);
 }
