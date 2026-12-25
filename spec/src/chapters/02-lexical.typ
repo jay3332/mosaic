@@ -23,8 +23,8 @@ No character is changed or normalized.
 Two names are the same exactly if they have the same characters in the same order: `é` as one character and `é` as a letter with an accent after it are two names, and so are a name with a Latin `a` and one with a Cyrillic letter that looks the same.
 A name stays as it is written, because the tables that would change it grow with each version of Unicode. Where one looks like another, there is a warning.
 
-#error-rule("syntax.character", severity: "warning")[A name isn't in the composed form of Unicode, Normalization Form C. Or it has Latin letters and also Cyrillic or Greek ones. Or it has a character that nobody sees, such as U+200D, and that doesn't join two letters of a script that needs it.]
-#choice[An implementation may use any version of Unicode for these warnings. A letter that it doesn't know gives none.]
+#error-rule("syntax.character", severity: "warning")[A name isn't in the composed form of Unicode, Normalization Form C. Or it has Latin letters and also Cyrillic or Greek ones, and each of these looks like a Latin one. Or it has a character that nobody sees, such as U+200D, and that doesn't join two letters of a script that needs it.]
+#choice[An implementation may use any version of Unicode for these warnings, and decides which letters look like Latin ones. A letter that it doesn't know gives none.]
 
 == Reading characters <lexical-notation>
 
