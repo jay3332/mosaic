@@ -422,6 +422,9 @@ impl Renderer {
         if let Some(programs) = &mut self.r.programs {
             programs.next(device);
         }
+        // Something large may never be painted again.
+        let needed = std::mem::take(&mut self.r.needed);
+        shrink(&mut self.r.scratch, needed.max(1 << 17));
     }
 
     /// Lets go of a device whose functions can't be called any more, not even to free something.
