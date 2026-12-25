@@ -18,10 +18,10 @@ Shaders now compare in a way that stays right when it is turned around.
   | WGSL | The same with the bits of `a` and `b` | WGSL has no `isnan` |
   | Metal, HLSL, CUDA | `a < b` | With fast arithmetic off, `/Gis` and `-fmad=false`, their standards promise it |
 
-- `cases.mos` has 24 new functions `chosen_…`, most of them without a negation: choices between 0 and 1 and between `false` and `true`, early returns, `else if`, loops, ranges,
+- `cases.mos` has 21 new functions `chosen_…`, most of them without a negation: choices between 0 and 1 and between `false` and `true`, early returns, `else if`, loops, ranges,
   comparisons that are stored, passed on and combined.
-- The random functions compare, negate and choose floats in every language now. Before, they had floats only where arithmetic is exact, and then only `<`. A tenth of all
-  arguments with a point is NaN, and a tenth is close to the one before.
+- The random functions compare, negate and choose floats in every language now. Before, they had floats only where arithmetic is exact, and then only `<`. One of eight
+  arguments with a point is NaN, and one of ten is close to the one before.
 - The tests no longer look away where a comparison, `min`, `max` or `clamp` gets NaN, and NaN has to stay NaN in functions that only choose.
 
 ## How it was tested
@@ -95,5 +95,6 @@ assume that overflow, infinities, and NaNs are not present during shader executi
 None.
 
 ## For others
+- The question in `nvidia.md` whether `!plain` and `!glass` in `mosaic_3d/src/gpu/shade.glsl` are turned around: no. Both are bits of a whole number.
 - `crates/mosaic_gpu/tests/programs.glsl` is made from this library and has to be written again whenever it changes: `MOSAIC_BLESS=1 cargo test -p mosaic_gpu --test programs browsers`.
 - `local/vulkan` and `local/cuda` change `crates/mosaic_shader` too, and will get conflicts with this: in `lower/expr.rs`, `library.rs`, `cases.mos` and `tests/common/mod.rs`.
