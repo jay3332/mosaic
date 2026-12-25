@@ -267,6 +267,7 @@ fn files_that_are_read_while_compiling() {
     for (path, noticed) in [
         ("notes.md", "notes.md"),
         ("chapters/b.md", "chapters"),
+        ("chapters/more/c.md", "chapters"),
         ("logo.png", "logo.png"),
     ] {
         folder.write(path, "three");

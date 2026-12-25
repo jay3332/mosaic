@@ -164,10 +164,8 @@ impl Project {
 
 /// Whether a path leads to something in a folder, or in one of the folders there.
 fn is_below(path: &str, folder: &str) -> bool {
-    folder.is_empty()
-        || path
-            .strip_prefix(folder)
-            .is_some_and(|rest| rest.starts_with('/'))
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn collect(
@@ -271,8 +269,7 @@ impl Written<'_> {
     fn wrong_path(self) -> Option<Diagnostic> {
         let what = self.wanted.what();
         if self.path.is_empty() {
-            // The folder of the package itself.
-            return (self.wanted != Wanted::Names).then(|| self.error("this names no file"));
+            return Some(self.error(format!("this names no {what}")));
         }
         if self.path.contains("://") {
             let diagnostic =
@@ -327,16 +324,11 @@ impl Written<'_> {
             }
             There::Folder => {
                 let diagnostic = self.error(format!("`{path}` is a folder, and not a file"));
-                return Some(diagnostic.note(format!(
-                    "`asset.names({path:?})` are the names of its files"
-                )));
+                return Some(
+                    diagnostic.note(format!("`asset.names({path:?})` are the files in it")),
+                );
             }
-            There::Outside => {
-                let message = format!("`{path}` is a link that leads out of the package");
-                return Some(self.error(message).note(
-                    "everybody who builds the package needs what the program is made of, so it has to be in there",
-                ));
-            }
+            There::Outside => return Some(self.outside(path)),
             There::Nothing => {}
         }
         let what = self.wanted.what();
@@ -349,6 +341,14 @@ impl Written<'_> {
                 crate::text::list_of_names(several.iter())
             )),
         })
+    }
+
+    /// For a path, or something in the folder there.
+    fn outside(self, path: &str) -> Diagnostic {
+        let message = format!("`{path}` is a link that leads out of the package");
+        self.error(message).note(
+            "everybody who builds the package needs what the program is made of, so it has to be in there",
+        )
     }
 
     fn with_fix(self, diagnostic: Diagnostic, better: &str) -> Diagnostic {

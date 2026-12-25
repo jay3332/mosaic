@@ -9,6 +9,6 @@
 /// const terms = asset.text("texts/terms.md")
 /// ```
 export intrinsic func text(path: string) -> string
-/// The names of the files in a folder, sorted: `["1-start.md", "2-end.md"]`. Folders in it and files whose names begin with a point aren't among
-/// them. `""` is the folder of `mosaic.toml`.
+/// The files in a folder and in those below it, sorted: `asset.names("photos")` gives `["cat.jpg", "summer/lake.jpg"]`. Only what systems put
+/// there by themselves isn't among them, such as `.DS_Store`.
 export intrinsic func names(folder: string) -> List<string>
