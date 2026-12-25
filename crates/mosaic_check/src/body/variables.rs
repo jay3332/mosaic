@@ -237,7 +237,9 @@ impl<'a> Body<'_, 'a> {
                         // Somebody gave a name to a whole value in order to use it.
                         let text = &self.c.project.sources.file(var.span.file).text;
                         let before = text[..var.span.start as usize].trim_end();
-                        let status = if before.ends_with("let") || before.ends_with("var") {
+                        let is_whole = before.ends_with("let") || before.ends_with("var");
+                        // If the arms are put in another order, `_` matches `none` again.
+                        let status = if is_whole || var.opened {
                             FixStatus::Likely
                         } else {
                             FixStatus::Certain

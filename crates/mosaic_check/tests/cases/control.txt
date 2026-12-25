@@ -377,11 +377,11 @@ component Shown {
 >> warning name.unused 7:8 `x`: nothing uses the name `x`
 >>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
 >> warning name.unused 12:8 `x`: nothing uses the name `x`
->>   fix (certain): use `_` where a value isn't needed: 12:8 `x` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 12:8 `x` -> `_`
 >> warning name.unused 16:8 `x`: nothing uses the name `x`
 >>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
 >> warning name.unused 21:8 `x`: nothing uses the name `x`
->>   fix (certain): use `_` where a value isn't needed: 21:8 `x` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 21:8 `x` -> `_`
 >> warning name.unused 26:10 `x`: nothing uses the name `x`
 >>   note: `_` would match `none`, too, so it can stand here only behind an arm for `none`
 
