@@ -1,7 +1,7 @@
 //! Loops as statements: `while`, `for`, and what `for` goes over.
 
-use super::instance::Instead;
 use super::assigned::Assigned;
+use super::instance::Instead;
 use super::pattern::Role;
 use super::{Body, VarKind};
 use crate::text::is_inside;
