@@ -15,7 +15,7 @@ use mosaic_ir::{Attr, Code, CompId, Const, ExprKind, Program, TokenId};
 
 use crate::answer::{Fact, Refutation, Shown, Side, ViewBox};
 use crate::check::Places;
-use crate::prove::{Assumed, Prover};
+use crate::prove::{Assumed, Met, Prover, Shared};
 use change::{Change, apply, is_string, name_of_string};
 use text::Written;
 
@@ -155,8 +155,8 @@ fn helps(
         return false;
     }
     // Of a view that can't be laid out everything would be true.
-    let mut case = changed.case(wanted.comp, wanted.givens, 1);
-    if case.machine.g.cx.solver.check().is_unsat() {
+    let mut shared = Shared::new([]);
+    if changed.met(wanted.comp, wanted.givens, &mut shared) == Met::No {
         return false;
     }
     let changed = changed.assuming(Assumed::default());
