@@ -545,7 +545,8 @@ impl<'a> Body<'_, 'a> {
             .iter()
             .enumerate()
             .filter(|(i, p)| {
-                !p.has_default
+                !self.c.has_error(p.ty)
+                    && !p.has_default
                     && !call.own.iter().any(|v| v.prop == *i)
                     && !(p.name == children && (has_children || call.given.children.is_some()))
             })

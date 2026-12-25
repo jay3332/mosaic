@@ -1,0 +1,6 @@
+// Chapter 10, "Templates": a value that doesn't fit its property is a `type.mismatch`. The checker gives it the code of the rule for its
+// place (`unfit_value` in `checker.rs`), as the chapter had it before.
+
+template Wide for Row { set width = "a" }
+
+// error type.mismatch in line 4

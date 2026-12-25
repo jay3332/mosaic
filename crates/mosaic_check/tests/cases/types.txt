@@ -669,9 +669,11 @@ component Timer {
   Text(if left > 3 { left } else { twice.clock_text() })
 }
 >> type.mismatch 2:26 `"25min"`: this is a `string`, and a `Duration` is expected
->>   fix (likely): write the type `string`: 2:15 `Duration` -> `string`
+>>   fix (certain): write it without quotes: 2:26 `"25min"` -> `25min`
 >> type.operator 4:11 `left > 3`: `>` can't compare a `Duration` with an `int`
 >>   fix (likely): give the number the unit `ms`: 4:19 `` -> `ms`
+>> type.mismatch 4:22 `left`: this is a `Duration`, and a `string` is expected
+>>   fix (likely): put it into a text: 4:22 `left` -> `"$left"`
 
 ## a number that is declared as a text
 component Pen {

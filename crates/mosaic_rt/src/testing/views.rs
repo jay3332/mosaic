@@ -614,9 +614,8 @@ pub(crate) extern "C" fn mos_found_shown(of: u32, at: At) -> Painted {
     let (window, node) = state(|state| state.found[of as usize]);
     see(window as u32, at, |scene| {
         let shown = scene.shown(node);
-        let shown = shown.ok_or_else(|| {
-            Trap::new(Code::TestGone, "this view isn't on the screen any more")
-        })?;
+        let shown = shown
+            .ok_or_else(|| Trap::new(Code::TestGone, "this view isn't on the screen any more"))?;
         // A link in a text has no box of its own. What is around its letters is known.
         let letters = (scene.kind(node) == Some(NodeKind::Span)).then(|| tree::place(scene, node));
         let (corner, size) = letters.flatten().unwrap_or((shown.at, shown.size));
