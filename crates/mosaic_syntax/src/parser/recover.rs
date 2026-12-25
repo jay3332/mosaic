@@ -194,6 +194,14 @@ impl Parser<'_> {
             .map(|i| *i as usize)
     }
 
+    /// True when the token at `index` closes a bracket that starts at `start` in the source.
+    pub(super) fn closes(&mut self, index: usize, start: u32) -> bool {
+        is_closer(self.tokens[index].kind)
+            && self
+                .pair(index)
+                .is_some_and(|open| self.tokens[open].span.start == start)
+    }
+
     /// Moves to a later token without reading what is between.
     fn jump(&mut self, to: usize) {
         self.pos = to;
@@ -645,6 +653,7 @@ impl Parser<'_> {
 
     /// Makes an edit.
     pub(super) fn edit(&self, start: u32, end: u32, text: impl Into<String>) -> Edit {
+        debug_assert!(start <= end, "an edit ends before it starts");
         Edit {
             span: Span::new(self.file, start, end),
             text: text.into(),
