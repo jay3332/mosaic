@@ -865,6 +865,8 @@ fn the_context_goes_away_at_any_time() {
             if r.is_err() {
                 break r;
             }
+            // A picture in which something is missing doesn't come out as if it were right.
+            assert!(seen.borrow().calls <= start + at, "{at}");
             frames += 1;
             assert!(frames < 100);
         };

@@ -360,7 +360,12 @@ impl Gpu {
         if renderer.device().is_lost() {
             return Err(Lost);
         }
-        Ok(work(renderer))
+        let result = work(renderer);
+        // If it happened meanwhile, nobody knows what was painted, and there may be no next time that would tell.
+        if renderer.device().is_lost() {
+            return Err(Lost);
+        }
+        Ok(result)
     }
 
     /// Paints a picture that isn't shown. Beyond [`Info::max_texture`](crate::Info::max_texture) it is empty.
@@ -590,12 +595,7 @@ impl Window {
             }
             // What shows windows with Metal is a command like all others.
             #[cfg(target_vendor = "apple")]
-            {
-                renderer.device().submit();
-                if renderer.device().is_lost() {
-                    return None;
-                }
-            }
+            renderer.device().submit();
             surface.show(&now, real.1).then_some(stats)
         });
         #[cfg(target_vendor = "apple")]
