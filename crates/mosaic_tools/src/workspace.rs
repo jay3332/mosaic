@@ -106,6 +106,7 @@ impl Workspace {
             git: None,
             links: Vec::new(),
             publish: Publish::default(),
+            renderer: None,
         });
         Self {
             path: PathBuf::new(),
