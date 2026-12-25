@@ -96,6 +96,70 @@ fn pictures_are_the_same() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
+/// Something flat gets no shadow of its own, wherever the light is and however far away the viewer. Seen from the light it can
+/// have the same depth everywhere, and then nothing but how numbers are rounded says what is in front.
+#[test]
+fn flat_things_have_no_shadow() {
+    let Some(gpu) = gpu() else { return };
+    let mut wrong = Vec::new();
+    for (size, away) in [(2.0, 3.0), (2.0, 300.0), (200.0, 300.0), (1e6, 3.0)] {
+        let height = 0.5 * f32::min(size, away);
+        for (tilt, turn) in [
+            (0.0, 35.0),
+            (1e-4, 0.0),
+            (1e-3, 0.0),
+            (0.02, 20.0),
+            (0.5, 0.0),
+        ] {
+            let turn = Turn::around(vec3(1.0, 2.0, 3.0), turn);
+            let to = turn.apply(vec3(tilt, -1.0, tilt * 0.6));
+            let bright = 4.0 * height * height;
+            let lights = [
+                ("sun", Light::sun(to, 2.0)),
+                ("point", Light::point(bright)),
+                ("spot", Light::spot(to, 30.0, bright)),
+            ];
+            for (name, light) in lights {
+                let [with, without] = [light, light.without_shadows()].map(|light| {
+                    let mut scene = Scene::new();
+                    let floor = Thing::Mesh(
+                        Arc::new(Mesh::plane(size, size)),
+                        Arc::new(Material::new(0x80_8080)),
+                    );
+                    let at = vec3(0.3, 0.7, 0.1);
+                    let place = Place {
+                        at,
+                        turn,
+                        ..Place::ORIGIN
+                    };
+                    scene.add(floor, place);
+                    scene.add(light, at - to * height);
+                    let mut camera = Camera::looking(at + vec3(0.4, 0.7, 0.6) * away, at);
+                    if away > size * 2.0 {
+                        camera.lens = Lens::Parallel(size * 1.2);
+                    }
+                    let view = View::new(100, 80, camera);
+                    let on_card = gpu
+                        .with_renderer(|r| paint(r.device(), &mut scene, &view))
+                        .unwrap();
+                    [Painter::new().paint(&mut scene, &view), on_card]
+                });
+                for (i, painter) in ["processor", "card"].iter().enumerate() {
+                    let (mean, far) = compare(&with[i], &without[i]);
+                    // Stripes make at least ten times as much. One pixel at a corner may be off by 1 or 2.
+                    if mean > 0.001 {
+                        let far = far * 100.0;
+                        wrong.push(format!(
+                            "{name}, {size} from {away}, {tilt}, {painter}: {far:.1} %"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(wrong, [""; 0]);
+}
+
 /// Things without any thickness are lit from the side that is seen, whatever sign the 0 has that is their determinant.
 #[test]
 fn flat_things() {

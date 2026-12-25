@@ -12,7 +12,7 @@ use crate::abi::{self, List};
 use crate::canvas;
 use crate::core::{give_list, mos_free, mos_mounted, mos_resized, mos_settle};
 use crate::events::{self, offer};
-use crate::nodes::{Listener, Number};
+use crate::nodes::{DRAWING, Listener, Number};
 use crate::runtime::{Main, lent, with};
 
 /// The program as the host of the scene of one window.
@@ -108,14 +108,19 @@ impl Host for Program {
 
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size) {
         let draw = with(|rt| {
-            let node = rt.nodes.number(self.window as u16, node)?;
-            rt.nodes.get(node)?.more.as_ref()?.draw
+            let number = rt.nodes.number(self.window as u16, node)?;
+            Some((number, rt.nodes.get(number)?.more.as_ref()?.draw?))
         });
-        if let Some((draw, data)) = draw {
+        if let Some((number, (draw, data))) = draw {
             canvas::with(canvas, |canvas| {
                 // SAFETY: the program gave the function and `data` together, and uses the canvas only now.
                 unsafe { draw(data, canvas, events::size(size)) }
             });
+            // The program may have given up those that it made for this. They are there until the next turn.
+            let mut pictures = Vec::new();
+            canvas.each_image(&mut |image| pictures.push(image.0));
+            pictures.retain(|number| *number != 0);
+            with(|rt| rt.hold(number, DRAWING, pictures));
         }
     }
 
@@ -126,7 +131,11 @@ impl Host for Program {
             more.watchers.get(watcher).copied()
         });
         if let Some(cx) = cx {
-            with(|rt| rt.is_sizing = true);
+            let is_told = scene.was_told(node, watcher);
+            with(|rt| {
+                rt.is_sizing = true;
+                rt.told.extend(is_told.then_some(cx));
+            });
             // SAFETY: the program gave this pointer for this function. The turn goes on until `settle`.
             lent(self.window, scene, || unsafe {
                 mos_resized(cx, events::size(size));

@@ -71,10 +71,16 @@ const BESIDE: u64 = 300_000;
 /// Most constants that a value may stand for in [`Cx::choices`].
 const MOST_CHOICES: usize = 24;
 
+/// With more facts than this, questions about all of them aren't asked, and code isn't followed any more. The largest pages have 30,000. A
+/// search through all days of a year would make several times as many, and need gigabytes.
+pub(crate) const MOST_FACTS: usize = 40_000;
+
 impl Cx {
     /// Without variables or facts.
     pub fn new() -> Self {
-        Self::default()
+        let mut cx = Self::default();
+        cx.solver.set_fact_limit(MOST_FACTS);
+        cx
     }
 
     /// Declares a real number.
