@@ -21,7 +21,7 @@ use mosaic_ir::{
 
 use crate::dialect::indented;
 use crate::shape::{Shape, Shapes, plain};
-use crate::{branches, Function, Input, Language, Site, Source, library};
+use crate::{Function, Input, Language, Site, Source, branches, library};
 use body::Body;
 
 /// Something that becomes a function.
