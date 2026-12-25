@@ -69,3 +69,11 @@ extern "C" fn stopped() -> *const u8 {
 extern "C" fn stopped_length() -> usize {
     REASON.get().len()
 }
+
+/// The address of the picture after a `frame`. How large it is stands in the answer. It is there until the next `call`.
+#[cfg(feature = "show")]
+#[allow(unsafe_code)] // As above.
+#[unsafe(no_mangle)]
+extern "C" fn picture() -> *const u8 {
+    PLAY.with_borrow(|play| play.picture().as_ptr())
+}

@@ -40,7 +40,7 @@ const count = async (body, progress) => {
 export const open = module => {
   /** @type {any} */
   const exports = new WebAssembly.Instance(module).exports;
-  const { memory, request, call, answer_length, stopped, stopped_length } = exports;
+  const { memory, request, call, answer_length, stopped, stopped_length, picture } = exports;
   /** @param {number} at @param {number} length */
   const text = (at, length) => decoder.decode(new Uint8Array(memory.buffer, at >>> 0, length));
   /** @type {string | undefined} */
@@ -75,6 +75,11 @@ export const open = module => {
         throw new Stopped(why, { cause: error });
       }
     },
+    /**
+     * The pixels of a program that is shown, as they are in memory until the next question.
+     * @param {number} length
+     */
+    picture: length => new Uint8ClampedArray(memory.buffer, picture() >>> 0, length),
     /** Bytes of memory that it has. They never become fewer. */
     get memory() {
       return memory.buffer.byteLength;

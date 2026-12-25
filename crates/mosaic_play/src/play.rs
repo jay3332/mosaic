@@ -19,7 +19,22 @@ pub const INTERFACE: u32 = 1;
 
 /// What `do` can be.
 const REQUESTS: &[&str] = &[
-    "version", "files", "check", "fix", "apply", "format", "outline", "explain", "compile", "stop",
+    "version",
+    "files",
+    "check",
+    "fix",
+    "apply",
+    "format",
+    "outline",
+    "explain",
+    "compile",
+    #[cfg(feature = "show")]
+    "show",
+    #[cfg(feature = "show")]
+    "input",
+    #[cfg(feature = "show")]
+    "frame",
+    "stop",
 ];
 
 /// The longest text that is taken. Places in it are numbers with 32 bits, also after a fix.
@@ -29,6 +44,8 @@ const MOST_BYTES: usize = 16 << 20;
 #[derive(Debug)]
 pub struct Play {
     pub(crate) workspace: Workspace,
+    #[cfg(feature = "show")]
+    pub(crate) shown: Option<crate::show::Shown>,
 }
 
 impl Default for Play {
@@ -45,6 +62,8 @@ impl Play {
     pub fn new() -> Self {
         Self {
             workspace: Workspace::in_memory("app"),
+            #[cfg(feature = "show")]
+            shown: None,
         }
     }
 
@@ -88,6 +107,14 @@ impl Play {
             "outline" => self.outline(text("file")?),
             "explain" => explain::explain(text("code")?.unwrap_or_default()).map(|e| e.json()),
             "compile" => Ok(self.compile(flag("dev")?, text("run")?)),
+            #[cfg(feature = "show")]
+            "show" => self.show(request),
+            #[cfg(feature = "show")]
+            "input" => {
+                self.input(optional(request, "events", Json::as_arr, "a list")?.unwrap_or_default())
+            }
+            #[cfg(feature = "show")]
+            "frame" => self.frame(needed(request, "now", Json::as_f64, "a number")?),
             _ => panic!("somebody asked for it"),
         }
     }
@@ -323,6 +350,7 @@ fn version() -> Json {
         "version" => env!("CARGO_PKG_VERSION"),
         "interface" => INTERFACE,
         "web" => cfg!(feature = "web"),
+        "show" => cfg!(feature = "show"),
         "requests" => REQUESTS.to_vec(),
     }
 }
@@ -341,7 +369,7 @@ fn unknown(what: &str) -> Failure {
 }
 
 /// A field that can be left out, but not be something else than it should.
-fn optional<'a, T>(
+pub(crate) fn optional<'a, T>(
     json: &'a Json,
     name: &str,
     read: impl Fn(&'a Json) -> Option<T>,
@@ -357,7 +385,7 @@ fn optional<'a, T>(
 }
 
 /// A field that has to be there.
-fn needed<'a, T>(
+pub(crate) fn needed<'a, T>(
     json: &'a Json,
     name: &str,
     read: impl Fn(&'a Json) -> Option<T>,

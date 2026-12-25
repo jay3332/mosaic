@@ -1,9 +1,10 @@
-// Builds the compiler for the page, and what the page takes from other folders: `node build.mjs [--dev] [--web] [--parts] [--out file]`.
+// Builds the compiler for the page, and what the page takes from other folders: `node build.mjs [--dev] [--web] [--show] [--parts] [--out file]`.
 //
 // --dev    Builds fast and keeps the names of functions. The module is large and slow.
 // --web    With the generator for the web.
+// --show   With all that a program needs to run here: `show.wasm`, which the page loads when somebody wants to see a program.
 // --parts  Also says where the bytes are.
-// --out    Where the module goes: `mosaic.wasm` next to this file, if nothing is said.
+// --out    Where the module goes: `mosaic.wasm` or `show.wasm` next to this file, if nothing is said.
 //
 // Nothing but Rust and Node is needed. `wasm-opt` isn't used: it takes 7 to 10 percent off the module, but nothing off what is left with brotli.
 import { execFileSync } from 'node:child_process';
@@ -18,9 +19,10 @@ import { parts } from './parts.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = dirname(here);
 const { values: options } = parseArgs({
-  options: { dev: { type: 'boolean' }, web: { type: 'boolean' }, parts: { type: 'boolean' }, out: { type: 'string', default: join(here, 'mosaic.wasm') } },
+  options: { dev: { type: 'boolean' }, web: { type: 'boolean' }, show: { type: 'boolean' }, parts: { type: 'boolean' }, out: { type: 'string' } },
 });
-const out = resolve(options.out);
+const out = resolve(options.out ?? join(here, options.show ? 'show.wasm' : 'mosaic.wasm'));
+const features = ['web', 'show'].filter(name => options[name]);
 
 /** Builds the crate and gives the path of the module. */
 const cargo = () => {
@@ -33,7 +35,7 @@ const cargo = () => {
   ];
   const text = execFileSync('cargo', [
     'build', '--release', '--target', 'wasm32-unknown-unknown', '-p', 'mosaic_play', '--message-format', 'json-render-diagnostics',
-    ...(options.web ? ['--features', 'web'] : []),
+    ...(features.length ? ['--features', features.join()] : []),
     // What runs with every key is worth more bytes than the rest: `README.md` has the numbers.
     ...(options.dev ? [] : ['mosaic_base', 'mosaic_check'].flatMap(crate => ['--config', `profile.release.package.${crate}.opt-level="s"`])),
   ], {
@@ -44,7 +46,7 @@ const cargo = () => {
       ...process.env,
       RUSTFLAGS: flags.filter(Boolean).join(' '),
       // Nobody reads the library here, and only programs that run need the drawings of the icons.
-      MOSAIC_STD_TEXT: options.web ? 'code' : 'names',
+      MOSAIC_STD_TEXT: features.length ? 'code' : 'names',
       // One piece of code, so that nothing is in it twice. The names are taken out after they were counted.
       CARGO_PROFILE_RELEASE_OPT_LEVEL: options.dev ? '1' : 'z',
       CARGO_PROFILE_RELEASE_LTO: options.dev ? 'off' : 'fat',

@@ -19,7 +19,7 @@
 //!
 //! | `do` | Also takes | Gives, besides `ok` |
 //! |---|---|---|
-//! | `version` | | `version`, `interface` (a number that grows with changes that old pages wouldn't understand), `web` (whether `compile` can work), `requests` (every `do` there is) |
+//! | `version` | | `version`, `interface` (a number that grows with changes that old pages wouldn't understand), `web` (whether `compile` can work), `show` (whether programs can run), `requests` (every `do` there is) |
 //! | `files` | | Nothing. It only sets `files` |
 //! | `check` | `limit`: how many problems are listed, 50 without it. `first`: the path of a file whose problems come first | `errors`, `warnings`, `fixable`, `diagnostics`, and `omitted` if there are more |
 //! | `fix` | `likely`: also makes fixes that are guesses | `fixed`: what was done. `changed`. The rest as from `check`, about the new text |
@@ -41,6 +41,28 @@
 //! make it out of the old one, in order: `from`, `to`, `text`. The program in memory has the new texts, until `files` says
 //! something else.
 //!
+//! # Programs that run
+//!
+//! With the feature `show` the interpreter and the engine are here too, and a component runs in memory. Times are in ms on one clock, which is
+//! that of whoever asks. Places and sizes are in px, from the top left corner.
+//!
+//! | `do` | Also takes | Gives, besides `ok` |
+//! |---|---|---|
+//! | `show` | `component`: its name or its path. `width`, `height`, `scale`, `dark`, `reduced_motion`, `rtl`, `language`. `now`, `epoch`: the time on that clock, and in ms since 1970. `offset`: ms ahead of UTC. `seed` for random numbers | `component`, `components`: paths of those that can be shown. `lost`: states that begin again, each with `name` and `why`. Or why not, as from `compile` |
+//! | `input` | `events`: what a person did, in order | `used`: whether the program had a use for any of it |
+//! | `frame` | `now` | `width` and `height` of the picture in pixels. `areas`: what is different in it, each `[left, top, right, bottom]`. `next`: when to ask again if nothing happens before, or `null`. `printed`: new lines. `stopped`: why the program doesn't go on, `message` and a place |
+//!
+//! `show` starts a program. If the same component runs already and looks the same, it goes on with its new code, and its state stays where that
+//! still fits. A `frame` also says what the program wants, if it does: `cursor`, the name of a pointer; `copy`, a text for the clipboard; `paste`;
+//! `open`, an address; `title`; and `field`: `false`, or where text is written now: `x`, `y`, `height`, `kind`, `multiline`, `text`, `selection`.
+//!
+//! `event` is `down`, `move`, `up`, `cancel` or `leave` for a pointer, with `x`, `y`, and maybe `kind`, `id`, `button` and `pressure` as browsers have
+//! them; `wheel` with `x`, `y`, `dx`, `dy`, `precise`; `key` with `key` as browsers call it, `repeated`, and `command` if the key for shortcuts is held;
+//! `text`, `compose` and `paste` with `text`; `focus` with `has`; `resize` with `width`, `height`, `scale`. Those of pointers and keys have a `time`, and
+//! `shift`, `control`, `alt` and `meta`.
+//!
+//! Nothing outside is there for the program: requests to the network find no connection, files aren't there, and what it stores is gone with it.
+//!
 //! # When it stops
 //!
 //! A mistake in the compiler, or a program that needs more stack than there is, stops the module in the middle of its work.
@@ -52,6 +74,8 @@ mod changes;
 mod compile;
 mod places;
 mod play;
+#[cfg(feature = "show")]
+mod show;
 #[cfg(target_family = "wasm")]
 mod wasm;
 

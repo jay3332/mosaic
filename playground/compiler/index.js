@@ -109,11 +109,20 @@ const INTERFACE = 1;
  * @property {(Partial<Place> & { what: string })[]} missing What is about the whole program has no place.
  */
 /**
+ * A program that runs.
+ * @typedef {object} Shown
+ * @property {true} ok
+ * @property {string} component The path of the component that is shown: `cards.row.Row`.
+ * @property {string[]} components Those of the program that can be shown.
+ * @property {{ name: string, why: string }[]} lost States that begin again, because the changed text has no place for them.
+ */
+/**
  * What the module is.
  * @typedef {object} Version
  * @property {string} version
  * @property {number} interface
  * @property {boolean} web Whether `compile` can give a page.
+ * @property {boolean} show Whether `show` can run a program.
  * @property {string[]} requests
  */
 
@@ -216,6 +225,16 @@ export class Compiler {
   }
 
   /**
+   * Runs a program, or goes on with its changed text. Only `show.wasm` can do this, and `stage.js` does the rest.
+   * @param {Files} files
+   * @param {{ component?: string, width?: number, height?: number, scale?: number, dark?: boolean, reduced_motion?: boolean, language?: string }} [options]
+   * @returns {Promise<Shown | Problems | NotYet | undefined>}
+   */
+  show(files, options = {}) {
+    return this.#ask({ do: 'show', files: list(files), ...options }, 'show');
+  }
+
+  /**
    * Makes every fix that is certain, and those that follow from them, until nothing is left to do.
    * @param {Files} files
    * @param {{ likely?: boolean }} [options] `likely`: also the best guess for each of the others.
@@ -257,6 +276,13 @@ export class Compiler {
   /** Stops the compiler as a mistake in it would, to try what the page does then. It rejects with `stopped`, and everything goes on. */
   stop() {
     return this.#ask({ do: 'stop' });
+  }
+
+  /** Ends whatever the thread does, and starts another one. Whoever waits for an answer gets an error. */
+  interrupt() {
+    this.#worker?.terminate();
+    this.#answered()?.failed(new CompilerError('stopped', 'it was interrupted'));
+    this.#open();
   }
 
   /** Ends the thread. Whoever still waits gets an error. */

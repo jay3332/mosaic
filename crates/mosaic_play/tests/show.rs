@@ -1,0 +1,183 @@
+//! Programs that run and are painted here, asked in JSON as the page does it.
+
+#![cfg(feature = "show")]
+
+use mosaic_base::json::Json;
+use mosaic_play::Play;
+
+const COUNTER: &str = r#"
+export component Counter {
+  state count = 0
+  Column {
+    Text("Count: $count")
+    Button(on click { count += 1; print("now $count") }) { "More" }
+  }
+}
+"#;
+
+fn ask(play: &mut Play, request: &str) -> Json {
+    Json::parse(&play.ask(request)).expect("an answer in JSON")
+}
+
+fn show(play: &mut Play, text: &str, more: &str) -> Json {
+    let text = Json::from(text);
+    let files = format!(r#"[{{"path": "main.mos", "text": {text}}}]"#);
+    ask(
+        play,
+        &format!(r#"{{"do": "show", "files": {files}, "width": 200, "height": 100 {more}}}"#),
+    )
+}
+
+fn frame(play: &mut Play, now: u32) -> Json {
+    ask(play, &format!(r#"{{"do": "frame", "now": {now}}}"#))
+}
+
+fn strings(json: &Json, name: &str) -> Vec<String> {
+    let list = json.get(name).and_then(Json::as_arr).unwrap_or_default();
+    list.iter()
+        .filter_map(Json::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Presses somewhere, and lets go.
+fn press(play: &mut Play, x: u32, y: u32, time: u32) -> Json {
+    let event =
+        |what: &str| format!(r#"{{"event": "{what}", "time": {time}, "x": {x}, "y": {y}}}"#);
+    let events = [event("move"), event("down"), event("up")].join();
+    ask(play, &format!(r#"{{"do": "input", "events": [{events}]}}"#))
+}
+
+trait Joined {
+    fn join(&self) -> String;
+}
+
+impl Joined for [String; 3] {
+    fn join(&self) -> String {
+        self.as_slice().join(", ")
+    }
+}
+
+#[test]
+fn a_program_runs_and_is_painted() {
+    let mut play = Play::new();
+    let shown = show(&mut play, COUNTER, r#", "scale": 2, "now": 1000"#);
+    assert_eq!(strings(&shown, "components"), ["main.Counter"], "{shown}");
+    let first = frame(&mut play, 1000);
+    assert_eq!(first.get("width").and_then(Json::as_i64), Some(400));
+    assert_eq!(first.get("areas").unwrap().to_string(), "[[0,0,400,200]]");
+    assert_eq!(play.picture().len(), 400 * 200 * 4);
+    let before = play.picture().to_vec();
+    assert!(
+        before.chunks(4).any(|pixel| pixel != &before[..4]),
+        "something is there"
+    );
+
+    let pressed = press(&mut play, 30, 40, 1100);
+    assert!(
+        pressed.get("used").and_then(Json::as_bool).unwrap(),
+        "{pressed}"
+    );
+    let next = frame(&mut play, 1100);
+    assert_eq!(strings(&next, "printed"), ["now 1"], "{next}");
+    assert!(before != play.picture(), "the number has changed");
+}
+
+#[test]
+fn state_stays_when_the_code_changes() {
+    let mut play = Play::new();
+    show(&mut play, COUNTER, "");
+    frame(&mut play, 0);
+    press(&mut play, 30, 40, 10);
+    frame(&mut play, 10);
+    let changed = COUNTER.replace("now $count", "it is $count");
+    let shown = show(&mut play, &changed, "");
+    assert_eq!(shown.get("lost").unwrap().to_string(), "[]");
+    frame(&mut play, 20);
+    press(&mut play, 30, 40, 600);
+    assert_eq!(strings(&frame(&mut play, 600), "printed"), ["it is 2"]);
+
+    // Another type can't take the old value.
+    let changed = COUNTER.replace("count = 0", "count = 0.5");
+    let shown = show(&mut play, &changed, "");
+    assert_eq!(
+        shown.get("lost").and_then(Json::as_arr).unwrap().len(),
+        1,
+        "{shown}"
+    );
+}
+
+#[test]
+fn what_cannot_be_shown() {
+    let mut play = Play::new();
+    let nothing = ask(&mut play, r#"{"do": "frame", "now": 0}"#);
+    assert_eq!(
+        nothing.get("error").and_then(Json::as_str),
+        Some("no program is shown")
+    );
+    let wrong = show(&mut play, "component A { Text(b) }\n", "");
+    assert_eq!(
+        wrong.get("errors").and_then(Json::as_i64),
+        Some(1),
+        "{wrong}"
+    );
+    let none = show(&mut play, "func main() { print(\"a\") }\n", "");
+    assert!(none.get("reason").is_some(), "{none}");
+    let other = show(&mut play, COUNTER, r#", "component": "Clock""#);
+    assert!(
+        other.to_string().contains("no component `Clock`"),
+        "{other}"
+    );
+}
+
+#[test]
+fn a_program_that_stops_says_where() {
+    let mut play = Play::new();
+    let text = "component A {\n  state n = 0\n  Button(on click { n = 1 / n }) { \"Go\" }\n}\n";
+    show(&mut play, text, "");
+    frame(&mut play, 0);
+    press(&mut play, 20, 15, 10);
+    let answer = frame(&mut play, 10);
+    let stopped = answer.get("stopped").expect("it divides by zero");
+    assert_eq!(
+        stopped.get("line").and_then(Json::as_i64),
+        Some(3),
+        "{answer}"
+    );
+    // It begins again with the next change.
+    let shown = show(&mut play, &text.replace("1 / n", "n + 1"), "");
+    assert_eq!(shown.get("ok").and_then(Json::as_bool), Some(true));
+    assert!(frame(&mut play, 20).get("stopped").is_none());
+}
+
+#[test]
+fn text_that_is_typed() {
+    let mut play = Play::new();
+    let text = "component A {\n  state name = \"\"\n  TextInput(bind name, label: \"Name\")\n  watch name { print(name) }\n}\n";
+    let shown = show(&mut play, text, "");
+    assert_eq!(
+        shown.get("ok").and_then(Json::as_bool),
+        Some(true),
+        "{shown}"
+    );
+    frame(&mut play, 0);
+    press(&mut play, 20, 10, 10);
+    let answer = frame(&mut play, 10);
+    assert!(
+        answer
+            .get("field")
+            .is_some_and(|field| field.get("kind").is_some()),
+        "{answer}"
+    );
+    let typed = r#"{"do": "input", "events": [
+        {"event": "key", "key": "h", "time": 20},
+        {"event": "key", "key": "é", "time": 21},
+        {"event": "key", "key": "Backspace", "time": 22},
+        {"event": "text", "text": "i"}
+    ]}"#;
+    ask(&mut play, typed);
+    assert_eq!(
+        strings(&frame(&mut play, 30), "printed").last().unwrap(),
+        "hi"
+    );
+}
