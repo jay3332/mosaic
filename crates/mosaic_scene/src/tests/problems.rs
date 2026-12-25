@@ -748,6 +748,9 @@ fn space_that_is_empty() {
             .named("around")
             .with([row().size(100.0, 40.0).with([row().size(80.0, 40.0)])]),
     ]);
+    // As high as all of it.
+    world.resize(390.0, 400.0, 1.0);
+    world.frame();
     expect(
         "empty",
         &mut world,
