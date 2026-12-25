@@ -680,10 +680,16 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         symbol.is_some_and(|symbol| {
             let decls = self.types.world.decls(*symbol);
             name.starts_with(|c: char| c.is_uppercase())
-                && !decls.is_empty()
                 && decls
                     .iter()
-                    .all(|decl| matches!(decl.kind, DeclKind::Value(Some(_))))
+                    .any(|decl| matches!(decl.kind, DeclKind::Value(Some(_))))
+                // `const Tooltip: Tooltip` next to `interface Tooltip`
+                && decls.iter().all(|decl| {
+                    matches!(
+                        decl.kind,
+                        DeclKind::Value(Some(_)) | DeclKind::Interface(_) | DeclKind::Alias(..)
+                    )
+                })
         })
     }
 

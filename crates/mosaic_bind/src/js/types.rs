@@ -545,6 +545,15 @@ impl<'a, 'w> Types<'a, 'w> {
                     .unwrap_or_else(|| match self.world.lookup(env.scope, name) {
                         Some(Entity::Elsewhere(_)) => Head::Elsewhere.into(),
                         Some(_) => Head::Computed.into(),
+                        // `string | string[] | Locale | …`, of which nobody uses more than a text.
+                        None if name == "Intl"
+                            && matches!(
+                                path.rest.last(),
+                                Some(&"LocalesArgument" | &"UnicodeBCP47LocaleIdentifier")
+                            ) =>
+                        {
+                            Head::String.into()
+                        }
                         // `Intl.NumberFormat`
                         None => Head::Own(path.rest[path.rest.len() - 1], args).into(),
                     })
