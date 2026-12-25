@@ -491,6 +491,38 @@ component A {
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
 
+## what a service and its implementation consume
+service base {
+  func one() -> int = 1
+}
+service sum {
+  consume base
+  func total() -> int = base.one()
+}
+service Double for sum {
+  consume base
+  func total() -> int = base.one() * 2
+}
+service Three for sum {
+  func total() -> int = 3
+}
+service Four for sum {
+  consume base
+  func total() -> int = 4
+}
+service Five for sum {
+  consume base, base
+  func total() -> int = base.one() * 5
+}
+component App {
+  consume sum
+  "${sum.total()}"
+}
+>> warning needs.unused 16:11 `base`: the service `Four` doesn't use `base`
+>>   fix (certain): remove `base`: 16:3 `consume base…` -> ``
+>> name.duplicate 20:17 `base`: `base` is needed twice
+>>   20:11 `base`: the first time here
+
 ## members of other instances
 component A { state open = false; Text("$open") }
 component B { Text("${A.open}") }
@@ -515,6 +547,23 @@ func wrong(e: A.Event) -> string = match e { case change(_) => "x" }
 >>   fix (certain): use `_` where a value isn't needed: 5:38 `n` -> `_`
 >> match.missing 13:36 `match e`: no arm is for `done`
 >>   fix (likely): add the arm: 13:67 `` -> `  case done => panic("not written yet")`
+
+## events with events in them
+component A {
+  event e(other: A.Event)
+  Text("x")
+}
+component B {
+  event done()
+  event inside(event: B.Event, c: C.Event)
+  Text("x")
+}
+component C { event many(all: List<C.Event>, b: B.Event?); Text("x") }
+component D { event e(f: F.Event); Text("x") }
+component F { event e(d: D.Event); Text("x") }
+const b: B.Event = .inside(.done, .many([], none))
+>> type.infinite 1:11 `A`: every `A.Event` would contain another one, without end
+>> type.infinite 12:11 `F`: every `F.Event` would contain another one, through `D.Event`
 
 ## a component isn't a type
 component A { Text("x") }
@@ -579,6 +628,7 @@ component A {
 >>   fix (certain): call `place` so: 13:8 `place` -> `arrange`
 >> layout.function 16:8 `arrange`: `Rows` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 >> layout.function 19:8 `arrange`: `Turned` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
+>>   fix (certain): put them in this order: 19:16 `limits: Limits` -> `children: Children`, 19:32 `children: Children` -> `limits: Limits`
 
 ## functions of layouts and drawings that nothing uses
 draw Dot(level: float) {
@@ -663,3 +713,15 @@ component Page {
 >>   fix (likely): use `save`: 17:52 `seve` -> `save`
 >> component.unknown_argument 18:9 `on_air`: `Row` has no property `on_air`
 >>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`
+
+## what nothing uses, beside a template and a theme
+theme Quiet { radius { md = 2px } }
+
+template Low for Button { set height = 24px }
+
+export component A {
+  consume clock
+  Button(use Low, on click => print("go")) { "Go" }
+}
+>> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
+>>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``

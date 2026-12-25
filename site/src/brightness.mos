@@ -1,0 +1,22 @@
+//! Light or dark. The site follows the system until somebody chooses.
+
+export service brightness {
+  consume storage
+  /// What was chosen, or `none` for what the system says.
+  state choice: bool? = match storage.get("brightness") {
+    case "dark" => true
+    case "light" => false
+    case _ => none
+  }
+
+  /// Changes to the other one. Whoever goes back to what the system says follows the system again.
+  func turn(system: bool) {
+    let next = !(choice ?? system)
+    choice = if next == system { none } else { next }
+    if next == system {
+      storage.remove("brightness")
+    } else {
+      storage.set("brightness", if next { "dark" } else { "light" })
+    }
+  }
+}

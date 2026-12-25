@@ -183,8 +183,12 @@ pub fn cards() -> Vec<(&'static str, bool, Compute)> {
             unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
         all.push(("OpenGL ES", false, compute));
     }
-    all.retain_mut(|(name, _, compute)| {
+    all.retain_mut(|(name, is_card, compute)| {
         let card = compute.card_name();
+        // The Macs of GitHub are virtual, and so is what they have as a card.
+        *is_card &= !card
+            .as_ref()
+            .is_some_and(|card| card.contains("Paravirtual"));
         println!("{name}: {card:?} {:?}", compute.reports());
         card.is_some()
     });

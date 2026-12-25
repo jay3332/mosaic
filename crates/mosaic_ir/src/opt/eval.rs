@@ -11,9 +11,9 @@ use super::evaluate::Why;
 use super::intrinsic;
 use super::value::{Value, from_const, is_set};
 use crate::{
-    BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, IntTy, Iter, Pattern,
-    PatternVar, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, TraitId, Ty, TyId, UnaryOp,
-    const_intrinsics as c,
+    BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, IntTy, Iter, LocalId,
+    Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, TraitId, Ty, TyId,
+    UnaryOp, const_intrinsics as c,
     types_util::{is_generic, underlying},
 };
 
@@ -61,6 +61,15 @@ pub(super) struct Eval<'a> {
 
 /// Values of locals.
 pub(super) type Locals = Vec<Option<Value>>;
+
+/// Gives a local its value. A piece of a function is evaluated without a place for each of its locals.
+fn bind(locals: &mut Locals, id: LocalId, value: Value) {
+    let at = id.0 as usize;
+    if at >= locals.len() {
+        locals.resize(at + 1, None);
+    }
+    locals[at] = Some(value);
+}
 
 impl<'a> Eval<'a> {
     pub fn new(program: &'a Program, globals: &'a [Option<Value>], fuel: u64) -> Self {
@@ -487,7 +496,8 @@ impl<'a> Eval<'a> {
     fn stmt(&mut self, s: &Stmt, locals: &mut Locals) -> Result<()> {
         match &s.kind {
             StmtKind::Let(id, value) => {
-                locals[id.0 as usize] = Some(self.expr(value, locals)?);
+                let value = self.expr(value, locals)?;
+                bind(locals, *id, value);
             }
             StmtKind::LetPattern(pattern, value, or_else) => {
                 let value = self.expr(value, locals)?;
@@ -611,7 +621,7 @@ impl<'a> Eval<'a> {
         Ok(match (p, value) {
             (Pattern::Any, _) => true,
             (Pattern::Bind(PatternVar::Local(id)), value) => {
-                locals[id.0 as usize] = Some(value.clone());
+                bind(locals, *id, value.clone());
                 true
             }
             (Pattern::Bind(PatternVar::Cell(_)), _) => return Err(Stop::Unknown),
@@ -681,7 +691,8 @@ impl<'a> Eval<'a> {
         let PlaceRoot::Local(root) = place.root else {
             return Err(Stop::Unknown);
         };
-        let mut at = locals[root.0 as usize].as_mut().ok_or(Stop::Unknown)?;
+        let known = locals.get_mut(root.0 as usize).and_then(Option::as_mut);
+        let mut at = known.ok_or(Stop::Unknown)?;
         for (i, (step, value)) in place.path.iter().zip(path).enumerate() {
             at = match (step, at, value) {
                 (PlaceStep::Field(i), Value::Parts(parts), _) => {

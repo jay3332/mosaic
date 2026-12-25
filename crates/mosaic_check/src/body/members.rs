@@ -70,6 +70,8 @@ pub(super) enum Target<'a> {
     Service(ServiceId, u32),
     /// `x.reload` of an `async computed`.
     Reload(CellId),
+    /// `v.inside`, `s.reaches`: what a `spec` can ask about something and something else.
+    Relation(Box<Expr>, Ident),
     /// `f.over` of a kernel, with `f` as a value.
     Over(KernelId, Box<Expr>),
     /// Something of components, views or tests.
@@ -150,6 +152,11 @@ impl<'a> Body<'_, 'a> {
                 return match self.instance_name(name.name) {
                     Some(member) => self.instance_member(&member, name.span),
                     None => {
+                        if self.knows_views()
+                            && let Some(fact) = self.fact_of_self(object.span, name)
+                        {
+                            return fact;
+                        }
                         let fact = match name.name.as_str() {
                             "width" => Some("self.width"),
                             "height" => Some("self.height"),
@@ -157,7 +164,14 @@ impl<'a> Body<'_, 'a> {
                         };
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
+                            if let Some(of) = self.template_without_size() {
+                                self.no_own_size(of, fact, whole);
+                                return Target::Error;
+                            }
                             return Target::Value(self.fact(fact, whole));
+                        }
+                        if let Some(wrong) = self.fact_of_self(object.span, name) {
+                            return wrong;
                         }
                         self.unknown_of_instance(name);
                         Target::Error
@@ -326,6 +340,9 @@ impl<'a> Body<'_, 'a> {
         if name.name.as_str().starts_with(|c: char| c.is_ascii_digit()) {
             return self.tuple_part(value, name);
         }
+        if let Ty::ViewRef | Ty::StateRef(_) | Ty::TransitionRef(_) = self.c.kind(value.ty) {
+            return self.fact_of(value, name);
+        }
         if let Ty::Service(_, comp) = *self.c.kind(value.ty) {
             return self.member_of_service(value, comp, name);
         }
@@ -469,6 +486,7 @@ impl<'a> Body<'_, 'a> {
                         let args = known_types(&args);
                         let ret = self.c.program.funcs[func].ret;
                         let ty = self.c.subst(ret, &args, None);
+                        self.c.no_painter_from_computed(name.span, ret, &args);
                         self.effect(EffectKind::Call(func), name.span);
                         self.mention(Mention::Func(func), name.span);
                         Target::Value(Expr::new(ExprKind::Call(func, args, vec![value]), ty, span))
@@ -498,6 +516,14 @@ impl<'a> Body<'_, 'a> {
                     self.c.index.refer(name.span, def);
                 }
                 let value = self.up_to(value, on);
+                if self.c.program.funcs[func].inout_self {
+                    return Target::Mutating {
+                        func,
+                        known: args.into_iter().map(Some).collect(),
+                        this: Box::new(value),
+                        object,
+                    };
+                }
                 Target::Trait {
                     of,
                     args,

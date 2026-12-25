@@ -28,7 +28,7 @@ app Library {
 
 component BookList {
   Page(title: "Books") {
-    for book in books { Link(book.title, to: "/books/${book.id}") }
+    for book in books { Link(book.title, href: "/books/${book.id}") }
   }
 }
 
@@ -37,14 +37,14 @@ component BookPage {
   computed book = books.find(b => b.id == id)
 
   if let found = book {
-    Page(title: found.title, subtitle: found.author) { Link("All books", to: "/") }
+    Page(title: found.title, subtitle: found.author) { Link("All books", href: "/") }
   } else {
     NotFound()
   }
 }
 
 component NotFound {
-  Page(title: "Nothing here") { Link("All books", to: "/") }
+  Page(title: "Nothing here") { Link("All books", href: "/") }
 }
 ```
 
@@ -54,6 +54,50 @@ component NotFound {
 - `:id` stands for any one part of the address, and `route.id` is what it was. `*rest` stands for whatever is left. The first route that fits is taken, so this one comes last.
 - In a browser these are real addresses: people can go back, and send them to each other. On a computer or a phone they work inside of the program.
 - `Link` goes to a place. From a handler, use the service: `consume router`, then `router.push("/books/emma")`, and `router.back()`.
+
+With many places, the link, the address and the page of one of them easily get apart. A function is a value, so a list can keep the three together:
+
+```mosaic
+struct Place {
+  name: string
+  title: string
+  show: () -> View
+}
+
+/// Everything that the program has. One more place is one more line.
+const places: List<Place> = [
+  Place("read", "Read", () => Text("Emma, Dune")),
+  Place("lent", "Lent", () => Text("Kindred, to Mara, since May")),
+  Place("wishes", "Wishes", () => EmptyState(title: "Nothing to wish for", icon: .heart)),
+]
+
+app Library {
+  title = "Library"
+  route "/" => PlacePage(name: "read")
+  route "/:name" => PlacePage(name: route.name)
+  window Main(title: "Library", width: 720px, height: 560px, min_width: 320px) {
+    Column(width: .fill, height: .fill) {
+      Row(pad: space.lg, gap: space.lg) {
+        for place in places { Link(place.title, href: "/${place.name}") }
+      }
+      Router()
+    }
+  }
+}
+
+component PlacePage {
+  property name: string
+  computed place = places.find(p => p.name == name)
+
+  if let found = place {
+    Page(title: found.title) { found.show() }
+  } else {
+    Page(title: "Nothing here") { Link("All books", href: "/") }
+  }
+}
+```
+
+![Three links, below them the title "Read" and the words "Emma, Dune"](places.png)
 
 For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
 

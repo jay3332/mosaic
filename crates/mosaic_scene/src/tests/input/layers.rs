@@ -245,6 +245,29 @@ fn a_press_beside_a_menu_closes_it_and_does_what_it_does() {
     assert_eq!(stage.log(), NOTHING);
 }
 
+/// What a layer is attached to only counts as a part of it if it lies next to that.
+#[test]
+fn a_press_on_what_a_layer_is_attached_to() {
+    use Anchor::*;
+    for (anchor, closes) in [
+        (Below, false),
+        (After, false),
+        (Pointer, true),
+        (Window, true),
+        (WindowBottomEnd, true),
+    ] {
+        let mut stage = stage();
+        stage.moved(300.0, 200.0);
+        stage.put_in("b", layer(anchor).on(EventId::Dismiss).with([stop()]));
+        stage.check();
+        let mut expected = vec!["b click"];
+        if closes {
+            expected.insert(0, "d dismiss");
+        }
+        assert_eq!(press(&mut stage, 10.0, 10.0), expected, "{anchor:?}");
+    }
+}
+
 #[test]
 fn which_layers_a_press_closes() {
     let menu = || layer(Anchor::Below).on(EventId::Dismiss);
@@ -338,16 +361,17 @@ fn a_claimed_press_closes_nothing() {
     assert_eq!(stage.log(), ["d dismiss"]);
 }
 
-/// Keys go to the layer in front when nothing has the focus.
+/// Keys go to a layer that can be closed when nothing has the focus.
 #[test]
 fn keys_without_a_focus() {
     let root = row().on(EventId::Key).with([block(40.0, 40.0, RED)]);
     let mut stage = Stage::new(column().with([root]));
     stage.key(NamedKey::F1);
-    assert_eq!(stage.log(), NOTHING, "it isn't the outermost view");
+    assert_eq!(stage.log(), ["b key"], "the outermost view in the window");
     let menu = stage.put(
         layer(Anchor::Below)
             .on(EventId::Key)
+            .on(EventId::Dismiss)
             .with([stop().on(EventId::Key)]),
     );
     stage.check();
@@ -358,5 +382,5 @@ fn keys_without_a_focus() {
     stage.scene.listen(window, EventId::Key);
     stage.names.push((window, "window".into()));
     stage.key(NamedKey::F1);
-    assert_eq!(stage.log(), ["window key"]);
+    assert_eq!(stage.log(), ["b key", "window key"]);
 }

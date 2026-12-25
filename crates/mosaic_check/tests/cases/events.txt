@@ -54,6 +54,26 @@ component Page {
 >>   buttons.mos `click`: declared here
 >>   fix (likely): handle it: 8:23 `` -> `, on click { }`
 
+## an address does what a click would do
+component Card { property children: View; event click(); Row(role: .button, on click { click() }) { children } }
+component Tile { property href: string = ""; event click(); Row(role: .link, href: href, on click { click() }) { "x" } }
+component Row2 { event click(at: int); Row(on click { click(1) }) { "x" } }
+component Page {
+  Column {
+    Card(href: "/a") { "A" }
+    Tile(href: "/b")
+    Tile(href: "/b", on click { print("b") })
+    Tile()
+    Row2(href: "/c")
+  }
+}
+>> event.unhandled 9:5 `Tile`: nothing here handles the event `click` of `Tile`
+>>   2:52 `click`: declared here
+>>   fix (likely): handle it: 9:10 `` -> `on click { }`
+>> event.unhandled 10:5 `Row2`: nothing here handles the event `click` of `Row2`
+>>   3:24 `click`: declared here
+>>   fix (likely): handle it: 10:20 `` -> `, on click(_) { }`
+
 ## a value that nobody stores
 struct Step { text: string, done: bool }
 component Amount { property value: int; event change(value: int); property name: string; event name_change(name: string)

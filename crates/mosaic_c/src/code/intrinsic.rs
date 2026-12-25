@@ -35,6 +35,7 @@ const SAME: &[(&str, &str)] = &[
     ("float.parse", "mos_f64_parse"),
     ("float.sqrt", "mos_sqrt"),
     ("image.bytes", "mos_image_bytes"),
+    ("image.pixels", "mos_image_pixels"),
     ("image.url", "mos_image_url"),
     ("instant_iso", "mos_instant_iso"),
     ("instant_parse", "mos_instant_parse"),

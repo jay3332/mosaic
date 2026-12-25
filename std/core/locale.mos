@@ -64,14 +64,53 @@ export enum Listing {
 
 /// What a number with a unit counts. It is written as it is: `5.0.unit(.mile)` is never changed to kilometers.
 export enum Measure {
-  case millimeter  case centimeter  case meter  case kilometer  case inch  case foot  case yard  case mile  case nautical_mile
-  case milligram  case gram  case kilogram  case tonne  case ounce  case pound
-  case milliliter  case centiliter  case liter  case fluid_ounce  case cup  case pint  case gallon
-  case square_meter  case square_kilometer  case hectare  case square_foot  case acre
-  case celsius  case fahrenheit
-  case kilometer_per_hour  case meter_per_second  case mile_per_hour  case knot
-  case kilocalorie  case kilojoule  case kilowatt_hour  case watt  case kilowatt  case volt  case hertz  case bar  case hectopascal
-  case byte  case kilobyte  case megabyte  case gigabyte  case terabyte
+  case millimeter
+  case centimeter
+  case meter
+  case kilometer
+  case inch
+  case foot
+  case yard
+  case mile
+  case nautical_mile
+  case milligram
+  case gram
+  case kilogram
+  case tonne
+  case ounce
+  case pound
+  case milliliter
+  case centiliter
+  case liter
+  case fluid_ounce
+  case cup
+  case pint
+  case gallon
+  case square_meter
+  case square_kilometer
+  case hectare
+  case square_foot
+  case acre
+  case celsius
+  case fahrenheit
+  case kilometer_per_hour
+  case meter_per_second
+  case mile_per_hour
+  case knot
+  case kilocalorie
+  case kilojoule
+  case kilowatt_hour
+  case watt
+  case kilowatt
+  case volt
+  case hertz
+  case bar
+  case hectopascal
+  case byte
+  case kilobyte
+  case megabyte
+  case gigabyte
+  case terabyte
   case degree
 
   /// What the tables of languages call it.
@@ -196,8 +235,12 @@ export extend List<string> {
 }
 
 /// Three digits are enough for a size: `1.2 MB`, `12 MB`, `120 MB`.
-func in_unit(value: float, unit: Measure, length: TextLength) -> string =
-  unit_text(plain(value, none, if value.abs() < 9.95 { 1 } else { 0 }), unit.key, length.number, Locale.current().tag)
+func in_unit(value: float, unit: Measure, length: TextLength) -> string = unit_text(
+  plain(value, none, if value.abs() < 9.95 { 1 } else { 0 }),
+  unit.key,
+  length.number,
+  Locale.current().tag,
+)
 
 /// With exactly `digits` after the point, or without zeros at the end and with up to `most`.
 func plain(value: float, digits: int?, most: int) -> string =

@@ -1,15 +1,19 @@
-//! The Java part of the shell, compiled by the tools of Java and Android.
+//! What Mosaic has in Java, compiled by the tools of Java and Android.
 
 use crate::Error;
 use crate::tool::{self, Folder, run};
 use std::path::PathBuf;
 use std::process::Command;
 
-/// What Mosaic's activity is made of.
-const SOURCES: [(&str, &str); 4] = [
+/// What Mosaic's activity is made of, and what the runtime and sound have in Java.
+const SOURCES: [(&str, &str); 6] = [
     (
         "Files.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/Files.java"),
+    ),
+    (
+        "Media.java",
+        include_str!("../../../mosaic_media/android/java/dev/mosaic/Media.java"),
     ),
     (
         "MosaicActivity.java",
@@ -18,6 +22,10 @@ const SOURCES: [(&str, &str); 4] = [
     (
         "MosaicView.java",
         include_str!("../../../mosaic_shell/android/java/dev/mosaic/MosaicView.java"),
+    ),
+    (
+        "Services.java",
+        include_str!("../../../mosaic_rt/android/java/dev/mosaic/Services.java"),
     ),
     (
         "TextConnection.java",
@@ -86,7 +94,7 @@ pub(crate) fn java() -> String {
     format!("This installs it: {command}")
 }
 
-/// The Java part of the shell for Android, compiled with the newest tools that are here. A release of Mosaic has it as a file, for
+/// All that Mosaic has in Java for Android, compiled with the newest tools that are here. A release of Mosaic has it as a file, for
 /// [`Options::android_dex`](crate::Options::android_dex).
 pub fn classes_dex() -> Result<Vec<u8>, Error> {
     let platform = newest("platforms", "android.jar", "platforms;android-36")?;
@@ -133,4 +141,24 @@ pub fn classes_dex() -> Result<Vec<u8>, Error> {
     run(&mut command, "`d8` of Android's SDK", "")?;
     let path = folder.path().join("classes.dex");
     std::fs::read(&path).map_err(|e| Error::file(&path, e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn every_java_file_of_mosaic_is_compiled() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut found = Vec::new();
+        for one in std::fs::read_dir(crates).unwrap() {
+            let folder = one.unwrap().path().join("android/java/dev/mosaic");
+            for file in std::fs::read_dir(folder).into_iter().flatten() {
+                found.push(file.unwrap().file_name().into_string().unwrap());
+            }
+        }
+        found.sort();
+        assert_eq!(found, SOURCES.map(|s| s.0));
+    }
 }

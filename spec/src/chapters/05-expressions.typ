@@ -282,7 +282,7 @@ In words: the two sides must have a common type, and its values must be comparab
   [enums], [the cases are the same, and all parts of the payload are equal],
   [`List`], [the counts are the same, and the items at each position are equal],
   [`Set`, `Map`], [they have the same keys, and for a map equal values for each. The order doesn't matter],
-  [`image`], [both come from the same address, or from equal bytes],
+  [`image`], [both come from the same address, from files with equal bytes, or from equal pixels in rows of the same width],
 )
 
 `e == none` and `e != none` work for every optional, also if the values below can't be compared.
@@ -327,6 +327,8 @@ The first rule is tried first. The second one is for a `b` that is an optional i
 *`a?.m`* is `none` if `a` is, and otherwise the member `m` of the value in `a`. Everything that follows in the same chain of `.`, `( )` and `[ ]` belongs to it: in `a?.b.c(x)[0]`, nothing after `?.` is evaluated if `a` is `none`. The chain ends at a postfix `?` or at any other operator, and parentheses around it end it too.
 
 If the rest of the chain has the type $U$, the whole has the type $U#code("?")$; but if $U$ is an optional already, just $U$, and if it is `void`, then `void`.
+
+`a?.m = e` and a call `a?.f(x)` of a mutating function change the value in `a` (#sec("statements-assignment")).
 
 *`e?`* takes the value out, or leaves the function. Let $R$ be the result type of the innermost function or lambda around it.
 

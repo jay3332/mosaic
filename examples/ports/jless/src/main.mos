@@ -1,7 +1,7 @@
 //! A viewer for JSON: asks for a file, and shows it.
 
 import flatjson.{FlatJson}
-import look.{Plain, PlainInTerminal, cell_height}
+import look.{Plain, PlainInTerminal}
 import parser.{parse}
 import sample.{sample}
 import view.{JsonView, reason}

@@ -11,7 +11,7 @@ use crate::hash::{Map, Set};
 use crate::project::{FileIx, PackageId, Project};
 
 /// The files that a few files need: the library, what they import, and what the declarations in there mention. Also themes,
-/// whose tokens are known everywhere, and what extends a type that is among all that.
+/// whose tokens are known everywhere, the app, of which there is only one, and what extends a type that is among all that.
 pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
     let mut finder = Finder {
         project,
@@ -19,8 +19,9 @@ pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
         found: Set::default(),
         open: Vec::new(),
     };
-    // Themes and what extends the library. Others wait until the type is known to be needed.
+    // Themes, the app, and what extends the library. Others wait until the type is known to be needed.
     let mut extending = Vec::new();
+    let root = project.root();
     for file in project.files() {
         let entry = &project.files[FileIx(file.0)];
         let path = without_ending(&entry.path).unwrap_or(&entry.path);
@@ -32,6 +33,9 @@ pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
         for item in &project.parsed(file).module.items {
             match &item.kind {
                 ItemKind::Theme(_) => finder.add(file),
+                ItemKind::App(_) if root.is_none_or(|root| entry.package == root) => {
+                    finder.add(file);
+                }
                 ItemKind::Extend(_) => extending.push((file, item)),
                 _ => {}
             }
@@ -211,7 +215,12 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
         ItemKind::Component(of) => members(&of.members, false, out),
         ItemKind::Platform(of) => members(&of.members, false, out),
         ItemKind::Service(of) => members(&of.members, true, out),
-        ItemKind::Gesture(of) => members(&of.members, false, out),
+        ItemKind::Gesture(of) => {
+            out.extend(of.params.iter().filter_map(default));
+            members(&of.members, false, out);
+            let handlers = of.phases.iter().flat_map(|phase| &phase.handlers);
+            out.extend(handlers.map(|handler| handler.span));
+        }
         ItemKind::Layout(of) | ItemKind::Draw(of) => {
             out.extend(of.funcs.iter().map(|f| f.span));
         }
@@ -279,6 +288,7 @@ fn members(members: &[Member], is_service: bool, out: &mut Vec<Span>) {
             MemberKind::State(of) | MemberKind::Computed { decl: of, .. } if is_service => {
                 constant(of, out);
             }
+            MemberKind::Open { .. } => {}
             MemberKind::Func(of) if is_service => func(of, out),
             _ => out.push(member.span),
         }

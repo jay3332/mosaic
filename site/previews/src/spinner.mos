@@ -1,0 +1,25 @@
+//! paint 354 fit
+
+struct Speaker { room: string, ready: bool }
+
+const speakers = [Speaker("Kitchen", ready: true), Speaker("Bedroom", ready: false)]
+
+export component Preview {
+  Column(gap: space.lg) {
+    RowList(
+      items: speakers,
+      key: s => s.room,
+      row: s => ListRow(title: s.room, text: if s.ready { "Connected" } else { "Connecting" }) {
+        if s.ready {
+          Icon(.check, size: 18px, color: color.text_muted)
+        } else {
+          Spinner(label: "Connecting")
+        }
+      },
+    )
+    Row(gap: space.sm, justify: .center, font: font.small, color: color.text_muted) {
+      Spinner(size: 14px, hidden: true)
+      Text("Looking for more speakers")
+    }
+  }
+}

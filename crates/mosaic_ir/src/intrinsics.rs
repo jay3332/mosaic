@@ -11,6 +11,8 @@
 //!   `router.view(router.path)`.
 //! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
 //!   The others are its arguments, a list or a single value each.
+//!
+//! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,6 +25,7 @@ pub struct IntrinsicInfo {
 
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
+    "Layer.at",
     "ago_text",
     "asset",
     "char.code",
@@ -57,6 +60,7 @@ const TOTAL: &[&str] = &[
     "float.sqrt",
     "float.to_float32",
     "image.bytes",
+    "image.pixels",
     "image.url",
     "instant_iso",
     "instant_parse",
@@ -151,6 +155,7 @@ const TOTAL: &[&str] = &[
     "string.to_bytes",
     "string.trim",
     "string.upper",
+    "system.platform",
     "theme.dark",
     "theme.light",
     "time_iso",
@@ -282,7 +287,7 @@ mod tests {
                     "files.",
                     "clipboard.",
                     "window.",
-                    "system.",
+                    "system.language",
                     "focus.",
                     "print",
                     "notifications.",

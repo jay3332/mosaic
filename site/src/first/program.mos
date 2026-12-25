@@ -1,0 +1,70 @@
+//! A program, taken apart. At its end stands what it does, not a picture of it.
+
+import first.invite.{InviteRow, Person}
+import first.parts.{CodeLine, Lines, Paragraph, Say}
+import floor.{Cells, Floor, Tile, desk, laptop, tablet}
+import sizes.{sizes}
+import theme.{Promise, ink, letters}
+
+export component TheProgram {
+  property head: List<CodeLine>
+  property body: List<CodeLine>
+  property promise: List<CodeLine>
+  consume sizes
+  computed claim = if window.width >= laptop { max(36px, window.width * 3.45%) } else { 30px }
+
+  Floor(role: .region, label: "A program") {
+    Lines(head, theme: ink(look.dark), use Cells(12, 5, 5))
+    Tile(justify: .between, use Cells(12, 7, 7)) {
+      Say("What goes in and what comes out stands at the top.", max_width: sizes.say * 12)
+      Text(
+        "Nothing else gets in. Time, chance, files and the network are declared where they are used. That makes programs easy to test and to replay.",
+        use Paragraph(sizes),
+      )
+    }
+
+    Lines(body, theme: ink(look.dark), use Cells(12, 12, 8))
+    Tile(justify: .between, use Cells(12, 12, 4)) {
+      Say("A view is what its parentheses say.", max_width: sizes.say * 10)
+      Text(
+        "No style sheet changes it from elsewhere. Space and colors come from a theme that knows light and dark.",
+        use Paragraph(sizes),
+      )
+    }
+
+    Lines(promise, theme: Promise, use Cells(12, 12, 9))
+    Tile(theme: Promise, use Cells(12, 4, 3)) { Say("And this is a promise.", max_width: sizes.say * 4.8) }
+    Tile(justify: .between, use Cells(12, 8, 7)) {
+      Text(
+        "Nothing sticks out, and no name is cut without a sign. At every width from 320 to 7680 pixels, for every name there is.",
+        font: letters(claim, 1.1, -0.03, 500),
+        color: color.text,
+      )
+      Text(
+        "The compiler proves it, or answers with an example for which it fails and a change that repairs it. This part, the prover, is being written.",
+        use Paragraph(sizes),
+      )
+    }
+    Tile(use Cells(12, 12, 5)) {
+      Grid(
+        columns: if window.width >= tablet && window.width < desk { [480px, 1fr] } else { 1 },
+        gap: sizes.tile,
+        line_gap: raw 28px,
+      ) {
+        Column(gap: space.md) {
+          for width in [480px, 400px, 320px] { Sample(max_width: width) }
+        }
+        Column(justify: .end) {
+          Text("The program above, as it runs in this page: one name at three widths.", use Paragraph(sizes))
+        }
+      }
+    }
+  }
+}
+
+/// A row in the usual look of Mosaic, so that nobody takes it for a part of the site.
+component Sample {
+  Box(theme: if look.dark { BaseDark } else { Base }, background: color.surface, radius: radius.lg) {
+    InviteRow(person: Person("Maximiliane von Hohenstein-Wittgenstein"), on invite {})
+  }
+}

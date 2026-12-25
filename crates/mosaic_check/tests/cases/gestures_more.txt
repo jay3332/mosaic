@@ -1,0 +1,333 @@
+## a gesture with everything
+
+/// Swipes to the left or right.
+gesture Swipe(least: px = 40px, axis: Axis = .horizontal) {
+  event done(by: px)
+  event start(at: Point)
+  event cancel()
+  state from = Point(0px, 0px)
+  state id = 0
+  computed is_across = axis == .horizontal
+
+  func moved(to: Point) -> px = if is_across { to.x - from.x } else { to.y - from.y }
+
+  when idle {
+    on pointer_down(p) {
+      id = p.id
+      from = p.position
+      start(p.position)
+      go pressed
+    }
+    on key(k) {
+      if k.is(.escape) {
+        cancel()
+        return true
+      }
+    }
+  }
+  when pressed {
+    on pointer_move(p) {
+      if p.id != id { return }
+      if moved(p.position) > least {
+        claim()
+        go swiping
+      }
+    }
+    on pointer_up => go idle
+    on pointer_cancel => go idle
+  }
+  when swiping {
+    on pointer_up(p) {
+      done(moved(p.position))
+      go idle
+    }
+    on pointer_cancel {
+      cancel()
+      go idle
+    }
+  }
+}
+
+component Card {
+  state count = 0
+  state x: px = 0px
+  Box(label: "Card", use Swipe(least: 20px, on done(by) { x = by; count += 1 }, on start => count += 1, on cancel => count = 0), use Tap(on tap => count += 1)) {
+    Text("$count $x")
+  }
+}
+
+gesture Tap {
+  event tap()
+  when idle {
+    on pointer_down => go down
+  }
+  when down {
+    on pointer_up { tap(); go idle }
+    on pointer_cancel => go idle
+  }
+}
+
+## phases that are missing or wrong
+
+gesture Nothing {
+  event done()
+}
+
+gesture Twice {
+  when idle {
+    on pointer_down => go down
+  }
+  when down {
+    on pointer_up => go idle
+  }
+  when idle {
+    on pointer_up => go down
+  }
+}
+
+gesture Unknown {
+  when idle {
+    on pointer_down => go hold
+  }
+  when held {
+    on pointer_up => go idle
+  }
+}
+
+component Pad {
+  Box(label: "Pad", use Nothing, use Twice, use Unknown)
+}
+>> gesture.phase 2:9 `Nothing`: `Nothing` has no phase, so it never does anything
+>>   note: handlers stand in a phase: `when idle { on pointer_down => … }`
+>> gesture.phase 13:8 `idle`: this gesture already has a phase `idle`
+>>   7:8 `idle`: the first one is here
+>>   note: a phase has one `when`, with all its handlers
+>> gesture.phase 20:27 `hold`: this gesture has no phase `hold`
+>>   fix (likely): use `held`: 20:27 `hold` -> `held`
+>> event.unhandled 28:25 `Nothing`: nothing here handles the event `done` of `Nothing`
+>>   3:9 `done`: declared here
+>>   fix (likely): handle it: 28:32 `` -> `(on done { })`
+
+## nothing leads there
+
+gesture Hold {
+  event done()
+  when idle {
+    on pointer_down => done()
+  }
+  when held {
+    on pointer_up => go idle
+  }
+}
+
+component Pad {
+  Box(label: "Pad", use Hold(on done => print("done")))
+}
+>> warning gesture.unreachable 7:8 `held`: no `go` leads to `held`, so its handlers never run
+>>   note: a gesture starts in its first phase, which is `idle`
+
+## handlers
+
+gesture Wrong {
+  event done()
+  when idle {
+    on click => done()
+    on pointer_down => done()
+    on pointer_down => done()
+    on pointer_cancl => done()
+    on wheel(w) => done()
+    on pointer_up {
+      await clock.sleep(1s)
+      done()
+    }
+    on key(k) {
+      if k.is(.enter) { return }
+      if k.is(.space) { return true }
+      return k.repeated
+    }
+    on hover(inside) => if inside { done() }
+  }
+}
+
+component Pad {
+  Box(label: "Pad", use Wrong)
+}
+>> gesture.handler 5:8 `click`: a gesture doesn't get `click`, which is for the view itself
+>>   note: a phase can handle `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`
+>> gesture.handler 7:8 `pointer_down`: this phase already handles `pointer_down`
+>>   6:8 `pointer_down`: the first handler is here
+>>   note: one handler can do both, one after the other
+>> gesture.handler 8:8 `pointer_cancl`: there is no event `pointer_cancl`
+>>   note: a phase can handle `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`
+>>   fix (likely): use `pointer_cancel`: 8:8 `pointer_cancl` -> `pointer_cancel`
+>> warning name.unused 9:14 `w`: nothing uses the parameter `w`
+>>   fix (certain): use `_` where a value isn't needed: 9:14 `w` -> `_`
+>> gesture.handler 11:7 `await`: the handlers of a gesture can't wait, because its phase could change meanwhile
+>>   note: a call of an `async` function without `await` starts a task
+>> context.not_consumed 11:13 `clock`: the service `clock` is used, but nothing here says that it is needed
+>>   fix (certain): let `Wrong` use `clock`: 3:3 `` -> `consume clock\n  `
+>> event.unhandled 24:25 `Wrong`: nothing here handles the event `done` of `Wrong`
+>>   3:9 `done`: declared here
+>>   fix (likely): handle it: 24:30 `` -> `(on done { })`
+
+## go in other places
+
+gesture Hold {
+  when idle {
+    on pointer_down => press()
+    on pointer_up {
+      let later = () => go held
+      later()
+    }
+  }
+  when held {
+    on pointer_up => go idle
+  }
+  func press() { go held }
+}
+
+func outside() {
+  go idle
+}
+
+component Pad {
+  Box(label: "Pad", use Hold, on click => go idle)
+}
+>> gesture.go 6:25 `go`: a lambda can't change the phase, because it can run at any time
+>>   note: `go held` can stand in the handler itself, after what it calls
+>> gesture.go 13:18 `go`: only the handlers of a phase can change it, not a function
+>>   note: `go held` can stand in the handler itself, after what it calls
+>> gesture.go 17:3 `go`: `go` changes the phase of a gesture, and this isn't one
+>> gesture.go 21:43 `go`: `go` changes the phase of a gesture, and this isn't one
+
+## claim in other places
+
+func helper() needs {} = claim()
+
+component Pad {
+  Box(label: "Pad", on pointer_down => claim())
+}
+
+gesture Good {
+  event done()
+  when idle {
+    on pointer_down { take() }
+  }
+  func take() {
+    claim()
+    let again = claim
+    done()
+  }
+}
+
+component Other {
+  Box(label: "Pad", use Good)
+}
+>> gesture.claim 2:26 `claim`: only a gesture can claim a press
+>>   note: write a `gesture` that calls `claim()` in one of its handlers, and attach it with `use`
+>> gesture.claim 5:40 `claim`: only a gesture can claim a press
+>>   note: write a `gesture` that calls `claim()` in one of its handlers, and attach it with `use`
+>> gesture.claim 15:17 `claim`: `claim` can only be called
+>>   note: `claim()` takes over the presses at the moment when it is called
+>> event.unhandled 21:25 `Good`: nothing here handles the event `done` of `Good`
+>>   9:9 `done`: declared here
+>>   fix (likely): handle it: 21:29 `` -> `(on done { })`
+
+## using gestures
+
+gesture Hold(least: px) {
+  event done(at: Point)
+  when idle {
+    on pointer_down(p) => if p.position.x > least { done(p.position) }
+  }
+}
+
+component Pad {
+  Column {
+    Box(label: "Pad", use Hold)
+    Box(label: "Pad", use Hold(3px, on finished => print("")))
+    Box(label: "Pad", use Hold(least: "a", on done => print("")))
+    Box(label: "Pad", use Hold(least: 1px, more: 2, width: 3px, on done(_) { }))
+    Box(label: "Pad", use Nothing())
+    Hold(least: 3px)
+    Text("a", use Hold(least: 3px, on done(at) => print("${at.x}")))
+  }
+}
+
+func made() -> int {
+  let hold = Hold(least: 3px)
+  let held = Held
+  return 3
+}
+
+template Held for Box { use Hold(least: 3px) }
+>> component.missing_property 11:27 `Hold`: `Hold` also needs `least: px`
+>>   2:14 `least`: declared here
+>> event.unhandled 11:27 `Hold`: nothing here handles the event `done` of `Hold`
+>>   3:9 `done`: declared here
+>>   fix (likely): handle it: 11:31 `` -> `(on done(_) { })`
+>> event.unknown 12:40 `finished`: the gesture `Hold` has no event `finished`
+>>   note: it has `done`
+>> type.mismatch 13:39 `"a"`: this is a `string`, and a `px` is expected
+>> component.unknown_argument 14:44 `more`: `Hold` has no property `more`
+>>   note: it has `least`
+>> component.unknown_argument 14:53 `width`: `Hold` has no property `width`
+>>   note: it has `least`
+>> template.unknown 15:27 `Nothing`: there is no template `Nothing` for `Box`
+>>   note: there are `Held`
+>> name.not_a_value 16:5 `Hold`: `Hold` is a gesture, not a value
+>>   note: `use Hold(…)` in the arguments of a view attaches it
+>> name.not_a_value 22:14 `Hold`: `Hold` is a gesture, not a value
+>>   note: `use Hold(…)` in the arguments of a view attaches it
+>> name.not_a_value 23:14 `Held`: `Held` is a template, not a value
+>>   note: `use Held(…)` in the arguments of a view gives it this look
+>> template.unknown 27:29 `Hold`: `Hold` is a gesture, and only a template can stand here
+>>   note: `use Hold(…)` directly in the arguments of a view attaches it
+
+## unused parts
+
+gesture Hold(least: px) {
+  event never()
+  event done()
+  state unused = 0
+  computed also = 3
+  func helper() -> int = 2
+  when idle {
+    on pointer_down => done()
+  }
+}
+
+component Pad {
+  Box(label: "Pad", use Hold(least: 3px))
+}
+>> warning name.unused 5:9 `unused`: nothing in `Hold` uses the state `unused`
+>>   fix (likely): remove it: 5:3 `state unused = 0…` -> ``
+>> warning name.unused 6:12 `also`: nothing in `Hold` uses the computed value `also`
+>>   fix (likely): remove it: 6:3 `computed also = 3…` -> ``
+>> warning name.unused 7:8 `helper`: nothing in `Hold` uses the function `helper`
+>>   fix (likely): remove it: 7:3 `func helper() -> int = 2…` -> ``
+>> event.unhandled 14:25 `Hold`: nothing here handles the event `never` of `Hold`
+>>   3:9 `never`: declared here
+>>   fix (likely): handle it: 14:40 `` -> `, on never { }`
+>> event.unhandled 14:25 `Hold`: nothing here handles the event `done` of `Hold`
+>>   4:9 `done`: declared here
+>>   fix (likely): handle it: 14:40 `` -> `, on done { }`
+
+## outer gestures
+
+export gesture Tap {
+  event tap()
+  when idle {
+    on pointer_down => tap()
+  }
+}
+
+component Card {
+  property children: View
+  Column { children }
+}
+
+component Row1 {
+  state n = 0
+  Card(use Tap(on tap => n += 1)) { Text("$n") }
+}

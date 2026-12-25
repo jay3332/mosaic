@@ -4,6 +4,7 @@ import fakes.{FakeGitHub, Memory, credentials}
 import home.{Home}
 import pages.{Settings}
 import small.engine.{SmallSqlite}
+import sqlite.{sqlite}
 
 const gist = "e012594111ce51f91590c4737e41a046"
 
@@ -202,7 +203,7 @@ test "Tab writes two spaces, and Control and arrows go by words" {
 }
 
 test "a phone has the same commands in a menu" {
-  let view = render Home() at (390px, 700px) with { sqlite: SmallSqlite(), storage: Memory() }
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() } at (390px, 700px)
   expect !view.has(.button, label: "open file")
   view.find(.button, label: "More").click()
   expect view.has(.menu_item, label: "Open file")

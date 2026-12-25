@@ -4,13 +4,15 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
-    Code, CompId, ContextId, EnumId, Expr, ExprKind, Func, FuncBody, FuncId, Global, GlobalId,
-    OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable, print,
+    Code, CompId, ContextId, EnumId, Expr, ExprKind, ExternId, Func, FuncBody, FuncId, Global,
+    GlobalId, OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
+    print,
 };
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
 use crate::assets::Asset;
+use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
     AliasDecl, AliasId, DefaultOf, Entry, Extend, ExtendId, FuncInfo, Head, Member, MemberId,
@@ -18,6 +20,7 @@ use crate::decl::{
     TypeParams,
 };
 use crate::effects::Effect;
+use crate::externs::ExternInfo;
 use crate::finish::Broken;
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, SemanticIndex};
@@ -125,7 +128,15 @@ pub(crate) struct Checker<'a> {
     pub tokens: Tokens<'a>,
     pub themes: Themes<'a>,
     pub templates: Templates<'a>,
+    /// The `extern` blocks, as in the program.
+    pub externs: IndexVec<ExternId, ExternInfo<'a>>,
+    /// Copies of components for templates that depend on their size.
+    pub sized: crate::body::AllSized,
     pub kernels: Kernels<'a>,
+    /// Functions with parameters for components and views, with what each of their first locals takes.
+    pub takes_views: Map<FuncId, Vec<Takes>>,
+    /// The type that is being resolved can be `Component` or `ViewFacts`.
+    pub allows_views: bool,
     pub aliases: IndexVec<AliasId, AliasDecl<'a>>,
     pub opaque_decls: IndexVec<OpaqueDeclId, OpaqueDecl<'a>>,
     /// The declaration and type arguments of each opaque type.
@@ -168,6 +179,8 @@ pub(crate) struct Checker<'a> {
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
     pub lang: Lang,
+    /// The parameters of the function of a shader. Among them, `Layer` means what is behind it.
+    pub behind_at: Option<Span>,
 
     /// Default values that were checked.
     pub defaults: Map<DefaultOf, crate::body::DefaultValue>,
@@ -203,6 +216,8 @@ pub(crate) struct Checker<'a> {
     pub partial: Set<ModuleId>,
     /// Mistakes in how files are written.
     pub broken: Broken,
+    /// What the program uses of the library, where that decides what is checked.
+    pub used: crate::used::Used,
     flags: Vec<Flags>,
 }
 
@@ -245,7 +260,11 @@ impl<'a> Checker<'a> {
             tokens: Tokens::default(),
             themes: Themes::default(),
             templates: Templates::default(),
+            externs: IndexVec::new(),
+            sized: Default::default(),
             kernels: Kernels::default(),
+            takes_views: Map::default(),
+            allows_views: false,
             aliases: IndexVec::new(),
             opaque_decls: IndexVec::new(),
             opaques: IndexVec::new(),
@@ -274,6 +293,7 @@ impl<'a> Checker<'a> {
             case_sigs: Map::default(),
             structural: Map::default(),
             lang: Lang::default(),
+            behind_at: None,
             defaults: Map::default(),
             default_effects: Vec::new(),
             sample_effects: Vec::new(),
@@ -291,6 +311,7 @@ impl<'a> Checker<'a> {
             mutating: Set::default(),
             partial: Set::default(),
             broken: Broken::default(),
+            used: crate::used::Used::default(),
             flags: Vec::new(),
         }
     }
@@ -303,23 +324,28 @@ impl<'a> Checker<'a> {
         self.signatures();
         self.declare_templates();
         self.declarations();
-        self.primitives();
         self.prepare_facts();
         self.declare_theme_uses();
         self.bodies();
         self.theme_values();
+        self.used_code();
         self.component_bodies();
         self.apps_and_tests();
+        self.used_code();
         if self.is_stopped() {
             return None;
         }
         // The rest is about the whole program.
         if self.look.files.is_none() {
             self.finish_themes();
+            self.finish_specs();
+            self.kernels_in_themselves();
             self.effects();
             self.endless_copies();
             self.constants();
+            self.finish_sized();
             self.finish_apps();
+            self.what_targets_have();
             self.unused_imports();
             self.drop_shapes();
             self.drop_template_shapes();
@@ -329,9 +355,11 @@ impl<'a> Checker<'a> {
             self.check_themes();
             self.idle_watches();
             self.component_rules();
-            self.primitive_rules();
+            self.primitives();
+            self.shaders();
             self.languages();
         }
+        self.check_literals();
         self.index.finish();
         self.finish_diagnostics();
         let checked = Checked {
@@ -526,7 +554,7 @@ impl<'a> Checker<'a> {
         }
         let id = self.program.opaques.push(mosaic_ir::Opaque {
             name,
-            foreign: None,
+            foreign: self.opaque_decls[decl].foreign.clone(),
             close: None,
         });
         self.opaques.push((decl, args.clone()));

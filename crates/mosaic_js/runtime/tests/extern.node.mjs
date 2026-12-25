@@ -2,7 +2,8 @@
 import * as x from '../src/extern.js';
 import { stopped } from '../src/stop.js';
 import { start } from '../src/task.js';
-import { now } from '../src/tree.js';
+import { child, now } from '../src/tree.js';
+import { provide, serve, service } from '../src/env.js';
 import * as i from '../src/outside.js';
 import * as t from '../src/test.js';
 import { same, stops, test } from './check.js';
@@ -73,6 +74,18 @@ test('tests', async () => {
   let failed;
   await t.runTest(function* () { yield* t.testSleep({}, 0, 5) }).catch(e => { failed = e.message }), stopped._by = undefined;
   same(failed, 'test.waits: the test waits for something that never happens');
+});
+test('what a test gives to itself', async () => {
+  const seen = [], make = name => up => {
+    const o = child(up);
+    seen.push(`${name} begins`), (o._gone ||= []).push(() => seen.push(`${name} ends`));
+    return o.$says = () => name, o;
+  };
+  const speaker = up => { const o = child(up); return o.$speaks = () => service(o, 'greeter', make('usual')).$says(), o };
+  const speak = o => { seen.push(service(o, 'greeter', make('usual')).$says(), service(o, 'speaker', speaker).$speaks()) };
+  await t.runTest(speak, up => { serve(up, { greeter: make('other') }), provide(up, 'level', 3) });
+  await t.runTest(o => { speak(o), seen.push(o._scope.level) });
+  same(seen, ['other begins', 'other', 'other', 'other ends', 'usual begins', 'usual', 'usual', undefined, 'usual ends']);
 });
 test('a clock that only moves by hand', () => {
   const clock = {}, o = {}, log = [], sleep = (ms, name) => start(o, function* () { log.push(yield* t.testSleep(clock, 1000, ms, name)), log.push(t.testTime(clock, 1000)) }());

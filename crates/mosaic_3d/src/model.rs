@@ -37,6 +37,9 @@ pub struct Skin {
     pub bones: Vec<u32>,
     /// For each of them the matrix that takes the mesh to the space of the bone.
     pub back: Vec<Matrix>,
+    /// The node that the whole skeleton is in. If this one is mirrored, so are the meshes: what was the outer side of a
+    /// triangle, by the order of its corners, is the inner one then.
+    pub root: Option<u32>,
 }
 
 /// What a channel changes.
@@ -218,14 +221,14 @@ impl Model {
             let Some(skin) = skins.get(skin as usize) else {
                 return Err(Error::Damaged("a node uses a skeleton that isn't there"));
             };
-            let bones = node.parts.iter().flat_map(|(mesh, _)| &mesh.bones);
-            let mut bones = bones.flat_map(|b| b.bones);
-            if bones.any(|b| usize::from(b) >= skin.bones.len()) {
+            let needed = node.parts.iter().map(|(mesh, _)| mesh.bones_needed);
+            if needed.max().unwrap_or(0) > skin.bones.len() {
                 return Err(Error::Damaged("a mesh uses a bone that isn't there"));
             }
         }
         for skin in &skins {
-            if skin.bones.len() != skin.back.len() || !skin.bones.iter().all(|&b| known(b)) {
+            let mut nodes = skin.bones.iter().chain(&skin.root);
+            if skin.bones.len() != skin.back.len() || !nodes.all(|&n| known(n)) {
                 return Err(Error::Damaged("a skeleton has the wrong bones"));
             }
         }
@@ -236,12 +239,10 @@ impl Model {
                 Change::Forms => nodes.get(c.node as usize).map_or(0, |n| n.forms.len()),
             };
             let each = if c.between == Between::Curved { 3 } else { 1 };
+            // With 32 bits, the product could be too large and look right.
+            let values = c.times.len().checked_mul(width * each);
             let sorted = c.times.is_sorted() && c.times.iter().all(|t| t.is_finite());
-            if !known(c.node)
-                || c.times.is_empty()
-                || !sorted
-                || c.values.len() != c.times.len() * width * each
-            {
+            if !known(c.node) || c.times.is_empty() || !sorted || values != Some(c.values.len()) {
                 return Err(Error::Damaged("a movement has the wrong times or values"));
             }
         }
@@ -358,6 +359,13 @@ impl Model {
             nodes.push(node.parent.map_or(own, |p| nodes[p as usize] * own));
         }
         Stance { nodes, forms }
+    }
+
+    /// Whether the skeleton of a node is mirrored.
+    pub(crate) fn is_mirrored(&self, node: &Node, stance: &Stance) -> bool {
+        let skin = node.skin.and_then(|s| self.skins.get(s as usize));
+        let root = skin.and_then(|s| s.root);
+        root.is_some_and(|r| stance.nodes[r as usize].determinant() < 0.0)
     }
 
     /// The matrices for the bones of a node's meshes, and none if it has no skeleton.
@@ -637,6 +645,7 @@ mod tests {
         let skin = |bone| Skin {
             bones: vec![bone],
             back: vec![Matrix::IDENTITY],
+            root: None,
         };
         assert!(new(vec![node(None)], vec![skin(0)], vec![]));
         assert!(!new(vec![node(None)], vec![skin(1)], vec![]));

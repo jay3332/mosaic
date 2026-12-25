@@ -429,7 +429,7 @@ impl<'a> Body<'_, 'a> {
         }
         let (left, right) = match self.moments(op, left, right, span) {
             Ok(value) => return value,
-            Err(operands) => operands,
+            Err(operands) => *operands,
         };
         match self.dimensions(op, left, right, span) {
             Ok(value) => value,
@@ -848,7 +848,7 @@ impl<'a> Body<'_, 'a> {
         let of = self.without_refinement(of);
         match *self.c.kind(of.ty) {
             Ty::List(item) => {
-                let index = self.check(index, TypeTable::INT);
+                let index = self.position(index);
                 let Some(func) = self.c.lang.list_at else {
                     return self.error(span);
                 };

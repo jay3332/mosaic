@@ -217,7 +217,7 @@ export service focus {
 
 /// Facts about the device.
 export service system {
-  /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`.
+  /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`. Views can ask this too.
   intrinsic func platform() -> string
   /// Preferred language, such as `en-US`.
   intrinsic func language() -> string

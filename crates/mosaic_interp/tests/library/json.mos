@@ -37,6 +37,18 @@ test "leaves out what has a value of its own" {
   expect read == .ok(Drawing("n", []))
 }
 
+test "null in a map" {
+  let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": 1}").value ?? [:]
+  let made: Map<string, int?> = ["a": none, "b": 1]
+  expect read == made && read.count == 2 && read.contains("a")
+  // There is something for "a", and that is `none`.
+  expect read["a"] == made["a"] && read["a"] != none && (read["a"] ?? 7) == none
+  expect read["b"] == 1 && read["c"] == none
+  expect json.encode(read) == "{\"a\":null,\"b\":1}"
+  let nested = json.decode<Map<string, Map<int, bool?>>>("{\"a\": {\"3\": null, \"4\": true}}").value ?? [:]
+  expect json.encode(nested) == "{\"a\":{\"3\":null,\"4\":true}}"
+}
+
 test "a float32 is the same in JSON" {
   let part = (68.0 * 5.0 / 9.0).to_float32()
   expect json.encode((part, 0.5)) == "[37.77778,0.5]" && json.decode<float32>(json.encode(part)) == .ok(part)

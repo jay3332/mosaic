@@ -17,18 +17,22 @@ use mosaic_ir::{
     Const, Expr, ExprKind, Func, FuncBody, FuncId, Local, Optimize, Program, Ty, effects,
 };
 
-/// Names what the test can't compare: what the stand-in for the library in C doesn't do right, which are colors and what the library makes of them.
-fn is_faked(name: &str) -> bool {
-    [
+/// Names what the test can't compare: what the stand-in for the library in C doesn't do right, and what fills the memory for most numbers.
+fn is_left_out(name: &str) -> bool {
+    let left_out = [
         "Color.",
         "oklch",
         "Theme.",
         "Base.tone",
         "palette",
         "string.cells",
-    ]
-    .iter()
-    .any(|start| name.starts_with(start))
+        "int.padded",
+        "string.pad_",
+        "string.repeated",
+        "Reader.this",
+        "other_cases",
+    ];
+    left_out.iter().any(|start| name.starts_with(start))
 }
 
 /// The languages of every program here.
@@ -162,7 +166,8 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
         },
     );
     let summaries = effects::analyze(&program);
-    let in_components = in_components(&program);
+    // The stand-in for the library in C only knows a few colours.
+    let in_components = in_components(&program, &["oklch"]);
     let is_plain = |id: FuncId, f: &Func| {
         !f.is_async
             && f.owner.is_none()
@@ -184,7 +189,7 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
                     Which::Of(file) => f.span.file == file,
                     Which::AboutLanguages => is_about_languages(&program, f),
                 }
-                && !is_faked(f.name.as_str())
+                && !is_left_out(f.name.as_str())
                 && f.name.as_str().contains(&only)
                 && !matches!(program.types.get(f.ret), Ty::Func { .. } | Ty::Never)
         })
@@ -278,6 +283,17 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
     Ok(functions.len())
 }
 
+/// Another module with types that are called like those of `std.mos`, but are something else.
+const SAME_NAMES: &str = r#"
+type Row = int where self >= -4 && self <= 92
+struct Even { row: Row, more: List<Row>, name: string }
+func other_row(n: int) -> string = match json.decode<Row>("$n") { case ok(x) => "${x + 1}"  case error(e) => e.message }
+func other_even(row: int, more: List<int>, name: string) -> string {
+  let text = "{\"row\": $row, \"more\": ${json.encode(more)}, \"name\": ${json.encode(name)}}"
+  return match json.decode<Even>(text) { case ok(x) => json.encode([x])  case error(e) => "${e.path}: ${e.message}" }
+}
+"#;
+
 #[test]
 fn functions_of_the_library() {
     let mut project = Project::new();
@@ -285,12 +301,35 @@ fn functions_of_the_library() {
     let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/std.mos"))
         .expect("the file");
     project.add_file(app, "main.mos", source.as_str());
+    project.add_file(app, "same_names.mos", SAME_NAMES);
     let count = compare(&project, Which::All, setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
     assert!(
         count > 400 || std::env::var_os("MOSAIC_ONLY").is_some(),
         "only {count} functions"
     );
+}
+
+/// The tests of pictures, fonts and paths, made into functions. That they stop nowhere is the test in `mosaic_interp`.
+#[test]
+fn drawing() {
+    let source = include_str!("../../mosaic_interp/tests/library/drawing.mos");
+    let mut functions = String::new();
+    for line in source.lines() {
+        if line.starts_with("test \"") {
+            functions += &format!("func test_{}() {{\n", functions.len());
+        } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            functions += &format!("if !({what}) {{ panic(\"not as expected\") }}\n");
+        } else {
+            functions += &format!("{line}\n");
+        }
+    }
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", functions);
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= source.matches("\ntest \"").count(), "{count}");
 }
 
 /// The interpreter has whole tables, and the C program what is packed for it.

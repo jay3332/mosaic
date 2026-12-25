@@ -91,6 +91,12 @@ define_index! {
     BlockId;
 }
 
+impl CompId {
+    /// Stands for the component in the types of states and transitions, in the head of a function about any component. The code that calls such
+    /// a function has a copy of it for its own component.
+    pub const ANY: Self = Self(u32::MAX);
+}
+
 /// A whole program.
 #[derive(Clone, Debug, Default)]
 pub struct Program {
@@ -326,6 +332,9 @@ pub struct ExternFunc {
     pub foreign: Option<String>,
     /// For each foreign argument, whether it is an `out` parameter. `out` values are part of the result.
     pub outs: Vec<bool>,
+    /// Whether it reads a constant of the library, which is there without a call. It has no parameters then. Where a library takes an
+    /// expression, `foreign` is one that gives a function, as for others.
+    pub is_const: bool,
 }
 
 /// A kernel.
@@ -434,8 +443,10 @@ pub struct App {
     pub theme: ThemeId,
     /// Dark theme.
     pub dark_theme: ThemeId,
-    /// Theme for terminals.
+    /// Theme for terminals with a light background.
     pub terminal_theme: ThemeId,
+    /// Theme for terminals with a dark background.
+    pub terminal_dark_theme: ThemeId,
     /// How alike targets must be.
     pub fidelity: Fidelity,
     /// What release builds favor.

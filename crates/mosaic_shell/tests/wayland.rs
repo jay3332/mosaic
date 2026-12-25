@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use support::wayland::{Desktop, LEFT, SCREEN, TOP, User, at, focus, isolated};
+use support::wayland::{Desktop, LEFT, SCREEN, TOP, User, at, focus};
 use support::*;
 
 const ENTER: u32 = 28;
@@ -18,6 +18,7 @@ const A: u32 = 30;
 const C: u32 = 46;
 const E: u32 = 18;
 const V: u32 = 47;
+const X: u32 = 45;
 
 #[test]
 fn pictures_are_exact_and_waiting_costs_nothing() {
@@ -187,15 +188,6 @@ fn the_clipboard_goes_both_ways() {
     // Our own text comes back without the server.
     user.chord(CONTROL, V);
     probe.wait_for(&["Clipboard", "Some(\"copied a\")"]);
-    // It stays in the background, so nobody may wait for its output.
-    let quietly = |command: &mut Command| {
-        let status = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        assert!(status.unwrap().success());
-    };
     quietly(
         sway.command("sh")
             .args(["-c", "wl-copy < \"$0\""])
@@ -217,6 +209,133 @@ fn the_clipboard_goes_both_ways() {
     probe.wait_for(&["Clipboard", "None"]);
 }
 
+/// Stops a program in the middle of what it does, or lets it go on.
+fn stop(program: &Running, stopped: bool) {
+    let signal = if stopped {
+        libc::SIGSTOP
+    } else {
+        libc::SIGCONT
+    };
+    // SAFETY: a signal to a child that hasn't been waited for.
+    unsafe { libc::kill(program.0.id() as i32, signal) };
+}
+
+/// Runs a program that stays in the background, so nobody may wait for its output.
+#[track_caller]
+fn quietly(command: &mut Command) {
+    let status = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    assert!(status.unwrap().success());
+}
+
+/// The server refuses a copy after somebody else has copied something, until there is another key or button, and says nothing about it.
+#[test]
+fn a_copy_that_was_refused_is_not_on_the_clipboard() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("refused", "").filter(|_| installed(&["wl-copy", "wl-paste"]))
+    else {
+        return;
+    };
+    let mut user = User::new(&sway.socket(), false);
+    let mut probe = sway.probe(&[("PROBE_TOLD", "1")]);
+    focus(&mut user, &mut probe);
+    let paste = || output(sway.command("wl-paste").arg("-n"));
+    let mut agree = |sent: &str, there: &str| {
+        probe.tell(&format!("copy {sent}"));
+        // At once, and when the server has answered.
+        probe.tell("v");
+        probe.wait_for(&["Clipboard"]);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(paste(), there);
+        probe.tell("v");
+        probe.wait_for(&[&format!("Some({there:?})")]);
+    };
+    agree("first", "first");
+    agree("second", "second");
+    quietly(sway.command("wl-copy").arg("newer"));
+    agree("late", "newer");
+    agree("later", "newer");
+    user.tap(A);
+    agree("with a key", "with a key");
+    // A window without the keyboard hears of it when it gets that again.
+    let other = sway.probe(&[]);
+    probe.wait_for(&["Focus(false)"]);
+    quietly(sway.command("wl-copy").arg("newest"));
+    probe.tell("copy from behind");
+    probe.wait_for(&["done copy"]);
+    drop(other);
+    probe.wait_for(&["Focus(true)"]);
+    probe.tell("v");
+    probe.wait_for(&["Some(\"newest\")"]);
+}
+
+/// The program waits a moment at its end for those who want its last copy, but not as long as somebody asks again and again.
+#[test]
+fn a_program_ends_although_its_copy_is_wanted() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("wanted", "").filter(|_| installed(&["wl-paste"])) else {
+        return;
+    };
+    let mut user = User::new(&sway.socket(), false);
+    let mut probe = sway.probe(&[]);
+    focus(&mut user, &mut probe);
+    let again = "while true; do wl-paste -n > /dev/null 2>&1; sleep 0.05; done";
+    let _curious = Running::start(sway.command("sh").args(["-c", again]));
+    user.chord(CONTROL, X);
+    probe.finish();
+}
+
+#[test]
+fn others_are_slow_with_the_clipboard() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("slow", "").filter(|_| installed(&["wl-copy", "wl-paste"]))
+    else {
+        return;
+    };
+    let mut user = User::new(&sway.socket(), false);
+    let long = "Größe 1234 ".repeat(30_000);
+    let file = sway.folder.join("text");
+    std::fs::write(&file, &long).unwrap();
+    let copied = format!("@{}", file.display());
+    let mut probe = sway.probe(&[("PROBE_TEXT", "1"), ("PROBE_COPY", &copied)]);
+    focus(&mut user, &mut probe);
+    user.tap(A);
+    probe.wait_for(&["text \"a\""]);
+    // Somebody asks for more than fits into a pipe, and doesn't read it. Nobody here may turn in circles or wait for that.
+    let mut reader = Running::start(sway.command("wl-paste").stdout(Stdio::piped()));
+    std::thread::sleep(Duration::from_millis(500));
+    let before = probe.sleeps();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(probe.sleeps() - before, 0, "it woke up without a reason");
+    user.tap(A);
+    probe.wait_for(&["text \"aa\""]);
+    let mut text = String::new();
+    let mut rest = reader.0.stdout.take().unwrap();
+    std::io::Read::read_to_string(&mut rest, &mut text).unwrap();
+    assert!(text.trim_end() == long.trim_end(), "{} bytes", text.len());
+    // Somebody has something, under a name in capitals, but says nothing.
+    let mut command = sway.command("wl-copy");
+    command.args(["--foreground", "-t", "TEXT/PLAIN", "Größe"]);
+    let owner = Running::start(&mut command);
+    until("it has the clipboard", || {
+        let types = sway.command("wl-paste").arg("-l").output().unwrap();
+        String::from_utf8_lossy(&types.stdout).contains("TEXT/PLAIN")
+    });
+    stop(&owner, true);
+    probe.forget();
+    user.chord(CONTROL, V);
+    user.tap(A);
+    probe.wait_for(&["text \"aaa\""]);
+    assert_eq!(probe.wait(&["Clipboard"], Duration::ZERO), None);
+    probe.wait_for(&["Clipboard", "None"]);
+    stop(&owner, false);
+    user.chord(CONTROL, V);
+    probe.wait_for(&["Clipboard", "Some(\"Größe\")"]);
+}
+
 #[test]
 fn input_methods_compose_delete_and_commit() {
     let _alone = alone();
@@ -231,14 +350,19 @@ fn input_methods_compose_delete_and_commit() {
     user.compose(None, (0, 0), Some("你好"));
     probe.wait_for(&["Commit { text: \"你好\", replace: None }"]);
     probe.wait_for(&["text \"你好\""]);
-    until("the input method sees the new text", || {
-        user.sync();
-        user.surrounding == Some(("你好".into(), 6, 6))
-    });
+    // What it says before that is about the old text, and the server throws it away.
+    let sees = |user: &mut User, text: &str| {
+        until("the input method sees the new text", || {
+            user.sync();
+            user.surrounding == Some((text.into(), 6, 6))
+        });
+    };
+    sees(&mut user, "你好");
     // Deletes the last character and puts another in its place.
     user.compose(None, (3, 0), Some("们"));
     probe.wait_for(&["Commit { text: \"们\", replace: Some(3..6) }"]);
     probe.wait_for(&["text \"你们\""]);
+    sees(&mut user, "你们");
     user.compose(Some(("x", -1, -1)), (0, 0), None);
     probe.wait_for(&["Preedit { text: \"x\", cursor: None }"]);
     user.compose(None, (0, 0), None);
@@ -268,6 +392,29 @@ fn fractional_scales_are_sharp() {
     sway.shows_probe(Place(LEFT * 3 / 2, TOP * 3 / 2, 450, 300), None);
     sway.tell(&["output", "HEADLESS-1", "scale", "2"]);
     probe.wait_for(&["Resized", "width: 600, height: 400, scale: 2.0"]);
+}
+
+#[test]
+fn the_desktop_ends_before_the_program() {
+    let _alone = alone();
+    let Some(mut desktop) = Desktop::sway("ends", "") else {
+        return;
+    };
+    let bus = installed(&["dbus-daemon"]).then(|| desktop.start_bus());
+    let quiet = desktop.probe(&[]);
+    std::thread::sleep(Duration::from_millis(500));
+    // Without the message bus everything else goes on, and nobody asks for it again and again.
+    drop(bus);
+    std::thread::sleep(Duration::from_millis(200));
+    let before = quiet.sleeps();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(quiet.sleeps() - before, 0, "it woke up without a reason");
+    let busy = desktop.probe(&[("PROBE_ANIMATE", "1")]);
+    drop(desktop);
+    for probe in [quiet, busy] {
+        let error = probe.finish_without_a_desktop();
+        assert!(error.contains("server"), "{error}");
+    }
 }
 
 #[test]
@@ -463,4 +610,43 @@ fn weston_leaves_title_bars_to_programs() {
         bar[0] == bar[1] && bar[0] > 0xe0,
         "{bar:?} instead of a title bar"
     );
+}
+
+#[test]
+fn devices_and_displays_come_and_go() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("devices", "") else {
+        return;
+    };
+    // Without a keyboard the window that the desktop shows as active has the focus.
+    let mut probe = sway.probe(&[]);
+    probe.wait_for(&["Focus(true)"]);
+    let mut user = User::new(&sway.socket(), false);
+    let (x, y) = at(50, 60);
+    user.move_to(x, y, SCREEN);
+    probe.wait_for(&["phase: Move", "x: 50.0, y: 60.0"]);
+    focus(&mut user, &mut probe);
+    probe.forget();
+    user.button(0x110, true);
+    probe.wait_for(&["phase: Down"]);
+    // Everything is unplugged at once, with a button held down.
+    drop(user);
+    probe.wait_for(&["kind: Mouse", "phase: Cancel"]);
+    probe.wait_for(&["kind: Mouse", "phase: Leave"]);
+    probe.forget();
+    sway.tell(&["output", "HEADLESS-1", "scale", "2"]);
+    probe.wait_for(&["Resized", "scale: 2.0"]);
+    // The only display is unplugged, and another one comes.
+    sway.tell(&["output", "HEADLESS-1", "unplug"]);
+    std::thread::sleep(Duration::from_millis(500));
+    let before = probe.sleeps();
+    std::thread::sleep(Duration::from_secs(1));
+    let woke = probe.sleeps() - before;
+    assert!(woke <= 1, "it woke up {woke} times without a display");
+    sway.tell(&["create_output"]);
+    let mode = format!("{}x{}@60Hz", SCREEN.0, SCREEN.1);
+    sway.tell(&["output", "HEADLESS-2", "mode", &mode]);
+    sway.tell(&["output", "HEADLESS-2", "bg", "#204060", "solid_color"]);
+    probe.wait_for(&["Resized", "scale: 1.0"]);
+    sway.shows_probe(Place(LEFT, TOP, 480, 320), None);
 }

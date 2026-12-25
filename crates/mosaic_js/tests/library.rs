@@ -7,14 +7,14 @@ use std::rc::Rc;
 use common::interp::{Random, is_data, show};
 use common::module::{Texts, add_call, from_env, module};
 use common::run::{End, run};
-use mosaic_base::Span;
+use mosaic_base::{BitSet, Idx, Span};
 use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Code, Runtime};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Program};
+use mosaic_ir::{FuncBody, FuncId, Program, TokenId, TyId};
 use mosaic_js::Options;
 use mosaic_js::code::{Facts, Gen};
 use mosaic_js::js::tree::Expr as E;
@@ -34,24 +34,6 @@ fn compile(project: &Project) -> Result<Program, String> {
     mono_with(checked.program, &options).map_err(|e| format!("{e:?}"))
 }
 
-/// Tests made into functions, for code that needs no window.
-fn functions_of_tests(source: &str) -> String {
-    let mut changed = String::new();
-    let mut count = 0;
-    for line in source.lines() {
-        if line.starts_with("test \"") {
-            changed += &format!("func test_{count}() {{");
-            count += 1;
-        } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
-            changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
-        } else {
-            changed += line;
-        }
-        changed.push('\n');
-    }
-    changed
-}
-
 /// Functions that make something as big as an argument says.
 const MAKES_BIG: &[&str] = &[
     "repeated",
@@ -63,49 +45,46 @@ const MAKES_BIG: &[&str] = &[
     "table",
 ];
 
-/// Functions that read a token, or call one that does. Tokens have values only inside of a component.
-fn with_tokens(program: &Program) -> Vec<bool> {
-    #[derive(Default)]
-    struct Found {
-        token: bool,
-        calls: Vec<FuncId>,
-    }
-    impl Visitor for Found {
-        fn expr(&mut self, e: &Expr) {
-            self.token |= matches!(e.kind, ExprKind::Token(_));
-            read::walk_expr(self, e);
-        }
-        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
-            self.calls.push(*id);
-        }
-    }
-    let all: Vec<Found> = program
-        .funcs
-        .iter()
-        .map(|f| {
-            let mut found = Found::default();
-            found.func(f);
-            found
-        })
-        .collect();
-    let mut with: Vec<bool> = all.iter().map(|found| found.token).collect();
-    loop {
-        let calls_one = |found: &Found| found.calls.iter().any(|id| with[id.0 as usize]);
-        let next: Vec<bool> = (all.iter().zip(&with))
-            .map(|(found, is_one)| *is_one || calls_one(found))
-            .collect();
-        if next == with {
-            return with;
-        }
-        with = next;
-    }
-}
-
 /// Whether both say that a text is no JSON, which every browser does in its own words.
 fn is_no_json(call: &str, found: &End, wanted: &End) -> bool {
     let is_error = |end: &End| matches!(end, End::Value(text) if text.starts_with(".1("));
     let words = |end: &End| matches!(end, End::Value(text) if text.contains(":unexpected '") || text.contains(":the text ends too early"));
     call.starts_with("decode") && is_error(found) && is_error(wanted) && words(wanted)
+}
+
+/// The functions that ask for something of a theme, themselves or through others. Those belong to views.
+fn themed(program: &Program) -> BitSet {
+    #[derive(Default)]
+    struct Uses {
+        funcs: Vec<FuncId>,
+        has_token: bool,
+    }
+    impl Visitor for Uses {
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+            self.funcs.push(*id);
+        }
+        fn token_id(&mut self, _: &TokenId) {
+            self.has_token = true;
+        }
+    }
+    let uses = program.funcs.iter().map(|func| {
+        let mut uses = Uses::default();
+        read::walk_func(&mut uses, func);
+        uses
+    });
+    let uses: Vec<Uses> = uses.collect();
+    let mut themed = BitSet::new();
+    loop {
+        let before = themed.len();
+        for (i, uses) in uses.iter().enumerate() {
+            if uses.has_token || uses.funcs.iter().any(|f| themed.contains(f.index())) {
+                themed.insert(i);
+            }
+        }
+        if themed.len() == before {
+            return themed;
+        }
+    }
 }
 
 /// Compares all functions of a program that can be called with constants.
@@ -135,7 +114,7 @@ fn compare(name: &str, original: &Program) {
         let mut calls: Vec<(FuncId, String, FuncId)> = Vec::new();
         let count = from_env("INPUTS", 40);
         let mut functions = 0;
-        let with_tokens = with_tokens(&program);
+        let themed = themed(&program);
         for id in program.funcs.indices().collect::<Vec<_>>() {
             let f = &program.funcs[id];
             let params: Vec<_> = f
@@ -150,12 +129,16 @@ fn compare(name: &str, original: &Program) {
                 FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
                 FuncBody::Extern(..) | FuncBody::None => false,
             };
-            let is_plain = is_there && !f.is_async && f.owner.is_none() && f.captures == 0;
+            let is_plain = is_there
+                && !themed.contains(id.index())
+                && !f.is_async
+                && f.owner.is_none()
+                && f.captures == 0;
             let has_data = params
                 .iter()
                 .chain([&f.ret])
                 .all(|ty| is_data(&program, *ty));
-            if !is_plain || !has_data || with_tokens[id.0 as usize] {
+            if !is_plain || !has_data {
                 continue;
             }
             functions += 1;
@@ -298,33 +281,63 @@ macro_rules! library {
 
 #[test]
 fn text() {
-    let source = functions_of_tests(include_str!(library!("text.mos")));
+    let source = include_str!(library!("text.mos"));
     check("text", &Project::single("text.mos", source));
 }
 
 #[test]
 fn numbers() {
-    let source = functions_of_tests(include_str!(library!("numbers.mos")));
+    let source = include_str!(library!("numbers.mos"));
     check("numbers", &Project::single("numbers.mos", source));
 }
 
 /// Numbers, dates, times, units and lists in many languages.
 #[test]
 fn locale() {
-    let source = functions_of_tests(include_str!(library!("locale.mos")));
+    let source = include_str!(library!("locale.mos"));
     check("locale", &Project::single("locale.mos", source));
 }
 
 #[test]
 fn collections() {
-    let source = functions_of_tests(include_str!(library!("collections.mos")));
+    let source = include_str!(library!("collections.mos"));
     check("collections", &Project::single("collections.mos", source));
 }
 
 #[test]
+fn positions() {
+    let source = include_str!(library!("positions.mos"));
+    check("positions", &Project::single("positions.mos", source));
+}
+
+#[test]
+fn angles() {
+    let source = include_str!(library!("angles.mos"));
+    check("angles", &Project::single("angles.mos", source));
+}
+
+#[test]
+fn optional() {
+    let source = include_str!(library!("optional.mos"));
+    check("optional", &Project::single("optional.mos", source));
+}
+
+#[test]
+fn regex() {
+    let source = include_str!(library!("regex.mos"));
+    check("regex", &Project::single("regex.mos", source));
+}
+
+#[test]
 fn json() {
-    let source = functions_of_tests(include_str!(library!("json.mos")));
+    let source = include_str!(library!("json.mos"));
     check("json", &Project::single("json.mos", source));
+}
+
+#[test]
+fn drawing() {
+    let source = include_str!(library!("drawing.mos"));
+    check("drawing", &Project::single("drawing.mos", source));
 }
 
 /// Functions that use the generic ones of the library with all kinds of types.

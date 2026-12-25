@@ -1,0 +1,31 @@
+//! paint 354 fit
+
+const wishes = ["Easy", "Under 2 hours", "Along water", "Dogs welcome", "By train", "A place to eat", "Loop"]
+
+export component Preview {
+  state chosen: Set<string> = ["Along water", "By train"]
+  Flow(gap: space.sm) {
+    for wish in wishes key wish {
+      Row(
+        role: .checkbox,
+        checked: chosen.contains(wish),
+        height: control.height,
+        pad_x: space.md,
+        gap: space.xs,
+        radius: radius.full,
+        border: color.line_strong,
+        font: font.label,
+        cursor: .pointer,
+        when checked {
+          set background = color.accent_soft
+          set color = color.on_accent_soft
+          set border = Border(.clear)
+        },
+        on click => chosen.toggle(wish),
+      ) {
+        if chosen.contains(wish) { Icon(.check, size: control.icon) }
+        wish
+      }
+    }
+  }
+}

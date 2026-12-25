@@ -24,6 +24,8 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | designed, not built | 4 | large |
 | [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
 | [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | decided, not built | 1 | medium |
+| [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly built | 1 | medium |
+| [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | decided, not built | 1 | large |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
@@ -574,7 +576,7 @@ app Needle {
 
 **`Media`** has `address: string`, `title`, `by`, `album`, `cover: image?`, `length: Duration?`, `size: Size?`, and `Media.url("https://…")`. Two with the same address are the same recording, whatever their titles are.
 
-**`sounds`** is for short sounds that may overlap: `sounds.play(asset("coin.wav"), volume: 60%, speed: 1.1, side: -0.5)` and `set_volume`. No result and no `stop`. If the data isn't there within 200ms, the sound is left out, because a late click is worse than none. At most 32 at once; the oldest ends. While no window is visible, nothing sounds: on a phone the program doesn't run then, and it should be the same everywhere. For a timer that rings in the pocket, `notifications.show(…, at: when)` is needed ([below](#what-is-still-missing)).
+**`sounds`** is for short sounds that may overlap: `sounds.play(asset("coin.wav"), volume: 60%, speed: 1.1, side: -0.5)` and `set_volume`. No result and no `stop`. If the data isn't there within 200ms, the sound is left out, because a late click is worse than none. At most 32 at once; the oldest ends. `side` goes from -1, only the left ear, to 1, only the right one, and makes the other ear softer: at 0.5 the left one has half, and the right one what the sound has. So nothing gets louder, and a sound in the middle is as loud as without `side`. While no window is visible, nothing sounds: on a phone the program doesn't run then, and it should be the same everywhere. For a timer that rings in the pocket, `notifications.show(…, at: when)` is needed ([below](#what-is-still-missing)).
 
 **`player`** is `service player`, and `Player` its implementation.
 
@@ -599,7 +601,7 @@ app Needle {
 
 **`PlayerBar { … }`** has the controls of the nearest `player`, as far as there is room; what is written inside comes at the end. The bar is a `Slider` whose words are "1:05 of 3:20". While it has the focus, its words change only after a key or a drag, or a screen reader would talk over the music.
 
-**Targets.** `mosaic_abi`: nothing. The rules above are Mosaic code in `std/core/media.mos`, the same everywhere. Below it is an internal service that plays one thing: load, run, move, set, and "the next news", which tests replace by one that goes by the clock. Web: a `<video>` element for each player, Web Audio for `sounds`; 1,020 and 410 bytes with brotli in a draft. The others, until step 2 of [16](#16-later-steps): `sounds` is silent and `player.problem` is `.unsupported`, with one line in the log.
+**Targets.** `mosaic_abi`: nothing. The rules above are Mosaic code in `std/core/media.mos`, the same everywhere. Below it is an internal service that plays one thing: load, run, move, set, and "the next news", which tests replace by one that goes by the clock. Web: a `<video>` element for each player, Web Audio for `sounds`, with a `GainNode` for each ear between a splitter and a merger, because a `StereoPannerNode` is 3 dB softer in the middle and adds one ear to the other; 1,020 and 410 bytes with brotli in a draft. The others, until step 2 of [16](#16-later-steps): `sounds` is silent and `player.problem` is `.unsupported`, with one line in the log.
 
 **Messages.** Errors: `asset.missing`, with files of similar names; `asset.kind`, for an ending that isn't in the table; `asset.constant`. Warnings: `media.long`, a sound of over 30 s in `sounds.play`: "This is 3:12 long. `player` plays long things." `media.format`, for a target that can't play the file. `access.unasked_sound`: `play`, `play_all` or `resume` without `set_muted(true)` in a `mount` that runs at the start of the program. `provide.outer` ([11](#11-contexts-without-a-default)) finds the usual mistake with a player of one's own.
 
@@ -717,16 +719,92 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 **Not added.** Values of a trait's type (82): a `const` list of functions that give views does it, and shows in one place what there is.
 
+## 19 What the web site and a second look at the library asked for
+
+One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
+
+**Rules that change.** They are built with those of [17](#17-what-five-translated-programs-asked-for) and [18](#18-what-eight-more-programs-asked-for) that all runtimes share.
+
+| | Rule | Why |
+| --- | --- | --- |
+| Keys without a focus (34, L 11) | A key begins at the view with the focus. If there is none, it begins where the focus was last: at the innermost view around that place that is still there. If nothing ever had it, at the outermost view of the program. That place shows no ring, and Tab goes on from it | A shortcut has to work right after the start, and a button that removes itself must not make a program deaf |
+| `blur` of what is around (76) | If the view with the focus goes away, the place stays where it was, so the views around it get no `blur` | A game that pauses `on blur` must not pause because its own "Play" button is gone |
+| Tab after a press (L 9) | A press moves this place too, also on a view that can't have the focus | Browsers do it, and nobody notices until it is missing |
+| `focusable: false` (L 8) | With `on click`, the view is no stop, neither for Tab nor for the arrow keys of a `focus_group` | It says so |
+| `focus.to` (66, L 3) | It looks for the `id` in the component that calls it, in what was given to it as children, and then in the components around it, one after another. It never looks inside of others: a component that has been given the `id` is found, and then the focus goes to the first view in it that can have one. The ring is shown if a key was pressed last, or if it is a field | An `id` is a name in the component that wrote it. Outside of it, nobody can know it |
+| One's own drag (35, 38) | `drag_axis: Axis = .both`. A finger's press is claimed only when it moves along the axis, otherwise it goes on to the `Scroll`. `Slider` and `Rating` have `.x`. A press that has become a drag is no longer `pressed`, also for the view that drags | Whoever scrolls past a slider must not change the volume |
+| Sticky views (36, 37) | They lie above their siblings, unless these have a larger `z`. What they cover doesn't count as visible when something is scrolled into view | Nobody wants to see lines through a heading |
+| Going to a place (39) | An address with `#part` scrolls to the view with this `id`, so that it is at the top, below what sticks there. `focus.to` scrolls as little as possible, as before | |
+| Layers (L 5, L 6, L 20) | A layer that belongs to a view stays 8px away from the edges of the window, if there is room. It begins with the looks of texts of the window, not with those around the place where it is written. It grows out of its anchor: `transform_origin` that nobody has set is the corner or the middle of the edge that touches the anchor | The library had to repair each of these in four places |
+| Lengths from the own size (59) | A length that is made from `self.width` counts like a percentage: for the natural width as if it weren't there, for the least width as 0. The same for heights | Otherwise the first guess about the width confirms itself, and a week shows only its Monday |
+| `min_height` where space is unlimited (60) | What fills in a `Scroll` is at least as high as its content needs. `min_height` can only add to that. The same sideways | "At least" must not hide the end of a page. In CSS it is the same |
+| Weights in a row as wide as its content (L 12) | Its natural width is the largest `natural width / weight` of the children that fill, times all their weights, and the others beside it | Two halves of equal width need twice the wider one |
+| Limits (72, L 14) | `min_width` and the others also take percentages. The larger limit gives way to the smaller one: `min_width: 256px, max_width: 100%` is "256px, but never more than there is" | It changes the case where both are set and contradict each other. Until now the least size won, and nobody has asked for that |
+| Children that stay whole (L 13) | `min_width: .hug` in a row is the natural width. `Button`, `Badge` and `Switch` have it | A button never breaks because the sentence beside it is long |
+| `gap` below 0 (44) | Works in a `Row` and a `Column` if it is a constant or a token, as faces that overlap need it. Everything else counts as 0 | |
+| Size of an `Icon` (L 17) | Without a `size`, it is as high as a line of the text around it: 24px as today, 20px beside a label | An icon in a small button was much too large in nearly every program |
+| Links in a text (15, L 15) | A `Span` with an `href` has `color.text_accent` and a line below it, unless it says something else | |
+| Signs and numbers (L 2) | A text without any letter runs from left to right, wherever it stands: "+12%" and "-10°" stay as they are. `.start` always follows the direction of the layout. `text_direction` says it for a text by hand | HTML does the same with `dir="auto"` |
+| Icons that point sideways (L 2) | Icons called `arrow_…`, `chevron_…` and a short list of others are mirrored where the layout runs from right to left. `mirror: false` turns it off | |
+| Lines (40, 43, 46) | A line can break before a point that begins a word. Spaces count for the natural width unless a line is broken after them. A `Span` whose line isn't higher than that of its `Text` doesn't make the line higher | As in browsers, where that is good |
+| A high `TextInput` (41) | Its line is in the middle | |
+| `null` for a number (10) | `json.decode` gives an error with its place when a `null` or a word stands where a `float` is asked for. `json.encode` still writes `null` for a number that isn't one | The mistake has to show where it is made |
+
+**Changes of the language**, small ones first:
+
+- `self.hovered`, `self.pressed` and `self.focused` in conditions (64): whether the pointer, the press or the focus is somewhere in this component. Together with `if`, a text can change with the card around it. In the DOM it is `.card:hover .text`, without a script.
+- `can_hover` beside `dark` (66): false where the main pointer is a finger. `hovered` is never true for a finger.
+- `raw` in front of a value in a branch of `if` and `match` (L 25), if the whole argument could have it.
+- `back != none` for an optional event (L 7): whether somebody handles it.
+- Values in the case of an enum can have a default (70), as fields and parameters do.
+- `system.platform()` is a constant (69). So views can read it, and what is for other systems isn't in the program at all.
+- `border_x` and `border_y` (72).
+- **Parts of a text** (65, L 15). A component whose outermost view is a `Span` can stand in a `Text`: `Code("ls")`, `Link("guide", href: …)`, or one's own. And a property of the type `TextPart` takes what a `Text` takes, so that a paragraph of one's own is written like this:
+
+  ```mosaic
+  component Paragraph {
+    property children: TextPart
+    Text(color: color.text_muted) { children }
+  }
+  ```
+
+  Such a component has no layout of its own: it can use what a `Span` can. Used outside of a `Text`, it is a text of its own.
+- **Token groups belong to packages** (58). In a file, the names of the groups are those of `Base`, of the themes in its own package, and of the packages that it depends on. So a program's `size` group is no business of the library.
+
+**The library**, each with a test:
+
+- `Grid`: `align` takes the nine places; `rows: [.fit, 1fr, .fit]`; `columns: .fill(min: 200px)` stretches a few cards over the whole line where `.fit` leaves room for more; `column_span: .all` (16).
+- `asset.text(path)` and `asset.names(folder)` for files of one's own package, checked when the program is (25). `Image(align:)` (26). `http.get(url, query: ["name": name])` and `url.encode(text)` (24). `notifications.ask()` (27).
+- `Duration`, `px` and `deg` have `floor`, `ceil` and `rounded(to:)` (28). `std/icons/all` for those who show all icons (29).
+- `Text(wrap: .balance)` for titles, and `wrap: .none` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
+- `PointerKind.keyboard` and `.assistive` for clicks that aren't presses (45).
+- A menu entry with `checked` is one that can be checked, for screen readers too (9, L 26).
+- The colors of charts are chosen by a program that also sees them as people with the common kinds of color blindness do, and a test keeps it so (21).
+- Tests: `TestRandom` has the members of `random` (51), `TestClock.skip(1h)` passes time in one step as after sleep, and `view.restart()` closes the program and opens it again with the same storage (72).
+
+**What the tools do.** `mosaic check` says of its own accord what can be read in the text of a program and is now said only after painting (49): controls that are too small, a focus that nothing shows, colors without contrast, controls inside of a picture, and a `Divider` that has no size. These are warnings with the codes that the painter uses. The other corrections (48, 50, 52 to 56, 73 to 76) are on the board.
+
+**To be designed**, after the ten of 17 and 18:
+
+11. **Web sites made of files** (61). This is wanted: Mosaic's own site has 648 pages, and most sites are texts. Which pages stand behind `/guide/*rest`, evaluated while building; contents that the build reads and that stand in the file; what the head of a page says; a map of the site and a page for what isn't there; a site that doesn't begin at `/`.
+12. **Themes that follow** (62, 63): `when dark` and `when window.width >= 768px` in a theme, which the web turns into rules for `:root`; a theme that changes only what is in force around it, for a dark tile or a part with another color. It goes together with 2, a token for a part of the window, and one design has to answer both.
+13. **Tables in texts** (68): columns that share the width by what each cell needs, with the rows and cells that a screen reader names. A `layout` can ask `child.least_width`.
+
+**Later**: a hanging first line and columns like those of a newspaper (67, 72), formulas inside of a sentence (30).
+
+**Not added.** `gap`, `align` and `justify` that every component with a column passes on by itself (71): a component says what can be changed about it. `Card` gets a `gap`. A component that is two views (72): then nobody could say what its `width` is.
+
 ## What is appended to the ABI
 
 Numbers are in compiled programs: append, never reorder. Whoever builds first appends first.
 
 | Kind | New |
 | --- | --- |
-| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning) |
+| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning), `DragAxis` (Enum, Meaning), `TextDirection` (Enum, Layout), `Wrap` (Enum, Layout), `Raise` (F32, Layout), and percentages for the four limits |
 | `ValueKind` | `Position` |
 | `EventId` | `KeyUp`. `Scroll` stays, although it is called `change` in a program |
-| `Interaction` | `Carried`, `Targeted` |
+| `Interaction` | `Carried`, `Targeted`, `SelfHovered`, `SelfPressed`, `SelfFocused` |
+| `PointerKind` | `Keyboard`, `Assistive` |
 | `AssistAction` | `Move` |
 | `Host` and scene | `item`, `names`, `may_drop`; the list of types beside `listen(node, Drop)` |
 | Data of events | `Scroll` gets `names`, `past`, `axis`, `by_person`, `at_start`, `at_end`. `Drop` gets `Carried { from, before, handler }` |

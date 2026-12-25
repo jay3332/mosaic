@@ -144,6 +144,7 @@ impl Types {
             ("tracking", float),
             ("italic", TypeTable::BOOL),
             ("tabular", TypeTable::BOOL),
+            ("ligatures", TypeTable::BOOL),
         ];
         let font = b.strukt("Font", &[], &font);
         let font = b.struct_ty(font);
@@ -294,6 +295,7 @@ impl Types {
                     px(rng.pick(&[0.0, 0.0, 1.0])),
                     boolean(rng.chance(20)),
                     boolean(rng.chance(20)),
+                    boolean(rng.chance(80)),
                 ];
                 make(ExprKind::Struct(parts), self.font)
             }
@@ -431,7 +433,8 @@ impl Maker<'_> {
             match self.rng.below(12) {
                 0 => NodeKind::Scroll,
                 1 if depth > 0 => NodeKind::Layer,
-                2..6 if self.is_gallery => NodeKind::Grid,
+                2..5 if self.is_gallery => NodeKind::Grid,
+                5..8 if self.is_gallery => NodeKind::Scroll,
                 _ => self.rng.pick(&CONTAINERS),
             }
         } else if self.is_gallery {
@@ -467,7 +470,11 @@ impl Maker<'_> {
                 attrs.push(attr(PropId::MaxHeight, px(self.rng.from(20, 80).into())));
             }
         }
-        let axis = (kind == NodeKind::Scroll).then(|| self.rng.pick(&Axis::ALL));
+        let axis = (kind == NodeKind::Scroll).then(|| match self.rng.below(5) {
+            0 | 1 => Axis::Vertical,
+            2 => Axis::Horizontal,
+            _ => Axis::Both,
+        });
         if let Some(axis) = axis.filter(|axis| *axis != Axis::Vertical) {
             let ty = self.types.cases[&(Axis::ALL.len() as u32)];
             let axis = make(ExprKind::Variant(axis as u32, Vec::new()), ty);
@@ -493,8 +500,7 @@ impl Maker<'_> {
         }
         let mut children = Vec::new();
         if holds_more {
-            let most = if axis == Some(Axis::Both) { 2 } else { 3 };
-            for _ in 0..1 + self.rng.below(most) {
+            for _ in 0..1 + self.rng.below(3) {
                 children.push(self.view(comp, depth + 1, Some((kind, axis))));
             }
         }

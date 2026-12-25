@@ -40,7 +40,7 @@ component Greeting {
   if let name = name {
     Text("${if late { "Good evening" } else { "Hello" }}, $name")
   } else {
-    Link("Sign in", to: "/sign-in")
+    Link("Sign in", href: "/sign-in")
   }
 }
 ```
@@ -530,6 +530,8 @@ draw Ring(part: Ratio, tint: Color = #3366cc) {
 }
 ```
 
+A shape from an SVG file is the text in the `d` of its `path`: `Path.parse("M4 12h16")`, or `none` if that isn't one.
+
 ## gesture, go
 
 Turns presses into events of its own, for what `on drag` and `on long_press` don't cover. The first `when` is where it starts, and `go` changes the phase. `claim()` takes the press away from everybody else. A view takes it with `use`: `Box(use Swipe(on left => next()))`.
@@ -782,7 +784,7 @@ const most: ByteSize = 10mb
 
 ## image
 
-A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")` or `image.bytes(data)`. An `Image` shows it.
+A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)` for red, green, blue and alpha of each pixel. An `Image` shows it.
 
 ```mosaic
 component Portrait {
@@ -910,35 +912,6 @@ component Halves {
     Row(width: .fill, gap: space.xl, align: .start) { children }
   } else {
     Column(width: .fill, gap: space.lg) { children }
-  }
-}
-```
-
-# argument
-
-## pad, gap
-
-`pad` is the space inside the edge of a view, and `gap` that between the children of a container: views have no margin. What is around a view is up to the one that holds it. `pad_x`, `pad_y`, `pad_top` and others are for some sides.
-
-```mosaic
-component Quote {
-  Column(pad: space.lg, gap: space.sm) {
-    Text("There was a wall. It did not look important.")
-    Text("Ursula K. Le Guin", pad_start: space.lg, color: color.text_muted)
-  }
-}
-```
-
-## align, justify
-
-Where a container puts its children. `align` is across: `.start`, `.center`, `.end`, `.stretch`, `.baseline`, and in a `Box` also corners such as `.top_end`. `justify` shares out what is left along the way: `.center`, `.end`, `.between`. One child can have its own `align_self`.
-
-```mosaic
-component Bar {
-  event save()
-  Row(justify: .between, align: .center, width: .fill) {
-    Heading("Notes")
-    Button(on click => save()) { "Save" }
   }
 }
 ```

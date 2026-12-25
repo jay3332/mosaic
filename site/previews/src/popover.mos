@@ -1,0 +1,18 @@
+//! paint 304 250 --click button
+
+export component Preview {
+  state copies = 2
+  state both_sides = true
+  state is_open = false
+  Row(pad_x: space.xxl) {
+    Button(icon: .printer, expanded: is_open, on click => is_open = !is_open) {
+      "$copies × A4"
+      if is_open {
+        Popover(width: 240px, on close => is_open = false) {
+          NumberField(label: "Copies", value: bind copies, low: 1, high: 99)
+          Switch(label: "Print on both sides", value: bind both_sides)
+        }
+      }
+    }
+  }
+}

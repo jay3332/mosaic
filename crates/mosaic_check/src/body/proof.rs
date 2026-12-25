@@ -640,7 +640,7 @@ pub(crate) fn has_errors(e: &Expr) -> bool {
 }
 
 /// Whether an expression only has constants, pure operations on them, and names for parts of it.
-fn is_constant(e: &Expr) -> bool {
+pub(super) fn is_constant(e: &Expr) -> bool {
     let mut own = Vec::new();
     let mut used = Vec::new();
     let mut constant = true;

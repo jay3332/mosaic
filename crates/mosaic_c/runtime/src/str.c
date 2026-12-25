@@ -274,7 +274,7 @@ void mos_str_append(mos_str *slot, mos_str part) {
   mos_str s = *slot;
   uint32_t before = s->bytes, more = part->bytes, chars = s->chars + part->chars;
   // Most texts fit where the string is.
-  if (MOS_LIKELY(s->owners == 1 && s != part && more <= mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
+  if (MOS_LIKELY(s->owners == 1 && s != part && more < mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
     s->bytes = before + more, s->chars = chars;
     memcpy(s->text + before, part->text, more);
   } else {

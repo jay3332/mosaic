@@ -166,7 +166,7 @@ static void put_paint(const mos_paint *p) {
 static void put_font(const mos_font *f) {
   put("font(\""), put_text(f->family), put("\" "), put_number(f->size), put("/"), put_number(f->line), put(" "), put_number(f->weight);
   if (f->tracking != 0) put(" tracking "), put_number(f->tracking);
-  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(")");
+  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(f->ligatures ? "" : " without ligatures"), put(")");
 }
 static const mos_type shadow_type = {sizeof(mos_shadow_layer), NULL, NULL};
 MOS_LIST(mos_shadow_layers, mos_shadow_layer, shadow_type)
@@ -220,12 +220,14 @@ typedef struct {
 typedef struct {
   bool alive;
   bool sized; // was told of a second size in this frame
+  bool uses_width, uses_height; // of what `watcher` is
   uint8_t kind, layers, listeners;
   uint32_t parent, first, last, before, after;
   mos_style *styles[LAYERS];
   value *slots[LAYERS];
   listener *listens;
   mos_size told; // the size that the program knows, or 0
+  bool news;     // of it for `watcher`
   void *watcher, *painter, *arranger, *lister;
   void (*items)(void *cx, uint32_t from, uint32_t to);
   uint32_t total, from, to; // items
@@ -400,7 +402,10 @@ void mos_node_on(mos_node n, const mos_handler *handlers, uint32_t count, void *
     printf("\n");
   }
 }
-void mos_node_watch_size(mos_node n, void *cx) { at(n)->watcher = cx; }
+void mos_node_watch_size(mos_node n, void *cx, bool width, bool height) {
+  node *x = at(n);
+  x->watcher = cx, x->uses_width |= width, x->uses_height |= height;
+}
 void mos_node_claim(mos_node n, const void *gesture) {
   at(n), MOS_UNUSED(gesture);
   printf("  %u: claims the press\n", n);
@@ -738,16 +743,28 @@ void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
-static mos_image new_image(void) {
-  mos_image i = mos_alloc(sizeof *i);
-  i->owners = 1;
-  return i;
+// What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
+typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; uint8_t data[]; } fake_image;
+static mos_image new_image(int32_t width, const void *data, uint32_t count) {
+  fake_image *i = mos_alloc(sizeof *i + count);
+  *i = (fake_image){{1}, width, count};
+  if (count) memcpy(i->data, data, count);
+  return &i->shared;
 }
-mos_image mos_image_url(mos_str address) { return MOS_UNUSED(address), new_image(); }
-mos_image mos_image_bytes(mos_bytes data) { return MOS_UNUSED(data), new_image(); }
-bool mos_image_eq(mos_image a, mos_image b) { return a == b; }
-uint32_t mos_image_hash(mos_image image) { return mos_hash_u64((uint64_t)(uintptr_t)image); }
-void mos_image_free(mos_image image) { mos_free(image, sizeof *image); }
+mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, address->bytes); }
+mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
+mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
+bool mos_image_eq(mos_image a, mos_image b) {
+  const fake_image *x = (const fake_image *)a, *y = (const fake_image *)b;
+  return x->width == y->width && x->count == y->count && !memcmp(x->data, y->data, x->count);
+}
+uint32_t mos_image_hash(mos_image image) {
+  const fake_image *i = (const fake_image *)image;
+  uint32_t hash = (uint32_t)i->width;
+  for (uint32_t k = 0; k < i->count; k++) hash = hash * 31 + i->data[k];
+  return hash;
+}
+void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {
   static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"};
   printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));
@@ -793,6 +810,7 @@ static mos_str map_case(mos_str s, bool upper) {
   for (const char *p = s->text, *end = p + s->bytes; p < end;) {
     mos_char c = mos_char_next(&p);
     if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
+    if (upper && c == 0xFB01) mos_chars_push(&out, 'F'), c = 'I';
     mos_chars_push(&out, cased(c, upper));
   }
   mos_str r = mos_str_from_chars(out);
@@ -801,7 +819,7 @@ static mos_str map_case(mos_str s, bool upper) {
 }
 mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
 mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
-bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000)); }
+bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000) || c == 0xFB01); }
 int32_t mos_unicode_cells(mos_str s) { return (int32_t)s->chars; }
 mos_strs mos_unicode_graphemes(mos_str s) {
   mos_strs out = mos_strs_new(0);
@@ -878,12 +896,14 @@ static uint32_t found_count, found_room;
 static bool found_later; // some have another size once more, which is for the next frame
 static void find_resized(mos_node n) {
   node *x = &nodes[n];
-  bool listens = x->watcher;
+  bool listens = false;
   for (uint32_t i = 0; i < x->listeners; i++)
     for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == MOS_ON_RESIZE;
-  if (listens) {
+  if (listens || x->watcher) {
     mos_size size = {length_of(n, MOS_P_WIDTH), length_of(n, MOS_P_HEIGHT)};
-    bool other = size.width != x->told.width || size.height != x->told.height;
+    bool width = size.width != x->told.width, height = size.height != x->told.height;
+    x->news = x->watcher && (x->told.width == 0 || (x->uses_width && width) || (x->uses_height && height));
+    bool other = x->news || (listens && (width || height));
     if (other && x->sized) found_later = true;
     if (other && !x->sized) {
       x->sized = x->told.width != 0;
@@ -922,7 +942,7 @@ static void draw_frame(void) {
       if (nodes[i].alive && !nodes[i].parent) find_resized(i);
     if (found_count) {
       for (uint32_t i = 0; i < found_count; i++)
-        if (nodes[found[i]].watcher) mos_resized(nodes[found[i]].watcher, nodes[found[i]].told);
+        if (nodes[found[i]].news) mos_resized(nodes[found[i]].watcher, nodes[found[i]].told);
       for (uint32_t i = 0; i < found_count; i++) {
         mos_size size = nodes[found[i]].told;
         call_all(found[i], MOS_ON_RESIZE, &size);

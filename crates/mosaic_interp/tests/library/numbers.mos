@@ -97,6 +97,14 @@ test "dimensions are moved into a range" {
   expect (100deg).clamp(-90deg, 90deg) == 90deg && (-100deg).clamp(-90deg, 90deg) == -90deg
 }
 
+test "a dimension that is no number comes last, like NaN" {
+  expect min(0ms % 0ms, 1ms) == 1ms && min(1ms, 0ms % 0ms) == 1ms
+  expect (max(0px % 0px, 1px) / 1px).is_nan() && (max(1px, 0px % 0px) / 1px).is_nan()
+  expect (0deg % 0deg).compare(1deg) == .greater && 1fr.compare(0fr % 0fr) == .less
+  expect (0% % 0%).compare(0% % 0%) == .equal && 0px.compare(-0px) == .equal
+  expect ([0px % 0px, 2px, 1px].sorted()[2] / 1px).is_nan() && [0px % 0px, 2px, 1px].min() == 1px
+}
+
 test "colors" {
   let red = Color.parse("#ff0000") ?? #000000
   expect red == #ff0000

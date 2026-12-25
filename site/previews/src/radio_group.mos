@@ -1,0 +1,22 @@
+//! paint 178 fit
+
+enum Delivery {
+  case pick_up
+  case bike
+  case post
+  computed title: string = match self {
+    case pick_up => "Pick it up at the shop"
+    case bike => "By bike, today until six"
+    case post => "By post, in two days"
+  }
+}
+
+export component Preview {
+  state delivery = Delivery.bike
+  RadioGroup(
+    label: "How should it get to you?",
+    options: Delivery.cases,
+    name: d => d.title,
+    value: bind delivery,
+  )
+}

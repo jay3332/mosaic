@@ -293,6 +293,7 @@ impl<'a> Checker<'a> {
             TypeDef::List => Head::List,
             TypeDef::Map => Head::Map,
             TypeDef::Set => Head::Set,
+            TypeDef::Component => return None,
             TypeDef::Plain(ty) => return self.head(ty),
             TypeDef::Alias(id) => {
                 let (_, ty) = self.alias(id);
@@ -342,10 +343,17 @@ impl<'a> Checker<'a> {
                         name.name
                     ))
                 } else if mutates {
-                    diagnostic.note(format!(
-                        "`{}` changes a value in its place, so the value has to be taken out first: `if let`",
-                        name.name
-                    ))
+                    diagnostic
+                        .note(format!(
+                            "`?.{}` changes the value if there is one, and does nothing otherwise",
+                            name.name
+                        ))
+                        .fix(
+                            FixStatus::Likely,
+                            format!("use `?.{}`", name.name),
+                            self.dot_before(name),
+                            "?.",
+                        )
                 } else {
                     diagnostic
                         .note(format!(
@@ -502,6 +510,10 @@ impl<'a> Checker<'a> {
         match member {
             Candidate::Member { id, .. } => {
                 matches!(self.members[*id].kind, MemberKind::Mutating(_))
+            }
+            Candidate::Trait { of, method, .. } => {
+                let func = self.program.traits[*of].methods[*method as usize];
+                self.program.funcs[func].inout_self
             }
             _ => false,
         }

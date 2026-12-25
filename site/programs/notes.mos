@@ -1,0 +1,10 @@
+component NoteList {
+  Text("Notes")
+}
+
+app Notes {
+  title = "Notes"
+  fidelity = .balanced
+  targets { web, macos, windows, linux, ios, android, terminal }
+  route "/" => NoteList()
+}

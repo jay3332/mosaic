@@ -175,15 +175,26 @@ pub struct Parameter {
 /// assert_eq!(looked.here.choices[0].name, "size");
 /// ```
 pub fn look(project: &Project, look: &Look) -> Option<Looked> {
-    // Trees can be as deep as the parser allows, whatever thread this is called on.
+    on_large_stack(|| look_on_this_thread(project, look))
+}
+
+/// Trees can be as deep as the parser allows, whatever thread this is called on.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(LOOK_STACK)
-            .spawn_scoped(scope, || look_on_this_thread(project, look))
+            .spawn_scoped(scope, work)
             .expect("starting a thread")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
+}
+
+/// WebAssembly has no threads. There the module says how large the one stack is.
+#[cfg(target_family = "wasm")]
+pub(crate) fn on_large_stack<T>(work: impl FnOnce() -> T) -> T {
+    work()
 }
 
 /// The stack that [`look_on_this_thread`] needs, in bytes.
@@ -321,7 +332,10 @@ impl Checker<'_> {
             Def::Trait(_) => ChoiceKind::Trait,
             Def::Func(id) => {
                 ty = self.funcs[id].sig.as_ref().map(|sig| sig.ret);
-                ChoiceKind::Func
+                match self.is_foreign_const(id) {
+                    true => ChoiceKind::Const,
+                    false => ChoiceKind::Func,
+                }
             }
             Def::Const(id) => {
                 self.global(id);

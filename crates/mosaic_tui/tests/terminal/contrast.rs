@@ -189,3 +189,35 @@ fn designs() {
         }
     }
 }
+
+/// What is chosen looks different, however few colors there are, and whether the terminal is as the design or not.
+#[test]
+fn what_is_chosen() {
+    for colors in [Depth::True, Depth::Indexed, Depth::Ansi, Depth::None] {
+        for look in [DARK, LIGHT] {
+            for is_dark in [true, false] {
+                let mut world = World::with(20, 6, Abilities::default(), |mut c| {
+                    c.colors = colors;
+                    if !is_dark {
+                        (c.foreground, c.background) = (0x0000_00ff, 0xffff_ffff);
+                    }
+                    c
+                });
+                world.put_surface(Some(look.surface));
+                let page = look.window().with([
+                    look.option(true).with([text("this")]),
+                    look.option(false).with([text("other")]),
+                ]);
+                world.add(&page);
+                world.check();
+                let pen = |words: &str| {
+                    let (x, y) = world.terminal.find(words).expect("an option");
+                    world.terminal.cell(x, y).pen.clone()
+                };
+                let (this, other) = (pen("this"), pen("other"));
+                let what = format!("{colors:?}, {:08x} on {is_dark}", look.surface);
+                assert_ne!((this.bg, this.reverse), (other.bg, other.reverse), "{what}");
+            }
+        }
+    }
+}

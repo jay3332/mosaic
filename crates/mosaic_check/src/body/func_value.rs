@@ -47,6 +47,9 @@ impl<'a> Body<'_, 'a> {
                 (self.c.program.services[*id].methods[*method as usize], None)
             }
         };
+        if self.c.lang.claim == Some(func) {
+            return self.claim_as_value(span, function);
+        }
         let sig = self.c.sig(func);
         self.mention(Mention::Func(func), span);
         known.resize(sig.generics.len(), None);
@@ -126,7 +129,7 @@ impl<'a> Body<'_, 'a> {
             params: params.clone(),
             ret,
         });
-        if passing.is_some_and(|p| p.must_be_pure) || !sig.is_async && ret != TypeTable::VOID {
+        if passing.is_some_and(|p| p.must_be_pure) || !self.c.is_action(ty) {
             self.c.passed.push(Passed {
                 func,
                 span,
@@ -203,6 +206,13 @@ impl<'a> Body<'_, 'a> {
             params,
             ret: TypeTable::VOID,
         });
+        if !self.c.is_action(ty) {
+            self.c.passed.push(Passed {
+                func: id,
+                span,
+                directly_to: None,
+            });
+        }
         Expr::new(ExprKind::Closure(id, Vec::new()), ty, span)
     }
 
@@ -250,6 +260,7 @@ impl<'a> Body<'_, 'a> {
         func.ret = call.ret;
         func.is_async = call.is_async;
         func.body = FuncBody::Expr(code);
+        self.c.uses(Mention::Func(call.func));
         let info = &mut self.c.funcs[id];
         info.uses.push((Mention::Func(call.func), span));
         info.effects.push(Effect {

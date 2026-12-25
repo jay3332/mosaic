@@ -4,8 +4,8 @@
 
 pub mod asked;
 
-use mosaic_base::Fix;
-use mosaic_check::{Checked, Project, check, codes};
+use mosaic_base::{Diagnostic, Fix};
+use mosaic_check::{Checked, Project, check, codes, diagnose};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::validate::{Stage, validate};
@@ -34,6 +34,23 @@ pub fn check_all(project: &Project) -> Checked {
         panic!("the library has a mistake: {shown}");
     }
     checked
+}
+
+/// Whether checking only what is used of the library says the same. If not, the first thing that is different.
+///
+/// What is said about the library itself doesn't count. It has no mistakes, but a program can give a type of the library a
+/// member whose name then hides another one there.
+pub fn same_with_less(project: &Project, checked: &Checked) -> Result<(), String> {
+    let less = diagnose(project).diagnostics;
+    let in_program = |d: &&Diagnostic| !project.is_std(d.span.file);
+    let all: Vec<_> = checked.diagnostics.iter().filter(in_program).collect();
+    let less: Vec<_> = less.iter().filter(in_program).collect();
+    if all == less {
+        return Ok(());
+    }
+    let mut pairs = (0..all.len().max(less.len())).map(|i| (all.get(i), less.get(i)));
+    let pair = pairs.find(|(a, b)| a != b);
+    Err(format!("`check` and `diagnose` differ: {pair:#?}"))
 }
 
 /// What is wrong with the code for a program without errors, before and after the next steps.

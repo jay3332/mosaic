@@ -412,6 +412,7 @@ dependencies = [
  "mosaic_ir",
  "mosaic_locale",
  "mosaic_package",
+ "mosaic_shader",
  "mosaic_solver",
  "mosaic_syntax",
 ]
@@ -422,6 +423,7 @@ version = "0.1.0"
 dependencies = [
  "mosaic_base",
  "mosaic_lsp",
+ "mosaic_mcp",
  "mosaic_tools",
 ]
 
@@ -541,6 +543,15 @@ dependencies = [
  "mosaic_check",
  "mosaic_ir",
  "mosaic_syntax",
+ "mosaic_tools",
+]
+
+[[package]]
+name = "mosaic_mcp"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_package",
  "mosaic_tools",
 ]
 
@@ -688,10 +699,15 @@ dependencies = [
 name = "mosaic_tools"
 version = "0.1.0"
 dependencies = [
+ "mosaic_abi",
  "mosaic_base",
  "mosaic_check",
+ "mosaic_interp",
  "mosaic_ir",
+ "mosaic_locale",
  "mosaic_package",
+ "mosaic_paint",
+ "mosaic_scene",
  "mosaic_syntax",
  "terminal_size",
  "unicode-width",

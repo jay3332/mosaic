@@ -19,6 +19,7 @@ mod pattern;
 mod place;
 mod stmt;
 mod tasks;
+mod testing;
 mod types;
 mod views;
 
@@ -52,6 +53,8 @@ pub struct Facts<'p> {
     calls: Calls<'p>,
     /// Readable names of all contexts and then all services.
     scope_names: Vec<Symbol>,
+    /// Some pictures are made from numbers, and so aren't just their addresses.
+    has_pixels: bool,
 }
 
 impl<'p> Facts<'p> {
@@ -74,6 +77,9 @@ impl<'p> Facts<'p> {
             proofs: options.is_release().then(|| Proofs::of(program)),
             calls: Calls::of(program),
             scope_names,
+            has_pixels: program.funcs.iter().any(
+                |f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == "image.pixels"),
+            ),
         }
     }
 
@@ -590,7 +596,8 @@ impl<'p> Gen<'p> {
         };
         // A parameter that changes needs a value of its own first.
         let mut copies = Vec::new();
-        for i in first..first + func.params as usize {
+        let locals = slots.iter_mut().enumerate();
+        for (i, slot) in locals.skip(first).take(func.params as usize) {
             let local = LocalId::new(i);
             let decl = &func.locals[local];
             let name = decl.name.as_str();
@@ -605,7 +612,7 @@ impl<'p> Gen<'p> {
             if changes && !is_self && self.types.owns(decl.ty) {
                 copies.push(var);
             }
-            slots[i] = Slot {
+            *slot = Slot {
                 value: var.into(),
                 owns: changes,
             };

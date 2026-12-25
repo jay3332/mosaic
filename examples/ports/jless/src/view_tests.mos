@@ -41,7 +41,7 @@ service FakeWindow for window {
 
 test "asks for a file and shows it" {
   let window = FakeWindow()
-  let view = render Main() at (640px, 384px) with { files: FakeFiles(), window }
+  let view = render Main() with { files: FakeFiles(), window } at (640px, 384px)
   view.find(.text_field, "File").type("data.json")
   view.find(.button, "Open").click()
   expect window.title == "data.json - jless"
@@ -60,7 +60,7 @@ test "asks for a file and shows it" {
 }
 
 test "says why a file can't be shown" {
-  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   view.find(.text_field, "File").type("none.json")
   view.press(.enter)
   expect view.text.contains("Unable to get input: No such file or directory")
