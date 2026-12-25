@@ -29,8 +29,9 @@ pub(super) struct Document<'a> {
     pub styles: String,
     /// Other prefixes than the usual ones for the names of SVG, and for links.
     prefixes: Vec<(&'a str, bool)>,
-    /// Names and values of the entities that the document type declares, in order.
-    entities: Vec<(&'a str, &'a str)>,
+    /// The names of the entities that the document type declares, in order, with the index of the value.
+    entities: Vec<(&'a str, usize)>,
+    values: Vec<&'a str>,
     /// How many bytes entities can still add.
     growth: usize,
 }
@@ -116,11 +117,12 @@ impl<'a> Document<'a> {
                     .strip_prefix(['"', '\''])
                     .and_then(|v| v.strip_suffix(['"', '\'']))
             {
-                self.entities.push((name, value));
+                self.entities.push((name, self.values.len()));
+                self.values.push(value);
             }
         }
         // The first one with a name counts.
-        self.entities.sort_by_key(|(name, _)| *name);
+        self.entities.sort();
         self.entities.dedup_by_key(|(name, _)| *name);
         Ok(after(rest, ">")?.1)
     }
@@ -143,7 +145,7 @@ impl<'a> Document<'a> {
                 out.push(c);
                 rest = &rest[end + 1..];
             } else if let Ok(i) = self.entities.binary_search_by_key(&name, |(name, _)| name) {
-                let value = self.entities[i].1;
+                let value = self.values[self.entities[i].1];
                 self.growth = self
                     .growth
                     .checked_sub(value.len())

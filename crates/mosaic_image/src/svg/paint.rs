@@ -53,6 +53,7 @@ impl Canvas {
                 Source::Color(color) => {
                     if color[3] == 255 && covered.iter().fold(255, |a, v| a & v) == 255 {
                         *pixels = [*color; RUN];
+                        steps += RUN as u64 / 8;
                         return;
                     }
                     [*color; RUN]
