@@ -1,5 +1,6 @@
 //! What this crate promises about the programs that it writes, without any other part of Mosaic.
 
+use mosaic_fuzz::ast::{Expr, Kind, Type};
 use mosaic_fuzz::change::WAYS;
 use mosaic_fuzz::command::on_large_stack;
 use mosaic_fuzz::machine::End;
@@ -8,6 +9,7 @@ use mosaic_fuzz::mistake::changes::BREAKS;
 use mosaic_fuzz::mistake::rules;
 use mosaic_fuzz::rng::Rng;
 use mosaic_fuzz::shrink::{Limits, shrink};
+use mosaic_fuzz::walk::Visit;
 
 fn case(seed: u64) -> Case {
     any(seed, Settings::default())
@@ -22,6 +24,33 @@ fn a_seed_always_gives_the_same() {
             assert_eq!(a.expected, b.expected, "seed {seed}");
         }
         assert_ne!(case(2).source(), case(4).source());
+    });
+}
+
+/// There is no `-` before a number that has no negative: the checker doesn't take it.
+#[test]
+fn unsigned_numbers_have_no_minus() {
+    #[derive(Default)]
+    struct Minus {
+        signed: usize,
+        unsigned: usize,
+    }
+    impl Visit for Minus {
+        fn expr(&mut self, e: &Expr) {
+            match (&e.kind, &e.ty) {
+                (Kind::Negate(_), Type::Int(kind)) if !kind.is_signed() => self.unsigned += 1,
+                (Kind::Negate(_), Type::Int(_)) => self.signed += 1,
+                _ => {}
+            }
+        }
+    }
+    on_large_stack(|| {
+        let mut found = Minus::default();
+        for seed in 0..400 {
+            found.walk_program(&case(seed).program);
+        }
+        assert_eq!(found.unsigned, 0);
+        assert!(found.signed > 0);
     });
 }
 
