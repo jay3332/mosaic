@@ -10,7 +10,7 @@ export struct Dice {
 
   /// From 0 up to but not including 1.
   mutating func roll() -> float {
-    seed = wrapping_add(wrapping_mul(seed, 1664525), 1013904223)
+    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223)
     // The lower bits repeat too soon.
     return float((seed >> 8) & 0xffffff) / 16777216.0
   }

@@ -82,7 +82,8 @@ component Asking {
 }
 
 test "a message in front of a dialog" {
-  let view = render Asking() with { TestClock() }
+  let clock = TestClock()
+  let view = render Asking() with { clock }
   view.find(.button, "Delete").click()
   view.find(.button, "Undo").click()
   expect !view.has(.status) && view.has(.dialog)

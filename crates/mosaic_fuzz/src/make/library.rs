@@ -415,7 +415,7 @@ impl Gen {
                 self.lib(list, "count_where", vec![test], INT)
             }
             4 => {
-                let args = vec![self.expr(&INT, d), self.expr(&INT, d)];
+                let (on, other) = (self.fixed_of(&INT, d), self.expr(&INT, d));
                 let names = [
                     "wrapping_add",
                     "wrapping_sub",
@@ -424,7 +424,7 @@ impl Gen {
                     "saturating_sub",
                 ];
                 let name = *self.rng.pick(&names);
-                self.static_call(None, name, args, INT)
+                self.lib(on, name, vec![other], INT)
             }
             5 => {
                 let trace = self.trace.expect("there is one");

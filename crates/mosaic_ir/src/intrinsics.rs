@@ -192,7 +192,7 @@ const STOPPING: &[&str] = &[
     "panic",
 ];
 
-/// Those that every type of whole numbers has: `wrapping_add(a, b)` and `a.wrapping_add(b)`. The type of the result says what fits.
+/// Those that every type of whole numbers has. The type of the result says what fits.
 const OF_WHOLE_NUMBERS: [&str; 5] = [
     "saturating_add",
     "saturating_sub",
