@@ -1,6 +1,6 @@
 # A fourth machine
-Status: ready
-Updated: 2026-12-25 00:54 UTC
+Status: off
+Updated: 2026-12-25 19:33 UTC
 Paths: docs/work/local/machine-4.md
 
 ## Done
@@ -43,3 +43,28 @@ None.
 - It takes what nobody has begun and what needs neither a Mac nor a real card: `scene3d` and `rivals` now. `scene3d` needs a `Device` more than it needs a card, and llvmpipe has one; what only a card can show is listed in its report. For `rivals` it writes the script and the programs that build on Linux (Qt Quick, GTK, Electron, Tauri, Flutter, Slint, egui, Iced), so the computer at home only adds SwiftUI and AppKit and takes the numbers.
 - `guide` stays with the third machine, which has said that it goes on with it. If it doesn't get to it, this machine can.
 - The machine goes away when its session ends. What is pushed is all that remains.
+
+## Handed over
+
+On 25 December, by the plan of 18:32 UTC. Nothing is only here: every branch was compared with `git ls-remote origin`, there is no stash, and all worktrees are clean.
+
+| Branch | Last commit | State | Goes to |
+| --- | --- | --- | --- |
+| `local/attack-12-13-fixes` | `95c6e4b0d` | `ready`. 29 more findings of chapters 12 and 13 are not begun, in order in the report | The Mac |
+| `local/attack-fix-layout` | `df980d0bb` | `ready`, with two questions. Three findings are not begun | The Mac |
+| `local/browsers` | `7ae32fe9e` | `ready`: the first half, with a question. The second half, Firefox and WebKit for all examples, older browsers and jobs in `whole.yml`, stands in the report with its tools | The cloud |
+| `local/race-web` | `e58954964` | `ready`. One shape of program still grows with the square up to 256 calls | The cloud |
+
+All others of this machine are joined: `scene3d`, `meshopt`, `look-text`, `languages`, `words`, `texts`, `direction`, `rivals`.
+
+**Not begun:** the messages of `words` in more languages.
+
+**What to know about these four together.**
+
+- `attack-12-13-fixes` meets `attack-fix-layout` nowhere that git can't solve.
+- `browsers` has `attack-fix-layout` in it already, up to its last commit. Joining `browsers` brings both.
+- `race-web` comes last. It collides with `browsers` in `mosaic_js/src/css/mod.rs`, and with `attack-fix-layout` in `css/web.rs` and `mosaic_check/src/comps/rules/sizes.rs`. In each of them both sides stay. What to look at stands in its report, under *For others*. Run `cargo test -p mosaic_js --test growth` after that.
+
+**Red on all of them, and on the shared branch:** `rules_between_the_parts` in `mosaic_js/tests/seams.rs`, where the page with pictures isn't ready after 30 s.
+
+**Tools** for comparing engines, pages and the interpreter are in [`browsers/`](browsers), on `local/browsers`.
