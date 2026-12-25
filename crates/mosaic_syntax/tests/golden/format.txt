@@ -411,6 +411,19 @@ component C {
   )
 }
 
+=== raw in a branch
+component C {
+  Box(pad: if a{raw   7px}else{space.sm}, gap: match b{case none=>raw 3px
+    case _{raw -(1px+x)}})
+}
+---
+component C {
+  Box(
+    pad: if a { raw 7px } else { space.sm },
+    gap: match b { case none => raw 3px  case _ { raw -(1px + x) } },
+  )
+}
+
 === if
 func f() {
   if a{b()}
@@ -1035,3 +1048,9 @@ service s {
 func f() -> int? { let a = [ b? :1,c()?:2 ] }
 ---
 func f() -> int? { let a = [b?: 1, c()?: 2] }
+
+=== defaults of what a case holds
+enum Block { case heading(words:string,number:string="",int=2)
+  case line(int  =  3,) }
+---
+enum Block { case heading(words: string, number: string = "", int = 2)  case line(int = 3) }

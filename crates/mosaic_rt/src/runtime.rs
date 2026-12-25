@@ -12,7 +12,7 @@ use mosaic_scene::{NodeId, Scene};
 
 use crate::abi::{App, Frame, Surroundings};
 use crate::images::Images;
-use crate::nodes::{Entry, Nodes, Number, Themed};
+use crate::nodes::{Cx, Entry, Nodes, Number, Themed};
 use crate::ops::Ops;
 use crate::services::Wish;
 use crate::services::clock::{Fake, Random};
@@ -56,8 +56,8 @@ pub(crate) struct Window {
 
 /// What `focus.to` and `focus.clear` want when the turn is over.
 pub(crate) enum Focus {
-    /// Inside of this node, in the code of the component with this number.
-    To(Number, u16, mosaic_scene::Str),
+    /// Inside of this node, among those that this instance has named. All, if it is null.
+    To(Number, Cx, mosaic_scene::Str),
     Clear,
 }
 
@@ -70,6 +70,8 @@ pub(crate) struct Runtime {
     pub ops: Ops,
     /// The time of the platform's clock in ms. It stands still while the program runs.
     pub time: f64,
+    /// The time of the newest frame of any window.
+    pub last_frame: f64,
     /// The same as a time since 1970, once the program has asked for it.
     pub epoch: Option<f64>,
     pub focus: Option<Focus>,
@@ -126,6 +128,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         images: Images::default(),
         ops: Ops::default(),
         time: 0.0,
+        last_frame: 0.0,
         epoch: None,
         focus: None,
         wishes: Vec::new(),
@@ -336,7 +339,7 @@ impl Runtime {
                 let scenes = self.windows.iter_mut().filter_map(Window::scene);
                 scenes.for_each(|scene| scene.focus(None, false));
             }
-            Some(Focus::To(inside, component, id)) => {
+            Some(Focus::To(inside, instance, id)) => {
                 let inside = if inside == 0 {
                     let open = self.windows.iter().find(|window| window.is_open());
                     open.map_or(0, |window| window.root)
@@ -350,26 +353,21 @@ impl Runtime {
                 else {
                     return;
                 };
-                let (nodes, sheet) = (&self.nodes, &self.sheet);
+                let nodes = &self.nodes;
                 let Some(scene) = self.windows[usize::from(window)].scene() else {
                     return;
                 };
-                // The outermost look that has an id counts.
-                let is_from_there = |node: NodeId| {
+                let is_named = |node: NodeId| {
                     let entry = nodes
                         .number(window, node)
                         .and_then(|number| nodes.get(number));
-                    let looks = entry.into_iter().flat_map(|entry| {
-                        let layers = entry.more.iter().flat_map(|more| more.layers.iter().rev());
-                        layers.copied().chain([entry.style])
-                    });
-                    let mut givers = looks.filter_map(|look| sheet.giver_of_id(look));
-                    component == 0 || givers.next().is_none_or(|of| of == 0 || of == component)
+                    let mut named = entry.iter().filter_map(|entry| entry.more.as_ref());
+                    instance.is_null() || named.any(|more| more.named.contains(&instance))
                 };
                 let id = mosaic_scene::Value::Str(id);
                 let mut work = vec![node];
                 while let Some(node) = work.pop() {
-                    if scene.prop(node, mosaic_abi::PropId::Id) == id && is_from_there(node) {
+                    if scene.prop(node, mosaic_abi::PropId::Id) == id && is_named(node) {
                         // The first one in it that can have it, if it can't itself.
                         scene.focus(Some(node), true);
                         return;

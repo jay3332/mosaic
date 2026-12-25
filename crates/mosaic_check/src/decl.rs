@@ -502,6 +502,8 @@ pub(crate) struct ParamSig {
 pub(crate) enum DefaultOf {
     Param(FuncId, u32),
     Field(StructId, u32),
+    /// The number of a case, and that of a part in it.
+    Part(EnumId, u32, u32),
 }
 
 /// Trait-like properties that follow from the structure of a type.

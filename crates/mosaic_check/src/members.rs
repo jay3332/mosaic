@@ -510,18 +510,8 @@ impl<'a> Checker<'a> {
         }
         match self.why_unfit(ty, name.name, values, env) {
             Some(WhyUnfit::Lacks(arg, of)) => {
-                let shown = self.show(arg);
-                let wanted = self.program.traits[of].name;
-                let diagnostic = Diagnostic::error(
-                    "generic.missing",
-                    name.span,
-                    format!(
-                        "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
-                        name.name
-                    ),
-                );
-                let how = self.with_trait(diagnostic, arg, (of, &[]), name.span, env);
-                self.report(how);
+                let diagnostic = self.lacks_trait(name, arg, of, env);
+                self.report(diagnostic);
                 return;
             }
             Some(WhyUnfit::Private(id)) => {
@@ -610,6 +600,10 @@ impl<'a> Checker<'a> {
                     "a view is only shown; in a `test`, `render` makes one that can be looked at"
                         .to_owned()
                 }
+                Ty::Tuple(parts) if values => {
+                    let last = parts.len().saturating_sub(1);
+                    format!("the parts of a tuple have numbers, from `.0` to `.{last}`, and `let (a, b) = …` gives them names")
+                }
                 _ => format!(
                     "`{shown}` has no members{}",
                     if values { "" } else { " of the type itself" }
@@ -677,6 +671,34 @@ impl<'a> Checker<'a> {
             self.value_members(ty, name, env)
         } else {
             self.type_members(TypeOrName::Type(ty), name, env)
+        }
+    }
+
+    /// Says that a function can't be used because the type argument `arg` lacks a trait.
+    fn lacks_trait(&mut self, name: Ident, arg: TyId, of: TraitId, env: &Env) -> Diagnostic {
+        let shown = self.show(arg);
+        let wanted = self.program.traits[of].name;
+        let diagnostic = Diagnostic::error(
+            "generic.missing",
+            name.span,
+            format!(
+                "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
+                name.name
+            ),
+        );
+        self.with_trait(diagnostic, arg, (of, &[]), name.span, env)
+    }
+
+    /// For `items.sorted()`, if only `items.sorted(by: …)` can be used because the items can't be compared.
+    pub fn lacks_without_arguments(
+        &mut self,
+        ty: TyId,
+        name: Ident,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        match self.why_unfit(ty, name.name, true, env) {
+            Some(WhyUnfit::Lacks(arg, of)) => Some(self.lacks_trait(name, arg, of, env)),
+            _ => None,
         }
     }
 

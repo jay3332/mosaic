@@ -1,5 +1,8 @@
-//! How long pictures take: `speed [<name>]` for the processor, with the middle of several runs in milliseconds, and
-//! `speed card` for what this crate itself needs to paint with graphics cards.
+//! How long pictures take, with the middle of several runs in milliseconds:
+//!
+//! - `speed [<name>]` paints with the processor.
+//! - `speed card` shows what this crate itself needs to paint with graphics cards: a device takes all calls and does nothing.
+//! - `speed driver [<name>]` paints with the card that is there, which says itself how long it worked where it can, in turns with the processor.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -9,8 +12,17 @@ use mosaic_3d::{
     vec3,
 };
 
+#[cfg(feature = "gpu")]
+#[path = "../../mosaic_gpu/examples/measure/mod.rs"]
+mod measure;
 #[path = "../tests/scenes/mod.rs"]
 mod scenes;
+
+const QUALITIES: [(&str, Quality); 3] = [
+    ("low", Quality::LOW),
+    ("medium", Quality::MEDIUM),
+    ("high", Quality::HIGH),
+];
 
 fn middle(runs: usize, mut run: impl FnMut()) -> f64 {
     let mut times: Vec<f64> = (0..runs)
@@ -176,6 +188,141 @@ mod card {
     }
 }
 
+/// The scenes with a real card.
+#[cfg(feature = "gpu")]
+mod driver {
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    use mosaic_3d::{GpuPainter, Id, Material, Mesh, Painter, Scene, Thing, View, vec3};
+    use mosaic_gpu::Gpu;
+    use mosaic_gpu::device::{Device, Format, TextureInfo};
+
+    use super::measure::{Samples, Timer, Watch, since};
+
+    /// Until all commands are given to the driver, by the clock of the card, and until the picture is there.
+    #[derive(Default)]
+    struct Times([Samples; 3]);
+
+    /// Something small, which casts a shadow. When it moves, all shadows are painted again.
+    fn speck(scene: &mut Scene) -> Id {
+        let mesh = Arc::new(Mesh::cuboid(0.02, 0.02, 0.02));
+        let thing = Thing::Mesh(mesh, Arc::new(Material::new(0x80_8080)));
+        scene.add(thing, vec3(0.0, 1.0, 0.0))
+    }
+
+    fn frames(
+        device: &mut dyn Device,
+        painter: &mut GpuPainter,
+        timer: Option<&Timer>,
+        (scene, view): (&mut Scene, &View),
+        change: &mut dyn FnMut(&mut Scene),
+        times: &mut Times,
+    ) {
+        let info = TextureInfo::new(view.width, view.height, Format::Rgba8);
+        let target = device.texture(&info);
+        for i in 0..16 {
+            change(scene);
+            let start = Instant::now();
+            if let Some(timer) = timer {
+                timer.start();
+            }
+            painter.begin_frame(device);
+            painter
+                .paint(device, scene, view, target)
+                .expect("the card takes the shaders");
+            if let Some(timer) = timer {
+                timer.stop();
+            }
+            device.submit();
+            let commands = since(start);
+            let card = timer.and_then(Timer::wait);
+            if card.is_none() {
+                let pixel = mosaic_paint::IRect::new(0, 0, 1, 1);
+                device.read(mosaic_gpu::Target::Texture(target), pixel);
+            }
+            // The first ones make what the next ones find.
+            if i > 3 {
+                times.0[0].add(commands);
+                times.0[1].add(card.unwrap_or(f64::NAN));
+                times.0[2].add(since(start));
+            }
+        }
+        device.free_texture(target);
+    }
+
+    pub fn scenes(only: Option<&str>) {
+        let gpu = match Gpu::offscreen() {
+            Ok(gpu) => gpu,
+            Err(why) => return println!("no graphics card: {why}"),
+        };
+        println!("{} ({})", gpu.info().name, gpu.info().driver);
+        let timer = Timer::new(&gpu);
+        let watch = Watch::new();
+        for (width, height) in [(960, 600), (1920, 1080)] {
+            let begin = Instant::now();
+            println!(
+                "\n{:28} nothing changes: commands   the card               until it is done       new shadows: commands  the card               \
+                 the processor: one     as many threads as it wants",
+                format!("{width} x {height}")
+            );
+            for (name, make) in super::scenes::ALL {
+                if only.is_some_and(|only| only != name) {
+                    continue;
+                }
+                let (mut scene, mut view) = make();
+                (view.width, view.height) = (width, height);
+                let speck = speck(&mut scene);
+                let mut number = 0;
+                for (what, quality) in super::QUALITIES {
+                    view.quality = quality;
+                    let (mut same, mut moved) = (Times::default(), Times::default());
+                    let mut processor = [Samples::default(), Samples::default()];
+                    let (mut card, mut other) = (GpuPainter::new(), Painter::new());
+                    other.paint(&mut scene, &view);
+                    for _ in 0..5 {
+                        gpu.with_renderer(|r| {
+                            let device = r.device();
+                            let timer = timer.as_ref();
+                            let with = (&mut scene, &view);
+                            frames(device, &mut card, timer, with, &mut |_| (), &mut same);
+                            let mut change = |scene: &mut Scene| {
+                                number += 1;
+                                let x = (number % 100) as f32 * 0.001;
+                                scene.set_place(speck, vec3(x, 1.0, 0.0));
+                            };
+                            let with = (&mut scene, &view);
+                            frames(device, &mut card, timer, with, &mut change, &mut moved);
+                        })
+                        .expect("the card is there");
+                        // Shadows have changed.
+                        other.paint(&mut scene, &view);
+                        let [one, many] = &mut processor;
+                        for _ in 0..2 {
+                            // One thread takes long for many pixels.
+                            if width < 1000 {
+                                let start = Instant::now();
+                                other.paint_with(&mut scene, &view, 1);
+                                one.add(since(start));
+                            }
+                            let start = Instant::now();
+                            other.paint(&mut scene, &view);
+                            many.add(since(start));
+                        }
+                    }
+                    let [commands, on_card, whole] = &same.0;
+                    let [again, shadows, _] = &moved.0;
+                    let [one, many] = &processor;
+                    println!(
+                        "{name:8} {what:18}  {commands:25}  {on_card:21}  {whole:21}  {again:21}  {shadows:21}  {one:21}  {many}"
+                    );
+                }
+            }
+            println!("nvidia-smi: {}", watch.since(begin));
+        }
+    }
+}
+
 #[cfg(feature = "gpu")]
 fn card() {
     println!("scene    frame     calls shadow  triangles      bytes  textures MB    ms");
@@ -200,8 +347,11 @@ fn card() {}
 
 fn main() {
     let only = std::env::args().nth(1);
-    if only.as_deref() == Some("card") {
-        return card();
+    match only.as_deref() {
+        Some("card") => return card(),
+        #[cfg(feature = "gpu")]
+        Some("driver") => return driver::scenes(std::env::args().nth(2).as_deref()),
+        _ => {}
     }
     println!("scene       size  quality  threads  picture  with shadows");
     for (name, scene) in scenes::ALL {
@@ -209,11 +359,7 @@ fn main() {
             continue;
         }
         let (mut scene, mut view) = scene();
-        for (what, quality) in [
-            ("low", Quality::LOW),
-            ("medium", Quality::MEDIUM),
-            ("high", Quality::HIGH),
-        ] {
+        for (what, quality) in QUALITIES {
             view.quality = quality;
             for threads in [1, 4] {
                 let mut painter = Painter::new();

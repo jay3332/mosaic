@@ -125,7 +125,7 @@ fn write(place: &Path, text: &str) -> Result<(), Failure> {
 }
 
 /// Why there are no declarations.
-fn failure(problem: Problem) -> Failure {
+pub(crate) fn failure(problem: Problem) -> Failure {
     let mut message = problem.message;
     if let Some(place) = &problem.place {
         message.push_str(&format!(", in line {} of `{}`", place.line, place.path));

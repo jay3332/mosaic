@@ -115,7 +115,7 @@ component A { Text("a") state b = 1 }
 ---
 func f() { let a = raw 1px }
 ---
-component A { B(c: if d { raw 1px } else { 2px }) }
+component A { B(c: if d { 2px + raw 1px } else { 2px }) }
 ---
 component A { B(c: raw raw 1px) }
 ---

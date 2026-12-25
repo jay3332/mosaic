@@ -316,6 +316,21 @@ impl<'a> Body<'_, 'a> {
         if self.is_out_of_place(func, given.name) {
             return Expr::new(ExprKind::Error, sig.ret, given.span);
         }
+        if let Some(value) = &this
+            && given.args.is_empty()
+            && given.children.is_none()
+            && let Some(needed) = sig.params.iter().find(|p| !p.has_default)
+        {
+            let name = ast::Ident {
+                name: sig.name,
+                span: given.name,
+            };
+            if let Some(lacks) = self.c.lacks_without_arguments(value.ty, name, &self.env) {
+                let needed = format!("`{}({}: …)` works without it", sig.name, needed.name);
+                self.report(lacks.note(needed));
+                return self.error(given.span);
+            }
+        }
         let has_self = sig.this.is_some();
         let callee = Callee {
             defaults: Defaults::Func(func, u32::from(has_self)),
@@ -653,6 +668,7 @@ impl<'a> Body<'_, 'a> {
         let mut sig = self.c.case_sig(id, case);
         let mut known = known;
         known.resize(sig.generics.len(), None);
+        let mut void = 0;
         // `.ok()` for a `Result<void, E>`: a part without a value isn't given.
         if let Some(want) = want {
             let below = self.c.below_optionals(want);
@@ -664,6 +680,10 @@ impl<'a> Body<'_, 'a> {
                 let types = self.c.subst_all(&types, &args, None);
                 if types.contains(&TypeTable::VOID) {
                     known = found;
+                    let bits = types.iter().take(64).enumerate();
+                    void = bits.fold(0, |all, (i, ty)| {
+                        all | u64::from(*ty == TypeTable::VOID) << i
+                    });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
                     sig = Rc::new(Sig {
@@ -700,7 +720,7 @@ impl<'a> Body<'_, 'a> {
             sig,
             known,
             this: None,
-            defaults: Defaults::None,
+            defaults: Defaults::Case(id, case, void),
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);
