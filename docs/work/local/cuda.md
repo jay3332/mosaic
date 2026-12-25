@@ -109,7 +109,7 @@ All runs on the card were before `local/nvidia` was taken in at 14:52 UTC. This 
 passed GitHub's `Try`, with clippy:
 
 - Linux, 15:27 UTC: `mosaic_shader`, `mosaic_compute`, `mosaic_gpu` and `mosaic_c`, also the tests that run the text for CUDA as C++ on the processor.
-- macOS, 15:05 UTC, before the shared branch was taken in: `mosaic_shader` and `mosaic_compute`, with Metal and Apple's OpenGL.
+- macOS, 15:09 UTC, before the shared branch was taken in: `mosaic_shader` and `mosaic_compute`, with Metal and Apple's OpenGL.
 
 The tests on the card wait for a build.
 
