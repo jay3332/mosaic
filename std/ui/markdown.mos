@@ -536,6 +536,25 @@ test "notes and tags are views" {
   expect !view.text.contains("other")
 }
 
+/// How wide a `Markdown` is that has as much room as it wants.
+component Wide {
+  property text: string
+  state width = 0px
+  Column {
+    Row {
+      Column(max_width: 280px, on resize(size) => width = size.width) { Markdown(text) }
+    }
+    if width > 0px && width < 100px { Text("narrow") }
+  }
+}
+
+test "a bubble is as wide as its words" {
+  expect (render Wide("Hi") at (600px, 800px)).text.contains("narrow")
+  expect !(render Wide("Hi, how are you, and what is there to eat?") at (600px, 800px)).text.contains(
+    "narrow",
+  )
+}
+
 test "a text that is still being written can be shown" {
   let text = "# a\n- b\n  ```c\n  d\n\n|e|f|\n|-|-|\n|g|\n\n> [!NOTE]\n> [h](/i) **j"
   for i in 3..text.count {

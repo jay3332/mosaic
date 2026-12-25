@@ -64,7 +64,7 @@ export component Blocks {
   } else {
     style
   }
-  Column(width: .fill) {
+  Column {
     for (i, block) in blocks.enumerated() key i {
       Column(pad_top: if let before = blocks.get(i - 1) { room(before, block, tight) } else { 0px }) {
         worn.show(block, One(block, style: worn, depth: depth))
