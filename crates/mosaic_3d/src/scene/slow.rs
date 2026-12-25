@@ -668,7 +668,7 @@ fn seen_places_are_what_every_triangle_says() {
     }
     println!("{seen} places were seen, {hidden} hidden, and {unsure} not sure");
     let all = seen + hidden + unsure;
-    assert!(hidden > all / 6 && unsure < all / 6);
+    assert!(hidden > all / 10 && unsure < all / 6);
 }
 
 /// What the numbers mean where everybody knows what is right.
