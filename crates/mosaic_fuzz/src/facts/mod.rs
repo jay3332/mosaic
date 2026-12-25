@@ -15,6 +15,7 @@ pub mod judge;
 mod known;
 mod places;
 mod stmt;
+mod views;
 mod write;
 
 use std::fmt;
@@ -110,6 +111,12 @@ ways! {
     traits,
     /// `clamp` gets a number that is none, and has only one end.
     clamps,
+    /// The code of `exit` runs once more when its view leaves, because the `if` around it doesn't hold any more.
+    exits,
+    /// A handler changes a state and then reads a `let` of the view, which is evaluated only now.
+    view_names,
+    /// The handler of `disappear` changes a state in the middle of an update, before what follows it in the same block.
+    disappearing,
 }
 
 /// The program of a seed, with only these ways.

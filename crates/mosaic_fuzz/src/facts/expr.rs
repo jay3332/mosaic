@@ -292,7 +292,7 @@ impl Writer {
     }
 
     /// The text of such a test, whether it needs parentheses, and whether it says the opposite.
-    fn tested(&mut self, focus: usize) -> (String, bool, bool) {
+    pub fn tested(&mut self, focus: usize) -> (String, bool, bool) {
         let ty = self.types[self.foci[focus].ty];
         let this = ty.subject(&self.foci[focus].place.text);
         let write = |n: Option<i64>| n.map(|n| ty.literal(n));

@@ -90,8 +90,8 @@ pub(super) struct Writer {
     pub kept: BTreeSet<usize>,
     pub grows: bool,
     needed: BTreeSet<usize>,
-    declared: String,
-    members: String,
+    pub declared: String,
+    pub members: String,
     pub asks: Vec<Asked>,
     names: u32,
     pub indent: usize,
@@ -135,6 +135,10 @@ const SHARED: &[(&str, &str)] = &[
     (
         "ran(",
         "func ran(act: () -> void) -> int? needs { } { act(); return none }\n",
+    ),
+    (
+        "Runs(",
+        "component Runs {\n  event ready()\n  mount { ready() }\n  Text(\"\")\n}\n",
     ),
     (
         "shop",
@@ -622,6 +626,16 @@ impl Writer {
             None => "int".to_string(),
         };
         let is_service = self.home == Home::State && self.rng.chance(35);
+        let views = if self.home == Home::State && !is_service {
+            self.views()
+        } else {
+            String::new()
+        };
+        let root = if views.is_empty() {
+            "  Text(\"\")\n".to_string()
+        } else {
+            format!("  Column {{\n{views}    Text(\"\")\n  }}\n")
+        };
         let (mut outer, mut inner) = (String::new(), String::new());
         let mut starts = Vec::new();
         for var in self.vars.clone() {
@@ -690,7 +704,7 @@ impl Writer {
                  component App {{\n  property a: int\n  property b: int\n  consume store\n  mount {{ let _ = {call}store.work(a, b) }}\n  Text(\"\")\n}}\n"
             ),
             Home::State => format!(
-                "component App {{\n  property a: int\n  property b: int\n  consume clock, shop\n{outer}  {start}func work() -> {result} {{\n{inner}{lines}{end}  }}\n  mount {{ let _ = {call}work() }}\n  Text(\"\")\n}}\n"
+                "component App {{\n  property a: int\n  property b: int\n  consume clock, shop\n{outer}  {start}func work() -> {result} {{\n{inner}{lines}{end}  }}\n  mount {{ let _ = {call}work() }}\n{root}}}\n"
             ),
         };
         for (i, (a, b)) in inputs.into_iter().enumerate() {

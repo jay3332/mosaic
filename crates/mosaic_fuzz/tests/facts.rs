@@ -29,7 +29,7 @@ fn folder() -> PathBuf {
 
 /// Something that the checker still gets wrong.
 struct Open {
-    /// The number of the finding in `docs/work/findings/chapter-4.md`.
+    /// The number of the finding in `docs/work/findings/chapter-4.md`, or `-` if it has none.
     number: String,
     /// In `open.txt`, the way in which random programs come upon it, if they do.
     note: String,

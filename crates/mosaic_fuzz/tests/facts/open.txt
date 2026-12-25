@@ -1,7 +1,7 @@
 What the checker still gets wrong about refinement types: it accepts these programs, and each of them makes a value that isn't in its
 type. Behind the number of the finding in docs/work/findings/chapter-4.md stands the way in which random programs come upon it, as in
 `Ways` of src/facts/mod.rs. Whoever corrects one takes out its programs, and with the last program of a way the random programs of
-tests/facts.rs have that way too.
+tests/facts.rs have that way too. A `-` stands for the number of what was found later than the findings.
 
 === 4.1 same_expression
 type Small = int where self < 10
@@ -318,3 +318,62 @@ test "0" { let _ = f(5) }
 type Never = int where self >= 5 && self <= 3
 func f(n: int) -> Never = Never.clamp(n)
 test "0" { let _ = f(4) }
+
+=== - exits
+type Small = int where self < 10
+func leaving(it: Small) -> Transition = .fade
+component App {
+  state left = 5
+  Column {
+    if left < 10 { Text("few", exit: leaving(left)) }
+    Button(on click => { left = 100 }) { "Refill" }
+  }
+}
+test "0" { (render App()).find(.button, "Refill").click() }
+
+=== - exits
+type Some = List<int> where self.count >= 1
+func leaving(it: Some) -> Transition = Transition(offset_x: it[0] * 1px)
+component App {
+  state rows = [1]
+  computed shown = rows
+  Column {
+    if shown.count == 0 { Text("nothing") } else { Text("some", exit: leaving(shown)) }
+    Button(on click => { rows = [] }) { "Clear" }
+  }
+}
+test "0" { (render App()).find(.button, "Clear").click() }
+
+=== - view_names
+type Small = int where self < 10
+component App {
+  state left = 5
+  state said = 0
+  Column {
+    if left < 10 {
+      let few: Small = left
+      Button(on click => { left = 100; said = few }) { "Refill" }
+    }
+    Text("$said")
+  }
+}
+test "0" { (render App()).find(.button, "Refill").click() }
+
+=== - disappearing
+type Small = int where self < 10
+component Few {
+  property left: Small
+  Text("$left")
+}
+component App {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open { Text("open", on disappear => { left = 100 }) }
+      Few(left: left)
+    }
+    Button(on click => { is_open = false; left = 6 }) { "Close" }
+  }
+}
+test "0" { (render App()).find(.button, "Close").click() }
