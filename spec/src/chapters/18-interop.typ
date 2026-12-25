@@ -69,7 +69,7 @@ The first three are lists of paths, relative to the package. A table with the na
 #error-rule("extern.library")[The library, or something that is declared for it, can't be found. This is reported when the program is built for a target.]
 #error-rule("extern.target")[The app names a target that the language doesn't have, or is built for one, and a call of the function can be reached there.]
 
-"Can be reached" is decided by following all calls from the app. Code is left out if it only runs when a comparison of `system.platform()` with a string has another result than it has on this target: blocks of an `if` or a `match`, and the right side of `&&` and `||`. So one function can use a different library on each target:
+"Can be reached" is decided by following all calls from the app. A call of a function of a trait counts as a call of all its implementations. Code is left out if it only runs when a comparison of `system.platform()` with a string has another result than it has on this target: blocks of an `if` or a `match`, and the right side of `&&` and `||`. So one function can use a different library on each target:
 
 ```mosaic-part
 func beep() needs { system } {
@@ -88,7 +88,7 @@ A foreign function is called like any other. Its arguments are evaluated from le
 - `pure` is a promise of the author: for identical arguments the results are identical, and nothing else can be observed. An implementation may call such a function again, or leave out a call. Proofs use nothing else about it.
 - `out x: T` is a parameter of the foreign function that points to a place for a `T`. In Mosaic it isn't a parameter but a part of the result: with a result type $R$ and `out` parameters of the types $T_1 … T_n$, the call has the type `(R, T1, …, Tn)`, without $R$ if this is `void`. A single part isn't a tuple. The place holds zeros before the call.
 
-#error-rule("extern.out")[`out` is used in a language other than `c`, or for a type that isn't a number, `bool`, `char`, a handle, an optional handle, or a struct of the block.]
+#error-rule("extern.out")[`out` is used in a language other than `c`, or for a type that isn't a number, a dimension, `bool`, `char`, `Color`, a handle, an optional handle, or a struct of the block.]
 
 `const` declares a value of the library. It is read once, at its first use, and never changes for the program.
 
@@ -126,7 +126,7 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
   [`Color`], [`uint32_t`, `0xRRGGBBAA`], [number, the same], [`u32`, the same],
   [`string`], [`const char *`, UTF-8 with a zero at the end], [string], [`&str`; as a result also `String`],
   [`Bytes`], [`const uint8_t *`, then a count], [`Uint8Array`], [`&[u8]`; `Vec<u8>`],
-  [`List<T>`], [for numbers: `const T *`, then a count], [array], [`&[T]`; `Vec<T>`],
+  [`List<T>`], [for numbers and dimensions: `const T *`, then a count], [array], [`&[T]`; `Vec<T>`],
   [`Map<K, V>` `Set<T>`], [no], [`Map` `Set`], [no],
   [tuple], [no], [array], [tuple],
   [struct], [a struct of the block], [object with the names of the fields], [a struct of the block],
@@ -142,8 +142,9 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
 - In C, `Bytes` and lists can only be arguments, because a result has one part.
 - A dimension is the number that is stored for it: milliseconds for `Duration`, 0.5 for `50%`.
 - A refinement type crosses like its base.
-- Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers and `bool`; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
-- A `struct` in an extern block has the name, the fields and the order of fields of the foreign one. Its fields have types from this table. In Mosaic it is like any other struct.
+- Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers, dimensions and `bool`, but no handles; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
+- A `struct` in an extern block has the name, the fields and the order of fields of the foreign one. Its fields have types from this table. In Mosaic it is like any other struct. It has no type parameters, and a struct with type arguments can't cross the border.
+- A function value is a parameter or a result, as #sec("interop-threads") says, and not a part of a list, a struct or another function type. A `Result` is only the result of a function.
 
 #error-rule("extern.type")[A signature, constant or field in an extern block, or a property or event of a platform view, has a type that can't cross the border to the other language, or a function that isn't `pure` gives one that would have to be. Functions in an extern block have no type parameters.]
 #error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, and fields have the same names, types and order. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
@@ -245,7 +246,7 @@ Without `measure`, the content of the view is 0 by 0, and its size comes from it
 On a target without an `impl`, and always in a `terminal`, a platform view is an empty box with its label.
 
 #error-rule("platform.target", severity: "warning")[The app names a target for which a platform view has no `impl`, and a call of it can be reached. `terminal` isn't reported.]
-#error-rule("platform.impl")[The name after `impl` isn't a target, or there are two for one target.]
+#error-rule("platform.impl")[The name after `impl` isn't a target or is `terminal`, or there are two for one target.]
 #error-rule("platform.name")[A property has the name of a universal argument, or a property and an event have the same name.]
 
 In tests and in pictures made by tools, it is an empty box with its label too. For a spec, its content can have any size.

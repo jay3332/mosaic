@@ -288,9 +288,10 @@ right and that somebody can decide in a minute.
   `page/`. What each function gives stands at the end.
 - `tests/hostile.rs`: types without an end, circles, links that lead out, enormous files, texts that try to end the block, and declarations with random
   mistakes.
-- Real packages aren't in the repository. `MOSAIC_BIND_PROJECT=some/folder cargo test -p mosaic_bind` takes all that `some/folder/node_modules` has,
-  and `MOSAIC_BIND_ONLY=leaflet,three` some of them. A page needs `NODE_PATH="$(npm root -g)"` with `playwright`. With
-  `MOSAIC_BIND_TYPESCRIPT=path/of/typescript`, before version 7, the reader is compared with TypeScript's own for each file.
+- Real packages aren't in the repository: `npm ci` in `tests/packages` gets those that the tests use, and `MOSAIC_BIND_PROJECT=some/folder` names
+  another folder, whose `node_modules` the tests take then. `whole_packages` looks at all that is there, and at some of it with
+  `MOSAIC_BIND_ONLY=leaflet,three`. A page needs `NODE_PATH="$(npm root -g)"` with `playwright`. The reader is compared with TypeScript's own
+  for each file; `MOSAIC_BIND_TYPESCRIPT` names another TypeScript, before version 7.
 - `whole_headers` lets the compilers judge everything in the headers that the system has. `real_headers` in `src/c/tests.rs` compares what was
   read with what they know: sizes, offsets, values. Both take only a few of the lines in `tests/c/headers.txt`, and `other_systems` a few
   headers with the compilers for ARM and Windows. `MOSAIC_BIND_HEADER=all` takes all of them, which needs minutes, and `=openssl` those

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{dump, parse::parse};
+use crate::left_out::left_out;
 
 /// All files with declarations in a folder.
 fn declarations(folder: &Path, out: &mut Vec<PathBuf>) {
@@ -23,17 +24,18 @@ fn declarations(folder: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every declaration, member and type in all files of a project, against the package `typescript`:
-/// `MOSAIC_BIND_PROJECT=some/folder MOSAIC_BIND_TYPESCRIPT=some/node_modules/typescript`.
+/// Every declaration, member and type in all files of a project, against the package `typescript`. Both are in `tests/packages` after `npm ci`,
+/// or `MOSAIC_BIND_PROJECT=some/folder MOSAIC_BIND_TYPESCRIPT=some/node_modules/typescript` names others.
 #[test]
 fn as_typescript_does() {
-    let folder = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from);
-    let typescript = std::env::var_os("MOSAIC_BIND_TYPESCRIPT");
-    let (Some(folder), Some(typescript)) = (folder, typescript) else {
-        return eprintln!(
-            "not tested: `MOSAIC_BIND_PROJECT` is a folder with packages, `MOSAIC_BIND_TYPESCRIPT` the package `typescript`"
-        );
-    };
+    let named = |name| std::env::var_os(name).map(PathBuf::from);
+    let folder = named("MOSAIC_BIND_PROJECT")
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/packages"));
+    let typescript =
+        named("MOSAIC_BIND_TYPESCRIPT").unwrap_or_else(|| folder.join("node_modules/typescript"));
+    if !typescript.is_dir() {
+        return left_out("nobody has called `npm ci` in `tests/packages`");
+    }
     let mut files = Vec::new();
     declarations(&folder.join("node_modules"), &mut files);
     files.sort();
