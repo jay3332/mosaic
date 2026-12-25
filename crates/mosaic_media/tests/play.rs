@@ -201,6 +201,26 @@ fn a_short_sound_can_be_ended() {
 }
 
 #[test]
+fn a_sound_that_comes_after_the_device_was_closed_is_left_out() {
+    let (sound, memory, ..) = desk();
+    let bytes = file(RATE, (0..4000).map(|at| tone(at, RATE)));
+    let slow = Source::new("slow", move || {
+        std::thread::sleep(Duration::from_millis(400));
+        Ok(Box::new(Arc::clone(&bytes)) as Box<dyn Input>)
+    });
+    sound.play(&slow, How::default());
+    memory.hear(6 * RATE as usize);
+    wait(|| !memory.is_open());
+    std::thread::sleep(Duration::from_millis(600));
+    // It isn't heard together with the next one either.
+    let click = part("click", RATE, 80, 2000);
+    sound.play(&click, How::default());
+    let heard = memory.hear(3000);
+    assert!(error(&heard[..1800], 80) < 1e-4);
+    assert_eq!(heard[2000..], [[0.0; 2]; 1000]);
+}
+
+#[test]
 fn a_long_one_plays_to_its_end() {
     let (_sound, memory, mut player, news) = desk();
     player.play(track(5, part("long", RATE, 0, 200_000)), Duration::ZERO);
