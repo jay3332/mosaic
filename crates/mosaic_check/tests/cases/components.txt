@@ -410,8 +410,9 @@ component A {
   page(description: "B")
   Text("x")
 }
-component B { page(titel: "x", "y", color: 1, title: 2, title: "z")  "x" }
-service C { page(title: "x") }
+component B { page(titel: "x", "y", color: 1, listed: 2, listed: true)  "x" }
+component C { page(title: "x", titel: "y")  "x" }
+service D { page(title: "x") }
 >> syntax.misplaced 7:13 `page`: a service has no place on the screen, so this belongs in a component
 >>   note: A service has `property`, `state`, `computed`, `consume`, `watch`, `mount` and `func`.
 
