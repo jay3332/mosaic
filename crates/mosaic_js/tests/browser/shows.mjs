@@ -69,16 +69,18 @@ const treeOf = async page => {
     reach: id => cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }).catch(() => {}), focus: id => cdp.send('DOM.focus', { backendNodeId: id }),
   };
 };
+/** Items that have no name but the one that is written for them. What is in them is read by itself. */
+const UNNAMED = ['list_item', 'table_row'];
 /** The same from the others. They say which role and label an element has, and the rest is in its attributes. */
 const treeByElements = page => {
-  const items = async () => {
+  const items = async (tries = 5) => {
     const found = await page.evaluate(() => {
       const out = [], all = window.seen = [], boxOf = from => { const { x, y, width, height } = from.getBoundingClientRect(); return [x, y, width, height].map(v => Math.round(v * 10) / 10) };
       const visit = (n, isDisabled) => {
         if (n.nodeType === 3) {
           const range = document.createRange();
           range.selectNodeContents(n);
-          if (n.data.trim() && getComputedStyle(n.parentNode).visibility === 'visible') all.push(n.parentNode), out.push([null, n.data, {}, boxOf(range)]);
+          if ((n.data.trim() || n.data && n.parentNode.closest('.tx')) && getComputedStyle(n.parentNode).visibility === 'visible') all.push(n.parentNode), out.push([null, n.data, {}, boxOf(range)]);
         }
         if (n.nodeType !== 1 || n.ariaHidden === 'true' || n.inert || /^(SCRIPT|STYLE)$/.test(n.tagName) || getComputedStyle(n).display === 'none') return;
         const of = name => n.getAttribute('aria-' + name), states = {}, set = (name, value) => { if (value !== null && value !== undefined) states[name] = String(value) };
@@ -89,23 +91,32 @@ const treeByElements = page => {
         // Nothing else can have a role.
         if (!/^(DIV|SPAN|P|I|BR)$/.test(n.tagName) || n.hasAttribute('role')) {
           const value = of('valuetext') ?? of('valuenow') ?? (/^(INPUT|TEXTAREA)$/.test(n.tagName) ? n.value : '');
-          if (getComputedStyle(n).visibility === 'visible') all.push(n), out.push([n, value, states, boxOf(n), of('description') || '']);
+          if (getComputedStyle(n).visibility === 'visible') all.push(n), out.push([n, value, states, boxOf(n), of('description') || '', of('label') || of('labelledby') ? '' : n.textContent]);
         }
         n.childNodes.forEach(c => visit(c, isDisabled));
       };
       visit(document.body, false);
       return out;
     });
-    const said = await page.said(found.map(([element]) => element).filter(element => element));
-    return found.map(([element, value, states, box, about], id) => {
+    let said;
+    try {
+      said = await page.said(found.map(([element]) => element).filter(element => element));
+    } catch (error) {
+      // Something went away in between.
+      if (!tries || !/stale element/.test(error)) throw error;
+      return items(tries - 1);
+    }
+    return found.map(([element, value, states, box, about, content], id) => {
       if (!element) return { id, box, role: 'text', name: value, value: '', states };
-      const [kind, name] = said.shift(), role = kind in ROLES ? ROLES[kind] : kind;
+      const [kind, label] = said.shift(), role = kind in ROLES ? ROLES[kind] : kind;
+      // Engines don't agree on these. Safari gives a cell no name, and Firefox a row all that is in it.
+      const name = UNNAMED.includes(role) && content ? '' : role === 'cell' && content ? label || content : label;
       return { id, box, role, name, value: role === 'image' || role === 'group' ? about : value, states };
     }).filter(({ role }) => role);
   };
   return {
     items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: () => ({}),
-    textOf: id => page.evaluate(`(${TEXT_OF}).call(seen[${id}])`),
+    textOf: id => page.evaluate(`id => (${TEXT_OF}).call(seen[id])`, id),
     reach: id => page.evaluate(id => seen[id].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), id), focus: id => page.evaluate(id => seen[id].focus(), id),
   };
 };
@@ -117,7 +128,7 @@ const session = async (browser, address, [width, height]) => {
   /** Until nothing moves and no frame is needed. */
   const rest = async () => {
     await page.waitForTimeout(60);
-    await page.evaluate(() => Promise.race([Promise.allSettled(document.getAnimations().map(a => a.finished)), new Promise(done => setTimeout(done, 1500))]));
+    await page.evaluate(() => Promise.race([Promise.allSettled(document.getAnimations().map(a => a.finished)), new Promise(done => setTimeout(done, 1500))]).then(() => {}));
     await page.waitForTimeout(60);
   };
   const find = async words => {

@@ -78,7 +78,7 @@ const pageOf = async ({ get, post }, { viewport: { width, height } }) => {
     async evaluate(f, ...args) {
       const [value, error, wrong] = await post('/execute/async', {
         script: 'const args = [...arguments], done = args.pop(), end = (value, error) => done([value ?? null, error, (top.wrong || []).splice(0)]);'
-          + `Promise.resolve().then(() => (${f})(...args)).then(value => end(value, null), error => end(null, String(error?.stack || error)))`, args,
+          + `Promise.resolve().then(() => (${f})(...args)).then(value => end(value, null), error => end(null, error + '\\n' + (error?.stack || '')))`, args,
       });
       for (const text of wrong) heard.pageerror?.(text);
       if (error) throw Error(error);
