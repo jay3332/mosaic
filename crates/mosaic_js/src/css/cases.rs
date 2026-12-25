@@ -212,7 +212,7 @@ mod tests {
     use mosaic_abi::Interaction;
     use mosaic_ir::style::Widths;
 
-    use super::super::when::{Fact, choices};
+    use super::super::when::Fact;
     use super::*;
 
     /// Some that exclude each other, some that follow from others, and some that have nothing to do with the rest.
@@ -269,11 +269,14 @@ mod tests {
                 .map(|case| (*case, Some(what(&|i| case.is_on(i)) == wanted)))
                 .collect();
             let short = all.short(&rows);
-            for (row, can_be) in choices(&whens).into_iter().enumerate() {
-                if !can_be {
+            for row in 0..1_usize << whens.len() {
+                let on = |i: usize| row >> i & 1 == 1;
+                let holds = whens.iter().enumerate();
+                let holds = holds.map(|(i, when)| if on(i) { when.clone() } else { when.not() });
+                let holds: Vec<When> = holds.collect();
+                if !can_meet(&holds) {
                     continue;
                 }
-                let on = |i: usize| row >> i & 1 == 1;
                 let state = Case {
                     on: row as u128,
                     off: !row as u128 & 0x7f,
@@ -284,15 +287,6 @@ mod tests {
                     assert_eq!(what(&|i| case.is_on(i)), what(&on), "{things:?} {row:b}");
                 }
                 // The short condition holds in the same states.
-                let holds: Vec<When> = (0..whens.len())
-                    .map(|i| {
-                        if on(i) {
-                            whens[i].clone()
-                        } else {
-                            whens[i].not()
-                        }
-                    })
-                    .collect();
                 let is_wanted = can_meet(holds.iter().chain([&short]));
                 assert_eq!(
                     is_wanted,
