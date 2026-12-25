@@ -1,6 +1,6 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 14:29 UTC
+Updated: 2026-12-25 14:55 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
@@ -55,7 +55,7 @@ What the new tests found, all corrected:
 - Two tests expected too much: the same byte from both painters, and a tenth of the triangles where a quarter is right.
 
 ## Numbers
-Before (`74892b6a`) and now, in turns, the middle of all rounds; Xeon w5-2465X, others used the computer too.
+Before (`490fa1e2`) and now, in turns, the middle of all rounds, on a Xeon w5-2465X. Measured under limits, times vary.
 
 - **Paint on the processor**, `speed` with 6 threads for the program (`calm`), 3 rounds: with one thread all 24 numbers are from 4 % less to 6 % more, with four threads they vary by 20 % in both directions.
 - **What this crate needs for a frame on a card**, `speed card`, 11 rounds, in ms, when nothing changes and when something moves: 1,024 boxes 0.314 and 0.416, now 0.313 and 0.421; 10,000 boxes 5.58 and 6.89, now 5.26 and 6.36; fire, smoke and an arm 0.161 and 0.160, now 0.149 and 0.148. The boxes have 307,200 triangles in the picture and the shadows instead of 2,076,672. The first picture of something took up to 3 ms longer, because all smaller meshes were made at once; now each is made when it is needed (not measured yet).
