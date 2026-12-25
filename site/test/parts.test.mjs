@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { missing } from '../lib/content.mjs';
-import { highlighter } from '../lib/highlight.mjs';
+import { highlighter, lines } from '../lib/highlight.mjs';
 import { icons } from '../lib/icons.mjs';
 import { inlines, parse, plain } from '../lib/markdown.mjs';
 import { html, markdown } from '../lib/render.mjs';
@@ -79,4 +79,10 @@ test('every icon of the library is read', () => {
   const one = '  /// remove, throw away\n  const trash: IconData = IconData("trash", path: "M3 6h18")\n';
   assert.deepEqual(icons(`export extend IconData {\n${one}}`), [{ name: 'trash', words: 'remove, throw away', path: 'M3 6h18' }]);
   assert.throws(() => icons(`${one}  const other: IconData = made("other")\n`), /1 of them/);
+});
+
+test('each line of a program is an element of its own that knows its indent', () => {
+  assert.equal(lines('a\n  <i class=k>b</i>\n\n                c'), '<span class=l0>a\n</span><span class=l2>  <i class=k>b</i>\n</span><span class=l0>\n</span><span class=l12>                c\n</span>');
+  // Texts and notes can go over several lines, and are closed and opened again.
+  assert.equal(lines('<i class=s>"a\n b"</i>'), '<span class=l0><i class=s>"a</i>\n</span><span class=l0><i class=s> b"</i>\n</span>');
 });

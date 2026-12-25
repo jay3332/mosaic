@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { escape } from './highlight.mjs';
+import { escape, lines } from './highlight.mjs';
 import { strip } from './pieces.mjs';
 import { looks, same } from './pictures.mjs';
 
@@ -13,10 +13,10 @@ const POSTER = ['web, macos, windows,', 'linux, ios, android,', 'terminal'];
 export function landing({ root, command, repository, highlight, href, picture }) {
   const folder = join(root, 'site/programs');
   const program = name => readFileSync(join(folder, `${name}.mos`), 'utf8').trimEnd().split('\n');
-  const color = lines => highlight(lines.join('\n'), 'mosaic').split('\n');
+  const color = rows => highlight(rows.join('\n'), 'mosaic').split('\n');
   /** Lines that go on under their own beginning where the window is too narrow for them. */
   const line = (html, indent) => `<span class=l${Math.min(6, indent)}>${html}\n</span>`;
-  const code = lines => lines.map(html => line(html, html.length - html.trimStart().length)).join('');
+  const code = rows => lines(rows.join('\n'));
 
   const invite = program('invite');
   const promised = invite.findIndex(text => text.trim() === 'spec {');
@@ -36,7 +36,7 @@ export function landing({ root, command, repository, highlight, href, picture })
   const themed = readFileSync(join(root, 'site/previews/src/base.mos'), 'utf8');
   const themes = /^\/\/! themes (.*)$/m.exec(themed)[1].split(' ');
   const orchard = /^theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].split('\n');
-  const lines = readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length;
+  const count = readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length;
 
   const corner = `<svg class="corner" viewBox="0 .24 2 2.76" preserveAspectRatio="xMidYMax slice" aria-hidden=true><path class=green d="M-1-1l2 2v1l-2-2z"/><path class=cyan d="M3-1L1 1v1l2-2zM-1 0l2 2v1l-2-2z"/><path class=indigo d="M3 0L1 2v1l2-2z"/><path class=joint d="M-1-1l2 2 2-2M-1 0l2 2 2-2M-1 1l2 2 2-2M1 1v2"/></svg>`;
   const go = (path, words, quiet = '') => `<a class="go${quiet}" href="${href(path)}">${words}</a>`;
@@ -76,7 +76,7 @@ ${strip()}
 ${POSTER.map(text => `  ${text}`).join('\n')}
 }</pre>
 <div class=says>
-<p>These are pictures of one program with ${lines} lines, in a window, on a phone and in a terminal. How alike it looks is your choice: <code>.native</code> follows each system, <code>.balanced</code> keeps your look, and <code>.exact</code> keeps every pixel.</p>
+<p>These are pictures of one program with ${count} lines, in a window, on a phone and in a terminal. How alike it looks is your choice: <code>.native</code> follows each system, <code>.balanced</code> keeps your look, and <code>.exact</code> keeps every pixel.</p>
 <p class=acts>${go('examples/dashboard', 'Read this program')}</p></div>
 <figure class=window>${picture('shots/dashboard', 'A dashboard with a side bar, three numbers with small curves, a chart of the revenue in two years, a ring with the seats of each plan, and the beginning of a table', 1.25)}</figure>
 <figure class=phone>${picture('shots/dashboard-phone', 'The same dashboard on a phone: the side bar has become a button, and everything stands below each other', 1.25)}</figure>
