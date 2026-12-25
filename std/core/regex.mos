@@ -592,7 +592,7 @@ enum Sign {
 /// The most steps of a pattern.
 const most_steps: int = 20000
 /// How much is prepared: the product of the steps of a pattern and the entries of a table.
-const most_prepared: int = 10000
+const most_prepared: int = 500
 /// The most brackets inside of each other.
 const most_depth: int = 200
 
@@ -1153,7 +1153,8 @@ struct Kinds {
     for (i, set) in sets.enumerated() {
       var is_in = set.words & (if is_word { 1 } else { 2 }) != 0
       for r in 0..<set.ranges.count / 2 {
-        if code >= set.ranges[2 * r] && code <= set.ranges[2 * r + 1] { is_in = true }
+        if is_in { break }
+        is_in = code >= set.ranges[2 * r] && code <= set.ranges[2 * r + 1]
       }
       if is_in != set.is_negated { signature.push(i + 1) }
     }
@@ -1185,15 +1186,25 @@ func other_cases(low: int, high: int) -> List<int> {
   // All together have no others.
   if low <= 0x41 && high >= 0x1e943 { return out }
   for i in 0..<cased.count / 2 {
-    for code in max(low, cased[2 * i])..min(high, cased[2 * i + 1]) {
-      let c = char.from_code(code) ?? ' '
-      for other in [c.upper(), c.lower(), c.upper().lower()] {
+    let (first, last) = (max(low, cased[2 * i]), min(high, cased[2 * i + 1]))
+    if cased[2 * i] > high { break }
+    for way in 0..2 {
+      for code in first..last {
+        let c = char.from_code(code) ?? ' '
+        let other = if way == 0 { c.upper() } else if way == 1 { c.lower() } else { c.upper().lower() }
         // The small ı without a dot is another letter than i.
-        if other != c && code != 0x131 { out.append([other.code, other.code]) }
+        if other == c || code == 0x131 { continue }
+        if out.last == other.code - 1 {
+          out[out.count - 1] = other.code
+        } else {
+          out.append([other.code, other.code])
+        }
       }
     }
   }
-  for same in same_letters.split(" ") {
+  for (i, same) in same_letters.split(" ").enumerated() {
+    // The first two are all that have letters of ASCII.
+    if i == 2 && high < 128 { break }
     if same.chars().any(c => c.code >= low && c.code <= high) {
       for c in same { out.append([c.code, c.code]) }
     }
