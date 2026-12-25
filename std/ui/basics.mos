@@ -216,8 +216,11 @@ export component Avatar {
     let edge = Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.press)])
     Image(picture, label: name, size: diameter, radius: radius.full, fit: .cover, shadow: edge)
   } else {
+    // Where a control is one line, so are two letters.
+    let is_line = control.height < 20px && diameter < 48px
     Box(
-      size: diameter,
+      width: if is_line { 32px } else { diameter },
+      height: if is_line { 16px } else { diameter },
       radius: radius.full,
       align: .center,
       role: .image,

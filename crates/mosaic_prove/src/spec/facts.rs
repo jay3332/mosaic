@@ -7,7 +7,7 @@ use mosaic_solver::{Formula, Rational, Term};
 
 use super::nodes::Which;
 use crate::answer::Side;
-use crate::boxes::NodeId;
+use crate::boxes::{Child, NodeId};
 use crate::exec::Machine;
 use crate::math::{is_false, is_true};
 use crate::scene::Foreign;
@@ -205,6 +205,8 @@ impl Machine<'_> {
             if node.parent.is_none() && node.kind != NodeKind::Layer {
                 all.push(self.g.root_has_its_height(NodeId(index)));
             }
+            all.push(self.passed_leaves_width(NodeId(index)));
+            all.push(self.passed_leaves_height(NodeId(index)));
         }
         for index in 0..self.scene.nodes.len() {
             let id = NodeId(index as u32);
@@ -218,41 +220,117 @@ impl Machine<'_> {
                     let within = cx.le(&(from - &slack), &own.0) & cx.le(&own.1, &(to + &slack));
                     all.push(!self.g.there(id) | free | within);
                 }
-                all.push(!self.g.there(id) | self.leaves_room(id));
             }
         }
         Formula::and(all)
     }
 
-    /// The least width of a view that is passed is no more than what the views around it have left for it, also where they would become wider
-    /// for its sake. If they leave nothing, it is 0 wide.
-    fn leaves_room(&mut self, id: NodeId) -> Formula {
-        let own = self.g.contribution(id, false);
+    /// Whether whoever uses the component is responsible for everything that this child stands for.
+    fn is_passed(&self, child: &Child) -> bool {
+        let node = |id: NodeId| self.scene.nodes[id.0 as usize].foreign == Foreign::Passed;
+        let own = match child {
+            Child::One(id) => return node(*id) && self.g.node(*id).kind != NodeKind::Platform,
+            Child::Rest(rest) => &self.g.rest(*rest).like,
+        };
+        own.iter()
+            .all(|(id, _)| node(*id) && self.g.node(*id).kind != NodeKind::Platform)
+    }
+
+    /// Where something with a height is passed into a view, everything around it fits up to the next view that scrolls. Without it, the
+    /// component has to see to that by itself.
+    fn passed_leaves_height(&mut self, parent: NodeId) -> Formula {
+        let children = self.g.inside(parent);
+        let is_beside = matches!(self.g.node(parent).kind, NodeKind::Row | NodeKind::Box);
+        let mut counts = Vec::new();
+        for child in children {
+            if !self.is_passed(&child) {
+                continue;
+            }
+            counts.push(match child {
+                Child::One(id) if is_beside => self.g.there(id) & self.g.height(id).gt(0),
+                // Elsewhere, even an empty one makes a gap or a line.
+                Child::One(id) => self.g.there(id),
+                Child::Rest(rest) => self.g.rest(rest).count.gt(0),
+            });
+        }
+        let counts = Formula::or(counts) & self.g.there(parent);
+        if is_false(&counts) {
+            return Formula::TRUE;
+        }
+        let mut all = Vec::new();
+        let mut at = Some(parent);
+        while let Some(around) = at {
+            for child in self.g.inside(around) {
+                if let Child::One(id) = child {
+                    let own = self.span(id, false);
+                    let (_, to, free) = self.room_in(around, id, false);
+                    let within = self.g.cx.le(&own.1, &to);
+                    all.push(!self.g.there(id) | free | within);
+                }
+            }
+            if matches!(self.g.node(around).kind, NodeKind::Scroll | NodeKind::Layer) {
+                break;
+            }
+            at = self.g.node(around).parent;
+        }
+        Formula::and(all.into_iter().map(|fits| !&counts | fits))
+    }
+
+    /// What is passed into a view needs no more width than the views around it have left for it, also where they would become wider for its
+    /// sake. If they leave nothing, it needs none.
+    fn passed_leaves_width(&mut self, parent: NodeId) -> Formula {
+        let children = self.g.inside(parent);
+        let own = children.iter().filter(|c| !self.is_passed(c));
+        let own: Vec<Child> = own.copied().collect();
+        if own.len() == children.len() {
+            return Formula::TRUE;
+        }
+        let there = self.g.there(parent);
+        let mut all = Vec::new();
+        for shrunk in [true, false] {
+            all.extend(self.passed_leaves(parent, &children, &own, shrunk));
+        }
+        Formula::and(all.into_iter().map(|fits| !&there | fits))
+    }
+
+    /// All children of a view need no more width than there is, or than its own ones need, in it and in the views around it.
+    fn passed_leaves(
+        &mut self,
+        parent: NodeId,
+        children: &[Child],
+        own: &[Child],
+        shrunk: bool,
+    ) -> Vec<Formula> {
         let slack = Rational::new(1, 64);
         let mut all = Vec::new();
-        // What the views in between add on both sides.
-        let mut frames = Term::zero();
-        let mut inner = id;
-        while let Some(around) = self.g.node(inner).parent {
+        // The needs with and without what is passed, and what the views around add to both.
+        let (mut whole, mut least) = (Term::zero(), Term::zero());
+        let (mut inner, mut at) = (None, Some(parent));
+        while let Some(around) = at {
             let style = self.g.style(around);
             let kind = self.g.node(around).kind;
             let scrolls = kind == NodeKind::Scroll && style.axis.only() != Some(&Axis::Vertical);
             if scrolls || matches!(kind, NodeKind::Grid | NodeKind::Custom) {
                 break;
             }
-            let others = self.g.need_beside(inner);
-            if inner != id || !others.as_constant().is_some_and(|n| n.is_zero()) {
-                let room = self.g.room_x(around) - others - &frames;
-                let room = self.g.cx.positive(room);
-                all.push(self.g.cx.le(&own, &(room + &slack)));
+            if let Some(inner) = inner {
+                let others = self.g.need_beside(inner, shrunk);
+                (whole, least) = (whole + &others, least + others);
+            } else {
+                whole = self.g.need_inside(around, children, shrunk);
+                least = self.g.need_inside(around, own, shrunk);
             }
+            let room = self.g.room_x(around);
+            let most = self.g.cx.max([room, least.clone()]);
+            all.push(self.g.cx.le(&whole, &(most + &slack)));
             if kind == NodeKind::Layer {
                 break;
             }
-            frames = frames + style.inset_x();
-            inner = around;
+            let frame = style.inset_x();
+            (whole, least) = (whole + &frame, least + frame);
+            (inner, at) = (Some(around), self.g.node(around).parent);
         }
-        Formula::and(all)
+        all
     }
 
     /// Where the content box of `around` starts and ends for a view, and whether it scrolls that way, so that nothing is outside.

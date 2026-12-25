@@ -297,10 +297,9 @@ impl Shell {
         self.caret = caret.map(|(at, size)| {
             // Carets are thin, and end up at the end of a cell if there is no other place.
             let column = ((at.x + 0.75) / CELL_WIDTH).floor() as i32;
-            (
-                column,
-                ((at.y + size.height / 2.0) / CELL_HEIGHT).floor() as i32,
-            )
+            // As views are: half a cell more is still the same line.
+            let middle = (at.y + size.height / 2.0) / CELL_HEIGHT;
+            (column, (middle - 1.0 / 64.0).floor() as i32)
         });
     }
 
@@ -397,6 +396,9 @@ mod tests {
         };
         assert_eq!(at(0.0, 0.0), Some((0, 0)));
         assert_eq!(at(24.0, 32.0), Some((3, 2)));
+        // Between two lines, where the field is in the upper one.
+        assert_eq!(at(8.0, 40.0), Some((1, 2)));
+        assert_eq!(at(8.0, 41.0), Some((1, 3)));
         // At the end of a field, where it was moved to the left by its own width.
         assert_eq!(at(30.5, 32.0), Some((3, 2)));
     }

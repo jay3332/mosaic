@@ -63,8 +63,14 @@ pub(crate) fn similar<'n>(name: &str, known: impl IntoIterator<Item = &'n str>) 
 
 /// Whether a name occurs in a text.
 pub(crate) fn has_word(text: &str, word: &str) -> bool {
+    words(text, word).next().is_some()
+}
+
+/// Where a name occurs in a text.
+pub(crate) fn words(text: &str, word: &str) -> impl Iterator<Item = usize> {
     let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    text.match_indices(word).any(|(at, _)| {
-        !text[..at].ends_with(is_part) && !text[at + word.len()..].starts_with(is_part)
+    let found = text.match_indices(word).map(|(at, _)| at);
+    found.filter(move |at| {
+        !text[..*at].ends_with(is_part) && !text[at + word.len()..].starts_with(is_part)
     })
 }

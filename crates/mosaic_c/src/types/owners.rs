@@ -206,6 +206,7 @@ impl Cx<'_> {
                     | Op::Pack
                     | Op::Unpack
                     | Op::Show
+                    | Op::Tell
                     | Op::Decode
             ) =>
             {

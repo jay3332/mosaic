@@ -44,6 +44,9 @@ const MOST_REASONS: usize = 4;
 /// The most parts into which a statement is taken apart.
 const MOST_PARTS: usize = 200;
 
+/// All parts of a statement together may take as many steps as this many that are too hard.
+const HARD_PARTS: u64 = 8;
+
 /// How hard to try, and what else is known.
 #[derive(Clone)]
 pub struct Options {
@@ -535,9 +538,23 @@ impl<'p> Prover<'p> {
         let mut steps = 0;
         let mut is_too_hard = false;
         let mut is_wrong = false;
-        // Many small questions are easier than a large one.
-        for part in parts_of(&goal) {
-            match cx.prove(&part) {
+        // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
+        let mut parts = parts_of(&goal);
+        parts.retain(|part| match cx.prove_near(part) {
+            Some(proof) => {
+                steps += proof.len();
+                false
+            }
+            None => true,
+        });
+        let most = self.options.steps.saturating_mul(HARD_PARTS);
+        let end = cx.solver.steps_taken().saturating_add(most);
+        for part in parts {
+            if cx.solver.steps_taken() >= end {
+                is_too_hard = true;
+                break;
+            }
+            match cx.prove_with_all(&part) {
                 Outcome::Unsat(proof) => steps += proof.len(),
                 Outcome::Unknown(_) => is_too_hard = true,
                 Outcome::Sat(_) => {

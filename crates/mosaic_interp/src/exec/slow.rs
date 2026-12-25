@@ -209,12 +209,14 @@ impl Runtime {
                     })),
                 )
             }
-            Op::Block { d, block, hops } => {
+            Op::Block {
+                d,
+                block,
+                hops,
+                is_view,
+            } => {
                 let home = here().out(hops).clone();
-                let value = if self.program.comps[home.plan.comp].blocks[block]
-                    .params
-                    .is_empty()
-                {
+                let value = if is_view {
                     Value::View(Rc::new(View::Block(Block {
                         block,
                         scope: home,
