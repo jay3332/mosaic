@@ -399,7 +399,7 @@ impl Runtime {
     }
 
     /// Whether a window has dark colors.
-    pub(crate) fn is_dark(&self, window: u32) -> bool {
+    pub(crate) fn is_dark_in(&self, window: u32) -> bool {
         self.windows[window as usize].around.dark
     }
 

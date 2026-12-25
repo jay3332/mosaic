@@ -234,7 +234,7 @@ Ranking is by measurable things only: contrast, alignment (how few different edg
 
 ## Servers
 
-- `mosaic mcp` has the tools `check`, `fix`, `render` (returns an image), `tree`, `try`, `apps`, `state`, `log`, `diff`, `why`, `explore`, `docs`, `outline`, `icons`, `test`, `prove`, and the skills as resources. `render`, `tree`, `try` and `why` also take [a program that is running](#a-program-that-is-running). Descriptions are short, because they are in every request.
+- `mosaic mcp` has the tools `check`, `fix`, `render` (returns an image), `tree`, `try`, `apps`, `state`, `log`, `diff`, `why`, `explore`, `docs`, `outline`, `icons`, `test`, `prove`, and the skills as resources. `render`, `tree`, `try` and `why` also take [a program that is running](#a-program-that-is-running). `render` and `tree` take the name of a test as `test`. Descriptions are short, because they are in every request.
 - `mosaic lsp` has diagnostics while typing, fixes, completion (including `.implied` members, arguments, tokens with color swatches, icons with pictures), hover (also on the words of the language), signatures, definitions, references, rename, symbols, semantic colors, inlay hints for types, folding, formatting, and a live preview.
 - Both keep the program checked in memory, so an answer after an edit takes milliseconds.
 - **Which project** `mosaic mcp` serves: the folder behind it; else the one that the program for agents names in a variable; else the one where it was started. Some start the server of a plugin in the plugin's folder. Then the first whole path in a call decides, and the repository around it is the project from then on.

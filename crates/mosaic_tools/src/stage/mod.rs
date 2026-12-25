@@ -104,7 +104,7 @@ pub use tree::{More, Tree, TreeLine};
 pub use trying::{Attempt, Changes, Moved, Part, Step, Steps, Told, Tried, ViewChange};
 
 use self::outside::Known;
-use self::tested::Part;
+use self::tested::Section;
 use crate::answer::{Answer, Failure};
 use crate::live::{self, Journal, Origin};
 use crate::report::View;
@@ -308,12 +308,12 @@ impl Stage {
     }
 
     /// Where the component is that is meant of a test, in the window of the session.
-    fn part(&mut self) -> Option<Part> {
+    fn part(&mut self) -> Option<Section> {
         match &self.play.subject {
             Subject::Test {
                 inside: Some(inside),
                 ..
-            } => Part::of(&mut self.session, &self.play.sources, inside),
+            } => Section::of(&mut self.session, &self.play.sources, inside),
             _ => None,
         }
     }

@@ -116,7 +116,8 @@ fn find(workspace: &Workspace, files: &[FileId], test: &str) -> Result<(FileId, 
     let all = tests(workspace, files);
     let mut found: Vec<_> = all.iter().filter(|(_, name)| *name == test).collect();
     if let [(_, _), _, ..] = found[..] {
-        let places: Vec<_> = found.iter().map(|(file, _)| format!("`{}`", path(*file)));
+        let places = found.iter().map(|(file, _)| format!("`{}`", path(*file)));
+        let places: Vec<_> = places.collect();
         let failure = Failure::usage(format!("several tests of {of} are called `{test}`"));
         return Err(failure.hint(format!("Name the file too: {}.", places.join(", "))));
     }
@@ -126,7 +127,6 @@ fn find(workspace: &Workspace, files: &[FileId], test: &str) -> Result<(FileId, 
     if let [(file, name)] = found[..] {
         return Ok((*file, (*name).to_owned()));
     }
-    let names = |some: &[&(FileId, &str)]| some.iter().map(|(_, name)| *name).collect::<Vec<_>>();
     if !found.is_empty() {
         let failure = Failure::usage(format!("several tests of {of} have `{test}` in their name"));
         return Err(failure.hint(format!("Name one: {}.", test::listed(&names(&found)))));
@@ -144,6 +144,10 @@ fn find(workspace: &Workspace, files: &[FileId], test: &str) -> Result<(FileId, 
         &names(&all.iter().collect::<Vec<_>>()),
         test,
     ))
+}
+
+fn names<'a>(tests: &[&(FileId, &'a str)]) -> Vec<&'a str> {
+    tests.iter().map(|(_, name)| *name).collect()
 }
 
 /// Says no to what would be another test: the test itself says what its components get.
@@ -246,7 +250,7 @@ pub(super) fn nothing(play: &Play, trap: Option<&Trap>, sources: &SourceMap) -> 
 
 /// What is shown of a window: a component in it.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Part {
+pub(super) struct Section {
     pub view: NodeId,
     /// Where it is in the window, in whole px.
     x: f32,
@@ -255,7 +259,7 @@ pub(super) struct Part {
     pub height: f32,
 }
 
-impl Part {
+impl Section {
     /// The first component with this name of this file that can be seen in the window of a session.
     pub fn of(
         session: &mut Session,

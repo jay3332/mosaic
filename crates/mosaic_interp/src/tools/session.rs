@@ -662,7 +662,7 @@ impl Session {
 
     /// Whether the window has dark colors, because the person prefers them or a test has asked for them.
     pub fn is_dark(&self) -> bool {
-        self.runtime.is_dark(self.window)
+        self.runtime.is_dark_in(self.window)
     }
 
     /// Where the `router` of the program is: `/message/1`. Nothing if it doesn't use it.
