@@ -887,9 +887,9 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 2. **Large tables** (medium): `Table` makes all rows. Lazy rows, a head that stays, arrow keys. No new syntax.
 3. **`UnsavedChanges(when: changed, on save => …)`** (small): asks before a window closes or a route changes. Browsers show only their own question.
 4. **Real files** (medium): `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
-5. **Notifications** (small): `at:` a time, `to:` a route. A timer on a phone needs it.
+5. **Notifications** (small): `at:` a time. A timer on a phone needs it. Buttons, answers and `to:` a route are designed in [`asks-the-system.md`](asks-the-system.md).
 6. **Arrow keys by place in a `.both` group** (small): Down in a grid of photos goes to the next one sideways today. One paragraph in chapter 13.
-7. **The text size that the user has chosen** (medium): a cell `text_scale` that `font.*` and `control.*` follow, `given text_scale in 1..2` in proofs, and shells that read it.
+7. **The text size that the user has chosen** (medium): [designed](asks-the-system.md#the-color-and-the-text-size-of-the-user), as one line in an `app`.
 8. **Languages** (large): on the board as `languages`. The texts of `std/ui` belong to it, and `language()` isn't a cell yet.
 
 **Then**
