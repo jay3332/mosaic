@@ -1,0 +1,63 @@
+Each file begins behind a line with its path, and ends before the next one.
+// file: posts/2026/rice.md
+---
+title: Rice that never sticks
+day: 2026-12-25
+tags: [food, "slow, very"]
+picture: ../pot.jpg
+---
+
+# Rice that never sticks
+
+Wash it. After that, [beans](../beans.md#cooking "Beans") and [more](<../a%20b.md?x=1#y>) are easy.
+
+![A pot](../pot.jpg) ![The best](<../50% off %231.jpg>) ![The best](../50%25%20off%20%231.jpg) ![From the web](https://example.com/pot.jpg)
+
+[here](rice.md) [there](./../2026/../beans.md) [web](https://example.com/beans.md) [none](peas.md) [out](../../../beans.md) [root](/beans.md) [page][b]
+`[code](../beans.md)` ![Again][pot]
+
+[b]: ../beans.md
+[pot]: ../pot.jpg
+// file: posts/a b.md
+Beans *and* [rice][r]
+===
+
+    code
+
+[r]: 2026/rice.md
+// file: posts/beans.md
+---
+title: 2026
+draft: true
+---
+# Beans
+
+## Cooking
+// file: posts/empty.md
+// file: posts/no heading.md
+#hashtag
+
+# Later
+// file: posts/pot.jpg
+a pot
+// file: posts/50% off #1.jpg
+another pot
+// file: posts/notes.txt
+No text for a page
+// file: more/2025/a.md
+---
+next: more/2026
+---
+A
+// file: more/2026/b.md
+---
+title: B
+next: more/2025
+---
+B ![A pot](../pot.jpg)
+// file: more/pot.jpg
+a pot
+// file: more/a.json
+{ "name": "a", "next": "b" }
+// file: more/b.json
+{ "name": "b", "next": "a", "photo": "pot.jpg" }
