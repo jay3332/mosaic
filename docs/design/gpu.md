@@ -91,29 +91,38 @@ kernel tone_map(pixel: Pixel, exposure: float32) -> Pixel {
 
 ## In finished programs
 
-What `mosaic build` makes of kernels and of `Scene3D`, natively and for the web. `pixel` and effects are built already. Nothing here is, except where it says so.
-A program does the same as in the interpreter: that goes before everything else. One without a kernel for a card and without a scene stays the same to the byte. Then come size and speed, and then how little the generators have to change.
+What `mosaic build` makes of kernels and of `Scene3D`, natively and for the web. It has built `pixel` and effects before; of this section, nothing is built.
+A program does the same as in the interpreter: that goes before everything else. One without kernels in works and without a scene stays the same to the byte. Then come size and speed, and then how little the generators have to change.
 
 ### Kernels
 
 **Which ones.** A kernel gets to a card if it says `impl gpu` and a work uses it: `await in_background(() => …)`. In a turn, `over` runs on the processor and gives its list at once. So a program shows what is in it, and where `impl gpu` can't work, the checker says why.
-Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because cards round in another way. The parser knows neither `impl gpu` without a body nor `within` yet (step 4).
+Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because cards round in another way. The parser knows neither `impl gpu` without a body nor `within` yet (step 3).
 
-**A work is the kernels that it begins with, and what is left.** A pass, `mosaic_ir::chain`, takes each `over` out of a work whose arguments are known at the call: what the work reads, constants, results of earlier ones, and arithmetic with these that can't stop. It ends at the first thing that isn't such a step.
+**A work with kernels becomes an async function.** Both generators can write those, with `await` in loops, branches and arguments. A pass at the end of `mosaic_ir`, `works`, makes one of each work that gets to an `over` by plain calls. All others stay what `in_background` makes of them.
 
 ```mosaic
 total = await in_background(() => {
-  let light = tone.over(blur.over(pixels), exposure)      // two steps: on another thread, or on the card
-  return light.filter(l => l.is_bright).count             // what is left: in the turn in which the value arrives
+  var light = photo.map(p => p.light)               // in a turn of its own, like a work without kernels
+  for _ in 0..<20 {
+    light = tone.over(blur.over(light), exposure)   // waits here: for another thread, or for the card
+  }
+  return light.filter(l => l > 0.5).count           // in the turn in which the value arrives
 })
 ```
 
-Both generators run the steps outside of the program's turns, and give their results to what is left. So every work runs: one without kernels is nothing but "what is left", and one of kernels alone has nothing left. When works get threads of their own (step 11 of [cores.md](cores.md#19-order-of-building)), what is left moves there too.
-A step touches only numbers. If a function of it makes a list or a text, prints, reads a list of lists or calls itself, it stays with what is left, because memory, lines and the depth of calls belong to the program's thread.
+It begins with `await in_background(() => {})`. That gives it the turn, and in a test the time that the `TestClock` says. `over`s that use each other's results are one *chain*. A chain is an async function too, with nothing in it but `over`, so a generator that doesn't know chains still makes a right program: it computes them in the turn.
+These stay in the turn of the work:
+- `over` in a lambda, or in a computed value that isn't known when the work starts. A `for` waits, `map` doesn't.
+- A kernel that does more than compute with numbers: one that makes a list or a text, prints, reads a list of lists, or calls itself. Memory and the depth of calls belong to the thread of the program.
+- All kernels of a work that prints, because its lines appear together.
+
+An argument that can stop ends the chain before it if a kernel in there can stop too. So the first stop is that of the interpreter.
+When works have threads of their own (step 11 of [cores.md](cores.md#19-order-of-building)), native programs don't need this pass: `over` waits there for the same chain. Pages always need it, because they never wait in a turn.
 
 **Kernels in a row become one.** `b.over(a.over(xs))` is one loop over `b(a(x))` if nothing else reads the list in between, neither has other versions, and at most one of them can stop. Otherwise another item could stop first. This needs no card and helps in turns too: six kernels over 1.7 million pixels took 19 ms instead of 51 with `-O2`, and 5.7 instead of 46 with AVX2.
 
-**Natively**, a work is what an async function of a C library is today: a block, `run` on another thread, `done` in a turn. `mosaic_c` writes a constant for each kernel: its loop for a part of a list, how many words an item has, and the text for the card of this system.
+**Natively**, a chain is what an async function of a C library is today: a block with all that it needs, `run` on another thread, `done` in a turn. Its first 0.2 ms run in the turn, so that a short list needs no thread: 4,000 chains over 64 items took 0.5 ms, and with a thread for each 70 to 83. In tests, all of it runs in the turn. `mosaic_c` writes a constant for each kernel: its loop for a part of a list, how many words an item has, and the text for the card of this system.
 
 | | Place | In the program | What the library gets more |
 |---|---|---|---|
@@ -124,16 +133,16 @@ A step touches only numbers. If a function of it makes a list or a text, prints,
 
 A thread of `mosaic_rt`, "kernels", owns the card with a device of its own. It waits for the card, so nobody has to ask again, and a window, a terminal and a program without either work in the same way. The processor computes until the card is open, and whenever it is faster or there is no card.
 - *Opening.* If a card paints the windows, the thread opens its device before they change over to that card. Otherwise it does so when the kernels have run for as long as opening takes.
-- *Nobody waits any more.* The thread looks at a flag between two pieces of 6 ms. Nothing arrives, and what is left never runs.
-- *A stop.* A card only says that an item stopped. The processor computes the steps again, finds the first one that stops and its first item, and calls the kernel with it in the turn in which the value would have come: the same code, message and place. If nothing stops there, that is the result, because only cards count the rounds of loops.
+- *Nobody waits any more.* The thread looks at a flag between two pieces of 6 ms. Nothing arrives, and the work doesn't go on.
+- *A stop.* A card only says that an item stopped. The processor computes the chain again, finds the first kernel that stops and its first item, and calls the kernel with it in the turn in which the list would have come: the same code, message and place. If nothing stops there, that is the result, because only cards count the rounds of loops.
 - *A lost card.* `mosaic_compute` makes the lists again, on the card or on the processor.
 - *The end.* The program tells the thread to close the card, waits for at most 1 s, and then ends without the driver's own cleaning up (`_exit`).
 
-**Lists.** In C, a list whose items have only fields with 32 bits is what a card reads, so it is sent as it lies there. Others are written word by word (step 7). In a page, each `List` of numbers or of structs of numbers becomes one typed array, by its type (step 12 of `cores.md`): a kernel over a million structs then takes 31 ms on the processor instead of 224.
-**What stays on the card.** Between two steps there is no list, so nothing comes back. Between two works the thread keeps what it has sent and got, as one more owner of these lists. Whoever changes one of them gets a copy, as always, and nothing else in the program pays. It gives a list up when nobody else has it, and all of them after a second without work. For loops around kernels, a later pass finds lists that only kernels read.
+**Lists.** In C, a list whose items have only fields with 32 bits is what a card reads, so it is sent as it lies there. Others are written word by word (step 6). In a page, each `List` of numbers or of structs of numbers becomes one typed array, by its type (step 12 of `cores.md`): a kernel over a million structs then takes 31 ms on the processor instead of 224.
+**What stays on the card.** Inside of a chain there are no lists, so nothing comes back. Between two chains the thread keeps what it has sent and got, as one more owner of these lists. Whoever changes one of them gets a copy, as always, and nothing else in the program pays. It gives a list up when nobody else has it, and all of them after a second without work. Later, a loop with nothing in it but a chain goes to the card as a whole.
 **What was learned about speed** isn't kept. A kernel is measured while it runs, and a try on the card never costs more than the card could have saved until then.
 
-**In pages**, `yield* chain(…)` runs the loops in slices of 8 ms. If the first slice shows that the rest takes longer than 30 ms, WebGPU gets the work. A slice goes on with a message, because timers and frames stand still while another tab is in front. A page without WebGPU stays with the loops. A lost card starts the work again: nobody has seen anything of it.
+**In pages**, `yield* chain(…)` runs the loops in slices of 8 ms. If the first slice shows that the rest takes longer than 30 ms, WebGPU gets the work. A slice goes on with a message, because timers and frames stand still while another tab is in front. A page without WebGPU stays with the loops. A lost card starts the chain again: nobody has seen anything of it.
 
 **While developing**, 1,000 items of each list are computed on the processor too, and a difference that `verify` doesn't allow stops the program with the kernel, the item and both values. `MOSAIC_KERNELS=processor`, `card` or `both` is for tests: `both` compares every item. `mosaic run` and `mosaic test` compute the references, which is what a kernel means.
 
@@ -157,7 +166,7 @@ Two designs were made independently. Where they differed or measured something e
 | Chosen | Why | Not chosen |
 |---|---|---|
 | `impl gpu` decides | The text shows what a program contains, and nobody wonders why a kernel stays on the processor | Every kernel that can |
-| Kernels at the beginning, and what is left | Right for every work from the first step on, with one mechanism. In C, by hand: 120 works, stops in both halves, lists that change meanwhile, no race and no leak | Only works of nothing but kernels: `.count` behind one would be `unsupported`. Or `over` that waits inside of any work: it needs step 11 of `cores.md`, or holds up the window |
+| A work with kernels becomes an async function | Kernels can stand anywhere in it, and both generators write such functions already. In C, by hand: 150 works, 60 of them left at each of their waits, and stops. All right, and nothing left behind | Only the kernels that a work begins with, as the first draft had it: about 1 kB less for each work, and nothing for one that makes its list first. `over` that simply waits: a page can't, and a window stands still until works have threads |
 | Vulkan alone on Linux and Windows | One text for each system. Compiling a new kernel held up no picture | OpenGL, where each new kernel held one up for 38 to 302 ms. HLSL: Windows has Vulkan |
 | The card is opened before the windows are painted with one | Opened later, it held up a picture of OpenGL for 103 to 225 ms, 6 of 6 times | Always at the first need: 100 MB less for programs that never compute much |
 | It is closed before the program ends | With OpenGL and Vulkan open in one process, 10 of 10 programs were aborted at their end, and none of 8 that closed it or used `_exit` | Leaving it to the driver |
@@ -169,22 +178,22 @@ Two designs were made independently. Where they differed or measured something e
 
 ### Steps
 
-After each one everything works. Lines are estimates without tests, first those in new files, then those in files that are there. *Cloud* and *Mac* own the files by the board. Whoever changes `mosaic.h` first takes `MOS_INTERFACE` 20.
+After each one everything works. Lines are estimates without tests, first those in new files, then those in files that are there. *Cloud* and *Mac* own the files by the board, *ours* are those of the eighth machine. Whoever changes `mosaic.h` first takes `MOS_INTERFACE` 20.
+All of it begins after `in_background` in both generators, which `local/background-3` is building.
 
 | | Then this works | Files and lines | Whose files |
 |---|---|---|---|
-| 1 | Every `in_background`, natively and in pages, in a turn of its own. Needs `local/background-2` | `mosaic_c`: `code/work.rs` 170 new; `code/task.rs`, `code/expr.rs`, `runtime/{inst,test}.c` 95. `mosaic_js`: `code/work.rs` 60 new; `code/tasks.rs`, `runtime/src/{task,watch,test}.js` 75 | Cloud |
-| 2 | Kernels don't hold up a window or a page any more | `mosaic_ir/src/chain.rs` 260 new. `mosaic_c`: `code/chain.rs`, `runtime/{include/mosaic/kernel.h,src/chain.c}` 270 new; `code/kernel.rs`, `base.{h,c}` 64. `mosaic_js`: `code/chain.rs`, `runtime/src/chain.js` 180 new | Cloud, `mosaic_ir` Mac |
-| 3 | Kernels in a row are one. Can be built at any time | `mosaic_ir/src/opt/fuse.rs` 350 new; `opt.rs` 10 | Mac |
-| 4 | `impl gpu` and `within` can be written | `mosaic_syntax`, `mosaic_check/src/kernels.rs`, `mosaic_ir`, `mosaic_prove`, `editors` 330; chapter 17 | Mac, `mosaic_prove` cloud |
-| 5 | Native programs compute on the card. Needs 2, 4, `local/vulkan` and `local/effects-6` | `mosaic_rt/src/kernels.rs` 280 new; its `Cargo.toml` and `stop.rs`, `mosaic.h`, `mosaic_c/src/whole/{card,library}.rs`, `code/chain.rs` 130; `mosaic_shell/src/gpu.rs`, `mosaic_ir/src/card.rs` 30; `mosaic_compute` 120 | Cloud, Mac, `mosaic_compute` ours |
-| 6 | Pages do, with lists of numbers and colors | `mosaic_compute/web/webgpu.js`, only moved; `runtime/src/chain.js` 110; `mosaic_js/src/{output,code/chain}.rs` 50 | Ours, cloud |
-| 7 | Items with `uint8`, `bool` and enums get to the card | `mosaic_c/src/code/chain.rs` 80; `mosaic_compute` 60 | Cloud, ours |
-| 8 | A list is sent once for many works | `mosaic_rt/src/kernels.rs` 80; `chain.js` 30 | Cloud |
-| 9 | Pages are fast with lists of structs, on the processor and on the card | `mosaic_js` with its runtime, large: step 12 of `cores.md`, with structs | Cloud |
-| 10 | Native programs show scenes. Needs `local/space` | `mosaic_c/src/views/numbers.rs`, `mosaic_rt/src/space.rs` 280 new; `views/{nodes,style}.rs`, `whole/library.rs`, `mosaic_rt/src/{scene_api,convert,events}.rs`, `mosaic.h` 170 | Cloud |
-| 11 | Pages show them | `mosaic_space_web` (a new crate), `runtime/src/space.js`, `mosaic_js/src/code/view/numbers.rs` 570 new; `css/{form,layout,web}.rs`, `code/view/element.rs` 100; `mosaic_tools/src/build/web.rs` 60 | Ours, cloud, tools the seventh |
-| 12 | The card of the window paints them: step 6 of `space.md` | `mosaic_space`, `mosaic_gpu`, `mosaic_shell/src/gpu.rs` | Ours, Mac |
-| 13 | The first picture is in the page, and browsers without WebGL 2 have scenes | `build/web.rs`, `space.js`, `mosaic_js/src/first` 250 | The seventh, ours, cloud |
+| 1 | Kernels don't hold up a window or a page any more | `mosaic_ir/src/works.rs` 350 new. `mosaic_c`: `code/chain.rs`, `runtime/{include/mosaic/kernel.h,src/chain.c}` 290 new; `code/{function,kernel}.rs`, `base.{h,c}` 60. `mosaic_js`: `code/chain.rs`, `runtime/src/chain.js` 150 new; `code/mod.rs`, `runtime.rs` 10 | Mac, cloud |
+| 2 | Kernels in a row are one. Can be built at any time | `mosaic_ir/src/opt/fuse.rs` 350 new; `opt.rs` 10 | Mac |
+| 3 | `impl gpu` and `within` can be written | `mosaic_syntax`, `mosaic_check/src/kernels.rs`, `mosaic_ir`, `mosaic_prove`, `editors` 330; chapter 17 | Mac, `mosaic_prove` cloud |
+| 4 | Native programs compute on the card. Needs 1, 3, `local/vulkan` and `local/effects-6` | `mosaic_rt/src/kernels.rs` 280 new; its `Cargo.toml` and `stop.rs`, `mosaic.h`, `mosaic_c/src/whole/{card,library}.rs`, `code/chain.rs` 130; `mosaic_shell/src/gpu.rs`, `mosaic_ir/src/card.rs` 30; `mosaic_compute` 120 | Cloud, Mac, `mosaic_compute` ours |
+| 5 | Pages do, with lists of numbers and colors | `mosaic_compute/web/webgpu.js`, only moved; `runtime/src/chain.js` 110; `mosaic_js/src/{output,code/chain}.rs` 50 | Ours, cloud |
+| 6 | Items with `uint8`, `bool` and enums get to the card | `mosaic_c/src/code/chain.rs` 80; `mosaic_compute` 60 | Cloud, ours |
+| 7 | A list is sent once for many chains | `mosaic_rt/src/kernels.rs` 80; `chain.js` 30 | Cloud |
+| 8 | Pages are fast with lists of structs, on the processor and on the card | `mosaic_js` with its runtime, large: step 12 of `cores.md`, with structs | Cloud |
+| 9 | Native programs show scenes. Needs `local/space` | `mosaic_c/src/views/numbers.rs`, `mosaic_rt/src/space.rs` 280 new; `views/{nodes,style}.rs`, `whole/library.rs`, `mosaic_rt/src/{scene_api,convert,events}.rs`, `mosaic.h` 170 | Cloud |
+| 10 | Pages show them | `mosaic_space_web` (a new crate), `runtime/src/space.js`, `mosaic_js/src/code/view/numbers.rs` 570 new; `css/{form,layout,web}.rs`, `code/view/element.rs` 100; `mosaic_tools/src/build/web.rs` 60 | Ours, cloud, tools the seventh |
+| 11 | The card of the window paints them: step 6 of `space.md` | `mosaic_space`, `mosaic_gpu`, `mosaic_shell/src/gpu.rs` | Ours, Mac |
+| 12 | The first picture is in the page, and browsers without WebGL 2 have scenes | `build/web.rs`, `space.js`, `mosaic_js/src/first` 250 | The seventh, ours, cloud |
 
-Later: loops around kernels stay on the card (after step 11 of `cores.md`; `ports/fluid` is the measure), `impl cuda`, Android, and models that the build has read already.
+Later: loops that stay on the card as a whole (`ports/fluid` is the measure), `impl cuda`, Android, and models that the build has read already.
