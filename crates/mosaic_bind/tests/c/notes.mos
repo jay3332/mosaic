@@ -11,6 +11,15 @@ export extern c "./notes.h" link "notes" {
   // one, and can give the same again. With `close:`, it would be freed twice.
   type NotesList = "notes_list*"
 
+  /// Names that only comments have, and functions that seem to end something.
+  type NotesDesk = "notes_desk*" close: notes_close_desk
+
+  type NotesShelf = "notes_shelf*" close: notes_shelf_unref
+
+  // Check: What closes a `NotesParcel`? `notes_parcel_free` seems to, but it takes a pointer to the handle.
+  // Without `close:`, nothing gives the memory back.
+  type NotesParcel = "notes_parcel*"
+
   /// One type with two names, each with a function that ends it.
   type NotesMark = "notes_mark*" close: notes_mark_free
 
@@ -157,6 +166,26 @@ export extern c "./notes.h" link "notes" {
   func notes_visit_all(book: NotesBook, visitor: NotesVisitor?, user: NotesPointer?, flags: int) -> int
 
   func notes_find(book: NotesBook, word: string, language: string? = none) -> int
+
+  // Check: Is `num_chunks` the number of bytes? Mosaic gives the number of bytes there. If each of them is
+  // more than one, others would be read beyond the end.
+  func notes_page_keep(page: NotesPage, chunk_list: Bytes) -> int
+
+  func notes_open_desk(title: string) -> NotesDesk?
+
+  // Check: Does this end the `NotesDesk` itself? Mosaic ends it with `notes_close_desk`, and nothing can be
+  // ended twice.
+  func notes_desk_vendor_release(desk: NotesDesk) -> int
+
+  func notes_close_desk(desk: NotesDesk)
+  func notes_desk_size(desk: NotesDesk, out width_return: int, out height_return: int) -> int
+  func notes_desk_grab(desk: NotesDesk, owner_events: int) -> int
+  func notes_shelf_new() -> NotesShelf?
+  func notes_shelf_add(shelf: NotesShelf, title: string) -> int
+  func notes_shelf_unref(shelf: NotesShelf)
+  func notes_parcel_new() -> NotesParcel?
+  func notes_parcel_free_address(parcel: NotesParcel)
+  func notes_parcel_unref(parcel: NotesParcel)
   func notes_mark_new() -> NotesMark?
   func notes_mark_free(it: NotesMark)
 
@@ -173,21 +202,23 @@ export extern c "string.h" {
 }
 
 // Left out:
+// - takes a pointer to memory that the caller owns: `notes_numbers`, `notes_read`, `notes_page_play`,
+//   `notes_page_digest`, `notes_desk_colors`, `notes_fill`
 // - ends a handle that Mosaic closes by itself: `notes_book_destroy_v2`, `notes_tag_free`,
 //   `notes_mark_clear_free`
-// - takes a pointer to memory that the caller owns: `notes_numbers`, `notes_read`, `notes_fill`
 // - tells how the library was built: `HAVE_NOTES_H`, `SIZEOF_NOTES`
 // - is a macro that takes arguments: `notes_each`, `notes_find_any`
 // - takes a pointer to a value that it reads and changes: `notes_count`, `notes_lock`
+// - takes a pointer, and it isn't clear to how many values: `notes_unknown`, `notes_page_encode`
+// - frees memory that Mosaic has no name for: `notes_parcel_free`, `notes_ids_free`
 // - is a part of a text for `printf`: `NOTES_PRIu64`
 // - gives a handle that may belong to somebody else, and would be closed twice: `notes_page_from_number`
 // - takes a text that has to come from the library itself: `notes_title_print`
 // - takes a pointer with a size and a number, as `fwrite` does: `notes_fwrite`
-// - takes a pointer, and it isn't clear to how many values: `notes_unknown`
 // - takes any number of arguments: `notes_say`
 // - takes something that C has and Mosaic doesn't: `notes_vsay`
 // - is deprecated: `notes_print`
 // - is only there on Windows: `notes_registry`
+// - is hidden by a macro with its name: `notes_plugin_count`
 // - gives a pointer to something other than a text: `notes_decode`
-// - frees memory that Mosaic has no name for: `notes_ids_free`
 // - takes a place for a pointer to something `const`, which is another type: `notes_page_peek`

@@ -69,6 +69,8 @@ right and that somebody can decide in a minute.
 - **Functions and constants keep their foreign names**, also `addDays`. Everybody finds them in the documentation of the library, and the
   specification has no rule for names in these blocks, because others give them.
 - **What a library has no name for, gets one like Mosaic's own**: `new_map`, `map_set_zoom` for methods, `snake_case` for parameters.
+- **A parameter without a name gets the one in its comment**, as Xlib writes them: `Display* /* display */`. Without that it is called
+  after its type, or `arg2`.
 - **Types are `UpperCamelCase`**: `Sqlite3Stmt`. If the library of Mosaic has a type with this name, the name of the package goes in front:
   `MaplibreGlMap`. A struct for C keeps its name, because the C code uses it and there is no `= "…"` for structs.
 - **`= "…"` only if it has to be there**: a name that is a word of Mosaic gets `_` at its end, as `mosaic fix` does it, and one that is there
@@ -82,7 +84,9 @@ right and that somebody can decide in a minute.
 - **`close:` for C, if one function has only this handle as its parameter and says in its name that it ends it** (`close`, `free`, `destroy`,
   `finalize`, …). Without it, memory is never given back. With a wrong one, it is given back twice, which is worse. `--close
   sqlite3=sqlite3_close_v2` decides if there are several: that one is made for languages that close things late. `--close sqlite3=` says that
-  there is none.
+  there is none. The name mustn't say more than the names of the handle and of the functions that make one: `XVendorRelease(display)`
+  gives a number, `snd_pcm_hw_free(pcm)` leaves the sound card open, and `av_packet_unref(packet)` only empties the packet next to
+  `av_packet_free(&packet)`. Then there is a doubt instead.
 - **A function that gives a handle with `close:` is only declared if it surely makes a new one**: its name has `open`, `create`, `new`,
   `copy`, … and it doesn't take another one of the kind, unless it copies. `sqlite3_db_handle(stmt)` gives the database that is open already.
   Mosaic would close it a second time.
@@ -109,7 +113,9 @@ right and that somebody can decide in a minute.
   the library, it is a `string?`. If it says nothing, it is one with a doubt.
 - `const unsigned char *` as a result is a text if the name says so (`sqlite3_column_text`), otherwise with a doubt.
 - **A pointer and a count are one parameter**: `const void *data, size_t size` is `Bytes`, `const float *values, int count` is
-  `List<float32>`. The next parameter has to be a whole number with a name like `n`, `len`, `size` or `count`.
+  `List<float32>`. The next parameter has to be a whole number with a name like `n`, `len`, `size` or `count`, and
+  mustn't be about something else: `opus_encode(pcm, frame_size)` reads two numbers for each frame of stereo sound, and
+  `snd_pcm_writei(buffer, size)` counts frames too, as the type `snd_pcm_uframes_t` says.
 - `const char *text, int length` stays as it is: a `string` and an `int`. Many libraries take `-1` for all of it, and `Bytes` would make
   texts awkward. If the length is a `size_t`, or the name says that it is data, it is `Bytes`: a wrong length would be read beyond the end.
 - **What takes two counts is left out**: `gzfwrite(buf, size, nitems, file)`, where only the product is right.
@@ -124,6 +130,7 @@ right and that somebody can decide in a minute.
   destroyed, or the function gets 0. If the comment, the declaration (`_Out_`, `access`) or a word next to it says that it is set, filled or
   stored, it is certain. So is one that a macro of the library gives as `NULL`, the length of a text that is the result, and one among
   others that are certain. Otherwise there is a doubt. With a count behind it, it is memory that the library fills.
+  So is `unsigned char *`, unless something says that it is one number: `EVP_DigestFinal_ex(ctx, md, s)` writes 64 bytes to `md`.
 - **A place for a `const` pointer is another type**, unlike a `const` pointer. It is left out.
 - **`long long *` isn't `out int64` where `int64_t` is `long`** (Linux), and nothing is where a pointer to an enum is. The C compiler refuses it.
 
@@ -199,6 +206,7 @@ right and that somebody can decide in a minute.
 ### What is left out
 
 - At the end of the file, by reason, with the first six names and how many more there are. The full list is in `Bound::library`.
+- What the parser couldn't read is there too. If a type is missing, because the header needs another one before it, a warning names the type.
 - A reason goes on from the name: "`sqlite3_exec` takes a function, which can't be given to C". It is one of few fixed texts, so that they can be
   grouped.
 - A header can declare what the installed library was built without. Only what a program uses has to be there.

@@ -22,7 +22,7 @@ const FREEING: usize = 7;
 /// Words that look like them, or that ask instead of doing it.
 const NOT_ENDING: &[&str] = &[
     "freeze", "closed", "freed", "is", "can", "get", "has", "on", "ended", "finished", "deleted",
-    "released", "later", "closest",
+    "released", "later", "closest", "should", "assert", "run", "autoptr",
 ];
 
 /// Words in the names of functions that make something, which belongs to the caller then.
@@ -455,6 +455,7 @@ impl<'h> Decide<'h> {
                 let of = tree.inner(&only.ty).map(|of| tree.bare(of));
                 of.is_some_and(|of| matches!(of.kind, Kind::Void | Kind::Char))
                     && self.key(&only.ty).is_none()
+                    && self.ended_by(known.func.name).is_none()
                     && ending(&known.words).is_some_and(|word| word < FREEING)
             }
             _ => false,
@@ -481,10 +482,12 @@ impl<'h> Decide<'h> {
             return (found.map(|func| func.name), Vec::new());
         }
         // Each function that ends something and takes this handle, with how good its name is.
-        let mut fits: Vec<(usize, bool, usize, &Known<'h>)> = Vec::new();
+        let mut fits: Vec<(bool, usize, bool, usize, &Known<'h>)> = Vec::new();
         let plain = |name: &str| name.replace('_', "").to_lowercase();
         let plain_name = plain(name);
         let mut others: Vec<&Known<'h>> = Vec::new();
+        let given_by = self.touching(key).filter(|it| self.gives(it, key));
+        let made_by: Vec<&[String]> = given_by.clone().map(|it| &it.words[..]).collect();
         for known in self.touching(key) {
             let func = known.func;
             let Some(word) = ending(&known.words) else {
@@ -511,22 +514,39 @@ impl<'h> Decide<'h> {
                 };
                 // `ASN1_TIME` and `ASN1_STRING` are one type, and each has a function.
                 let is_other = !plain(func.name).contains(&plain_name);
-                fits.push((word, is_other, func.name.len(), known));
+                let ends_more = word > 0 && says_more(&known.words, &plain_name, &made_by);
+                fits.push((ends_more, word, is_other, func.name.len(), known));
             } else if direct && func.sig.params.len() < 4 && word < FREEING || !direct && place() {
                 others.push(known);
             }
         }
-        let given_by = self.touching(key).filter(|it| self.gives(it, key));
         let ended_by = given_by.clone().find_map(|it| it.func.said.ended_by);
         if let Some(name) =
             ended_by.and_then(|name| fits.iter().find(|(.., it)| it.func.name == name))
         {
-            return (Some(name.3.func.name), Vec::new());
+            return (Some(name.4.func.name), Vec::new());
         }
         let best = fits
             .iter()
-            .min_by_key(|(word, is_other, len, _)| (*word, *is_other, *len))
-            .map(|(.., it)| it.func.name);
+            .min_by_key(|(ends_more, word, is_other, len, _)| (*ends_more, *word, *is_other, *len));
+        // `av_packet_unref(packet)` empties it, and `av_packet_free(&packet)` frees it.
+        let is_freed = |word: usize| {
+            others.iter().any(|it| {
+                it.func.sig.params.len() == 1
+                    && !says_more(&it.words, &plain_name, &made_by)
+                    && ending(&it.words).is_some_and(|other| 2 + other < word)
+            })
+        };
+        let best = best.filter(|(_, word, ..)| !is_freed(*word));
+        // `XVendorRelease(display)` gives a number, and `g_object_unref` takes any pointer.
+        let best = match best {
+            Some((false, .., it)) => Some(it.func.name),
+            Some((true, .., it)) => {
+                others.insert(0, it);
+                self.any_ending(&plain_name)
+            }
+            None => self.any_ending(&plain_name),
+        };
         let makes = |it: &&Known<'h>| has_word(&it.words, MAKING) && !has_word(&it.words, FINDING);
         if let Some(best) = best {
             // `list = curl_slist_append(list, text)` gives the same one again.
@@ -550,8 +570,13 @@ impl<'h> Decide<'h> {
             (Some(_), Some(other)) => Doubt::new(
                 format!("What closes a `{ours}`?"),
                 format!(
-                    "`{}` seems to, but it takes more than the handle. Without `close:`, nothing gives the memory back.",
-                    other.func.name
+                    "`{}` seems to, but {}. Without `close:`, nothing gives the memory back.",
+                    other.func.name,
+                    match other.func.sig.params.len() {
+                        1 if self.takes(other, key) => "its name says more than that",
+                        1 => "it takes a pointer to the handle",
+                        _ => "it takes more than the handle",
+                    }
                 ),
             ),
             (Some(maker), None) => Doubt::new(
@@ -564,6 +589,30 @@ impl<'h> Decide<'h> {
             (None, _) => return (None, Vec::new()),
         };
         (None, vec![doubt])
+    }
+
+    /// The function that ends what has this name, and takes a pointer to anything: `g_object_unref(gpointer object)`.
+    fn any_ending(&self, name: &str) -> Option<&'h str> {
+        let mut all = self.known.iter().filter(|known| {
+            let params = &known.func.sig.params;
+            let of = params.first().and_then(|param| self.tree.inner(&param.ty));
+            params.len() == 1
+                && of.is_some_and(|of| *self.tree.bare(of).kind == Kind::Void)
+                && known.words.len() > 1
+                && ending(&known.words[known.words.len() - 1..]).is_some()
+                && known.words[..known.words.len() - 1].concat() == name
+        });
+        all.next().map(|known| known.func.name)
+    }
+
+    /// The handle that a function ends, although it takes any pointer.
+    pub(super) fn ended_by(&self, name: &str) -> Option<String> {
+        let all = self.handles.iter();
+        let all = all.filter(|(key, _)| !matches!(key, Key::Text(_)));
+        let names = all
+            .filter(|(_, used)| used.close == Some(name))
+            .map(|(_, used)| &used.name);
+        names.min().cloned()
     }
 
     /// The functions that have something to do with a handle, in the order of the header.
@@ -755,17 +804,20 @@ impl<'h> Decide<'h> {
     pub(super) fn ends_if(&self, known: &Known<'h>) -> Option<Doubt> {
         let is_flag = |name: &&String| {
             let name = name.to_lowercase();
-            [
-                "free",
-                "close",
-                "autofree",
-                "autoclose",
-                "take_own",
-                "takeown",
-                "own",
-            ]
-            .iter()
-            .any(|word| name.starts_with(word))
+            let is_like = |word: &&str| name.starts_with(word);
+            // An `owner` and a `close_mode` say something else.
+            matches!(name.as_str(), "own" | "owns" | "own_it")
+                || !name.ends_with("mode")
+                    && [
+                        "free",
+                        "close",
+                        "autofree",
+                        "autoclose",
+                        "take_own",
+                        "takeown",
+                    ]
+                    .iter()
+                    .any(is_like)
         };
         let params = &known.func.sig.params;
         let numbers = params
@@ -950,6 +1002,29 @@ fn ending(parts: &[String]) -> Option<usize> {
         return None;
     }
     ENDING.iter().position(|word| has_word(parts, &[word]))
+}
+
+/// Whether the name of a function that ends something says more than the name of the handle and most of the functions that
+/// make one: `av_packet_free_side_data` leaves the packet, but `curl_easy_cleanup` belongs to `curl_easy_init`.
+fn says_more(words: &[String], handle: &str, made_by: &[&[String]]) -> bool {
+    let mut words = words.iter().enumerate().filter_map(|(i, word)| {
+        let end = ENDING
+            .iter()
+            .find(|end| word == *end || end.len() > 3 && word.contains(*end));
+        let word = end.map_or(word.clone(), |end| word.replacen(end, "", 1));
+        // The first is the name of the library.
+        // `curl_slist_free_all`
+        let is_version = matches!(word.as_str(), "ex" | "all" | "full" | "np")
+            || word.trim_start_matches('v').parse::<u8>().is_ok();
+        (i > 0 && word.len() > 1 && !is_version).then_some(word)
+    });
+    words.any(|word| {
+        let short = word.get(..5).unwrap_or(&word);
+        let is_like = |made: &String| *made == word || short.len() == 5 && made.starts_with(short);
+        let makers = made_by.iter().filter(|made| made.iter().any(is_like));
+        !handle.contains(word.as_str())
+            && (made_by.is_empty() || makers.count() * 2 < made_by.len())
+    })
 }
 
 fn copies(known: &Known<'_>) -> bool {

@@ -213,7 +213,7 @@ fn refused(header: &str, message: &str, options: &COptions) -> Problem {
         Some(place) => problem.at(place),
         None => problem,
     };
-    problem.hint("Some headers need others before them, or a macro that says which parts are wanted: `--define NAME=1`.")
+    problem.hint("Some headers need others before them, or a macro that says which parts are wanted. Write a header of your own that does this and then includes this one, and take that.")
 }
 
 /// The place in `zlib.h:34:10: …`. Lines of the code that includes the header have none.

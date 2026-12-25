@@ -38,6 +38,7 @@ pub(super) fn parse<'a>(read: &Tokens<'a>) -> Header<'a> {
             values: HashMap::new(),
             sizes: sizes(read),
             unread: Vec::new(),
+            no_types: Vec::new(),
         },
     };
     parser.all();
@@ -290,6 +291,7 @@ impl<'a> Parser<'_, 'a> {
                 self.skip_declaration();
                 let name = self.likely_name(start);
                 let at = self.place_of(start);
+                self.out.no_types.extend(self.no_type.map(|it| (it, at)));
                 self.out.unread.push(Unread {
                     name,
                     is_typedef: self.read.tokens[start].text == "typedef",
@@ -634,6 +636,11 @@ impl<'a> Parser<'_, 'a> {
                 self.skip_to(&[";", "}"]);
             } else if self.fields(&mut fields).is_err() {
                 is_broken = true;
+                let at = self.place_of(start);
+                // It isn't the declaration that fails now.
+                self.out
+                    .no_types
+                    .extend(self.no_type.take().map(|it| (it, at)));
                 self.at = start;
                 self.skip_to(&[";", "}"]);
             }
