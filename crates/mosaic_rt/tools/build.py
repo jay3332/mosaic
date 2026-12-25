@@ -5,8 +5,9 @@
 
 Levels: balanced (fast painting, layout and text, the rest small), speed, size, memory. They are those of `mosaic build --optimize`.
 
-For `size` the standard library of Rust is built too, so that nothing is left in it that only explains a panic: about 400 kB less for each program.
-A panic of the library, which is always a mistake in it, then ends the program without a word. This needs the component rust-src.
+The standard library of Rust is built too, without the part that lists the functions around a panic, which nobody sees in a finished program: about
+240 kB less. This needs the component rust-src, and without it the finished one is taken. For `size` nothing is left in it that explains a panic:
+another 160 kB less, and a panic of the library, which is always a mistake in it, then ends the program without a word.
 """
 import argparse
 import os
@@ -19,6 +20,8 @@ ROOT = Path(__file__).absolute().parents[3]
 LEVELS = {"balanced": '"s"', "speed": "3", "size": '"z"', "memory": '"s"'}
 # What a program waits for while it draws.
 FAST = ["mosaic_layout", "mosaic_paint", "mosaic_text", "read-fonts"]
+# The finished standard library is made for speed as well.
+FAST_RUST = ["core", "alloc"]
 
 
 def said(*command):
@@ -45,9 +48,11 @@ def main():
     version = dict(line.split(": ", 1) for line in said("rustc", "-vV").splitlines() if ": " in line)
     target = options.target or version["host"]
     env = dict(os.environ, CARGO_INCREMENTAL="0")
+    sysroot = said("rustc", "--print", "sysroot").strip()
+    has_source = Path(sysroot, "lib/rustlib/src/rust/library/Cargo.lock").exists()
     settings = {"lto": '"fat"', "codegen-units": "1", "panic": '"abort"', "opt-level": LEVELS[options.optimize]}
     if options.optimize == "balanced":
-        settings |= {f"package.{name}.opt-level": "3" for name in FAST}
+        settings |= {f"package.{name}.opt-level": "3" for name in FAST + FAST_RUST * has_source}
     flags = []
     # Tables for unwinding, 10 to 15 % of a program: nothing unwinds. Windows and Apple need them for other things.
     has_tables = any(part in target for part in ("windows", "apple", "wasm"))
@@ -57,16 +62,21 @@ def main():
     command += ["--no-default-features", "--features", options.features]
     for name, value in settings.items():
         command += ["--config", f"profile.release.{name}={value}"]
-    if options.optimize == "size":
-        source = Path(said("rustc", "--print", "sysroot").strip(), "lib/rustlib/src/rust/library/Cargo.lock")
-        if not source.exists():
-            sys.exit("the sources of the standard library are missing: rustup component add rust-src")
+    if has_source:
         env["RUSTC_BOOTSTRAP"] = "1"
+        command += ["-Zbuild-std=std,panic_abort", "-Zbuild-std-features="]
+    elif options.optimize == "size":
+        sys.exit("the sources of the standard library are missing: rustup component add rust-src")
+    else:
+        print("Programs get smaller with the sources of the standard library: rustup component add rust-src", file=sys.stderr)
+    if options.optimize == "size":
         flags += ["-Zunstable-options", "-Cpanic=immediate-abort"]
-        command.append("-Zbuild-std=std,panic_abort")
+    if "musl" in target:
+        # The one of GCC is for the other C library of Linux, and doesn't fit together with musl.
+        folder = Path(said("rustc", "--print", "sysroot").strip(), "lib/rustlib", target, "lib/self-contained")
+        command += ["--", "-L", f"native={folder}", "-l", "static:+bundle=unwind"]
     # Messages about mistakes have paths, and where somebody builds is nobody's business. The last one that fits counts.
     cargo_home = env.get("CARGO_HOME") or Path.home() / ".cargo"
-    sysroot = said("rustc", "--print", "sysroot").strip()
     places = [(Path.home(), "~"), (cargo_home, "cargo"), (sysroot, "rust"), (ROOT, "mosaic")]
     flags += [f"--remap-path-prefix={place}={name}" for place, name in places]
     # Its parts are kept apart by a character that no path has. Paths can have spaces.

@@ -179,6 +179,9 @@ impl Parser<'_> {
         if starts && !percent {
             return self.crowded_line();
         }
+        if matches!(self.tok.kind, T::Comma | T::Colon) && self.recovery.is_in_list {
+            return self.skip_line();
+        }
         if self.at(T::Comma) && self.nth_token(1).newline_before && self.comma_again() {
             return self.skip_line();
         }
@@ -413,6 +416,7 @@ impl Parser<'_> {
                 p.bump();
                 StmtKind::Go(p.ident())
             }),
+            T::Const if self.at_const_func() => self.add_some(Self::local_function),
             T::Raw if self.at_prefix() && !self.at_raw_text() => {
                 self.add_kind(|p| StmtKind::Expr(p.raw_branch()))
             }

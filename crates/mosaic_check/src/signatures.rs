@@ -177,6 +177,7 @@ impl<'a> Checker<'a> {
                 name: field.name.name,
                 ty,
                 default: None,
+                has_other_default: false,
                 is_private: field.is_private,
             });
         }
@@ -406,7 +407,15 @@ impl<'a> Checker<'a> {
             _ => seen_alone,
         };
         if ty == TypeTable::ERROR {
+            self.homeless.extend(ast.members.iter().map(|m| match m {
+                TypeMember::Func(func) => func.name.name,
+                TypeMember::Const { decl: of, .. } => of.name.name,
+                TypeMember::Computed { name, .. } => name.name,
+            }));
             return;
+        }
+        if implements == Some(None) {
+            self.without_trait.push((ty, generics.len()));
         }
         let is_impl = implements.is_some();
         let block = self.extends.push(Extend {

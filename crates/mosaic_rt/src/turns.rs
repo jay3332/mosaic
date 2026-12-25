@@ -21,8 +21,7 @@ use crate::abi::{self, Surroundings};
 ))]
 use crate::core::mos_window_open;
 use crate::core::{
-    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_closed,
-    take, turn,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, take, turn,
 };
 use crate::host::Program;
 use crate::ops::{self, Answer, Arrival, FrameWait};
@@ -42,32 +41,30 @@ pub(crate) fn pass_time(now: f64) {
     });
 }
 
-/// The keys and habits of the system.
+/// The keys and habits of the system. A program without a display has the same ones everywhere.
 #[cfg(any(
     feature = "desktop",
     feature = "headless",
     feature = "terminal",
     target_family = "wasm"
 ))]
-const SYSTEM: System = if cfg!(target_vendor = "apple") {
-    System::Apple
-} else if cfg!(windows) {
-    System::Windows
-} else {
-    System::Other
-};
+pub(crate) fn system() -> System {
+    if with(|rt| rt.fake.is_some()) {
+        System::Other
+    } else if cfg!(target_vendor = "apple") {
+        System::Apple
+    } else if cfg!(windows) {
+        System::Windows
+    } else {
+        System::Other
+    }
+}
 
-/// The language is written from right to left.
-#[cfg(any(feature = "desktop", feature = "terminal", target_family = "wasm"))]
-pub(crate) fn is_rtl(language: &str) -> bool {
-    let first = language.split(['-', '_', '.']).next().unwrap_or("");
-    let rtl = [
-        "ar", "arc", "ckb", "dv", "fa", "ha", "he", "iw", "khw", "ks", "ku", "ps", "sd", "syr",
-        "ug", "ur", "yi",
-    ];
-    // Kurdish is only written with Arabic letters in some places, and Hausa hardly ever.
-    let latin = matches!(first, "ku" | "ha") && !language.contains("Arab");
-    rtl.iter().any(|other| other.eq_ignore_ascii_case(first)) && !latin
+/// Whether windows run from right to left. That is a matter of the language that the program shows, and not of that of the system.
+pub(crate) fn is_rtl() -> bool {
+    let ask = with(|rt| rt.app.right_to_left);
+    // SAFETY: the program has started, and nothing of it runs.
+    ask.is_some_and(|ask| unsafe { ask() })
 }
 
 /// What the user wants from all programs.
@@ -79,12 +76,7 @@ pub(crate) struct Appearance {
 }
 
 /// Opens the first window of the app, whose content has this size.
-#[cfg(any(
-    feature = "desktop",
-    feature = "headless",
-    feature = "terminal",
-    target_family = "wasm"
-))]
+#[cfg(any(feature = "headless", feature = "terminal", target_family = "wasm"))]
 pub(crate) fn open(scene: Scene, size: Input, appearance: Appearance) {
     open_all([(0, scene, size)], appearance);
 }
@@ -116,7 +108,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
     let Input::Resize { size: content, .. } = size else {
         unreachable!("a window opens with a size")
     };
-    scene.set_system(SYSTEM);
+    scene.set_system(system());
     let around = with(|rt| {
         let theme = rt.theme_for(appearance.dark);
         Surroundings {
@@ -183,7 +175,7 @@ pub(crate) fn close(window: usize) {
     let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
     if !frame.is_null() {
         // SAFETY: the window was open, and nothing of the program runs.
-        unsafe { mos_window_closed(frame) };
+        unsafe { crate::core::mos_window_closed(frame) };
         crate::host::turn_is_over();
     }
 }

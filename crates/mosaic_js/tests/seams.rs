@@ -3,7 +3,13 @@
 
 mod common;
 
+use std::any::Any;
+use std::rc::Rc;
+
+use common::app::{build, run_tests};
 use mosaic_check::Project;
+use mosaic_interp::Runtime;
+use mosaic_interp::platform::Memory;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_js::{Entry, Options, generate};
@@ -98,11 +104,96 @@ component Main {
   Column(height: 300px, width: 200px) {
     Field(autofocus: true)
     Button(inert: true, id: "asleep", on click => used += 1) { "used $used" }
-    Column(focusable: true, id: "around", fill: 1, on key(e) if e.key == .end => used += 10) {
-      Scroll(id: "list", fill: 1) {
+    Column(focusable: true, id: "around", fill: true, on key(k) {
+      if k.is(.end) {
+        used += 10
+        return true
+      }
+    }) {
+      Scroll(id: "list", fill: true) {
         for i in 0..100 { Text("$i", height: 20px) }
       }
     }
+  }
+}
+"#;
+
+/// A view that is found by its `id` can be the root of another component, which has a choice of roots.
+const IDS: &str = r#"
+component Main {
+  consume focus
+  state wide = false
+  Column(gap: 8px) {
+    Either(wide: wide)
+    Button(on click => wide = !wide) { "Other" }
+    Button(on click => focus.to("either")) { "Go" }
+  }
+}
+component Either {
+  property wide: bool
+  if wide {
+    Row(id: "either", focusable: true) { Text("wide") }
+  } else {
+    Box(id: "either", focusable: true) { Text("narrow") }
+  }
+}
+"#;
+
+/// A finger on what can be dragged scrolls nothing, wherever the handler is written. What is said to assistive technology takes no room.
+const FINGERS: &str = r#"
+component Main {
+  state own = 0px
+  state given = 0px
+  Scroll(fill: true) {
+    Column {
+      Box(id: "own", height: 100px, on drag(d) => own += d.delta.y)
+      Handle(on drag(d) => given += d.delta.y)
+      if own != 0px || given != 0px { Text("moved $own $given", id: "moved", live: .polite) }
+      Box(id: "rest", height: 2000px)
+    }
+  }
+}
+component Handle {
+  event drag(d: Drag)
+  Box(id: "given", height: 100px, on drag(d) => drag(d))
+}
+"#;
+
+/// A field without a ring has none, though another element in it has the focus.
+const RINGS: &str = r##"
+component Main {
+  state text = ""
+  Column(focus_ring: #ff0000) {
+    TextInput(value: bind text, label: "with")
+    TextInput(value: bind text, label: "without", focus_ring: .clear)
+    TextInput(value: bind text, label: "focused", when focused { set focus_ring = .clear })
+  }
+}
+"##;
+
+/// In a `Box`, a later child covers an earlier one, whatever CSS paints late.
+const COVERS: &str = r#"
+component Main {
+  Column(pad: 10px, gap: 10px) {
+    Pair { Box(size: 100%, background: gradient([#ff0000, #0000ff], angle: 90deg)) }
+    Pair { Box(size: 100%, background: #0000ff, opacity: 90%) }
+    Pair { Box(size: 100%, background: #0000ff, offset_x: 5px) }
+    Pair { Box(size: 100%, background: #0000ff, scale: 90%) }
+    Pair { Column(size: 100%) { Box(size: 100%, background: #0000ff, rotate: 10deg) } }
+    Pair { Box(size: 100%, background: #0000ff, blur: 1px) }
+    Box(size: 40px) {
+      for color in [#ff0000, #0000ff] {
+        Column(size: 100%) { Box(size: 100%, background: color, opacity: 90%) }
+      }
+      Box(size: 100%, id: "last", background: #00ff00)
+    }
+  }
+}
+component Pair {
+  property children: View
+  Box(size: 40px) {
+    children
+    Box(size: 100%, label: "over", background: #00ff00)
   }
 }
 "#;
@@ -128,8 +219,12 @@ fn rules_between_the_parts() {
     for (name, source) in [
         ("themes", THEMES),
         ("sizes", SIZES),
-        ("keys", KEYS),
+        ("ids", IDS),
+        ("rings", RINGS),
+        ("covers", COVERS),
+        ("fingers", FINGERS),
         ("links", LINKS),
+        ("keys", KEYS),
     ] {
         let source = format!(
             "{source}\napp Seams {{\n  title = \"Seams\"\n  window Main(width: 400px, height: 600px) {{ Main() }}\n}}\n"
@@ -165,5 +260,32 @@ fn rules_between_the_parts() {
             }
             common::node(&folder, script, &[name]);
         }
+    }
+}
+
+/// `press` in a `test` block scrolls the same as in the interpreter.
+#[test]
+fn keys_scroll_in_tests() {
+    if !common::has_browser() {
+        return;
+    }
+    for is_dev in [true, false] {
+        let app = build(
+            "crates/mosaic_js/tests/programs/keys.mos",
+            &Entry::Tests,
+            is_dev,
+        );
+        let program = Rc::clone(&app.program);
+        let found = run_tests(&[app]).remove(0).remove(0);
+        assert_eq!(found.error, None, "{}", found.printed);
+        let mut runtime = Runtime::new(program, Box::new(Memory::default()), Default::default());
+        runtime.run_test(0).expect("a test that is right");
+        let platform: &mut dyn Any = runtime.platform();
+        let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
+        let wanted = memory.printed.join("\n");
+        for line in ["first 0 60", "insert", "second 0 400", "wide 260 0"] {
+            assert!(wanted.contains(line), "{line} in\n{wanted}");
+        }
+        assert_eq!(found.printed, wanted, "is_dev: {is_dev}");
     }
 }

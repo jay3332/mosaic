@@ -8,7 +8,7 @@ use mosaic_base::source::{is_code, is_code_at, without_ending};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_package::toml::CODE;
 use mosaic_package::{
-    AssetFolder, Here, Link, Lock, Package, Resolver, Sources, Store, Version, canonical,
+    AssetFolder, Here, Link, Lock, Package, Publish, Resolver, Sources, Store, Version, canonical,
     default_cache, read_manifest,
 };
 
@@ -105,6 +105,8 @@ pub struct LoadedPackage {
     pub git: Option<String>,
     /// Its settings for native libraries.
     pub links: Vec<Link>,
+    /// What packages for systems say about it.
+    pub publish: Publish,
 }
 
 impl Loader {
@@ -247,6 +249,7 @@ impl Loading {
             manifest: None,
             git: None,
             links: Vec::new(),
+            publish: Publish::default(),
         });
         self.module(id, &path, file);
     }
@@ -288,6 +291,7 @@ impl Loading {
                 manifest: package.file,
                 git: package.origin.as_ref().map(|origin| origin.url.clone()),
                 links: package.manifest.links.clone(),
+                publish: package.manifest.publish.clone(),
             });
         }
         for (at, package) in found.list.iter().enumerate() {

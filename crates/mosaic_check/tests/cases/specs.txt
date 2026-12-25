@@ -455,3 +455,69 @@ component Bar {
 >>   note: such as `budget self.update_time <= 2ms` or `budget self.memory <= 1mb`
 >> budget.form 19:12 `3ms`: a budget compares a measure with a limit
 >>   note: such as `budget self.update_time <= 2ms` or `budget self.memory <= 1mb`
+
+## facts under names from elsewhere
+component Card {
+  property title: string
+  Column { Text(title, overflow: .ellipsis); Button("a", on click => print("a")) }
+  spec {
+    assert forall t in self.texts { t.fontSize >= 10px }
+    assert forall t in self.texts { t.is_visible }
+    assert forall t in self.texts { t.text.count > 0 }
+    assert forall t in self.texts { !t.is_truncated }
+    assert forall t in self.buttons { t.height >= 44px }
+    assert forall t in self.views { t.height >= 44px }
+    assert self.is_accessible
+    assert accessible
+    assert self.fits
+    assert fits(self)
+  }
+}
+>> spec.fact 5:39 `fontSize`: nothing is known about `fontSize` of a view
+>>   note: how a view looks is up to the theme; a spec knows its places and sizes, such as `v.width` and `v.height`, and `v.contrast`
+>> spec.fact 6:39 `is_visible`: nothing is known about `is_visible` of a view
+>>   fix (likely): use `visible`: 6:39 `is_visible` -> `visible`
+>> spec.fact 7:39 `text`: nothing is known about `text` of a view
+>>   fix (likely): use `label`: 7:39 `text` -> `label`
+>> spec.fact 8:40 `is_truncated`: nothing is known about `is_truncated` of a view
+>>   note: a text that is cut off has `t.width < t.natural_width`, and `t.overflow is .ellipsis` says that this is wanted
+>> spec.fact 9:29 `buttons`: nothing is known about `buttons` of a component
+>>   fix (likely): use `controls`: 9:29 `buttons` -> `controls`
+>> spec.fact 10:29 `views`: nothing is known about `views` of a component
+>>   fix (likely): use `descendants`: 10:29 `views` -> `descendants`
+>> spec.fact 11:17 `is_accessible`: nothing is known about `is_accessible` of a component
+>>   note: this is a function about the whole component: `accessible(self)`
+>> type.mismatch 12:12 `accessible`: this is a `(ViewFacts) -> bool`, and a `bool` is expected
+>>   fix (likely): ask it about this component: 12:22 `` -> `(self)`
+>> spec.fact 13:17 `fits`: nothing is known about `fits` of a component
+>>   note: this is a function about the whole component: `fits(self)`
+
+## events and cases in specs
+enum Step { case idle case loading case done(int) }
+component Pay {
+  state step = Step.idle
+  Button("a", on click => step = .loading)
+  spec {
+    assert forall s in self.states { s is .idle || s.reaches(Step.idle) || s.reaches(done) }
+    assert forall s in self.states { s.handles(.click) || s.handles("click") }
+    assert forall t in self.transitions { t.from is .idle || t.event == .click }
+    assert no_dead_ends()
+  }
+}
+>> type.mismatch 6:62 `Step.idle`: `reaches` asks for a case of a state, such as `.paid`
+>>   fix (likely): write the case with a dot: 6:62 `Step.` -> `.`
+>> type.mismatch 6:86 `done`: `reaches` asks for a case of a state, such as `.paid`
+>>   fix (likely): write the case with a dot: 6:86 `` -> `.`
+>> event.unknown 7:48 `.click`: the name of an event stands here by itself
+>>   fix (likely): use `click`: 7:48 `.click` -> `click`
+>> event.unknown 7:69 `"click"`: the name of an event stands here by itself
+>>   fix (likely): use `click`: 7:69 `"click"` -> `click`
+>> type.unknown_implied 8:74 `click`: `string` has nothing named `.click`
+>>   fix (likely): texts stand in quotes: 8:73 `.click` -> `"click"`
+>> call.arguments 9:25 `)`: `no_dead_ends` also needs `c: ViewFacts`
+>>   specs.mos `c`: declared here
+
+## a function about a view
+func wide(view: View) -> bool = view.width >= 44px
+>> type.unknown_member 1:38 `width`: `View` has no member `width`
+>>   note: a function that says something about a finished view has a parameter of the type `ViewFacts`, and a `spec` calls it

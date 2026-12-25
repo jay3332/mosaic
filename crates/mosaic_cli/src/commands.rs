@@ -10,9 +10,12 @@ mod dependencies;
 mod languages;
 mod lsp;
 mod package;
+mod prove;
+mod render;
 mod run;
 mod seeing;
 mod test;
+mod trying;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
@@ -31,6 +34,55 @@ const TREE: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
     about: "Also says where each view is in the source",
     value: None,
 }]);
+/// How much `check` and `fix` say.
+const LIMIT: Opt = Opt {
+    name: "limit",
+    letter: None,
+    about: "How many problems to show, or `all`. Without it, 50",
+    value: Some(Value::Word("number", || {
+        vec![("all".into(), String::new())]
+    })),
+};
+
+const RENDER: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
+    name: "out",
+    letter: Some('o'),
+    about: "A PNG file, or a folder for one file for each picture, or `-` for standard output",
+    value: Some(Value::Path),
+}]);
+
+const TRY: [Opt; 5 + seeing::AROUND] = seeing::options([
+    Opt {
+        name: "from",
+        letter: Some('f'),
+        about: "Reads actions from a file, one in a line, or from standard input for `-`",
+        value: Some(Value::Path),
+    },
+    Opt {
+        name: "go-on",
+        letter: None,
+        about: "Goes on after an action that can't be done",
+        value: None,
+    },
+    Opt {
+        name: "tree",
+        letter: None,
+        about: "Also shows everything that is on the screen at the end, as `mosaic tree` does",
+        value: None,
+    },
+    Opt {
+        name: "render",
+        letter: None,
+        about: "Makes a picture at the `end`, or one of the start and what is there after `each` action",
+        value: Some(Value::Choice(&["end", "each"])),
+    },
+    Opt {
+        name: "out",
+        letter: Some('o'),
+        about: "Where pictures go: a PNG file, or a folder for one file for each. Usually into the folder `.mosaic` of the package",
+        value: Some(Value::Path),
+    },
+]);
 
 /// All commands, in the order in which somebody meets them.
 pub const COMMANDS: &[Command] = &[
@@ -54,32 +106,6 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic new garden --template app",
         run: package::new,
-    },
-    Command {
-        name: "run",
-        about: "Runs a program, and shows every change of its files at once",
-        details: "The program goes on with the state that it had when a file changes. What is wrong with the files lies over it until it \
-                  is corrected. A program without an `app` shows its component `App`, or \
-                  the only one that it exports.\n\n\
-                  It keeps its files and what it has stored apart from those of the same program when it is installed: in \
-                  `mosaic/run` where the system keeps the data of programs, or in the folder that `MOSAIC_DATA` names. What it prints \
-                  is shown at its end, or goes straight to standard error if that isn't a terminal. When standard output isn't one, only \
-                  the first picture is written, as text.",
-        arguments: &[Argument {
-            name: "path",
-            about: "A package or a file. Without it, the package around the current folder",
-            value: Value::Path,
-            needed: false,
-            many: false,
-        }],
-        options: &[Opt {
-            name: "target",
-            letter: Some('t'),
-            about: "Where it runs",
-            value: Some(Value::Choice(run::TARGETS)),
-        }],
-        example: "mosaic run examples/files.mos --target terminal",
-        run: run::run,
     },
     Command {
         name: "build",
@@ -127,6 +153,19 @@ pub const COMMANDS: &[Command] = &[
                 value: Some(Value::Word("path", Vec::new)),
             },
             Opt {
+                name: "offline",
+                letter: None,
+                about: "Download nothing. What is missing then is left out or an error",
+                value: None,
+            },
+            Opt {
+                name: "lib",
+                letter: None,
+                about: "Make a library of what the package exports, for programs that can call C: one that is loaded, one that becomes a part of \
+                        a program, and the header for both",
+                value: None,
+            },
+            Opt {
                 name: "explain-size",
                 letter: None,
                 about: "Say what takes the space",
@@ -154,13 +193,13 @@ pub const COMMANDS: &[Command] = &[
                 about: "Checks again whenever a file changes. With `--json`, each answer is one line",
                 value: None,
             },
+            LIMIT,
             Opt {
-                name: "limit",
+                name: "edited",
                 letter: None,
-                about: "How many problems to show, or `all`. Without it, 50",
-                value: Some(Value::Word("number", || {
-                    vec![("all".into(), String::new())]
-                })),
+                about: "For the hooks of programs for agents: reads from standard input which files were just changed, and answers with \
+                        their problems in the form that the program knows",
+                value: None,
             },
         ],
         example: "mosaic check examples/mail --watch",
@@ -199,6 +238,28 @@ pub const COMMANDS: &[Command] = &[
         run: test::test,
     },
     Command {
+        name: "prove",
+        about: "Decides whether what a program says about itself always holds",
+        details: "Looks at each `assert` in a `spec`, and at each version of a kernel. The answer is `proved` for every size, text and \
+                  state, `refuted` with an example that was run, or `unknown` with the place that makes it hard. A program with errors \
+                  isn't looked at.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package, or a file or folder in one, for only what is in there. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "watch",
+            letter: Some('w'),
+            about: "Does it again whenever a file changes. With `--json`, each answer is one line",
+            value: None,
+        }],
+        example: "mosaic prove examples/invite_row.mos",
+        run: prove::prove,
+    },
+    Command {
         name: "fix",
         about: "Makes every fix that is certain",
         details: "Checks and fixes until nothing is left that has a certain fix. Files that others changed in the meantime are left \
@@ -210,12 +271,15 @@ pub const COMMANDS: &[Command] = &[
             needed: false,
             many: false,
         }],
-        options: &[Opt {
-            name: "all",
-            letter: Some('a'),
-            about: "Also makes fixes that are only likely. Look at the changes afterwards",
-            value: None,
-        }],
+        options: &[
+            Opt {
+                name: "all",
+                letter: Some('a'),
+                about: "Also makes fixes that are only likely. Look at the changes afterwards",
+                value: None,
+            },
+            LIMIT,
+        ],
         example: "mosaic fix",
         run: check::fix,
     },
@@ -240,6 +304,21 @@ pub const COMMANDS: &[Command] = &[
         run: package::fmt,
     },
     Command {
+        name: "run",
+        about: "Runs a program, and shows each change that is saved",
+        details: "State stays where the changed program still has a place for it. What is wrong lies over the program until it is \
+                  corrected. Ctrl+C or closing the window ends it. In a terminal, `q` does too, unless the program uses it. With \
+                  `--json`, each thing that happens is a line.\n\n\
+                  Without a display it runs in the terminal. There, what it prints is shown at its end, or goes straight to standard \
+                  error if that is somewhere else. When standard output isn't a terminal, only the first picture is written, as text.\n\n\
+                  It keeps its files and what it has stored apart from those of the finished program: in `mosaic/run` where the system \
+                  keeps the data of programs, or in the folder that `MOSAIC_DATA` names.",
+        arguments: &[seeing::WHAT],
+        options: &run::OPTIONS,
+        example: "mosaic run examples/todo.mos",
+        run: run::run,
+    },
+    Command {
         name: "tree",
         about: "Shows what is on the screen as text, with what people will have trouble with",
         details: "Each view is a line with its name, role, words, place, size and state, so it says nearly everything that a picture \
@@ -249,6 +328,41 @@ pub const COMMANDS: &[Command] = &[
         options: &TREE,
         example: "mosaic tree src/cards.mos:InviteRow --size 390,1280x800 --dark",
         run: seeing::tree,
+    },
+    Command {
+        name: "render",
+        about: "Makes a picture of a component or the app",
+        details: "Several sizes, or light and dark, come into one picture with labels. It is at most 1568 pixels wide and high, which \
+                  is what coding agents see well, unless `--scale` says how large it is. Without `--out`, it goes into the folder \
+                  `.mosaic` of the package, which Git leaves alone, and is shown at once in terminals that have pictures: Kitty, \
+                  Ghostty, iTerm2, WezTerm, and those with Sixel. `--after` shows states: `--after '' --after 'hover button \"Save\"'` is \
+                  one picture as it begins, and one with the mouse on the button. Everything else is as in `mosaic tree`.",
+        arguments: &[seeing::WHAT],
+        options: &RENDER,
+        example: "mosaic render src/cards.mos:InviteRow --size 390,1280x800 --dark both",
+        run: render::render,
+    },
+    Command {
+        name: "try",
+        about: "Uses a program as a person would, and shows what each action changes",
+        details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `hover`, `focus`, \
+                  `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
+                  `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
+                  A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \
+                  `button \"Delete\" 2`. Time stands still but for `wait`, and nothing reaches the network, files or the clock.",
+        arguments: &[
+            seeing::WHAT,
+            Argument {
+                name: "actions",
+                about: "What to do, in quotes for the shell",
+                value: Value::Word("actions", Vec::new),
+                needed: false,
+                many: true,
+            },
+        ],
+        options: &TRY,
+        example: "mosaic try examples/todo.mos 'type \"New item\" \"Buy milk\"; press enter; click checkbox \"Buy milk\"'",
+        run: trying::try_out,
     },
     Command {
         name: "add",
@@ -385,7 +499,8 @@ pub const COMMANDS: &[Command] = &[
         name: "docs",
         about: "Finds and shows documentation of the library and the package",
         details: "A name shows everything about it: `Button`, `List.sorted`, `color.accent`. Other words find what they describe. \
-                  `tokens` lists the tokens of the theme, and nothing gives all names.",
+                  `tokens` lists the tokens of the theme, and nothing gives all names. The guides for coding agents are here as well: `mosaic`, \
+                  `mosaic-design`, `references/state.md`.",
         arguments: &[Argument {
             name: "words",
             about: "A name, or what it should do",
@@ -456,7 +571,8 @@ pub const COMMANDS: &[Command] = &[
         about: "Runs the server for coding agents, which they start by themselves",
         details: "It speaks the Model Context Protocol over standard input and output. An agent needs these lines, in the file where it \
                   keeps its servers: `{\"mcpServers\": {\"mosaic\": {\"command\": \"mosaic\", \"args\": [\"mcp\"]}}}`\n\n\
-                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.\n\n\
+                  It reads nothing outside of the folder. If the agent starts it somewhere else, name the folder after `mcp`. \
+                  Without that, in the folder of a plugin or in your own one, the first whole path that the agent gives decides.\n\n\
                   With `--http` it is for agents on this computer that can only connect to an address. Who has the address can use the \
                   server, so give it to nobody else.",
         arguments: &[Argument {
@@ -489,7 +605,9 @@ pub const COMMANDS: &[Command] = &[
         details: "The guides are about this version of Mosaic. Run it again after an update: guides that nobody has changed are replaced.\n\n\
                   They go into `.agents/skills`, which most agents read, and into `.claude/skills` for Claude Code. If the folder has \
                   `.junie` or `.cline`, they go in there, too. For other agents, name the folder where they keep their skills: if it is \
-                  called `skills`, the guides go straight into it.",
+                  called `skills`, the guides go straight into it.\n\n\
+                  Zed has no plugins that bring a server. If the folder is your home folder, the server goes into the settings of Zed, too. It asks \
+                  before it changes settings that are there.",
         arguments: &[],
         options: &[Opt {
             name: "install",

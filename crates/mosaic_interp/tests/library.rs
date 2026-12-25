@@ -268,6 +268,11 @@ fn a_key_that_stops() {
 }
 
 #[test]
+fn editing() {
+    check_functions("editing.mos", include_str!("library/editing.mos"), "");
+}
+
+#[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
@@ -413,6 +418,12 @@ fn types_that_follow() {
 #[test]
 fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
+}
+
+#[test]
+fn const_funcs() {
+    let source = include_str!("library/const_funcs.mos");
+    check("const_funcs.mos", source, "");
 }
 
 #[test]

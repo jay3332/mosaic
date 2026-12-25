@@ -145,6 +145,8 @@ pub struct Func {
     pub is_async: bool,
     /// `static func`
     pub is_static: bool,
+    /// `const func`: a call whose arguments are constant is computed when the program is checked.
+    pub is_const: bool,
     /// `mutating func`: may assign to `self`, which must be a `var` or `state` at the call.
     pub is_mutating: bool,
     /// `pure func`, in extern blocks.

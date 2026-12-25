@@ -240,6 +240,7 @@ These are checked in every component, without a spec:
   [Events that aren't optional have a handler], [#code-ref("event.unhandled")],
   [A control of the library isn't made too small], [`access.small_target`],
   [Other views that can be pressed aren't too small, a warning], [`access.small_view`],
+  [What is as high as a line of a terminal is only for terminals, a warning], [`access.line_height`],
   [No control is inside of a picture, a warning], [`access.in_picture`],
   [A `Divider` can be seen, a warning], [`layout.no_size`],
   [Something shows who has the focus, a warning], [`access.focus_ring`],
@@ -248,8 +249,9 @@ These are checked in every component, without a spec:
   [Children fit into their line, a warning], [#code-ref("layout.overflow")],
 )
 
-#error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px. In a program whose `app` names `terminal` among its `targets`, a height of 16px is enough, which is one line there.]
+#error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px. In a program whose `app` has `terminal` as its only target, a height of 16px is enough, which is one line there.]
 #error-rule("access.small_view", severity: "warning")[A view with a handler for `click` always has a size that isn't enough for a control of the library either. Nothing makes it larger, sticks out of it, or takes the click around it. `Text`, and views with the role `.separator`, are left out.]
+#error-rule("access.line_height", severity: "warning")[The same as in the two rules before, but only a height is too small, it is at least 16px, and `terminal` is one of several targets of the program's `app`, or the `app` has a `terminal_theme`. Then this is reported in their place.]
 #error-rule("access.in_picture", severity: "warning")[Something that can be pressed or changed is inside of a view with the role `.image`.]
 #error-rule("layout.no_size", severity: "warning")[A `Divider` has the length 0: a horizontal one directly in a `Row` or `Flow`, or in a `Column` with an `align` that isn't `.stretch`, or a vertical one directly in a `Column`, without an argument that gives it a length.]
 #error-rule("access.focus_ring", severity: "warning")[The `focus_ring` of a view with a handler for `click` or an `href`, or of a control of the library, is always transparent, and neither it nor something around or inside it has a rule with `focused` or `focus_visible` or a handler for `focus` or `blur`. A `TextInput` is left out, because it has a caret.]

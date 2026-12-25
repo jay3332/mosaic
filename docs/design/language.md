@@ -260,6 +260,7 @@ Three parts of the library have to be imported. The names of two are too common 
 Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
+A call of a `const func` with constant arguments is evaluated then too, wherever it stands, and only once: `Regex.of("a(b")` in a function is an error there, and `Regex.of(typed)` runs as always.
 
 **Files of the package.** `asset("logo.png")` is a picture that comes with the program, `asset.text("notes.md")` the text of a file, `asset.bytes("form.pdf")` its `Bytes`, `asset.value<Menu>("menu.toml")` the value in it, and `asset.names("chapters")` a `List<string>` with the files in a folder and in those below it, as `more/end.md`, sorted by code points. Only what systems put there by themselves is left out: `.DS_Store`, `Thumbs.db`, `desktop.ini` and names that start with `._`. All of them are constants. The path is known while the program is built: it is made of constants, and of what a `for` around it gives that goes through a constant. So `asset.names("photos").map(name => asset("photos/$name"))` is a `List<image>`, and `for name in names { Image(asset("photos/$name"), label: name) }` shows them. Conditions don't count: a path in an `if` in the `for` is read for every item. A function that opens a path from its parameter can only be called with something that is known, and a component gets the picture and not its name, since a property isn't known. Everything else is `asset.constant`. Only `asset.value` takes nothing but a string without computed parts, because its type is compared with the file. A path starts at the folder of `mosaic.toml`, or that of a single file, has `/` between its parts and the capital letters of the file, and can't lead out of the package, also not through a link, which counts for everything in a folder of `asset.names` too. `""` is the folder itself, for `asset.names`. All but pictures are read while compiling and are part of the program, so nothing is read while it runs. A file that is read has at most 1 MB. A text is UTF-8; a byte order mark at its start isn't part of it. In a package that another one uses, paths mean its own files.
 
@@ -279,6 +280,8 @@ guide = "../docs/guide"
 All paths that begin with `guide/` lead into this folder then, for all five functions, and can't lead out of it. The name can't be that of a file or folder beside `mosaic.toml`. Only the package that is built can have `[assets]`. In a package that another one uses, it is `asset.outside`, since that one comes without what is around it, and a stranger's package has nothing to look for there.
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
+
+`[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
 
 ```toml
 name = "mail"
@@ -359,6 +362,8 @@ component TrackList {
 - **`bind`** `value: bind query` passes the value and accepts changes back. A property `p` is bindable when the component declares
   `event change(p: T)` or `event p_change(…: T)`, and `T` fits the target. The target is a path into this component's state, or a bindable property of its own (which forwards the event).
 - Handlers and functions always see current state; they run as part of the component, not as copies of it.
+- `History<T>` of the library is a value that can go back: `step()` before a change, `undo()`, `redo()`, `can_undo`, `can_redo`. `TextRange` and `EditedText` are for texts
+  that a program edits itself (`std/core/editing.mos`).
 - Within a component, `name` finds locals, then members, then the token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, `code`, and groups an
   app adds), then module names. A member can have the name of a group: `color.accent` is the token if the group has an `accent`, and `color` alone or
   `color.faded(50%)` is the member.
@@ -378,7 +383,7 @@ component Rows {
     for item in items key item.id {
       let expanded = open == item.id
       Row(gap: space.sm, on click => open = if expanded { none } else { item.id }) {
-        Icon(if expanded { .chevron_down } else { .chevron_right })
+        Icon(if expanded { .chevron_down } else { .chevron_forward })
         item.name
       }
       if expanded { Text(item.detail) }
@@ -473,7 +478,7 @@ component SaveBar {
 - **Tokens from tokens.** A token's value may use other tokens, in any order but not in circles, and the theme's own `func`s, which are private to it and to themes that extend it. Replacing a token changes everything made from
   it, including inherited tokens: `theme Orchard { look { hue = 140.0 } }` recolors the whole of `Base`. The first theme to declare a token gives its type (`hue: float = 260.0`, or from the value).
 - **Dark.** `look.dark` is `true` in dark themes. When an app sets `theme` but not `dark_theme`, its dark theme is the same theme with `look.dark = true`.
-- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` on surfaces). A theme that doesn't is an error, with the nearest passing color as the fix.
+- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` and `focus` on surfaces). A theme that doesn't is an error, with the nearest passing color as the fix.
 - **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
 - **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
@@ -542,7 +547,7 @@ With `stick_to_end: true` it follows new content while it is scrolled to the end
 Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
 The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
 
-**Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can.
+**Direction.** `start`/`end` follow the writing direction, which is that of the language that the program is shown in; rows mirror in right-to-left ones. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can. In a `draw`, which measures from the left, it says where the start is; for a key, `k.leads_on(direction)` is true for the arrow toward the end.
 
 **Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout. Shares of free space may still be parts of a cell; those are rounded when painted.
 
@@ -603,7 +608,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. `Shortcut("s")`, `.types("n")` and `.key(.f5)` are the same as values: `s.fits(k)` asks for one, and `Keys(shortcut: s)` shows it as the system writes it. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
@@ -611,7 +616,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.
 - A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.
-- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside.
+- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside. All of that is done before the next key is handed out, so what is typed right after a key that opens a field goes into the field.
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
 - A handler given at a component's call site and one that its root view has both run, the inner one first.
 - A press outside a layer with `on dismiss` closes it and still does what it does there, except that a modal layer takes the whole press. Escape goes to the front layer.

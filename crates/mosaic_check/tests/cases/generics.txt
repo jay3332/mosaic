@@ -231,9 +231,58 @@ func first<T>(items: List<T>) -> List<T> = items.sorted()
 func second(items: List<Point2>) -> List<Point2> = items.sorted()
 func third(items: List<Point2>) -> List<Point2> = items.sorted(by: p => p.x)
 func fourth(items: List<int>) -> int = items.reduce()
+>> generic.missing 2:50 `sorted`: `sorted` needs the trait `Comparable`, which `T` doesn't have
+>>   note: `sorted(by: …)` works without it
+>>   fix (likely): ask for it with the bound `T: Comparable`: 2:13 `` -> `: Comparable`
+>> generic.missing 3:58 `sorted`: `sorted` needs the trait `Comparable`, which `Point2` doesn't have
+>>   note: `extend Point2: Comparable { … }` gives it
+>>   note: `sorted(by: …)` works without it
+>> type.unknown_member 5:46 `reduce`: `List<int>` has no member `reduce`
+>>   note: `fold` takes the first value, and then the function: `items.fold(0, (sum, x) => sum + x)`.
 
 ## arguments of different types for one parameter
 func either<T>(a: T, b: T) -> T = a
-func f() -> int = either(1, "a")
+func f() -> string = either(1, "a")
 func g(a: string) -> string = either(a, 2)
 func h(items: List<int>) -> List<int> = items.map(x => missing)
+>> type.mismatch 2:29 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 2:29 `1` -> `"1"`
+>> type.mismatch 3:41 `2`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 3:41 `2` -> `"2"`
+>> warning name.unused 4:51 `x`: nothing uses the parameter `x`
+>>   fix (certain): use `_` where a value isn't needed: 4:51 `x` -> `_`
+>> name.unknown 4:56 `missing`: there is no name `missing` here
+
+## a mistake in the argument that says what the others are
+struct Row2 { name: string  size: int }
+struct Shown<T> { title: string  text: (T) -> string }
+func table<T>(rows: List<T>, columns: List<Shown<T>>, order: (T) -> int) -> int = rows.map(order).fold(0, (a, b) => a + b) + columns.count
+func main() {
+  print("${table(missing, [Shown("Name", text: r => r.name)], order: r => r.size)}")
+  print("${table([Row2("a", size: 1)], [Shown("Name", text: r => r.nam)], order: r => r.size)}")
+  print("${table(lost.sorted(by: a => a.size), [Shown("Name", text: r => r.name)], order: r => r.size)}")
+}
+>> name.unknown 5:18 `missing`: there is no name `missing` here
+>> type.unknown_member 6:68 `nam`: `Row2` has no member `nam`
+>>   fix (likely): use `name`: 6:68 `nam` -> `name`
+>> name.unknown 7:18 `lost`: there is no name `lost` here
+
+## a function with a type that does not exist
+func pick<A, B>(a: Missing9, make: (A) -> B, use: (B) -> int) -> int = use(make(a))
+func one() -> int = pick(1, make: x => "$x", use: s => s.count)
+func two() -> Missing9 {
+  let value: Missing9 = json.decode("[]")
+  return value
+}
+>> name.unknown 1:20 `Missing9`: there is no type `Missing9` here
+>> name.unknown 3:15 `Missing9`: there is no type `Missing9` here
+>> name.unknown 4:14 `Missing9`: there is no type `Missing9` here
+
+## the result of a function for a trait
+trait Keyed { func key() -> string }
+struct User { id: int }
+extend User: Keyed { func key() -> int = "user/$id" }
+func main() { print(User(1).key()) }
+>> trait.missing_function 3:36 `int`: the result of `key` must be `string`
+>>   1:20 `key`: `Keyed.key` is declared here
+>>   fix (likely): change it to `string`: 3:36 `int` -> `string`

@@ -68,6 +68,8 @@ fn judge(line: &str, compiler: &str) -> Option<Result<String, String>> {
             "_Static_assert(__builtin_types_compatible_p({ty}, {wanted}), \"{name}\");"
         );
     };
+    // The compiler refuses to talk about a function that this system doesn't have.
+    let is_there = |func: &&super::tree::Func<'_>| !func.said.is_deprecated;
     // A name that is a macro too means something else here.
     let hidden: HashSet<&str> = tree
         .macros
@@ -79,6 +81,7 @@ fn judge(line: &str, compiler: &str) -> Option<Result<String, String>> {
         .funcs
         .iter()
         .filter(|it| !it.name.starts_with('_') && !hidden.contains(it.name))
+        .filter(is_there)
     {
         let ty = Kind::Func(Box::new(func.sig.clone())).plain();
         if is_known(&tree, &ty) {

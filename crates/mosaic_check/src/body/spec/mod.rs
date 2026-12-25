@@ -80,7 +80,7 @@ const MEASURES: [&str; 2] = ["update_time", "memory"];
 const PROFILES: [&str; 1] = ["mid_android"];
 
 /// Whether `self.name` is a fact that only specs can use.
-pub(super) fn is_fact(name: Symbol) -> bool {
+pub(crate) fn is_fact(name: Symbol) -> bool {
     let name = name.as_str();
     let mut all = [
         &SIZES[..],

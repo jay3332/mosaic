@@ -290,7 +290,10 @@ static bool Mount_run(mos_task *task) {
       AWAIT(15, WITH(items_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
       printf("chosen: %u\n", f->got.items->head.count), drop_items(&f->got.items);
       AWAIT(16, WITH(double_op, mos_clock_frame(op)))
-      printf("frame: %d\n", f->got.ms > 0);
+      printf("frame: %g\n", f->got.ms);
+      // Called in the turn of a frame, so the time to the next one.
+      AWAIT(29, WITH(double_op, mos_clock_frame(op)))
+      printf("frame after it: %g\n", f->got.ms);
 
       AWAIT(17, send(0, "/hello", MOS_EMPTY, 20000))
       say_http("get", &f->got.http, T("x-answer"));

@@ -8,13 +8,17 @@ use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{CompId, CompUse, Const, Dim, Expr, ExprKind, Node, Program, View};
 
 use super::around::{Step, listens};
-use super::{Look, case, has_any};
+use super::{InTerminal, Look, case, has_any};
+use crate::text::list_of_names;
 
 /// The least width and height of a control, in px.
 const LEAST: f64 = 24.0;
 
 /// A line of a terminal, which is as high as something in it can be.
 const CELL: f64 = 16.0;
+
+/// The token that is a line in the theme for terminals, and `LEAST` in others.
+const IN_BOTH: &str = "control.target";
 
 /// Roles of things that people press or change.
 const CONTROLS: [Role; 11] = [
@@ -68,11 +72,8 @@ impl Look<'_> {
                     });
                     let sizes: Vec<_> = outer.chain(own).collect();
                     let found = self.look.too_small(&format!("`{}`", of.name), &sizes);
-                    self.found.extend(
-                        found.map(|small| {
-                            small.diagnostic(Diagnostic::error, "access.small_target")
-                        }),
-                    );
+                    self.found
+                        .extend(found.map(|small| self.look.is_small(small, true)));
                 }
                 read::walk_comp_use(self, usage);
             }
@@ -106,41 +107,80 @@ impl Look<'_> {
         let sizes = sizes.filter_map(|attr| Some((size_name(attr.prop)?, &attr.value.expr)));
         let sizes: Vec<_> = sizes.collect();
         if let Some(small) = self.too_small("this", &sizes) {
-            self.found
-                .push(small.diagnostic(Diagnostic::warning, "access.small_view"));
+            let found = self.is_small(small, false);
+            self.found.push(found);
         }
     }
 
     /// `sizes` are how wide or high something called `name` is.
     fn too_small(&self, name: &str, sizes: &[(&str, &Expr)]) -> Option<Small> {
         let sizes = sizes.iter().filter_map(|(what, value)| {
-            let least = if self.has_terminal && *what == "high" {
-                CELL
-            } else {
-                LEAST
+            let is_height = *what == "high";
+            let least = match self.terminal {
+                InTerminal::Only if is_height => CELL,
+                _ => LEAST,
             };
             let size = self.largest(value).filter(|size| *size < least)?;
-            Some((what, value.span, size, least))
+            Some((what, value.span, size, least, is_height))
         });
         let small: Vec<_> = sizes.collect();
-        let (what, at, size, least) = small.iter().min_by(|a, b| a.2.total_cmp(&b.2))?;
+        let (what, at, size, least, _) = small.iter().min_by(|a, b| a.2.total_cmp(&b.2))?;
         // `size` is two of them, at the same place.
         let mut edits: Vec<Edit> = Vec::new();
-        for (_, span, _, least) in &small {
+        for (_, span, _, least, is_height) in &small {
             if edits.iter().all(|edit| edit.span != *span) {
-                let (span, text) = (*span, px(*least));
-                edits.push(Edit { span, text });
+                let text = match self.terminal {
+                    InTerminal::Beside(_) if *is_height => IN_BOTH.to_owned(),
+                    _ => px(*least),
+                };
+                edits.push(Edit { span: *span, text });
             }
         }
         Some(Small {
             at: *at,
-            message: format!(
-                "{name} is only {} {what}, and controls need at least {}",
-                px(*size),
-                px(*least)
-            ),
+            size: format!("{name} is only {} {what}", px(*size)),
+            least: px(*least),
+            is_line: small.iter().all(|s| s.4 && s.2 >= CELL),
             edits,
         })
+    }
+
+    /// Says that a control of the library or another view is too small, or that it is only high enough in a terminal.
+    fn is_small(&self, small: Small, of_library: bool) -> Diagnostic {
+        let Small {
+            at,
+            size,
+            least,
+            is_line,
+            edits,
+        } = small;
+        if let InTerminal::Beside(others) = self.terminal
+            && is_line
+        {
+            let message = format!("{size}, which is enough in a terminal, but not elsewhere");
+            return Diagnostic::warning("access.line_height", at, message)
+                .note(format!(
+                    "the app is also for {}, where controls need at least {least}",
+                    list_of_names(others.iter())
+                ))
+                .note(format!(
+                    "`{IN_BOTH}` is {} in a terminal and {least} elsewhere",
+                    px(CELL)
+                ))
+                .fix_edits(
+                    FixStatus::Likely,
+                    "use the size that is right in both",
+                    edits,
+                );
+        }
+        let message = format!("{size}, and controls need at least {least}");
+        let found = match of_library {
+            true => Diagnostic::error("access.small_target", at, message),
+            false => Diagnostic::warning("access.small_view", at, message),
+        };
+        found
+            .note("a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller")
+            .fix_edits(FixStatus::Likely, "make it large enough", edits)
     }
 }
 
@@ -164,21 +204,14 @@ fn sticks_out(node: &Node) -> bool {
 /// Something that is always too small.
 struct Small {
     at: Span,
-    message: String,
+    /// What is how small, for a message.
+    size: String,
+    /// What it should be at least.
+    least: String,
+    /// It is only too low, and as high as a line of a terminal.
+    is_line: bool,
     /// Makes it large enough.
     edits: Vec<Edit>,
-}
-
-impl Small {
-    fn diagnostic(
-        self,
-        kind: fn(&'static str, Span, String) -> Diagnostic,
-        code: &'static str,
-    ) -> Diagnostic {
-        kind(code, self.at, self.message)
-            .note("a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller")
-            .fix_edits(FixStatus::Likely, "make it large enough", self.edits)
-    }
 }
 
 /// A length for people, without more digits than anybody can see.

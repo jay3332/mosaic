@@ -3,7 +3,7 @@
 //! The rules are those of CommonMark. What comes out is flat, so nothing here goes deeper with each `*` or `[`, and every step looks at a character a fixed
 //! number of times at most: the time grows with the length of the text, however it is written.
 
-import ui.markdown.{Block, Piece, Pictures}
+import ui.markdown.{Block, Pictures, Piece}
 import ui.markdown_signs.{entity, entity_name, is_escapable, is_plain, is_sign, unescaped}
 
 /// Reads the text of a block. `references` has addresses by the names of [reference_name].
@@ -15,7 +15,9 @@ export func read_pieces(text: string, references: Map<string, string>) -> List<P
 /// The paragraph with this text, or the pictures if there is nothing else in it.
 export func read_paragraph(text: string, references: Map<string, string>, pictures: Pictures) -> List<Block> {
   let scanner = scanned(text, references)
-  if text.starts_with("!["), let found = only_pictures(scanner.nodes, scanner.marks, pictures) { return found }
+  if text.starts_with("!["), let found = only_pictures(scanner.nodes, scanner.marks, pictures) {
+    return found
+  }
   return [.paragraph(flat(scanner.nodes, scanner.marks))]
 }
 
@@ -827,9 +829,10 @@ func only_pictures(nodes: List<Leaf>, marks: List<Mark>, pictures: Pictures) -> 
             found.push(.picture(picture: image.url(address), label: label))
           } else if label != "" || address != "" {
             if !links.is_empty { links.push(Piece(" ")) }
-            links.push(
-              Piece(if label == "" { address } else { label }, href: if address == "" { none } else { address }),
-            )
+            links.push(Piece(
+              if label == "" { address } else { label },
+              href: if address == "" { none } else { address },
+            ))
           }
         }
       }
@@ -852,4 +855,3 @@ func is_own(address: string) -> bool {
 }
 
 func is_slash(sign: char) -> bool = sign == '/' || sign == '\\'
-

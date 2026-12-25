@@ -352,13 +352,23 @@ impl Client {
 
     /// Closes the connection.
     pub fn hang_up(mut self) -> bool {
-        self.to = None;
+        self.close_input();
         self.wait()
     }
 
+    /// Says nothing more.
+    pub fn close_input(&mut self) {
+        self.to = None;
+    }
+
     pub fn wait(&mut self) -> bool {
+        self.ended().expect("no broken pipe")
+    }
+
+    /// How the server ends.
+    pub fn ended(&mut self) -> std::io::Result<bool> {
         let server = self.server.take().expect("it runs");
-        server.join().expect("no panic").expect("no broken pipe")
+        server.join().expect("no panic")
     }
 }
 

@@ -255,7 +255,7 @@ component StatusFilter {
         for status in statuses key status.name {
           MenuItem(
             text: texts.status_name(status),
-            keys: "${tally.of(status)}",
+            detail: "${tally.of(status)}",
             checked: filter.statuses.contains(status),
             on click => filter_change(filter.with(statuses: toggled(filter.statuses, status))),
           )
@@ -264,7 +264,7 @@ component StatusFilter {
         for is_running in [true, false] {
           MenuItem(
             text: if is_running { texts.running } else { texts.paused },
-            keys: "${if is_running { tally.running } else { tally.paused }}",
+            detail: "${if is_running { tally.running } else { tally.paused }}",
             checked: filter.running.contains(is_running),
             on click => filter_change(filter.with(running: toggled(filter.running, is_running))),
           )
@@ -296,7 +296,7 @@ component TagFilter {
         for tag in config.tags key tag.id {
           MenuItem(
             text: tag.name,
-            keys: "${config.monitors.count_where(m => m.tags.any(u => u.tag == tag.id))}",
+            detail: "${config.monitors.count_where(m => m.tags.any(u => u.tag == tag.id))}",
             checked: filter.tags.contains(tag.id),
             on click => filter_change(filter.with(tags: toggled(filter.tags, tag.id))),
           )

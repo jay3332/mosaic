@@ -23,12 +23,20 @@ component Birds {
   }
 }
 
-component About { Column(pad: 16px) { Text("About birds") } }
+component About {
+  let facts = ["They fly", "Most of them"]
+  Column(pad: 16px) {
+    Text("About birds")
+    Row(gap: 4px) {
+      for fact in facts { Text(fact) }
+    }
+  }
+}
 
 component Main {
   Column(width: .fill, height: .fill) {
     if self.width < 600px { Text("On a small screen") } else { Text("On a wide screen") }
-    Row(gap: 8px) { Link("Birds", to: "/")  Link("About", to: "/about") }
+    Row(gap: 8px) { Link("Birds", href: "/")  Link("About", href: "/about") }
     Router()
   }
 }

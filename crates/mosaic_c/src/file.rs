@@ -208,6 +208,12 @@ impl<'a> Pieces<'a> {
             | Item::Context(_)
             | Item::Style(_)
             | Item::Token(_) => return self.need_view(item),
+            // The function comes first. One that passes itself on needs this value inside of itself, and that only needs the function to be declared.
+            Item::FuncValue(func) if !self.done.contains(&item) => {
+                if let Some(func) = cx.behind_value(func) {
+                    self.need_function(cx, func);
+                }
+            }
             _ => {}
         }
         if !self.done.insert(item) {
@@ -558,6 +564,9 @@ fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
     );
     if text.contains("mos_lanes16_") {
         out.push_str("#include \"mosaic/lanes.h\"\n");
+    }
+    if text.contains("static const mos_shader ") {
+        out.push_str("#include <math.h>\n");
     }
     out.push('\n');
     if !cx.options.develop {

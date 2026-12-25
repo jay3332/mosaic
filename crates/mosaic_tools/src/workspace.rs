@@ -4,14 +4,14 @@
 mod tests;
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::{env, fs};
 
 use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap};
-use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Version};
+use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Publish, Version};
 use mosaic_check::{Checked, Project, Seen};
 
 use crate::answer::Failure;
@@ -105,6 +105,7 @@ impl Workspace {
             manifest: None,
             git: None,
             links: Vec::new(),
+            publish: Publish::default(),
         });
         Self {
             path: PathBuf::new(),
@@ -188,9 +189,11 @@ impl Workspace {
     }
 
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
-    /// needs both asks for that first.
+    /// needs both asks for that first. Advice about the library isn't in it, because who uses the library can't follow it.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        self.loaded.diagnostics.iter().chain(self.problems().0)
+        let is_std = |d: &Diagnostic| self.loaded.project.is_std(d.span.file);
+        let problems = (self.problems().0.iter()).filter(move |d| d.is_error() || !is_std(d));
+        self.loaded.diagnostics.iter().chain(problems)
     }
 
     /// What is wrong in the modules, and the other files that matter to them.
@@ -205,17 +208,42 @@ impl Workspace {
         (problems, seen)
     }
 
-    /// The files and folders besides the modules that the program depends on, such as those that `asset` names.
-    pub fn seen(&self) -> &[Seen] {
-        self.problems().1
+    /// The files and folders besides the modules that the program depends on, such as those that `asset` names. This checks it, if
+    /// nobody has yet.
+    pub fn seen(&self) -> Vec<Seen> {
+        let known = self.known_seen();
+        known.unwrap_or_else(|| self.problems().1.to_vec())
+    }
+
+    /// The same, each once, if the program was checked for whatever reason.
+    fn known_seen(&self) -> Option<Vec<Seen>> {
+        let checked = self.found.checked.get().map(|checked| &checked.seen[..]);
+        let problems = self.found.problems.get().map(|(_, seen)| &seen[..]);
+        let scripts = self.found.scripts.borrow();
+        let all = checked.into_iter().chain(problems);
+        let all: Vec<&[Seen]> = all
+            .chain(scripts.iter().map(|script| script.seen()))
+            .collect();
+        if all.is_empty() {
+            return None;
+        }
+        let mut known = HashSet::new();
+        let seen = all.into_iter().flatten();
+        Some(seen.filter(|one| known.insert(*one)).cloned().collect())
     }
 
     /// Whether what is known is out of date, because of a file that isn't a module.
     fn is_outdated(&self) -> bool {
-        let checked = self.found.checked.get().map(|checked| &checked.seen);
-        let problems = self.found.problems.get().map(|(_, seen)| seen);
-        let mut seen = checked.into_iter().chain(problems).flatten();
-        seen.any(Seen::has_changed)
+        let seen = self.known_seen().unwrap_or_default();
+        seen.iter().any(Seen::has_changed)
+    }
+
+    /// Whether the package can't be read, or these files of it can't be understood. What they mean isn't looked at.
+    pub(crate) fn has_errors_in(&self, files: impl IntoIterator<Item = FileId>) -> bool {
+        let mut of_package = self.loaded.diagnostics.iter();
+        let mut files = files.into_iter();
+        of_package.any(Diagnostic::is_error)
+            || files.any(|file| !self.loaded.project.parsed(file).is_ok())
     }
 
     /// Everything that is wrong, ordered for people and agents.
@@ -227,7 +255,11 @@ impl Workspace {
 
     /// What reports are about: `mail, 5 files`.
     pub(crate) fn subject(&self) -> String {
-        format!("{}, {}", self.name(), count(self.files().count(), "file"))
+        match self.files().count() {
+            // Its files can't be read, or there are none.
+            0 => self.name(),
+            files => format!("{}, {}", self.name(), count(files, "file")),
+        }
     }
 
     /// The name of the package for messages.
@@ -244,6 +276,25 @@ impl Workspace {
     /// The modules of the package that was opened, in the order of their paths.
     pub fn files(&self) -> impl Iterator<Item = FileId> {
         self.files_of(self.package())
+    }
+
+    /// The modules of the package that was opened which are in a file or folder, or all of them without one.
+    pub fn files_in(&self, place: Option<&Path>) -> Vec<FileId> {
+        let all: Vec<FileId> = self.files().collect();
+        let Some(place) = place.map(one_path) else {
+            return all;
+        };
+        let is_meant = |file: &FileId| {
+            let found = self.place(*file);
+            found.is_some_and(|found| found.starts_with(&place))
+        };
+        let some: Vec<FileId> = all.iter().copied().filter(is_meant).collect();
+        // `mosaic.toml` stands for the whole package.
+        if some.is_empty() && place.ends_with("mosaic.toml") {
+            all
+        } else {
+            some
+        }
     }
 
     /// The modules of one of the packages.
@@ -424,6 +475,12 @@ impl Workspace {
         Ok(has_changed)
     }
 
+    /// Something without code has changed, such as a picture, and [`Self::refresh`] may not have noticed, because it only looks at the
+    /// time and the size. What was found out about the program may be wrong now.
+    pub fn forget(&mut self) {
+        self.found = Found::default();
+    }
+
     /// Folders and files whose changes matter to this program, besides those of [`Self::seen`].
     pub fn watched(&self) -> Vec<PathBuf> {
         let mut places = Vec::new();
@@ -488,10 +545,25 @@ pub(crate) fn one_path(place: &Path) -> PathBuf {
         return without_prefix(found);
     }
     let whole = env::current_dir().unwrap_or_default().join(place);
-    match (whole.parent().map(fs::canonicalize), whole.file_name()) {
-        (Some(Ok(folder)), Some(name)) => without_prefix(folder).join(name),
-        _ => whole,
+    // From the deepest folder that is there, the rest can only be followed by its words.
+    for around in whole.ancestors().skip(1) {
+        let Ok(found) = fs::canonicalize(around) else {
+            continue;
+        };
+        let mut path = without_prefix(found);
+        let rest = whole.strip_prefix(around).unwrap_or(place);
+        for part in rest.components() {
+            match part {
+                Component::ParentDir => {
+                    path.pop();
+                }
+                Component::CurDir => {}
+                part => path.push(part),
+            }
+        }
+        return path;
     }
+    whole
 }
 
 /// Windows gives paths in a form that not all programs understand.

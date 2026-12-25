@@ -31,7 +31,7 @@ export component Search {
           Row(height: .fill) {
             if searching_here {
               IconButton(
-                icon: .arrow_left,
+                icon: .arrow_back,
                 label: "Clear",
                 color: color.brand,
                 size: 40px,

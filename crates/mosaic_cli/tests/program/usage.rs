@@ -12,6 +12,7 @@ fn help_and_version() {
         "new",
         "check",
         "test",
+        "prove",
         "fix",
         "fmt",
         "tree",
@@ -76,6 +77,47 @@ fn wrong_words_say_what_to_do() {
         json.at("error").and_then(|e| e.as_str()),
         Some("there is no command `chekc`")
     );
+}
+
+/// What people type who know another tool.
+#[test]
+fn commands_that_are_not_there_say_what_is() {
+    let folder = Folder::new(&[]);
+    let text = folder.run(&["publish"]).ended(2);
+    assert!(text.contains("Others add it with `mosaic add`"), "{text}");
+    let text = folder.run(&["dev"]).ended(2);
+    assert!(text.contains("Is it `mosaic run`?"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_somebody_took_away() {
+    let folder = Folder::package("const a = 1\n");
+    let run = |words: &str| {
+        folder.write("gone/a.txt", "");
+        let script = format!(
+            "cd gone && rm -r ../gone && '{}' {words}",
+            crate::common::MOSAIC
+        );
+        let output = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (
+            output.status.code(),
+            text(output.stdout) + &text(output.stderr),
+        )
+    };
+    for words in ["check", "new garden", "fmt", "outline"] {
+        let (code, text) = run(words);
+        assert_eq!(code, Some(3), "{words}: {text}");
+        assert!(text.contains("isn't there any more"), "{words}: {text}");
+    }
+    // What needs no folder works.
+    let (code, text) = run("explain type.mismatch");
+    assert_eq!(code, Some(0), "{text}");
 }
 
 /// Control characters in a name must not reach the terminal.

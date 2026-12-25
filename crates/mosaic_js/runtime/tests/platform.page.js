@@ -131,8 +131,8 @@ test('draw: text, and pictures that load later', async () => {
   again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
 });
 test('draw: text without ligatures', () => {
-  const drawn = (text, align, ligatures, direction = 'ltr') => {
-    const out = [], c = { direction, measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };
+  const drawn = (text, align, ligatures) => {
+    const out = [], c = { measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => out.push(t, x) }, font = { $family: 'system_mono', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: ligatures };
     m.drawText(c, text, p(100, 20), font, color('#000000'), align);
     return [out, m.measureText(c, text, font)];
   };
@@ -141,7 +141,27 @@ test('draw: text without ligatures', () => {
   same(drawn('a != b', 1, false), [['a !', 70, '= b', 100], 60]);
   same(drawn('a != b', 2, false), [['a !', 40, '= b', 70], 60]);
   same(drawn('fine -->', 0, false), [['f', 100, 'ine -', 110, '-', 160, '>', 170], 80]);
-  same([drawn('plain', 1, false), drawn('א != ב', 0, false)[0], drawn('a != b', 0, false, 'rtl')[0]], [[['plain', 100], 50], ['א != ב', 100], ['a != b', 100]]);
+  same([drawn('plain', 1, false), drawn('א != ב', 0, false)[0], drawn('a != ב', 0, false)[0]], [[['plain', 100], 50], ['א != ב', 100], ['a != ב', 100]]);
+});
+test('draw: a text has its own direction, and the sides of the page', () => {
+  const font = { $family: 'system', $size: 20, $weight: 400, $italic: false, $tracking: 0, $ligatures: true };
+  const drawn = (text, align, ligatures = true) => {
+    const c = { measureText: t => ({ width: t.length * 10 }), fillText: (t, x) => { c.x ??= x } };
+    m.drawText(c, text, p(100, 20), { ...font, $ligatures: ligatures }, color('#000000'), align);
+    return [c.direction, c.textAlign, c.x];
+  };
+  const texts = ['Hello!', '(שלום) a', '١٢ a', '+12%', '\u200f12', '«Да»'];
+  const directions = () => texts.map(text => drawn(text, 0)[0]);
+  same(directions(), ['ltr', 'rtl', 'ltr', 'ltr', 'rtl', 'ltr']);
+  same([0, 1, 2, 3].map(align => drawn('שלום', align)[1]), ['left', 'center', 'right', 'left']);
+  document.dir = 'rtl';
+  try {
+    same(directions(), ['ltr', 'rtl', 'ltr', 'ltr', 'rtl', 'ltr']);
+    same([0, 1, 2, 3].map(align => drawn('Hello', align)[1]), ['right', 'center', 'left', 'right']);
+    same([0, 2].map(align => drawn('a != b', align, false)[2]), [40, 100]);
+  } finally {
+    document.dir = '';
+  }
 });
 test('draw: the picture fills what is inside of the padding and the border', async () => {
   let size;
@@ -343,6 +363,15 @@ test('pictures from numbers', async () => {
   c.reset(), m.drawImage(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
+});
+test('pictures from one number for each pixel', () => {
+  const make = (...values) => m.valuesOf(values, 3), p = make(0, .5, 1, -1, 2, NaN), grays = [0, 128, 255, 0, 255, 0].flatMap(x => [x, x, x, 255]);
+  same([...m.canvasOf(p).getContext('2d').getImageData(0, 0, 3, 2).data], grays), same([p._width, p._height, make(1, 2)._height], [3, 2, 0]);
+  // Not a number is the same as itself, and the two zeros are two values.
+  same([m.samePicture(p, make(0, .5, 1, -1, 2, NaN)), m.samePicture(make(0, 0, 0), make(0, -0, 0)), m.samePicture(m.valuesOf([0, 0, 0, 0], 1), m.pixelsOf([0, 0, 0, 0], 1))], [true, false, false]);
+  same(new Set([p, make(0, 0, 0), make(0, -0, 0), make(0, .5, 1), m.pixelsOf([0, 0, 0], 3)].map(m.keyOfPicture)).size, 5);
+  // Where a text is wanted it is an address.
+  same([String(p).slice(0, 22), String(make(1)), `${m.valuesOf([1], 1)}` === String(m.pixelsOf([255, 255, 255, 255], 1))], ['data:image/png;base64,', 'data:,', true]);
 });
 test('another time zone', () => {
   const { getTimezoneOffset } = Date.prototype;

@@ -173,6 +173,8 @@ pub(crate) struct WatchPlan {
     /// There can be functions or views in it.
     pub is_opaque: bool,
     pub func: FuncId,
+    /// Where the value is written, or the block if the value came from somewhere else.
+    pub span: mosaic_base::Span,
 }
 
 pub(crate) struct GesturePlan {
@@ -268,6 +270,11 @@ impl CompPlan {
                 value: planner.piece(&watch.value, root),
                 is_opaque: planner.source.facts.opaque[watch.value.expr.ty],
                 func: watch.func,
+                span: {
+                    let (value, block) = (watch.value.expr.span, program.funcs[watch.func].span);
+                    let is_before = value.file == block.file && value.end <= block.start;
+                    if is_before { value } else { block }
+                },
             })
             .collect();
 

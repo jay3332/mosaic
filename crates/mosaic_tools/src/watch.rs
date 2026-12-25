@@ -23,6 +23,9 @@ const PAUSE: Duration = Duration::from_millis(60);
 /// How long nothing must change before a change counts as complete: editors and version control write many files at once.
 const QUIET: Duration = Duration::from_millis(30);
 
+/// The same while one of the changed files is empty. Many programs empty a file before they write it, and an empty file has no mistakes.
+const BETWEEN: Duration = Duration::from_millis(250);
+
 /// Some systems only remember to the second or two when a file was changed. So a file that was changed a moment ago is
 /// also compared by what is in it.
 const RECENT: Duration = Duration::from_millis(2500);
@@ -68,12 +71,7 @@ impl Watcher {
 
     /// Looks at what the program is made of now. This checks it, if nobody has yet.
     pub fn follow(&mut self, workspace: &Workspace) {
-        self.follow_seen(workspace, workspace.seen());
-    }
-
-    /// The same where somebody has checked the program already, and knows which files besides its modules matter.
-    pub fn follow_seen(&mut self, workspace: &Workspace, seen: &[Seen]) {
-        let seen = seen.iter().cloned();
+        let seen = workspace.seen().into_iter();
         let (listed, files): (Vec<_>, Vec<_>) = seen.partition(Seen::is_folder);
         let files = files.iter().map(|seen| seen.place().to_owned());
         self.look_at(
@@ -130,13 +128,19 @@ impl Watcher {
             let look = Instant::now();
             let mut changed = self.changes();
             if !changed.is_empty() {
+                let mut last = Instant::now();
                 loop {
                     thread::sleep(QUIET);
                     let more = self.changes();
-                    if more.is_empty() {
+                    if !more.is_empty() {
+                        changed.extend(more);
+                        last = Instant::now();
+                        continue;
+                    }
+                    let is_empty = |place| self.known.get(place).is_some_and(|now| now.size == 0);
+                    if last.elapsed() >= BETWEEN || !changed.iter().any(is_empty) {
                         break;
                     }
-                    changed.extend(more);
                 }
                 changed.sort();
                 changed.dedup();
@@ -313,6 +317,24 @@ mod tests {
         // A backup with an older time is a change, too.
         set("two", old - Duration::from_secs(60));
         assert_eq!(names(&folder, &watcher.changes()), ["a.mos"]);
+    }
+
+    #[test]
+    fn an_empty_file_waits_for_its_text() {
+        let folder = TestFolder::new(&[("a.mos", "one")]);
+        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
+        folder.write("a.mos", "");
+        let place = folder.join("a.mos");
+        let writer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            fs::write(place, "two").unwrap();
+        });
+        assert_eq!(names(&folder, &watcher.wait(None, &|| true)), ["a.mos"]);
+        assert_eq!(fs::read(folder.join("a.mos")).unwrap(), b"two");
+        writer.join().unwrap();
+        // One that stays empty is a change as well.
+        folder.write("a.mos", "");
+        assert_eq!(names(&folder, &watcher.wait(None, &|| true)), ["a.mos"]);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mosaic_base::{Idx, IndexVec, Span};
 
-use super::constants::{global_order, globals_of};
+use super::constants::{LARGEST, global_order, globals_of};
 use super::eval::{Eval, Stop};
 use super::value::{Value, to_expr};
 use crate::{
@@ -171,15 +171,27 @@ impl<'a> Evaluator<'a> {
         values.collect()
     }
 
+    /// Evaluates the constants that expressions need, each only once.
+    fn needed_by<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Expr>) {
+        let needed = globals_of(self.program, exprs);
+        self.globals(needed);
+    }
+
+    /// Evaluates a part of other code that uses nothing from around it, as if it were a constant, and says whether its value is small enough to
+    /// be written into a program.
+    pub fn ahead(&mut self, code: &Code) -> (Outcome, bool) {
+        self.needed_by([&code.expr]);
+        let (outcome, value) = self.value(code);
+        (
+            outcome,
+            value.is_some_and(|value| value.size(LARGEST).is_some()),
+        )
+    }
+
     /// Evaluates code without parameters that isn't a constant itself, such as a setting of the app, and gives an
     /// expression that says its value outright.
     pub fn code(&mut self, code: &Code) -> (Outcome, Option<Expr>) {
-        let missing = globals_of(self.program, [&code.expr]);
-        let missing: Vec<GlobalId> = missing
-            .into_iter()
-            .filter(|id| self.globals[id.index()].is_none())
-            .collect();
-        self.globals(missing);
+        self.needed_by([&code.expr]);
         let (outcome, value) = self.value(code);
         let (ty, span) = (code.expr.ty, code.expr.span);
         let value = value.and_then(|value| to_expr(self.program, &value, ty, span));
@@ -190,12 +202,7 @@ impl<'a> Evaluator<'a> {
     /// token that needs itself is [`Outcome::Unknown`].
     pub fn tokens<'e>(&mut self, value: impl Fn(TokenId) -> Option<&'e Expr>) -> TokenValues {
         let written: Vec<Option<&Expr>> = self.program.tokens.indices().map(value).collect();
-        let missing = globals_of(self.program, written.iter().copied().flatten());
-        let missing: Vec<GlobalId> = missing
-            .into_iter()
-            .filter(|id| self.globals[id.index()].is_none())
-            .collect();
-        self.globals(missing);
+        self.needed_by(written.iter().copied().flatten());
         let theme = InTheme {
             evaluator: self,
             written: &written,

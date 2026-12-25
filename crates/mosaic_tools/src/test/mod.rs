@@ -21,11 +21,11 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_syntax::ast::ItemKind;
 
-use crate::answer::{Answer, Exit, Failure};
+use crate::answer::{Answer, Exit, Failure, there_are};
 use crate::report::{self, View, count};
 use crate::stage::Refusal;
 use crate::style::{Style, printable};
-use crate::workspace::{Workspace, one_path};
+use crate::workspace::Workspace;
 
 /// Steps after which a test counts as endless. That is some seconds, and doesn't depend on the machine.
 const STEPS: u64 = 500_000_000;
@@ -80,7 +80,7 @@ pub fn run(
     place: Option<&Path>,
     filter: Option<&str>,
 ) -> Result<Tested, Refusal> {
-    let files = files(workspace, place);
+    let files = workspace.files_in(place);
     let program = program(workspace, &files)?;
     let own: Vec<&str> = program
         .tests
@@ -136,25 +136,6 @@ pub fn run(
     Ok(tested)
 }
 
-/// The modules of the package that are meant.
-fn files(workspace: &Workspace, place: Option<&Path>) -> Vec<FileId> {
-    let all: Vec<FileId> = workspace.files().collect();
-    let Some(place) = place.map(one_path) else {
-        return all;
-    };
-    let is_meant = |file: &FileId| {
-        let found = workspace.place(*file);
-        found.is_some_and(|found| found.starts_with(&place))
-    };
-    let some: Vec<FileId> = all.iter().copied().filter(is_meant).collect();
-    // `mosaic.toml` stands for the whole package.
-    if some.is_empty() && place.ends_with("mosaic.toml") {
-        all
-    } else {
-        some
-    }
-}
-
 /// All `test` blocks of some files.
 fn blocks(workspace: &Workspace, files: &[FileId]) -> Vec<Span> {
     let items = files
@@ -208,7 +189,7 @@ fn no_such_test(workspace: &Workspace, all: &[&str], filter: &str) -> Failure {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
-    failure.hint(format!("There are {}{more}.", named.join(", ")))
+    failure.hint(there_are(all.len(), &(named.join(", ") + &more)))
 }
 
 impl Tested {
@@ -276,7 +257,7 @@ impl Tested {
         }
         for screen in &failure.screens {
             let _ = writeln!(out, "  on the screen:");
-            lines(&mut out, screen);
+            lines(&mut out, &without_closed(screen));
         }
         out
     }
@@ -310,7 +291,11 @@ impl Tested {
         };
         list("pictures", places(&failure.pictures));
         list("printed", result.printed.clone());
-        list("screens", failure.screens.clone());
+        let screens = failure.screens.iter();
+        list(
+            "screens",
+            screens.map(|screen| without_closed(screen)).collect(),
+        );
         Some(Json::Obj(fields))
     }
 
@@ -433,6 +418,17 @@ impl Answer for Tested {
 
 fn places(all: &[PathBuf]) -> Vec<String> {
     all.iter().map(|place| crate::files::shown(place)).collect()
+}
+
+/// A screen without its layers that are closed, such as the hint of each button. Nobody sees them, and there are many.
+fn without_closed(screen: &str) -> String {
+    let is_closed = |line: &str| line.ends_with(" closed") || line.ends_with(" closed hidden");
+    let mut out = String::with_capacity(screen.len());
+    for line in screen.lines().filter(|line| !is_closed(line)) {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 /// Lines of something below a heading, as many as somebody reads.
