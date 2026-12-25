@@ -32,7 +32,13 @@ pub(crate) fn read(place: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {
         }
         Ok(bytes)
     };
-    match read() {
+    let mut found = patiently(read);
+    // The same moment can look like this, too, and a lock that is taken for none lets every tag name something else.
+    if cfg!(windows) && matches!(&found, Err(error) if error.kind() == io::ErrorKind::NotFound) {
+        thread::sleep(Duration::from_millis(5));
+        found = patiently(read);
+    }
+    match found {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
@@ -168,8 +174,9 @@ pub(crate) fn is_older(place: &Path, than: Duration) -> bool {
     age(place).is_some_and(|age| age > than)
 }
 
-/// On Windows, programs that look for viruses open new files for a moment, and then they can't be moved.
-pub(crate) fn patiently(mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+/// On Windows, programs that look for viruses open new files for a moment, and then they can't be moved. And a file can't be
+/// read in the moment when another one takes its place.
+pub(crate) fn patiently<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut wait = Duration::from_millis(5);
     loop {
         match action() {
