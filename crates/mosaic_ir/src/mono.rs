@@ -751,6 +751,7 @@ impl<'a> Mono<'a> {
             name: self.new.comps[new].name,
             path: self.new.comps[new].path,
             kind: source.kind.clone(),
+            pixel: source.pixel,
             exported: self.new.comps[new].exported,
             generics: Vec::new(),
             cells: source.cells.clone(),
@@ -768,6 +769,7 @@ impl<'a> Mono<'a> {
             } else {
                 Vec::new()
             },
+            uses_size: source.uses_size,
             span: source.span,
         };
         let members = source.funcs.clone();
@@ -826,6 +828,7 @@ pub(crate) fn empty_component(of: &Component) -> Component {
         name: of.name,
         path: of.path,
         kind: CompKind::View,
+        pixel: None,
         exported: false,
         generics: Vec::new(),
         cells: IndexVec::new(),
@@ -838,6 +841,7 @@ pub(crate) fn empty_component(of: &Component) -> Component {
         blocks: IndexVec::new(),
         implements: None,
         specs: Vec::new(),
+        uses_size: of.uses_size,
         span: of.span,
     }
 }

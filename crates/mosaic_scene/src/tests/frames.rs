@@ -4,7 +4,7 @@ use mosaic_abi::{Align, EventId, Fit, Interaction, NodeKind, PropId};
 use mosaic_paint::{IRect, Pixmap};
 
 use super::{Call, Spec, World, block, column, px, row, text, view};
-use crate::{Cond, EventData, ImageRef, NodeId, Picture, Point, Rect, Size, Value};
+use crate::{Cond, EventData, Heard, ImageRef, NodeId, Picture, Point, Rect, Size, Value};
 
 const RED: u32 = 0xff00_00ff;
 const GREEN: u32 = 0x00ff_00ff;
@@ -202,6 +202,42 @@ fn sizes_that_never_settle() {
             1
         );
     }
+}
+
+/// The program uses only the width of the first view, which changes after its height did. It hears of it in the same frame.
+#[test]
+fn a_size_that_nobody_uses_does_not_count() {
+    let mut world = World::new(500.0, 100.0);
+    let sized = |spec: Spec| spec.slot(PropId::Width, 0).slot(PropId::Height, 1).watch();
+    let node =
+        world.add(row().with([sized(block(10.0, 10.0, RED)), sized(block(10.0, 10.0, RED))]));
+    let [first, second] = [0, 1].map(|n| world.child(node, n));
+    for (node, slot) in [(first, 0), (first, 1), (second, 0), (second, 1)] {
+        world.set(node, slot, px(10.0));
+    }
+    world.check();
+    world.host.take();
+    let mut known = 10.0;
+    world.host.resized = Some(Box::new(move |scene, node, size, _| {
+        if node == second {
+            scene.set(first, 0, 0, px(30.0));
+            return Heard::once(false);
+        }
+        let told = std::mem::replace(&mut known, size.width) != size.width;
+        Heard { told, later: false }
+    }));
+    world.set(first, 1, px(20.0));
+    world.set(second, 1, px(20.0));
+    let frame = world.check();
+    assert!(frame.next.is_none());
+    let expected = [
+        Call::Resized(second, Size::new(10.0, 20.0)),
+        Call::Settle,
+        Call::Resized(first, Size::new(30.0, 20.0)),
+        Call::Settle,
+        Call::Mounted,
+    ];
+    assert_eq!(world.host.take(), expected);
 }
 
 #[test]

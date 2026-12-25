@@ -1,0 +1,23 @@
+//! Declarations for `zlib.h`.
+
+// Check: Is this for Windows too? `long` has 32 bits there: `int64` and `uint64` have to be `int` and
+// `uint32` in `compressBound`, `adler32`, `crc32`.
+
+export extern c "zlib.h" link "z" {
+  type GzFile = "gzFile" close: gzclose
+
+  const ZLIB_VERSION: string
+  const Z_OK: int
+  const Z_BEST_COMPRESSION: int
+
+  func zlibVersion() -> string?
+  pure func compressBound(source_len: uint64) -> uint64
+  func gzdopen(fd: int, mode: string) -> GzFile?
+  func gzwrite(file: GzFile, buf: Bytes) -> int
+  func gzputs(file: GzFile, s: string) -> int
+  func gzclose(file: GzFile) -> int
+  func gzerror(file: GzFile, out errnum: int) -> string?
+  pure func adler32(adler: uint64, buf: Bytes) -> uint64
+  pure func crc32(crc: uint64, buf: Bytes) -> uint64
+  func gzopen(path: string, mode: string) -> GzFile? needs { files }
+}

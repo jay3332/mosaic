@@ -1,0 +1,119 @@
+//! What a monitor is: what it asks, how often, and what counts as an answer.
+
+import addresses.{Address}
+
+export enum Kind {
+  case http
+  case keyword
+  case json_query
+  /// Nobody is asked. Something else calls, and it is down when no call came in time.
+  case push
+  case group
+
+  /// It sends requests over HTTP.
+  computed asks: bool = self is .http || self is .keyword || self is .json_query
+  computed can_nest: bool = self is .group
+}
+
+export enum Encoding { case json  case form  case xml }
+
+export enum Verb { case get  case post  case put  case patch  case delete  case head }
+
+export enum SignIn { case nobody  case basic  case bearer }
+
+/// How the answer of a query is compared with what is expected.
+export enum Comparison {
+  case equal
+  case not_equal
+  case greater
+  case at_least
+  case less
+  case at_most
+  case contains
+
+  computed sign: string = match self {
+    case equal => "=="
+    case not_equal => "!="
+    case greater => ">"
+    case at_least => ">="
+    case less => "<"
+    case at_most => "<="
+    case contains => "contains"
+  }
+
+  /// Compares numbers, so that a field for numbers fits better.
+  computed is_ordered: bool = self is .greater || self is .at_least || self is .less || self is .at_most
+}
+
+/// A tag on a monitor. The same tag can stand on it twice, with two values.
+export struct TagUse {
+  tag: int
+  value: string = ""
+}
+
+/// How long and how often, in seconds.
+export struct Pace {
+  interval: int = 60
+  /// How often a monitor that failed is asked again before it counts as down.
+  max_retries: int = 0
+  /// Between these tries.
+  retry_interval: int = 60
+  /// Tell again after this many beats that are down. 0 is never.
+  resend_every: int = 0
+  /// How long to wait for an answer. 0 is 80% of the interval.
+  timeout: float = 48
+}
+
+/// What is sent, and what is accepted as an answer.
+export struct Question {
+  url: string = "https://"
+  verb: Verb = .get
+  encoding: Encoding = .json
+  body: string = ""
+  /// An object in JSON.
+  headers: string = ""
+  sign_in: SignIn = .nobody
+  user: string = ""
+  password: string = ""
+  token: string = ""
+  /// Adds something new to each address, so that no answer comes from a cache.
+  is_fresh: bool = false
+  /// Codes and ranges of codes, such as `200-299`.
+  accepted: List<string> = ["200-299"]
+}
+
+export struct Monitor {
+  id: int = 0
+  name: string = ""
+  description: string = ""
+  kind: Kind = .http
+  is_active: bool = true
+  /// The group that it is in.
+  parent: int? = none
+  pace: Pace = Pace()
+  /// Up is bad, as for a door that should be closed.
+  is_upside_down: bool = false
+  question: Question = Question()
+  keyword: string = ""
+  /// It is up when the word is missing.
+  is_inverted: bool = false
+  json_path: string = "\$"
+  comparison: Comparison = .equal
+  expected: string = ""
+  /// Asks again only when the server didn't answer well, and not when the query failed.
+  retries_only_requests: bool = false
+  push_token: string = ""
+  tags: List<TagUse> = []
+  /// Tells the person through the system when it goes down or up.
+  notifies: bool = true
+
+  /// Nobody is asked for longer than this.
+  computed timeout: Duration = if pace.timeout > 0 { 1s * pace.timeout } else { 1s * pace.interval * 0.8 }
+
+  /// The name of the monitor when nobody gives it one: that of the server.
+  computed usual_name: string = if kind.asks {
+    Address.parse(question.url)?.host ?? question.url.trim().trim_prefix("https://").trim_prefix("http://")
+  } else {
+    ""
+  }
+}

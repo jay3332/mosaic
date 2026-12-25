@@ -1,0 +1,95 @@
+//! Addresses on the web, taken apart as far as a monitor needs it. There is no type for them in the library.
+
+export struct Address {
+  /// `http` or `https`.
+  scheme: string
+  host: string
+  /// With its colon, or nothing.
+  port: string = ""
+  /// Everything behind the host.
+  rest: string = ""
+
+  /// Reads an address that can be asked over HTTP. A name and a password in front of the host are skipped.
+  static func parse(text: string) -> Address? {
+    let whole = text.trim()
+    let colon = whole.index_of("://") else { return none }
+    let scheme = whole.slice(0, colon).lower()
+    if scheme != "http" && scheme != "https" { return none }
+    let behind = whole.slice(colon + 3)
+    let end = ["/", "?", "#"].map(sign => behind.index_of(sign) ?? behind.count).min()
+    let place = behind.slice(0, end).split("@").last ?? ""
+    // An address with colons in it stands in brackets.
+    let split = if place.starts_with("[") {
+      place.index_of("]").map(i => i + 1) ?? 0
+    } else {
+      place.index_of(":") ?? place.count
+    }
+    let (host, port) = (place.slice(0, split), place.slice(split))
+    if host == "" || !host.chars().all(is_for_hosts) || !is_port(port) { return none }
+    return Address(scheme, host: host.lower(), port: port, rest: behind.slice(end))
+  }
+
+  /// Without the name and the password.
+  computed text: string = "$scheme://$host$port$rest"
+
+  /// With one more thing in its question.
+  func asking(name: string, value: string) -> string {
+    let parts = rest.split("#")
+    let before = parts[0]
+    let sign = if before.contains("?") { "&" } else { "?" }
+    let mark = if parts.count > 1 { "#${parts.drop(1).join("#")}" } else { "" }
+    return "$scheme://$host$port$before$sign$name=$value$mark"
+  }
+}
+
+func is_for_hosts(c: char) -> bool = c.is_letter() || c.is_digit() || ".-_[]:%".contains("$c")
+
+func is_port(text: string) -> bool {
+  if text == "" || text == ":" { return true }
+  let number = int.parse(text.slice(1)) else { return false }
+  return text.starts_with(":") && number >= 0 && number <= 65535
+}
+
+/// The same address with stars where the password stands.
+export func without_password(url: string) -> string {
+  let start = url.index_of("://").map(i => i + 3) ?? 0
+  let end = url.index_of("/", from: start) ?? url.count
+  let at = url.slice(start, end).index_of("@") else { return url }
+  let colon = url.slice(start, start + at).index_of(":") else { return url }
+  return "${url.slice(0, start + colon + 1)}******${url.slice(start + at)}"
+}
+
+test "get url returns the parts of a valid address" {
+  let address = Address.parse("https://example.com/path?q=1")
+  expect address == Address("https", host: "example.com", rest: "/path?q=1")
+  expect Address.parse(" HTTP://Example.com:8080 ") == Address("http", host: "example.com", port: ":8080")
+  expect Address.parse("https://ada:secret@example.com/")?.host == "example.com"
+  expect Address.parse("http://[::1]:3001/x") == Address("http", host: "[::1]", port: ":3001", rest: "/x")
+}
+
+test "get url returns nothing for an invalid address" {
+  for text in [
+    "not a url",
+    "example",
+    "https://",
+    "http:///path",
+    "ftp://example.com",
+    "https://a b.com",
+    "http://a:99999",
+    "http://a:b",
+  ] {
+    expect Address.parse(text) == none
+  }
+}
+
+test "an address is asked for something fresh" {
+  let ask = (url: string) => Address.parse(url)?.asking("fresh", value: "7")
+  expect ask("https://example.com") == "https://example.com?fresh=7"
+  expect ask("https://example.com/a?b=1#c") == "https://example.com/a?b=1&fresh=7#c"
+}
+
+test "nobody reads the password over your shoulder" {
+  expect without_password("https://ada:secret@example.com/a") == "https://ada:******@example.com/a"
+  expect without_password("https://example.com/a:b@c") == "https://example.com/a:b@c"
+  expect without_password("https://ada@example.com") == "https://ada@example.com"
+}

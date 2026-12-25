@@ -1,0 +1,224 @@
+//! Declarations for `./notes.h`.
+
+export extern c "./notes.h" link "notes" {
+  // Check: Does `notes_book_destroy` also end each `NotesPage`? Its documentation seems to say so. Then the
+  // program has to end those first, or Mosaic ends them again.
+  type NotesBook = "notes_book*" close: notes_book_destroy
+
+  type NotesPage = "notes_page*" close: notes_page_destroy
+
+  // Check: When does the program call `notes_list_free`? Each function that gives a `NotesList` also takes
+  // one, and can give the same again. With `close:`, it would be freed twice.
+  type NotesList = "notes_list*"
+
+  /// Names that only comments have, and functions that seem to end something.
+  type NotesDesk = "notes_desk*" close: notes_close_desk
+
+  type NotesShelf = "notes_shelf*" close: notes_shelf_unref
+
+  // Check: What closes a `NotesParcel`? `notes_parcel_free` seems to, but it takes a pointer to the handle.
+  // Without `close:`, nothing gives the memory back.
+  type NotesParcel = "notes_parcel*"
+
+  /// One type with two names, each with a function that ends it.
+  type NotesMark = "notes_mark*" close: notes_mark_free
+
+  /// A text that the library has made. `notes_text` reads it.
+  type NotesText = "char*" close: notes_free
+
+  // Nothing but `none` can be given for these.
+  type NotesRectPointer = "notes_rect *"
+  type NotesVisitor = "notes_visitor"
+  type NotesPointer = "void *"
+
+  /// Something in between.
+  struct notes_rect {
+    x: int
+    y: int
+    w: int
+    h: int
+  }
+
+  // colors
+  const NOTES_RED: int
+  const NOTES_BLUE: int
+
+  // sizes, in letters
+  const NOTES_WIDTH: int
+  const NOTES_HEIGHT: int
+
+  const NOTES_DEEP: int
+  const NOTES_DEEPER: int
+  const NOTES_DEEPEST: int
+
+  /// The first mark.
+  const NOTES_FIRST: int
+  const NOTES_LAST: int
+  const NOTES_FINAL: int
+
+  // `notes_option`
+
+  /// A text: the language.
+  const NOTES_OPT_LANGUAGE: uint32
+  /// A struct notes_list, which belongs to the program.
+  const NOTES_OPT_WORDS: uint32
+  const NOTES_OPT_WIDTH: uint32
+  const NOTES_OPT_TONGUE: uint32
+
+  const NOTES_OPT_SPEECH: uint32
+
+  /// Create a book.
+  func notes_book_create(path: string? = none, out book: NotesBook?) -> int needs { files }
+
+  /// Destroy a book and free its pages.
+  func notes_book_destroy(book: NotesBook)
+
+  /// Create a page of a book.
+  func notes_page_create(book: NotesBook, width: int) -> NotesPage?
+
+  /// Destroy a page.
+  func notes_page_destroy(page: NotesPage)
+
+  /// Create a new page like another one.
+  func notes_page_duplicate(page: NotesPage) -> NotesPage?
+
+  /// Set the page that is shown first.
+  // Check: Does this take over the `NotesPage`, or use it after the call? Mosaic ends it with
+  // `notes_page_destroy` when the program doesn't use it any more.
+  func notes_book_set_cover(book: NotesBook, page: NotesPage) -> int
+
+  /// Set the page that is shown last. The page is copied.
+  func notes_book_set_back(book: NotesBook, page: NotesPage) -> int
+
+  /// Prints a page into a book, and frees the page if freepage isn't 0.
+  // Check: Is `freepage` always 0? With another number, this seems to end the `NotesPage`, and Mosaic would
+  // end it again with `notes_page_destroy`.
+  func notes_book_print(book: NotesBook, page: NotesPage, freepage: int) -> int
+
+  /// Puts a word into a list. The first call has NULL for `list`.
+  func notes_list_append(list: NotesList?, word: string) -> NotesList?
+
+  /// Free a list.
+  func notes_list_free(list: NotesList)
+
+  /// Set an option. The type of the last argument depends on it.
+  // Check: Which of the declarations for `notes_setopt` does each `option` need? C can't check the type of
+  // `value`, and with a wrong one it reads or writes any memory. A text is only there during the call, so the
+  // library has to copy it.
+  func notes_setopt_string(book: NotesBook, option: uint32, value: string) -> int = "notes_setopt"
+
+  func notes_setopt_int64(book: NotesBook, option: uint32, value: int64) -> int = "notes_setopt"
+  func notes_setopt_list(book: NotesBook, option: uint32, value: NotesList) -> int = "notes_setopt"
+
+  /// Free memory that notes has given.
+  func notes_free(text: NotesText)
+
+  /// A text that must be freed with notes_free().
+  func notes_book_text(book: NotesBook) -> NotesText?
+
+  /// Writes what went wrong to `*message`, which has to be freed with notes_free().
+  func notes_book_check(book: NotesBook, out message: NotesText?) -> int
+
+  func notes_strdup(text: string) -> NotesText?
+
+  /// Points into `text`.
+  func notes_strchr(text: string, c: int) -> string?
+
+  /// The path of the program. The returned text is owned by the caller.
+  func notes_program() -> NotesText?
+
+  /// The language. It is a static text.
+  func notes_language() -> string?
+
+  func notes_page_title(page: NotesPage) -> string?
+
+  /// A text that ends with a 0.
+  func notes_page_utf8(page: NotesPage) -> string?
+
+  // Check: Is this a text that ends with a 0? It is a `const unsigned char *`, which can be bytes too. Those
+  // would be read beyond their end.
+  func notes_page_raw(page: NotesPage) -> string?
+
+  /// places for one value
+  func notes_page_words(page: NotesPage, out len: uint64) -> string?
+
+  func notes_page_number(page: NotesPage, out isnum: int) -> float
+  func notes_page_size(page: NotesPage, out width: int, out height: int, out depth: int)
+
+  /// Get the rectangle of a page. `rect` is filled in.
+  func notes_page_rect(page: NotesPage, out rect: notes_rect) -> int
+
+  /// Draw a rectangle, or the whole page if `rect` is NULL.
+  func notes_page_draw(page: NotesPage, rect: NotesRectPointer? = none) -> int
+
+  func notes_time(out seconds: int) -> int
+
+  // Memory and its size.
+  func notes_page_write(page: NotesPage, data: Bytes) -> int
+  func notes_page_add(page: NotesPage, s: Bytes) -> int
+  func notes_page_put(page: NotesPage, s: string, len: int) -> int
+  func notes_strncmp(a: string, b: string, n: uint64) -> int
+  func notes_measure(values: List<float32>)
+
+  /// Call something for each page.
+  func notes_visit(book: NotesBook, visitor: NotesVisitor? = none, user: NotesPointer? = none) -> int
+
+  func notes_visit_all(book: NotesBook, visitor: NotesVisitor?, user: NotesPointer?, flags: int) -> int
+
+  func notes_find(book: NotesBook, word: string, language: string? = none) -> int
+
+  // Check: Is `num_chunks` the number of bytes? Mosaic gives the number of bytes there. If each of them is
+  // more than one, others would be read beyond the end.
+  func notes_page_keep(page: NotesPage, chunk_list: Bytes) -> int
+
+  func notes_open_desk(title: string) -> NotesDesk?
+
+  // Check: Does this end the `NotesDesk` itself? Mosaic ends it with `notes_close_desk`, and nothing can be
+  // ended twice.
+  func notes_desk_vendor_release(desk: NotesDesk) -> int
+
+  func notes_close_desk(desk: NotesDesk)
+  func notes_desk_size(desk: NotesDesk, out width_return: int, out height_return: int) -> int
+  func notes_desk_grab(desk: NotesDesk, owner_events: int) -> int
+  func notes_shelf_new() -> NotesShelf?
+  func notes_shelf_add(shelf: NotesShelf, title: string) -> int
+  func notes_shelf_unref(shelf: NotesShelf)
+  func notes_parcel_new() -> NotesParcel?
+  func notes_parcel_free_address(parcel: NotesParcel)
+  func notes_parcel_unref(parcel: NotesParcel)
+  func notes_mark_new() -> NotesMark?
+  func notes_mark_free(it: NotesMark)
+
+  // The place of a length isn't the length.
+
+  // Check: Does `len` get exactly one value, and is it never read? The header only says that it is a pointer.
+  // More than one value would destroy memory, and one that is read is always 0.
+  func notes_first(text: string, out len: int) -> int
+}
+
+export extern c "string.h" {
+  /// What a `NotesText` says. With `from`, what it says from there on.
+  func notes_text(text: NotesText, from: string = "") -> string? = "strstr"
+}
+
+// Left out:
+// - takes a pointer to memory that the caller owns: `notes_numbers`, `notes_read`, `notes_page_play`,
+//   `notes_page_digest`, `notes_desk_colors`, `notes_fill`
+// - ends a handle that Mosaic closes by itself: `notes_book_destroy_v2`, `notes_tag_free`,
+//   `notes_mark_clear_free`
+// - tells how the library was built: `HAVE_NOTES_H`, `SIZEOF_NOTES`
+// - is a macro that takes arguments: `notes_each`, `notes_find_any`
+// - takes a pointer to a value that it reads and changes: `notes_count`, `notes_lock`
+// - takes a pointer, and it isn't clear to how many values: `notes_unknown`, `notes_page_encode`
+// - frees memory that Mosaic has no name for: `notes_parcel_free`, `notes_ids_free`
+// - is a part of a text for `printf`: `NOTES_PRIu64`
+// - gives a handle that may belong to somebody else, and would be closed twice: `notes_page_from_number`
+// - takes a text that has to come from the library itself: `notes_title_print`
+// - takes a pointer with a size and a number, as `fwrite` does: `notes_fwrite`
+// - takes any number of arguments: `notes_say`
+// - takes something that C has and Mosaic doesn't: `notes_vsay`
+// - is deprecated: `notes_print`
+// - is only there on Windows: `notes_registry`
+// - is hidden by a macro with its name: `notes_plugin_count`
+// - gives a pointer to something other than a text: `notes_decode`
+// - takes a place for a pointer to something `const`, which is another type: `notes_page_peek`

@@ -1,0 +1,202 @@
+//! The two directions of the view: ticks go to the right, and keys go down from the highest. Both can be scrolled and
+//! made larger. Positions are in pixels from the left or the upper edge of the view.
+
+/// Pixels of a tick and of a key at their usual size.
+export const tick_width: float = 0.1
+export const key_height: float = 16.0
+export const key_count: int = 128
+
+export struct TimeAxis {
+  /// From 0.15 to 15.
+  zoom: float = 1.0
+  /// The tick at the left edge.
+  start: float = 0.0
+  /// Pixels of the view.
+  width: float = 800.0
+  /// The end of the song.
+  end: int = 0
+  /// Goes on with the song while it plays.
+  follows: bool = true
+
+  computed scale: float = tick_width * zoom
+  computed offset: int = (start * scale).round()
+  /// The song and a little more, and at least up to the right edge of the view.
+  computed content: float = max(float(end) * scale, float(offset) + width)
+  computed from: float = float(offset) / scale
+  computed to: float = (float(offset) + width) / scale
+
+  func x_of(tick: float) -> float = tick * scale - float(offset)
+  func tick_at(x: float) -> float = (x + float(offset)) / scale
+
+  mutating func scroll_to(pixels: float) {
+    start = pixels.clamp(0.0, max(content - width, 0.0)) / scale
+  }
+  mutating func scroll_by(pixels: float) { scroll_to(float(offset) + pixels) }
+
+  /// Keeps the tick at `x` where it is.
+  mutating func zoom_by(change: float, x: float) {
+    let kept = tick_at(x)
+    zoom = (zoom * (1.0 + change)).clamp(0.15, 15.0)
+    scroll_to(kept * scale - x)
+  }
+
+  mutating func reset_zoom() { zoom = 1.0 }
+
+  /// Turns the page when a tick comes near the right edge, so that it is at the left one.
+  mutating func follow(tick: float) {
+    if follows { show_at(tick, limit: 0.7, place: 0.0) }
+  }
+
+  /// Scrolls only when the tick isn't seen.
+  mutating func show(tick: float) { show_at(tick, limit: 1.0, place: 0.7) }
+}
+
+extend TimeAxis {
+  mutating func show_at(tick: float, limit: float, place: float) {
+    let x = x_of(tick)
+    if x < 0.0 {
+      scroll_to(tick * scale)
+    } else if x > width * limit {
+      scroll_to(tick * scale - width * place)
+    }
+  }
+}
+
+export struct KeyAxis {
+  /// From 0.5 to 4.
+  zoom: float = 1.0
+  /// The key at the upper edge. A part of it can be above.
+  top: float = 70.0
+  height: float = 400.0
+
+  computed scale: float = key_height * zoom
+  computed offset: int = ((127.0 - top) * scale).round()
+  computed content: float = float(key_count) * scale
+
+  /// The upper edge of a key.
+  func y_of(key: float) -> float = (127.0 - key) * scale - float(offset)
+  /// Not rounded: 60.0 is the upper edge of the key 60, and everything down to 59.0 is on it.
+  func exact_key_at(y: float) -> float = 127.0 - (y + float(offset)) / scale
+
+  mutating func scroll_to(pixels: float) {
+    top = 127.0 - pixels.clamp(0.0, max(content - height, 0.0)) / scale
+  }
+
+  mutating func scroll_by(pixels: float) { scroll_to(float(offset) + pixels) }
+
+  mutating func zoom_by(change: float, y: float) {
+    let kept = exact_key_at(y)
+    zoom = (zoom * (1.0 + change)).clamp(0.5, 4.0)
+    scroll_to((127.0 - kept) * scale - y)
+  }
+
+  /// Puts a key into the middle.
+  mutating func center(key: float) { scroll_to((127.0 - key) * scale - (height - scale) / 2.0) }
+}
+
+func close(a: float, b: float) -> bool = (a - b).abs() < 0.001
+
+test "ticks and pixels" {
+  var axis = TimeAxis(end: 48000)
+  expect axis.x_of(480.0) == 48.0
+  axis.scroll_to(100.0)
+  expect axis.offset == 100
+  expect axis.x_of(1000.0) == 0.0
+  expect axis.tick_at(48.0) == 1480.0
+}
+
+test "scrolling stops at both ends" {
+  var axis = TimeAxis(end: 10000)
+  axis.scroll_by(-50.0)
+  expect axis.offset == 0
+  axis.scroll_to(5000.0)
+  expect axis.offset == 200
+}
+
+test "a view past the end stays there until it is moved" {
+  var axis = TimeAxis(end: 20000)
+  axis.scroll_to(1200.0)
+  axis.end = 5000
+  expect axis.offset == 1200
+  expect axis.content == 2000.0
+  axis.scroll_by(-10.0)
+  expect axis.offset == 1190
+  expect axis.content == 1990.0
+}
+
+test "making it larger keeps the tick under the pointer" {
+  var axis = TimeAxis(end: 480000)
+  axis.scroll_to(1000.0)
+  let tick = axis.tick_at(200.0)
+  for change in [0.2, 0.2, 0.2, -0.2] {
+    axis.zoom_by(change, x: 200.0)
+    expect (axis.x_of(tick) - 200.0).abs() <= 1.0
+  }
+}
+
+test "the zoom has limits" {
+  var axis = TimeAxis(end: 480000)
+  for _ in 0..<40 { axis.zoom_by(0.2, x: 0.0) }
+  expect axis.zoom == 15.0
+  for _ in 0..<60 { axis.zoom_by(-0.2, x: 0.0) }
+  expect axis.zoom == 0.15
+  var keys = KeyAxis()
+  for _ in 0..<20 { keys.zoom_by(0.15, y: 0.0) }
+  expect keys.zoom == 4.0
+  for _ in 0..<40 { keys.zoom_by(-0.15, y: 0.0) }
+  expect keys.zoom == 0.5
+}
+
+test "the page turns when the song comes to 70 % of the width" {
+  var axis = TimeAxis(end: 480000)
+  axis.follow(5600.0)
+  expect axis.offset == 0
+  axis.follow(5610.0)
+  expect axis.offset == 561
+  axis.follow(0.0)
+  expect axis.offset == 0
+  axis.follows = false
+  axis.follow(9000.0)
+  expect axis.offset == 0
+}
+
+test "a tick that is seen doesn't move the view" {
+  var axis = TimeAxis(end: 480000)
+  axis.show(7990.0)
+  expect axis.offset == 0
+  axis.show(10000.0)
+  expect axis.offset == 440
+  axis.show(2000.0)
+  expect axis.offset == 200
+}
+
+test "keys and pixels" {
+  let axis = KeyAxis(top: 127.0)
+  expect axis.y_of(127.0) == 0.0
+  expect axis.exact_key_at(0.0) == 127.0
+  expect axis.exact_key_at(16.0) == 126.0
+  expect axis.exact_key_at(24.0) == 125.5
+  expect KeyAxis().offset == 912
+}
+
+test "the lowest key is at the lower edge" {
+  var axis = KeyAxis()
+  axis.scroll_to(99999.0)
+  expect axis.offset == 1648
+  expect axis.y_of(-1.0) == 400.0
+  axis.scroll_by(-99999.0)
+  expect axis.offset == 0
+}
+
+test "making keys larger keeps the one under the pointer" {
+  var axis = KeyAxis()
+  let key = axis.exact_key_at(100.0)
+  axis.zoom_by(0.15, y: 100.0)
+  expect (axis.y_of(key) - 100.0).abs() <= 1.0
+}
+
+test "a key in the middle" {
+  var axis = KeyAxis()
+  axis.center(60.0)
+  expect close(axis.y_of(60.0), 192.0)
+}

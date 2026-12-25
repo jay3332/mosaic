@@ -113,6 +113,8 @@ When a press with the primary button or a finger ends without a claim and withou
 
 An `href` that is followed is either a path, which begins with `/` and not with `//` or `/\`, or an address that begins with `http:`, `https:`, `mailto:`, `tel:` or `sms:`, in small or capital letters. Spaces around it don't count. With any other address, or one that contains a control character, a link leads nowhere: a click does only what its handler does. This holds on every target, also where the target would follow such a link by itself, because programs show addresses that others have written.
 
+#error-rule("link.nowhere", severity: "warning")[An address is written out, or begins with something that is, and leads nowhere, whatever follows. This is the value of an `href`, or of the argument of `window.open_url`, which opens no path either. An empty text is allowed: there is no link then.]
+
 So a press can be taken back by moving away before letting go. A button inside a link or a clickable row is clicked alone, and the link isn't followed.
 If the platform opens links in another window or tab with a modifier key, it does that instead of both steps.
 

@@ -68,7 +68,7 @@ fn random_programs_do_what_the_model_does() {
     );
     let mut wrong = 0;
     for (seed, source) in &programs {
-        for level in [OptLevel::None, OptLevel::Release] {
+        for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
             if let Some(difference) = difference(source, level) {
                 println!("program {seed}, optimized for {level:?}, {difference}\n");
                 wrong += 1;

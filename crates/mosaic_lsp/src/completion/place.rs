@@ -779,7 +779,8 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
             {
                 // A `$` that nothing follows yet is text.
                 let before = &text[..offset as usize];
-                if !before.ends_with('$') || before.ends_with("\\$") {
+                let is_raw = text[span.start as usize..].starts_with('#');
+                if is_raw || !before.ends_with('$') || before.ends_with("\\$") {
                     return None;
                 }
             }

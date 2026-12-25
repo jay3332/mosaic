@@ -1,0 +1,133 @@
+//! Questions about JSON, and what JSONata answers.
+
+import json_value.{Json}
+import monitor.{Comparison}
+import query.{ask, compare_answer}
+
+const shop: string = """
+  {
+    "data": { "temp": 21, "name": "Hall" },
+    "items": [
+      { "name": "a", "price": 5, "tags": ["x", "y"] },
+      { "name": "b", "price": 12, "tags": [] },
+      { "name": "c", "price": 30, "tags": ["z"] }
+    ],
+    "single": [5],
+    "deep": [[1, 2], [3]],
+    "with space": true,
+    "nothing": null
+  }
+  """
+
+/// The answer as JSON, and nothing when there is none.
+func found(query: string, data: string = shop) -> string = match Json.parse(data) {
+  case error(e) => "no JSON: $e"
+  case ok(value) => match ask(query, value) {
+    case ok(answer) => answer?.compact ?? ""
+    case error(e) => "error: $e"
+  }
+}
+
+test "evaluates data queries" {
+  expect found("\$.data.temp") == "21"
+  expect found("\$count(\$.items)") == "3"
+  expect found("\$.items[0].name") == "\"a\""
+  expect found("data.name") == "\"Hall\""
+  expect found("`with space`") == "true"
+  expect found("\$") == Json.parse(shop).map(j => j.compact).or("")
+}
+
+test "a path looks into every item, and one answer alone is no list" {
+  expect found("items.name") == "[\"a\",\"b\",\"c\"]"
+  expect found("items.tags") == "[\"x\",\"y\",\"z\"]"
+  expect found("items[price > 10].name") == "[\"b\",\"c\"]"
+  expect found("items[price > 20].name") == "\"c\""
+  expect found("items[price > 99].name") == ""
+  // A list that stands in the data stays one
+  expect found("single") == "[5]"
+  expect found("deep") == "[[1,2],[3]]"
+  expect found("deep[0]") == "[1,2]"
+}
+
+test "places in lists" {
+  expect found("items[-1].name") == "\"c\""
+  expect found("items.tags[0]") == "[\"x\",\"z\"]"
+  expect found("(items.tags)[0]") == "\"x\""
+  expect found("items[7]") == ""
+  expect found("data[0].temp") == "21"
+  expect found("items[\$count(\$\$.items) - 1].name") == "\"c\""
+}
+
+test "operators" {
+  expect found("1 + 2 * 3 - 4 / 2") == "5"
+  expect found("-(1 + 2)") == "-3"
+  expect found("data.temp > 20 and data.name = 'Hall'") == "true"
+  expect found("data.temp > 30 or false") == "false"
+  expect found("'x' in items[0].tags") == "true"
+  expect found("data.name & ': ' & data.temp & '°'") == "\"Hall: 21°\""
+  expect found("missing = 1") == "false"
+  expect found("missing > 1") == ""
+  expect found("data.name > 1")
+    == "error: The values Hall and 1 either side of operator \">\" must be of the same data type"
+  expect found("data.name * 2") == "error: The left side of the \"*\" operator must evaluate to a number"
+  expect found("1 / 0").starts_with("error: Number out of range")
+}
+
+test "functions" {
+  expect found("\$sum(items.price)") == "47"
+  expect found("\$max(items.price)") == "30"
+  expect found("\$average(items[price < 20].price)") == "8.5"
+  expect found("\$sum([])") == "error: “[” isn't expected here"
+  expect found("\$boolean(items[price > 99])") == "false"
+  expect found("\$not(nothing)") == "true"
+  expect found("\$exists(missing)") == "false"
+  expect found("\$exists(nothing)") == "true"
+  expect found("\$string(data.temp) & \"\"") == "\"21\""
+  expect found("\$number(\"1.5\") + 1") == "2.5"
+  expect found("\$number(\"x\")") == "error: Unable to cast value to a number: \"x\""
+  expect found("[\$round(0.5), \$round(1.5)]") == "error: “[” isn't expected here"
+  expect found("\$round(2.5) & \$round(3.5) & \$round(-0.4) & \$ceil(1.2) & \$floor(-1.2)") == "\"2402-2\""
+  expect found("\$uppercase(data.name)") == "\"HALL\""
+  expect found("\$contains(data.name, 'al')") == "true"
+  expect found("items.\$uppercase(name)") == "[\"A\",\"B\",\"C\"]"
+  expect found("\$count(missing)") == "0"
+  expect found("\$sum(missing)") == ""
+  // Only the sum of no numbers is a number
+  expect found("\$sum(items[1].tags)") == "0"
+  expect found("\$max(items[1].tags)") == ""
+  expect found("\$average(items[1].tags)") == ""
+}
+
+test "what isn't supported says so" {
+  expect found("\$map(items, f)") == "error: The function “\$map” isn't supported"
+  expect found("\$x + 1") == "error: Variables such as “\$x” aren't supported"
+  expect found("(\$x := 1)") == "error: “:” isn't understood here"
+  expect found("items.") == "error: The query ends too early"
+  expect found("items[0") == "error: The query ends too early"
+  expect found("a b") == "error: “b” isn't expected here"
+  expect found("'a") == "error: A text has no end"
+}
+
+test "evaluate json query compares what it found" {
+  let passes = (body: string, query: string, by: string, expected: string) => {
+    let comparison = Comparison.cases.find(c => c.sign == by) ?? .equal
+    return match compare_answer(body, query, comparison, expected) {
+      case ok(answer) => "${answer.passes} ${answer.value}"
+      case error(e) => e
+    }
+  }
+  expect passes("{\"temp\":21}", "\$.temp", ">", "20") == "true 21"
+  expect passes("{\"temp\":21}", "\$.temp", "<=", "20") == "false 21"
+  expect passes("{\"temp\":21}", "\$.temp", "==", "21") == "true 21"
+  expect passes("{\"ok\":true}", "\$.ok", "==", "true") == "true true"
+  expect passes("{\"ok\":true}", "\$.ok", "!=", "true") == "false true"
+  expect passes("all is well", "\$", "contains", "well") == "true all is well"
+  expect passes("all is well", "", "==", "all is well") == "true all is well"
+  expect passes("{}", "\$.temp", "==", "0")
+    == "Error evaluating JSON query: Empty or undefined response. Check query syntax and response structure. Response from server was: undefined"
+  expect passes("{\"a\":{}}", "\$.a", "==", "0").contains("is of type object")
+  expect passes("[1,2]", "\$", "==", "0").contains("returned the array [1,2], but a primitive value")
+  expect passes(shop, "items.name & missing[", "==", "0").contains("… (truncated)")
+  expect passes("{\"a\":\"x\"}", "a", ">", "1")
+    == "Error evaluating JSON query: Unable to cast value to a number: \"x\". Response from server was: \"x\""
+}

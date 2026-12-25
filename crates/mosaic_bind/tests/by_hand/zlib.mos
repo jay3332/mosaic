@@ -1,0 +1,22 @@
+//! What a Mosaic program can use of zlib without a file in C: checksums, and files that are compressed.
+//! `compress` and `uncompress` write into memory of the caller, which no declaration can say.
+
+export extern c "zlib.h" link "z" {
+  /// An open file.
+  type GzFile = "gzFile" close: gzclose
+
+  const Z_OK: int
+  const Z_BEST_COMPRESSION: int
+  const ZLIB_VERSION: string
+
+  pure func zlibVersion() -> string
+  pure func crc32(crc: uint64, data: Bytes) -> uint64
+  pure func adler32(adler: uint64, data: Bytes) -> uint64
+  pure func compressBound(length: uint64) -> uint64
+
+  func gzopen(path: string, mode: string) -> GzFile? needs { files }
+  func gzwrite(file: GzFile, data: Bytes) -> int
+  func gzputs(file: GzFile, text: string) -> int
+  func gzclose(file: GzFile) -> int
+  func gzerror(file: GzFile, out errnum: int) -> string?
+}

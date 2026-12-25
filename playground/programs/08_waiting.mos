@@ -1,0 +1,27 @@
+//! What takes time: while it loads, when it is there, and when it fails.
+
+enum Trouble {
+  case asleep
+}
+
+// A program can ask the network in the same way. This one only waits a second.
+async func ask(number: int) -> Result<string, Trouble> needs { clock } {
+  await clock.sleep(1s)
+  if number % 3 == 0 { return .error(.asleep) }
+  return .ok("This is answer $number.")
+}
+
+export component App {
+  consume clock
+  state number = 1
+  async computed answer = ask(number)
+
+  Column(pad: space.xl, gap: space.lg, max_width: 360px) {
+    match answer {
+      case loading => Skeleton(rows: 1)
+      case failed(_) => ErrorNote(message: "Nobody is awake", on retry => number += 1)
+      case ready(words) => Text(words)
+    }
+    Button(on click => number += 1) { "Ask again" }
+  }
+}

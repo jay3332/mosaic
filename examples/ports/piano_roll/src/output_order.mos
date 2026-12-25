@@ -1,0 +1,183 @@
+//! The messages of a track in the order in which an instrument gets them: a note is two of them, its start and its end.
+
+import midi.{Message, bank_lsb, bank_msb}
+import track.{Note, Track, TrackEvent, in_order}
+
+/// All messages of a track by tick, with its channel in them.
+export func messages(track: Track) -> List<TrackEvent> {
+  let channel = track.channel ?? 0
+  let events = banks_first(track.events)
+  var result: List<TrackEvent> = []
+  var at = 0
+  for note in track.notes {
+    while at < events.count && comes_first(events[at], note) {
+      result.push(on_channel(events[at], channel))
+      at += 1
+    }
+    let start = Message.channel(channel, .note_on(number: note.number, velocity: note.velocity))
+    let end = Message.channel(channel, .note_off(number: note.number, velocity: 0))
+    result.push(TrackEvent(id: note.id, tick: note.tick, message: start))
+    result.push(TrackEvent(id: note.id, tick: note.end, message: end))
+  }
+  for event in events.drop(at) { result.push(on_channel(event, channel)) }
+  // What is at the same tick stays in this order, so a note ends before the next one begins.
+  return result.sorted(by: e => e.tick)
+}
+
+func comes_first(event: TrackEvent, note: Note) -> bool =
+  event.tick < note.tick || event.tick == note.tick && event.id < note.id
+
+func on_channel(event: TrackEvent, channel: int) -> TrackEvent = match event.message {
+  case channel(_, message) => event.with(message: .channel(channel, message))
+  case _ => event
+}
+
+/// Puts a bank that was added after a program at the same tick before that, so that it counts for it. Files from
+/// other programs are read in the same way: a bank next to a program almost always belongs to it. A reset between
+/// the two keeps them apart.
+func banks_first(events: List<TrackEvent>) -> List<TrackEvent> {
+  var result: List<TrackEvent> = []
+  var program: int? = none
+  for event in events {
+    if result.last?.tick != event.tick { program = none }
+    match event.message {
+      case channel(_, .controller(number, _)) if number == bank_msb || number == bank_lsb {
+        if let index = program {
+          // It takes the number of the program too, because notes are put between by their numbers.
+          result.insert(event.with(id: result[index].id), at: index)
+          program = index + 1
+        } else {
+          result.push(event)
+        }
+      }
+      case channel(_, .program_change(_)) {
+        if program == none { program = result.count }
+        result.push(event)
+      }
+      case sysex(_) | divided_sysex(_) {
+        program = none
+        result.push(event)
+      }
+      case _ => result.push(event)
+    }
+  }
+  return result
+}
+
+/// Starts and ends of notes become notes. An end goes with the first start of its key that is still open. A start
+/// without an end is left out, and so is an end without a start.
+export func paired(events: List<TrackEvent>, channel: int?) -> Track {
+  var track = Track(channel: channel)
+  var open: Map<int, List<Note>> = [:]
+  for event in events {
+    match event.message {
+      case channel(_, .note_on(number, velocity)) {
+        let note = Note(tick: event.tick, duration: 0, number: number, velocity: velocity)
+        open[number] = (open[number] ?? []).concat([note])
+      }
+      case channel(_, .note_off(number, _)) {
+        let started = open[number] ?? []
+        if let note = started.first {
+          open[number] = started.drop(1)
+          let whole = note.with(id: track.next_id, duration: event.tick - note.tick)
+          track.notes.push(whole)
+          track.next_id += 1
+          track.reach(whole)
+        }
+      }
+      case meta(.end_of_track) {}
+      case _ {
+        track.events.push(event.with(id: track.next_id, message: without_channel(event.message)))
+        track.next_id += 1
+      }
+    }
+  }
+  track.notes = in_order(track.notes)
+  track.events = track.events.sorted(by: e => (e.tick, e.id))
+  return track
+}
+
+func without_channel(message: Message) -> Message = match message {
+  case channel(_, said) => .channel(0, said)
+  case _ => message
+}
+
+func event(id: int, message: Message, tick: int = 0) -> TrackEvent =
+  TrackEvent(id: id, tick: tick, message: message)
+
+test "moves a bank select after a program change to just before it" {
+  let events = [
+    event(1, .channel(0, .program_change(1))),
+    event(2, .channel(0, .controller(number: 0, value: 8))),
+    event(3, .channel(0, .controller(number: 7, value: 100)), tick: 10),
+  ]
+  let track = Track(channel: 2, notes: [Note(id: 0, tick: 0, duration: 10, number: 60)], events: events)
+  expect messages(track).map(e => e.message)
+    == [
+      .channel(2, .note_on(number: 60, velocity: 100)),
+      .channel(2, .controller(number: 0, value: 8)),
+      .channel(2, .program_change(1)),
+      .channel(2, .note_off(number: 60, velocity: 0)),
+      .channel(2, .controller(number: 7, value: 100)),
+    ]
+}
+
+test "does not move a bank select past a reset before the program change" {
+  let events = [
+    event(0, .sysex([0x41])),
+    event(1, .channel(0, .controller(number: 0, value: 8))),
+    event(2, .channel(0, .program_change(1))),
+  ]
+  expect messages(Track(channel: 0, events: events)).map(e => e.id) == [0, 1, 2]
+}
+
+test "does not move a bank select past a reset after the program change" {
+  let events = [
+    event(0, .channel(0, .program_change(1))),
+    event(1, .sysex([0x41])),
+    event(2, .channel(0, .controller(number: 0, value: 8))),
+  ]
+  expect messages(Track(channel: 0, events: events)).map(e => e.id) == [0, 1, 2]
+}
+
+test "should deassemble to two notes" {
+  let track = Track(channel: 3, notes: [Note(id: 7, tick: 100, duration: 60, number: 32, velocity: 50)])
+  expect messages(track)
+    == [
+      TrackEvent(id: 7, tick: 100, message: .channel(3, .note_on(number: 32, velocity: 50))),
+      TrackEvent(id: 7, tick: 160, message: .channel(3, .note_off(number: 32, velocity: 0))),
+    ]
+}
+
+test "should assemble to an note" {
+  let events = [
+    event(-1, .channel(5, .note_on(number: 14, velocity: 120)), tick: 93),
+    event(-1, .channel(5, .note_off(number: 14, velocity: 0)), tick: 193),
+  ]
+  let track = paired(events, 5)
+  expect track.notes == [Note(id: 0, tick: 93, duration: 100, number: 14, velocity: 120)]
+  expect track.end == 193
+}
+
+test "an end goes with the first start of its key" {
+  let on =
+    (tick: int, velocity: int) => event(-1, .channel(0, .note_on(number: 60, velocity: velocity)), tick: tick)
+  let off = (tick: int) => event(-1, .channel(0, .note_off(number: 60, velocity: 0)), tick: tick)
+  let track = paired([off(0), on(0, 1), on(10, 2), off(20), off(30), on(40, 3)], 0)
+  expect track.notes.map(n => (n.tick, n.duration, n.velocity)) == [(0, 20, 1), (10, 20, 2)]
+}
+
+test "a note ends before the next one begins" {
+  var track = Track(channel: 0)
+  let _ =
+    track.add_notes([Note(tick: 100, duration: 100, number: 60), Note(tick: 0, duration: 100, number: 60)])
+  expect messages(track).map(e => e.id) == [1, 1, 0, 0]
+}
+
+test "both ways give the same track" {
+  var track = Track(channel: 4)
+  let _ = track.add_event(0, .channel(0, .program_change(5)))
+  let _ =
+    track.add_notes([Note(tick: 0, duration: 100, number: 60), Note(tick: 50, duration: 100, number: 60)])
+  expect paired(messages(track), 4) == track
+}

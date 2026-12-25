@@ -1,0 +1,76 @@
+//! Measures characters. The rules for texts have no window, so they can't ask how wide a letter is: the widths are
+//! measured once with views that nobody sees, and later for characters that appear for the first time.
+
+import elements.text.{Family}
+import ui.desk.{desk}
+import ui.picture.{letter_size}
+
+/// How often a character stands in a row. That makes the errors of rounding small.
+const row = 10
+
+/// The characters of nearly all texts in English.
+const usual: List<string> = List.filled(95, 0).enumerated().map(c => "${char.from_code(c.0 + 32) ?? ' '}")
+
+component Letter {
+  property family: Family
+  property character: string
+  event found(width: float)
+  Row(
+    font: Font(family: family.face, size: letter_size, line: letter_size),
+    // A space at an end would be cut, so every character stands between two bars that are taken off again.
+    on resize(size) => found(size.width / letter_size),
+  ) { Text("|${character.repeated(row)}|", max_lines: 1) }
+}
+
+/// The widths of some characters in one font. They are given back together, as every change sets all texts again.
+component Sheet {
+  property family: Family
+  property characters: List<string>
+  event found(widths: Map<string, float>)
+  state bars: float? = none
+  state widths: Map<string, float> = [:]
+
+  func take(character: string, width: float) {
+    widths[character] = width
+    if widths.count < characters.count { return }
+    let bars = bars ?? 0.0
+    found(widths.map_values(w => max((w - bars) / float(row), 0.0)))
+  }
+
+  Column(align: .start) {
+    Letter(family: family, character: "", on found(width) => bars = width)
+    if bars != none {
+      for character in characters key character {
+        Letter(family: family, character: character, on found(width) => take(character, width))
+      }
+    }
+  }
+}
+
+export component Ruler {
+  consume desk
+
+  /// Characters of the drawing that aren't known yet.
+  func strangers(family: Family) -> List<string> {
+    let known = desk.board.letters.measured[family] ?? [:]
+    let texts = desk.board.all.filter(e => e.kind == .text && Family.of(e.words.font) == family)
+    return texts
+      .flat_map(t => t.words.original.graphemes())
+      .unique()
+      .filter(c => !known.contains(c) && !usual.contains(c) && c != "\n" && c != "\t")
+  }
+
+  Box(hidden: true, opacity: 0%, width: 1000px, height: 1px, clip: true, align: .top_start) {
+    for family in Family.cases key family {
+      if desk.board.letters.measured[family] == none {
+        Sheet(family: family, characters: usual, on found(widths) => desk.learn([family: widths]))
+      }
+      let some = strangers(family)
+      if !some.is_empty {
+        for one in [some] key some.join("") {
+          Sheet(family: family, characters: one, on found(widths) => desk.learn([family: widths]))
+        }
+      }
+    }
+  }
+}

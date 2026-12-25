@@ -1,0 +1,34 @@
+[package]
+name = "mosaic_preview"
+description = "Shows a Mosaic program in a window while somebody writes it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "mosaic-preview"
+path = "src/main.rs"
+
+[dependencies]
+mosaic_abi.workspace = true
+mosaic_base.workspace = true
+mosaic_check.workspace = true
+mosaic_interp = { path = "../mosaic_interp" }
+mosaic_ir.workspace = true
+mosaic_paint = { workspace = true, features = ["png"] }
+mosaic_scene = { workspace = true, features = ["fonts"] }
+mosaic_shell = { path = "../mosaic_shell", default-features = false, features = ["wayland", "x11"] }
+mosaic_text = { workspace = true, features = ["fonts"] }
+mosaic_tools.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# For `fonts.rs` of mosaic_rt.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Memory"] }
+
+[lints]
+workspace = true

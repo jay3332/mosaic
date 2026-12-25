@@ -1,0 +1,156 @@
+//! What may be entered for a monitor, and what changes together.
+
+import addresses.{Address}
+import checks.{is_accepted}
+import json_value.{Json}
+import monitor.{Monitor, Pace, Question}
+import words
+
+/// Shorter ones are allowed, after a question.
+export const low_interval: int = 20
+
+export enum FormField {
+  case url
+  case keyword
+  case json_path
+  case expected
+  case interval
+  case retry_interval
+  case accepted
+  case body
+  case headers
+  case parent
+}
+
+/// What is wrong, by field, in the order of the form. Nothing can be saved before this is empty.
+export func form_errors(monitor: Monitor) -> Map<FormField, string> {
+  var errors: Map<FormField, string> = [:]
+  let question = monitor.question
+  let need = (text: string) => if text.trim() == "" { run<string?>(() => words.please_fill) } else { none }
+  if monitor.kind.asks && Address.parse(question.url) == none { errors[.url] = words.invalid_url }
+  if monitor.kind is .keyword, let error = need(monitor.keyword) { errors[.keyword] = error }
+  if monitor.kind is .json_query {
+    if let error = need(monitor.json_path) { errors[.json_path] = error }
+    if let error = need(monitor.expected) {
+      errors[.expected] = error
+    } else if monitor.comparison.is_ordered && float.parse(monitor.expected.trim()) == none {
+      errors[.expected] = words.no_number
+    }
+  }
+  if monitor.pace.interval < 1 { errors[.interval] = words.low_interval }
+  if monitor.pace.retry_interval < 1 { errors[.retry_interval] = words.low_retry_interval }
+  if !monitor.kind.asks { return errors }
+  if question.accepted.any(code => !is_code(code)) { errors[.accepted] = words.wrong_codes }
+  if question.encoding is .json && question.body.trim() != "", let .error(e) = Json.parse(question.body) {
+    errors[.body] = words.body_no_json(e)
+  }
+  if question.headers.trim() != "", let .error(e) = Json.parse(question.headers) {
+    errors[.headers] = words.headers_no_json(e)
+  }
+  return errors
+}
+
+/// One code from 100 to 999, or a range. It must accept something, or it is a mistake.
+export func is_code(text: string) -> bool {
+  let first = int.parse(text.split("-")[0].trim()) else { return false }
+  return first >= 100 && first <= 999 && is_accepted(first, [text])
+}
+
+/// The longest time to wait for an answer: 80% of the interval, with one digit behind the point.
+export func longest_timeout(interval: int) -> float = float(interval * 8) / 10.0
+
+/// The interval changes, and with it the one for retries if it was the same.
+export func with_interval(pace: Pace, interval: int) -> Pace = pace.with(
+  interval: interval,
+  retry_interval: if pace.retry_interval == pace.interval { interval } else { pace.retry_interval },
+)
+
+/// The timeout follows only when the interval is complete, because 120 begins as 1.
+export func with_fitting_timeout(pace: Pace) -> Pace =
+  pace.with(timeout: min(pace.timeout, longest_timeout(pace.interval)))
+
+/// How a monitor is kept: without spaces around, with JSON in neat lines, and with a name.
+export func tidied(monitor: Monitor) -> Monitor {
+  let question = monitor.question
+  let neat = (text: string) => match Json.parse(text) {
+    case ok(value) => value.pretty()
+    case error(_) => text
+  }
+  let name = monitor.name.trim()
+  let usual = if monitor.usual_name == "" { words.new_monitor } else { monitor.usual_name }
+  return monitor.with(
+    name: if name == "" { usual } else { name },
+    pace: with_fitting_timeout(monitor.pace),
+    question: question.with(
+      url: question.url.trim(),
+      body: if question.encoding is .json { neat(question.body) } else { question.body },
+      headers: neat(question.headers),
+    ),
+  )
+}
+
+const web: Monitor = Monitor(question: Question(url: "https://example.com"))
+
+test "validate accepts a valid configuration" {
+  expect form_errors(web).is_empty
+  expect form_errors(web.with(pace: Pace(interval: 1, retry_interval: 1))).is_empty
+  expect form_errors(Monitor(kind: .group)).is_empty
+}
+
+test "validate rejects an interval below the minimum" {
+  let errors = form_errors(web.with(pace: Pace(interval: 0, retry_interval: 0)))
+  expect errors[.interval] == "Interval cannot be less than 1 seconds"
+  expect errors[.retry_interval] == "Retry interval cannot be less than 1 seconds"
+}
+
+test "an address must be one of the web" {
+  for url in ["https://", "", "example.com", "ftp://example.com"] {
+    expect form_errors(Monitor(question: Question(url: url)))[.url] == "Invalid URL"
+  }
+  // A group has none
+  expect form_errors(Monitor(kind: .group, question: Question(url: "")))[.url] == none
+}
+
+test "body and headers must be JSON" {
+  let wrong = web.with(question: web.question.with(body: "{a:1}", headers: "x"))
+  expect form_errors(wrong)[.body]
+    == "The request body is not valid JSON because Unexpected \"a\" at position 1"
+  expect form_errors(wrong)[.headers]
+    == "The request headers are not valid JSON because Unexpected \"x\" at position 0"
+  let form = web.with(question: web.question.with(body: "a=1", encoding: .form))
+  expect form_errors(form).is_empty
+}
+
+test "a keyword and a query must be there" {
+  expect form_errors(web.with(kind: .keyword)).keys == [.keyword]
+  expect form_errors(web.with(kind: .json_query, json_path: "")).keys == [.json_path, .expected]
+  let ordered = web.with(kind: .json_query, comparison: .less, expected: "ten")
+  expect form_errors(ordered)[.expected] == "Please enter a number."
+}
+
+test "codes and ranges" {
+  for text in ["404", "200-299", " 301 "] { expect is_code(text) }
+  for text in ["", "abc", "99", "1000", "299-200", "200-", "200-250-299"] { expect !is_code(text) }
+}
+
+test "retry interval and timeout follow the interval" {
+  let faster = with_interval(Pace(), 30)
+  expect faster == Pace(interval: 30, retry_interval: 30)
+  expect with_fitting_timeout(faster).timeout == 24
+  expect with_fitting_timeout(with_interval(with_fitting_timeout(faster), 90)).timeout == 24
+  expect with_interval(Pace(retry_interval: 20), 120).retry_interval == 20
+  // Typed digit by digit, over an empty field
+  let typed = [0, 1, 12, 120].fold(Pace(), (pace, interval) => with_interval(pace, interval))
+  expect with_fitting_timeout(typed) == Pace(interval: 120, retry_interval: 120, timeout: 48)
+  expect longest_timeout(7) == 5.6
+}
+
+test "saved in a tidy way" {
+  let saved = tidied(Monitor(question: Question(url: " https://ada:x@Example.com/a ", body: "{\"a\":1}")))
+  expect saved.name == "example.com"
+  expect saved.question.url == "https://ada:x@Example.com/a"
+  expect saved.question.body == "{\n    \"a\": 1\n}"
+  expect tidied(Monitor(name: " Shop ")).name == "Shop"
+  expect tidied(Monitor()).name == "New Monitor"
+  expect tidied(Monitor(kind: .push)).name == "New Monitor"
+}

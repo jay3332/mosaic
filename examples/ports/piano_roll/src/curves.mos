@@ -1,0 +1,32 @@
+//! The shapes of a line that is drawn in the pane for controllers. From 0 to 1, and from 0 to 1.
+
+export enum Curve {
+  case linear
+  case ease_in
+  case ease_out
+
+  computed title: string = match self {
+    case linear => "Line"
+    case ease_in => "Acceleration Curve"
+    case ease_out => "Deceleration Curve"
+  }
+
+  func at(t: float) -> float = match self {
+    case linear => t
+    case ease_in => (t * t + 1.0 - (t * float.pi / 2.0).cos()) / 2.0
+    case ease_out => ((t * float.pi / 2.0).sin() + t * (2.0 - t)) / 2.0
+  }
+}
+
+test "curves begin at 0 and end at 1" {
+  for curve in Curve.cases {
+    expect curve.at(0.0).abs() < 0.000001
+    expect (curve.at(1.0) - 1.0).abs() < 0.000001
+  }
+}
+
+test "one curve is slow at the start, and the other at the end" {
+  expect Curve.ease_in.at(0.5) < 0.3
+  expect Curve.ease_out.at(0.5) > 0.7
+  expect Curve.linear.at(0.5) == 0.5
+}

@@ -1,0 +1,177 @@
+//! The part below the roll: a tab for each lane, its values at the side, and the lane.
+
+import commands.{commands}
+import controllers.{PaneMode}
+import curves.{Curve}
+import desk.{LineTool, desk}
+import editor.{editor}
+import lane_graph.{LaneGraph}
+import lane_space.{LaneSpace}
+import lanes.{Lane}
+import popup.{BarMenu}
+import velocity_lane.{VelocityLane}
+
+export component LanePane {
+  /// The width of the values, as wide as the keys above.
+  property axis_width: px
+  consume desk
+  consume editor
+
+  Column(width: .fill, height: .fill, background: color.surface) {
+    Row(height: 40px, width: .fill, pad_start: axis_width, border_bottom: color.line) {
+      Scroll(axis: .horizontal, fill: true, height: .fill) {
+        Row(height: 39px, role: .tab_list, label: "Lanes", focus_group: .horizontal) {
+          for mode in editor.modes key mode {
+            LaneTab(mode: mode, is_on: mode == desk.mode, on click => desk.show_mode(mode))
+          }
+          IconButton(
+            use Small,
+            focus_ring: .clear,
+            when focus_visible { set background = color.accent_soft },
+            icon: .ellipsis,
+            label: "Control Settings",
+            on click => desk.ask(.lanes),
+          )
+        }
+      }
+      if desk.tool == .pencil && desk.mode != .velocity {
+        if desk.is_narrow { LineMenu() } else { LineTools() }
+      }
+    }
+    Row(fill: true, width: .fill) {
+      match desk.mode {
+        case velocity {
+          VelocityAxis(width: axis_width)
+          VelocityLane(fill: true)
+        }
+        case lane(lane) {
+          LaneAxis(lane: lane, levels: levels(lane), width: axis_width)
+          LaneGraph(lane: lane, snap: desk.snap, fill: true)
+        }
+      }
+    }
+  }
+}
+
+/// As high as the bars are.
+component VelocityAxis {
+  Column(
+    height: .fill,
+    justify: .between,
+    align: .end,
+    pad_x: space.sm,
+    border_end: color.line,
+    font: font.caption.numeric,
+    color: color.text_muted,
+    hidden: true,
+  ) {
+    Text("127")
+    Text("64")
+    Text("0")
+  }
+}
+
+func levels(lane: Lane) -> List<int> =
+  if lane == .pitch_bend { [0, 4096, 8192, 12288, 16383] } else { [0, 32, 64, 96, 127] }
+
+component LaneTab {
+  property mode: PaneMode
+  property is_on: bool
+  event click()
+
+  Box(
+    height: .fill,
+    min_width: 64px,
+    pad_x: space.md,
+    align: .center,
+    role: .tab,
+    label: mode.long_name,
+    selected: is_on,
+    font: font.caption,
+    color: if is_on { color.text } else { color.text_muted },
+    border_bottom: if is_on { Border(color.accent, 2px) } else { .off },
+    cursor: .pointer,
+    when hovered { set background = color.hover },
+    // A ring around it would be cut off by the bar that scrolls.
+    focus_ring: .clear,
+    when focus_visible { set background = color.accent_soft },
+    on click => click(),
+  ) { Text(mode.name, max_lines: 1) }
+}
+
+/// What the pencil draws: free lines, straight ones, or curves.
+component LineTools {
+  consume desk
+
+  Row(gap: space.xs, pad_x: space.sm, align: .center, height: .fill) {
+    Segments(
+      width: 228px,
+      label: "Pencil",
+      options: LineTool.cases,
+      name: t => t.title,
+      value: desk.line_tool,
+      on change(tool) => desk.choose_line_tool(tool),
+    )
+    if desk.line_tool == .curve {
+      for curve in [Curve.ease_in, Curve.ease_out] key curve {
+        IconButton(
+          use Small,
+          icon: if curve == .ease_in { .trending_up } else { .spline },
+          label: curve.title,
+          active: desk.curve == curve,
+          on click => desk.choose_curve(curve),
+        )
+      }
+    }
+  }
+}
+
+/// The same as one button, where the tabs need the room.
+component LineMenu {
+  consume desk
+
+  BarMenu(label: desk.line_tool.title) {
+    for tool in LineTool.cases key tool {
+      MenuItem(text: tool.title, checked: tool == desk.line_tool, on click => desk.choose_line_tool(tool))
+    }
+    MenuLine()
+    for curve in [Curve.ease_in, Curve.ease_out] key curve {
+      MenuItem(
+        text: curve.title,
+        checked: curve == desk.curve,
+        disabled: desk.line_tool != .curve,
+        on click => desk.choose_curve(curve),
+      )
+    }
+  }
+}
+
+/// Values at the side. Pressing one gives it to what is chosen, or writes it where the player is.
+export component LaneAxis {
+  property lane: Lane
+  property levels: List<int>
+  consume commands
+  consume desk
+
+  state room = 200.0
+
+  computed place: LaneSpace = LaneSpace(time: desk.time, highest: lane.highest, height: room)
+
+  Box(height: .fill, border_end: color.line, clip: true, on resize(size) => room = size.height / 1px) {
+    for level in levels key level {
+      Box(
+        width: .fill,
+        height: 18px,
+        offset_y: (place.y(float(level)) - 9px).clamp(0px, max(1px * room - 18px, 0px)),
+        align: .end,
+        pad_x: space.sm,
+        role: .button,
+        label: "Set the value ${level - lane.zero}",
+        font: font.caption.numeric,
+        color: color.text_muted,
+        when hovered { set background = color.hover  set color = color.text },
+        on click => commands.set_value(lane, float(level)),
+      ) { Text("${level - lane.zero}") }
+    }
+  }
+}

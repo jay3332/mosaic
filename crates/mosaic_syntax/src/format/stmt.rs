@@ -271,7 +271,12 @@ impl<'a> Walker<'a> {
         let Some(or_else) = &inner.or_else else {
             return brace;
         };
-        self.space();
+        if self.has_comment() && self.breaks_between(self.prev_end, self.comment_start) > 0 {
+            // It is about what comes now.
+            self.line(1);
+        } else {
+            self.space();
+        }
         self.after_comment(T::Else);
         self.tok(T::Else);
         self.space();

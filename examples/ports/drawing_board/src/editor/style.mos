@@ -1,0 +1,160 @@
+//! The tools, and what new elements look like.
+
+import elements.element.{Arrowhead, Element, Kind, Look, Pressing, Roundness, Side, Words}
+import elements.text.{line_height_of}
+import vec.{Vec}
+
+export enum Tool {
+  case hand
+  case selection
+  case rectangle
+  case diamond
+  case ellipse
+  case arrow
+  case line
+  case freehand
+  case text
+  case eraser
+
+  computed label: string = match self {
+    case hand => "Hand (panning tool)"
+    case selection => "Selection"
+    case rectangle => "Rectangle"
+    case diamond => "Diamond"
+    case ellipse => "Ellipse"
+    case arrow => "Arrow"
+    case line => "Line"
+    case freehand => "Draw"
+    case text => "Text"
+    case eraser => "Eraser"
+  }
+
+  /// The first letter is shown. Draw also has X.
+  computed letters: List<string> = match self {
+    case hand => ["H"]
+    case selection => ["V"]
+    case rectangle => ["R"]
+    case diamond => ["D"]
+    case ellipse => ["O"]
+    case arrow => ["A"]
+    case line => ["L"]
+    case freehand => ["P", "X"]
+    case text => ["T"]
+    case eraser => ["E"]
+  }
+
+  /// Images have 9 in the original.
+  computed digit: string? = match self {
+    case hand => none
+    case selection => "1"
+    case rectangle => "2"
+    case diamond => "3"
+    case ellipse => "4"
+    case arrow => "5"
+    case line => "6"
+    case freehand => "7"
+    case text => "8"
+    case eraser => "0"
+  }
+
+  /// What this tool draws.
+  computed kind: Kind? = match self {
+    case rectangle => .rectangle
+    case diamond => .diamond
+    case ellipse => .ellipse
+    case arrow => .arrow
+    case line => .line
+    case freehand => .freehand
+    case text => .text
+    case _ => none
+  }
+
+  /// A second press on its key goes back to the tool before.
+  computed is_short: bool = self == .hand || self == .eraser
+}
+
+export func tool_for(key: string) -> Tool? {
+  let wanted = key.upper()
+  return Tool.cases.find(t => t.letters.contains(wanted) || t.digit == key)
+}
+
+export enum Thickness {
+  case thin
+  case medium
+  case bold
+
+  computed label: string = match self {
+    case thin => "Thin"
+    case medium => "Medium"
+    case bold => "Bold"
+  }
+
+  func width(kind: Kind) -> float {
+    let whole = match self {
+      case thin => 1.0
+      case medium => 2.0
+      case bold => 4.0
+    }
+    return if kind == .freehand { whole / 2.0 } else { whole }
+  }
+}
+
+export func thickness_of(element: Element) -> Thickness? =
+  Thickness.cases.find(t => t.width(element.kind) == element.look.width)
+
+/// Small, medium, large and very large text.
+export const sizes: List<(string, string, float)> =
+  [("S", "Small", 16.0), ("M", "Medium", 20.0), ("L", "Large", 28.0), ("XL", "Very large", 36.0)]
+
+/// What the next element looks like. It is what was chosen last.
+export struct Style {
+  look: Look = Look()
+  thickness: Thickness = .medium
+  is_round: bool = true
+  has_round_arrows: bool = true
+  start_head: Arrowhead? = none
+  end_head: Arrowhead? = .arrow
+  size: float = 20.0
+  font: int = 5
+  across: Side = .start
+  /// The width of a freehand line follows the pen.
+  is_pressed: bool = false
+
+  func element(kind: Kind, at: Vec, id: string, seed: int) -> Element = Element(
+    id: id,
+    kind: kind,
+    x: at.x,
+    y: at.y,
+    look: look.with(width: thickness.width(kind)),
+    roundness: roundness(kind),
+    seed: seed,
+    start_head: if kind == .arrow { start_head } else { none },
+    end_head: if kind == .arrow { end_head } else { none },
+    pressing: Pressing(is_constant: !is_pressed),
+    words: Words(size: size, font: font, across: across, line_height: line_height_of(font)),
+  )
+
+  func roundness(kind: Kind) -> Roundness? = match kind {
+    case arrow => if has_round_arrows { .proportional } else { none }
+    case text => none
+    case freehand => none
+    case _ => if is_round { round_for(kind) } else { none }
+  }
+}
+
+/// Rectangles have corners of the same size, however large they are.
+export func round_for(kind: Kind) -> Roundness =
+  if kind == .rectangle { .adaptive(none) } else { .proportional }
+
+test "tools have their keys" {
+  expect tool_for("r") == .rectangle && tool_for("2") == .rectangle
+  expect tool_for("x") == .freehand && tool_for("P") == .freehand
+  expect tool_for("9") == none && tool_for("q") == none
+}
+
+test "freehand lines are half as wide" {
+  let style = Style(thickness: .bold)
+  expect style.element(.freehand, at: .zero, id: "a", seed: 1).look.width == 2.0
+  expect style.element(.line, at: .zero, id: "a", seed: 1).look.width == 4.0
+  expect thickness_of(style.element(.freehand, at: .zero, id: "a", seed: 1)) == .bold
+}

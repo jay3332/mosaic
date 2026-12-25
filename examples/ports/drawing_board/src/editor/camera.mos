@@ -1,0 +1,134 @@
+//! Which part of the board is seen, and how large. A place on the screen is (place on the board + scroll) * zoom.
+
+import vec.{Bounds, Vec}
+
+export const zoom_step = 0.1
+export const least_zoom = 0.1
+export const most_zoom = 30.0
+
+/// How the whole board is made to fit.
+export enum Fit {
+  /// Only smaller, never larger than 100 %.
+  case shrink
+  case fill
+}
+
+/// What covers the board at its sides.
+export struct Insets {
+  left: float = 0.0
+  top: float = 0.0
+  right: float = 0.0
+  bottom: float = 0.0
+}
+
+export struct Camera {
+  scroll: Vec = .zero
+  zoom: float = 1.0
+  /// The size of the window.
+  size: Vec = Vec(1280.0, 800.0)
+
+  computed middle: Vec = size.times(0.5)
+  /// The part of the board that is seen.
+  computed seen: Bounds = Bounds.around([on_board(.zero), on_board(size)])
+
+  func on_board(place: Vec) -> Vec = place.times(1.0 / zoom).minus(scroll)
+  func on_screen(place: Vec) -> Vec = place.plus(scroll).times(zoom)
+
+  func scrolled(by: Vec) -> Camera = self.with(scroll: scroll.plus(by.times(1.0 / zoom)))
+
+  /// Makes everything larger or smaller, and what is at `around` on the screen stays there.
+  func zoomed(to: float, around: Vec) -> Camera {
+    let next = tidy_zoom(to)
+    return self.with(scroll: around.times(1.0 / next).minus(on_board(around)), zoom: next)
+  }
+
+  /// Follows a wheel, or two fingers on a trackpad. Large steps count less, and the speed grows with the zoom.
+  func wheeled(delta: float, around: Vec) -> Camera {
+    if delta == 0.0 { return self }
+    let sign = if delta < 0.0 { -1.0 } else { 1.0 }
+    let most = zoom_step * 100.0
+    let step = delta.clamp(-most, most) / 100.0
+    let more = max(1.0, zoom).log10() * sign * min(1.0, delta.abs() / 20.0)
+    return zoomed(to: zoom - step - more, around: around)
+  }
+
+  /// Shows a part of the board in the middle of what isn't covered.
+  func fitted(box: Bounds, fit: Fit, covered: Insets) -> Camera {
+    if box.left > box.right { return self }
+    let free = Vec(size.x - covered.left - covered.right, size.y - covered.top - covered.bottom)
+    let share = min(free.x / box.width, free.y / box.height)
+    let next = tidy_zoom(if fit == .shrink { min(share, 1.0) } else { share })
+    let middle = Vec(covered.left + free.x / 2.0, covered.top + free.y / 2.0)
+    return self.with(scroll: middle.times(1.0 / next).minus(box.center), zoom: next)
+  }
+
+  /// Follows two fingers from where they came down: what lay between them stays between them.
+  func pinched(share: float, middle: Vec, moved: Vec) -> Camera =
+    zoomed(to: zoom * share, around: middle).scrolled(by: moved)
+}
+
+export func tidy_zoom(zoom: float) -> float =
+  ((zoom * 1000000.0 + 0.5).floored() / 1000000.0).clamp(least_zoom, most_zoom)
+
+/// The nearest place where lines of the grid meet, if there is a grid.
+export func on_grid(place: Vec, grid: float?) -> Vec {
+  let size = grid else { return place }
+  let near = (x: float) => (x / size + 0.5).floored() * size
+  return Vec(near(place.x), near(place.y))
+}
+
+/// What there is to see when the program starts with a board.
+export func centered(camera: Camera, box: Bounds) -> Camera = if box.left > box.right {
+  camera
+} else {
+  camera.with(scroll: camera.middle.times(1.0 / camera.zoom).minus(box.center))
+}
+
+test "zooming keeps the place under the pointer" {
+  let camera = Camera(scroll: Vec(30.0, -20.0), zoom: 1.5)
+  let pointer = Vec(400.0, 300.0)
+  for zoom in [0.1, 0.7, 3.0, 30.0] {
+    let next = camera.zoomed(to: zoom, around: pointer)
+    expect next.on_board(pointer).distance(camera.on_board(pointer)) < 0.0001
+    expect next.on_screen(next.on_board(pointer)).distance(pointer) < 0.0001
+  }
+}
+
+test "two fingers hold the board" {
+  let camera = Camera(scroll: Vec(30.0, -20.0), zoom: 1.5)
+  let middle = Vec(400.0, 300.0)
+  let next = camera.pinched(share: 2.0, middle: middle, moved: Vec(50.0, -30.0))
+  expect next.zoom == 3.0
+  expect next.on_screen(camera.on_board(middle)).distance(Vec(450.0, 270.0)) < 0.0001
+}
+
+test "the zoom has limits" {
+  expect tidy_zoom(0.01) == 0.1
+  expect tidy_zoom(100.0) == 30.0
+  expect tidy_zoom(1.1 + 0.1) == 1.2
+}
+
+test "a wheel zooms by ten percent at most, and faster when it is close" {
+  let camera = Camera()
+  expect camera.wheeled(-100.0, around: .zero).zoom == 1.1
+  expect camera.wheeled(4.0, around: .zero).zoom == 0.96
+  let close = camera.with(zoom: 10.0)
+  expect close.wheeled(-100.0, around: .zero).zoom == 11.1
+}
+
+test "zoom to fit shows everything in the free part" {
+  let camera = Camera(size: Vec(1000.0, 500.0))
+  let covered = Insets(left: 200.0)
+  let large = camera.fitted(Bounds(0.0, 0.0, 1600.0, 100.0), fit: .shrink, covered: covered)
+  expect large.zoom == 0.5
+  expect large.on_screen(Vec(0.0, 50.0)).distance(Vec(200.0, 250.0)) < 0.0001
+  let small = Bounds(0.0, 0.0, 80.0, 50.0)
+  expect camera.fitted(small, fit: .shrink, covered: covered).zoom == 1.0
+  expect camera.fitted(small, fit: .fill, covered: covered).zoom == 10.0
+}
+
+test "places find the grid" {
+  expect on_grid(Vec(9.0, 11.0), 20.0) == Vec(0.0, 20.0)
+  expect on_grid(Vec(-9.0, 10.0), 20.0) == Vec(0.0, 20.0)
+  expect on_grid(Vec(9.0, 11.0), none) == Vec(9.0, 11.0)
+}

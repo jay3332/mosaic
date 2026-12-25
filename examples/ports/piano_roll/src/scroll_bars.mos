@@ -1,0 +1,169 @@
+//! Scroll bars that also make the view larger and smaller.
+
+import thumb.{Thumb}
+
+export const bar_width: px = 17px
+
+const step: float = 20.0
+
+export component ScaleBar {
+  property axis: Axis
+  property label: string
+  /// Pixels of what is seen, of all there is, and how far it is scrolled.
+  property view: float
+  property content: float
+  property offset: float
+  event scroll(to: float)
+  event zoom(change: float)
+  event reset()
+  consume clock
+
+  state room = 100.0
+  /// How far each step goes while a button is held.
+  state held: float? = none
+  state holds = 0
+
+  computed thumb: Thumb = Thumb(length: room, view: view, content: content, offset: offset)
+
+  func hold(by: float, until: float? = none) {
+    if !thumb.can_scroll { return }
+    held = by
+    holds += 1
+    scroll(thumb.scrolled(by))
+    repeat(holds, until)
+  }
+
+  /// Goes on while it is held: slowly at first, then quickly, and beside the thumb only until that is there.
+  async func repeat(id: int, until: float?) {
+    await clock.sleep(300ms)
+    while id == holds {
+      let by = held else { return }
+      if let place = until, thumb.is_at(place) { return }
+      scroll(thumb.scrolled(by / 2.0))
+      await clock.sleep(50ms)
+    }
+  }
+
+  func release() { held = none }
+
+  if axis is .horizontal {
+    Row(width: .fill, height: bar_width, background: color.surface, border_top: color.line) {
+      BarButton(icon: .chevron_left, label: "Scroll left", on hold => hold(-step), on release => release())
+      BarTrack(
+        axis: axis,
+        label: label,
+        thumb: thumb,
+        on scroll(to) => scroll(to),
+        on hold(by, until) => hold(by, until),
+        on release => release(),
+        on measure(size) => room = size,
+      )
+      BarButton(icon: .chevron_right, label: "Scroll right", on hold => hold(step), on release => release())
+      BarButton(icon: .minus, label: "Smaller time", on hold => zoom(-0.2))
+      BarButton(icon: .circle, label: "Usual size of time", on hold => reset())
+      BarButton(icon: .plus, label: "Larger time", on hold => zoom(0.2))
+    }
+  } else {
+    Column(width: bar_width, height: .fill, background: color.surface, border_start: color.line) {
+      BarButton(icon: .chevron_up, label: "Scroll up", on hold => hold(-step), on release => release())
+      BarTrack(
+        axis: axis,
+        label: label,
+        thumb: thumb,
+        on scroll(to) => scroll(to),
+        on hold(by, until) => hold(by, until),
+        on release => release(),
+        on measure(size) => room = size,
+      )
+      BarButton(icon: .chevron_down, label: "Scroll down", on hold => hold(step), on release => release())
+      BarButton(icon: .plus, label: "Larger keys", on hold => zoom(0.2))
+      BarButton(icon: .circle, label: "Usual size of keys", on hold => reset())
+      BarButton(icon: .minus, label: "Smaller keys", on hold => zoom(-0.2))
+    }
+  }
+}
+
+/// The thumb and the room it moves in. A press beside it goes a page further.
+component BarTrack {
+  property axis: Axis
+  property label: string
+  property thumb: Thumb
+  event scroll(to: float)
+  event hold(by: float, until: float)
+  event release()
+  event measure(room: float)
+
+  /// The thumb at the start of a drag, and where the drag began.
+  state grabbed: (Thumb, float)? = none
+
+  computed across: bool = axis is .horizontal
+
+  func along(p: Pointer) -> float = (if across { p.position.x } else { p.position.y }) / 1px
+
+  func press(p: Pointer) {
+    if !thumb.can_scroll { return }
+    let at = along(p)
+    if thumb.is_at(at) {
+      grabbed = (thumb, at)
+    } else {
+      hold(if at < thumb.start { -4.0 * step } else { 4.0 * step }, at)
+    }
+  }
+
+  func move(p: Pointer) {
+    if let (before, at) = grabbed { scroll(before.dragged(along(p) - at)) }
+  }
+
+  func end() {
+    grabbed = none
+    release()
+  }
+
+  Box(
+    width: .fill,
+    height: .fill,
+    fill: true,
+    role: .slider,
+    label: label,
+    value_now: thumb.offset,
+    value_max: thumb.last,
+    on pointer_down(p) => press(p),
+    on pointer_move(p) => move(p),
+    on pointer_up => end(),
+    on pointer_cancel => end(),
+    on resize(size) => measure((if across { size.width } else { size.height }) / 1px),
+  ) {
+    if thumb.can_scroll {
+      Box(
+        width: if across { 1px * thumb.size } else { 9px },
+        height: if across { 9px } else { 1px * thumb.size },
+        offset_x: if across { 1px * thumb.start } else { 3.5px },
+        offset_y: if across { 3.5px } else { 1px * thumb.start },
+        radius: radius.full,
+        background: color.text_muted.faded(if grabbed != none { 65% } else { 35% }),
+        when hovered { set background = color.text_muted.faded(65%) },
+      )
+    }
+  }
+}
+
+component BarButton {
+  property icon: IconData
+  property label: string
+  event hold()
+  event release?()
+
+  Box(
+    width: bar_width - 1px,
+    height: bar_width - 1px,
+    align: .center,
+    role: .button,
+    label: label,
+    color: color.text_muted,
+    radius: radius.sm,
+    on pointer_down(p) => if p.button == .primary { hold() },
+    on pointer_up => release(),
+    on pointer_cancel => release(),
+    when hovered { set background = color.hover  set color = color.text },
+  ) { Icon(icon, size: 11px) }
+}

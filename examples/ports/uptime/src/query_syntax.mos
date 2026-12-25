@@ -1,0 +1,212 @@
+//! Reads questions about JSON, such as `$.items[price > 10].name` or `$count(servers[state = "ok"])`.
+//! They are a small part of JSONata, the language of the original: paths, filters, operators and functions. It has much more.
+
+import json
+import json_value.{Json}
+
+export enum Term {
+  case value(Json)
+  /// `$`, what the question is about right here.
+  case here
+  /// `$$`, all of it.
+  case root
+  case field(string)
+  case path(List<Step>)
+  case call(name: string, arguments: List<Term>)
+  case both(sign: string, left: Term, right: Term)
+  case negative(Term)
+}
+
+/// A part of a path with what stands in brackets behind it.
+export struct Step {
+  what: Term
+  filters: List<Term> = []
+}
+
+enum Token {
+  case sign(string)
+  case name(string)
+  /// A name behind a dollar.
+  case variable(string)
+  case value(Json)
+  case end
+}
+
+/// How strongly an operator holds its sides.
+const strengths: Map<string, int> = [
+  "or": 1,
+  "and": 2,
+  "=": 3,
+  "!=": 3,
+  "<": 3,
+  "<=": 3,
+  ">": 3,
+  ">=": 3,
+  "in": 3,
+  "&": 4,
+  "+": 5,
+  "-": 5,
+  "*": 6,
+  "/": 6,
+  "%": 6,
+]
+
+export func parse_query(text: string) -> Result<Term, string> {
+  var parser = Parser(tokens(text)?)
+  let term = parser.term(0)?
+  return if parser.next is .end { .ok(term) } else { .error(parser.surprise()) }
+}
+
+/// Letters of a name. Everything that isn't written in letters needs backticks.
+func is_in_name(c: char) -> bool = c.is_letter() || c.is_digit() || c == '_'
+
+func tokens(text: string) -> Result<List<Token>, string> {
+  let chars = text.chars()
+  var found: List<Token> = []
+  var i = 0
+  while i < chars.count {
+    let c = chars[i]
+    let start = i
+    if c.is_space() {
+      i += 1
+    } else if c.is_digit() {
+      while i < chars.count
+          && (chars[i].is_digit() || chars[i] == '.' && (chars.get(i + 1)?.is_digit() ?? false)) {
+        i += 1
+      }
+      let number = float.parse(string.from_chars(chars.slice(start, i))) else {
+        return .error("“${string.from_chars(chars.slice(start, i))}” is no number")
+      }
+      found.push(.value(.number(number)))
+    } else if c == '"' || c == '\'' || c == '`' {
+      i += 1
+      while i < chars.count && chars[i] != c {
+        i += if chars[i] == '\\' { 2 } else { 1 }
+      }
+      if i >= chars.count { return .error("A text has no end") }
+      let inside = string.from_chars(chars.slice(start + 1, i))
+      i += 1
+      if c == '`' {
+        found.push(.name(inside))
+      } else {
+        // In single quotes, double ones may stand as they are
+        let quoted = if c == '"' { inside } else { inside.replace("\\'", "'").replace("\"", "\\\"") }
+        found.push(.value(.text(json.decode<string>("\"$quoted\"").map_error(e => e.message)?)))
+      }
+    } else if c == '$' {
+      i += 1
+      if chars.get(i) == '$' {
+        i += 1
+        found.push(.variable("\$"))
+      } else {
+        while i < chars.count && is_in_name(chars[i]) { i += 1 }
+        found.push(.variable(string.from_chars(chars.slice(start + 1, i))))
+      }
+    } else if is_in_name(c) {
+      while i < chars.count && is_in_name(chars[i]) { i += 1 }
+      found.push(.name(string.from_chars(chars.slice(start, i))))
+    } else {
+      let two = string.from_chars(chars.slice(i, i + 2))
+      let sign = if ["!=", "<=", ">="].contains(two) { two } else { "$c" }
+      if !"()[].,=<>&+-*/%".contains(sign) && sign.count == 1 {
+        return .error("“$sign” isn't understood here")
+      }
+      i += sign.count
+      found.push(.sign(sign))
+    }
+  }
+  return .ok(found)
+}
+
+struct Parser {
+  tokens: List<Token>
+  at: int = 0
+
+  computed next: Token = tokens.get(at) ?? .end
+
+  func surprise() -> string = match next {
+    case end => "The query ends too early"
+    case sign(s) | name(s) => "“$s” isn't expected here"
+    case variable(s) => "“\$$s” isn't expected here"
+    case value(v) => "“${v.compact}” isn't expected here"
+  }
+
+  mutating func take(sign: string) -> bool {
+    if next != .sign(sign) { return false }
+    at += 1
+    return true
+  }
+
+  /// The operator that comes next. `and`, `or` and `in` are ordinary names at other places.
+  func operator() -> string? = match next {
+    case sign(s) | name(s) if strengths[s] != none => s
+    case _ => none
+  }
+
+  mutating func term(strength: int) -> Result<Term, string> {
+    var left = path()?
+    while let sign = operator(), let holds = strengths[sign], holds > strength {
+      at += 1
+      left = .both(sign, left: left, right: term(holds)?)
+    }
+    return .ok(left)
+  }
+
+  mutating func path() -> Result<Term, string> {
+    if take("-") { return .ok(.negative(path()?)) }
+    var steps = [step()?]
+    while take(".") { steps.push(step()?) }
+    // Only a field alone looks into each item of a list
+    if steps.count == 1 && steps[0].filters.is_empty && !(steps[0].what is .field(_)) {
+      return .ok(steps[0].what)
+    }
+    return .ok(.path(steps))
+  }
+
+  mutating func step() -> Result<Step, string> {
+    var step = Step(single()?)
+    while take("[") {
+      step.filters.push(term(0)?)
+      if !take("]") { return .error(surprise()) }
+    }
+    return .ok(step)
+  }
+
+  mutating func single() -> Result<Term, string> {
+    let token = next
+    at += 1
+    match token {
+      case value(v) => return .ok(.value(v))
+      case variable("") => return .ok(.here)
+      case variable("\$") => return .ok(.root)
+      case variable(name) {
+        if !take("(") {
+          return .error("Variables such as “\$$name” aren't supported")
+        }
+        return call(name)
+      }
+      case name("true") => return .ok(.value(.truth(true)))
+      case name("false") => return .ok(.value(.truth(false)))
+      case name("null") => return .ok(.value(.nothing))
+      case name(name) => return .ok(.field(name))
+      case sign("(") {
+        let inner = term(0)?
+        return if take(")") { .ok(inner) } else { .error(surprise()) }
+      }
+      case sign(_) | end {
+        at -= 1
+        return .error(surprise())
+      }
+    }
+  }
+
+  mutating func call(name: string) -> Result<Term, string> {
+    var arguments: List<Term> = []
+    if take(")") { return .ok(.call(name, arguments: [])) }
+    while true {
+      arguments.push(term(0)?)
+      if take(")") { return .ok(.call(name, arguments: arguments)) }
+      if !take(",") { return .error(surprise()) }
+    }
+  }
+}
