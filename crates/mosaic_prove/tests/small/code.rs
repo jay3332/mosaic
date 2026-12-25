@@ -497,6 +497,13 @@ impl Small {
             let clear = make(ExprKind::Const(Const::Color(0)), T::COLOR);
             return at(ExprKind::Variant(0, vec![clear]), ty, span);
         }
+        // `Tracks.fit` and `Tracks.fill` are functions that make these cases.
+        let is_tracks = self.named(ty, "Tracks");
+        let name = match name.as_str() {
+            "fit" if is_tracks => "fitting".into(),
+            "fill" if is_tracks => "filling".into(),
+            _ => name,
+        };
         let cases = &self.b.program.enums[id].cases;
         let tag = cases.iter().position(|c| c.name == name);
         let tag = tag.unwrap_or_else(|| panic!("no case {name}"));
@@ -508,7 +515,11 @@ impl Small {
             };
             self.expr(value, Some(ty), env)
         });
-        let args = args.collect();
+        let mut args: Vec<Expr> = args.collect();
+        // `most` can be left out.
+        if is_tracks && args.len() == 1 && tag % 2 == 1 {
+            args.push(at(ExprKind::Const(Const::Int(0)), T::INT, span));
+        }
         at(ExprKind::Variant(tag as u32, args), ty, span)
     }
 
