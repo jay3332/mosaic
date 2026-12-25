@@ -14,6 +14,24 @@
 //!
 //! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
+/// Functions of the standard library with a body for which graphics cards have their own. In a program with shaders or kernels they stay
+/// functions, because a shader is made from what the optimizer leaves.
+pub const ON_CARDS: [&str; 13] = [
+    "float.sin",
+    "float.cos",
+    "float.tan",
+    "float.exp",
+    "float.ln",
+    "float.log2",
+    "float.log10",
+    "float.pow",
+    "float.cbrt",
+    "float.hypot",
+    "float32.sin",
+    "float32.exp",
+    "float32.pow",
+];
+
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct IntrinsicInfo {
@@ -132,6 +150,7 @@ const TOTAL: &[&str] = &[
     "money_digits",
     "money_text",
     "month_text",
+    "names",
     "number_text",
     "oklch",
     "percent_text",
@@ -161,6 +180,7 @@ const TOTAL: &[&str] = &[
     "string.trim",
     "string.upper",
     "system.platform",
+    "text",
     "text_size",
     "theme.dark",
     "theme.light",

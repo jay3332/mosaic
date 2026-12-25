@@ -122,8 +122,8 @@ So a new version of a dependency or of the library never changes which module an
 
 === The prelude <declarations-prelude>
 
-The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
-In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
+The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`, those of `core/url.mos`, and `text` and `names` of `core/asset.mos`. The first ones are items of the standard modules `json` and `url`, whose names belong to the prelude too, so `json.encode(x)` and `url.encode(s)` work everywhere. The others are found through the function `asset`, as `asset.text(path)`, and nothing imports them.
+`json`, `url` and `std.icons.all` are the only standard modules with a name. `import json` and `import url` are allowed and change nothing. `std.icons.all` isn't part of the prelude: it has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list. The icons are constants of `IconData`, so `.star` works where one is expected.
 
 == Exports <declarations-exports>
 
@@ -225,7 +225,7 @@ func f() -> int = size          // the constant
 
 Constants can use each other in any order and across modules, but not in a circle, as #code-ref("const.cycle") says.
 
-#error-rule("const.type")[The type of a constant contains `View` or an action (#sec("types-functions")), or is `void` or `never`.]
+#error-rule("const.type")[The type of a constant contains `View` or an action (#sec("types-functions")), or is `void` or `never`. Or the result of a `const` function (#sec("expressions-const-calls")) contains `View` or an action.]
 
 == Languages <declarations-languages>
 A package speaks the language that `language` in its `mosaic.toml` names, and each one for which there is a file `languages/<tag>.toml` next to `mosaic.toml`. `<tag>` is a language tag of BCP 47 without extensions.

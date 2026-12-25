@@ -23,7 +23,7 @@
 /// func year(text: string) -> string? = day.find(text)?.named("year")
 /// ```
 ///
-/// Best as a constant: a mistake in it is found while the program is checked, and it is prepared only once. In a function, it is read again at every call.
+/// Wherever a pattern is written out in [Regex.of], a mistake in it is found while the program is checked, and the pattern is prepared only once.
 export struct Regex {
   /// The pattern as it was written.
   pattern: string
@@ -32,8 +32,9 @@ export struct Regex {
   /// How it is looked for. Only for this module.
   plan: RegexPlan
 
-  /// A pattern that is written in the program. Stops when it has a mistake: what somebody types is for [Regex.parse], which also explains the rest.
-  static func of(
+  /// A pattern that is written in the program. A mistake in it is an error of the program, unless the pattern is only put together when the program
+  /// runs: then this stops. What somebody types is for [Regex.parse], which also explains the rest.
+  static const func of(
     pattern: string,
     ignore_case: bool = false,
     by_line: bool = false,

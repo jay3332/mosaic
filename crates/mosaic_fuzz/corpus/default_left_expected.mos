@@ -2,7 +2,9 @@
 
 func same<T>(value: T) -> T = value
 
-func f(a: int?) -> int? = same<string?>("x").map(_ => a) ?? 5
+func changed<T, U>(value: T?, change: (T) -> U) -> U? = if let value = value { change(value) } else { none }
+
+func f(a: int?) -> int? = changed(same<string?>("x"), _ => a) ?? 5
 
 func main() { print("${f(1) ?? 2} ${f(none) ?? 3}") }
 

@@ -33,11 +33,12 @@ export const randomFrom = seed => {
 /** `http.send`, with cases of the std's `HttpError`: 0 offline, 1 timeout, 2 status, 3 failed */
 export function* send(request) {
   const abort = new AbortController, read = async () => {
-    const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'][request.$method];
+    const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method];
     const answer = await fetch(request.$url, {
       method,
       headers: [...request.$headers],
       body: request.$body && method !== 'GET' && method !== 'HEAD' ? request.$body : undefined,
+      redirect: request.$redirects ? 'follow' : 'manual',
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]),
     });
     return [answer, await answer.text()];
@@ -48,7 +49,8 @@ export function* send(request) {
   });
   if (failed) return { _tag: 1, _0: value.name === 'TimeoutError' ? { _tag: 1 } : navigator.onLine ? { _tag: 3, _0: value.message } : { _tag: 0 } };
   const [answer, body] = value;
-  return answer.ok ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
+  // Of an answer that leads elsewhere and isn't followed, a page is told nothing: its status is 0.
+  return answer.ok || answer.type === 'opaqueredirect' ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
 }
 
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can

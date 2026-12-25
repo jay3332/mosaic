@@ -114,6 +114,7 @@ static const struct {
     {"border_bottom_style", KIND_ENUM},
     {"border_start_style", KIND_ENUM},
     {"theme", KIND_ENUM},
+    {"rows", KIND_TRACKS},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
 static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", 0};

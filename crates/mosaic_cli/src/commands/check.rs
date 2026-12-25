@@ -29,9 +29,7 @@ pub fn again(
     workspace: &mut Workspace,
     answer: impl Fn(&Workspace, &mut Output) -> Result<Exit, Failure>,
 ) -> Result<Exit, Failure> {
-    let mut watcher = call
-        .has("watch")
-        .then(|| Watcher::for_sources(workspace.watched()));
+    let mut watcher = call.has("watch").then(|| Watcher::for_workspace(workspace));
     let mut is_first = true;
     loop {
         let exit = match answer(workspace, output) {
@@ -77,7 +75,7 @@ fn wait(
     }
     match workspace.refresh() {
         Ok(has_changed) => {
-            watcher.set_places(workspace.watched());
+            watcher.follow(workspace);
             Ok(has_changed)
         }
         // The package is gone. It may come back, as it does when somebody goes to another commit.
@@ -89,11 +87,12 @@ fn wait(
 }
 
 pub fn fix(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let limit = limit(call)?;
     let path = call.path();
     let mut workspace = Workspace::open(&path)?;
     let fixes = fix_all(&mut workspace, call.has("all"))?;
-    let rest = workspace.report(view(&workspace, &path, View::default().limit));
-    output.answer(&FixReport { fixes, rest })
+    let rest = workspace.report(view(&workspace, &path, limit));
+    output.answer(&FixReport { fixes, rest, limit })
 }
 
 /// What was asked for comes first.

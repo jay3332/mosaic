@@ -428,7 +428,8 @@ These services are part of every target. Their functions without a body are call
   table.header[Service][What it does][Results, and what can fail],
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. It is a value and not an effect. When the person is in another time zone or its rules have changed, that is a cause, and everything that has read it is worked out again], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
-  [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Redirects are followed, at most 20, unless the request has `redirects: false`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [], [`get(url)`, `post(url, body)`: `send` with this method. `query` is a map whose pairs are added to the query of the address, as `UrlQuery.from` writes them], [As `send`],
   [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. A change that can't be kept is no failure: see below],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step. With `overwrite: false` it only makes a file that isn't there, also if others try the same at that moment. `changed(path)` waits until somebody else has changed the file (see below)], [`not_found`, `denied`, `failed`, and `already_exists` with `overwrite: false`. `read` of bytes that aren't UTF-8 is `failed`],
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
@@ -442,6 +443,8 @@ These services are part of every target. Their functions without a body are call
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 
+- `url` in the answer of `http` is the address that has answered, without a fragment.
+- With `redirects: false`, an answer with the status 301, 302, 303, 307 or 308 and a header `Location` is `.ok`. A browser tells pages nothing about it but that there is one: there, its status is 0, and it has no headers and no body.
 - `storage.problem` is a cell. It says why the last change couldn't be kept: `.full` if there is no room, `.refused` if the program isn't allowed to keep anything, and `none` if it was kept. It gets its value in a turn after the one with `set` or `remove`. After `.full` the change is dropped, and `get` gives the value from before. After `.refused` changes last until the program ends. The program goes on in both cases, and writes a line for developers in every build.
 - Browsers allow `clipboard.write_text` and `notifications.ask` only for a short time after the user has pressed something. An implementation must ask the browser before the turn ends in which they are called, so that they work if nothing was awaited before them. If the browser says no because nobody has pressed anything, there is a line for developers in every build.
 - `notifications.ask` gives `true` at once if permission was given before, and on systems where a program needs none.
@@ -467,6 +470,31 @@ These services are part of every target. Their functions without a body are call
 )
 
 The size of the window, `dark`, `reduced_motion` and `direction` are cells, which all code may read.
+
+== Addresses <async-addresses>
+
+`Url` is a struct of the library with the parts of an address. `Url.parse(s)` gives them as the URL Standard of the WHATWG says for the text $s$ without a base, and `none` where its parser fails. `u.text()` is the way back, so `Url.parse(s)?.text()` is the address in the form that browsers give it.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Part][What it is for `HTTPS://Ada@Files.dev:8080/a/../my notes?page=2#top`],
+  [`scheme`], [`https`],
+  [`user`, `password`], [`Ada`, and an empty text],
+  [`host`], [`files.dev`. An IPv6 address keeps its brackets],
+  [`port`], [`8080`, or `none` if there is none or if it is that of the scheme],
+  [`path`], [`/my%20notes`],
+  [`query`], [a `UrlQuery` with the `text` `page=2`, and with `pairs`, `get(name)` and `all(name)`, which decode it],
+  [`fragment`], [`top`],
+  [`slashes`], [whether `//` stands behind the scheme, unlike in `mailto:ada@files.dev`],
+)
+
+It differs from the standard in these points:
+- A `?` or a `#` with nothing behind it is dropped.
+- A host with characters outside of ASCII is only put into lower case. It isn't converted to its form with `xn--`, and of these characters only those from U+0080 to U+00A0 are refused.
+- `C:` at the start of the path of a `file` address is an ordinary name.
+- A name or a value in a query whose bytes aren't UTF-8 stays as it is written.
+
+`url.encode(s)` writes each byte of the UTF-8 encoding of $s$ as `%` and two digits in upper case, except letters and digits of ASCII and `-`, `.`, `_` and `~`. `url.decode(s)` puts bytes in place of all `%` with two digits, and gives the text with these bytes. It is `none` if a `%` has no two digits behind it, or if the bytes aren't UTF-8. `UrlQuery.from(pairs)` writes names and values like `url.encode`, with `=` and `&` between them. In what `UrlQuery` reads, a `+` is a space.
 
 == Determinism <async-determinism>
 

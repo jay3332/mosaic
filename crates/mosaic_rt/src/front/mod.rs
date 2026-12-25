@@ -8,6 +8,8 @@ mod headless;
 mod key_names;
 #[cfg(feature = "desktop")]
 mod keys;
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
+mod places;
 #[cfg(feature = "headless")]
 mod png;
 #[cfg(feature = "headless")]
@@ -272,11 +274,18 @@ fn var(name: &str) -> Option<String> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_main(
     app: *const App,
-    _argc: c_int,
-    _argv: *const *const c_char,
+    argc: c_int,
+    argv: *const *const c_char,
 ) -> c_int {
     // SAFETY: the caller promises it.
     let app: &'static App = unsafe { &*app };
+    #[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
+    // SAFETY: they come from `main`.
+    unsafe {
+        places::started_with(argc, argv);
+    }
+    #[cfg(not(any(feature = "desktop", feature = "headless", feature = "terminal")))]
+    let _ = (argc, argv);
     // Nothing of the program is left when it is over.
     let code = run(app);
     crate::ops::finish_line();

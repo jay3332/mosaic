@@ -495,10 +495,7 @@ impl<'a> Body<'_, 'a> {
             None => return,
             Some(Refusal::Final(diagnostic)) => diagnostic,
             Some(Refusal::NotAsync(diagnostic)) => {
-                if self.func.is_none() && self.frames.len() == 1 {
-                    // What is called there has effects, which would only repeat this.
-                    self.frame().effects.retain(|e| !is_inside(e.span, span));
-                }
+                self.effect(EffectKind::Refused, span);
                 if let Some(edits) = self.make_async(span) {
                     diagnostic.fix_edits(FixStatus::Likely, "make the function `async`", edits)
                 } else if let Some(word) = self.computed_word(span) {

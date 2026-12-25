@@ -76,6 +76,22 @@ fn structs_are_the_same_in_c() {
         ligatures
     );
     same!(out, abi::Stop, "mos_stop_at", color, at);
+    same!(out, abi::ShaderStop, "mos_shader_stop", file, message, line);
+    same!(
+        out,
+        abi::Shader,
+        "mos_shader",
+        vertex,
+        fragment,
+        metal,
+        color,
+        stops,
+        key,
+        stop_count,
+        numbers,
+        pictures,
+        is_effect
+    );
     same!(out, abi::Paint, "mos_paint", tag, value = "as");
     same!(out, abi::Paint, "mos_paint", value = "as.solid");
     let base = offset_of!(abi::Paint, value);
@@ -127,6 +143,7 @@ fn structs_are_the_same_in_c() {
         with_parent
     );
     same!(out, abi::Tracks, "mos_tracks", tag, value = "as");
+    same!(out, abi::FitTracks, "mos_fit_tracks", min, most);
     same!(
         out,
         abi::Icon,
@@ -236,9 +253,18 @@ fn structs_are_the_same_in_c() {
         method,
         headers,
         body,
-        timeout
+        timeout,
+        redirects
     );
-    same!(out, abi::Response, "mos_response", status, headers, body);
+    same!(
+        out,
+        abi::Response,
+        "mos_response",
+        status,
+        headers,
+        body,
+        url
+    );
     same!(out, abi::HttpError, "mos_http_error", tag, value = "as");
     same!(
         out,

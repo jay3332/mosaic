@@ -109,6 +109,8 @@ If two rendered components are given the same clock, its time passes in both, an
 
 #example[With the seed 1, which is the default, the first six calls of `random.int(1, 6)` give 4, 5, 6, 3, 3 and 5.]
 
+A `TestRandom` has all functions of `random`. Outside of tests, the struct `Random(seed: s)` gives the same numbers in the same order.
+
 == Rendering <tests-render>
 
 `render C(args) with { … } at (w, h)` makes a live instance of `C` in a window that nobody sees. It can stand only in tests.

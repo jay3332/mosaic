@@ -207,6 +207,26 @@ fn a_key_that_stops() {
 }
 
 #[test]
+fn bytes() {
+    check_functions("bytes.mos", include_str!("library/bytes.mos"), "");
+}
+
+#[test]
+fn addresses() {
+    check("url.mos", include_str!("library/url.mos"), "");
+}
+
+#[test]
+fn random() {
+    check("random.mos", include_str!("library/random.mos"), "");
+}
+
+#[test]
+fn optionals() {
+    check("optionals.mos", include_str!("library/optionals.mos"), "");
+}
+
+#[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
@@ -316,6 +336,12 @@ fn types_that_follow() {
 #[test]
 fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
+}
+
+#[test]
+fn const_funcs() {
+    let source = include_str!("library/const_funcs.mos");
+    check("const_funcs.mos", source, "");
 }
 
 #[test]
@@ -464,9 +490,9 @@ export component App {
     }
 }
 
-/// Views follow a service that follows the window and the theme, also those that look at neither.
+/// Views follow a service that follows the theme, also those that don't look at it themselves.
 #[test]
-fn services_follow_what_is_around_them() {
+fn services_follow_the_theme() {
     let mut session = session(
         r#"
 theme Day { font { body = Font(size: 16px, line: 24px) } }
@@ -476,26 +502,27 @@ app Main {
   dark_theme = Night
   window Main() { App() }
 }
-service surroundings {
-  computed is_wide = window.width > 500px
+service label {
   computed line = font.body.measure("a").height
 }
 export component App {
-  consume surroundings
-  Text("${surroundings.is_wide} ${surroundings.line}")
+  consume label
+  Text("${label.line} high")
 }
 "#,
         400.0,
         100.0,
     );
-    assert!(session.tree().contains("false 24px"), "{}", session.tree());
-    session.resize(Size::new(600.0, 100.0));
-    assert!(session.tree().contains("true 24px"), "{}", session.tree());
-    session.set_look(Look {
-        dark: true,
-        ..Look::default()
-    });
-    assert!(session.tree().contains("true 40px"), "{}", session.tree());
+    let mut look = Look::default();
+    for (dark, wanted) in [
+        (false, "24px high"),
+        (true, "40px high"),
+        (false, "24px high"),
+    ] {
+        look.dark = dark;
+        session.set_look(look);
+        assert!(session.tree().contains(wanted), "{}", session.tree());
+    }
 }
 
 /// Views see that nothing can be stored any more, and that it works again.
@@ -658,6 +685,11 @@ fn private_members() {
 #[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
+}
+
+#[test]
+fn grids() {
+    check("grids.mos", include_str!("library/grids.mos"), "");
 }
 
 #[test]

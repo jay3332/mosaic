@@ -54,12 +54,13 @@ final class Services implements Application.ActivityLifecycleCallbacks {
      * Sends a request and waits for the answer.
      *
      * @param headers a name, its value, and so on
-     * @return the status, the headers as names and values, and the body
+     * @param redirects whether an answer that leads elsewhere is followed
+     * @return the status, the headers as names and values, the body, and the address that answered
      */
-    static Object[] send(String address, String method, String[] headers, byte[] body, int timeout) throws IOException {
+    static Object[] send(String address, String method, String[] headers, byte[] body, int timeout, boolean redirects) throws IOException {
         long end = System.nanoTime() + timeout * 1_000_000L;
         // The class follows redirects, but not from http to https, which are the most common ones.
-        for (int redirects = 0; ; redirects++) {
+        for (int followed = 0; ; followed++) {
             HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
             try {
                 connection.setConnectTimeout(left(end));
@@ -81,7 +82,10 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                 int status = connection.getResponseCode();
                 String to = connection.getHeaderField("Location");
                 boolean isRedirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
-                if (isRedirect && to != null && redirects < 20) {
+                if (redirects && isRedirect && to != null) {
+                    if (followed == 20) {
+                        throw new IOException("The server sent the program to other addresses without end");
+                    }
                     URL next = new URL(new URL(address), to);
                     if (!next.getProtocol().equals("http") && !next.getProtocol().equals("https")) {
                         throw new IOException("The server sent the program to an address that isn't a web address");
@@ -106,7 +110,7 @@ final class Services implements Application.ActivityLifecycleCallbacks {
                         }
                     }
                 }
-                return new Object[] {new int[] {status}, got.toArray(new String[0]), read(connection, status, end)};
+                return new Object[] {new int[] {status}, got.toArray(new String[0]), read(connection, status, end), address};
             } finally {
                 connection.disconnect();
             }

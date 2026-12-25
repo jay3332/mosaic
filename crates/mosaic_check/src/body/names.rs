@@ -644,6 +644,9 @@ impl<'a> Body<'_, 'a> {
                 self.not_a_value(entry.def, name.span);
                 Prefix::Error
             }
+            Def::Func(func) if self.c.lang.asset == Some(func) => {
+                Prefix::Module(self.c.lang.asset_members?)
+            }
             // The name of a theme is a value.
             Def::Other(id) if self.c.themes.by_item.contains_key(&id) => return None,
             Def::Other(id) => Prefix::Other(id),
@@ -677,6 +680,16 @@ impl<'a> Body<'_, 'a> {
                 )
                 .note(format!("{all} are evaluated while compiling; a function with `needs`, a component or a service can use it")),
             );
+            return;
+        }
+        // A name in `needs` or `consume` that doesn't exist was meant to be this one.
+        let in_needs = self.needs.iter().any(|n| n.what == Needed::Error);
+        let in_comp = self.comp().is_some_and(|comp| {
+            let mut consumed = self.c.comps[comp].consumed.iter();
+            consumed.any(|c| c.what == Needed::Error)
+        });
+        if in_needs || in_comp {
+            self.needs_wrong = true;
             return;
         }
         let mut diagnostic = Diagnostic::error(

@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 12;
+pub const INTERFACE: u32 = 13;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -343,10 +343,20 @@ pub struct Tracks {
 pub union TracksValue {
     /// Tag 0.
     pub count: i32,
-    /// Tag 1.
-    pub fit: f64,
+    /// Tag 1, and tag 3 when columns in which nothing stands are left out.
+    pub fit: FitTracks,
     /// Tag 2.
     pub list: *const List<Extent>,
+}
+
+/// The columns of [`Tracks`] that are as many as fit.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FitTracks {
+    /// Each is at least this wide.
+    pub min: f64,
+    /// There are never more; 0 or less is no limit.
+    pub most: i32,
 }
 
 /// `mos_icon`
@@ -552,6 +562,60 @@ pub type DrawFn =
 pub type ArrangeFn =
     unsafe extern "C" fn(cx: *mut c_void, children: *mut List<u32>, limits: Size) -> Size;
 
+/// `mos_sight`: what a function for pixels sees. It only goes through the program.
+#[repr(C)]
+pub struct Sight {
+    _private: [u8; 0],
+}
+
+/// `mos_shader_stop`: somewhere that a function for pixels can stop.
+#[repr(C)]
+pub struct ShaderStop {
+    /// Name of the source file, or null.
+    pub file: *const c_char,
+    /// What `panic` was given, or null.
+    pub message: *const c_char,
+    /// The line there.
+    pub line: u32,
+}
+
+/// `color` of `mos_shader`
+pub type ColorFn = unsafe extern "C" fn(
+    numbers: *const f32,
+    sight: *const Sight,
+    at: Point,
+    size: Size,
+    stop: *mut u32,
+) -> u32;
+
+/// `mos_shader`
+#[repr(C)]
+pub struct Shader {
+    /// GLSL for vertices, or null.
+    pub vertex: TextRef,
+    /// GLSL for pixels, or null.
+    pub fragment: TextRef,
+    /// Metal, or null.
+    pub metal: TextRef,
+    /// The same function for processors.
+    pub color: ColorFn,
+    /// Where it can stop. Null in a finished program.
+    pub stops: *const ShaderStop,
+    /// A number that no other shader has.
+    pub key: u64,
+    /// How many `stops` there are.
+    pub stop_count: u32,
+    /// How many numbers the function reads.
+    pub numbers: u32,
+    /// How many pictures it reads.
+    pub pictures: u32,
+    /// Whether it sees what is behind it.
+    pub is_effect: bool,
+}
+
+// SAFETY: it is a constant of the program, and so is everything that it points to.
+unsafe impl Sync for Shader {}
+
 /// `mos_path_command`
 #[repr(C)]
 pub struct PathCommand {
@@ -589,7 +653,7 @@ pub struct Op {
 pub struct Request {
     /// The address.
     pub url: TextRef,
-    /// GET, POST, PUT, PATCH, DELETE, HEAD.
+    /// GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS.
     pub method: u8,
     /// Names and values.
     pub headers: Dict,
@@ -597,18 +661,22 @@ pub struct Request {
     pub body: TextRef,
     /// In ms.
     pub timeout: f64,
+    /// Whether an answer that leads elsewhere is followed.
+    pub redirects: bool,
 }
 
 /// `mos_response`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Response {
-    /// 200 to 299.
+    /// 200 to 299, or that of a redirect which wasn't followed.
     pub status: i32,
     /// Names in lower case, and values.
     pub headers: Dict,
     /// What came back.
     pub body: TextRef,
+    /// The address that answered.
+    pub url: TextRef,
 }
 
 /// `mos_http_error`

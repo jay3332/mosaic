@@ -303,6 +303,7 @@ impl System {
             headers: Vec::new(),
             body: String::new(),
             timeout: 60_000.0,
+            redirects: true,
         };
         let run = self.desk.0.borrow().run;
         self.on_thread(None, move || {
@@ -346,6 +347,7 @@ impl Platform for System {
                 headers,
                 body,
                 timeout,
+                redirects,
             } => {
                 let headers = headers.iter().map(|(n, v)| (n.to_string(), v.to_string()));
                 let mut call = Call {
@@ -354,6 +356,7 @@ impl Platform for System {
                     headers: headers.collect(),
                     body: body.to_string(),
                     timeout,
+                    redirects,
                 };
                 if !call.body.is_empty() && !call.has("content-type") {
                     // A text that nobody has given a type is one, as browsers say.
@@ -414,6 +417,7 @@ impl Platform for System {
                         status: reply.status,
                         headers: headers.map(|(n, v)| (Str::new(n), Str::new(v))).collect(),
                         body: Str::new(&reply.body),
+                        url: Str::new(&reply.url),
                     }
                 })),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),

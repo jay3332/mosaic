@@ -188,7 +188,7 @@ export async function start(canvas, source) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     },
-    send: async (request, at, length, body, bodyLength, timeout) => {
+    send: async (request, at, length, body, bodyLength, timeout, redirects) => {
       const [method, url, ...rest] = words(at, length);
       const headers = [];
       // A page can't choose its own name.
@@ -197,10 +197,11 @@ export async function start(canvas, source) {
       const stop = new AbortController();
       const clock = timeout < 2 ** 31 ? setTimeout(() => stop.abort(), timeout) : 0;
       try {
-        const answer = await fetch(url, { method, headers, body: data, signal: stop.signal });
+        // A page isn't told where an answer leads that it doesn't follow.
+        const answer = await fetch(url, { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" });
         const all = new Uint8Array(await answer.arrayBuffer());
-        const names = [...answer.headers].flat().map((word) => `${word}\0`).join("");
-        wasm.mos_page_reply(request, answer.status, ...give(names), ...give(all));
+        const said = [answer.url, ...[...answer.headers].flat()].map((word) => `${word}\0`).join("");
+        wasm.mos_page_reply(request, answer.status, ...give(said), ...give(all));
       } catch (error) {
         const kind = stop.signal.aborted ? 1 : error instanceof TypeError ? 0 : 2;
         wasm.mos_page_no_reply(request, kind, ...give(String(error?.message ?? error)));

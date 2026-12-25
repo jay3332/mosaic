@@ -44,7 +44,8 @@ export service random {
   /// 0 up to but not including 1.
   intrinsic func float() -> float
   /// A whole number from `low` to `high`, both possible.
-  func int(low: int, high: int) -> int = low + (self.float() * (float(high) - float(low) + 1.0)).floor()
+  func int(low: int, high: int) -> int =
+    (float(low) + (self.float() * (float(high) - float(low) + 1.0)).floored()).floor()
   /// An identifier that won't occur twice, such as `f3k9x2m7q1ab`.
   func id() -> string =
     (1..12).map(_ => "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)).join("")
@@ -84,6 +85,8 @@ export enum Method {
   case delete
   /// Like `.get`, but the answer has no body: only the status and the headers.
   case head
+  /// Asks what can be done with what is at the address. The header `allow` of the answer says it.
+  case options
 }
 
 /// A request.
@@ -98,31 +101,59 @@ export struct Request {
   body: string = ""
   /// How long the whole answer may take. After that it is `HttpError.timeout`.
   timeout: Duration = 30s
+  /// Whether an answer that leads to another address is followed there, up to 20 times. With `false`, it is itself the answer: `.ok` with a
+  /// status such as 302, and `headers["location"]` says where it leads. In a browser, a page isn't told that: `status` is 0, and there are
+  /// no headers.
+  redirects: bool = true
 }
 
 /// An answer.
 export struct Response {
-  /// From 200 to 299, because everything else is an `HttpError.status`.
+  /// From 200 to 299, because everything else is an `HttpError.status`. Only a request with `redirects: false` also gets others.
   status: int
   /// More about the answer, by names in lower case, such as `"content-type"`.
   headers: Map<string, string>
   /// What the server has sent, as text. `json.decode` reads it if it is JSON.
   body: string
+  /// The address that has answered, which is another one than that of the request after a redirect. What stood behind its `#` is missing.
+  /// `Url.parse(answer.url)` gives its parts.
+  url: string = ""
 }
 
 /// HTTP requests.
 export service http {
   /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
   async intrinsic func send(request: Request) -> Result<Response, HttpError>
-  /// Reads what is at an address.
-  async func get(url: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
-    await send(Request(url, headers: headers))
-  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`.
+  /// Asks for what is at an address: `http.get("https://ada.dev/search", query: ["name": name])` asks for
+  /// `https://ada.dev/search?name=Ada%20Lovelace`. The names and values of `query` can have any characters.
+  async func get(
+    url: string,
+    headers: Map<string, string> = [:],
+    query: Map<string, string> = [:],
+  ) -> Result<Response, HttpError> = await send(Request(with_query(url, query), headers: headers))
+  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`. `query` is as in `get`.
   async func post(
     url: string,
     body: string,
     headers: Map<string, string> = [:],
-  ) -> Result<Response, HttpError> = await send(Request(url, method: .post, headers: headers, body: body))
+    query: Map<string, string> = [:],
+  ) -> Result<Response, HttpError> =
+    await send(Request(with_query(url, query), method: .post, headers: headers, body: body))
+}
+
+/// An address with more in its query.
+func with_query(url: string, query: Map<string, string>) -> string {
+  if query.is_empty { return url }
+  let hash = url.index_of("#") ?? url.count
+  let address = url.slice(0, hash)
+  let between = if !address.contains("?") {
+    "?"
+  } else if address.ends_with("?") || address.ends_with("&") {
+    ""
+  } else {
+    "&"
+  }
+  return "$address$between${UrlQuery.from(query.entries).text}${url.slice(hash)}"
 }
 
 /// Why `storage` can't keep a value.

@@ -211,6 +211,7 @@ fn answer(answer: &Answer) -> Json {
                     "status" => u32::from(response.status),
                     "headers" => pairs(&response.headers),
                     "body" => &*response.body,
+                    "url" => &*response.url,
                 }
             };
             one("http", result(done, response, http_failure))
@@ -257,6 +258,8 @@ fn read_answer(json: &Json) -> Option<Answer> {
                     status: json.get("status")?.as_i64()?.try_into().ok()?,
                     headers: read_pairs(json.get("headers")?)?,
                     body: text(json.get("body")?)?,
+                    // What was recorded before answers had one.
+                    url: json.get("url").and_then(text).unwrap_or_default(),
                 })
             };
             Answer::Http(read_result(value, response, read_http_failure)?)

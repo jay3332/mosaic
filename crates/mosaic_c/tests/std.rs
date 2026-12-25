@@ -87,6 +87,22 @@ const KNOWN: &[(&str, &[&str])] = &[
     ),
     ("part", &["0", "0.5", "1", "-0.123", "12.3456"]),
     (
+        "address",
+        &[
+            "https://Ada:x@Files.dev:8080/a/../my notes?page=2&tag=a+b#top",
+            "http://0x7f.1/%41?q=%zz&=&a",
+            "http://[1:0:0:4::8]:80",
+            "http://[::ffff:1.2.3.4]/\\a",
+            "file:///C:/notes.txt",
+            "mailto:ada@files.dev?subject=Hi there",
+            "notes://%C3%A4/..",
+            "http://ä.dev/ä?ä#ä",
+            "https://a b/",
+            "https://a:99999",
+            "/notes",
+        ],
+    ),
+    (
         "currency",
         &["EUR", "USD", "JPY", "KWD", "CHF", "INR", "XXX"],
     ),
@@ -364,6 +380,33 @@ func height(count: int) -> px = Font(size: 16px, line: 16px).measure("a".repeate
     let only_one_letter = Which::Measured(file);
     let count = compare(&project, only_one_letter, 12).unwrap_or_else(|errors| panic!("{errors}"));
     assert!(count >= 2, "{count}");
+}
+
+/// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
+#[test]
+fn files_of_the_package() {
+    const ODD: &str = "\0\"'`\\ $x ${y} %s ??/ </script> <!-- \r\n\t\u{2028}\u{2029}\u{feff}\u{7f}\u{85} é 👋🏽\nend";
+    let source = "
+/// Texts as they stand in files, which can have everything in them.
+func whole() -> string = asset.text(\"texts/odd.txt\")
+func lines() -> List<string> = asset.text(\"texts/odd.txt\").lines()
+func empty() -> string = asset.text(\"texts/empty.txt\")
+func names() -> List<string> = asset.names(\"texts\")
+const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
+func joined() -> string = both.join(\", \")
+func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
+";
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", source);
+    project.add_asset(app, "texts/odd.txt", ODD);
+    project.add_asset(app, "texts/empty.txt", "");
+    project.add_asset(app, "texts/more/last.txt", "");
+    // The longest that there can be.
+    project.add_asset(app, "long.txt", "12 é 👋\n".repeat(90_909));
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 6, "{count}");
 }
 
 /// The interpreter has whole tables, and the C program what is packed for it.

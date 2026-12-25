@@ -738,6 +738,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         gap,
         line_gap,
         columns,
+        rows,
         column_span,
         row_span,
         align,
@@ -763,7 +764,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         && (align, align_self) == (&b.align, &b.align_self)
         && (justify, axis, sticky) == (&b.justify, &b.axis, &b.sticky)
         && (clip, beside) == (&b.clip, &b.beside)
-        && columns == &b.columns
+        && (columns, rows) == (&b.columns, &b.rows)
 }
 
 #[cfg(test)]

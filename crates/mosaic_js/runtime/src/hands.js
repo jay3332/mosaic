@@ -176,7 +176,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
     view._make = prepare(up, view._events);
     view._moves = inside._moves;
     view._el.toggleAttribute('data-still', !view._moves);
-    fill(view);
+    fillWindow(view);
   });
   inside._moves = usual;
   inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves) rest() } };
@@ -184,7 +184,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   rest();
   return view;
 };
-export const fill = view => {
+export const fillWindow = view => {
   const made = view._root = top._root = view._make();
   freshNodes().add(view._el);                                  //?ENTER
   placeNodes(made, view._el, null);
@@ -216,7 +216,7 @@ export const restart = (view, names) => {
     });
   }
   events.length = 0;
-  turn(fill, view);
+  turn(fillWindow, view);
   rest();
 };
 /** Several can be rendered, each in a window of its own, of which the page shows one. */

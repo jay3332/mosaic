@@ -37,8 +37,62 @@ fn every_template_is_right() {
         }
         assert_eq!(workspace.files().count() + 1, created.files.len());
         let text = created.text(Style::default());
-        assert!(text.contains("My garden\"\n  mosaic check"), "{text}");
+        let next = match *name {
+            "library" => "mosaic check --watch",
+            _ => "mosaic run",
+        };
+        assert!(
+            text.ends_with(&format!("My garden\"\n  {next}\n")),
+            "{text}"
+        );
     }
+}
+
+/// Whatever a folder is called, what comes out of it is a program without mistakes.
+#[test]
+fn a_name_is_never_in_the_way() {
+    let folder = TestFolder::new(&[]);
+    let names = [
+        "app",
+        "glass",
+        "page",
+        "button",
+        "row",
+        "text",
+        "main",
+        "article",
+        "home",
+        "3d view",
+        "my app",
+        "庭",
+        "it's \"$100\" {now} \\",
+        "import",
+        "none",
+        "list",
+        "color",
+    ];
+    for template in NAMES {
+        for name in names {
+            // Windows has no such names.
+            if cfg!(windows) && name.contains('"') {
+                continue;
+            }
+            let place = folder.join(&format!("{template}/{name}"));
+            new(&place, template).unwrap();
+            let workspace = Workspace::open(&place).unwrap();
+            let problems: Vec<_> = workspace.diagnostics().collect();
+            assert!(problems.is_empty(), "{template} {name:?}: {problems:#?}");
+        }
+    }
+}
+
+#[test]
+fn a_folder_that_leads_back_is_not_made() {
+    let folder = TestFolder::new(&[("here/a.txt", "")]);
+    let created = new(&folder.join("here/up/../garden"), "app").unwrap();
+    assert_eq!(created.name, "garden");
+    assert!(folder.join("here/garden/mosaic.toml").is_file());
+    assert!(!folder.join("here/up").exists());
 }
 
 #[test]
@@ -47,17 +101,41 @@ fn names_of_packages() {
         ("garden", "garden"),
         ("My-Garden 2", "my_garden_2"),
         ("Mina's garden!", "minas_garden"),
-        ("2048", "app"),
-        ("3d_view", "d_view"),
-        ("Gärten", "g_rten"),
+        ("2048", "app_2048"),
+        ("3d_view", "app_3d_view"),
+        ("Gärten", "garten"),
+        ("Ga\u{308}rten", "garten"),
+        ("ÜNÏ", "uni"),
+        ("Straße", "strasse"),
         ("庭", "app"),
+        ("_", "app"),
         ("", "app"),
         ("import", "import_app"),
     ] {
         assert_eq!(name_of(folder), name, "{folder:?}");
     }
-    assert_eq!(in_capitals("my_garden_2", ""), "MyGarden2");
-    assert_eq!(in_capitals("my_garden_2", " "), "My garden 2");
+    let template = template("app").unwrap();
+    for (name, app) in [
+        ("my_garden_2", "MyGarden2"),
+        ("app", "MyApp"),
+        ("glass", "GlassApp"),
+        ("button", "ButtonApp"),
+        ("dialog", "Dialog"),
+    ] {
+        assert_eq!(app_of(name, &template), app, "{name}");
+    }
+    for (folder, title) in [
+        ("my_garden", "My garden"),
+        ("My-Garden 2", "My Garden 2"),
+        ("Mina's garden!", "Mina's garden!"),
+        ("gärten", "Gärten"),
+        ("庭", "庭"),
+        ("3d-view", "3d view"),
+        ("a \"$b\" {c}\\", "A b c"),
+        ("--", "App"),
+    ] {
+        assert_eq!(title_of(folder, &name_of(folder)), title, "{folder:?}");
+    }
 }
 
 #[test]
