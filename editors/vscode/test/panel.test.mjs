@@ -1,0 +1,276 @@
+// The page of the panel in Chromium, without the editor. Needs Playwright (`NODE_PATH=<folder>`) and playground/show.wasm.
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, test } from 'node:test';
+import { begin, say, skip } from './editor.mjs';
+
+const options = { skip };
+let editor, page;
+before(async () => {
+  if (!skip) editor = await begin();
+});
+beforeEach(async () => {
+  await page?.context().close();
+  page = undefined;
+});
+after(async () => {
+  await editor?.end();
+});
+
+/** Waits until something is so in the page. */
+const until = (what, value) => page.waitForFunction(what, value, { timeout: 20_000 });
+const heard = type => page.evaluate(type => heard.filter(message => message.type === type), type);
+/** Waits for the first message of this kind since the last one that was waited for. */
+const next = async type => {
+  const found = await until(type => {
+    const at = heard.findIndex(message => message.type === type);
+    return at >= 0 && heard.splice(at, 1)[0];
+  }, type);
+  return found.jsonValue();
+};
+const shows = component => until(component => heard.findLast(({ type }) => type === 'shown')?.component === component, component);
+const line = () => page.locator('#over .line').first();
+const printed = text => until(text => document.querySelector('#printed summary').textContent.includes(text), text);
+/** The colors of a point of the picture. */
+const pixel = async (x, y) => {
+  const picture = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+  return page.evaluate(async bytes => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+  }, [...picture]);
+};
+const isBright = async (...at) => (await pixel(...at)).reduce((a, b) => a + b) > 384;
+
+const COUNTER = `export component Counter {
+  state count = 0
+  Column {
+    Button(on click { count += 1; print("now $count") }, width: 300px, height: 100px) { "$count" }
+  }
+}
+
+export component Other {
+  Button(on click { print("other") }, width: 300px, height: 100px) { "Other" }
+}
+`;
+
+test('a changed program goes on where it was', options, async () => {
+  page = await editor.open();
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await shows('main.Counter');
+  await page.mouse.click(100, 80);
+  await printed('now 1');
+  await say(page, { 'main.mos': COUNTER.replace('now', 'then') }, { component: 'main.Counter', gone: [] });
+  await until(() => heard.filter(({ type }) => type === 'shown').length > 1);
+  await page.mouse.click(100, 80);
+  await printed('then 2');
+  assert.equal(await page.locator('#printed li').count(), 1, 'what it printed before is gone with the next line');
+  assert.deepEqual(page.problems, []);
+});
+
+test('with mistakes, the last picture goes on and a line says so', options, async () => {
+  page = await editor.open();
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await shows('main.Counter');
+  const wrong = COUNTER.replace('count += 1', 'cuont += 1');
+  await say(page, { 'main.mos': wrong }, { component: 'main.Counter', gone: [] });
+  await line().waitFor();
+  assert.match(await line().textContent(), /^As it was before (an error|2 errors): .*cuont/);
+  await page.mouse.click(100, 80);
+  await printed('now 1');
+  // The look and the component can change all the same.
+  await page.locator('#colors').selectOption('light');
+  await until(() => heard.filter(({ type }) => type === 'shown').length > 1);
+  await page.waitForTimeout(300);
+  assert.ok(await isBright(400, 300));
+  assert.match(await line().textContent(), /^As it was before/);
+  await line().locator('.words').click();
+  const { place } = await next('goto');
+  assert.deepEqual(place, { file: 'main.mos', line: 4, from: wrong.indexOf('cuont') });
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter', gone: [] });
+  await until(() => !document.querySelector('#over .line'));
+});
+
+test('a program that never was right says why there is no picture', options, async () => {
+  page = await editor.open();
+  await say(page, { 'main.mos': 'component A { cuont }' });
+  await until(() => document.querySelector('#over .line'));
+  assert.match(await page.locator('#empty').textContent(), /as soon as there are no errors/);
+  assert.match(await line().textContent(), /cuont/);
+  await page.evaluate(() => postMessage({ type: 'nothing', why: 'words.mos has nothing to show.' }));
+  await until(() => document.querySelector('#empty').textContent === 'words.mos has nothing to show.');
+  await say(page, { 'main.mos': COUNTER });
+  await shows('main.Other');
+  assert.equal(await page.locator('#empty').isVisible(), false);
+  // Another file without anything is no reason to take the picture away.
+  await page.evaluate(() => postMessage({ type: 'nothing', why: 'words.mos has nothing to show.' }));
+  await line().waitFor();
+  assert.equal(await page.locator('canvas').isVisible(), true);
+});
+
+test('it follows the cursor, or stays', options, async () => {
+  page = await editor.open();
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await shows('main.Counter');
+  await say(page, {}, { component: 'main.Other', gone: [] });
+  await shows('main.Other');
+  // A click in the picture has moved the cursor.
+  await say(page, {}, { component: 'main.Counter', gone: [], isFromHere: true });
+  assert.equal(await page.locator('#component').inputValue(), 'main.Other');
+  const stay = page.locator('#stay');
+  assert.equal(await stay.getAttribute('aria-pressed'), 'false');
+  await stay.click();
+  await say(page, {}, { component: 'main.Counter', gone: [] });
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('#component').inputValue(), 'main.Other');
+  assert.deepEqual((await heard('shown')).at(-1), { type: 'shown', component: 'main.Other', stays: true });
+  assert.equal(await page.evaluate(() => kept.stays), 'main.Other');
+  await stay.click();
+  await shows('main.Counter');
+  assert.equal(await page.evaluate(() => 'stays' in kept && kept.stays !== undefined), false);
+  // Whoever chooses another one wants to see that.
+  await page.locator('#component').selectOption('main.Other');
+  await shows('main.Other');
+  assert.equal(await stay.getAttribute('aria-pressed'), 'true');
+});
+
+test('a second panel stays with what it begins with, also after the editor was closed', options, async () => {
+  page = await editor.open({ start: { stays: true } });
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await shows('main.Counter');
+  await say(page, {}, { component: 'main.Other', gone: [] });
+  await page.waitForTimeout(200);
+  assert.deepEqual((await heard('shown')).at(-1), { type: 'shown', component: 'main.Counter', stays: true });
+  const kept = await page.evaluate(() => globalThis.kept);
+  assert.equal(kept.spot.uri, 'file:///main.mos');
+  await page.context().close();
+  page = await editor.open({ kept });
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Other' });
+  await shows('main.Counter');
+  // It has another name now, so there is nothing to stay with. The picture goes on.
+  await say(page, { 'main.mos': COUNTER.replace('Counter', 'Count') }, { component: 'main.Other', gone: [] });
+  await line().waitFor();
+  assert.match(await line().textContent(), /no component `?main\.Counter/i);
+});
+
+test('sizes and colors', options, async () => {
+  page = await editor.open({ theme: 'light' });
+  await say(page, { 'main.mos': `component A {\n  "Hello"\n}\n` });
+  await shows('main.A');
+  await page.waitForTimeout(300);
+  assert.ok(await isBright(240, 550));
+  await page.evaluate(() => setTheme('dark'));
+  await until(() => heard.filter(({ type }) => type === 'shown').length > 1);
+  await page.waitForTimeout(300);
+  assert.ok(!await isBright(240, 550), 'as the editor');
+  await page.locator('#colors').selectOption('light');
+  await page.waitForTimeout(500);
+  assert.ok(await isBright(240, 550), 'light, whatever the editor is');
+  await page.locator('#size').selectOption('phone');
+  const box = await page.locator('#window').boundingBox();
+  assert.ok(box.height < 600 && Math.abs(box.width / box.height - 390 / 844) < 0.01, JSON.stringify(box));
+  assert.match(await page.locator('#zoom').textContent(), /^6\d %$/);
+  await page.locator('#size').selectOption('own');
+  assert.equal(await page.locator('#own').isVisible(), true);
+  await page.locator('#wide').fill('200');
+  await page.locator('#high').fill('100');
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.locator('#window').boundingBox().then(({ width, height }) => [width, height]), [200, 100]);
+  const { chosen } = (await heard('choose')).at(-1);
+  assert.deepEqual(chosen, { colors: 'light', size: 'own', own: [200, 100] });
+  await page.context().close();
+  page = await editor.open({ start: { chosen } });
+  assert.deepEqual(await page.locator('#window').boundingBox().then(({ width, height }) => [width, height]), [200, 100], 'as it was chosen before');
+});
+
+test('the pointer hits what is under it, also when the picture is smaller', options, async () => {
+  page = await editor.open({ start: { chosen: { size: 'own', own: [2000, 1000] } } });
+  await say(page, { 'main.mos': `component A {\n  Column {\n    Button(on click => print("one"), width: 2000px, height: 500px) { "One" }\n    Button(on click => print("two"), width: 2000px, height: 500px) { "Two" }\n  }\n}\n` });
+  await shows('main.A');
+  await page.waitForTimeout(200);
+  const { x, y, width, height } = await page.locator('#window').boundingBox();
+  assert.ok(width < 480);
+  await page.mouse.click(x + width - 5, y + height * 0.6);
+  await printed('two');
+  await page.mouse.click(x + 5, y + height * 0.4);
+  await printed('one');
+});
+
+test('a program that stops says why, and where', options, async () => {
+  page = await editor.open();
+  const text = 'component A {\n  state list = [1]\n  state at = 0\n  Button(on click { at = 5 }, width: 300px, height: 100px) { "${list[at]}" }\n}\n';
+  await say(page, { 'main.mos': text });
+  await shows('main.A');
+  await page.mouse.click(100, 80);
+  await line().waitFor();
+  assert.match(await line().textContent(), /^Stopped: /);
+  await line().locator('.words').click();
+  assert.equal((await next('goto')).place.line, 4);
+  await line().getByRole('button', { name: 'Run again' }).click();
+  await until(() => heard.filter(({ type }) => type === 'shown').length > 1);
+  await page.waitForTimeout(200);
+  await page.mouse.click(100, 80);
+  await line().waitFor();
+});
+
+test('a loop that never ends is ended, and the next text runs', options, async () => {
+  page = await editor.open();
+  const loop = COUNTER.replace('count += 1;', 'while true { count += 1 };');
+  await say(page, { 'main.mos': loop }, { component: 'main.Counter' });
+  await shows('main.Counter');
+  await page.mouse.click(100, 80);
+  await until(() => document.querySelector('#empty button') || document.querySelector('#over .line'));
+  assert.match(await page.evaluate(() => document.querySelector('#empty').textContent + document.querySelector('#over').textContent), /loop|never|long/i);
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter', gone: [] });
+  await until(() => heard.filter(({ type }) => type === 'shown').length > 1);
+  await page.waitForTimeout(200);
+  await page.mouse.click(100, 80);
+  await printed('now 1');
+});
+
+test("a program is somebody else's text, and only ever text", options, async () => {
+  page = await editor.open();
+  const evil = '<img src=x onerror=alert(1)><script>alert(2)</script>';
+  await say(page, { 'main.mos': `export component App {
+  consume window
+  mount { print("${evil}") }
+  Row {
+    Button(on click => window.open_url("javascript:alert(3)"), width: 100px, height: 100px) { "a" }
+    Button(on click => window.open_url("https://bank.example@evil.example/<b>"), width: 100px, height: 100px) { "b" }
+  }
+}
+` });
+  await printed('<img');
+  await page.mouse.click(50, 80);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('a').count(), 0, 'it leads nowhere but into the web');
+  await page.mouse.click(170, 80);
+  // Only a click opens it, which the editor asks about, and the name before the `@` doesn't look like another place.
+  await printed('It wants to open https://evil.example/');
+  assert.equal(await page.locator('#printed a').getAttribute('href'), 'https://evil.example/%3Cb%3E');
+  await page.evaluate(why => postMessage({ type: 'nothing', why }), evil);
+  await line().waitFor();
+  assert.equal(await page.locator('img, script:not([src])').count(), 0);
+  assert.match(await line().textContent(), /<script>alert/);
+  assert.deepEqual(page.problems, []);
+});
+
+test('everything can be done with the keyboard, in 300 px', options, async () => {
+  page = await editor.open({ width: 300 });
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await shows('main.Counter');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 300);
+  const places = [];
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Tab');
+    places.push(await page.evaluate(() => document.activeElement.id || document.activeElement.localName));
+  }
+  assert.deepEqual(places, ['component', 'stay', 'size', 'colors', 'textarea']);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await printed('now 1');
+  // Escape and Tab leave the program.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  assert.notEqual(await page.evaluate(() => document.activeElement.localName), 'textarea');
+});

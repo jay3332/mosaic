@@ -109,7 +109,7 @@ async function update(): Promise<void> {
       return;
     }
     if ('diagnostics' in answer) sayErrors(answer.errors, answer.diagnostics);
-    else sayNothing(answer.reason);
+    else sayNothing(sentence(answer.reason));
     // Another look, or another component, is possible all the same.
     if (!good || good.options === key) return;
     const older = await show(stage, good, wanted);
@@ -160,7 +160,7 @@ function fail(error: unknown): void {
   if (kind === 'time') isStuck();
   // The program was ended while there was a newer one, which runs now.
   else if (kind === 'stopped' && wasStuck && program?.files !== good?.files) void update();
-  else if (kind === 'question') sayNothing(message);
+  else if (kind === 'question') sayNothing(sentence(message));
   else if (kind !== 'start' && !(kind === 'stopped' && wasStuck)) explain(`The program can't be shown, because of a mistake in Mosaic: ${message}`, true);
   wasStuck = false;
 }
@@ -242,8 +242,9 @@ function sayErrors(count: number, diagnostics: readonly Problem[]): void {
 /** Why there is nothing to show. What was there goes on. */
 function sayNothing(why: string): void {
   clearTimeout(patience);
-  if (good) say('nothing', '', withCode(sentence(why)));
-  else explain(sentence(why));
+  say('errors');
+  if (good) say('nothing', '', withCode(why));
+  else explain(why);
 }
 
 const sentence = (text: string) => text && text[0]?.toUpperCase() + text.slice(1);

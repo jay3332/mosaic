@@ -25,6 +25,24 @@ test('files it names exist', () => {
   for (const path of paths) assert.ok(existsSync(file(path)), path);
 });
 
+test('commands are there, in the list and in the extension', () => {
+  const source = readFileSync(file('src/extension.ts'), 'utf8');
+  const registered = [...source.matchAll(/registerCommand\('([^']+)'/g)].map(([, name]) => name);
+  assert.deepEqual(contributes.commands.map(({ command }) => command).sort(), registered.sort());
+  const used = [...Object.values(contributes.menus).flat(), ...contributes.keybindings].map(({ command }) => command);
+  assert.deepEqual(used.filter(name => !registered.includes(name)), []);
+});
+
+test('panels come back after the editor was closed', () => {
+  const [, view] = /VIEW = '([^']+)'/.exec(readFileSync(file('src/preview.ts'), 'utf8'));
+  assert.ok(manifest.activationEvents.includes(`onWebviewPanel:${view}`));
+});
+
+test('everything that the panel loads is in the package', () => {
+  const packed = readFileSync(file('.vscodeignore'), 'utf8').split('\n');
+  for (const [, name] of readFileSync(file('src/preview.ts'), 'utf8').matchAll(/address\('([^']+)'\)/g)) assert.ok(packed.includes(`!dist/${name}`), name);
+});
+
 test('the scopes that semantic colors fall back to are in the grammar', () => {
   const grammar = readFileSync(file('syntaxes/mosaic.tmLanguage.json'), 'utf8');
   for (const { scopes } of contributes.semanticTokenScopes) {
