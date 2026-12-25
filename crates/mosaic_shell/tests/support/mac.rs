@@ -2,6 +2,7 @@
 //!
 //! macOS only lets programs do that which the user has allowed to control the computer, or which were started by one that is.
 
+use super::left_out;
 use std::ffi::c_void;
 use std::process::Command;
 use std::time::Duration;
@@ -51,7 +52,7 @@ pub fn allowed() -> bool {
     // SAFETY: a plain query.
     let allowed = unsafe { AXIsProcessTrusted() } != 0;
     if !allowed {
-        eprintln!("skipped: the user hasn't allowed this program to control the computer");
+        left_out("the user hasn't allowed this program to control the computer");
     }
     allowed
 }
@@ -479,7 +480,7 @@ impl InputSource {
         match Self::select(ids) {
             Ok(before) => Some(Self(before)),
             Err(error) => {
-                eprintln!("skipped: {error}");
+                left_out(error);
                 None
             }
         }

@@ -68,7 +68,9 @@ impl Group {
             | P::Blur
             | P::BackdropBlur => Self::Look,
             P::Blend | P::Scale | P::Rotate | P::TransformOrigin => Self::Look,
-            P::Color | P::Font | P::TextAlign | P::FocusRing | P::Theme => Self::Inherited,
+            P::Color | P::Font | P::TextAlign | P::FocusRing | P::Theme | P::Direction => {
+                Self::Inherited
+            }
             P::Lazy | P::StickToEnd | P::Anchor | P::HoverOnly | P::Modal => Self::Content,
             P::Text | P::Overflow | P::MaxLines | P::Underline | P::Strikethrough => Self::Content,
             P::TextDirection | P::Wrap | P::Raise | P::Mirror => Self::Content,

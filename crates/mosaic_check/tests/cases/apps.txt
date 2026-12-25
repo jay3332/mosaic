@@ -100,7 +100,7 @@ app Small {
 >> type.mismatch 6:13 `3`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 6:13 `3` -> `"3"`
 >> type.unknown_implied 7:15 `perfect`: `Fidelity` has nothing named `.perfect`
->>   note: it has `.balanced`, `.exact` and `.native`
+>>   note: it has `.exact`, `.balanced` and `.native`
 >> app.setting 8:10 `"logo.gif"`: an icon is a PNG or SVG file
 >> name.not_a_value 9:11 `Home`: `Home` is a component, not a value
 
@@ -599,3 +599,103 @@ component Page { Button("a", height: 16px, on click => print("a")) }
 >>   note: the app is also for `web`, `macos`, `windows`, `linux`, `ios` and `android`, where controls need at least 24px
 >>   note: `control.target` is 16px in a terminal and 24px elsewhere
 >>   fix (likely): use the size that is right in both: 7:38 `16px` -> `control.target`
+
+## a window with parameters
+component Doc {
+  property name: string
+  Text(name)
+}
+app Demo {
+  window Second(name: string) { Doc(name: name) }
+  window Third(widht: 300px, minimum: missing) { Doc(name: nam) }
+}
+>> app.window 6:17 `name`: a window has no argument `name`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+>> app.window 7:16 `widht`: a window has no argument `widht`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+>>   fix (likely): use `width`: 7:16 `widht` -> `width`
+>> app.window 7:30 `minimum`: a window has no argument `minimum`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+>> name.unknown 7:39 `missing`: there is no name `missing` here
+>> name.unknown 7:60 `nam`: there is no name `nam` here
+## a list that gets longer in a window where nothing scrolls
+service todos {
+  state items: List<string> = []
+  func add(text: string) { items.push(text) }
+}
+component App {
+  consume todos
+  state draft = ""
+  Page(title: "To do") {
+    TextField(label: "New", value: draft, on change(text) => draft = text)
+    Button(on click => todos.add(draft)) { "Add" }
+    for item in todos.items key item { Text(item) }
+  }
+}
+app Hello {
+  window Main() { App() }
+}
+>> warning layout.overflow 8:3 `Page(title: "To do") {…`: nothing scrolls here, and `todos.items` can get longer than the window is high
+>>   3:28 `items.push(text)`: it gets longer here
+>>   note: what doesn't fit into a window is cut off, unless it is in a `Scroll`
+>>   fix (likely): put it into a `Scroll`: 8:3 `` -> `Scroll(width: .fill, height: .fill) { `, 12:4 `` -> ` }`
+
+## a list that nothing scrolls, with parts of the page in components
+struct Entry { id: int, words: string, done: bool }
+struct Data { entries: List<Entry> = []; next: int = 1 }
+component Rows {
+  property entries: List<Entry>
+  Column(gap: space.sm) {
+    for (i, entry) in entries.enumerated() key entry.id { Row { Text("$i"); Text(entry.words) } }
+  }
+}
+component App {
+  state data = Data()
+  computed open = data.entries.filter(e => !e.done)
+  func add() { data.entries.push(Entry(id: data.next, words: "a", done: false)); data.next += 1 }
+  Column(width: .fill, height: .fill) {
+    Button(on click => add()) { "Add" }
+    if open.is_empty { "Nothing to do" } else { Rows(entries: open) }
+  }
+}
+app Hello { window Main() { App() } }
+>> warning layout.overflow 13:3 `Column(width: .fill, height: .fill) {…`: nothing scrolls here, and `entries` can get longer than the window is high
+>>   12:16 `data.entries.push(Entry(id: data.next, words: "a", done: false))`: it gets longer here
+>>   note: what doesn't fit into a window is cut off, unless it is in a `Scroll`
+>>   fix (likely): put it into a `Scroll`: 13:3 `` -> `Scroll(width: .fill, height: .fill) { `, 16:4 `` -> ` }`
+
+## lists in windows that aren't too long for them, or that something scrolls
+component Scrolls {
+  state items: List<int> = []
+  Scroll(width: .fill, height: .fill) { Page(title: "a") {
+    Button(on click => items.push(1)) { "Add" }
+    for item in items { "$item" }
+  } }
+}
+component Board {
+  state rows = [[1, 2], [3, 4]]
+  Column(on click => rows[0][0] = 5, label: "Board") { for row in rows { Row { for cell in row { "$cell" } } } }
+}
+component Few {
+  state items: List<int> = []
+  Column {
+    Button(on click => items.push(1)) { "Add" }
+    for item in items.take(5) { "$item" }
+    Column(height: 200px, clip: true) { for item in items { "$item" } }
+    Row { for item in items { "$item" } }
+    if items.count < 5 { Column { for item in items { "$item" } } }
+  }
+}
+component Side {
+  state items: List<int> = []
+  SidebarLayout(title: "a", navigation: Text("b")) { Page(title: "a") {
+    Button(on click => items.push(1)) { "Add" }
+    for item in items { "$item" }
+  } }
+}
+app Hello {
+  window A() { Scrolls() }
+  window B() { Board() }
+  window C() { Few() }
+  window D() { Side() }
+}

@@ -402,6 +402,8 @@ impl Gen {
                         self.lib(on, "clamp", args, INT)
                     }
                     _ => {
+                        // One that is too large is a mistake if all of it is constant. 215 to the power of 4 still fits.
+                        let on = Expr::binary(Op::Rem, on, Expr::int(216));
                         let by = Expr::int(self.rng.range(0, 4));
                         self.lib(on, "pow", vec![by], INT)
                     }

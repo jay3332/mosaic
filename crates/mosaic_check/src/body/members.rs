@@ -158,6 +158,9 @@ impl<'a> Body<'_, 'a> {
         if let Some(target) = self.speedup(object, name) {
             return target;
         }
+        if let Some(of) = self.type_with_taken_name(object, name) {
+            return self.type_member(of, name);
+        }
         let prefix = self.prefix(object);
         match self.module_or_group(prefix, object, name.name) {
             Some(Prefix::Module(module)) => {
@@ -498,6 +501,7 @@ impl<'a> Body<'_, 'a> {
                 self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
             self.c
                 .unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
+            self.with_other_words(object.span, value.ty, name);
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)

@@ -105,8 +105,8 @@ const day: int64 = 24 * 60 * 60 * 1000 * 1000
     ),
     warning(
         "const.too_much",
-        "The call is too much work to compute ahead",
-        "A call of a `const func` with constant arguments is computed while compiling, but only as long as it needs at most 2 million calls and rounds of loops. This one needs more, so all of that work is for nothing at every check, and it is done again when the program runs. Leave out `const`, give the function less to do, or write the value down. There is one warning for each function.",
+        "It is too much work to compute ahead",
+        "A constant, and a call of a `const func` with constant arguments, is computed while compiling, but only as long as it needs at most 2 million calls and rounds of loops. This one needs more, so all of that work is for nothing at every check, and it is done again when the program runs. Give the function less to do, or write the value down. If only calls are too much, leave out the `const` before `func`. There is one warning for each constant and for each function that is called.",
         r#"
 const func sum(to: int) -> int {
   var total = 0

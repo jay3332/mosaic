@@ -92,13 +92,14 @@ pub fn since(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1000.0
 }
 
-/// The clock of a graphics card, through OpenGL.
+/// The clock of a graphics card, through OpenGL or Vulkan.
 #[cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))]
 mod timer {
     use std::ffi::{CStr, c_void};
     use std::mem::transmute;
 
     use mosaic_gpu::Gpu;
+    use mosaic_vulkan::check;
 
     type Enum = u32;
 
@@ -108,8 +109,14 @@ mod timer {
     const QUERY_RESULT: Enum = 0x8866;
     const GPU_DISJOINT: Enum = 0x8fbb;
 
-    /// Says how long the card itself worked on some commands. The context has to be current for all of this.
-    pub struct Timer {
+    /// Says how long the card itself worked on some commands. With OpenGL, the context has to be current for all of this.
+    pub enum Timer {
+        OpenGl(Query),
+        /// `mosaic_vulkan` times each submission. Only one of these can be used at a time.
+        Vulkan,
+    }
+
+    pub struct Query {
         begin: unsafe extern "system" fn(Enum, u32),
         end: unsafe extern "system" fn(Enum),
         result: unsafe extern "system" fn(u32, Enum, *mut u64),
@@ -123,7 +130,8 @@ mod timer {
         /// Nothing if the driver has no such clock.
         pub fn new(gpu: &Gpu) -> Option<Self> {
             if !gpu.make_current() {
-                return None;
+                check::time_submissions(true);
+                return Some(Self::Vulkan);
             }
             let find = |name: &CStr| Some(gpu.find(name)).filter(|f| !f.is_null());
             // SAFETY: these are functions of the context, which is current, with the types that they have by these names. There is room for what
@@ -147,7 +155,7 @@ mod timer {
                 let result =
                     find(c"glGetQueryObjectui64vEXT").or_else(|| find(c"glGetQueryObjectui64v"))?;
                 let version = CStr::from_ptr(text(VERSION)).to_string_lossy();
-                let mut timer = Self {
+                let mut timer = Query {
                     begin: transmute::<*const c_void, unsafe extern "system" fn(Enum, u32)>(find(
                         c"glBeginQuery",
                     )?),
@@ -168,23 +176,42 @@ mod timer {
                 let mut count = 0;
                 bits(TIME_ELAPSED, QUERY_COUNTER_BITS, &raw mut count);
                 // Less would be over after a second.
-                (error() == 0 && count >= 30).then_some(timer)
+                (error() == 0 && count >= 30).then_some(Self::OpenGl(timer))
             }
         }
 
         /// Everything until [`stop`](Self::stop) counts.
         pub fn start(&self) {
-            // SAFETY: the context is current, as promised, and has this query.
-            unsafe { (self.begin)(TIME_ELAPSED, self.query) }
+            match self {
+                // SAFETY: the context is current, as promised, and has this query.
+                Self::OpenGl(it) => unsafe { (it.begin)(TIME_ELAPSED, it.query) },
+                Self::Vulkan => _ = check::times(),
+            }
         }
 
         pub fn stop(&self) {
-            // SAFETY: as before.
-            unsafe { (self.end)(TIME_ELAPSED) }
+            if let Self::OpenGl(it) = self {
+                // SAFETY: as before.
+                unsafe { (it.end)(TIME_ELAPSED) }
+            }
         }
 
-        /// Waits until it is done. Milliseconds, or nothing if the clock was disturbed.
+        /// Milliseconds, or nothing if the clock was disturbed. With OpenGL, this waits until the card is done. With Vulkan it gives nothing until then:
+        /// read a pixel, which is sent alone and doesn't count, and ask again.
         pub fn wait(&self) -> Option<f64> {
+            match self {
+                Self::OpenGl(it) => it.wait(),
+                Self::Vulkan => {
+                    let mut times = check::times();
+                    times.pop()?;
+                    (!times.is_empty()).then(|| times.iter().sum())
+                }
+            }
+        }
+    }
+
+    impl Query {
+        fn wait(&self) -> Option<f64> {
             let (mut time, mut disturbed) = (0, 0);
             // SAFETY: as before, and there is room for both numbers.
             unsafe {

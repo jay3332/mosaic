@@ -533,7 +533,7 @@ impl<'a> Checker<'a> {
                                 param.name
                             ),
                         );
-                        let how = self.with_trait(
+                        let how = self.how_to_have(
                             diagnostic,
                             args[i],
                             (*of, &trait_args),

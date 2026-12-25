@@ -1,13 +1,14 @@
 //! Strings with values in them.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Const, Conversion, Expr, ExprKind, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Conversion, Expr, ExprKind, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::StrPart;
 
 use super::Body;
 use super::instance::Instead;
 use crate::checker::Mention;
 use crate::effects::EffectKind;
+use crate::text::list_of_names;
 
 impl<'a> Body<'_, 'a> {
     /// `"a $b ${c}"`
@@ -182,9 +183,28 @@ impl<'a> Body<'_, 'a> {
                 Ty::Struct(..) | Ty::Enum(..) | Ty::Param(..)
             )
         {
-            diagnostic = self.c.with_trait(diagnostic, ty, (of, &[]), at, &self.env);
+            diagnostic = match self.c.can_give(ty, of, at) {
+                true => self.c.with_trait(diagnostic, ty, (of, &[]), at, &self.env),
+                false => diagnostic.note(self.instead_of_text_of(ty, of, at)),
+            };
         }
         self.report(diagnostic);
+    }
+
+    /// What has a text where the type of a value at a place can't get one: what the type offers, or its fields.
+    fn instead_of_text_of(&mut self, ty: TyId, of: TraitId, at: Span) -> String {
+        let object = self.as_object(at);
+        let texts = self.c.texts_of(ty, &self.env);
+        if !texts.is_empty() {
+            let gives = if texts.len() == 1 { "gives" } else { "give" };
+            let texts = list_of_names(texts.iter().map(|text| format!("{object}.{text}")));
+            return format!("{texts} {gives} one");
+        }
+        let parts = self.c.parts_with(ty, (of, &[]), at, &self.env);
+        match parts.is_empty() {
+            true => self.c.why_foreign(ty, of),
+            false => format!("{} one", self.c.which_have(ty, &parts)),
+        }
     }
 
     /// A fix that adds something to a value in a string: `$a` becomes `${a.name}`.

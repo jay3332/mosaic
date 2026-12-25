@@ -64,8 +64,8 @@ pub(crate) fn paint_selected(
     cut: Option<IRect>,
 ) {
     let s = walk.geometry.scale;
-    let [_, right, _, left] = walk.geometry.insets(&node.layout);
-    let width = node.full_rect(walk.geometry.rtl).width;
+    let [_, right, _, left] = walk.geometry.insets(node);
+    let width = node.full_rect().width;
     text.block.settle(walk.fonts, width - left - right);
     let cut = cut.unwrap_or_else(|| {
         let [left, top, right, bottom] = text.block.extent().map(|v| v * s);
@@ -86,8 +86,8 @@ pub(crate) fn paint(
 ) {
     let s = walk.geometry.scale;
     let (start, inside) = walk.content_box(node, place);
-    let [top, right, bottom, left] = walk.geometry.insets(&node.layout);
-    let rect = node.full_rect(walk.geometry.rtl);
+    let [top, right, bottom, left] = walk.geometry.insets(node);
+    let rect = node.full_rect();
     let (width, height) = (
         (rect.width - left - right).max(0.0),
         (rect.height - top - bottom).max(0.0),
@@ -97,7 +97,7 @@ pub(crate) fn paint(
     let at = start.moved(-round(offset.x * s), -round(offset.y * s));
     // Letters reach a little beyond their lines. What is scrolled out can be seen up to the border above and below, but
     // not at the sides, where it would look like a mistake.
-    let border = walk.geometry.inside(&node.layout, edges);
+    let border = walk.geometry.inside(node, edges);
     let reach = if offset.x == 0.0 { round(4.0 * s) } else { 0 };
     let cut = IRect {
         left: inside.left.saturating_sub(reach),

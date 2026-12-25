@@ -338,7 +338,7 @@ impl<'a> Body<'_, 'a> {
         let name = if is_name { text } else { "value" };
         let is_short = !text.contains('\n');
         let shown = if is_short { text } else { "…" };
-        let (is_load, has_value) = (self.is_load(ty), self.has_value(ty, text));
+        let (is_load, has_value) = (self.is_load(ty), self.gives_value(ty, text));
         let all = if is_load {
             format!(
                 "it is loading, loaded or failed: `match {shown} {{ case loading => …; case ready({name}) => …; case failed(e) => … }}` handles each of them"
@@ -366,14 +366,14 @@ impl<'a> Body<'_, 'a> {
             format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace");
         let mut diagnostic =
             Diagnostic::error("type.not_optional", span, message).note(self.how_to_read(ty, span));
-        if self.has_value(ty, self.c.text(span)) {
+        if self.gives_value(ty, self.c.text(span)) {
             diagnostic = diagnostic.fix(FixStatus::Likely, LAST, span.at_end(), ".value");
         }
         self.report(diagnostic);
     }
 
     /// Whether a `Load` or `Result` has a `.value`: the name of an `async computed`, and each `Result` of something.
-    fn has_value(&self, ty: TyId, text: &str) -> bool {
+    fn gives_value(&self, ty: TyId, text: &str) -> bool {
         if !self.is_load(ty) {
             return self.loaded_type(ty) != Some(TypeTable::VOID);
         }
@@ -406,7 +406,7 @@ impl<'a> Body<'_, 'a> {
             Ty::Str => "\"\"",
             _ => return None,
         };
-        self.has_value(ty, self.c.text(span)).then(|| Instead {
+        self.gives_value(ty, self.c.text(span)).then(|| Instead {
             title: match self.is_load(ty) {
                 true => "use what is loaded, and something empty before that",
                 false => "use its value, and something empty if it has failed",
@@ -417,7 +417,7 @@ impl<'a> Body<'_, 'a> {
 
     /// `page.value?.body`, for a member that only what is loaded has.
     pub(super) fn with_value(&self, diagnostic: Diagnostic, ty: TyId, object: Span) -> Diagnostic {
-        if !self.has_value(ty, self.c.text(object)) {
+        if !self.gives_value(ty, self.c.text(object)) {
             return diagnostic;
         }
         let title = if self.is_load(ty) { LAST } else { VALUE_OF };

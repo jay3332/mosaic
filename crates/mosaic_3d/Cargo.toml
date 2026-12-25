@@ -25,6 +25,10 @@ mosaic_image = { path = "../mosaic_image", optional = true, default-features = f
 [dev-dependencies]
 mosaic_image = { path = "../mosaic_image" }
 
+[target.'cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))'.dev-dependencies]
+mosaic_gpu = { path = "../mosaic_gpu", features = ["vulkan"] }
+mosaic_vulkan = { path = "../mosaic_vulkan", features = ["check"] }
+
 [lints]
 workspace = true
 

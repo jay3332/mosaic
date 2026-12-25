@@ -54,6 +54,15 @@ test "a float32 has the functions of a float" {
   expect "${(2.0).to_float32().sqrt()}" == "1.4142135"
 }
 
+test "the sine of a float32 is the nearest one for angles of any size" {
+  expect (100000000.0).to_float32().sin() == (0.931639016).to_float32()
+  expect (1e22).to_float32().sin() == (-0.734081507).to_float32()
+    && (-1e22).to_float32().sin() == (0.734081507).to_float32()
+  expect (1.0987114376326584e31).to_float32().sin() == (-0.358435929).to_float32()
+  expect (3.4028234663852886e38).to_float32().sin() == (-0.521876514).to_float32()
+  expect float.infinity.to_float32().sin().is_nan()
+}
+
 test "angles that people know are exact" {
   expect 30deg.sin() == 0.5 && 150deg.sin() == 0.5 && (-30deg).sin() == -0.5 && 210deg.sin() == -0.5
   expect 60deg.cos() == 0.5 && 120deg.cos() == -0.5 && (-60deg).cos() == 0.5 && 420deg.cos() == 0.5
@@ -80,7 +89,9 @@ test "all whole numbers have the bits that fit" {
   expect (start ^ 97).wrapping_mul(factor) == 12638187200555641996
   let small: uint8 = 250
   expect small.wrapping_add(10) == 4 && small.saturating_add(10) == 255
-  expect small.wrapping_mul(small) == 36 && (small - 250).wrapping_sub(1) == 255 && (small - 250).saturating_sub(1) == 0
+  expect small.wrapping_mul(small) == 36
+    && (small - 250).wrapping_sub(1) == 255
+    && (small - 250).saturating_sub(1) == 0
   let least: int8 = -128
   expect least.wrapping_mul(-1) == least && least.saturating_sub(-128) == 0 && least.wrapping_sub(1) == 127
   let middle: uint16 = 65535
@@ -165,9 +176,7 @@ test "numbers in other bases" {
   expect int.parse("7fffffff", base: 16) == int.greatest && int.parse("80000000", base: 16) == none
   expect int.parse("-80000000", base: 16) == int.least && int.parse("-80000001", base: 16) == none
   expect int.parse("100000000000000000000", base: 2) == 1048576 && int.parse("99999999999", base: 10) == none
-  for text in ["", "-", "+", "8", "1.0", " 1", "+-1", "é"] {
-    expect int.parse(text, base: 8) == none
-  }
+  for text in ["", "-", "+", "8", "1.0", " 1", "+-1", "é"] { expect int.parse(text, base: 8) == none }
   expect 255.text(base: 16) == "ff" && 0.text(base: 2) == "0" && (-5).text(base: 2) == "-101"
   expect int.least.text(base: 16) == "-80000000" && int.greatest.text(base: 36) == "zik0zj"
   for base in 2..36 {

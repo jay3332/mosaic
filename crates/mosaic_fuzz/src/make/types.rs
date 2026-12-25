@@ -320,7 +320,14 @@ impl Gen {
             '\u{10ffff}',
         ];
         if self.has.unicode && self.chance(20) {
-            *self.rng.pick(OTHER)
+            let c = *self.rng.pick(OTHER);
+            // In a page, a field with one line leaves these out, and HTML can't have the last.
+            let is_lost = matches!(c, '\n' | '\r' | '\0');
+            if self.set.measures || !is_lost {
+                c
+            } else {
+                ' '
+            }
         } else {
             *self.rng.pick(PLAIN)
         }

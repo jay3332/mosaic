@@ -354,7 +354,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `a ?? b`. In `c < a ?? b`, the comparison is worked out first, and `c < (a ?? b)` is meant.
-    pub(super) fn coalesce(
+    pub(super) fn coalesce_after_test(
         &mut self,
         a: &'a ast::Expr,
         b: &'a ast::Expr,

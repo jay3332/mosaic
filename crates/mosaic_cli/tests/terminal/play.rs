@@ -90,6 +90,7 @@ impl Play {
             let colors = if kind.bits == 24 { "truecolor" } else { "" };
             command.env("COLORTERM", colors);
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");
+            command.env("MOSAIC_LIVE", "off");
             command.env("MOSAIC_RUN", "terminal");
             // This is for the test, and a compiled program would do it by itself.
             command.env_remove("MOSAIC_SCRIPT");

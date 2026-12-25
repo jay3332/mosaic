@@ -15,7 +15,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
-    "canvas" "shader" "effect" "arrange" "service" "outside" "test" "hands" "extern" "locale"
+    "canvas" "shader" "effect" "arrange" "service" "outside" "test" "hands" "extern" "locale" "again"
 }
 
 macro_rules! parts {
@@ -35,7 +35,7 @@ macro_rules! parts {
     };
 }
 parts! {
-    SCOPE THEME DIRECTION TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
+    SCOPE THEME WAYS DIRECTION TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
     LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME DEV
 }
 
@@ -92,6 +92,8 @@ const NEEDS: &[(&str, Part)] = {
         ("platformView", GONE),
         ("parked", PARK),
         ("mount", MOUNT),
+        ("arranging", FIRST),
+        ("eachLazy", FIRST),
         ("runAdopted", ADOPT),
         ("readInt", LONG),
         ("readInt64", LONG),
@@ -344,6 +346,45 @@ mod tests {
             .collect();
         let here: Vec<&str> = MODULES.iter().map(|(name, _)| *name).collect();
         assert_eq!(there, here);
+    }
+
+    /// A part that nothing asks for is missing in every program, although the tests of the runtime itself are right.
+    #[test]
+    fn something_asks_for_every_part() {
+        fn read(dir: &std::path::Path, all: &mut String) {
+            for entry in std::fs::read_dir(dir).expect("the sources") {
+                let path = entry.expect("a file").path();
+                if path.is_dir() {
+                    read(&path, all);
+                } else if !path.ends_with("src/runtime.rs") {
+                    all.push_str(&std::fs::read_to_string(&path).expect("text"));
+                }
+            }
+        }
+        let mut sources = String::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        read(&dir, &mut sources);
+        let mut asked = Parts::default();
+        for part in Part::ALL {
+            let name = part.name();
+            let is_named = |of: &str| {
+                sources
+                    .match_indices(&format!("{of}::{name}"))
+                    .any(|(at, found)| {
+                        let next = sources[at + found.len()..].chars().next();
+                        !next.is_some_and(|c| c.is_ascii_uppercase())
+                    })
+            };
+            if NEEDS.iter().any(|(_, needed)| needed == part) || is_named("Part") || is_named("Of")
+            {
+                asked.add(*part);
+            }
+        }
+        let missing: Vec<&str> = (Part::ALL.iter())
+            .filter(|part| !asked.has(**part))
+            .map(|part| part.name())
+            .collect();
+        assert!(missing.is_empty(), "nothing asks for {missing:?}");
     }
 
     /// The texts in single quotes of `export const NAME = […];` in a module.
