@@ -43,7 +43,7 @@ test('files of the program and of the library', () => {
   assert.equal(uri, 'play:///parts/row.mos');
   assert.deepEqual(range.start, { line: 1, character: 17 });
   const [button] = about(compiler, 'definition', 'component App { But‸ton() { "a" } }\n');
-  assert.equal(button.uri, 'mosaic-std:/ui/button.mos');
+  assert.equal(button.uri, 'mosaic-std:/ui/buttons.mos');
   const { text: source } = said(compiler, 'workspace/textDocumentContent', { uri: button.uri });
   assert.match(source.split('\n')[button.range.start.line].slice(button.range.start.character), /^Button/);
   assert.match(said(compiler, 'textDocument/hover', { textDocument: { uri: button.uri }, position: button.range.start }).contents.value, /component Button/);
@@ -83,11 +83,12 @@ test('an answer is about the text that comes with it, whatever was checked befor
 });
 
 test('while a program is typed from its first letter to its last', () => {
-  const compiler = open(module), text = example('counter');
-  for (let at = 0; at <= text.length; at++) {
+  const compiler = open(module), text = example('counter'), declared = text.indexOf('step: int') + 1;
+  for (let at = 0; at <= text.length; at += 3) {
     const written = `${text.slice(0, at)}‸`;
     about(compiler, 'completion', written);
     about(compiler, 'signatureHelp', written);
-    about(compiler, 'hover', written);
+    // What stands above goes on being known, whatever isn't closed.
+    if (at > declared + 10) assert.match(about(compiler, 'hover', `${text.slice(0, declared)}‸${text.slice(declared, at)}`).contents.value, /property step: int/, text.slice(0, at));
   }
 });

@@ -1,6 +1,6 @@
 # Hover, definitions and completion for the playground
 Status: working
-Updated: 2026-12-25 15:01 UTC
+Updated: 2026-12-25 16:03 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`).
@@ -24,4 +24,4 @@ More about the answers:
 
 ## To go on
 
-**The server**: `mosaic.wasm` with everything that is in *The interface* is in the scratchpad of this machine, in `editor-preview-2/`, since 15:31: hover, definitions, completion, `completionItem/resolve`, signatures, and files of the library with their documentation. It is made with `node playground/build.mjs`, as always.
+**The server**: `mosaic.wasm` with everything that is in *The interface* is in the scratchpad of this machine, in `editor-preview-2/`. The newest one is of 15:59: names are offered in texts without an end (`"${it`), in handlers and children of components that don't exist yet, and nothing offers itself for its own value. It is made with `node playground/build.mjs`, as always.
