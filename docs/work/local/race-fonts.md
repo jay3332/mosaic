@@ -1,6 +1,6 @@
 # The fonts of the system, found faster
-Status: working
-Updated: 2026-12-25 13:14 UTC
+Status: ready
+Updated: 2026-12-25 13:12 UTC
 Paths: `crates/mosaic_text/src/font/system.rs`, `list` in `db.rs` beside it, one line in `outline.rs`
 
 ## Done
@@ -22,7 +22,7 @@ On Linux, with an Intel Xeon w5-2465X and Rust 1.101:
 - `cargo clippy -p mosaic_text --all-targets -- -D warnings` finds nothing.
 - The time is from a small program that calls `FontDb::system()` and `find` 300 times, built with `--release`. Before and after in turns, five times each, the medians were 2.09 to 2.31 ms before and 1.45 to 1.59 ms after. `strace -c` counts 987 calls of the system for each search before, and 665 after.
 - The counter was made with `mosaic build` at the level `balanced`, once with this library and once with that of `local/race-frames`, which has the old way to the fonts and only differs in what comes after the first picture. Both were started on a virtual display with the probe of `bench/native`. In each of 100 rounds, both programs and a copy of each were started in turns. The new way takes 0.46 ms less in the middle, and less in 79 of the 100 rounds. A program and its own copy differ by 0.02 ms. For the time to the first picture, the new way was earlier in 48 of the 100, so there is no difference. 6 of 32 threads were for this alone.
-- The workflow `try.yml` with `mosaic_text`: the tests pass on Linux (run 51782119635, and 51788426908 with the newer shared branch), macOS (51782122498) and Windows (51782125192).
+- The workflow `try.yml` with `mosaic_text`: the tests pass on Linux (run 51782119635, and 51790284590 with the shared branch of 13:10 UTC), macOS (51782122498) and Windows (51782125192).
 
 Not tried: how long it takes on macOS, which goes the same way as Linux now.
 
