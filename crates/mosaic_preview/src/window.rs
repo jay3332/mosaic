@@ -17,10 +17,12 @@ use mosaic_shell::{
 };
 
 use mosaic_text::FontDb;
+use mosaic_tools::live::Trace;
 use mosaic_tools::run::system::Wish;
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
 
+use crate::live::Live;
 use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
@@ -134,8 +136,10 @@ impl Window {
             },
             dog,
             stack: STACK,
+            trace: Trace::default(),
         };
-        Shown::new(around, self.orders.clone(), false)
+        let live = Live::open(self.show.hello.clone(), &self.bell, false);
+        Shown::new(around, self.orders.clone(), false, live)
     }
 
     /// Shows what has come of the files since the last time.
@@ -193,6 +197,9 @@ impl Window {
     /// Does what the program and its scene want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
         while let (Some(window), Some(shown)) = (self.window, &mut self.shown) {
+            if let Some(size) = shown.wanted_size() {
+                cx.set_size(window, mosaic_shell::Size::new(size.width, size.height));
+            }
             let (wishes, asks) = (shown.wishes(), shown.asks());
             if wishes.is_empty() && asks.is_empty() {
                 let next = shown.next();
@@ -392,7 +399,8 @@ impl App for Window {
         let frame = shown.frame(target.time);
         let changed = self.paint(&mut target, &frame);
         if std::mem::take(&mut self.is_first) {
-            self.show.tell_shown();
+            let number = self.shown.as_ref().and_then(Shown::number);
+            self.show.tell_shown(number);
         }
         self.after(cx);
         changed

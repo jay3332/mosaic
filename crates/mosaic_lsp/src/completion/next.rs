@@ -19,6 +19,10 @@ pub enum Next {
     },
     /// `async`
     Async,
+    /// `const`
+    Const,
+    /// `static`
+    Static,
     /// `func f() -> T`
     Signature,
     /// `service A` and `template A`
@@ -54,6 +58,8 @@ impl Probe {
         let last = before.last()?.kind;
         match last {
             TokenKind::Async => return Some(Next::Async),
+            TokenKind::Const => return Some(Next::Const),
+            TokenKind::Static => return Some(Next::Static),
             TokenKind::Keep => return Some(Next::Keep),
             _ => {}
         }

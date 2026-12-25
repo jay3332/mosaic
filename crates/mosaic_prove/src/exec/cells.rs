@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mosaic_base::Symbol;
 use mosaic_ir::stacks::{PileId, Window};
-use mosaic_ir::{CellId, CellKind, TyId};
+use mosaic_ir::{CellId, CellKind, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
 use super::{Cells, Leaf, Machine, Origin};
@@ -91,7 +91,12 @@ impl Machine<'_> {
                 if let Some(value) = instance.around.contexts.get(context) {
                     return value.clone();
                 }
+                let is_direction = self.program.is_direction(*context);
                 let context = &self.program.contexts[*context];
+                if is_direction {
+                    // Nothing around it has a direction of its own. That of the window can be both, so this is about every place.
+                    return self.code(&context.default, None);
+                }
                 self.outside_value(context.name.as_str(), context.ty)
             }
             CellKind::SelfWidth => Value::Num(self.instance_size(&instance, true)),
@@ -151,6 +156,21 @@ impl Machine<'_> {
         };
         self.environment.cells.insert(name, value.clone());
         value
+    }
+
+    /// Whether the window runs from right to left.
+    pub(crate) fn window_rtl(&mut self) -> Formula {
+        let program = self.program;
+        let mut contexts = program.contexts.iter_enumerated();
+        let ty = contexts.find_map(|(id, context)| match program.types.get(context.ty) {
+            Ty::Optional(way) if program.is_direction(id) => Some(*way),
+            _ => None,
+        });
+        let Some(ty) = ty else {
+            return Formula::FALSE;
+        };
+        let value = self.environment_cell(Symbol::new("direction"), ty);
+        self.case_of(&value, 1).0
     }
 
     /// The themes that a window may have.
