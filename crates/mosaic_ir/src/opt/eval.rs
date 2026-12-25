@@ -409,8 +409,8 @@ impl<'a> Eval<'a> {
 
     pub fn call_value(&mut self, callee: &Value, args: Vec<Value>) -> Result {
         match callee {
-            Value::Func(id, captures) => {
-                let around = std::mem::take(&mut self.types);
+            Value::Func(id, captures, types) => {
+                let around = std::mem::replace(&mut self.types, types.to_vec());
                 let result = self.call_with(*id, captures, args);
                 self.types = around;
                 result
@@ -574,7 +574,9 @@ impl<'a> Eval<'a> {
                 self.call_value(&callee, args)?
             }
             ExprKind::Closure(func, captures) => {
-                Value::Func(*func, self.all(captures, locals)?.into())
+                let captures = self.all(captures, locals)?;
+                let types = self.types_inside(*func, &[]);
+                Value::Func(*func, captures.into(), types.into())
             }
             ExprKind::Block(stmts, value) => self.block(stmts, value.as_deref(), locals)?,
             ExprKind::If(cond, then, or_else) => {

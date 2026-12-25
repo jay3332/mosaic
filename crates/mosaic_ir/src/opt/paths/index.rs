@@ -367,11 +367,14 @@ impl Visitor for Types<'_> {
     }
 }
 
-/// Calls `f` for the functions that an expression mentions itself, with the values of their first locals that it gives.
+/// The values that a mention gives the first locals of a function.
+type Values<'v> = dyn Iterator<Item = Option<&'v Expr>> + 'v;
+
+/// Calls `f` for the functions that an expression mentions itself, with the values of their first locals that it gives and the type arguments.
 fn each_mention(
     program: &Program,
     e: &Expr,
-    f: &mut dyn FnMut(FuncId, &mut dyn Iterator<Item = Option<&Expr>>, &[TyId]),
+    f: &mut dyn FnMut(FuncId, &mut Values<'_>, &[TyId]),
 ) {
     match &e.kind {
         ExprKind::Call(func, types, values) => {

@@ -1,5 +1,7 @@
 //! Files in real folders. What is said about paths in general is among the cases in `tests/cases/apps.txt`.
 
+mod computed;
+
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 

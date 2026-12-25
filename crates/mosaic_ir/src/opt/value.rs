@@ -32,7 +32,8 @@ pub(super) enum Value {
     List(Many),
     Set(Arc<Keyed<()>>),
     Map(Arc<Keyed<Value>>),
-    Func(FuncId, Many),
+    /// With what it has captured, and what the type parameters of the code around it are.
+    Func(FuncId, Many, Arc<Vec<Option<TyId>>>),
     /// A file of the package that only the running program can open: the function that does, and the path.
     File(FuncId, Arc<str>),
 }
@@ -139,7 +140,7 @@ impl Value {
     /// Lets go of a value. Those in it that nobody else has are left in `open`.
     fn take_apart(mut self, open: &mut Vec<Self>) {
         match &mut self {
-            Self::Parts(many) | Self::Variant(_, many) | Self::List(many) | Self::Func(_, many) => {
+            Self::Parts(many) | Self::Variant(_, many) | Self::List(many) | Self::Func(_, many, _) => {
                 if let Some(values) = Arc::get_mut(&mut many.0) {
                     open.append(values);
                 }
@@ -210,7 +211,7 @@ impl Value {
             Self::Parts(parts)
             | Self::Variant(_, parts)
             | Self::List(parts)
-            | Self::Func(_, parts) => parts.iter().all(|p| p.count(left, deep)),
+            | Self::Func(_, parts, _) => parts.iter().all(|p| p.count(left, deep)),
             Self::Some(v) => v.count(left, deep),
             Self::Set(items) => items.iter().all(|(k, ())| k.count(left, deep)),
             Self::Map(entries) => entries
@@ -257,7 +258,9 @@ fn from_expr_with(
         ExprKind::Struct(parts) | ExprKind::Tuple(parts) => Value::Parts(all(parts)?.into()),
         ExprKind::Variant(case, parts) => Value::Variant(*case, all(parts)?.into()),
         ExprKind::Convert(Conversion::Refine, v) => from_expr(v)?,
-        ExprKind::Closure(func, captures) => Value::Func(*func, all(captures)?.into()),
+        ExprKind::Closure(func, captures) => {
+            Value::Func(*func, all(captures)?.into(), Arc::default())
+        }
         ExprKind::List(items) if is_set(program, e.ty) => Value::set(all(items)?),
         ExprKind::List(items) => Value::list(all(items)?),
         ExprKind::Map(entries) => {
@@ -349,7 +352,8 @@ pub(super) fn to_expr(program: &Program, value: &Value, ty: TyId, span: Span) ->
                 .collect::<Option<Vec<_>>>()?;
             e(ExprKind::Map(entries))
         }
-        (Value::Func(func, captures), Ty::Func { .. }) => {
+        // One from generic code can't say what the type parameters are there.
+        (Value::Func(func, captures, types), Ty::Func { .. }) if types.is_empty() => {
             let locals = &program.funcs[*func].locals.raw;
             if locals.len() < captures.len() {
                 return None;
