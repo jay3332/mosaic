@@ -125,6 +125,8 @@ test "searches when nobody types any more" {
 
 `TestClock` is a clock that you move by hand. `with { clock }` gives it to the component in place of the real one. That works because time is a [service](10-shared-state.md), like everything that comes from outside.
 
+`TestRandom(seed: 7)` does the same for `random`: it gives numbers that look like chance and are the same ones every time.
+
 ## Without a network
 
 In the same way you put something else in the place of a server. A service that stands in for another is declared with `for`:

@@ -79,6 +79,7 @@ const LIBRARY: &[&str] = &[
     "Pointer",
     "PointerButton",
     "PointerKind",
+    "Random",
     "Ratio",
     "Rect",
     "Repeat",
