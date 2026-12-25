@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{CLOSE, File, Finder, Mistake, OPEN};
 use crate::ast::*;
 use crate::change::{closed_values, new_name};
+use crate::machine::bound_event;
 use crate::make::Case;
 use crate::print;
 use crate::rng::Rng;
@@ -148,6 +149,8 @@ fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
     let found = (0..4).flat_map(|_| closed_values(&case.program, rng));
     let found: Vec<_> = found
         .filter(|(_, e, value)| is_plain(&e.ty) && has_literal(value))
+        // JSON is written and read when the program runs.
+        .filter(|(_, e, _)| !print::expression(&case.program, e).contains("json."))
         .take(1)
         .collect();
     let (_, e, value) = found.into_iter().next()?;
@@ -492,7 +495,12 @@ impl Change for Breaker<'_> {
                 call.props.remove(at);
             }
             Break::Handler => {
-                let is_needed = |h: &Handler| matches!(h.event, EventName::Own(i) if !part.events[i].is_optional);
+                // `bind` hears the event that belongs to its property.
+                let bound: BTreeSet<usize> = (call.props.iter())
+                    .filter(|p| matches!(p.value, PropValue::Bind(..)))
+                    .filter_map(|p| bound_event(old, call.part, p.prop))
+                    .collect();
+                let is_needed = |h: &Handler| matches!(h.event, EventName::Own(i) if !part.events[i].is_optional && !bound.contains(&i));
                 let Some(at) = call.handlers.iter().position(is_needed) else {
                     return;
                 };
