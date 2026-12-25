@@ -5,6 +5,7 @@ use mosaic_ir::CompUse;
 
 use super::html::{Hole, NodeRef, Part};
 use super::plan::{UseIx, What};
+use super::special::Around;
 use crate::code::{Gen, Want};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Stmt, Var};
@@ -29,13 +30,14 @@ impl<'p> Gen<'p> {
         let plan = self.plan();
         let is_fixed = plan.is_fixed(usage.comp);
         let id = plan.use_at(usage);
+        let around = self.theme_of_use(&usage.outer);
         let owner = self.frame().owner;
         let call = self.use_values(usage);
         let has_outer = plan.uses[id].outer.is_some();
         let mut args = call.args;
         let mut dress_bits = None;
         if !is_fixed {
-            let (dress, bits) = self.dress(id);
+            let (dress, bits) = self.dress(id, around);
             if let Some(dress) = dress {
                 args.push(dress);
             }
@@ -90,8 +92,9 @@ impl<'p> Gen<'p> {
         }
         if is_fixed {
             if has_outer {
-                self.outer_of_fixed(id, c);
+                self.outer_of_fixed(id, c, around);
             }
+            self.go_to(around);
             if self.frame().at_root {
                 self.dress_root(What::Use(id), |_| Self::member(c, "_n"));
             }
@@ -106,6 +109,7 @@ impl<'p> Gen<'p> {
             }));
             self.piece(bits, vec![Stmt::expr(call)]);
         }
+        self.go_to(around);
         Part::Hole(hole)
     }
 
@@ -131,7 +135,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `(b, n, i) => { … }`: what is done with each root that a component makes. The second is a function that brings it up to date.
-    fn dress(&mut self, id: UseIx) -> (Option<js::Expr>, Option<(Var, u32)>) {
+    fn dress(&mut self, id: UseIx, outside: Around) -> (Option<js::Expr>, Option<(Var, u32)>) {
         let plan = self.plan();
         let of = &plan.uses[id];
         // A root of this component is one of the component around it too.
@@ -174,7 +178,7 @@ impl<'p> Gen<'p> {
         for at in 0..of.views.len() {
             let (mut frame, ()) = self.in_frame(block, b, next_bit, |g| {
                 g.frame().is_root = false;
-                g.outer(id, at, n.into());
+                g.outer(id, at, n.into(), outside);
             });
             let bits = frame.uses();
             all |= bits;
