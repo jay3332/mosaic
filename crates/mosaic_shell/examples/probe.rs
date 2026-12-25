@@ -9,6 +9,7 @@
 //! - `PROBE_WINDOWS=2`: open that many windows.
 //! - `PROBE_SIZE=400x300`, `PROBE_FIXED=1`, `PROBE_BARE=1`, `PROBE_CLEAR=1`, `PROBE_FULL=1`, `PROBE_MAX=1`: size, not resizable, no title bar,
 //!   transparent, full screen, maximized.
+//! - `PROBE_TITLE=text`: what the windows are called.
 //! - `PROBE_AT=100,80`: where the content of the windows goes.
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
@@ -178,7 +179,8 @@ impl Probe {
         let size = size.as_deref().and_then(|s| s.split_once('x'));
         let size = size.and_then(|(w, h)| Some(Size::new(w.parse().ok()?, h.parse().ok()?)));
         let options = WindowOptions {
-            title: format!("Probe {}", self.windows.len() + 1),
+            title: variable("PROBE_TITLE")
+                .unwrap_or_else(|| format!("Probe {}", self.windows.len() + 1)),
             size: size.unwrap_or(Size::new(480.0, 320.0)),
             position: variable("PROBE_AT").and_then(|at| {
                 let (x, y) = at.split_once(',')?;
