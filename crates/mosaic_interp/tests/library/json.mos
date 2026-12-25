@@ -37,6 +37,23 @@ test "leaves out what has a value of its own" {
   expect read == .ok(Drawing("n", []))
 }
 
+struct Settings {
+  name: string? = "Ana"
+  size: px?
+  is_dark: bool? = true
+  tone: Shape? = .dot
+  note: string? = none
+}
+
+test "what was cleared stays cleared" {
+  let cleared = Settings(name: none, size: none, is_dark: none, tone: none)
+  let text = json.encode(cleared)
+  expect text == "{\"name\":null,\"is_dark\":null,\"tone\":null}"
+  expect json.decode<Settings>(text) == .ok(cleared)
+  expect json.encode(Settings(size: 2px)) == "{\"name\":\"Ana\",\"size\":2,\"is_dark\":true,\"tone\":\"dot\"}"
+  expect json.decode<Settings>("{}") == .ok(Settings(size: none))
+}
+
 test "null in a map" {
   let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": 1}").value ?? [:]
   let made: Map<string, int?> = ["a": none, "b": 1]

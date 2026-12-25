@@ -401,6 +401,7 @@ impl Lower {
                 name: field.name.name,
                 ty,
                 default: None,
+                none_is_null: false,
                 is_private: field.is_private,
             });
             if let Some(default) = &field.default {

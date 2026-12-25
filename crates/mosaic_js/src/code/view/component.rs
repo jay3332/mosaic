@@ -100,6 +100,8 @@ impl<'p> Gen<'p> {
         let out = std::mem::take(&mut self.out);
         self.declare_watches(comp);
         let watches = std::mem::replace(&mut self.out, out);
+        let told = self.told_size();
+        self.out.extend(told);
         let root = BlockId::new(0);
         let (mut frame, template) = self.in_frame(root, o, next_bit, |g| {
             let parts = match program.comps[comp].blocks.raw.first() {
