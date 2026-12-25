@@ -300,7 +300,7 @@ impl Item {
         // WebKitGTK makes each letter a whole number of pixels wide, which moves what is beside it too. Safari doesn't.
         let is_rounded = common::engine() == "webkit";
         let near = |i: usize| {
-            let is_wide = i == 2 && is_text || i % 2 == 0 && is_rounded;
+            let is_wide = i == 2 && is_text || i.is_multiple_of(2) && is_rounded;
             (self.at[i] - other.at[i]).abs() <= if is_wide { 12.0 } else { 6.0 }
         };
         // The interpreter gives the whole view for a text, and the browser only its letters: inside of it, and at its start or at its end if they stick out.
