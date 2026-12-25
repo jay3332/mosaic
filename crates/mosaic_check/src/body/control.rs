@@ -84,7 +84,8 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
         }
         if self.c.always_matches(ty, &pat) {
-            self.always_matches(pattern, ty, "`let … = …` alone gives names to a value");
+            let note = "`let … = …` alone gives names to a value";
+            self.always_matches(pattern, ty, Some(&value), note);
         }
         if let ast::PatternKind::Name(_) = pattern.kind
             && matches!(self.c.kind(ty), Ty::Optional(_))
@@ -112,25 +113,32 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A pattern that should test something, and doesn't.
-    pub(super) fn always_matches(&mut self, pattern: &ast::Pattern, ty: TyId, note: &str) {
+    pub(super) fn always_matches(
+        &mut self,
+        pattern: &ast::Pattern,
+        ty: TyId,
+        value: Option<&Expr>,
+        note: &str,
+    ) {
         let shown = self.show(ty);
         let is_optional = matches!(self.c.kind(ty), Ty::Optional(_));
-        self.report(
-            Diagnostic::error(
-                "match.always",
-                pattern.span,
-                if is_optional {
-                    "`_` also stands for `none`, so this always matches".to_string()
-                } else {
-                    format!("this matches every `{shown}`, so there is nothing to test")
-                },
-            )
-            .note(if is_optional {
+        let message = if is_optional {
+            "`_` also stands for `none`, so this always matches".to_string()
+        } else {
+            format!("this matches every `{shown}`, so there is nothing to test")
+        };
+        let diagnostic = Diagnostic::error("match.always", pattern.span, message);
+        let with_note = |d: Diagnostic| {
+            d.note(if is_optional {
                 "`!= none` tests whether there is a value"
             } else {
                 note
-            }),
-        );
+            })
+        };
+        self.report(match value {
+            Some(value) => self.is_never_none(diagnostic, value, with_note),
+            None => with_note(diagnostic),
+        });
     }
 
     // Branches

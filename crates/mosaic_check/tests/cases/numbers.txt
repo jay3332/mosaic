@@ -258,7 +258,7 @@ func d(x: int?, y: int?) -> int = x ?? y ?? 3
 func e(x: int?, y: int?) -> int? = x ?? y
 func f(x: string?) -> string = x ?? 1
 >> type.not_optional 2:25 `x`: this is an `int`, which is never `none`, so `??` has nothing to replace
->>   fix (certain): remove the other value: 2:25 `x ?? 0` -> `x`
+>>   fix (likely): remove the other value: 2:25 `x ?? 0` -> `x`
 >> type.mismatch 3:31 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.mismatch 6:37 `1`: this is an `int`, and a `string` is expected

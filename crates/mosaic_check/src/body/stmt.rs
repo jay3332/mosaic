@@ -306,7 +306,9 @@ impl<'a> Body<'_, 'a> {
             };
             let diagnostic = Diagnostic::error("match.always", pattern.span, message);
             let rest = Span::new(span.file, value_span.end, block.span.end);
-            self.report(diagnostic.fix(FixStatus::Certain, "remove the `else`", rest, ""));
+            self.report(self.is_never_none(diagnostic, &value, |d| {
+                d.fix(FixStatus::Likely, "remove the `else`", rest, "")
+            }));
         }
         self.matched(&value, &ir, true);
         let otherwise = if otherwise.ty == TypeTable::NEVER {
