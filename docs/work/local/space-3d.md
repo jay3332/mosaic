@@ -1,6 +1,8 @@
 # The renderer for `Scene3D`
+Taken over by the Mac, 2026-12-25 20:15 UTC
+
 Status: working
-Updated: 2026-12-25 15:52 UTC
+Updated: 2026-12-25 20:20 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
