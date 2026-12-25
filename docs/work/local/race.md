@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 11:07 UTC
+Updated: 2026-12-25 11:18 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -52,3 +52,4 @@ None yet.
 5. `crates/mosaic_lsp/src/rename.rs`, line 159: renaming checks all files that have the name twice, as they are and as they will be. What they are is known already when the whole package was checked, and both checks can run at the same time. It takes 0.2 s when 375 files change and 1.2 s when 1,861 do.
 6. `crates/mosaic_c/src/parallel.rs`: each thread reserves 512 MB for its stack. With 1,000 components the generator starts eight of them, and where a program may have 4 GB at most (`ulimit -d 4000000`), it stops with `a thread: Os { code: 11, kind: WouldBlock }`. With six threads it works, and uses 0.17 GB. If a thread can't be started, the others could do its work. To see it: `cargo run --release -p mosaic_c --example build -- <folder>/mosaic --optimize develop` with that limit and at least eight processors.
 7. `crates/mosaic_shell/src/unix/x11/vsync.rs`, `frame_drawn` and `deadline`: where the X server or the computer doesn't have the Present extension (`libxcb-present`), Mosaic only paints 57 pictures in a second instead of 60. The next one is due a whole refresh after the end of the last one, not after the time at which that was due, and `poll` in `unix/mod.rs`, line 391, waits for whole milliseconds, rounded up. `ppoll` takes nanoseconds. To see it: scroll with `LD_LIBRARY_PATH` set to a folder in which `libxcb-present.so.0` and `libxcb-present.so` are empty files.
+8. `crates/mosaic_js/src/css/web.rs`, `asks_height` (on the shared branch): for each scroll it goes through everything below it, and what components share is gone through again for each. So the time for a page grows with the square of the project: `mosaic build --target web` takes 0.2 s with 100 components and 17 s with 1,000, where `slint-compiler` takes 3 s for its C++. All 14 looks into the running program, one every 0.7 s, were in this function, called by `find_forms`. If it kept its answer for each view, the time would grow with the number of views. To see it: `mosaic build <folder>/mosaic --target web --develop --out <new folder>` with 1,000 components.
