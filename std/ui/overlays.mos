@@ -539,6 +539,7 @@ export component Sheet {
       has_cross: true,
       is_tall: !from_bottom,
       starts_at_cross: true,
+      height: if from_bottom { .hug } else { .fill },
       radius: if from_bottom { Corners.top(radius.xl) } else { 0px },
       on close => close(),
     ) { children }

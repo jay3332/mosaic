@@ -39,7 +39,7 @@ component Pay {
 /// A ring.
 draw Ring(width: px = 2px, tint: Color = #ff0000) {
   func paint(canvas: Canvas, size: Size) {
-    canvas.circle(Point(size.width / 2, size.height / 2), radius: size.width / 2 - width, tint)
+    canvas.fill_circle(Point(size.width / 2, size.height / 2), radius: size.width / 2 - width, tint)
   }
 }
 

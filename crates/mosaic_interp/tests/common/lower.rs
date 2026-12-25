@@ -636,10 +636,21 @@ impl Lower {
                 }
                 let cell = self.infos[id].cells[&decl.name.name];
                 // What is loaded can depend on what else is loaded.
-                if let (1, ast::ExprKind::Call(call)) = (kind, &decl.value.kind)
-                    && let ast::ExprKind::Name(name) = call.callee.kind
-                {
-                    let result = self.b.program.funcs[self.infos[id].funcs[&name]].ret;
+                if let (1, ast::ExprKind::Call(call)) = (kind, &decl.value.kind) {
+                    let result = match &call.callee.kind {
+                        ast::ExprKind::Name(name) => {
+                            self.b.program.funcs[self.infos[id].funcs[name]].ret
+                        }
+                        // From a service
+                        _ => {
+                            let called =
+                                self.expr(&mut Env::new(Some(id), T::VOID), &decl.value, None);
+                            let Ty::Task(ret) = self.kind(called.ty) else {
+                                panic!("nothing to wait for")
+                            };
+                            ret
+                        }
+                    };
                     let ty = self.load(result, T::NEVER);
                     self.comp(id).cells[cell].ty = ty;
                     continue;

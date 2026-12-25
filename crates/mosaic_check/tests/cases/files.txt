@@ -231,8 +231,10 @@ app Demo {
 export component Part {
   property side: px = 80px
   property text: string = "part"
-  Own(text: text)
-  Box(size: side) { text }
+  Column {
+    Own(text: text)
+    Box(size: side) { text }
+  }
 }
 
 component Own {
@@ -287,7 +289,7 @@ export theme Look: Base {
 
 ## another implementation of what a program asks for
 // file: main.mos
-import kept.{notes, ShortNotes, clock}
+import kept.{notes, ShortNotes}
 
 app Demo {
   provide notes = ShortNotes()
@@ -296,7 +298,7 @@ app Demo {
 
 component Page {
   consume notes
-  Text(notes.first())
+  Box(on click => print(notes.first()), label: "Read")
 }
 // file: kept.mos
 export service notes {

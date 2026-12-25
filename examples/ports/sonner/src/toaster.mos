@@ -180,7 +180,7 @@ test "a Toaster can say how long toasts stay, where, and what stands in them" {
   let clock = TestClock()
   let view = render Toaster(
     lifetime: .lasts(1s),
-    visible: 1,
+    visible: 2,
     expand: true,
     gap: raw 30px,
     offset: .all(50px),
@@ -204,7 +204,7 @@ test "a Toaster can say how long toasts stay, where, and what stands in them" {
   expect toasts.count == 2
   expect (toasts[0].y - toasts[1].y).abs() == toasts[0].height + 30px
   view.resize(500px, 800px)
-  expect view.find(.list_item).bounds.width == 490px
+  expect view.find_all(.list_item).all(t => t.bounds.width == 490px)
   clock.advance(1s)
   expect !view.text.contains("Saved")
 }
