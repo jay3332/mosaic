@@ -4,11 +4,11 @@ use std::io::BufRead;
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_scene::{
-    Button, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind, Scene, Str,
-    Value,
+    Button, Input, Modifiers, NodeId, Point, PointerAction, PointerKind, Scene, Str, Value,
 };
 
 use super::headless::{Headless, size_of};
+use super::key_names::key_called;
 use crate::runtime::at_work;
 
 /// What a view is called after.
@@ -21,11 +21,13 @@ const TEXTS: [PropId; 4] = [
 
 const HELP: &str = "\
 tree                    writes the views with their texts and places; tree seen only those in the window
+dump                    writes what the scene knows about each view, as the tools of the interpreter do
 click WHERE             WHERE is #id, or a text, label or value, 2.TEXT for the second one that has it, or 40,260 in px
 press WHERE             only the first half of a click; release WHERE is the second
 hover WHERE
 scroll WHERE DOWN       moves the content under the pointer by so many px
 type TEXT               into what has the focus
+open PLACE              a place in the program, such as /notes/7, as if a link to it was followed
 choose FILE FILE        what the user takes the next time that the program asks for files
 key NAME                such as enter, escape, tab, shift+tab, control+a, x
 wait MS                 lets time pass
@@ -66,6 +68,7 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
             "" | "seen" => at_work(0, |scene| print!("{}", tree(scene, rest == "seen"))),
             _ => return Err("tree, or tree seen".to_owned()),
         },
+        "dump" => at_work(0, |scene| print!("{}", scene.dump(scene.root()))),
         "click" => {
             pointer(window, rest, PointerAction::Down)?;
             pointer(window, rest, PointerAction::Up)?;
@@ -88,6 +91,11 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
         "type" => {
             if !window.input(Input::Text(Str::new(unquoted(rest)))) {
                 return Err("nothing takes the text".to_owned());
+            }
+        }
+        "open" => {
+            if !window.open_place(rest) {
+                return Err("the program has no such places".to_owned());
             }
         }
         "choose" => {
@@ -126,61 +134,15 @@ fn unquoted(text: &str) -> &str {
 }
 
 fn key(window: &mut Headless, name: &str) -> Result<(), String> {
-    let mut modifiers = Modifiers::default();
-    let mut rest = name;
-    while let Some((modifier, after)) = rest.split_once('+').filter(|(_, after)| !after.is_empty())
-    {
-        match modifier {
-            "shift" => modifiers.shift = true,
-            "control" => modifiers.control = true,
-            "alt" => modifiers.alt = true,
-            "meta" => modifiers.meta = true,
-            _ => return Err(format!("there is no key {modifier}")),
-        }
-        rest = after;
-    }
-    let named = [
-        ("enter", NamedKey::Enter),
-        ("tab", NamedKey::Tab),
-        ("space", NamedKey::Space),
-        ("escape", NamedKey::Escape),
-        ("backspace", NamedKey::Backspace),
-        ("delete", NamedKey::Delete),
-        ("up", NamedKey::Up),
-        ("down", NamedKey::Down),
-        ("left", NamedKey::Left),
-        ("right", NamedKey::Right),
-        ("home", NamedKey::Home),
-        ("end", NamedKey::End),
-        ("page_up", NamedKey::PageUp),
-        ("page_down", NamedKey::PageDown),
-    ];
-    let named = named.iter().find(|(name, _)| *name == rest);
-    let named = named.map_or(NamedKey::Character, |(_, key)| *key);
-    let text = match named {
-        NamedKey::Character => rest,
-        NamedKey::Space => " ",
-        _ => "",
-    };
-    let command = if cfg!(target_vendor = "apple") {
-        modifiers.meta
-    } else {
-        modifiers.control
-    };
+    let key = key_called(name)?;
+    let types = (!key.command && !key.modifiers.alt).then(|| key.text.clone());
     let used = window.input(Input::Key {
         time: window.now,
-        key: Key {
-            named,
-            text: Str::new(text),
-            base: Str::new(&text.to_lowercase()),
-            modifiers,
-            repeated: false,
-            command,
-        },
+        key,
     });
     // As on a real keyboard: only a key that nobody used types something.
-    if !used && !text.is_empty() && !command && !modifiers.alt {
-        window.input(Input::Text(Str::new(text)));
+    if let Some(text) = types.filter(|text| !used && !text.is_empty()) {
+        window.input(Input::Text(text));
     }
     Ok(())
 }

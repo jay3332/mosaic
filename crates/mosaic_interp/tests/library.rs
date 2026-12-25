@@ -16,7 +16,7 @@ use mosaic_scene::Size;
 /// Compiles a project, which must have no mistakes.
 fn compile(project: &Project, options: &MonoOptions) -> Program {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -207,6 +207,11 @@ fn a_key_that_stops() {
 }
 
 #[test]
+fn editing() {
+    check_functions("editing.mos", include_str!("library/editing.mos"), "");
+}
+
+#[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
@@ -319,6 +324,12 @@ fn optional() {
 }
 
 #[test]
+fn const_funcs() {
+    let source = include_str!("library/const_funcs.mos");
+    check("const_funcs.mos", source, "");
+}
+
+#[test]
 fn regex() {
     check_functions("regex.mos", include_str!("library/regex.mos"), "");
 }
@@ -344,7 +355,11 @@ fn services() {
 
 #[test]
 fn seams() {
-    check("seams.mos", include_str!("library/seams.mos"), "undone");
+    check(
+        "seams.mos",
+        include_str!("library/seams.mos"),
+        "undone\nheard the last word",
+    );
 }
 
 const ANSWERS: &str =
@@ -361,6 +376,11 @@ const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, chec
 fn optional_views() {
     let source = include_str!("library/optional_views.mos");
     check("optional_views.mos", source, "text\nline\ntext\nline");
+}
+
+#[test]
+fn handled_events() {
+    check("handled.mos", include_str!("library/handled.mos"), "");
 }
 
 #[test]
@@ -388,11 +408,18 @@ fn views() {
 
 #[test]
 fn moments() {
+    // What the first two tests have rendered goes when they end.
     check(
         "moments.mos",
         include_str!("library/moments.mos"),
-        "gone\nsettled",
+        // At the end of a test, everything in it goes too.
+        "gone\ngone\ngone\nsettled",
     );
+}
+
+#[test]
+fn rest() {
+    check("rest.mos", include_str!("library/rest.mos"), "");
 }
 
 #[test]

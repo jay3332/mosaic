@@ -49,6 +49,7 @@ component A {
     Box(border: color.line)
     Box(border: if big { Border(color.line) } else { .off })
     Box(border: color.line, border_start: .off)
+    Box(border_top: .off, border_y: color.line, border: Border(color.danger, 2px), border_x: .off)
     Box(radius: Corners(top_start: radius.sm))
     Box(background: .linear(90deg, [Stop(color.accent, 0%), Stop(color.surface, 100%)]))
   }
@@ -168,6 +169,65 @@ component A {
 ## raw where nothing is literal
 component A { Text("x", color: raw color.accent, width: raw 30px) }
 
+## raw in a branch
+template Tinted(c: Color, strong: bool = false) for Row { set background = if strong { raw #ff0000 } else { c } }
+component Own { property size: px; Row(gap: size) { "x" } }
+component Edges { Row(border_x: #ff0000, border_y: raw #ff0000) { Row(borderInline: color.line) { "x" } } }
+component A {
+  property wide: bool
+  property far: int? = none
+  Column {
+    Row(use Tinted(if wide { raw #00ff00 } else { color.accent }), gap: if wide { raw 7px } else if far == 1 { raw 9px } else { space.sm }) { "a" }
+    Row(pad: match far { case none => raw 3px  case 1 { let a = space.md; raw 5px }  case _ => space.md }) { "b" }
+    Row(pad: (if wide { raw 7px } else { 3px }), when hovered { set gap = if wide { raw 1px } else { space.xs } }) { "c" }
+    Own(size: if wide { raw 7px } else { 3px })
+  }
+}
+>> warning style.literal 3:33 `#ff0000`: this color is written out, so no theme can change it
+>>   note: there are `color.line`, `color.line_strong`, `color.fill`, `color.track`, `color.accent` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 3:33 `` -> `raw `
+>> component.unknown_argument 3:71 `borderInline`: `Row` has no property `borderInline`
+>>   fix (certain): use `border_x`: 3:71 `borderInline` -> `border_x`
+>> warning name.unused 9:61 `a`: nothing uses the name `a`
+>>   fix (likely): use `_` where a value isn't needed: 9:61 `a` -> `_`
+>> warning style.literal 10:42 `3px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 10:42 `3px` -> `space.xxs`
+>>   fix (likely): say that it is meant to be the same in every theme: 10:42 `` -> `raw `
+
+## raw where no argument is
+func f(wide: bool, size: px) -> px {
+  raw 3px
+  let a = if wide { raw 2px } else { 3px }
+  return f(wide, size: if wide { raw 2px } else { a })
+}
+component A {
+  property wide: bool
+  Column {
+    raw "x"
+    Row(pad: max(if wide { raw 2px } else { 3px }, 1px), gap: [if wide { raw 2px } else { 3px }][0], on click => raw print("x")) { "x" }
+  }
+}
+>> syntax.mode 2:3 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 2:3 `raw ` -> ``
+>> warning statement.unused 2:3 `raw 3px`: nothing uses this value, and making it does nothing else
+>> syntax.mode 3:21 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 3:21 `raw ` -> ``
+>> syntax.mode 4:34 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 4:34 `raw ` -> ``
+>> syntax.mode 10:28 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 10:28 `raw ` -> ``
+>> syntax.mode 10:74 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 10:74 `raw ` -> ``
+>> syntax.mode 10:114 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 10:114 `raw ` -> ``
+
 ## tokens
 component A {
   Column(gap: space.huge, background: color.accnt, radius: space.md) {
@@ -198,8 +258,9 @@ func twice() -> px = space.md * 2
 component A { Text("x", color: tint(true), pad: twice()) }
 >> token.no_theme 2:20 `accent`: `accent` is a token, and a constant has its value before there is a theme
 >>   note: components, templates and functions that they call can use tokens
->> const.not_pure 3:14 `twice`: `twice` needs something that isn't there yet, so a constant can't use it
->>   note: constants are evaluated while compiling
+>> token.no_theme 3:14 `twice`: `twice` uses the token `space.md`, and a constant has its value before there is a theme
+>>   4:28 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
 
 ## rules
 component A {
@@ -368,6 +429,8 @@ component A {
 >> access.no_label 13:5 `Image`: nobody who only hears the program knows what this picture shows
 >>   note: say it with `label: "…"`, or with `label: .decorative` that it adds nothing
 >>   fix (likely): say that it only decorates: 13:29 `` -> `, label: .decorative`
+>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 
 ## what nobody can use needs no label
 component A {
@@ -378,8 +441,6 @@ component A {
     Box(on click => print("x"), inert: is_out)
   }
 }
->> access.no_label 5:24 `Box`: this can be used, and has no name for people who only hear the program
->>   note: put a text inside, or say what it is with `label: "…"`
 >> access.no_label 6:5 `Box`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 
@@ -529,13 +590,11 @@ component A {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `.off`: 8:39 `0px` -> `.off`
 >> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
->>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
->>   fix (likely): write `radius.full`: 8:52 `"full"` -> `radius.full`
+>>   fix (certain): use `radius.full`: 8:52 `"full"` -> `radius.full`
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
->>   fix (likely): write `shadow.md`: 9:45 `"md"` -> `shadow.md`
+>>   fix (certain): use `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): write it without quotes: 9:59 `"8px"` -> `8px`
 
@@ -584,11 +643,9 @@ component A {
   }
 }
 >> type.mismatch 4:10 `"trash"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.trash`: 4:10 `"trash"` -> `.trash`
+>>   fix (certain): use `.trash`: 4:10 `"trash"` -> `.trash`
 >> type.mismatch 5:10 `"arrow-left"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
+>>   fix (certain): use `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
 >> type.mismatch 6:10 `"trahs"`: this is a `string`, and an `IconData` is expected
 >>   note: an icon isn't a text, and has a name after a dot, such as `.check`
 >>   fix (likely): use the icon `.trash`: 6:10 `"trahs"` -> `.trash`
@@ -604,11 +661,29 @@ component A {
 >> type.mismatch 11:11 `name`: this is a `string`, and an `image` is expected
 >>   note: a picture that belongs to the program is `asset("cover.jpg")`, and one from the network `image.url("https://…")`
 >> type.mismatch 12:22 `"x"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.x`: 12:22 `"x"` -> `.x`
+>>   fix (certain): use `.x`: 12:22 `"x"` -> `.x`
 >> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.x`: 13:18 `"x"` -> `.x`
+>>   fix (certain): use `.x`: 13:18 `"x"` -> `.x`
+
+## conditions of a view that are compared
+component Page {
+  Column {
+    Row(when hovered == true { set opacity = 50% }) { "a" }
+    Row(when false == hovered { set opacity = 50% }) { "b" }
+    Row(when hovered != true && pressed { set opacity = 50% }) { "c" }
+    Row(when hovered is true { set opacity = 50% }) { "d" }
+    Row(when hovered == pressed { set opacity = 50% }) { "e" }
+  }
+}
+>> style.condition 3:14 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 3:14 `hovered == true` -> `hovered`
+>> style.condition 4:14 `false == hovered`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!hovered`: 4:14 `false == hovered` -> `!hovered`
+>> style.condition 5:14 `hovered != true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!hovered`: 5:14 `hovered != true` -> `!hovered`
+>> style.condition 6:14 `hovered is true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 6:14 `hovered is true` -> `hovered`
+>> style.condition 7:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
 
 ## comparisons with a condition of the view
 component A {
@@ -626,3 +701,80 @@ component A {
 >> style.condition 5:14 `false == pressed`: `pressed` is a condition itself, and nothing can be compared with it
 >>   fix (certain): write `!pressed`: 5:14 `false == pressed` -> `!pressed`
 >> style.condition 6:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
+
+## shortcuts that are texts
+component Page {
+  Column {
+    Tooltip("Save", keys: "⌘S")
+    Tooltip("Redo", keys: "Ctrl+Shift+Z")
+    Tooltip("Add", keys: "N")
+    Tooltip("Reload", keys: "F5")
+    Tooltip("Zoom", keys: "Ctrl+Click")
+    Keys(shortcut: Shortcut("S"))
+    Keys(shortcut: Shortcut("Ctrl+Shift+Z"))
+    Keys(shortcut: Shortcut("s"))
+    Keys(shortcut: Shortcut.types("N"))
+    Keys(shortcut: Shortcut.types("?"))
+    Keys(shortcut: Shortcut("Enter", shift: true))
+    Keys(shortcut: Shortcut(""))
+  }
+}
+func shown(text: string) -> Shortcut = Shortcut(text)
+>> type.mismatch 3:27 `"⌘S"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   fix (certain): write `Shortcut("s")`: 3:27 `"⌘S"` -> `Shortcut("s")`
+>> type.mismatch 4:27 `"Ctrl+Shift+Z"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   fix (certain): write `Shortcut("z", shift: true)`: 4:27 `"Ctrl+Shift+Z"` -> `Shortcut("z", shift: true)`
+>> type.mismatch 5:26 `"N"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   fix (certain): write `Shortcut.types("n")`: 5:26 `"N"` -> `Shortcut.types("n")`
+>> type.mismatch 6:29 `"F5"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   fix (certain): write `Shortcut.key(.f5)`: 6:29 `"F5"` -> `Shortcut.key(.f5)`
+>> type.mismatch 7:27 `"Ctrl+Click"`: this is a `string`, and a `Shortcut?` is expected
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>>   note: any other text at the end of a `MenuItem` is its `detail`
+>> shortcut.text 8:29 `"S"`: a shortcut has one small letter, digit or sign
+>>   fix (certain): write `Shortcut("s")`: 8:20 `Shortcut("S")` -> `Shortcut("s")`
+>> shortcut.text 9:29 `"Ctrl+Shift+Z"`: a shortcut has one small letter, digit or sign
+>>   fix (certain): write `Shortcut("z", shift: true)`: 9:20 `Shortcut("Ctrl+Shift+Z")` -> `Shortcut("z", shift: true)`
+>> shortcut.text 11:35 `"N"`: a shortcut has one small letter, digit or sign
+>>   fix (certain): write `Shortcut.types("n")`: 11:20 `Shortcut.types("N")` -> `Shortcut.types("n")`
+>> shortcut.text 13:29 `"Enter"`: a shortcut has one small letter, digit or sign
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+>> shortcut.text 14:29 `""`: a shortcut has one small letter, digit or sign
+>>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+
+## a theme that only brings tokens
+theme Brand { color { sea = #0000ff } }
+theme Loose { color { accent = #0000ff } }
+export component Page { Box(background: color.sea, width: 10px, height: 10px) }
+>> warning name.unused 2:7 `Loose`: nothing in this module uses the theme `Loose`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
+>>   fix (likely): export it: 2:1 `` -> `export `
+
+## a theme that brings tokens for a program
+theme Brand { color { sea = #0000ff } }
+theme Loose { color { accent = #0000ff } }
+component Page { Box(background: color.sea, width: 10px, height: 10px) }
+app Main { theme = Base; window Main { Page() } }
+>> warning name.unused 2:7 `Loose`: nothing in this program uses the theme `Loose`
+>>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
+
+## percentages beside lengths
+component Card {
+  property share: float = 1.0
+  computed less = self.width - 50%
+  computed is_half = self.width == 50%
+  computed more = share > 50%
+  computed sum = 100px + 20
+  Text("$less $is_half $more $sum", width: .fill)
+}
+>> type.operator 3:19 `self.width - 50%`: `-` doesn't work between a `px` and a `Ratio`
+>>   note: a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`
+>> type.operator 4:22 `self.width == 50%`: `==` can't compare a `px` with a `Ratio`
+>>   note: a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`
+>> type.operator 6:18 `100px + 20`: `+` doesn't work between a `px` and a number
+>>   fix (likely): give the number the unit `px`: 6:28 `` -> `px`

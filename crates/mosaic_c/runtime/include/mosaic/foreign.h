@@ -38,9 +38,12 @@ void mos_foreign_end(void); // at the end of the program: closes all that are op
 const char *mos_foreign_text(mos_str s, mos_at at); // for C, with a zero at its end: stops when there is one in it
 bool mos_foreign_char(uint32_t c); // whether it is a character
 mos_str mos_foreign_string(const char *text); // null when it isn't UTF-8
+bool mos_foreign_is_text(const char *text); // whether it is one: not null, and UTF-8
 
 // "the foreign function `open` gave null, which isn't a `Database`"
 MOS_NORETURN MOS_COLD void mos_stop_result(const char *function, const char *value, const char *type, mos_at at);
+// The same for a message that has several parts.
+MOS_NORETURN MOS_COLD void mos_stop_parts(const char *code, const char *const *parts, size_t count, mos_at at);
 
 // Rust and JavaScript -------------------------------------------------------------------------------------------------
 // Arguments and results cross the border packed: one after the other in a block of bytes, without gaps, in the byte order of the processor.

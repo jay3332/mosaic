@@ -1,24 +1,28 @@
 // Runs generated programs in Chromium.
 // `node run.mjs tests <folder> [part of a name]`: every test of a program that was built with `Entry::Tests`, each in a page of its own.
+// `node run.mjs logs <folder>...`: the same for many programs, and gives everything as JSON: `[folder, [[name, error or null, printed lines], ...]]`, a line for each.
 // `node run.mjs open <folder>...`: opens programs, and says what their consoles do. With `PICTURES=<folder>` it takes a picture of each.
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { createReadStream, existsSync, mkdirSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const KINDS = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm',
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm',
 };
 
-/** A server for one folder, whose pages for places are all the first one. */
+/** A server for one folder. A place without a file gets the first page. */
 export const serve = async folder => {
   const root = resolve(folder), server = createServer((request, answer) => {
     const path = decodeURIComponent(request.url.split('?')[0]);
     if (path === '/tests') return answer.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><body style="margin:0">');
     let file = resolve(join(root, path));
     if (file !== root && !file.startsWith(root + sep)) return answer.writeHead(403).end();
-    if (path.endsWith('/') || !existsSync(file) && !extname(path)) file = join(root, 'index.html');
+    const isFolder = file !== root && existsSync(file) && statSync(file).isDirectory();
+    if (isFolder && !path.endsWith('/')) return answer.writeHead(301, { location: path + '/' }).end();
+    if (isFolder) file = join(file, 'index.html');
+    else if (path.endsWith('/') || !existsSync(file) && !extname(path)) file = join(root, 'index.html');
     if (!existsSync(file)) return answer.writeHead(404).end();
     answer.writeHead(200, { 'content-type': KINDS[extname(file)] || 'application/octet-stream' });
     createReadStream(file).pipe(answer);
@@ -38,7 +42,7 @@ export const open = async (browser, address, options) => {
   return { page, problems };
 };
 
-/** Runs the tests with these numbers, one after the other in one page, each in a frame of its own. Gives a list of `[name, error or nothing]`. */
+/** Runs the tests with these numbers, one after the other in one page, each in a frame of its own. Gives a list of `[name, error or nothing, printed lines]`. */
 export const runTests = async (browser, address, part = '') => {
   const { page, problems } = await open(browser, address, { viewport: { width: 1280, height: 800 } }), results = [];
   await page.goto(address + '/tests');
@@ -52,18 +56,20 @@ export const runTests = async (browser, address, part = '') => {
   for (const [i, name] of names.entries()) {
     if (!name.includes(part)) continue;
     problems.length = 0;
-    const error = await page.evaluate(async i => {
+    const [error, printed] = await page.evaluate(async i => {
       document.body.textContent = '';
       const frame = document.createElement('iframe');
       frame.src = '/';
       frame.style.cssText = 'position:fixed;top:0;left:0;border:0;width:1280px;height:800px';
       await new Promise(done => { frame.onload = done; document.body.append(frame) });
-      const { tests, runTest } = frame.contentWindow.program, [, test, given] = tests[i];
+      const { program: { tests, runTest }, console } = frame.contentWindow, [, test, given] = tests[i], printed = [];
+      console.log = text => { printed.push(text) };
       const late = new Promise(done => setTimeout(done, 20000, 'it takes longer than 20 seconds'));
       const ended = runTest(test, given).then(() => null, error => String(error?.stack || error).replaceAll(location.origin, '').split('\n').slice(0, 8).join('\n    '));
-      return Promise.race([ended, late]);
-    }, i).catch(error => String(error));
-    results.push([name, error || problems.join('\n') || null]);
+      return [await Promise.race([ended, late]), printed];
+    }, i).catch(error => [String(error), []]);
+    results.push([name, error || problems.join('\n') || null, printed]);
+    if (error && process.env.SHOW) console.log(await page.frames().at(-1).evaluate(() => document.body.innerText).catch(String));
   }
   await page.close();
   return results;
@@ -76,6 +82,10 @@ const main = async ([what, ...args]) => {
     const [folder, part] = args, { address, close } = await serve(folder), results = await runTests(browser, address, part);
     for (const [name, error] of results) if (error) failures++, console.log(`FAILED ${name}\n    ${error}`);
     console.log(`${results.length - failures} of ${results.length} tests`);
+    close();
+  } else if (what === 'logs') for (const folder of args) {
+    const { address, close } = await serve(folder);
+    console.log(JSON.stringify([folder, await runTests(browser, address)]));
     close();
   } else if (what === 'open') for (const folder of args) {
     const { address, close } = await serve(folder), { page, problems } = await open(browser, address, { viewport: { width: 900, height: 700 } });
@@ -91,7 +101,7 @@ const main = async ([what, ...args]) => {
     await page.close();
     close();
   } else {
-    console.log('node run.mjs tests <folder> [part of a name], or node run.mjs open <folder>...');
+    console.log('node run.mjs tests <folder> [part of a name], node run.mjs logs <folder>..., or node run.mjs open <folder>...');
     failures = 1;
   }
   await browser.close();

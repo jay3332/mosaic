@@ -107,7 +107,7 @@ impl Play {
             "format" => self.format(text("file")?),
             "outline" => self.outline(text("file")?),
             "explain" => explain::explain(text("code")?.unwrap_or_default()).map(|e| e.json()),
-            "compile" => Ok(self.compile(flag("dev")?, text("run")?)),
+            "compile" => Ok(self.compile(flag("dev")?, text("run")?, text("component")?)),
             #[cfg(feature = "show")]
             "show" => self.show(request),
             #[cfg(feature = "show")]
@@ -164,6 +164,7 @@ impl Play {
         let done = FixReport {
             fixes,
             rest: rest.clone(),
+            limit: usize::MAX,
         };
         let mut answer = done.json();
         if let Some(list) = field(&mut answer, "diagnostics") {

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncBody, FuncId, Program, ServiceId, TokenId};
+use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncId, Program, ServiceId, TokenId};
 
 use super::plan::{LayerPiece, On, Piece, Plan, Provides, UsePiece};
 use super::reads::{self, Reads};
@@ -111,6 +111,7 @@ pub(crate) fn each_shown(cx: &Cx, plan: &Plan, look: &mut dyn FnMut(&Reads)) {
         in_frame(cx, plan, at, &frame.views, look);
     }
     if let mosaic_ir::CompKind::Layout(func) | mosaic_ir::CompKind::Draw(func) = plan.comp.kind {
+        let func = super::pixel::looks_with(plan.comp, func);
         look(&reads::of_func(cx.program, plan.id, func));
     }
     if matches!(plan.comp.kind, mosaic_ir::CompKind::Platform(_)) {

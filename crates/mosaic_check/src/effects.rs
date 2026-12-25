@@ -6,7 +6,7 @@
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{FuncId, TokenId};
+use mosaic_ir::{FuncBody, FuncId, TokenId, TypeTable};
 
 use crate::checker::Checker;
 use crate::comps::Sort;
@@ -49,6 +49,8 @@ pub(crate) enum EffectKind {
     Token(TokenId),
     /// Changes a variable of the function itself.
     Local,
+    /// Waits where nothing can wait, which was reported. Other effects would only repeat it.
+    Refused,
 }
 
 impl EffectKind {
@@ -285,6 +287,15 @@ impl<'a> Checker<'a> {
             );
             match passed.directly_to {
                 Some(to) if !does[to.0 as usize].effects => continue,
+                // It runs during a call that is an effect itself, and foreign objects can only be read with foreign functions.
+                Some(to) if self.is_foreign(to) && self.only_asks_foreign(passed.func, does) => {
+                    continue;
+                }
+                Some(to) if self.is_foreign(to) => {
+                    diagnostic = diagnostic.note(
+                        "a lambda for foreign code can call foreign functions without `needs`, and do nothing else",
+                    );
+                }
                 Some(to) => {
                     diagnostic = diagnostic.note(format!(
                         "`{}` has effects itself, so nobody could tell when those of the lambda happen",
@@ -302,6 +313,41 @@ impl<'a> Checker<'a> {
             }
             self.report(diagnostic);
         }
+    }
+
+    fn is_foreign(&self, func: FuncId) -> bool {
+        matches!(self.funcs[func].owner, Owner::Extern(_))
+    }
+
+    /// Whether calls of foreign functions are the only effects of a function. Those with `needs` reach something outside of the program.
+    fn only_asks_foreign(&self, func: FuncId, does: &[Does]) -> bool {
+        let mut seen = vec![func];
+        let mut at = 0;
+        while let Some(&func) = seen.get(at) {
+            at += 1;
+            for effect in &self.funcs[func].effects {
+                if !self.is_effect(effect, does) {
+                    continue;
+                }
+                let Some(called) = effect.kind.calls() else {
+                    return false;
+                };
+                let info = &self.funcs[called];
+                match info.owner {
+                    Owner::Extern(_) if info.needs.is_none() => {}
+                    Owner::Module | Owner::Extend(_) | Owner::Component(_) | Owner::Made
+                        if !info.effects.is_empty() =>
+                    {
+                        if !seen.contains(&called) {
+                            seen.push(called);
+                        }
+                    }
+                    // Services change what is outside of the lambda, and nobody knows what stands behind a trait.
+                    _ => return false,
+                }
+            }
+        }
+        true
     }
 
     /// The chain of calls that leads from a function to an effect: `` `save` calls `store`, which waits ``.
@@ -435,6 +481,16 @@ impl<'a> Checker<'a> {
         };
         let diagnostic = Diagnostic::error("effect.not_pure", effect.span, message);
         match effect.kind {
+            EffectKind::Call(func)
+                if matches!(self.program.funcs[func].body, FuncBody::Extern(..))
+                    && self.program.funcs[func].ret != TypeTable::VOID
+                    && self.is_own_sync(func) =>
+            {
+                let name = self.func_name(func);
+                diagnostic.note(format!(
+                    "if all that `{name}` does is to compute its result, it is a `pure func`"
+                ))
+            }
             EffectKind::Call(func) | EffectKind::Closure(func)
                 if !self.funcs[func].effects.is_empty() =>
             {
@@ -445,6 +501,12 @@ impl<'a> Checker<'a> {
             }
             _ => diagnostic,
         }
+    }
+
+    /// Whether a function of this package gives its result at once.
+    fn is_own_sync(&self, func: FuncId) -> bool {
+        let ast = self.funcs[func].source.func();
+        ast.is_some_and(|ast| !ast.is_async && !self.project.is_std(ast.name.span.file))
     }
 
     /// All calls of a function, with those in its lambdas.
@@ -476,10 +538,12 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for need in self.funcs[*func].needs.clone().unwrap_or_default() {
+                let own = self.funcs[id].needs.as_mut();
                 if need.what == Needed::Error {
+                    // It may be any of them.
+                    own.into_iter().flatten().for_each(|own| own.used = true);
                     continue;
                 }
-                let own = self.funcs[id].needs.as_mut();
                 let own = own.and_then(|n| n.iter_mut().find(|o| o.what == need.what));
                 if let Some(own) = own {
                     own.used = true;
@@ -538,6 +602,10 @@ impl<'a> Checker<'a> {
                 FixStatus::Certain,
                 format!("add {what} to `needs`"),
                 vec![edit],
+            );
+        } else if matches!(self.funcs[id].source, Source::Value(_)) {
+            diagnostic = diagnostic.note(
+                "a `computed` value has no `needs`; a `func` can say that it needs something",
             );
         }
         self.report(diagnostic);
@@ -659,5 +727,6 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
         EffectKind::Token(_) => "uses a token",
         EffectKind::Call(_) | EffectKind::Closure(_) => "calls a function",
         EffectKind::Local => "changes a variable",
+        EffectKind::Refused => "waits where nothing can wait",
     }
 }

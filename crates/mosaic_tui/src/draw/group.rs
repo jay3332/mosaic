@@ -1,9 +1,10 @@
-//! Groups that are painted as one, and then shown with an opacity.
+//! Groups that are painted as one, and then shown with an opacity or combined with what is behind them.
 
+use mosaic_abi::Blend;
 use mosaic_paint::IRect;
 
 use super::Drawer;
-use crate::color::{OWN, mix};
+use crate::color::{OWN, combine, mix};
 use crate::grid::{Cell, attr, text};
 
 /// What was there before.
@@ -11,6 +12,7 @@ pub(super) struct Group {
     area: IRect,
     /// 0 to 255.
     opacity: u32,
+    blend: Blend,
     cells: Vec<Cell>,
 }
 
@@ -24,7 +26,7 @@ const COVERS: u32 = 216;
 const FAINT: u32 = 160;
 
 impl Drawer<'_> {
-    pub(super) fn open_group(&mut self, area: IRect, opacity: f32) {
+    pub(super) fn open_group(&mut self, area: IRect, opacity: f32, blend: Blend) {
         let mut area = area.intersect(&self.grid.bounds());
         if area.is_empty() {
             area = IRect::default();
@@ -37,6 +39,7 @@ impl Drawer<'_> {
         self.groups.push(Group {
             area,
             opacity: (opacity.clamp(0.0, 1.0) * 255.0).round() as u32,
+            blend,
             cells,
         });
     }
@@ -57,6 +60,12 @@ impl Drawer<'_> {
         };
         for (y, below) in (area.top..area.bottom).zip(group.cells.chunks(width)) {
             let row = self.grid.row_mut(y, area.left, area.right);
+            if group.blend != Blend::Normal {
+                for (old, new) in below.iter().zip(row).filter(|(old, new)| old != new) {
+                    *new = combined(old, new, &group, (look.fg, look.bg));
+                }
+                continue;
+            }
             let is_rest = |row: &[Cell], x: usize| row.get(x).is_some_and(|c| c.text == text::REST);
             let mut x = 0;
             while x < width {
@@ -86,6 +95,39 @@ impl Drawer<'_> {
                 }
             }
         }
+    }
+}
+
+/// What a group that isn't just in front makes of a cell. A color that lies over letters colors them too.
+fn combined(old: &Cell, new: &Cell, group: &Group, own: (u32, u32)) -> Cell {
+    let bg = |cell: &Cell| if cell.bg == OWN { own.1 } else { cell.bg };
+    let fg = |cell: &Cell| if cell.fg == OWN { own.0 } else { cell.fg };
+    let both = |below: u32, above: u32| {
+        let color = combine(group.blend, below, above);
+        mix(below, color, group.opacity)
+    };
+    let is_same = old.bg == new.bg;
+    let behind = if is_same {
+        old.bg
+    } else {
+        both(bg(old), bg(new))
+    };
+    if new.text != text::BLANK || new.attrs & attr::SHOWN != 0 {
+        return Cell {
+            bg: behind,
+            fg: both(bg(old), fg(new)),
+            ..*new
+        };
+    }
+    let is_blank = old.text == text::BLANK && old.attrs & attr::SHOWN == 0;
+    Cell {
+        bg: behind,
+        fg: if is_same || is_blank {
+            old.fg
+        } else {
+            both(fg(old), bg(new))
+        },
+        ..*old
     }
 }
 

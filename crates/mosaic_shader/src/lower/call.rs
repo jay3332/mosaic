@@ -7,7 +7,8 @@ use super::body::{Body, Known, Val};
 use super::expr::{known_float, with_all_digits};
 use crate::shape::Shape;
 
-/// Functions of the standard library that are written for 64 bits. Graphics cards have their own.
+/// Functions of the standard library that are written for 64 bits. Graphics cards have their own. The optimizer leaves them alone, by
+/// [`intrinsics::ON_CARDS`].
 const NATIVE: &[(&str, &str)] = &[
     ("float.sin", "mo_sin"),
     ("float.cos", "mo_cos"),
@@ -222,5 +223,20 @@ impl<'a> Body<'a, '_> {
                 "Shaders have numbers, `bool`, `Color`, structs and tuples of these, and lists of a fixed length.",
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NATIVE, intrinsics};
+
+    #[test]
+    fn the_optimizer_knows_the_same_functions() {
+        assert!(
+            NATIVE
+                .iter()
+                .map(|(name, _)| name)
+                .eq(&intrinsics::ON_CARDS)
+        );
     }
 }

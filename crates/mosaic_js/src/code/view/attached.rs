@@ -2,7 +2,7 @@
 //! components, made by a function that also gets the element: `(up, el, …properties, …events) => instance`.
 
 use mosaic_abi::{EventId, PropId};
-use mosaic_base::Span;
+use mosaic_base::{Span, Symbol};
 use mosaic_ir::style::Style;
 use mosaic_ir::{CellId, CompId, CompKind, CompUse, FuncId, Handler, HandlerEvent};
 
@@ -24,6 +24,12 @@ impl<'p> Gen<'p> {
 
     /// Makes the instance of something that belongs to an element.
     pub(super) fn attach(&mut self, usage: &'p CompUse, node: &NodeRef, style: Option<&Style>) {
+        if let CompKind::Platform(impls) = &self.program.comps[usage.comp].kind
+            && (self.options.entry == crate::Entry::Tests || class_for_web(impls).is_none())
+        {
+            // An empty box with its label.
+            return;
+        }
         self.frame().is_owner = true;
         let call = self.use_values(usage);
         let maker = self.component_maker(usage.comp);
@@ -89,9 +95,13 @@ impl<'p> Gen<'p> {
                 let fixed = fixed.expect("it was made");
                 self.again(o, "arranging", vec![el.into(), fixed.into()], *func);
             }
-            CompKind::Draw(func) => self.again(o, "drawing", vec![el.into()], *func),
-            CompKind::Platform(_) => {
-                self.missing("a platform view");
+            CompKind::Draw(func) => match program.comps[comp].pixel {
+                Some(pixel) => self.shading(o, el, comp, pixel),
+                None => self.again(o, "drawing", vec![el.into()], *func),
+            },
+            CompKind::Platform(impls) => {
+                let class = class_for_web(impls).expect("others have no instance");
+                self.platform_view(o, el, comp, class);
             }
             CompKind::View | CompKind::Service => unreachable!("those have a maker of their own"),
         }
@@ -103,11 +113,36 @@ impl<'p> Gen<'p> {
         js::Func::arrow(params, stmts)
     }
 
+    /// `o._u = platformView(o, el, "MapView", package.default, give, events)`
+    fn platform_view(&mut self, o: Var, el: Var, comp: CompId, class: &str) {
+        let of = &self.program.comps[comp];
+        let class = self.foreign_class(class);
+        let give = self.given_properties(comp);
+        let events = self.foreign_events(comp);
+        let name = js::Expr::str(of.name.as_str());
+        let args = vec![o.into(), el.into(), name, class, give, events];
+        let made = self.call("platformView", args, Span::default());
+        let set = js::Expr::assign(Self::member(o, "_u"), made);
+        self.declare_functions();
+        self.out.push(Stmt::expr(set));
+    }
+
     /// `const again = drawing(el, paint)`, which runs again when a cell that `paint` reads has changed.
     fn again(&mut self, o: Var, function: &'static str, mut args: Vec<js::Expr>, func: FuncId) {
         let paint = self.member_func(func).expect("a function of the instance");
         self.declare_functions();
         args.push(paint.into());
+        self.paints_again(o, function, args, func);
+    }
+
+    /// The same for a function with these arguments.
+    pub(in crate::code) fn paints_again(
+        &mut self,
+        o: Var,
+        function: &'static str,
+        args: Vec<js::Expr>,
+        func: FuncId,
+    ) {
         let bits = self.bits_of_function(func);
         let made = self.call(function, args, self.program.funcs[func].span);
         if bits == 0 {
@@ -233,6 +268,11 @@ impl<'p> Gen<'p> {
         }
         self.views.can_claim |= claimed;
     }
+}
+
+/// The class that implements a platform view in a browser.
+fn class_for_web(impls: &[(Symbol, String)]) -> Option<&str> {
+    (impls.iter()).find_map(|(target, class)| (*target == "web").then_some(class.as_str()))
 }
 
 /// Which sides of a `layout` have a size of their own: 1 for the width, 2 for the height.

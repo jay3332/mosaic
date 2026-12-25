@@ -1,6 +1,7 @@
 //! What graphics cards have in common.
 
 use std::num::NonZeroU32;
+use std::rc::Rc;
 
 use crate::Shader;
 
@@ -30,8 +31,8 @@ pub(crate) enum Trouble {
 pub(crate) struct Answer {
     /// The least position of an item that stopped.
     pub stopped: Option<usize>,
-    /// What was read. If an item stopped, the word that says why.
-    pub words: Vec<u32>,
+    /// What was read. If an item stopped, the word that says why. This is what lists have here, so that nothing is copied twice.
+    pub words: Rc<[u32]>,
     /// How long the card worked on it, in nanoseconds, if it knows.
     pub time: Option<f64>,
 }
@@ -84,7 +85,8 @@ pub(crate) trait Card {
     /// Starts to bring a buffer here.
     fn read(&mut self, buffer: Buffer) -> Result<Ticket, Trouble>;
 
-    /// Whether something is done. Waits for it if `wait` is set, where that is possible. A ticket is gone when it has been answered.
+    /// Whether something is done. Waits for it if `wait` is set, where that is possible, but maybe not until it is done. A ticket is gone when it has
+    /// been answered.
     fn answer(&mut self, ticket: Ticket, wait: bool) -> Result<Option<Answer>, Trouble>;
 
     /// Nobody will ask for this any more.

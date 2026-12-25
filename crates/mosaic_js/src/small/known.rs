@@ -15,12 +15,12 @@ struct Made {
     parts: Vec<(Name, Expr)>,
 }
 
-fn is_tag(name: Name) -> bool {
+pub(super) fn is_tag(name: Name) -> bool {
     name.text.as_str() == "_tag"
 }
 
 /// `{_tag: 0, …}`
-fn tag_of(e: &Expr) -> Option<f64> {
+pub(super) fn tag_of(e: &Expr) -> Option<f64> {
     let Expr::Object(props) = e else {
         return None;
     };
@@ -68,7 +68,10 @@ pub fn take_apart(stmts: &mut Vec<Stmt>, counts: &mut Counts, vars: &mut Vars) -
     let mut changed = Vec::new();
     let mut i = 0;
     while i + 1 < stmts.len() {
-        if let Some(tag) = has_known(&stmts[i..], counts) {
+        if let Some(tag) = has_known(&stmts[i..], counts)
+            && let Some((var, _)) = constant(&stmts[i], counts)
+            && (stmts[..i].iter()).all(|s| Mentions::count(var, s).0 == 0)
+        {
             split(stmts, i, tag, counts, vars);
             changed.push(i);
         }

@@ -123,6 +123,12 @@ pub(crate) fn plan<'p>(
         spot_of,
         ..
     } = builder;
+    let new = names.unique(format!("{name}_new"));
+    for frame in &frames {
+        for part in PARTS {
+            names.reserve(&format!("{}_{part}", frame.name));
+        }
+    }
     let mut given = 0;
     for (cell, of) in comp.cells.iter_enumerated() {
         cells[cell].frame = of.block.map_or(0, |b| frame_of[b]);
@@ -151,7 +157,6 @@ pub(crate) fn plan<'p>(
             cells[cell].set = names.unique(format!("{name}_set_{field}"));
         }
     }
-    let new = names.unique(format!("{name}_new"));
     let mut plan = Plan {
         id,
         comp,
@@ -181,6 +186,76 @@ pub(crate) fn plan<'p>(
     number(cx, &mut plan);
     plan
 }
+
+/// How the names of what belongs to a frame end. Cells can have such names too.
+const PARTS: &[&str] = &[
+    "arrange",
+    "as_view",
+    "at",
+    "call",
+    "calls",
+    "change",
+    "data",
+    "dress",
+    "drop",
+    "drop_fn",
+    "each",
+    "events",
+    "fetch",
+    "fn",
+    "free",
+    "function",
+    "get",
+    "give",
+    "given",
+    "in",
+    "kind",
+    "layer",
+    "leave",
+    "list",
+    "load",
+    "made",
+    "make",
+    "mounted",
+    "nodes",
+    "of",
+    "on",
+    "open",
+    "paint",
+    "pixel",
+    "props",
+    "provided",
+    "read",
+    "remove",
+    "resized",
+    "rules",
+    "run",
+    "same",
+    "seen",
+    "set",
+    "shader",
+    "show",
+    "spread",
+    "start",
+    "started",
+    "tell",
+    "told",
+    "update",
+    "use",
+    "value",
+    "value_change",
+    "value_free",
+    "value_kind",
+    "value_show",
+    "value_visit",
+    "values",
+    "view",
+    "visit",
+    "visit_fn",
+    "visit_value",
+    "waiting",
+    "watch",
+];
 
 /// Where a fact about the window is.
 fn around(name: &str) -> How {
@@ -713,15 +788,8 @@ impl<'p> Builder<'_, '_, 'p> {
                 .any(|a| a.prop == PropId::Lazy && is_true(&a.value.expr));
         if let ([Piece::For(piece)], true) = (children.as_mut_slice(), is_lazy) {
             let body = self.frames[piece.frame].views.as_slice();
-            let is_list = matches!(
-                self.cx
-                    .program
-                    .types
-                    .get(self.cx.layouts.base(piece.iter.expr.ty)),
-                mosaic_ir::Ty::List(_)
-            );
-            piece.lazy = (piece.range.is_some() || is_list)
-                && matches!(body, [Piece::Node(_) | Piece::Comp(_)])
+            // The scene counts one view for each item. Without a word from here it lays out all views that are there.
+            piece.lazy = matches!(body, [Piece::Node(_) | Piece::Comp(_)])
                 && self.frames[piece.frame].yields == Yield::One;
         }
         NodePiece {

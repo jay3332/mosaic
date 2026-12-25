@@ -72,11 +72,6 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
     }
 
     /// `head { … }`, or on one line when there is only one statement. Nothing when there is none.
-    pub fn block(&mut self, head: &str, write: impl FnOnce(&mut Self)) {
-        let body = self.aside(1, write);
-        self.braces(head, &body);
-    }
-
     pub fn braces(&mut self, head: &str, body: &str) {
         if body.is_empty() {
             return;
@@ -252,6 +247,9 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
 
 /// The opposite of a condition.
 pub(super) fn not(cond: &str) -> String {
+    if let "true" | "false" = cond {
+        return (cond == "false").to_string();
+    }
     let is_simple = !cond.contains(" && ") && !cond.contains(" || ") && !cond.contains(" ? ");
     if is_simple && cond.matches(" == ").count() == 1 && !cond.starts_with('!') {
         // Calls can have a comparison as an argument.

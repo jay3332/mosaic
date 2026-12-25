@@ -288,13 +288,15 @@ impl<'p> Gen<'p> {
             }
             Ty::Struct(id, _) => {
                 let fields = &self.program.structs[*id].fields;
-                let is_optional = |g: &Self, ty: TyId| matches!(g.types.get(ty), Ty::Optional(_));
-                let has_optional = fields.iter().any(|field| is_optional(self, field.ty));
+                let leaves_out = |g: &Self, field| g.json_forms.leaves_out_none(g.program, field);
+                let has_optional = fields.iter().any(|field| leaves_out(self, field));
                 let mut written = Vec::with_capacity(fields.len());
                 for (i, field) in fields.iter().enumerate() {
                     let value = self.part(x.clone(), ty, i as u32);
                     let name = quoted(&self.named(field.name.as_str()));
-                    if let Ty::Optional(inner) = self.types.get(field.ty) {
+                    if leaves_out(self, field)
+                        && let Ty::Optional(inner) = self.types.get(field.ty)
+                    {
                         let is_there =
                             js::Expr::binary(Binary::Ne, value.clone(), js::Expr::Undefined);
                         let inside = self.inside(value, field.ty);
@@ -501,9 +503,7 @@ impl<'p> Gen<'p> {
                         self.reader(field.ty),
                     ];
                     if let Some(default) = &field.default {
-                        let (mut stmts, value) = self.apart(|g| g.code(None, default, Want::Keep));
-                        stmts.push(Stmt::new(Js::Return(Some(value))));
-                        part.push(js::Func::arrow(Vec::new(), stmts).into());
+                        part.push(self.missing_part(default));
                     } else if matches!(self.types.get(field.ty), Ty::Optional(_)) {
                         part.push(nothing());
                     }
@@ -551,9 +551,11 @@ impl<'p> Gen<'p> {
                     })
                     .collect();
                 let mut parts = Vec::new();
-                for (name, (_, ty)) in names.iter().zip(&case.payload) {
+                for (at, (name, (_, ty))) in names.iter().zip(&case.payload).enumerate() {
                     let mut part = vec![js::Expr::str(name), g.reader(*ty)];
-                    if matches!(g.types.get(*ty), Ty::Optional(_)) {
+                    if let Some(default) = case.default_of(at) {
+                        part.push(g.missing_part(default));
+                    } else if matches!(g.types.get(*ty), Ty::Optional(_)) {
                         part.push(nothing());
                     }
                     parts.push(js::Expr::Array(part));
@@ -565,6 +567,13 @@ impl<'p> Gen<'p> {
         });
         stmts.push(Stmt::new(Js::Return(Some(value))));
         js::Func::arrow(params.to_vec(), stmts).into()
+    }
+
+    /// `() => value`, for a part that isn't there.
+    fn missing_part(&mut self, default: &'p mosaic_ir::Code) -> js::Expr {
+        let (mut stmts, value) = self.apart(|g| g.code(None, default, Want::Keep));
+        stmts.push(Stmt::new(Js::Return(Some(value))));
+        js::Func::arrow(Vec::new(), stmts).into()
     }
 
     /// `const [a, b] = readFields(v, path, […])`

@@ -12,7 +12,7 @@ use mosaic_scene::{NodeId, Scene};
 
 use crate::abi::{App, Frame, Surroundings};
 use crate::images::Images;
-use crate::nodes::{Entry, Nodes, Number, Themed};
+use crate::nodes::{Cx, Entry, Nodes, Number, Themed};
 use crate::ops::Ops;
 use crate::services::Wish;
 use crate::services::clock::{Fake, Random};
@@ -43,7 +43,7 @@ static STATE: Main<RefCell<Option<Runtime>>> = Main::new(RefCell::new(None));
 
 /// A window with what it shows.
 pub(crate) struct Window {
-    /// Made by `Box::into_raw`, and freed when the window is closed.
+    /// Made by `Box::into_raw`. Null when it was freed: then the place can have another window.
     scene: *mut Scene,
     /// The scene, as long as it isn't at work; or what it lends to the program while it waits. Null while nobody may change it.
     now: *mut Scene,
@@ -56,7 +56,8 @@ pub(crate) struct Window {
 
 /// What `focus.to` and `focus.clear` want when the turn is over.
 pub(crate) enum Focus {
-    To(Number, mosaic_scene::Str),
+    /// Inside of this node, among those that this instance has named. All, if it is null.
+    To(Number, Cx, mosaic_scene::Str),
     Clear,
 }
 
@@ -69,6 +70,8 @@ pub(crate) struct Runtime {
     pub ops: Ops,
     /// The time of the platform's clock in ms. It stands still while the program runs.
     pub time: f64,
+    /// The time of the newest frame of any window.
+    pub last_frame: f64,
     /// The same as a time since 1970, once the program has asked for it.
     pub epoch: Option<f64>,
     pub focus: Option<Focus>,
@@ -125,6 +128,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         images: Images::default(),
         ops: Ops::default(),
         time: 0.0,
+        last_frame: 0.0,
         epoch: None,
         focus: None,
         wishes: Vec::new(),
@@ -144,6 +148,21 @@ pub(crate) fn new(app: &'static App) -> Runtime {
 /// Frees everything.
 pub(crate) fn end() {
     drop(STATE.replace(None));
+}
+
+#[cfg(feature = "embed")]
+impl Runtime {
+    /// Frees the scene of a window that is closed. Its place is free for another one.
+    pub fn free_window(&mut self, place: usize) {
+        self.nodes.clear(place as u16);
+        let window = &mut self.windows[place];
+        window.root = 0;
+        window.known = Known::default();
+        window.now = ptr::null_mut();
+        let scene = std::mem::replace(&mut window.scene, ptr::null_mut());
+        // SAFETY: made by `Box::into_raw`. No code of the scene runs, and nobody finds it any more.
+        drop(unsafe { Box::from_raw(scene) });
+    }
 }
 
 impl Window {
@@ -172,6 +191,11 @@ impl Window {
         Some((unsafe { self.now.as_mut() }?, &mut self.known))
     }
 
+    /// Whether this is only a place for one.
+    pub fn is_free(&self) -> bool {
+        self.scene.is_null()
+    }
+
     pub fn is_open(&self) -> bool {
         !self.frame.is_null()
     }
@@ -179,8 +203,10 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        // SAFETY: made by `Box::into_raw`, and nothing uses it any more.
-        drop(unsafe { Box::from_raw(self.scene) });
+        if !self.scene.is_null() {
+            // SAFETY: made by `Box::into_raw`, and nothing uses it any more.
+            drop(unsafe { Box::from_raw(self.scene) });
+        }
     }
 }
 
@@ -313,20 +339,35 @@ impl Runtime {
                 let scenes = self.windows.iter_mut().filter_map(Window::scene);
                 scenes.for_each(|scene| scene.focus(None, false));
             }
-            Some(Focus::To(inside, id)) => {
+            Some(Focus::To(inside, instance, id)) => {
                 let inside = if inside == 0 {
                     let open = self.windows.iter().find(|window| window.is_open());
                     open.map_or(0, |window| window.root)
                 } else {
                     inside
                 };
-                let Some((scene, node)) = self.at(inside) else {
+                let Some((window, node)) = self
+                    .nodes
+                    .get(inside)
+                    .and_then(|entry| Some((entry.window, entry.node?)))
+                else {
                     return;
+                };
+                let nodes = &self.nodes;
+                let Some(scene) = self.windows[usize::from(window)].scene() else {
+                    return;
+                };
+                let is_named = |node: NodeId| {
+                    let entry = nodes
+                        .number(window, node)
+                        .and_then(|number| nodes.get(number));
+                    let mut named = entry.iter().filter_map(|entry| entry.more.as_ref());
+                    instance.is_null() || named.any(|more| more.named.contains(&instance))
                 };
                 let id = mosaic_scene::Value::Str(id);
                 let mut work = vec![node];
                 while let Some(node) = work.pop() {
-                    if scene.prop(node, mosaic_abi::PropId::Id) == id {
+                    if scene.prop(node, mosaic_abi::PropId::Id) == id && is_named(node) {
                         // The first one in it that can have it, if it can't itself.
                         scene.focus(Some(node), true);
                         return;

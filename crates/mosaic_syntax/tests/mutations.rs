@@ -244,8 +244,8 @@ fn damaged(random: &mut Random, sources: &[Source]) -> String {
                 let j = random.below(pieces.len());
                 pieces.swap(i, j);
             }
-            4 | 5 => pieces.insert(i, random.pick(JUNK)),
-            6 => pieces[i] = random.pick(JUNK),
+            4 | 5 => pieces.insert(i, random.pick::<&str>(JUNK)),
+            6 => pieces[i] = random.pick::<&str>(JUNK),
             _ => {
                 let len = 1 + random.below(20);
                 pieces.drain(i..(i + len).min(pieces.len()));
@@ -267,7 +267,7 @@ fn damaged(random: &mut Random, sources: &[Source]) -> String {
 fn soup(random: &mut Random) -> String {
     let mut text = String::new();
     for _ in 0..1 + random.below(60) {
-        text.push_str(random.pick(JUNK));
+        text.push_str(random.pick::<&str>(JUNK));
         if random.below(3) != 0 {
             text.push(' ');
         }

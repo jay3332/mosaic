@@ -11,9 +11,9 @@ let kernel = Kernel::new(&program, func, &[true, false])?;            // a whole
 let why = module.stop(number);                                        // what stopped, and where: `6 / a` in line 3
 ```
 
-Results are those of the interpreter, except for what `src/lib.rs` lists: `float` has 32 bits, and rounding, NaN and numbers below 1.2e-38 are the card's
-own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere. With CUDA, a kernel whose floating-point numbers are all `float32`
-gives the same bits as the interpreter, and `Kernel::exact_with_cuda` says which ones these are.
+Results are those of the interpreter, except for what `src/lib.rs` lists: `float` has 32 bits, and rounding, numbers below 1.2e-38 and whether arithmetic
+gives NaN are the card's own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere. With CUDA, a kernel whose
+floating-point numbers are all `float32` gives the same bits as the interpreter, and `Kernel::exact_with_cuda` says which ones these are.
 
 ## How it works
 
@@ -31,8 +31,12 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 
 | Compiler | What it does | What one sees | What is written here |
 | --- | --- | --- | --- |
-| NVIDIA for OpenGL, driver 580.159.04, and Mesa 26.2.4 | Turns `!(a < b)` into `a >= b` | The wrong branch if one of them is NaN | A form that isn't a negation: `not` in `lower/ops.rs` |
-| The same driver of NVIDIA | Computes `!(a != b)` with 16 bits | 1000.1 is equal to 1000.2 | The same |
+| NVIDIA for OpenGL, driver 580.159.04 | Turns `!(a < b)` into `a >= b`, and `if (a < b) { } else { r = 1; }` into `if (a >= b) { r = 1; }` | The wrong branch if one of them is NaN | `mo_less(a, b)`: see `mo_compared` in `library.txt` |
+| The same | Computes `!(a != b)` with 16 bits | 1000.1 is equal to 1000.2 | The same |
+| NVIDIA for Vulkan, driver 580.159.04, also behind WebGPU | Turns `1.0 - f32(a < b)` into `f32(a >= b)` | 0 and not 1 if one of them is NaN | The same |
+| Mesa 26.2 for OpenGL | Turns `!(a < b)` into `a >= b`, however the negation is written, and `if (a < b) { r = 0; } else { r = 1; }` too | The wrong branch or number if one of them is NaN | The same |
+| Mesa 23.2 for OpenGL | Makes the machine's minimum of `if (b < a) { r = b; } else { r = a; }` | `b` and not NaN if `a` is NaN | The same |
+| `naga` and `tint` for Vulkan | Make a comparison of `a != b` that is false for NaN | `x != x` never finds NaN | `!mo_same(a, b)`, and `mo_is_nan` looks at the bits |
 | NVIDIA for Vulkan, driver 580.159.04 | Crashes with SIGILL if a loop can end at the last 2 to 4 bits of something that the loop around it counts: `for j in 0..<(i & 3)`, or `if j == (i & 7) { break }` | The process that makes the pipeline ends. In Chrome that is the one for all graphics, so WebGPU is lost | A round of the loop around can go to the last number and skip the rest: `repeat` in `lower/stmt.rs` |
 | Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
 | The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |

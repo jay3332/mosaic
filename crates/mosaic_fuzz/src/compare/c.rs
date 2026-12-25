@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use mosaic_base::SourceMap;
-use mosaic_c::driver::{Build, Compiler};
+use mosaic_c::driver::{Build, Compiler, Links};
 use mosaic_c::{File, Options, Target};
 use mosaic_ir::{FuncId, Optimize, Program};
 
@@ -116,6 +116,9 @@ impl C {
 /// tests use it too.
 const RUNNER: &str = include_str!("../../../mosaic_c/tests/common/runner.c");
 
+/// What a program needs of the other part of the runtime.
+const ENGLISH: &str = include_str!("english.c");
+
 /// A scene for the core, which has no shell here.
 const SCENE: [(&str, &str); 4] = [
     (
@@ -160,15 +163,14 @@ impl Batch for C {
         };
         let runner = File {
             name: "runner.c".into(),
-            text: format!("{checked}#define FAKE_SCENE {fake:?}\n{RUNNER}"),
+            text: format!("{checked}#define FAKE_SCENE {fake:?}\n{RUNNER}{ENGLISH}"),
         };
         let build = Build {
             options: &options,
             output: &output,
             extra: &[runner],
             link: &["-lm".to_owned()],
-            include: &[],
-            folders: &[],
+            links: &Links::NONE,
             cache: &self.folder.path().join("cache"),
             program: &self.folder.path().join("program"),
         };

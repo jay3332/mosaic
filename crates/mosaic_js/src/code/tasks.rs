@@ -101,8 +101,10 @@ fn direct(program: &Program, defaults: &Defaults) -> BitSet {
     }
     let mut provided = Provides(BitSet::new());
     walk::walk_program(&mut provided, program);
+    let mut in_tests = provided.0.clone();
     for (service, _) in program.tests.iter().flat_map(|test| &test.services) {
         provided.0.insert(service.index());
+        in_tests.insert(service.index());
     }
     for (service, _) in program.app.iter().flat_map(|app| &app.provides) {
         provided.0.insert(service.index());
@@ -113,11 +115,32 @@ fn direct(program: &Program, defaults: &Defaults) -> BitSet {
             let of = &program.comps[comp];
             of.cells.is_empty() && of.watches.is_empty() && of.mounts.is_empty()
         });
+        // What a test gives in place of a service is also for the default services that use it.
+        let is_direct = is_direct && !uses_any(program, defaults, id, &in_tests);
         if is_direct && !provided.0.contains(id.index()) {
             direct.insert(id.index());
         }
     }
     direct
+}
+
+/// Whether the default of a service uses one of these, also through others.
+fn uses_any(program: &Program, defaults: &Defaults, id: ServiceId, these: &BitSet) -> bool {
+    let mut next = vec![id];
+    let mut seen = BitSet::new();
+    while let Some(id) = next.pop() {
+        if !seen.insert(id.index()) {
+            continue;
+        }
+        let consumes = defaults[id].map(|comp| &program.comps[comp].consumes);
+        for used in consumes.into_iter().flatten() {
+            if these.contains(used.index()) {
+                return true;
+            }
+            next.push(*used);
+        }
+    }
+    false
 }
 
 struct Search<'p> {

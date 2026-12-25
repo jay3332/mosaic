@@ -70,7 +70,7 @@ impl<'a> Checker<'a> {
         &mut self,
         module: ModuleId,
         path: &'a ast::Path,
-    ) -> Option<(CompId, std::rc::Rc<ViewSig>)> {
+    ) -> Option<(CompId, std::sync::Arc<ViewSig>)> {
         let span = path.parts.last()?.span;
         let entry = self.path_entry(path, module, Wanted::Value)?;
         let sig = match entry.def {
@@ -120,6 +120,10 @@ impl<'a> Checker<'a> {
     ) -> Option<Dimension> {
         let found = self.what_changes(module, sig, what);
         let kind = found.as_ref().map(|(kind, _)| kind.clone());
+        if let Some((_, ty)) = found {
+            // Editors want to say what it is.
+            self.index.types.push((what.span, ty));
+        }
         let ty = match found {
             Some((_, ty)) if ty != TypeTable::ERROR => Some(self.list(ty)),
             _ => Some(TypeTable::ERROR),

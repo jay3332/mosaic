@@ -149,6 +149,23 @@ pub(crate) fn head(declaration: &Declaration, style: Style) -> String {
     }
 }
 
+impl Outline<'_> {
+    /// The folder that all files are in, if it is somewhere else than here and its name would stand in front of each of them.
+    fn far_folder(&self) -> Option<&str> {
+        let files = self.files.iter();
+        let mut paths = files.map(|file| self.sources.file(file.file).path.as_str());
+        let first = paths.next()?;
+        let is_far = first.starts_with("..") || std::path::Path::new(first).is_absolute();
+        let mut folder = &first[..first.rfind('/').filter(|_| is_far)? + 1];
+        for path in paths {
+            while !path.starts_with(folder) {
+                folder = &folder[..folder[..folder.len() - 1].rfind('/')? + 1];
+            }
+        }
+        (self.files.len() > 1).then_some(folder)
+    }
+}
+
 impl Answer for Outline<'_> {
     fn text(&self, style: Style) -> String {
         let mut out = style.bold(&printable(&self.name));
@@ -156,7 +173,13 @@ impl Answer for Outline<'_> {
             out.push(' ');
             out.push_str(version);
         }
-        out.push_str(&format!(", {}\n", count(self.files.len(), "file")));
+        let folder = self.far_folder();
+        let place = folder.map(|folder| format!(" in {}", printable(folder)));
+        out.push_str(&format!(
+            ", {}{}\n",
+            count(self.files.len(), "file"),
+            place.unwrap_or_default()
+        ));
         if !self.dependencies.is_empty() {
             let names = self
                 .dependencies
@@ -166,7 +189,8 @@ impl Answer for Outline<'_> {
         }
         for file in &self.files {
             out.push('\n');
-            out.push_str(&printable(&self.sources.file(file.file).path));
+            let path = &self.sources.file(file.file).path;
+            out.push_str(&printable(&path[folder.map_or(0, str::len)..]));
             if !file.docs.is_empty() {
                 out.push_str(&style.dim(&format!("  {}", printable(&file.docs))));
             }
@@ -259,6 +283,18 @@ uses other 0.1.0
   1 test
 "
             )
+        );
+        // A long path isn't repeated for each file.
+        folder.write("src/parts/more.mos", "export const y = 1\n");
+        folder.write("src/parting.mos", "export const z = 1\n");
+        let far = Workspace::open(folder.path()).unwrap();
+        let text = self::outline(&far, None).text(Style::default());
+        assert!(text.contains("\nmain.mos  The start.\n"), "{text}");
+        assert!(text.contains("\nparts/more.mos\n") && text.contains("\nparting.mos\n"));
+        let place = path.strip_suffix("main.mos").unwrap();
+        assert!(
+            text.starts_with(&format!("small 1.2.3, 3 files in {place}\n")),
+            "{text}"
         );
         let json = outline.json();
         assert_eq!(

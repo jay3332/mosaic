@@ -220,12 +220,15 @@ A frame with always one outermost node stores it in `root`. Others leave `root` 
 mos_walk(f, 1);
 uint8_t branch = self->draft ? 1 : 2;
 if (branch != self->if_9) {
+  Row_if_9_leave(self);                     // only if something in it has an `exit` to compute: see below
   Row_if_9_remove(self, true);              // contents last to first; sets if_9 to 0; `nodes` says whether to remove nodes too
   mos_node before = mos_node_after(f, 1);
   if (branch == 1) { … } else { … }         // makes the contents, filled in
   self->if_9 = branch;
 } else { … }                                // updates what depends on `dirty`
 ```
+
+**The `exit` of what leaves** is computed once more right before it goes, because what a handler has just changed may say how. `X_leave(f)`, the member `leave` of the `mos_kind`, sets every slot with an `exit` in the frame again, whether something has changed or not, in the order of the tree: `Row_if_9_leave(self)` for a branch, `mos_each_leave` for a `for`, `mos_frame_leave` for the instance of a component and for what a slot shows. The code above calls it, and `mos_each_update`, `mos_lazy_update` and `mos_slot_change` do so for all that go, before the first of them is removed. A `let` has the value of its function there, not its field, which is as old as the last update. A program that computes no `exit` has none of this.
 
 A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. `on disappear` of nodes in a branch runs in its remove function, after its contents are gone, and only `if (mos_appeared(&self->wait_12))`: a node that never had a layout gets neither `appear` nor `disappear`. `mos_appear` fills that cell when the node is made.
 
@@ -242,7 +245,7 @@ List_Todo_drop(t1);
 
 When the list is the same but items read other cells, `mos_each_changed(&each, dirty, f, pos)` calls `update` of each. Bits of an item's own cells must then differ from those of the frames around it that it reads: the example `rows.c` numbers both together. Without `key`, leave `hash` null and let `same` give true.
 
-`Column(lazy: true)` with a `for` directly in it uses `mos_lazy` and `mos_node_lazy`; only the items that the library asks for exist. An item in which the focus or a press is stays, however far away it is. The range that `X_items` gets covers it too, and `mos_lazy_update` tells the library with `mos_node_exist` which items there are.
+`Column(lazy: true)` with a `for` directly in it uses `mos_lazy` and `mos_node_lazy`; only the items that the library asks for exist. An item in which the focus or a press is stays, however far away it is: `X_items` gets a range for the part that is near and one for each of those. `mos_lazy_update` only keeps items that exist, by their keys and wherever they are now, and tells the library with `mos_node_exist` which ones these are. New ones are made when the library asks for them.
 
 ### Components in it
 
@@ -258,7 +261,7 @@ Events are a table of functions: `static const Row_events App_66_on = {App_66_to
 
 ### Services, contexts, the window
 
-A service is an instance without nodes, made at first use (`todos_use`), registered with `mos_global_add`, and a `mos_source`. Its kind has `tell` (some cells may have changed) and `spread` (which really did, after computing). A consumer keeps the frame, has a `mos_link`, and a table that says which of its bits each cell of the source means. Provided values are found with `mos_provided(up, pos, id)`, through `provided` of the kinds above; facts of the window with `mos_around_of`, which gives an owner: `X_drop` ends it with `mos_around_drop`. `tests/views.c` has a context that depends on another.
+A service is an instance without nodes, made at first use (`todos_use`), and a `mos_source`. When it is complete, `todos_use` ends with `mos_global_add`: only then it takes its place in the tree, after the services that it uses and before the windows. The checker makes sure that no service needs itself to be made. Where it can't know, as with those that a test gives, `todos_use` notes that it has started, and stops the program with `service.cycle` when it is called again. Its kind has `tell` (some cells may have changed) and `spread` (which really did, after computing). A consumer keeps the frame, has a `mos_link`, and a table that says which of its bits each cell of the source means. Provided values are found with `mos_provided(up, pos, id)`, through `provided` of the kinds above; facts of the window with `mos_around_of`, which gives an owner: `X_drop` ends it with `mos_around_drop`. `tests/views.c` has a context that depends on another.
 
 ### Taking away
 
@@ -331,9 +334,11 @@ A `mos_style` is static data: properties in order of their number, then rules wi
 
 Handlers are tables: `static const mos_handler Row_12_on[] = {{MOS_ON_CLICK, Row_12_click}};` and `mos_node_on(node, Row_12_on, 1, cx)`, where `cx` is the innermost frame whose variables they read. `block.self` of an item is the frame around it. They give true, except key handlers, whose result says whether the key was used.
 
-Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own has the case `MOS_NO_CASE` there, and takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. `color_token`, `font_token` and `focus_token` name `color.text`, `font.body` and `color.focus`, for everything in a window that says nothing else. All of them are the number of the token plus 1, so that 0 is none.
+Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. `color_token`, `font_token` and `focus_token` name `color.text`, `font.body` and `color.focus`, for everything in a window that says nothing else. All of them are the number of the token plus 1, so that 0 is none.
 
-`draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. Both do nothing after removing.
+`draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. It finds only views that belong to this instance, so in a program with it, `mos_node_named(node, self)` follows after making a node that may have an `id`, and after the use of a component whose root view may have one. Both do nothing after removing.
+
+`pixel` of a `draw` becomes a constant `mos_shader`: the texts for graphics cards, and the same function in C, whose text comes from `mosaic_shader` too. The `paint` of such a drawing gathers what the function reads as `float`s, whole numbers and colors as two halves, and calls `mos_canvas_pixels`. The function only gets these numbers and a `mos_sight`, never the instance, because the library calls it after `paint` and on several threads. It doesn't call `mos_stop_…` but says where it stopped.
 
 Code that reads a token, not a style, depends on the theme: it needs the cell `MOS_AROUND_THEME` of `mos_around_of`.
 
@@ -423,8 +428,13 @@ Calls with the same handle run one after the other. A function that isn't async,
 
 **Function values** go to Rust and JavaScript as a `mos_callback *`. The library can keep it, call it on every thread with packed arguments, and must end it. During the call that it was given to and on the thread of the program, it runs at once. Otherwise `mos_work_post` brings the arguments to the program, and it runs in a turn of its own; then it can't give a result, and the program stops with `extern.callback` if it should. `T_called` takes the arguments out of their bytes, checks them, and calls the function.
 
-## 16. Not here
+## 16. Tests and libraries
+
+**`test` blocks.** With `MOS_TESTS` the program has a table of tests instead of windows. `mosaic/test.h` and `src/test.c` run them, and the library built with the feature `test` finds nodes, presses, types and moves the time. Generated code only fills the table.
+
+**Libraries.** With `MOS_LIBRARY` there is no `main`. `mosaic/library.h` has what generated code needs for a component that C holds, a `mos_guest`: a bit for each property that was set, a bit for each that is still needed, and functions that make, update and drop its frame. `mos_guests_do` does what waits, before anything else happens. `mosaic/view.h` is copied into the header of each library, so it includes nothing of the core. `tests/library/use.c` of the generator uses all of it.
+
+## 17. Not here
 
 - An engine for JavaScript.
-- `test` blocks and what `std/core/test.mos` offers (`render`, the clock of tests). The interpreter runs them; `tests/order.c` and `tests/fake_scene.c` show what a build that runs them natively would need.
 - Text that isn't ASCII in `upper`, `lower`, `graphemes` and `is_letter`, colors as people see them, and everything of the scene and platform: the library provides them. `tests/fake_scene.c` has simple ones that aren't right for all languages.

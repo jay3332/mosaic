@@ -1,5 +1,7 @@
 //! Colors: mixing them, and what is left of them in a terminal with few.
 
+use mosaic_abi::Blend;
+
 /// How many colors a terminal has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum Depth {
@@ -48,6 +50,27 @@ pub(crate) fn brightness(color: u32) -> i32 {
     (r * 54 + g * 183 + b * 19) >> 8
 }
 
+/// Two colors that are combined, with the formulas of `mix-blend-mode` in CSS.
+pub(crate) fn combine(how: Blend, below: u32, above: u32) -> u32 {
+    let channel = |below: u32, above: u32| {
+        let product = (below * above + 127) / 255;
+        match how {
+            Blend::Normal => above,
+            Blend::Multiply => product,
+            Blend::Screen => below + above - product,
+            Blend::Overlay if below < 128 => 2 * below * above / 255,
+            Blend::Overlay => 255 - 2 * (255 - below) * (255 - above) / 255,
+            Blend::Darken => below.min(above),
+            Blend::Lighten => below.max(above),
+            Blend::Plus => (below + above).min(255),
+            Blend::Difference => below.abs_diff(above),
+        }
+    };
+    [24, 16, 8].into_iter().fold(0xff, |all, shift| {
+        all | channel(below >> shift & 0xff, above >> shift & 0xff) << shift
+    })
+}
+
 /// Whether light text belongs on a color.
 pub(crate) fn is_dark(color: u32) -> bool {
     brightness(color) < 128
@@ -76,13 +99,18 @@ pub(crate) fn is_faint(line: u32, fill: u32) -> bool {
 /// Whether a color has a hue that a surface doesn't have. That is how things are chosen or marked in most designs, often
 /// with a color that is nearly as bright.
 pub(crate) fn is_tinted(color: u32, surface: u32) -> bool {
+    hue_apart(color, surface) >= 12
+}
+
+/// How different the hues of two colors are, however bright they are.
+pub(crate) fn hue_apart(a: u32, b: u32) -> i32 {
     let hue = |color: u32| {
         let all = channels(color);
         let mean = all.iter().sum::<i32>() / 3;
         all.map(|v| v - mean)
     };
-    let (a, b) = (hue(color), hue(surface));
-    (0..3).any(|n| (a[n] - b[n]).abs() >= 12)
+    let (a, b) = (hue(a), hue(b));
+    (0..3).fold(0, |most, n| most.max((a[n] - b[n]).abs()))
 }
 
 fn is_within(a: u32, b: u32, most: i32) -> bool {
@@ -152,7 +180,7 @@ pub(crate) fn readable(letters: u8, behind: u8) -> u8 {
         (15, 9 | 10 | 12..=14) => letters - 8,
         (7, 9 | 12 | 13) => letters - 8,
         (15, 2 | 6) | (7 | 15, 0 | 1 | 4 | 5 | 8) => letters,
-        (7 | 15, 7 | 15) => 8,
+        (7 | 15, 7) => 8,
         (1 | 4 | 5 | 8, 7 | 10 | 11 | 14 | 15) => letters,
         (8, 8) => 7,
         (1 | 4 | 5 | 8 | 9 | 12 | 13, _) => 15,
@@ -172,6 +200,25 @@ mod tests {
         assert_eq!(mix(0xff00_00ff, 0x0000_ffff, 51), 0xcc00_33ff);
         for a in 0..=255 {
             assert_eq!(mix(0x4080_c0ff, 0x4080_c0ff, a), 0x4080_c0ff);
+        }
+    }
+
+    #[test]
+    fn combining() {
+        let (below, above) = (0x4080_ffff, 0xff80_00ff);
+        let cases = [
+            (Blend::Normal, 0xff80_00ff),
+            (Blend::Multiply, 0x4040_00ff),
+            (Blend::Screen, 0xffc0_ffff),
+            (Blend::Overlay, 0x8081_ffff),
+            (Blend::Darken, 0x4080_00ff),
+            (Blend::Lighten, 0xff80_ffff),
+            (Blend::Plus, 0xffff_ffff),
+            (Blend::Difference, 0xbf00_ffff),
+        ];
+        for (how, color) in cases {
+            let found = combine(how, below, above);
+            assert_eq!(found, color, "{how:?}: {found:08x}");
         }
     }
 

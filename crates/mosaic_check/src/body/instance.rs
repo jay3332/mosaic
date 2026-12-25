@@ -13,6 +13,7 @@ use crate::checker::Checker;
 use crate::comps::{
     CellInfo, CellState, Change, CodeRole, InstanceKind, InstanceName, Noted, Sort,
 };
+use crate::consts::{CONSTANT, SERVICE};
 use crate::decl::{FuncInfo, ModuleId, Need, Needed, Owner, Structural};
 use crate::effects::EffectKind;
 use crate::hash::Set;
@@ -221,7 +222,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether the code belongs to a service.
-    fn is_service(&self) -> bool {
+    pub(super) fn is_service(&self) -> bool {
         self.comp()
             .is_some_and(|c| matches!(self.c.comps[c].sort, Sort::Service(_)))
     }
@@ -334,6 +335,19 @@ impl<'a> Body<'_, 'a> {
         } else {
             all
         }
+    }
+
+    /// Reports `xs ?? []` for something that is loaded, whose `.value` can be `none`.
+    pub(super) fn none_while_loading(&mut self, span: Span, shown: &str) {
+        let message =
+            format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace");
+        let mut diagnostic =
+            Diagnostic::error("type.not_optional", span, message).note(self.how_to_read(span));
+        if self.has_last_value(self.c.text(span)) {
+            let title = "take what was loaded last, or `none`";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, span.at_end(), ".value");
+        }
+        self.report(diagnostic);
     }
 
     /// Whether this is the name of an `async computed`, which has a `.value`.
@@ -533,9 +547,9 @@ impl<'a> Body<'_, 'a> {
         let what = if self.theme.is_some() {
             return true;
         } else if self.is_constant {
-            "a constant has its value before there is a theme"
+            CONSTANT
         } else if self.is_service() {
-            "a service belongs to no place on the screen, so it has no theme"
+            SERVICE
         } else {
             return true;
         };

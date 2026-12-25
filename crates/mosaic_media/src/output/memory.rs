@@ -1,6 +1,7 @@
 //! Sound that goes into memory instead of the air.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,9 @@ pub struct Memory {
     rate: u32,
     /// How long it takes to open.
     opening: Duration,
+    /// When it was made, and how many frames were heard since then.
+    start: Instant,
+    heard: Arc<AtomicU64>,
     parts: Arc<Mutex<Parts>>,
 }
 
@@ -32,6 +36,8 @@ impl Memory {
         Self {
             rate,
             opening: Duration::ZERO,
+            start: Instant::now(),
+            heard: Arc::default(),
             parts: Arc::default(),
         }
     }
@@ -43,6 +49,12 @@ impl Memory {
             opening,
             ..Self::new(rate)
         }
+    }
+
+    /// The time for the sound, which passes only while somebody hears it: for [`How::at`](crate::How::at).
+    pub fn now(&self) -> Instant {
+        let seconds = self.heard.load(Ordering::Acquire) as f64 / f64::from(self.rate.max(1));
+        self.start + Duration::from_secs_f64(seconds)
     }
 
     /// The next frames. While nothing plays, that is silence. It waits for players that are still decoding, but at most for
@@ -68,6 +80,7 @@ impl Memory {
                 }
                 std::thread::sleep(Duration::from_micros(200));
             }
+            self.heard.fetch_add(part.len() as u64, Ordering::Release);
         }
         self.settle(PATIENCE.saturating_sub(start.elapsed()));
         frames

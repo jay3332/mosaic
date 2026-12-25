@@ -1,6 +1,6 @@
 //! What components and everything else that a view can call look like from outside.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -20,6 +20,7 @@ use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::members::Env;
 use crate::shaders::pixel_of;
 use crate::syms::sym;
+use crate::text::is_inside;
 use crate::types::TypeScope;
 
 /// The members that were declared so far, with where.
@@ -49,7 +50,7 @@ impl<'a> Checker<'a> {
                 ItemKind::Gesture(ast) => self.gesture_signature(id, ast, module, def),
                 _ => continue,
             };
-            self.views.insert(id, Rc::new(sig));
+            self.views.insert(id, Arc::new(sig));
         }
         self.service_implementations();
     }
@@ -89,7 +90,7 @@ impl<'a> Checker<'a> {
         ty
     }
 
-    fn event_sig(&mut self, name: Ident, params: &'a [ast::Param], scope: &TypeScope) -> Rc<Sig> {
+    fn event_sig(&mut self, name: Ident, params: &'a [ast::Param], scope: &TypeScope) -> Arc<Sig> {
         let mut sigs: Vec<ParamSig> = Vec::with_capacity(params.len());
         for (i, param) in params.iter().enumerate() {
             let ty = self.declared_type(param, scope, "a parameter");
@@ -136,7 +137,7 @@ impl<'a> Checker<'a> {
                 span,
             });
         }
-        Rc::new(Sig {
+        Arc::new(Sig {
             name: name.name,
             generics: Vec::new(),
             params: sigs,
@@ -182,7 +183,7 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) -> ViewSig {
         if !self.modules[module].is_std {
-            self.modifier_place(ast.name.span, "intrinsic", "the standard library");
+            self.is_reserved(ast.name.span);
         }
         let scope = TypeScope::module(module);
         let target = match NodeKind::from_name(ast.name.name.as_str()) {
@@ -311,7 +312,7 @@ impl<'a> Checker<'a> {
             }
         }
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
-        self.comps[comp].members = Rc::new(names.collect());
+        self.comps[comp].members = Arc::new(names.collect());
         declared
     }
 
@@ -537,19 +538,6 @@ impl<'a> Checker<'a> {
         self.new_cell(comp, cell, info)
     }
 
-    /// Whether a member of an implementation is written in the service and not in the implementation.
-    pub(super) fn is_taken_over(&self, comp: CompId, member: Span) -> bool {
-        let Sort::Service(service) = self.comps[comp].sort else {
-            return false;
-        };
-        let place = self.services[service].place;
-        let is_in = |span: Span| {
-            span.file == member.file && span.start <= member.start && member.end <= span.end
-        };
-        place.ast.name.span != self.program.comps[comp].span
-            && place.ast.members.iter().any(|m| is_in(m.span))
-    }
-
     /// `consume store`
     fn consume(&mut self, comp: CompId, name: Ident, what: Needed, members: &mut Members) {
         if let Some((_, first)) = members.get(&name.name) {
@@ -569,11 +557,16 @@ impl<'a> Checker<'a> {
         });
         if let Some(at) = same
             && self.comps[comp].consumed[at].what == what
-            && self.is_taken_over(comp, self.comps[comp].consumed[at].name.span)
         {
             // An implementation may say again what the service consumes.
-            self.comps[comp].consumed[at].name = name;
-            return;
+            let first = self.comps[comp].consumed[at].name.span;
+            let is_first_taken = self.is_taken_over(comp, first);
+            if is_first_taken {
+                self.comps[comp].consumed[at].name = name;
+            }
+            if is_first_taken != self.is_taken_over(comp, name.span) {
+                return;
+            }
         }
         if let Some(first) = same.map(|at| self.comps[comp].consumed[at].name.span) {
             self.report(
@@ -600,6 +593,16 @@ impl<'a> Checker<'a> {
                 consumes.push(service);
             }
         }
+    }
+
+    /// Whether a member of an implementation stands in the service.
+    pub(super) fn is_taken_over(&self, comp: CompId, name: Span) -> bool {
+        let info = &self.comps[comp];
+        let Sort::Service(id) = info.sort else {
+            return false;
+        };
+        let place = &self.services[id].place;
+        info.def != Some(place.def) && place.ast.members.iter().any(|m| is_inside(name, m.span))
     }
 
     /// A function, `watch` or `mount` of a component needs something, so the component has it too, but only under the name
@@ -712,7 +715,7 @@ impl<'a> Checker<'a> {
             self.comps[comp].used.insert(Symbol::new(wanted));
         }
         let names = members.into_iter().map(|(name, (what, _))| (name, what));
-        self.comps[comp].members = Rc::new(names.collect());
+        self.comps[comp].members = Arc::new(names.collect());
         ViewSig {
             sig: view_sig(ast.name.name, Vec::new(), declared.params),
             prop_defs: declared.prop_defs,
@@ -807,8 +810,8 @@ pub(super) fn view_sig(
     name: Symbol,
     generics: Vec<mosaic_ir::GenericParam>,
     params: Vec<ParamSig>,
-) -> Rc<Sig> {
-    Rc::new(Sig {
+) -> Arc<Sig> {
+    Arc::new(Sig {
         name,
         generics,
         params,

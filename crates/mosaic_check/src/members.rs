@@ -1,6 +1,6 @@
 //! Finding members of types.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, FuncId, GenericParam, StructId, TraitId, Ty, TyId, TypeTable};
@@ -8,8 +8,8 @@ use mosaic_syntax::ast::Ident;
 
 use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
-use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
-use crate::suggest::{Foreign, Use, foreign};
+use crate::decl::{Def, Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
+use crate::suggest::{Foreign, OWN_THEME, Use, foreign};
 use crate::syms::sym;
 use crate::text::{list_of_names, similar};
 
@@ -18,7 +18,7 @@ use crate::text::{list_of_names, similar};
 pub(crate) struct Env {
     pub module: ModuleId,
     /// Type parameters around the code, whose bounds say what they can do.
-    pub generics: Rc<[GenericParam]>,
+    pub generics: Arc<[GenericParam]>,
     /// In a trait, that trait: `Self` has its functions.
     pub this_trait: Option<TraitId>,
 }
@@ -27,7 +27,7 @@ impl Env {
     pub fn module(module: ModuleId) -> Self {
         Self {
             module,
-            generics: Rc::from([]),
+            generics: Arc::from([]),
             this_trait: None,
         }
     }
@@ -215,6 +215,13 @@ impl<'a> Checker<'a> {
         if !self.unify(extend.ty, ty, &mut args) {
             return Err(Unfit::OtherArguments);
         }
+        if self.has_error(self.extends[member.of].ty) {
+            // A part of `extend<T> Cache<Wrong>` that nobody knows could have been the one with `T`.
+            for arg in &mut args {
+                arg.get_or_insert(TypeTable::ERROR);
+            }
+        }
+        let extend = &self.extends[member.of];
         if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
             return Ok(args);
         }
@@ -411,7 +418,11 @@ impl<'a> Checker<'a> {
         needs_value: bool,
         env: &Env,
     ) {
-        if self.has_error(ty) || name.name == Symbol::EMPTY {
+        if self.has_error(ty)
+            || name.name == Symbol::EMPTY
+            || self.homeless.contains(&name.name)
+            || self.may_have_more(ty, env)
+        {
             return;
         }
         let shown = self.show(ty);
@@ -510,18 +521,8 @@ impl<'a> Checker<'a> {
         }
         match self.why_unfit(ty, name.name, values, env) {
             Some(WhyUnfit::Lacks(arg, of)) => {
-                let shown = self.show(arg);
-                let wanted = self.program.traits[of].name;
-                let diagnostic = Diagnostic::error(
-                    "generic.missing",
-                    name.span,
-                    format!(
-                        "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
-                        name.name
-                    ),
-                );
-                let how = self.with_trait(diagnostic, arg, (of, &[]), name.span, env);
-                self.report(how);
+                let diagnostic = self.lacks_trait(name, arg, of, env);
+                self.report(diagnostic);
                 return;
             }
             Some(WhyUnfit::Private(id)) => {
@@ -553,9 +554,25 @@ impl<'a> Checker<'a> {
             )));
             return;
         }
+        // `Color.rgb(0, 0, 0)`
+        if !values && self.is_made_by(ty, name.name) {
+            let text = &self.project.sources.file(name.span.file).text;
+            let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+            let start = text[..name.span.start as usize].trim_end_matches(is_part);
+            let before = Span::new(name.span.file, start.len() as u32, name.span.start);
+            let title = format!("use `{}` alone", name.name);
+            self.report(diagnostic.fix(FixStatus::Certain, title, before, ""));
+            return;
+        }
         let names = self.member_names(ty, values, Written::Dotted, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        let used = if values { Use::Member } else { Use::Constant };
+        let is_tested =
+            shown.starts_with("TestView<") || matches!(shown.as_str(), "Found" | "TestClock");
+        let used = match values {
+            true if is_tested => Use::Tested,
+            true => Use::Member,
+            false => Use::Constant,
+        };
         if let Some(foreign) = foreign(name.name.as_str(), used)
             && has_what_is_written(foreign, &names)
         {
@@ -563,22 +580,18 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note(foreign.hint);
             }
             if let Some(status) = foreign.fix {
-                diagnostic = diagnostic.fix(
-                    status,
-                    format!("use `{}`", foreign.write),
-                    name.span,
-                    foreign.write,
-                );
+                let title = format!("use `{}`", foreign.write);
+                let mut edits = self.renamed(name.span, foreign.write);
+                edits[0].span = self.with_empty_call(ty, name.span, foreign.write, values, env);
+                diagnostic = diagnostic.fix_edits(status, title, edits);
             } else if !foreign.write.is_empty() && foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(format!("in Mosaic, this is `{}`", foreign.write));
             }
         } else if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                format!("use `{better}`"),
-                name.span,
-                better,
-            );
+            let better = better.to_owned();
+            let title = format!("use `{better}`");
+            let whole = self.with_empty_call(ty, name.span, &better, values, env);
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, whole, better);
         } else if !values
             && foreign(name.name.as_str(), used).is_some_and(|f| f.write == "greatest")
             && matches!(self.kind(ty), Ty::Float | Ty::Float32)
@@ -591,12 +604,32 @@ impl<'a> Checker<'a> {
         {
             let (least, greatest) = int.range();
             diagnostic = diagnostic.note(format!("`{shown}` goes from {least} to {greatest}"));
+        } else if shown.starts_with("TestView<") {
+            let how = "a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, \"Add\").click()`";
+            diagnostic = diagnostic.note(how);
+        } else if shown == "Theme" {
+            diagnostic = diagnostic.note(OWN_THEME);
+        } else if matches!(shown.as_str(), "float2" | "float3" | "float4") {
+            let has = "`float2` has the parts `x` and `y`, `float3` also `z`, and `float4` also `w`; each stands alone, as in `float2(v.x, v.y)`";
+            diagnostic = diagnostic.note(has);
         } else if names.is_empty() {
             diagnostic = diagnostic.note(match self.kind(ty) {
                 Ty::Param(_, p) => {
                     format!(
                         "nothing is known about `{p}`, except what a bound says: `{p}: Comparable`"
                     )
+                }
+                // `func wide(v: View) -> bool = v.width >= 44px`
+                _ if shown == "View" && crate::body::is_fact(name.name) => {
+                    "a function that says something about a finished view has a parameter of the type `ViewFacts`, and a `spec` calls it".to_owned()
+                }
+                _ if shown == "View" => {
+                    "a view is only shown; in a `test`, `render` makes one that can be looked at"
+                        .to_owned()
+                }
+                Ty::Tuple(parts) if values => {
+                    let last = parts.len().saturating_sub(1);
+                    format!("the parts of a tuple have numbers, from `.0` to `.{last}`, and `let (a, b) = …` gives them names")
                 }
                 _ => format!(
                     "`{shown}` has no members{}",
@@ -605,6 +638,50 @@ impl<'a> Checker<'a> {
             });
         }
         self.report(diagnostic);
+    }
+
+    /// Whether a function that stands by itself in the library has this name and gives a type.
+    fn is_made_by(&self, ty: TyId, name: Symbol) -> bool {
+        match self.prelude.get(&name).map(|entry| entry.def) {
+            Some(Def::Func(func)) => self.sig(func).ret == ty,
+            _ => false,
+        }
+    }
+
+    /// The place of a name, with the `()` after it if `better`, which is meant, is a value and no function.
+    fn with_empty_call(
+        &mut self,
+        ty: TyId,
+        name: Span,
+        better: &str,
+        values: bool,
+        env: &Env,
+    ) -> Span {
+        let text = &self.project.sources.file(name.file).text;
+        if !text[name.end as usize..].starts_with("()") {
+            return name;
+        }
+        let found = self.members_in_group(ty, Symbol::new(better), values, env);
+        let is_function = |found: &Candidate| match found {
+            Candidate::Member { id, on, .. } => match (self.members[*id].kind, self.kind(*on)) {
+                (MemberKind::Field(at), Ty::Struct(of, _)) => {
+                    let ty = self.program.structs[*of].fields[at as usize].ty;
+                    matches!(self.kind(ty), Ty::Func { .. })
+                }
+                (kind, _) => matches!(
+                    kind,
+                    MemberKind::Func(_) | MemberKind::Mutating(_) | MemberKind::Static(_)
+                ),
+            },
+            Candidate::Trait { .. } | Candidate::With(..) => true,
+            Candidate::AllCases(_) | Candidate::CaseName(..) => false,
+        };
+        let end = if found.iter().any(is_function) {
+            name.end
+        } else {
+            name.end + 2
+        };
+        Span::new(name.file, name.start, end)
     }
 
     /// What to say about `.ok()` and `.error` on a `Result`, which are its cases and not its members.
@@ -665,6 +742,34 @@ impl<'a> Checker<'a> {
             self.value_members(ty, name, env)
         } else {
             self.type_members(TypeOrName::Type(ty), name, env)
+        }
+    }
+
+    /// Says that a function can't be used because the type argument `arg` lacks a trait.
+    fn lacks_trait(&mut self, name: Ident, arg: TyId, of: TraitId, env: &Env) -> Diagnostic {
+        let shown = self.show(arg);
+        let wanted = self.program.traits[of].name;
+        let diagnostic = Diagnostic::error(
+            "generic.missing",
+            name.span,
+            format!(
+                "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
+                name.name
+            ),
+        );
+        self.with_trait(diagnostic, arg, (of, &[]), name.span, env)
+    }
+
+    /// For `items.sorted()`, if only `items.sorted(by: …)` can be used because the items can't be compared.
+    pub fn lacks_without_arguments(
+        &mut self,
+        ty: TyId,
+        name: Ident,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        match self.why_unfit(ty, name.name, true, env) {
+            Some(WhyUnfit::Lacks(arg, of)) => Some(self.lacks_trait(name, arg, of, env)),
+            _ => None,
         }
     }
 

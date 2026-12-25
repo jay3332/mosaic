@@ -401,6 +401,7 @@ impl Lower {
                 name: field.name.name,
                 ty,
                 default: None,
+                has_other_default: false,
                 is_private: field.is_private,
             });
             if let Some(default) = &field.default {
@@ -430,11 +431,12 @@ impl Lower {
             let payload = case
                 .payload
                 .iter()
-                .map(|(name, ty)| (name.map(|name| name.name), self.ty(ty)))
+                .map(|part| (part.name.map(|name| name.name), self.ty(&part.ty)))
                 .collect();
             self.b.program.enums[id].cases.push(Case {
                 name: case.name.name,
                 payload,
+                defaults: Vec::new(),
             });
         }
     }

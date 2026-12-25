@@ -32,7 +32,7 @@ export component Screen {
             Button(
               use Quiet,
               use Small,
-              icon: .chevron_left,
+              icon: .chevron_back,
               offset_x: -space.md,
               on click => leave(parent),
             ) { parent_title }

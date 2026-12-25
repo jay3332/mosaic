@@ -1,0 +1,186 @@
+//! Programs that are large in one way each: long chains, deep nesting, and many of the same. Checking them takes about as long as
+//! a program of that size should, and not the square of it or worse.
+
+mod common;
+
+use std::fmt::Write;
+use std::time::{Duration, Instant};
+
+use common::{check_all, project};
+
+/// No program here takes longer, even without optimization and beside other work. Each takes well below a second otherwise.
+const LIMIT: Duration = Duration::from_secs(10);
+
+/// Checks a program without errors. The warnings say that values are written out, which is fine here.
+fn soon(name: &str, text: &str) {
+    let start = Instant::now();
+    let checked = check_all(&project(text));
+    let took = start.elapsed();
+    let errors: Vec<_> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .collect();
+    assert!(errors.is_empty(), "{name}: {:?}", errors[0]);
+    assert!(took < LIMIT, "{name} took {took:?}");
+}
+
+/// The same with a number in it, again and again.
+fn many(count: usize, each: impl Fn(usize) -> String) -> String {
+    (0..count).map(each).collect()
+}
+
+#[test]
+fn templates() {
+    let mut chain = "template T0 for Box { set pad = space.sm }\n".to_string();
+    for i in 1..1000 {
+        let _ = writeln!(
+            chain,
+            "template T{i} for Box {{ use T{}; set opacity = {}%; when hovered {{ set pad = space.md }} }}",
+            i - 1,
+            i % 100
+        );
+    }
+    chain += "component Page { Box(use T999) { \"a\" } }";
+    soon("a chain of templates", &chain);
+
+    // Written out, this would be 2²⁹ rules.
+    let mut twice = "template T0 for Box { set pad = space.sm }\n".to_string();
+    for i in 1..30 {
+        let before = i - 1;
+        let _ = writeln!(
+            twice,
+            "template T{i} for Box {{ use T{before}; when hovered {{ use T{before} }} }}"
+        );
+    }
+    twice += "component Page { Box(use T29) { \"a\" } }";
+    soon("templates that use another one twice", &twice);
+
+    let uses = many(3000, |i| {
+        format!("  Box(use T({}px)) {{ \"a\" }}\n", i % 50)
+    });
+    let text = format!(
+        "template T(a: px, b: Color = color.accent) for Box {{ set pad = a; set background = b; when hovered {{ set opacity = 50% }} }}\ncomponent Page {{ Column {{\n{uses}}} }}"
+    );
+    soon("one template in many places", &text);
+}
+
+#[test]
+fn types() {
+    let chain = many(3000, |i| {
+        let next = i + 1;
+        format!("struct S{i} {{ a: S{next}, b: S{next}, c: Two<S{next}, S{next}> }}\n")
+    });
+    let end = "struct S3000 { a: int }\nstruct Two<A, B> { a: A, b: B }\n";
+    soon("types that contain each other", &(chain + end));
+
+    let ring = many(3000, |i| {
+        format!("struct S{i} {{ a: S{0}, b: S{0} }}\n", (i + 1) % 3000)
+    });
+    let checked = check_all(&project(&ring));
+    let codes: Vec<_> = checked.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["type.infinite"], "one circle is one mistake");
+}
+
+#[test]
+fn themes() {
+    let tokens = many(2000, |i| {
+        format!("  c{} = color.c{i}.lighter(0.0001)\n", i + 1)
+    });
+    let text = format!(
+        "theme Big {{ color {{ c0 = #112233\n{tokens}}} }}\napp A {{ theme = Big; window Main {{ Box(background: color.c2000) {{ \"a\" }} }} }}"
+    );
+    soon("tokens that need each other", &text);
+
+    let chain = many(200, |i| {
+        format!(
+            "theme E{}: E{i} {{ look {{ hue = {i}.0 }} color {{ mine{i} = color.accent.lighter(0.01) }} }}\n",
+            i + 1
+        )
+    });
+    let text = format!(
+        "theme E0 {{ look {{ hue = 10.0 }} }}\n{chain}app A {{ theme = E200; window Main {{ Text(\"a\") }} }}"
+    );
+    soon("themes that extend each other", &text);
+
+    let themes = many(300, |i| {
+        format!("theme F{i} {{ look {{ hue = {i}.0 }} }}\n")
+    });
+    let uses = many(300, |i| format!("  Box(theme: F{i}) {{ \"a\" }}\n"));
+    let text = format!("{themes}component Page {{ Column {{\n{uses}}} }}");
+    soon("many themes", &text);
+}
+
+#[test]
+fn rules() {
+    let open = many(200, |i| format!("when n > {i} {{ set pad = {}px; ", i % 50));
+    let text = format!(
+        "component Page {{ state n = 0; Box({open}set opacity = 50%{}) {{ \"a\" }} }}",
+        " }".repeat(200)
+    );
+    soon("rules inside of rules", &text);
+
+    let rules = many(600, |i| {
+        format!("  when n > {i} && hovered {{ set pad = {}px }},\n", i % 50)
+    });
+    let text = format!("component Page {{ state n = 0; Box(\n{rules}) {{ \"a\" }} }}");
+    soon("many rules for a view", &text);
+}
+
+#[test]
+fn apps_and_tests() {
+    let routes = many(2000, |i| {
+        format!("  route \"/r{i}/:id/x\" => Page(id: route.id)\n")
+    });
+    let text = format!(
+        "app A {{\n{routes}  window Main {{ Router() }}\n}}\ncomponent Page {{ property id: string; Text(id) }}"
+    );
+    soon("many routes", &text);
+
+    let tests = many(2000, |i| {
+        format!(
+            "test \"t{i}\" {{ let v = render P(); v.find(.button).click(); expect v.text == \"add {i}\" }}\n"
+        )
+    });
+    let text =
+        format!("component P {{ state n = 0; Button(\"add $n\", on click => n += 1) }}\n{tests}");
+    soon("many tests", &text);
+}
+
+#[test]
+fn kernels_and_libraries() {
+    let kernels = many(500, |i| {
+        format!(
+            "kernel k{i}(a: uint8, b: uint8) -> uint8 {{ reference = uint8.clamped(int(a) + int(b) + {i}); impl portable = uint8.clamped(int(b) + int(a) + {i}); verify exhaustive }}\n"
+        )
+    });
+    soon("many kernels", &kernels);
+
+    let funcs = many(3000, |i| {
+        format!("  pure func f{i}(a: string, b: int) -> string\n")
+    });
+    let text = format!(
+        "extern js \"x\" version \"1.0.0\" {{\n{funcs}}}\ncomponent P {{ Text(f0(\"a\", 1)) }}"
+    );
+    soon("many functions of a library", &text);
+}
+
+#[test]
+fn specs_and_states() {
+    let facts = many(500, |i| {
+        format!(
+            "  assert forall a, b in self.children where b.index == a.index + 1 {{ a.right <= b.left + {i}px }}\n"
+        )
+    });
+    let text = format!("component P {{ Row {{ Text(\"a\"); Text(\"b\") }}\n spec {{\n{facts}}} }}");
+    soon("many facts", &text);
+
+    let states = many(300, |i| format!("  state s{i}: S = .a\n"));
+    let buttons = many(300, |i| {
+        format!("    Button(\"${{s{i} == .a}}\", on click => s{i} = .b)\n")
+    });
+    let text = format!(
+        "enum S {{ case a; case b; case c }}\ncomponent P {{\n{states}  Column {{\n{buttons}  }}\n}}"
+    );
+    soon("many states", &text);
+}

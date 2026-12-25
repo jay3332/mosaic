@@ -5,8 +5,8 @@ use std::path::Path;
 use mosaic_ir::Optimize;
 
 use super::compiler::{Compiler, Kind};
-use crate::context::Options;
-use crate::target::{Arch, System};
+use crate::context::{Linked, Options};
+use crate::target::System;
 
 fn texts(all: &[&str]) -> Vec<String> {
     all.iter().map(|text| (*text).to_owned()).collect()
@@ -29,6 +29,8 @@ impl Compiler {
         !options.develop
             && !options.sanitize
             && matches!(options.optimize, Optimize::Speed | Optimize::Size)
+            // Its objects are for the linkers of other people.
+            && options.library != Some(Linked::Static)
             && self.can_link_whole()
     }
 
@@ -96,7 +98,13 @@ impl Compiler {
                 flags.push("-flto".into());
             }
             if matches!(self.target.system, System::Linux { .. } | System::Android) {
-                flags.push("-fPIE".into());
+                // Android loads programs as libraries.
+                let code = if options.library.is_some() || self.target.system == System::Android {
+                    "-fPIC"
+                } else {
+                    "-fPIE"
+                };
+                flags.push(code.into());
             }
         }
         let define = if self.is_msvc() { "/D" } else { "-D" };
@@ -105,6 +113,12 @@ impl Compiler {
         }
         if options.check_core {
             flags.push(format!("{define}MOS_COUNT_BLOCKS"));
+        }
+        if options.tests {
+            flags.push(format!("{define}MOS_TESTS"));
+        }
+        if options.library.is_some() {
+            flags.push(format!("{define}MOS_LIBRARY"));
         }
         flags
     }
@@ -187,6 +201,29 @@ impl Compiler {
         }
     }
 
+    /// What Rust and [`crate::whole`] name for Microsoft's linker, as this compiler takes it: Clang looks for `kernel32.lib` in this folder.
+    pub(super) fn as_link_argument(&self, arg: &str) -> String {
+        let is_name = !arg.contains(['/', '\\', ' ']);
+        match arg.strip_suffix(".lib") {
+            Some(name) if is_name && !self.is_msvc() => format!("-l{name}"),
+            _ if arg.starts_with("/defaultlib:") && !self.is_msvc() => format!("-Wl,{arg}"),
+            _ => arg.to_owned(),
+        }
+    }
+
+    /// The file of a library that becomes a part of programs.
+    pub(super) fn archive(&self, name: &str) -> String {
+        if self.is_msvc() {
+            format!("{name}.lib")
+        } else {
+            format!("lib{name}.a")
+        }
+    }
+
+    pub(super) fn no_warnings(&self) -> &'static str {
+        if self.is_msvc() { "/w" } else { "-w" }
+    }
+
     pub(super) fn link_to(&self, program: &Path) -> Vec<String> {
         let program = program.to_string_lossy();
         if self.is_msvc() {
@@ -202,7 +239,16 @@ impl Compiler {
         if self.is_whole(options) {
             flags.extend(texts(&["-flto", "-Oz"]));
         }
-        flags.push(format!("-Wl,@{}", list.display()));
+        if self.kind == Kind::Zig {
+            // It takes no file with options. The stack is first there already.
+            let list = std::fs::read_to_string(list)
+                .unwrap_or_default()
+                .replace("-z\n", "-z,");
+            let options = list.lines().filter(|option| *option != "--stack-first");
+            flags.extend(options.map(|option| format!("-Wl,{option}")));
+        } else {
+            flags.push(format!("-Wl,@{}", list.display()));
+        }
         if !options.develop {
             flags.push("-Wl,-s".into());
         }
@@ -255,7 +301,10 @@ impl Compiler {
                 {
                     flags.push("-Wl,--icf=all".into());
                 }
-                if matches!(self.target.system, System::Linux { .. } | System::Android) {
+                let is_program = options.library.is_none();
+                if is_program
+                    && matches!(self.target.system, System::Linux { .. } | System::Android)
+                {
                     flags.push("-pie".into());
                 }
                 if self.target.system == (System::Windows { gnu: true }) {
@@ -263,7 +312,7 @@ impl Compiler {
                 }
             }
         }
-        if self.target.arch == Arch::Arm64 && self.target.system == System::Android {
+        if self.target.system == System::Android {
             // Newer phones have larger pages.
             flags.push("-Wl,-z,max-page-size=16384".into());
         }

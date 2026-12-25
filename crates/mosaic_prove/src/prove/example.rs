@@ -10,7 +10,7 @@ use mosaic_solver::{Model, Rational, Term};
 use super::samples::{UsedFont, strings_for, widths_of};
 use super::search::USUAL_HEIGHT;
 use super::{Case, Prover, slack_to_refute};
-use crate::answer::{Fact, Input, Part, Refutation, Shown};
+use crate::answer::{Fact, Input, Part, ROOM, Refutation, Shown};
 use crate::boxes::{Metric, NodeId};
 use crate::exec::{Leaf, Leaves, Machine, optional_name};
 use crate::replay::{Example, Replay};
@@ -218,8 +218,19 @@ impl<'p> Prover<'p> {
         let [width, height] = &replay.example.window;
         let given = &replay.example.given[0];
         let in_window = replay.is_layer();
+        // A root with a width of its own doesn't take what it gets.
+        let own = replay.boxes.first().map(|root| root.width);
+        let is_own = own.is_some_and(|own| (own - given.to_f64()).abs() > 0.1);
+        // Then it often doesn't matter how much that is.
+        let room_matters = is_own && {
+            let mut other = replay.example.clone();
+            other.given[0] = &other.given[0] * &Rational::from(2);
+            other.window[0] = other.given[0].clone().max(other.window[0].clone());
+            self.fails(comp, givens, statement, other).is_err()
+        };
         let sizes = [
-            ("self.width", given, !in_window),
+            ("self.width", given, !in_window && !is_own),
+            (ROOM, given, !in_window && room_matters),
             ("window.width", width, in_window || width != given),
             ("window.height", height, *height != USUAL_HEIGHT.into()),
         ];

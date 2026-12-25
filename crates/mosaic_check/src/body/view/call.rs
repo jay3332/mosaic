@@ -1,6 +1,6 @@
 //! Calls of components.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::{EventId, NodeKind};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -50,6 +50,9 @@ impl<'a> Body<'_, 'a> {
         let mut children = Vec::new();
         let mut arguments = Styling::default();
         let mut ranked = Ranked::default();
+        // It is reported together with what it should be.
+        let binds_other = self.binds_other(&call);
+        call.is_wrong |= binds_other;
         match call.sig.target {
             ViewTarget::Node(_) | ViewTarget::Every => {
                 self.node_values(&mut call, &mut ranked, &mut children, &mut bounds);
@@ -58,7 +61,6 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
-        let binds_other = self.binds_other(&call);
         for value in &call.universal {
             let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
@@ -72,8 +74,6 @@ impl<'a> Body<'_, 'a> {
             let code = self.styled(value.name, raw, value.value, ty);
             self.attrs(value.name, code, &mut ranked);
         }
-        // It was reported together with what it should be.
-        call.is_wrong |= binds_other;
         let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()
@@ -355,6 +355,14 @@ impl<'a> Body<'_, 'a> {
                     brace,
                     format!("`{name}` has no property `children`, so nothing can stand in it"),
                 );
+                let mut slots = call.sig.sig.params.iter();
+                if let Some(slot) = slots.find(|p| self.c.below_optionals(p.ty) == TypeTable::VIEW)
+                {
+                    let slot = slot.name;
+                    diagnostic = diagnostic.note(format!(
+                        "its views are given by name: `{name}({slot}: Text(\"…\"))`; only a property `children: View` gets what stands in braces"
+                    ));
+                }
                 if block.stmts.is_empty() {
                     let space = Span::new(brace.file, call.head_end(), block.span.end);
                     let parens = if call.given.parens.is_some() {
@@ -767,7 +775,7 @@ impl<'a> Body<'_, 'a> {
     /// `Payments(key: "…")`, with the values of its properties.
     pub(super) fn service_values(
         &mut self,
-        sig: &Rc<ViewSig>,
+        sig: &Arc<ViewSig>,
         given: Given<'a>,
     ) -> Vec<(CellId, Code)> {
         self.enter(Ret::Nothing, false);
@@ -779,14 +787,14 @@ impl<'a> Body<'_, 'a> {
             .collect()
     }
 
-    fn service_arguments(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
+    fn service_arguments(&mut self, sig: &Arc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
         if let Some(comp) = sig.comp() {
             self.c.uses_comp(comp);
         }
         let Some(hidden) = self.hidden_properties(sig, given) else {
             return Vec::new();
         };
-        let known = Rc::new(without(&sig.sig, &hidden));
+        let known = Arc::new(without(&sig.sig, &hidden));
         let callee = Callee {
             sig: known.clone(),
             known: Vec::new(),
@@ -807,7 +815,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// An implementation of a service as a value, for tests and the app.
-    pub(in crate::body) fn make_service(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Expr {
+    pub(in crate::body) fn make_service(&mut self, sig: &Arc<ViewSig>, given: Given<'a>) -> Expr {
         let values = self.service_arguments(sig, given);
         let Some(comp) = sig.comp() else {
             return self.error(given.span);

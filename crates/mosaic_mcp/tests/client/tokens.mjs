@@ -9,6 +9,11 @@ import { encode } from 'gpt-tokenizer/encoding/o200k_base';
 import { mosaic, project } from './server.mjs';
 
 const count = (value) => encode(typeof value === 'string' ? value : JSON.stringify(value)).length;
+/** What a picture costs, about: a token for 750 pixels. */
+const picture = (data) => {
+  const file = Buffer.from(data, 'base64');
+  return Math.ceil((file.readUInt32BE(16) * file.readUInt32BE(20)) / 750);
+};
 const show = (tokens, what) => console.log(`${String(tokens).padStart(6)}  ${what}`);
 
 // Another folder, or a small package.
@@ -40,9 +45,14 @@ for (const [name, args] of [
   ['docs', { words: 'tokens' }],
   ['explain', { code: 'type.mismatch' }],
   ['icons', { words: 'delete' }],
+  ['tree', { component: 'Calendar' }],
+  ['render', { component: 'Calendar' }],
 ]) {
   const { content } = await client.callTool({ name, arguments: args });
-  show(count(content.map((block) => block.text).join('\n')), `${name} ${JSON.stringify(args)}`);
+  const texts = content.filter((block) => block.type === 'text').map((block) => block.text);
+  const pictures = content.filter((block) => block.type === 'image').map((block) => picture(block.data));
+  const sum = pictures.reduce((sum, tokens) => sum + tokens, count(texts.join('\n')));
+  show(sum, `${name} ${JSON.stringify(args)}`);
 }
 
 console.log('\nGuides');

@@ -1,10 +1,10 @@
 //! Components: the function that makes an instance, by section 2 of the runtime's README.
 
 use mosaic_base::{BitSet, Idx, Span};
-use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, CompUse, View};
+use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, View};
 
-use super::html::{self, Hole, NodeRef, Part};
-use super::plan::{UseIx, What};
+use super::html::{self, NodeRef, Part};
+use super::plan::What;
 use super::take_bit;
 use crate::code::{Gen, Order, Todo, Want};
 use crate::js::tree::{Binary, Binding, StmtKind as Js};
@@ -28,7 +28,16 @@ impl<'p> Gen<'p> {
         if self.views.dressed.is_none() {
             let plan = self.plan();
             let mut found = std::collections::HashSet::new();
-            let mut goes_on = true;
+            // Calls that do something with the roots, whatever becomes of the component that they are in.
+            for (id, of) in plan.uses.iter_enumerated() {
+                let is_watched = plan.sized.contains_key(&of.comp);
+                let is_watched = is_watched && plan.is_root(of.comp, What::Use(id));
+                let is_asked = of.outer.is_some() || is_watched || self.claims_root(id);
+                if is_asked && !plan.is_fixed(of.usage.comp) {
+                    found.insert(of.usage.comp);
+                }
+            }
+            let mut goes_on = !found.is_empty();
             while goes_on {
                 goes_on = false;
                 for (id, of) in plan.uses.iter_enumerated() {
@@ -37,8 +46,7 @@ impl<'p> Gen<'p> {
                         continue;
                     }
                     // What is done to the root of a component is done to that of the component which is its root.
-                    let is_root = found.contains(&of.comp) && plan.is_root(of.comp, What::Use(id));
-                    if of.outer.is_some() || is_root {
+                    if found.contains(&of.comp) && plan.is_root(of.comp, What::Use(id)) {
                         found.insert(comp);
                         goes_on = true;
                     }
@@ -54,7 +62,7 @@ impl<'p> Gen<'p> {
         let program = self.program;
         let of = &program.comps[comp];
         let mut read = BitSet::new();
-        mosaic_ir::visit::each_code(of, &mut |_, code| self.reads(comp, code, &mut read));
+        mosaic_ir::visit::each_code(of, &mut |_, code| self.reads(code, &mut read));
         for (_, cell) in of.cells.iter_enumerated() {
             if let CellKind::LastValue(of) = &cell.kind {
                 read.insert(of.index());
@@ -63,13 +71,23 @@ impl<'p> Gen<'p> {
         if let CompKind::Layout(func) | CompKind::Draw(func) = of.kind {
             read.union_with(&program.funcs[func].reads);
         }
+        if let CompKind::Platform(_) = of.kind {
+            // Its class hears of all of them.
+            for prop in &of.props {
+                read.insert(prop.cell.index());
+            }
+        }
+        let facts = self.view_facts();
         let mut next = 1;
         for (id, cell) in of.cells.iter_enumerated() {
             let is_derived = matches!(
                 cell.kind,
                 CellKind::Computed(_) | CellKind::LastValue(_) | CellKind::Let(_)
             );
-            if cell.block.is_none() && !is_derived && read.contains(id.index()) {
+            // Properties that never get another value are like constants.
+            let is_fixed =
+                matches!(cell.kind, CellKind::Prop) && !facts.moving.contains(&(comp, id));
+            if cell.block.is_none() && !is_derived && !is_fixed && read.contains(id.index()) {
                 self.body.cells.set_bits(id, take_bit(&mut next));
             }
         }
@@ -98,6 +116,8 @@ impl<'p> Gen<'p> {
         });
         let update = self.updater(o, &mut frame, Vec::new(), Vec::new(), Vec::new());
         self.declare_functions();
+        let told = self.told_size();
+        self.out.extend(told);
         self.out.append(&mut frame.first);
         self.out.extend(self.body.cells.late());
         self.out.extend(template);
@@ -182,6 +202,7 @@ impl<'p> Gen<'p> {
 
         // Cells.
         self.declare_surroundings(comp, &mut next_bit);
+        self.follow_services(comp, &mut next_bit);
         self.declare_cells(comp);
         if (of.cells.iter()).any(|cell| matches!(cell.kind, CellKind::Async { .. })) {
             let start = self.call("startLoads", vec![o.into()], Span::default());
@@ -260,6 +281,10 @@ impl<'p> Gen<'p> {
         let around = std::mem::replace(&mut self.frame().at_root, at_root);
         for view in views {
             match view {
+                _ if self.view_waits(view).is_some() => {
+                    let alone = is_alone.then_some(parent).flatten();
+                    out.extend(self.place(view, alone, is_lazy));
+                }
                 View::Node(node) => {
                     let plan = self.plan();
                     let id = plan.node_at(node);
@@ -358,6 +383,8 @@ impl<'p> Gen<'p> {
         let nodes = parts.iter().filter(|part| part.is_node()).count();
         let template = self.template(text, nodes > 1);
         let made = js::Expr::call(template.into(), Vec::new(), Span::default());
+        let node_at =
+            (self.options.prerender).then(|| self.runtime.var(&mut self.script.vars, "nodeAt"));
         let mut out = Vec::new();
         if let [part] = &*parts {
             self.settle_nodes(None, &same);
@@ -373,7 +400,13 @@ impl<'p> Gen<'p> {
             if node.is_named() || html::needed(inside) > 0 {
                 let var = node.var(&mut self.script.vars);
                 let mut found = vec![(var, set)];
-                html::find(inside, &var.into(), &mut found, &mut self.script.vars);
+                html::find(
+                    inside,
+                    &var.into(),
+                    &mut found,
+                    &mut self.script.vars,
+                    node_at,
+                );
                 out.extend(html::declaration(found));
             } else {
                 out.push(Stmt::expr(set));
@@ -393,7 +426,13 @@ impl<'p> Gen<'p> {
         let fragment = self.var("f");
         self.settle_nodes(Some(fragment), &same);
         let mut found = vec![(fragment, made)];
-        html::find(&parts, &fragment.into(), &mut found, &mut self.script.vars);
+        html::find(
+            &parts,
+            &fragment.into(),
+            &mut found,
+            &mut self.script.vars,
+            node_at,
+        );
         out.extend(html::declaration(found));
         for (name, var) in ends {
             let set = js::Expr::assign(Self::member(owner, name), var.into());
@@ -453,6 +492,11 @@ impl<'p> Gen<'p> {
                 }
                 walk_mut::expr(self, e);
             }
+            fn stmts(&mut self, stmts: &mut Vec<Stmt>) {
+                walk_mut::stmts(self, stmts);
+                // A component that isn't put anywhere.
+                stmts.retain(|stmt| !matches!(stmt.kind, Js::Expr(js::Expr::Var(_))));
+            }
         }
         let mut fill = Fill { holes: found, same };
         let frame = self.frame();
@@ -460,290 +504,7 @@ impl<'p> Gen<'p> {
         let rest = [&mut frame.first, &mut frame.make, &mut frame.last];
         for stmts in pieces.chain(rest) {
             fill.stmts(stmts);
-            // A component that isn't put anywhere.
-            stmts.retain(|stmt| !matches!(stmt.kind, Js::Expr(js::Expr::Var(_))));
         }
-    }
-
-    // Calls
-
-    /// A component in a view.
-    pub(super) fn comp_use(&mut self, usage: &'p CompUse, parent: Option<&NodeRef>) -> Part {
-        self.frame().is_owner = true;
-        let plan = self.plan();
-        let is_fixed = plan.is_fixed(usage.comp);
-        let id = plan.use_at(usage);
-        let owner = self.frame().owner;
-        let call = self.use_values(usage);
-        let has_outer = plan.uses[id].outer.is_some();
-        let mut args = call.args;
-        let mut dress_bits = None;
-        if !is_fixed {
-            let (dress, bits) = self.dress(id);
-            if let Some(dress) = dress {
-                args.push(dress);
-            }
-            dress_bits = bits;
-        }
-        while matches!(args.last(), Some(js::Expr::Undefined)) {
-            args.pop();
-        }
-        let maker = self.component_maker(usage.comp);
-        args.insert(0, owner.into());
-        let made = js::Expr::call(maker.into(), args, usage.span);
-        let var = self.var("hole");
-        let changes = !call.set.is_empty() && call.bits != 0;
-        let is_loud = changes || self.frame().is_loud();
-        let c = if is_loud {
-            self.changing_var("c")
-        } else {
-            self.var("c")
-        };
-        let hole = Hole {
-            parent: parent.cloned(),
-            made: Some((c, is_fixed)),
-            ..Hole::default()
-        };
-        self.frame().holes.push((var, hole.clone()));
-        let put = self.call("put", vec![c.into(), var.into()], Span::default());
-        let make = if is_loud {
-            self.make(Stmt::variable(c, None));
-            Stmt::expr(js::Expr::assign(c.into(), made))
-        } else {
-            Stmt::constant(c, made)
-        };
-        if changes {
-            let mut stmts = Vec::new();
-            self.up_to(c, &mut stmts);
-            stmts.extend(call.before);
-            let update = js::Expr::call(Self::member(c, "_p"), call.set, usage.span);
-            let test = self.is_new();
-            let (first, again) = (vec![make, Stmt::expr(put)], vec![Stmt::expr(update)]);
-            stmts.push(Stmt::new(Js::If(test, first, again)));
-            self.loud_piece(call.bits, stmts);
-        } else {
-            let mut stmts = call.before;
-            stmts.extend([make, Stmt::expr(put)]);
-            self.when_new(stmts);
-        }
-        if is_fixed {
-            if has_outer {
-                self.outer_of_fixed(id, c);
-            }
-            if self.frame().at_root {
-                self.dress_root(What::Use(id), |_| Self::member(c, "_n"));
-            }
-        }
-        if let Some((update, bits)) = dress_bits {
-            let d = self.changed_cells();
-            let call = js::Expr::Call(Box::new(js::tree::Call {
-                callee: update.into(),
-                args: vec![d],
-                optional: true,
-                at: Span::default(),
-            }));
-            self.piece(bits, vec![Stmt::expr(call)]);
-        }
-        Part::Hole(hole)
-    }
-
-    /// Lets whoever calls the component do something with a root that has just been made.
-    fn dress_root(&mut self, what: What, node: impl FnOnce(&mut Self) -> js::Expr) {
-        let Some(dress) = self.body.cells.dress() else {
-            return;
-        };
-        let comp = self.current_comp();
-        let Some(i) = self.plan().root_index(comp, what) else {
-            return;
-        };
-        let owner = self.frame().owner;
-        let args = vec![owner.into(), node(self), js::Expr::int(i as i64)];
-        self.frame()
-            .last
-            .push(Stmt::expr(js::Expr::Call(Box::new(js::tree::Call {
-                callee: dress.into(),
-                args,
-                optional: true,
-                at: Span::default(),
-            }))));
-    }
-
-    /// `(b, n, i) => { … }`: what is done with each root that a component makes. The second is a function that brings it up to date.
-    fn dress(&mut self, id: UseIx) -> (Option<js::Expr>, Option<(Var, u32)>) {
-        let plan = self.plan();
-        let of = &plan.uses[id];
-        // A root of this component is one of the component around it too.
-        let around = (self.body.cells.dress())
-            .filter(|_| self.frame().at_root)
-            .and_then(|dress| Some((dress, plan.root_index(of.comp, What::Use(id))?)));
-        // The size of a component that shows one whose root can be another one later.
-        let b = self.var("b");
-        let n = self.var("n");
-        let watch = if self.frame().at_root {
-            self.watch_root(b, n.into())
-        } else {
-            None
-        };
-        if of.outer.is_none() {
-            return match around {
-                _ if watch.is_some() => {
-                    let i = self.var("i");
-                    let mut body = Vec::from_iter(watch);
-                    body.extend(around.map(|(dress, first)| dress_with(dress, b, n, i, first)));
-                    (Some(js::Func::arrow(vec![b, n, i], body).into()), None)
-                }
-                None => (None, None),
-                Some((dress, 0)) => (Some(dress.into()), None),
-                Some((dress, first)) => {
-                    let [b, n, i] = ["b", "n", "i"].map(|name| self.var(name));
-                    let call = dress_with(dress, b, n, i, first);
-                    (
-                        Some(js::Func::arrow(vec![b, n, i], vec![call]).into()),
-                        None,
-                    )
-                }
-            };
-        }
-        let i = self.var("i");
-        let update = self.changing_var("again");
-        let next_bit = self.frame().next_bit;
-        let block = self.frame().block;
-        let mut all = 0;
-        let mut choices = Vec::with_capacity(of.views.len());
-        for at in 0..of.views.len() {
-            let (mut frame, ()) = self.in_frame(block, b, next_bit, |g| {
-                g.frame().is_root = false;
-                g.outer(id, at, n.into());
-            });
-            let bits = frame.uses();
-            all |= bits;
-            let run = self.updater(b, &mut frame, Vec::new(), Vec::new(), Vec::new());
-            let mut stmts = std::mem::take(&mut frame.first);
-            stmts.append(&mut frame.make);
-            // The function is this one's, and not that of the block.
-            match run.map(|run| run.kind) {
-                Some(Js::Expr(js::Expr::Call(mut call))) => {
-                    if let js::Expr::Assign(_, sides) = &mut call.callee {
-                        sides.0 = update.into();
-                    }
-                    stmts.push(Stmt::expr(js::Expr::Call(call)));
-                }
-                _ => stmts.push(Stmt::expr(js::Expr::assign(
-                    update.into(),
-                    js::Expr::Undefined,
-                ))),
-            }
-            stmts.append(&mut frame.last);
-            choices.push(stmts);
-        }
-        let mut body = Vec::new();
-        let mut rest = Vec::new();
-        for (at, stmts) in choices.into_iter().enumerate().rev() {
-            if rest.is_empty() && at > 0 || at > 0 {
-                let test = js::Expr::binary(Binary::Eq, i.into(), js::Expr::int(at as i64));
-                rest = vec![Stmt::new(Js::If(test, stmts, rest))];
-            } else if rest.is_empty() {
-                rest = stmts;
-            } else {
-                let test = js::Expr::binary(Binary::Eq, i.into(), js::Expr::int(0));
-                rest = vec![Stmt::new(Js::If(test, stmts, rest))];
-            }
-        }
-        body.append(&mut rest);
-        body.extend(watch);
-        if let Some((dress, first)) = around {
-            body.push(dress_with(dress, b, n, i, first));
-        }
-        self.make(Stmt::variable(update, None));
-        let func = js::Func::arrow(vec![b, n, i], body);
-        (Some(func.into()), (all != 0).then_some((update, all)))
-    }
-
-    /// The values of the properties and events of a call.
-    pub(super) fn use_values(&mut self, usage: &'p CompUse) -> UseValues {
-        let program = self.program;
-        let facts = self.view_facts();
-        let of = &program.comps[usage.comp];
-        let mut out = UseValues::default();
-        // The cells that any of the moving properties depend on.
-        for (cell, code) in &usage.props {
-            if facts.moving.contains(&(usage.comp, *cell)) {
-                out.bits |= self.bits_of(code);
-            }
-        }
-        for prop in &of.props {
-            let is_moving = facts.moving.contains(&(usage.comp, prop.cell));
-            let given = usage.props.iter().find(|(cell, _)| *cell == prop.cell);
-            let comp = self.body.cells.comp();
-            let Some((_, code)) = given else {
-                let value = match &prop.default {
-                    Some(default) if !super::super::members::reads_cells(default) => {
-                        let (stmts, value) = self.apart(|g| g.code(None, default, Want::Keep));
-                        self.frame().make.extend(stmts);
-                        value
-                    }
-                    _ => js::Expr::Null,
-                };
-                if is_moving {
-                    out.set.push(value.clone());
-                }
-                out.args.push(value);
-                continue;
-            };
-            let bits = self.bits_of(code);
-            if bits == 0 || !is_moving || out.bits == 0 {
-                let value = self.making(|g| g.code(comp, code, Want::Keep));
-                let value = if is_moving && !self.is_stable(&value) {
-                    let var = self.var(of.cells[prop.cell].name.as_str());
-                    self.make(Stmt::constant(var, value));
-                    var.into()
-                } else {
-                    value
-                };
-                if is_moving {
-                    out.set.push(value.clone());
-                }
-                out.args.push(value);
-                continue;
-            }
-            let (stmts, value) = self.apart(|g| g.code(comp, code, Want::Keep));
-            let is_simple = stmts.is_empty() && matches!(value, js::Expr::Var(_));
-            let value = if is_simple {
-                value
-            } else if bits == out.bits {
-                // It is computed exactly when it is needed.
-                out.before.extend(stmts);
-                let var = self.var("v");
-                out.before.push(Stmt::constant(var, value));
-                var.into()
-            } else {
-                let var = self.changing_var("v");
-                self.make(Stmt::variable(var, None));
-                let test = self.has_changed(bits);
-                let mut then = stmts;
-                then.push(Stmt::expr(js::Expr::assign(var.into(), value)));
-                out.before.push(Stmt::new(Js::If(test, then, Vec::new())));
-                var.into()
-            };
-            out.set.push(value.clone());
-            out.args.push(value);
-        }
-        for i in 0..of.events.len() as u32 {
-            let event = mosaic_ir::HandlerEvent::Comp(i);
-            let mut handlers = usage
-                .handlers
-                .iter()
-                .filter(|handler| handler.event == event);
-            let value = match handlers.next() {
-                Some(handler) => self.event_function(handler),
-                None => js::Expr::Undefined,
-            };
-            out.args.push(value);
-        }
-        if out.set.is_empty() {
-            out.bits = 0;
-        }
-        out
     }
 
     /// Declares the variables that `let`s of a block have in its views.
@@ -899,19 +660,6 @@ impl<'p> Gen<'p> {
     }
 }
 
-/// What a call gives to a component.
-#[derive(Default)]
-pub(super) struct UseValues {
-    /// All properties and events.
-    pub args: Vec<js::Expr>,
-    /// The properties that can change.
-    pub set: Vec<js::Expr>,
-    /// The cells that those depend on.
-    pub bits: u32,
-    /// What computes them, whenever one of these has changed.
-    pub before: Vec<Stmt>,
-}
-
 /// The names that a block binds.
 #[derive(Default)]
 pub(super) struct Bound {
@@ -971,21 +719,8 @@ impl Bound {
     }
 }
 
-/// `dress?.(b, n, i + first)`
-fn dress_with(dress: Var, b: Var, n: Var, i: Var, first: usize) -> Stmt {
-    let i = match first {
-        0 => i.into(),
-        first => js::Expr::binary(Binary::Add, i.into(), js::Expr::int(first as i64)),
-    };
-    Stmt::expr(js::Expr::Call(Box::new(js::tree::Call {
-        callee: dress.into(),
-        args: vec![b.into(), n.into(), i],
-        optional: true,
-        at: Span::default(),
-    })))
-}
-
-/// Gives places the node that they put their blocks before: the element that follows, or a marker.
+/// Gives places the node that they put their blocks before: the element that follows, or a marker. Those that share a node stay as a sign of where their
+/// blocks are.
 fn add_markers(parts: &mut Vec<Part>, is_top: bool, same: &mut Vec<(Var, Var)>) {
     let mut i = 0;
     while i < parts.len() {
@@ -1007,8 +742,7 @@ fn add_markers(parts: &mut Vec<Part>, is_top: bool, same: &mut Vec<(Var, Var)>) 
             match next {
                 Some(node) => {
                     same.extend(at.is_same(&node));
-                    parts.remove(i);
-                    continue;
+                    parts[i] = Part::Spot(node);
                 }
                 None => parts[i] = Part::Marker(at),
             }

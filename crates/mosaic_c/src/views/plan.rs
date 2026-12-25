@@ -11,7 +11,7 @@ use mosaic_ir::{
     Node, Pattern, Provided, ServiceId, View, ViewArm,
 };
 
-use super::reads::{self, Reads};
+use super::reads::Reads;
 use crate::code::Problem;
 use crate::context::Cx;
 
@@ -131,6 +131,7 @@ impl Frame<'_> {
 }
 
 /// A view, or something that makes views.
+#[expect(clippy::large_enum_variant, reason = "most of them are nodes")]
 #[derive(Clone, Debug)]
 pub(crate) enum Piece<'p> {
     Node(NodePiece<'p>),

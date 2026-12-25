@@ -39,7 +39,7 @@ Settings have the form `name = e`, with a constant expression:
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
 
-#error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have.]
+#error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
 #error-rule("app.provide")[`provide` in an `app` names something that isn't a service.]
 
@@ -106,6 +106,7 @@ An app without a `window` has one with `Router()` as its content.
 #error-rule("app.window")[A window has another argument, one that isn't constant, or a minimum above the size; or an app has neither a window nor a route; or two windows have the same name.]
 
 - On `macos`, `windows` and `linux`, all windows are opened when the program starts, in order. This is the first turn. On the other targets there is only the first window. It has the size that the device or browser gives it, and the sizes above have no effect.
+- The content of a window lies beside what the system covers: a clock, a camera, rounded corners, a keyboard on the screen. The background of the window goes to its edges.
 - Each window has its own scene, focus, size, `dark` and `direction`. `window.width` and so on are those of the window in which the instance is. Services are common to all.
 - Closing a window removes its content (#sec("execution-life")). When the last one is closed, or the first one, the program ends.
 

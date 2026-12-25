@@ -1,12 +1,12 @@
 //! Calls of the name of a type: making values and converting them, as in `float(n)` and `Percent.from(x)`.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{Conversion, Expr, ExprKind, RefinedId, Ty, TyId, TypeTable};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{Conversion, Expr, ExprKind, FuncBody, RefinedId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
 use super::call::unit_word;
 use super::infer::Given;
-use super::names::attaches;
+use super::unknown::attaches;
 use super::{Body, Want};
 use crate::decl::Def;
 use crate::text::in_text;
@@ -106,6 +106,11 @@ impl<'a> Body<'_, 'a> {
                 }
             }
             Some(Ty::Color) => diagnostic = diagnostic.note(MAKE_COLOR),
+            Some(Ty::Opaque(_)) if let Some(func) = ty.and_then(|ty| self.maker_of(ty)) => {
+                diagnostic = diagnostic.note(format!(
+                    "a `{text}` belongs to a foreign library, whose functions make it, such as `{func}`"
+                ));
+            }
             _ => {
                 let has_from = matches!(text.as_str(), "Set");
                 if has_from {
@@ -117,6 +122,18 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.report(diagnostic);
+    }
+
+    /// A foreign function that gives a handle.
+    fn maker_of(&self, handle: TyId) -> Option<Symbol> {
+        let gives = |ty: TyId| match self.c.kind(ty) {
+            Ty::Optional(inner) => *inner == handle,
+            Ty::Tuple(parts) => parts.contains(&handle),
+            _ => ty == handle,
+        };
+        let mut funcs = self.c.program.funcs.iter();
+        let found = funcs.find(|f| matches!(f.body, FuncBody::Extern(..)) && gives(f.ret));
+        found.map(|f| f.name)
     }
 
     pub(super) fn not_callable(&mut self, def: Def, given: Given<'a>) {
@@ -221,6 +238,9 @@ impl<'a> Body<'_, 'a> {
             // `float(1.5)` changes nothing, but its place is the whole call.
             Ok(value) => Expr { span, ..value },
             Err(value) => {
+                if let Some(lanes) = self.lanes_converted(&value, ty, arg.span, span) {
+                    return lanes;
+                }
                 self.lossy(ty, &value, arg, given, want);
                 // What reads a text gives an optional, so what is around this may be right.
                 let is_text = *self.c.kind(value.ty) == Ty::Str;

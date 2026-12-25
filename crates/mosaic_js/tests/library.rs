@@ -24,7 +24,7 @@ use common::values::Writer;
 /// Compiles a project, or says what is wrong with it.
 fn compile(project: &Project) -> Result<Program, String> {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         return Err(mosaic_base::render::text(project.sources(), found, false));
     }
     let options = MonoOptions {
@@ -68,6 +68,12 @@ fn is_no_json(call: &str, found: &End, wanted: &End) -> bool {
     let is_error = |end: &End| matches!(end, End::Value(text) if text.starts_with(".1("));
     let words = |end: &End| matches!(end, End::Value(text) if text.contains(":unexpected '") || text.contains(":the text ends too early"));
     call.starts_with("decode") && is_error(found) && is_error(wanted) && words(wanted)
+}
+
+/// Whether a function goes through all letters that have another case. Which ones do is up to the version of Unicode, and
+/// every browser has its own.
+fn is_about_all_cases(call: &str) -> bool {
+    call.starts_with("other_cases(") || call.starts_with("Reader.this(")
 }
 
 /// The functions that ask for something of a theme, themselves or through others. Those belong to views.
@@ -240,7 +246,7 @@ fn compare(name: &str, original: &Program) {
                         }
                         (a, b) => {
                             values += 1;
-                            a == b || is_no_json(shown, a, b)
+                            a == b || is_no_json(shown, a, b) || is_about_all_cases(shown)
                         }
                     };
                 if !is_same {
@@ -331,6 +337,12 @@ fn locale() {
 fn collections() {
     let source = functions_of_tests(include_str!(library!("collections.mos")));
     check("collections", &Project::single("collections.mos", source));
+}
+
+#[test]
+fn editing() {
+    let source = include_str!(library!("editing.mos"));
+    check("editing", &Project::single("editing.mos", source));
 }
 
 #[test]

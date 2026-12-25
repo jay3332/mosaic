@@ -1,11 +1,15 @@
 //! Services that the app and the tests need, and that nobody gives them: only one with a body for everything is there by
 //! itself.
 
+use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read::walk_expr};
 use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, ServiceId};
 
+use mosaic_syntax::ast::ItemKind;
+
 use crate::checker::Checker;
+use crate::comps::{CompInfo, Sort};
 use crate::decl::Needed;
 use crate::hash::Set;
 use crate::services::missing_services;
@@ -23,6 +27,35 @@ struct Start {
 }
 
 impl Checker<'_> {
+    /// Several functions of a component that use the same service without saying so are one mistake: it lacks a `consume`.
+    pub(crate) fn consume_for_all(&mut self) {
+        let comps = self.comps.iter_enumerated();
+        let lacking = comps.filter(|(_, info)| {
+            info.undeclared.len() > 1 && info.made_for.is_none() && info.sort != Sort::Primitive
+        });
+        let mut found: Vec<(CompId, Symbol, Vec<Span>)> = Vec::new();
+        for (comp, info) in lacking {
+            for (name, at) in &info.undeclared {
+                match found.iter_mut().find(|(c, n, _)| *c == comp && n == name) {
+                    Some((.., places)) => places.push(*at),
+                    None => found.push((comp, *name, vec![*at])),
+                }
+            }
+        }
+        for (comp, name, places) in found.into_iter().filter(|(.., places)| places.len() > 1) {
+            let reported = self.diagnostics.iter().enumerate().filter(|(_, d)| {
+                d.code == "context.not_consumed" && places.contains(&d.span) && !d.fixes.is_empty()
+            });
+            let reported: Vec<usize> = reported.map(|(at, _)| at).collect();
+            for at in reported {
+                let mut diagnostic = self.diagnostics[at].clone();
+                diagnostic.fixes.clear();
+                diagnostic.notes.clear();
+                self.diagnostics[at] = self.with_consume(comp, diagnostic, &[name]);
+            }
+        }
+    }
+
     /// Reports what is missing for the app and for tests. The services that a component of a library needs are up to those
     /// who use it.
     pub(super) fn missing_implementations(&mut self) {
@@ -35,11 +68,12 @@ impl Checker<'_> {
             let implementations = app.provides.iter().map(|(_, provided)| provided.comp);
             let windows = app.windows.iter().map(|w| w.comp);
             let routes = app.routes.iter().map(|(_, comp)| *comp);
+            let given = app.provides.iter().map(|(service, _)| *service);
             starts.push(Start {
                 span: app.span,
                 of: app.span,
                 is_app: true,
-                given: app.provides.iter().map(|(service, _)| *service).collect(),
+                given: given.chain(self.apps.unclear.iter().copied()).collect(),
                 comps: windows.chain(routes).chain(implementations).collect(),
             });
         }
@@ -120,21 +154,15 @@ impl Checker<'_> {
             .map(|comp| comp.name)
             .collect();
         match (&ready[..], is_app) {
-            ([only], true) => {
-                let line = format!("provide {name} = {only}()");
-                match self.start_of_app() {
-                    Some((at, is_alone)) => {
-                        let text = if is_alone {
-                            format!("\n  {line}")
-                        } else {
-                            format!("\n  {line}\n ")
-                        };
-                        let title = format!("provide `{only}` in the app");
-                        diagnostic.fix(FixStatus::Likely, title, at, text)
-                    }
-                    None => diagnostic.note(format!("write `{line}` in the app")),
+            ([only], true) => match self.provided_in_app(service, *only) {
+                Some(edits) => {
+                    let title = format!("provide `{only}` in the app");
+                    diagnostic.fix_edits(FixStatus::Likely, title, edits)
                 }
-            }
+                None => diagnostic.note(format!(
+                    "`{only}` implements it, which the app could `provide` if its module exported both"
+                )),
+            },
             (_, true) if known.is_empty() => diagnostic.note(format!(
                 "write an implementation, `service My{} for {name} {{ … }}`, and provide it in the app",
                 capital(name.as_str())
@@ -151,6 +179,27 @@ impl Checker<'_> {
                 diagnostic.note(format!("give it one: `with {{ {name}: {example}() }}`"))
             }
         }
+    }
+
+    /// The changes that make the app provide an implementation of a service.
+    fn provided_in_app(&self, service: ServiceId, implementation: Symbol) -> Option<Vec<Edit>> {
+        let app = self.others.iter().find(|other| {
+            matches!(other.item.kind, ItemKind::App(_)) && !self.modules[other.module].is_std
+        })?;
+        let name = self.program.services[service].name;
+        let is_it = |c: &&CompInfo<'_>| {
+            c.name == implementation && matches!(c.sort, Sort::Service(of) if of == service)
+        };
+        let by = self.comps.iter().find(is_it)?.def?;
+        let mut edits = self.reach(app.module, name, self.services[service].place.def)?;
+        edits.extend(self.reach(app.module, implementation, by)?);
+        let (at, is_alone) = self.start_of_app()?;
+        let line = format!("\n  provide {name} = {implementation}()");
+        edits.push(Edit {
+            span: at,
+            text: if is_alone { line } else { format!("{line}\n ") },
+        });
+        Some(edits)
     }
 
     /// Where the first line of the app goes, and whether nothing else follows on the line.

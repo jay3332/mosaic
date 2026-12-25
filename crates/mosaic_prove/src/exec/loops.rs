@@ -18,7 +18,7 @@ use mosaic_ir::{
     CellId, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Program, Stmt,
     StmtKind, Ty, TyId, visit,
 };
-use mosaic_solver::{Formula, Outcome, Relation, Term};
+use mosaic_solver::{Formula, Relation, Term};
 
 use super::{Frame, Loop, Machine, State};
 use crate::math::{Range, is_false, is_true};
@@ -615,24 +615,19 @@ impl Machine<'_> {
         while !candidates.is_empty() {
             let known = Formula::and(candidates.iter().map(|c| c.some.clone())) & repeats;
             let before = candidates.len();
-            // Each question goes through all facts.
-            let facts = self.g.cx.solver.facts().len() as u64;
-            self.steps += before as u64 * (STEPS_OF_A_QUESTION + 4 * facts);
+            self.steps += before as u64 * STEPS_OF_A_QUESTION;
             if self.steps >= self.limits.steps {
                 candidates.clear();
                 return;
             }
             let [usual, short] = self.limits.solver;
             let solver = &mut self.g.cx.solver;
-            solver.set_step_limit(short.min(usual));
-            let mut undecided = 0;
+            let taken = solver.steps_taken();
             candidates.retain(|c| {
-                let answer = solver.prove(&known.clone().implies(c.after.clone()));
-                undecided += u64::from(matches!(answer, Outcome::Unknown(_)));
-                answer.is_unsat()
+                let goal = known.clone().implies(c.after.clone());
+                solver.prove_near(&goal, short.min(usual)).is_some()
             });
-            solver.set_step_limit(usual);
-            self.steps += undecided * short;
+            self.steps += solver.steps_taken() - taken;
             if candidates.len() == before {
                 break;
             }

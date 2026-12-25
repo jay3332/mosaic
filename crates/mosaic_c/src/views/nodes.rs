@@ -83,7 +83,14 @@ pub(super) fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)
 
 impl<'c, 'p> super::Views<'c, 'p> {
     /// Sets a slot of a node to a value.
-    fn set_slot(&self, f: &mut Fun<'_, 'p>, node: &str, layer: &str, slot: &Slot<'p>, e: &'p Expr) {
+    pub(super) fn set_slot(
+        &self,
+        f: &mut Fun<'_, 'p>,
+        node: &str,
+        layer: &str,
+        slot: &Slot<'p>,
+        e: &'p Expr,
+    ) {
         let at = |index: u8| format!("MOS_AT_SLOT({layer}, {index})");
         let place = at(slot.index);
         match &e.kind {
@@ -245,6 +252,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             "{to}mos_node_new({parent}, {before}, {}, &{style});",
             kind_name(node.kind)
         ));
+        if self.views.named.node(node, self.root_of(is_root)) {
+            t.line(&format!("mos_node_named({place}, self);"));
+        }
         self.listen(t, &piece.layer, &place);
         if let [Piece::For(each)] = piece.children.as_slice()
             && each.lazy
@@ -513,7 +523,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             format!("mos_around_enter(&{around}, f, {}, {theme})", of.pos)
         });
         // The code in it hears of another theme, which can also come from around it.
-        let mut map = vec![(0, 0); 6];
+        let mut map = [(0, 0); 6];
         for (cell, of) in self.plan.cells.iter_enumerated() {
             if let super::plan::How::Around(_, n) = of.how {
                 map[n as usize] = (self.plan.dirty_of(super::plan::Source::Cell(cell)), 0);
@@ -592,12 +602,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// Whether the size of the outermost node has to be watched, and which one that is.
+    /// Watches the size of the outermost node, when that is one which the component makes itself. The root of another component is there later.
     pub(super) fn watch_size(&self, t: &mut Text<'v, 'c, 'p>) {
         if self.is_instance()
             && self.plan.uses_size
             && matches!(self.plan.comp.kind, CompKind::View)
             && self.frame().yields == Yield::One
+            && matches!(
+                super::choice::root_piece(&self.frame().views),
+                Some(Piece::Node(_))
+            )
         {
             let (width, height) = self.plan.sides;
             t.line(&format!(

@@ -39,7 +39,7 @@ func open(path: string) -> Database? needs { files } {
   [`wasm`], [a file with a module], [the name of the export], [all],
 )
 
-If the name of the library starts with `./`, it is a file, relative to the module. Without `= "…"`, the foreign name is the declared one.
+If the name of the library starts with `./`, it is a file, relative to the module. Without `= "…"`, the foreign name is the declared one. So functions and structs keep the names of the library, such as `addDays`, by which people look them up.
 In an expression for `js`, each export of the package is known by its name, and the package as `module`: `= "module.default"`, `= "(map, zoom) => map.setZoom(zoom)"`. In one for `rust`, the names at the top of the crate are known.
 
 #table(
@@ -102,10 +102,12 @@ A function with `async` is an #t[operation] (#sec("async-await")). The turn goes
 - In `c`, `rust` and `wasm`, it is an ordinary function that runs on another thread, with copies of its arguments. Two calls that were given the same handle never run at the same time: the later one waits, also if it isn't `async`.
 - If the task that waits is cancelled, the foreign code isn't told. Its result is dropped, and handles in it are closed.
 
-A function can have parameters of function types, except in `c` and `wasm`. When the foreign code calls such a function value $f$:
+A function can have parameters of function types, except in `c` and `wasm`. In `js`, such a parameter can also be optional. When the foreign code calls such a function value $f$:
 
 - _During the call it was given to, on the same thread_, $f$ runs at once, as a part of the turn, and gives its result.
 - _Later, or from another thread_, the call is the cause of a new turn, and the foreign code doesn't wait. This works only for a function without a result. If the instance around $f$ has been removed by then, #sec("execution-life") says what $f$ can still do.
+
+In `js`, a function can also give a function, on its own, in `T?` or in `Result<T, string>`. This is a value like others, and nobody has to free it. Each call of it is a call of a foreign function. If its type isn't one of #t("action")[actions], calling it never counts as an effect (#sec("statements-function-values")), so the function that gives it must be `pure`, which promises the same for what it gives. It isn't `async`.
 
 #stop-rule("extern.callback")[Foreign code calls a function value that gives a result, after the call that it was given to or from another thread.]
 
@@ -132,7 +134,7 @@ A function can have parameters of function types, except in `c` and `wasm`. When
   [other enums], [no], [no], [no],
   [`T?`], [for handles and `string`: null], [`undefined` or `null`], [`Option`],
   [`Result<T, string>`], [no], [an exception, for the error], [`Result`, whose error can be shown],
-  [function], [no], [function], [`impl Fn`],
+  [function], [no], [function; also as a result], [`impl Fn`],
   [handle], [the type in quotes], [any value but `undefined` and `null`], [the type in quotes],
   [`void`], [`void`], [nothing; any result is ignored], [`()`],
 )
@@ -143,7 +145,7 @@ A function can have parameters of function types, except in `c` and `wasm`. When
 - Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers and `bool`; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
 - A `struct` in an extern block has the name, the fields and the order of fields of the foreign one. Its fields have types from this table. In Mosaic it is like any other struct.
 
-#error-rule("extern.type")[A signature, constant or field in an extern block, or a property or event of a platform view, has a type that can't cross the border to the other language. Functions in an extern block have no type parameters.]
+#error-rule("extern.type")[A signature, constant or field in an extern block, or a property or event of a platform view, has a type that can't cross the border to the other language, or a function that isn't `pure` gives one that would have to be. Functions in an extern block have no type parameters.]
 #error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, and fields have the same names, types and order. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
 
 *Ownership.* No side ever changes a value of the other one, or keeps it after the call:

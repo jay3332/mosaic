@@ -1,12 +1,13 @@
 //! Running a program at a pace that somebody else sets: for tools, which have neither a display nor a clock of their own.
 
+use mosaic_base::Symbol;
 use mosaic_ir::{CellId, CompId, CompKind, ServiceId, TokenId};
 use mosaic_scene::{Called, Host, Line, Scene, Size};
 
 use super::Runtime;
 use crate::instance::GIVEN;
 use crate::platform::Platform;
-use crate::value::Theme;
+use crate::value::{List, Theme};
 use crate::{Code, Trap, Value};
 
 /// Gives a better name to a view that is the outermost one of components.
@@ -73,10 +74,7 @@ impl Runtime {
                 return Ok(());
             }
         }
-        let trap = Trap::new(
-            Code::TurnEndless,
-            "the program goes on and on without any time passing",
-        );
+        let trap = self.endless("the program goes on and on without any time passing");
         self.stop(trap.clone());
         Err(trap)
     }
@@ -154,6 +152,42 @@ impl Runtime {
                 top.cells[index as usize].seen.set(GIVEN);
                 rt.now.changed(&top, index);
             }
+            Ok(())
+        });
+        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// Leaves the current place of the `router`, as the button of a phone or a browser does it.
+    pub(crate) fn go_back(&mut self) -> Result<(), Trap> {
+        let nowhere = |why: &str| {
+            Err(Trap::new(
+                Code::TestNotFound,
+                format!("there is no place to go back to: {why}"),
+            ))
+        };
+        let program = self.program.clone();
+        let mut services = program.services.iter_enumerated();
+        let router = services.find(|(_, service)| service.name.as_str() == "router");
+        let Some((router, _)) = router else {
+            return nowhere("the program doesn't use `router`");
+        };
+        // A program that never goes back doesn't have the function `back`.
+        let router = self.service_for(None, router)?;
+        let history = program.comps[router.plan.comp].member(Symbol::new("history"));
+        let Some(history) = history else {
+            return nowhere("the program has a `router` of its own");
+        };
+        let Value::List(places) = self.property(&router, "history") else {
+            return nowhere("the program has a `router` of its own");
+        };
+        if places.len() < 2 {
+            return nowhere("this is the first one");
+        }
+        self.turn("going back", |rt| {
+            let index = rt.place_of(&router, history) as u16;
+            let before = places.iter().take(places.len() - 1);
+            rt.now
+                .write(&router, index, Value::List(before.collect::<List>()));
             Ok(())
         });
         self.stopped.clone().map_or(Ok(()), Err)
@@ -246,12 +280,22 @@ impl Runtime {
         window: u32,
         node: mosaic_scene::NodeId,
     ) -> Option<mosaic_base::Span> {
-        let view = self.view_of(window, node)?;
+        self.spans_of(window, node).pop()
+    }
+
+    /// All of these places, from the view itself to the outermost call.
+    pub(crate) fn spans_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> Vec<mosaic_base::Span> {
+        let Some(view) = self.view_of(window, node) else {
+            return Vec::new();
+        };
         let calls = view.root.iter().flat_map(|root| root.chain());
-        let outermost = calls.filter_map(|root| root.usage.as_ref()).last();
-        outermost
-            .map(|usage| usage.span)
-            .or_else(|| Some(view.plan.as_ref()?.span))
+        let calls = calls.filter_map(|root| Some(root.usage.as_ref()?.span));
+        let itself = view.plan.as_ref().map(|plan| plan.span);
+        itself.into_iter().chain(calls).collect()
     }
 
     /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.

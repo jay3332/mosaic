@@ -20,12 +20,14 @@ impl<'p> Gen<'p> {
         value: Option<&'p Expr>,
         dest: Dest,
     ) {
+        let parks = std::mem::take(&mut self.parks);
         for (i, stmt) in stmts.iter().enumerate() {
             if let StmtKind::Defer(code) = &stmt.kind {
                 self.body.defers += 1;
+                self.parks = parks;
                 let (rest, ()) = self.apart(|g| g.block(&stmts[i + 1..], value, dest));
                 self.body.defers -= 1;
-                if rest.is_empty() {
+                if rest.is_empty() && !parks {
                     self.into(code, Dest::Discard);
                     return;
                 }

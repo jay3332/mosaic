@@ -72,7 +72,7 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
 
     test('lists the tools', async () => {
       const { tools } = await client.listTools();
-      assert.deepEqual(tools.map((tool) => tool.name), ['docs', 'outline', 'check', 'fix', 'explain', 'icons']);
+      assert.deepEqual(tools.map((tool) => tool.name), ['docs', 'outline', 'check', 'fix', 'tree', 'render', 'explain', 'icons']);
       assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ['fix']);
     });
 
@@ -95,9 +95,23 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
       const found = await call('check', {});
       assert.match(found.text, /src\/main\.mos:6:12 error type\.mismatch/);
       assert.match(found.text, /2 errors/);
+      const refused = await call('tree', {});
+      assert.ok(refused.failed);
+      assert.match(refused.text, /as long as the program has errors[^]*src\/main\.mos:6:12/);
       assert.match((await call('fix', { all: true })).text, /no problems/);
       const main = fs.readFileSync(path.join(small.folder, 'src/main.mos'), 'utf8');
       assert.match(main, /name = "0"[^]*Button\(/);
+      assert.match((await call('tree', { size: '200' })).text, /^App 200x\d+\n[^]*button "Reset"[^]*\nproblems: none$/);
+      for (const args of [{ path: 'src/main.mos', component: 'App' }, { component: 'src/main.mos:App' }]) {
+        assert.match((await call('tree', { ...args, size: '200' })).text, /^App 200x/);
+      }
+      const { content } = await client.callTool({ name: 'render', arguments: { size: '200x100', dark: 'both' } });
+      assert.deepEqual(content.map(({ type }) => type), ['text', 'image', 'text', 'image']);
+      assert.match(content[2].text, /^App 200x100, dark\n/);
+      for (const { mimeType, data } of [content[1], content[3]]) {
+        assert.equal(mimeType, 'image/png');
+        assert.deepEqual(pixels(data), [200, 100]);
+      }
     });
 
     test('says what is wrong with a call', async () => {
@@ -117,6 +131,8 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
     });
 
     test('goes on after a call that was canceled', async () => {
+      // Its answer can be on the way already, and the older client calls that an error.
+      client.onerror = (error) => assert.match(error.message, /unknown message ID/);
       const abort = new AbortController();
       const canceled = client.callTool({ name: 'check', arguments: {} }, ...late(client, abort.signal));
       abort.abort();
@@ -125,6 +141,13 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
     });
   });
 }
+
+/** The width and height of a picture, which are at the start of the file. */
+const pixels = (data) => {
+  const file = Buffer.from(data, 'base64');
+  assert.equal(file.toString('latin1', 1, 4), 'PNG');
+  return [file.readUInt32BE(16), file.readUInt32BE(20)];
+};
 
 /** The arguments that a signal comes in: the older client also wants to know the form of the result. */
 const late = (client, signal) => (client instanceof OldClient ? [undefined, { signal }] : [{ signal }]);

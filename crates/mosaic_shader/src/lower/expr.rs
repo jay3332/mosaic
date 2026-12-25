@@ -405,10 +405,10 @@ impl<'a> Body<'a, '_> {
                 };
                 return Val::of(text, Shape::Bool, &[&a, &b]);
             }
-            BinaryOp::Lt => "<",
-            BinaryOp::Le => "<=",
-            BinaryOp::Gt => ">",
-            BinaryOp::Ge => ">=",
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                let text = self.ordered(op, &a, &b);
+                return Val::of(text, Shape::Bool, &[&a, &b]);
+            }
             BinaryOp::Add => "+",
             BinaryOp::Sub => "-",
             BinaryOp::Mul => "*",
@@ -419,13 +419,6 @@ impl<'a> Body<'a, '_> {
             BinaryOp::BitXor => "^",
             BinaryOp::Shl | BinaryOp::Shr => return self.shift(op, a, b),
         };
-        if matches!(
-            op,
-            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
-        ) {
-            let text = self.ordered(op, symbol, &a, &b);
-            return Val::of(text, Shape::Bool, &[&a, &b]);
-        }
         match a.shape {
             Shape::Float => {
                 if let (Some(Known::Float(x)), Some(Known::Float(y))) = (a.known, b.known) {

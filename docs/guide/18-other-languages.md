@@ -2,6 +2,8 @@
 
 There is much code in the world that you don't want to write again. Mosaic can call functions in C, Rust and JavaScript, and programs in these languages can show interfaces written in Mosaic. You can skip this chapter until you need it.
 
+`mosaic check` reads the programs of this chapter, but doesn't look into the libraries. `mosaic build` does: packages from npm become a part of a page, and libraries in C and Rust a part of a program for the system that you are on. `mosaic bind` writes the declarations for you, from a header or a package. What isn't there yet is `mosaic build --lib`, for the other direction.
+
 ## Call something
 
 `extern` says which functions there are, where they come from, and which types they have:
@@ -23,7 +25,7 @@ export component App {
 
 ![A field with some text in Markdown, and below it the HTML that was made of it](markdown.png)
 
-This function from a package for JavaScript is now one like any other. In a browser it is called directly. Elsewhere a small engine for JavaScript is built into the program.
+`marked` is a package from npm, and its function is one like any other here. In a browser it is called directly. Elsewhere a small engine for JavaScript is built into the program.
 
 `pure` is a promise by you: the function only calculates, and always gives the same for the same input. Then it may be used anywhere, also in a `computed`. Leave the word out if the function does something, such as writing a file. Then it can only be called where things may happen, in handlers for instance.
 
@@ -33,7 +35,7 @@ What comes back is checked. If the function gives a number where you have promis
 
 For C there is a header, and Mosaic compares your declaration with it:
 
-```mosaic
+```mosaic src/main.mos
 extern c "zlib.h" link "z" {
   pure func crc32(start: uint64, data: Bytes, count: uint32) -> uint64
 }
@@ -55,13 +57,18 @@ export component App {
 
 ![A field with "Emma" and a long number below it](checksum.png)
 
-Where the library is on your computer, or its source files, stands in `mosaic.toml`:
+The folders with headers, and the C files that become part of your program, stand in `mosaic.toml`:
 
-```toml
+```toml mosaic.toml
+name = "checksum"
+version = "1.0.0"
+
 [link.z]
-include = "vendor/zlib"
-sources = ["vendor/zlib/*.c"]
+include = ["vendor/zlib"]
+sources = ["vendor/zlib/crc32.c"]
 ```
+
+Without `sources`, the library of the system is used. C works everywhere except in a browser.
 
 For Rust it is the same with `extern rust "image" version "0.25"`, and Mosaic builds the package for you.
 
@@ -76,8 +83,8 @@ platform MapView {
   property center: Coordinate
   property zoom: float = 12.0
   event move(center: Coordinate)
-  impl ios "MapKit.MKMapView"
-  impl web "maplibre-gl.Map"
+  impl ios "Places.MapAdapter"
+  impl web "./map.js"
 }
 
 export component App {
@@ -92,14 +99,29 @@ export component App {
 
 ![A map, and below it two numbers](map.png)
 
-There is an `impl` for each system on which it exists. For the others you need another way, such as a picture or a list of addresses: `match system.platform() { … }` chooses.
+There is an `impl` for each system on which it exists. It names a class of yours that stands between the map and Mosaic: for the web one in JavaScript, in a file beside this one, and for iOS one in Swift. It makes the map, takes new values of the properties, and sends the events. For the web, the [specification](../../spec) says which functions it has to have.
+
+On the other systems you see an empty box with its `label`. Show something else there, such as a picture or a list of addresses: with `consume system`, `match system.platform() { … }` chooses.
 
 ## The other way round
 
-You don't have to write a whole program in Mosaic. `mosaic build --lib` makes something of the components that you `export` that others can use:
+You don't have to write a whole program in Mosaic. `mosaic build --lib` turns the components and functions that you `export` into a **library for C**, and so for nearly every language: create the view, set properties, get events. The result in `dist/lib` has a library that the system loads, one that becomes a part of a program, and the header for both. From a package `mail` with a component `Inbox`, a program in C uses it like this:
 
-- a **web component** or a component for **React**, with your properties and events;
-- a **library for C** with a header, and so for nearly every language: create the view, set properties, get events.
+```c
+#include "mail.h"
+
+static void opened(void *context, const char *id) { printf("%s\n", id); }
+
+int main(void) {
+  inbox *it = inbox_new();
+  inbox_set_unread(it, 12);
+  inbox_on_open(it, opened, NULL);
+  mosaic_open_window(inbox_view(it), "Inbox", 0, 0);
+  return mosaic_run();
+}
+```
+
+Instead of opening a window, a program can send input itself and take the picture as pixels. **Web components** and components for **React** will come later.
 
 So one screen of an existing program can be the first one in Mosaic.
 

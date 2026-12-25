@@ -1,6 +1,6 @@
 //! Loading from the network, with every outcome handled.
 
-struct Track {
+export struct Track {
   id: int64
   title: string
   seconds: int

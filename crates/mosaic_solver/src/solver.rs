@@ -3,6 +3,7 @@
 use crate::engine::{Engine, Status};
 use crate::formula::Formula;
 use crate::model::Model;
+use crate::near::ByNewest;
 use crate::proof::{Fact, Proof};
 use crate::rational::Rational;
 use crate::simplex::Lowest;
@@ -97,8 +98,9 @@ const HAS_LAYER: &str = "`update_layers` makes one engine per scope and one more
 /// assert!(solver.prove(&(left + width).le(total - 16)).is_unsat());
 /// ```
 pub struct Solver {
-    vars: Vars,
-    facts: Vec<Formula>,
+    pub(crate) vars: Vars,
+    pub(crate) facts: Vec<Formula>,
+    pub(crate) near: ByNewest,
     /// Empty for facts without a name.
     names: Vec<Box<str>>,
     /// The number of facts when each scope was opened.
@@ -109,7 +111,8 @@ pub struct Solver {
     impossible: Vec<Var>,
     step_limit: u64,
     minimize_limit: u64,
-    checks_proofs: bool,
+    pub(crate) steps_taken: u64,
+    pub(crate) checks_proofs: bool,
 }
 
 impl Default for Solver {
@@ -128,12 +131,14 @@ impl Solver {
         Self {
             vars: Vars::default(),
             facts: Vec::new(),
+            near: ByNewest::default(),
             names: Vec::new(),
             scopes: Vec::new(),
             layers: Vec::new(),
             impossible: Vec::new(),
             step_limit: Self::DEFAULT_STEP_LIMIT,
             minimize_limit: u64::MAX,
+            steps_taken: 0,
             checks_proofs: true,
         }
     }
@@ -142,6 +147,11 @@ impl Solver {
     /// timed, so answers don't depend on the machine.
     pub fn set_step_limit(&mut self, steps: u64) {
         self.step_limit = steps;
+    }
+
+    /// How many steps all questions took together until now.
+    pub fn steps_taken(&self) -> u64 {
+        self.steps_taken
     }
 
     /// How many of these steps [`minimize`](Self::minimize) may take after it found a first solution, which is then the answer if it finds no
@@ -312,6 +322,7 @@ impl Solver {
         let facts = self.scopes.pop().expect("`pop` without `push`");
         self.facts.truncate(facts);
         self.names.truncate(facts);
+        self.near.truncate(facts);
         self.layers.truncate(self.scopes.len() + 1);
     }
 
@@ -531,7 +542,8 @@ impl Solver {
                     Some(outer) => {
                         let before = outer.engine.work();
                         outer.engine.settle(before + *budget);
-                        *budget = budget.saturating_sub(outer.engine.work() - before);
+                        let work = outer.engine.work() - before + outer.engine.copy_work();
+                        *budget = budget.saturating_sub(work);
                         outer.clone()
                     }
                     None => Layer {
@@ -560,6 +572,13 @@ impl Solver {
 
     /// Answers the question for the innermost scope and checks the answer.
     fn run(&mut self, budget: &mut u64) -> Outcome {
+        let before = *budget;
+        let outcome = self.run_within(budget);
+        self.steps_taken += before - *budget;
+        outcome
+    }
+
+    fn run_within(&mut self, budget: &mut u64) -> Outcome {
         self.update_layers(budget);
         let engine = innermost(&mut self.layers);
         let end = engine.work() + *budget;
