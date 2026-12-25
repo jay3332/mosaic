@@ -53,7 +53,7 @@
     [`gap`], [`px`], [`0px`], [`Grid`], [layout, moves], [Space between columns and rows. There is none at the outside: that is `pad`.],
     [`gap`], [`px`], [`0px`], [`Layer`], [layout, moves], [Space to the view it is next to, or to the edges of the window. It isn't space between the children.],
     [`gap`], [`px`], [`0px`], [`Row`, `Column`], [layout, moves], [Space between the children. There is none before the first and after the last: that is `pad`.],
-    [`height`], [`Extent`], [`.auto`], [every view], [layout, moves], [How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. In a `Row`, `Column` or `Flow` that is only as high as its content, `50%` has nothing to be half of, and does nothing.],
+    [`height`], [`Extent`], [`.auto`], [every view], [layout, moves], [How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. Where the height of the `Row`, `Column` or `Flow` around follows from its content, `50%` can count as `.auto`: give that one a height.],
     [`hidden`], [`bool`], [`false`], [every view], [meaning], [Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.],
     [`hint`], [`string`], [_unset_], [every view], [meaning], [More for screen readers to say after the name, such as what happens next. It isn't on the screen.],
     [`hover_only`], [`bool`], [`false`], [`Layer`], [meaning], [Shown only while the pointer rests on its anchor or the anchor has keyboard focus. For tooltips.],
