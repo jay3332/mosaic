@@ -1,4 +1,4 @@
-//! The options of `mosaic bind` as words. The command, the example and the cases of the tests have them from here.
+//! The options of `mosaic bind` as words. The command, the example and the cases of the tests are read here.
 
 use std::path::PathBuf;
 
@@ -28,7 +28,7 @@ impl Args {
                         These functions need a service, such as 'sqlite3_open*=files'
   --docs none|short|full
                         How much documentation is taken over
-  -o, --output <file>   Where the declarations go
+  -o, --out <file>      Where the declarations go
 
 for C
   --link <name>         A native library to link
@@ -71,11 +71,22 @@ for JavaScript
                 "--without" => wanted.without.extend(Pattern::list(&value()?)),
                 "--pure" => wanted.pure.extend(Pattern::list(&value()?)),
                 "--needs" => {
-                    let (names, service) = pair(&value()?)?;
-                    let names = Pattern::list(&names).into_iter();
-                    wanted
-                        .needs
-                        .extend(names.map(|name| (name, service.clone())));
+                    // In `a*,b=files,c=network`, the names before a `=` belong together.
+                    let mut names = Vec::new();
+                    for part in list(&value()?) {
+                        let (name, service) = match part.split_once('=') {
+                            Some((name, service)) => (name, Some(service)),
+                            None => (part.as_str(), None),
+                        };
+                        names.push(Pattern(name.to_owned()));
+                        if let Some(service) = service {
+                            let all = names.drain(..).map(|name| (name, service.to_owned()));
+                            wanted.needs.extend(all);
+                        }
+                    }
+                    if let Some(name) = names.first() {
+                        pair(&name.0)?;
+                    }
                 }
                 "--docs" => {
                     wanted.docs = match value()?.as_str() {
@@ -89,15 +100,19 @@ for JavaScript
                         }
                     }
                 }
-                "-o" | "--output" => out.output = Some(value()?.into()),
-                "--link" => out.c.link.push(value()?),
-                "--include" => out.c.include.push(value()?.into()),
-                "--define" => out.c.defines.push(value()?),
+                "-o" | "--out" => out.output = Some(value()?.into()),
+                "--link" => out.c.link.extend(list(&value()?)),
+                "--include" => out.c.include.extend(list(&value()?).map(Into::into)),
+                "--define" => out.c.defines.extend(list(&value()?)),
                 "--compiler" => {
                     out.c.compiler = value()?.split_whitespace().map(Into::into).collect()
                 }
                 "--target" => out.c.target = Some(value()?),
-                "--close" => out.c.close.push(pair(&value()?)?),
+                "--close" => {
+                    for part in list(&value()?) {
+                        out.c.close.push(pair(&part)?);
+                    }
+                }
                 "--project" => out.js.project = value()?.into(),
                 _ => return Err(Problem::new(format!("there is no option `{option}`"))),
             }
@@ -118,6 +133,13 @@ for JavaScript
     }
 }
 
+/// The parts of a list with commas.
+fn list(value: &str) -> impl Iterator<Item = String> {
+    let parts = value.split(',').map(str::trim);
+    let parts: Vec<String> = parts.filter(|part| !part.is_empty()).map(str::to_owned).collect();
+    parts.into_iter()
+}
+
 fn pair(value: &str) -> Result<(String, String), Problem> {
     match value.split_once('=') {
         Some((name, value)) => Ok((name.to_owned(), value.to_owned())),
@@ -135,20 +157,24 @@ mod tests {
 
     #[test]
     fn options() {
-        let args = read("--only a*,b zlib.h --link=z --define A=1 --close t=f --needs a*,b=files -o x.mos --docs full").unwrap();
+        let args = read("--only a*,b zlib.h --link=z,m --define A=1 --define B --close t=f,u= --needs a*,b=files,c=network -o x.mos --docs full").unwrap();
         assert_eq!(
             (args.library.as_str(), args.output),
             ("zlib.h", Some("x.mos".into()))
         );
         assert_eq!(
             (args.c.link, args.c.defines),
-            (vec!["z".to_owned()], vec!["A=1".to_owned()])
+            (
+                vec!["z".to_owned(), "m".to_owned()],
+                vec!["A=1".to_owned(), "B".to_owned()]
+            )
         );
-        assert_eq!(args.c.close, [("t".to_owned(), "f".to_owned())]);
-        assert_eq!(
-            (args.c.wanted.only.len(), args.c.wanted.needs.len()),
-            (2, 2)
-        );
+        let close = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(args.c.close, [close("t", "f"), close("u", "")]);
+        let needs = args.c.wanted.needs.iter();
+        let needs: Vec<_> = needs.map(|(name, service)| (&*name.0, &**service)).collect();
+        assert_eq!(needs, [("a*", "files"), ("b", "files"), ("c", "network")]);
+        assert_eq!(args.c.wanted.only.len(), 2);
         assert_eq!(args.js.wanted.docs, Docs::Full);
     }
 
@@ -164,6 +190,7 @@ mod tests {
                 "`--docs` is `none`, `short` or `full`, not `much`",
             ),
             ("a --close x", "`x` needs a `=`"),
+            ("a --needs a=files,b", "`b` needs a `=`"),
         ] {
             assert_eq!(read(line).unwrap_err().message, wanted, "{line}");
         }
