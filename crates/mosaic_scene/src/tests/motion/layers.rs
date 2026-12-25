@@ -2,7 +2,7 @@
 
 use mosaic_abi::{Anchor, PropId, Role};
 
-use super::super::{Spec, World, block, column, view};
+use super::super::{Spec, World, block, column, difference, view};
 use super::{BLUE, GREEN, RED, boxes, fade, linear, near, way};
 use crate::{Transition, Value};
 
@@ -113,6 +113,58 @@ fn dialogs() {
     let behind = world.child(node, 0);
     assert!(world.scene.is(behind, mosaic_abi::Interaction::Hovered));
     world.rest();
+}
+
+/// Whoever looks at everything at rest sees what is there in the end: neither what is on its way out, nor what a dialog
+/// has made darker.
+#[test]
+fn what_goes_is_gone_at_rest() {
+    let goes = |layer: Spec| layer.exit(fade(160.0)).with([block(60.0, 20.0, GREEN)]);
+    let hint = goes(layer(Anchor::Below).p(PropId::HoverOnly, Value::Bool(true)));
+    let dialog = goes(
+        layer(Anchor::Window)
+            .p(PropId::Modal, Value::Bool(true))
+            .p(PropId::Scrim, Value::Color(0x0000_0080)),
+    );
+    // Nothing says how the layer in it goes, so it stays as it is until the box is gone.
+    let inside = layer(Anchor::Below).with([block(60.0, 20.0, GREEN)]);
+    let outside = block(50.0, 20.0, BLUE).exit(fade(160.0)).with([inside]);
+    for removed in [None, Some(dialog), Some(outside)] {
+        let mut world = World::new(300.0, 200.0);
+        let node = world.add(column().with([block(50.0, 20.0, RED).with([hint.clone()])]));
+        let removed = removed.map(|spec| world.add_to(node, spec));
+        world.check();
+        if removed.is_none() {
+            world.point_at(10.0, 10.0);
+        }
+        world.rest();
+        let open = world.scene.open_layers().count();
+        assert_eq!(open, 1);
+        let before = world.pixels.clone();
+        match removed {
+            Some(node) => world.scene.remove(node),
+            None => world.point_at(290.0, 190.0),
+        }
+        let area = world.pixels.bounds();
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            world.check();
+            assert!(!world.scene.is_at_rest());
+            let mut pixels = before.clone();
+            let renderer = &mut world.renderer;
+            let open = world.scene.at_rest(&mut world.host, |scene| {
+                scene.paint(&mut renderer.paint(&mut pixels, area), area);
+                scene.open_layers().count()
+            });
+            assert_eq!(open, 0);
+            seen.push(pixels);
+        }
+        world.rest();
+        assert!(difference(&before, &world.pixels).is_some());
+        for pixels in seen {
+            assert_eq!(difference(&pixels, &world.pixels), None);
+        }
+    }
 }
 
 /// A layer stays with what it is attached to while that moves.
