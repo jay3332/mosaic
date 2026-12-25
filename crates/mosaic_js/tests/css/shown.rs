@@ -8,7 +8,8 @@ use mosaic_abi::{Interaction, NodeKind, PropId};
 use mosaic_base::IndexVec;
 use mosaic_ir::style::{Cond, Constant, Slot, Source, Style, StyleValue, Styles};
 use mosaic_ir::{
-    CellId, CompId, CompUse, Const, Expr, ExprKind, Node, Program, ThemeId, TokenId, Ty, View,
+    CellId, CompId, CompUse, Const, Expr, ExprKind, Node, Program, Sides, ThemeId, TokenId, Ty,
+    View,
 };
 use mosaic_js::css::{Count, Css, Leaf, Meaning, Sheet, Static, Target, ViewCss, ViewId, What};
 
@@ -414,7 +415,20 @@ impl<'p> Page<'p> {
                 .iter()
                 .map(|child| self.frozen(*child, state))
                 .collect(),
+            uses_size: self.uses_size(id),
         }
+    }
+
+    /// Which of its own sizes a component uses that has this view as its root.
+    fn uses_size(&self, id: usize) -> Sides {
+        let mut sides = Sides::default();
+        for instance in self.instances.iter().filter(|instance| instance.root == id) {
+            let uses = self.made.program.comps[instance.comp].uses_size;
+            let uses = uses.unwrap_or_default();
+            sides.width |= uses.width;
+            sides.height |= uses.height;
+        }
+        sides
     }
 
     fn attributes(&self, id: usize) -> String {
