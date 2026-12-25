@@ -19,6 +19,7 @@ PLAIN = {
     "min_width": None, "max_width": None, "min_height": None, "max_height": None, "fill": 0, "aspect": 0, "pad": [0] * 4, "border": [0] * 4,
     "gap": 0, "line_gap": None, "columns": ["count", 1], "rows": [], "column_span": 1, "row_span": 1, "align": None, "align_self": None, "justify": "Start",
     "axis": "v", "words": [], "lh": 0, "ascent": 0, "cut": False, "picture": [0, 0], "program": "Masonry", "hidden": False,
+    "clip": False, "one_line": None, "uses_width": False, "uses_height": False,
 }
 
 

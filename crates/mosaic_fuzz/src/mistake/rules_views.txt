@@ -6,6 +6,9 @@ Text { Span("a", href: ‹"https://example.org"¦"example.org"›) }
 Keys(shortcut: Shortcut("‹a¦A›"))
 === shortcut.text view
 Keys(shortcut: Shortcut.types("‹n¦⌘N›"))
+=== component.endless
+component Alpha { ‹Text("a")¦«Bravo()»› }
+component Bravo { Row { Alpha() } }
 === component.duplicate_member
 component Alpha { state n = 0; state ‹m¦n› = 1; "$n" }
 === component.self
@@ -179,6 +182,9 @@ component Bravo { Alpha(a: space.md) { "a" } }
 component Alpha { Row(‹width: .fill¦gap: space.md›) { "${«self.width»}" } }
 === layout.cyclic
 component Alpha { Row(width: .fill, ‹gap¦min_width›: raw if «self.width» > 9px { 1px } else { 2px }) { "a" } }
+=== layout.cyclic
+component Alpha { Row(width: .fill) { "${self.width}" } }
+component Bravo { Column(width: ‹.fill¦.hug›) { «Alpha()» } }
 === layout.column_span view
 Grid(columns: ‹4¦.fit(min: 100px)›) { Text("a", column_span: «2») }
 === layout.column_span view

@@ -7,7 +7,7 @@ use crate::{
     child::{Child, Rooms, in_line, inside},
     flex,
     heights::{Line, column_item},
-    tree::{Flags, if_so, positive},
+    tree::{Flags, at_least, if_so, positive},
     wants::{
         Model, Place, Tall, align_of, sideways, sideways_in_grid, up_and_down, up_and_down_in_box,
     },
@@ -28,6 +28,17 @@ fn spread(justify: Justify, free: f32, gaps: f64) -> (f32, f32) {
         Justify::Between => (0.0, free / (n - 1.0)),
         Justify::Around => (free / n / 2.0, free / n),
         Justify::Evenly => (free / (n + 1.0), free / (n + 1.0)),
+    }
+}
+
+/// The least that is left over across the axis for a child that is too large. Nobody can scroll to what is before the start of the content, so
+/// everything in a scroll begins there at the earliest.
+#[inline]
+fn furthest_out(model: Model) -> f32 {
+    if model.scrolls() {
+        0.0
+    } else {
+        f32::NEG_INFINITY
     }
 }
 
@@ -205,6 +216,7 @@ impl<I: Copy + Eq> Layout<I> {
         let justify = model.justify(style);
         let gap = style.gap();
         let folds = tree.cache(id).has(Flags::FOLDS);
+        let furthest = furthest_out(model);
         if model == Model::Flow || tree.cache(id).has(Flags::LINES_UP) {
             // The only line of a row is as high as the row, whoever decided that.
             let height = (model != Model::Flow || room.given).then_some(room.height);
@@ -250,7 +262,7 @@ impl<I: Copy + Eq> Layout<I> {
                 let y = if place == Place::Baseline {
                     line.ascent - self.baseline_in_line(tree, &child)
                 } else {
-                    place.offset(line.height - height)
+                    place.offset(at_least(line.height - height, furthest))
                 };
                 let part = child.room();
                 let width = child.cache.width.get() * part;
@@ -290,12 +302,14 @@ impl<I: Copy + Eq> Layout<I> {
         }
         let (start, extra) = spread(model.justify(style), free, rooms.gaps());
         let gap = f64::from(gap) + f64::from(extra);
+        let furthest = furthest_out(model);
         let mut gaps = rooms.walk();
         let mut y = f64::from(start);
         let mut i = 0;
         for child in inside(tree, id) {
             let width = child.cache.width.get();
-            let x = child.place_x(align).offset(room.width - width);
+            let free = at_least(room.width - width, furthest);
+            let x = child.place_x(align).offset(free);
             if child.is_apart() {
                 let (y, height) = (tree.apart(child.id).unwrap_or(0.0), child.own_height());
                 let given = child.wants.gives_height();

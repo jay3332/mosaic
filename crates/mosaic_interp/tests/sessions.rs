@@ -5,6 +5,7 @@ mod common;
 use std::rc::Rc;
 
 use mosaic_abi::Role;
+use mosaic_base::Span;
 use mosaic_base::json::Json;
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{HttpResponse, Memory, Nowhere, Platform};
@@ -12,8 +13,8 @@ use mosaic_interp::tools::{
     Action, Given, Recording, Session, Setup, Target, difference, show_items,
 };
 use mosaic_interp::{Code, Look};
-use mosaic_ir::Program;
-use mosaic_scene::{Size, Str};
+use mosaic_ir::{CompId, Program};
+use mosaic_scene::{Input, Size, Str};
 
 const COUNTER: &str = r#"
 component Line {
@@ -104,6 +105,45 @@ fn actions_change_what_is_on_the_screen() {
     assert_eq!(trap.code(), Code::TestNotFound);
     assert!(trap.message().contains("Add to a"), "{trap}");
     assert_eq!(session.stopped(), None);
+}
+
+#[test]
+fn knows_the_calls_and_values_behind_a_view() {
+    let mut session = start(COUNTER, setup("App"));
+    act(&mut session, r#"click button "Add to b""#);
+    let (window, program) = (session.window(), session.program().clone());
+    // The outermost view of a `Line` is a `Row`, and both are written somewhere.
+    let nodes: Vec<_> = session
+        .lines(&mut |_| None)
+        .iter()
+        .map(|line| line.node)
+        .collect();
+    let is_line = |calls: &[(CompId, Span)]| {
+        calls
+            .iter()
+            .any(|(comp, _)| program.comps[*comp].name == "Line")
+    };
+    let runtime = session.runtime();
+    let of_lines = nodes
+        .iter()
+        .filter(|node| is_line(&runtime.calls_of(window, **node).0));
+    let of_lines: Vec<_> = of_lines.copied().collect();
+    assert_eq!(of_lines.len(), 2);
+    let (calls, own) = runtime.calls_of(window, of_lines[1]);
+    // The programs of these tests only know the places of names.
+    let text = |span: Span| &COUNTER[span.start as usize..span.end as usize];
+    assert_eq!((text(calls[0].1), own.map(text)), ("Line", Some("Row")));
+    let line = calls[0].0;
+    let mut cells = program.comps[line].cells.iter_enumerated();
+    let clicks = cells.find(|(_, cell)| cell.name == "clicks").unwrap().0;
+    let values = of_lines
+        .iter()
+        .map(|node| runtime.cell_for(window, *node, line, clicks));
+    let values: Vec<_> = values
+        .map(|value| format!("{:?}", value.unwrap()))
+        .collect();
+    assert_eq!(values.len(), 2);
+    assert_ne!(values[0], values[1]);
 }
 
 #[test]
@@ -241,6 +281,45 @@ fn a_changed_program_keeps_the_state_that_still_fits() {
     assert!(wrong.0.contains("there is no component `App`"), "{wrong}");
     act(&mut session, r#"click "Add to a""#);
     assert!(session.tree().contains("a: 3"));
+}
+
+#[test]
+fn a_changed_program_keeps_its_windows() {
+    let source = "\
+component Field {
+  state text = \"\"
+  Column {
+    TextInput(value: bind text, label: \"Name\")
+    Text(\"$text wide\")
+  }
+}
+app Two {
+  window Main() { Field() }
+  window Side() { Field() }
+}
+";
+    let mut session = start(source, Setup::default());
+    for (window, width) in [(0, 500.0), (1, 200.0)] {
+        assert!(session.use_window(window));
+        session.input(Input::Resize {
+            size: Size::new(width, 300.0),
+            scale: 1.0,
+            insets: [0.0; 4],
+        });
+        act(&mut session, "click \"Name\"");
+    }
+    let both = |session: &mut Session| {
+        [0, 1].map(|window| {
+            assert!(session.use_window(window));
+            let has_focus = session.scene().focused().is_some();
+            (session.scene().window_size().width, has_focus)
+        })
+    };
+    let before = [(500.0, true), (200.0, true)];
+    assert_eq!(both(&mut session), before);
+    let changed = source.replace("wide", "long");
+    session.reload(program(&changed)).unwrap();
+    assert_eq!(both(&mut session), before);
 }
 
 /// What an edit does to a program that was used a little: the new source, what is on the screen then, and which state is lost.

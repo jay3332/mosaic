@@ -80,7 +80,7 @@ component ProductPage {
 ```
 
 For small differences use a rule instead of two trees: `Row(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
-`self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout`, `DetailLayout` and `Page` already adapt.
+`self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed), and what the component shows doesn't count for the width around it: in a parent with `width: .hug` it gets none. `SidebarLayout`, `DetailLayout` and `Page` already adapt.
 
 What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. Look at the widths between the usual ones, too.
 
@@ -100,7 +100,7 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 
 ## When it looks wrong
 
-`mosaic tree` lists what is cut off, with a cure. What it doesn't say:
+`mosaic tree` lists what is cut off, with a cure, and `mosaic why src/main.mos:12 width` says how a view came to its size. What they don't say:
 
 | Symptom | Usual cause |
 |---|---|

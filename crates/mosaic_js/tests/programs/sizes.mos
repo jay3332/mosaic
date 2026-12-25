@@ -1,0 +1,307 @@
+//! What a browser finds out by itself: how high a text without letters is, and which conditions hold when there are many, or some about two components.
+
+component Lines {
+  property name: string
+  property words: List<string> = []
+
+  Column(gap: 4px, width: 300px, align: .start) {
+    Text(name, id: "plain")
+    Text(name, id: "large", font: font.body.with(size: 30px, line: 41px))
+    Text(name, id: "most", max_lines: 2)
+    Text(name, id: "short", overflow: .ellipsis)
+    Text(name, id: "some", overflow: .ellipsis, max_lines: 3)
+    Text(name, id: "cut", overflow: .clip)
+    Text(name, id: "padded", pad: 5px, border: color.line)
+    Text(name, id: "centered", text_align: .center, width: .fill)
+    Text(name, id: "low", height: 7px)
+    Text(id: "parts") {
+      Span(name)
+      Span(name)
+    }
+    Text(id: "many") {
+      for word in words { Span(word) }
+    }
+    Text(id: "large_part") {
+      "a"
+      Span(name, font: font.body.with(size: 30px, line: 41px))
+    }
+    Text(id: "large_parts") {
+      Span(name)
+      Span(name, when words == [] { set font = font.body.with(size: 30px, line: 41px) })
+    }
+    TextInput(value: name, id: "field", label: "Field", on change(more) => print(more))
+    TextInput(value: name, id: "area", label: "Area", multiline: true, on change(more) => print(more))
+    Row(gap: 8px, align: .baseline, id: "row") {
+      Text("Name", id: "before", font: font.body.with(size: 30px, line: 41px))
+      Text(name, id: "beside")
+      Text(name, id: "beside_short", overflow: .ellipsis)
+      Column(id: "two") {
+        Text(name, id: "first")
+        Text("second", id: "second")
+      }
+    }
+  }
+}
+
+component Asking {
+  state name = ""
+  state words: List<string> = []
+
+  Column {
+    Lines(name, words: words)
+    Button("Word", on click => name = "word")
+    Button("None", on click => name = "")
+    Button("Empty", on click => words = ["", ""])
+    Button("One", on click => words = ["", "one"])
+  }
+}
+
+const lines = ["plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "large_part", "large_parts", "field", "area"]
+/// Where these are depends on the font, too.
+const on_one_line = ["row", "before", "beside", "beside_short", "two", "first", "second"]
+
+/// Where some views are, up and down. Letters aren't equally wide everywhere.
+func places(view: TestView<Asking.Event>, of: List<string>) -> List<string> =
+  of.map(id => "$id ${view.by_id(id).bounds.y} ${view.by_id(id).bounds.height}")
+
+func everything(view: TestView<Asking.Event>) -> List<string> = places(view, of: lines.concat(on_one_line))
+
+test "a text without letters is as high as one line" {
+  let view = render Asking()
+  let empty = everything(view)
+  for line in places(view, of: lines) { print(line) }
+  view.find(.button, "Empty").click()
+  expect everything(view) == empty
+  view.find(.button, "Word").click()
+  view.find(.button, "One").click()
+  expect everything(view) == empty
+  view.find(.button, "None").click()
+  expect everything(view) == empty
+}
+
+component Holder {
+  property children: View
+
+  Column(width: .fill) {
+    Scroll(id: "holder", height: 100px, when self.width < 300px { set axis = .horizontal }) { children }
+  }
+}
+
+/// What the box fills depends on the width of this component, and how it does that on the width of the other one.
+component Given {
+  property part: Ratio = 50%
+
+  Column(width: .fill) {
+    Box(width: part) {
+      Holder {
+        Box(id: "given", width: 50px, height: 20px, when self.width < 700px { set height = .fill })
+      }
+    }
+  }
+}
+
+test "a rule can be about the widths of two components" {
+  for part in [50%, 25%] {
+    let view = render Given(part: part)
+    for width in [1300px, 1000px, 650px, 500px] {
+      view.resize(width: width, height: 600px)
+      print("$part of $width: ${view.by_id("given").bounds.height}")
+    }
+  }
+}
+
+/// Fifteen widths, of which some fill the row and some don't.
+component Steps {
+  Row(width: .fill) {
+    Box(
+      id: "step",
+      width: 10px,
+      height: 10px,
+      when self.width < 1000px { set width = 11px },
+      when self.width < 950px { set width = 12px },
+      when self.width < 900px { set width = .fill },
+      when self.width < 850px { set width = 14px },
+      when self.width < 800px { set width = 50% },
+      when self.width < 750px { set width = 16px },
+      when self.width < 700px { set width = .fill },
+      when self.width < 650px { set width = 18px },
+      when self.width < 600px { set width = 19px },
+      when self.width < 550px { set width = .fill },
+      when self.width < 500px { set width = 21px },
+      when self.width < 450px { set width = 25% },
+      when self.width < 400px { set width = .fill },
+      when self.width < 350px { set width = 24px },
+      when self.width < 300px { set width = .fill },
+    )
+    Box(id: "beside", width: 5px, height: 10px)
+  }
+}
+
+/// One of these fills what is left, so everything around it does.
+component Switches {
+  property on: int
+  property inside: int = 0
+
+  Row {
+    Column(
+      id: "around",
+      when on == 1 { set pad = 1px },
+      when on == 2 { set pad = 2px },
+    ) {
+      Box(
+        id: "switched",
+        width: 10px,
+        height: 10px,
+        when on == 1 { set width = 21px },
+        when on == 2 { set width = 22px },
+        when on == 3 { set width = 23px },
+        when on == 4 { set width = 24px },
+        when on == 5 { set width = 25px },
+        when on == 6 { set width = 26px },
+        when on == 7 { set width = 27px },
+        when on == 8 { set width = 28px },
+        when on == 9 { set width = 29px },
+        when on == 10 { set width = 30px },
+        when on == 11 { set width = 31px },
+        when on == 12 { set width = 32px },
+        when on == 13 { set width = .fill },
+        when on == 14 { set width = 34px },
+        when inside > 0 { set width = .fill },
+      )
+    }
+  }
+}
+
+test "the last of many conditions counts" {
+  let steps = render Steps()
+  for width in [1020px, 960px, 920px, 860px, 820px, 760px, 720px, 660px, 620px, 560px, 520px, 460px, 420px, 360px, 320px, 260px] {
+    steps.resize(width: width, height: 600px)
+    print("$width: ${steps.by_id("step").bounds.width}, ${steps.by_id("beside").bounds.x}")
+  }
+  for on in 0..14 {
+    let view = render Switches(on: on)
+    print("$on: ${view.by_id("switched").bounds.width} in ${view.by_id("around").bounds.width}")
+  }
+  let view = render Switches(on: 3, inside: 1)
+  print("both: ${view.by_id("switched").bounds.width}")
+}
+
+/// Fifteen conditions that have nothing to do with each other, and change different parts of one size.
+component Tangle {
+  property on: int
+
+  func has(part: int) -> bool = (on >> part) & 1 == 1
+
+  Column(width: 200px, height: 100px, id: "tangle") {
+    Column(
+      id: "tangled",
+      background: color.accent,
+      when has(0) { set width = 30px },
+      when has(1) { set height = .fill },
+      when has(2) { set width = .fill  set height = 12px },
+      when has(3) { set min_width = 50px },
+      when has(4) { set align_self = .end },
+      when has(5) { set height = 14px },
+      when has(6) { set width = 40% },
+      when has(7) { set fill = 1fr },
+      when has(8) { set width = 35px },
+      when has(9) { set align_self = .center },
+      when has(10) { set height = 50% },
+      when has(11) { set width = .fill },
+      when has(12) { set width = 45px },
+      when has(13) { set min_width = 20px  set height = .fill },
+      when has(14) { set height = 16px },
+    ) {
+      Box(width: 10px, height: 10px)
+    }
+  }
+}
+
+test "many conditions change one size" {
+  var seed = 7
+  for _ in 0..<60 {
+    seed = (seed * 1103 + 12345) % 32768
+    let view = render Tangle(on: seed)
+    let bounds = view.by_id("tangled").bounds
+    print("$seed: ${bounds.x}, ${bounds.width} x ${bounds.height}")
+  }
+}
+
+/// Conditions of which some change two things that have nothing to do with each other: what one of them says about the padding counts only as long as no
+/// later one says something else, whatever is said about the height.
+component Mixed {
+  property on: int
+
+  func has(part: int) -> bool = (on >> part) & 1 == 1
+
+  Box(width: .fill, height: 200px) {
+    Row(width: 40px, height: 30px) {
+      Column(
+        id: "mixed",
+        width: 50%,
+        height: 20px,
+        when self.width < 300px && has(7) { set min_height = 57px },
+        when self.width < 800px && has(8) { set height = 27px },
+        when has(0) { set max_width = 72px },
+        when has(1) { set width = .hug  set gap = raw 3px },
+        when self.width >= 600px { set width = 120px },
+        when has(2) { set height = 71px },
+        when has(3) { set align_self = .start },
+        when self.width >= 800px { set min_height = 21px  set pad = raw 3px },
+        when has(4) { set height = 78px },
+        when has(1) { set pad = raw 7px },
+        when has(8) && has(7) { set pad = raw 3px },
+        when has(5) { set min_height = 41px  set width = .hug },
+      ) {
+        Box(width: 30%, height: 10px)
+      }
+      Box(id: "beside_mixed", width: 5px, height: 7px)
+    }
+  }
+}
+
+test "conditions that change two things" {
+  for on in 0..<64 {
+    let view = render Mixed(on: on + 128 * (on % 4))
+    for width in [1000px, 700px, 500px, 250px] {
+      view.resize(width: width, height: 500px)
+      print("$on $width: ${view.by_id("mixed").bounds.width} x ${view.by_id("mixed").bounds.height}, ${view.by_id("beside_mixed").bounds.x}")
+    }
+  }
+}
+
+/// A view that is given to another component of the same kind: the rule is about the outer one, in which it is written.
+component Nested {
+  property is_outer: bool = true
+  property wrap: ((View) -> View)? = none
+  property children: View
+
+  Column(width: .fill, align: .start) {
+    if let around = wrap {
+      Box(width: 50%) { around(content("wrapped")) }
+    } else if is_outer {
+      Box(width: 50%) {
+        Nested(is_outer: false) { content("given") }
+      }
+    }
+    children
+  }
+
+  func content(id: string) -> View =
+    Box(id: id, width: 100px, height: 10px, when self.width < 500px { set width = 60px })
+}
+
+component Nests {
+  Column(width: .fill) {
+    Nested {}
+    Nested(wrap: view => Nested(is_outer: false) { view }) {}
+  }
+}
+
+test "a rule in a view that is given to the same component" {
+  let view = render Nests()
+  for width in [1200px, 800px, 400px, 900px] {
+    view.resize(width: width, height: 300px)
+    print("$width: ${view.by_id("given").bounds.width}, ${view.by_id("wrapped").bounds.width}")
+  }
+}

@@ -8,6 +8,7 @@ use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
     Answer, Files, Memory, OperationId, Platform, Request, StorageProblem, decode_picture,
+    has_same_picture,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Code, Trap, Value};
@@ -29,6 +30,10 @@ pub struct Offstage {
     pub unanswered: Vec<String>,
     /// Where the pictures are that come with the program, by the names that it has for them.
     pub assets: Rc<HashMap<String, PathBuf>>,
+    /// For a test, the folders of the modules, where the pictures are that it compares with.
+    folders: Option<Rc<HashMap<FileId, PathBuf>>>,
+    /// The assets that a test has asked for, with what the scenes call them.
+    wanted: Vec<(ImageRef, String)>,
 }
 
 impl Offstage {
@@ -41,7 +46,43 @@ impl Offstage {
             time: around.time,
             unanswered: Vec::new(),
             assets: Rc::default(),
+            folders: None,
+            wanted: Vec::new(),
         }
+    }
+
+    /// The outside for a test, which is as `mosaic test` has it: what it asks for and can't have makes it fail, and it goes by clocks of its
+    /// own. Only that nothing is written, because somebody just looks: a picture that isn't there yet is right.
+    pub fn for_test(folders: Rc<HashMap<FileId, PathBuf>>) -> Self {
+        Self {
+            memory: Memory::default(),
+            time: Time {
+                at: 0.0,
+                offset: 0.0,
+            },
+            unanswered: Vec::new(),
+            assets: Rc::default(),
+            folders: Some(folders),
+            wanted: Vec::new(),
+        }
+    }
+
+    /// The assets that a test has asked for. It runs without them, on every computer, but who looks at its end wants to see them.
+    pub(super) fn take_wanted(&mut self) -> Vec<(ImageRef, Option<Picture>)> {
+        let wanted = std::mem::take(&mut self.wanted).into_iter();
+        let read = wanted.map(|(image, name)| (image, self.asset(&name)));
+        read.collect()
+    }
+
+    fn asset(&mut self, name: &str) -> Option<Picture> {
+        let file = self.assets.get(name).map(std::fs::read);
+        let picture = file
+            .and_then(Result::ok)
+            .and_then(|file| decode_picture(&file));
+        if picture.is_none() {
+            self.leave(format!("the picture {name:?}"));
+        }
+        picture
     }
 
     fn leave(&mut self, what: String) {
@@ -65,6 +106,9 @@ impl Platform for Offstage {
     }
 
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
+        if self.folders.is_some() {
+            return self.memory.start(id, request);
+        }
         let files = &self.memory.files;
         let what = match &request {
             Request::Http { method, url, .. } => format!("{method} {url}"),
@@ -146,26 +190,28 @@ impl Platform for Offstage {
         name: &str,
         picture: &Pixmap,
     ) -> Result<bool, Trap> {
-        self.memory.matches_picture(file, name, picture)
+        let folder = self.folders.as_ref().and_then(|all| all.get(&file));
+        let Some(folder) = folder else {
+            return self.memory.matches_picture(file, name, picture);
+        };
+        has_same_picture(folder, name, picture).map_err(|error| {
+            let message = format!("the picture {name:?} can't be compared: {error}");
+            Trap::new(Code::TestOutside, message)
+        })
     }
 
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         match source {
-            // A text in Markdown has the names of its pictures in it.
             Image::Url(url) if !self.assets.contains_key(url.as_str()) => {
                 self.leave(format!("the picture {:?}", url.as_str()));
                 None
             }
-            Image::Url(name) | Image::Asset(name) => {
-                let file = self.assets.get(name.as_str()).map(std::fs::read);
-                let picture = file
-                    .and_then(Result::ok)
-                    .and_then(|file| decode_picture(&file));
-                if picture.is_none() {
-                    self.leave(format!("the picture {:?}", name.as_str()));
-                }
-                picture
+            // A text in Markdown has the names of its pictures in it.
+            Image::Url(name) | Image::Asset(name) if self.folders.is_some() => {
+                self.wanted.push((image, name.as_str().to_owned()));
+                None
             }
+            Image::Url(name) | Image::Asset(name) => self.asset(name.as_str()),
             _ => self.memory.picture(image, source),
         }
     }

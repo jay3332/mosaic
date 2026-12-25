@@ -89,6 +89,19 @@ impl Page {
     }
 }
 
+/// The page and its style sheet, each by itself. A release has a short one in the page, but whoever looks at them wants to read both.
+#[cfg(feature = "web")]
+fn apart(html: String, css: String) -> (String, String) {
+    let inside = html.split_once("<style>").and_then(|(before, rest)| {
+        let (css, after) = rest.split_once("</style>")?;
+        Some((format!("{before}{SHEET}{after}"), css.to_owned()))
+    });
+    match inside {
+        Some(apart) if css.is_empty() => apart,
+        _ => (html, css),
+    }
+}
+
 /// Why there is no page, although checking has found no errors.
 #[cfg_attr(not(feature = "web"), allow(dead_code))]
 enum NoPage {
@@ -215,9 +228,10 @@ impl Play {
             NoPage::NotYet(reason, missing.collect())
         })?;
         let text = |path| output.text(path).unwrap_or_default().to_owned();
+        let (html, css) = apart(text("index.html"), text("app.css"));
         Ok(Page {
-            html: text("index.html"),
-            css: text("app.css"),
+            html,
+            css,
             js: text("app.js"),
             packages: output.packages.iter().map(ToString::to_string).collect(),
             run,
@@ -234,7 +248,7 @@ impl Play {
         use crate::components::{NOTHING, called};
 
         let all = self.components();
-        let path = match component {
+        let component = match component {
             Some(name) => called(&all, name).ok_or_else(|| {
                 let what = format!("the component `{name}`");
                 NoPage::NotYet("there is no such component", vec![(what, Span::default())])
@@ -246,7 +260,7 @@ impl Play {
         // It looks for the only one that others can use, or one with the name `App`.
         program.app = None;
         for comp in &mut program.comps.raw {
-            comp.exported = comp.path == path.as_str();
+            comp.exported = comp.path == component.path.as_str();
             if !comp.exported && comp.name == "App" {
                 comp.name = "another App".into();
             }

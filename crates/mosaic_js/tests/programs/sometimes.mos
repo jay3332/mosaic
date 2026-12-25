@@ -1,0 +1,51 @@
+//! Components that show nothing at first, or one of several things. What is around them has the size that the others give it.
+
+component Problem {
+  property text: string
+  if text != "" {
+    Row(live: .polite) { Text(text, fill: true, min_width: 0px) }
+  }
+}
+
+/// A line, or something that fills the room.
+component Either {
+  property is_wide: bool
+  if is_wide { Row { Text("wide", fill: true) } } else { Text("narrow") }
+}
+
+component Around {
+  property problem: string = ""
+  property children: View
+  Column(gap: 6px, background: #dddddd) {
+    children
+    Problem(problem)
+  }
+}
+
+component Counted {
+  property count: int
+  property problem: string = ""
+  Around(problem: problem) { Text("${count}") }
+}
+
+component All {
+  state problem = ""
+  state is_wide = false
+  Column(pad: 10px, gap: 10px, width: 600px) {
+    Row { Text("nothing"); Spacer(); Around { Text("x") } }
+    Row { Text("later"); Spacer(); Around(problem: problem) { Text("x") } }
+    Row { Text("inside of another one"); Spacer(); Counted(count: 1) }
+    Row { Text("always"); Spacer(); Counted(count: 1, problem: "no") }
+    Row { Text("in the place itself"); Spacer(); Column { Text("x"); if problem != "" { Text(problem, fill: true) } } }
+    Row { Text("one of two"); Spacer(); Column { Text("x"); Either(is_wide: is_wide) } }
+    Row { Text("several"); Spacer(); Column { for i in 0..<3 key i { Either(is_wide: is_wide && i == 1) } } }
+    Row {
+      Button("Problem", on click => problem = if problem == "" { "something is wrong" } else { "" })
+      Button("Wide", on click => is_wide = !is_wide)
+    }
+  }
+}
+
+app Sometimes {
+  window Main { All() }
+}

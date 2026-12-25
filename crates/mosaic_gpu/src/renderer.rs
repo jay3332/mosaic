@@ -433,6 +433,10 @@ impl Renderer {
         if let Some(programs) = &mut self.r.programs {
             programs.next(device);
         }
+        // Something large may never be painted again.
+        let needed = std::mem::take(&mut self.r.needed);
+        self.r.scratch.clear();
+        shrink(&mut self.r.scratch, needed.max(1 << 17));
     }
 
     /// Lets go of a device whose functions can't be called any more, not even to free something.
@@ -968,8 +972,9 @@ impl Renderer {
         let page = |page: u16| page.checked_sub(1);
         let masks = |p| self.r.masks.texture(page(p)?);
         let result = |blur: Option<u32>| {
-            let job = &self.jobs[blur? as usize];
-            blur::texture(&self.blurs, (0, job.result().0))
+            // Without the shader nothing is painted there, and what was in that memory before isn't for anybody's eyes.
+            let job = blur.filter(|_| !self.refused[Program::Blur as usize])?;
+            blur::texture(&self.blurs, (0, self.jobs[job as usize].result().0))
         };
         let extra = match uses.extra {
             Extra::None => None,
@@ -1028,7 +1033,10 @@ impl Renderer {
                 Combine::Fixed(_) => Program::Over,
                 Combine::Behind(_) => Program::Behind,
             };
-            let Some(pipeline) = self.pipeline(program) else {
+            // Without the shader that blurs there is nothing to put in the place of what is behind.
+            let is_missing = matches!(batch.uses.extra, Extra::Behind(..))
+                && self.refused[Program::Blur as usize];
+            let Some(pipeline) = self.pipeline(program).filter(|_| !is_missing) else {
                 continue;
             };
             let textures = self

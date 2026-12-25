@@ -30,6 +30,8 @@ pub struct Lexed {
     pub diagnostics: Vec<Diagnostic>,
     /// `{name}` in strings, which may be meant as interpolation. The parser decides, knowing which names exist.
     pub braces_in_strings: Vec<BraceInString>,
+    /// Names with characters that aren't ASCII, in order, also those in strings, without their `$`.
+    pub names_beyond_ascii: Vec<Span>,
 }
 
 /// `{name}` or `{name.other}` in a string.
@@ -245,7 +247,7 @@ impl Lexer<'_> {
 
     fn word(&mut self) {
         let start = self.pos;
-        self.skip_word();
+        self.skip_name();
         let kind = if self.pos - start == 1 && self.bytes[start] == b'_' {
             T::Underscore
         } else {
@@ -254,8 +256,21 @@ impl Lexer<'_> {
         self.push(kind, start, self.pos);
     }
 
-    /// Moves past letters, digits and underscores.
-    fn skip_word(&mut self) {
+    /// Moves past a name, and remembers it if it has other letters than those of ASCII.
+    fn skip_name(&mut self) {
+        let start = self.pos;
+        if self.skip_word() {
+            let span = self.span(start, self.pos);
+            let names = &mut self.out.names_beyond_ascii;
+            // After a quote that is missing, a part of the text is read again.
+            while names.pop_if(|n| n.start >= span.start).is_some() {}
+            names.push(span);
+        }
+    }
+
+    /// Moves past letters, digits and underscores. True if some of them aren't ASCII.
+    fn skip_word(&mut self) -> bool {
+        let mut beyond_ascii = false;
         loop {
             let rest = &self.bytes[self.pos..];
             self.pos += rest
@@ -263,12 +278,13 @@ impl Lexer<'_> {
                 .position(|b| !WORD[*b as usize])
                 .unwrap_or(rest.len());
             if self.at(0) < 0x80 {
-                break;
+                return beyond_ascii;
             }
             match self.text[self.pos..].chars().next() {
                 Some(c) if unicode_ident::is_xid_continue(c) => self.pos += c.len_utf8(),
-                _ => break,
+                _ => return beyond_ascii,
             }
+            beyond_ascii = true;
         }
     }
 
@@ -390,7 +406,9 @@ impl Lexer<'_> {
             [_, _, b'!', ..] => CommentKind::ModuleDoc,
             _ => CommentKind::Line,
         };
-        let returns = text.contains(&b'\r');
+        // The last one can belong to the line break.
+        let first = text.iter().position(|b| *b == b'\r');
+        let returns = first.is_some_and(|i| i + 1 < text.len() || self.pos == self.bytes.len());
         self.comment(kind, start);
         if returns {
             self.lines_in_comment(self.out.comments.len() - 1);
@@ -567,7 +585,7 @@ impl Lexer<'_> {
         };
         if unicode_ident::is_xid_start(c) {
             let start = self.pos;
-            self.skip_word();
+            self.skip_name();
             self.push(T::Ident, start, self.pos);
         } else {
             self.unknown(c);

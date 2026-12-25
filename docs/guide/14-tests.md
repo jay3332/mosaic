@@ -274,9 +274,13 @@ A view that you have found before is gone after it. Find it again.
 
 `render App() at (390px, 844px)` makes a screen of the size of a phone. If there are services too, they come first: `render App() with { clock } at (390px, 844px)`. Without a size it is 1280 by 800.
 
+## See what a test sees
+
+`mosaic render --test "a long name" -o out.png` makes a picture of what this test has on the screen at its end, or where it fails, and `mosaic tree --test "a long name"` lists it. So a test is also a sample: `mosaic render BookRow --test "a long name"` shows the row in that state.
+
 ## What not to test
 
-- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff`, which is being written too, compares pictures and layout with the last version in Git, and shows what has changed.
+- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff` compares looks, layout and pictures with the last version in Git, and shows what has changed.
 - **Not every line.** Test what the program promises to people.
 
 Some promises can't be tested, because there are too many cases: "no text sticks out, at any width". They can be *proved*, and that is the next chapter.

@@ -66,6 +66,14 @@ impl Tree for View<'_> {
         }
     }
 
+    fn uses_width(&self, id: u32) -> bool {
+        self.nodes[id].is_watched(|watcher| watcher.width)
+    }
+
+    fn uses_height(&self, id: u32) -> bool {
+        self.nodes[id].is_watched(|watcher| watcher.height)
+    }
+
     fn content_widths(&self, id: u32) -> Widths {
         match &self.nodes[id].content {
             Content::Text(text) => text.block.widths(&mut self.fonts.borrow_mut()),

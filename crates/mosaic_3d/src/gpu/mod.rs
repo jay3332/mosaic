@@ -673,7 +673,8 @@ impl GpuPainter {
         let bytes = vertices(mesh.vertices());
         let vertices = device.buffer(BufferKind::Vertices, bytes.len() as u32);
         device.write_buffer(vertices, 0, &bytes);
-        let large = mesh.vertices().len() > 65536;
+        // In WebGL 2, the largest number of 16 bits isn't a vertex: it always begins something new.
+        let large = mesh.vertices().len() > 65_535;
         let bytes: Vec<u8> = if large {
             mesh.indices()
                 .iter()

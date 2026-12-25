@@ -63,5 +63,6 @@ export const parts = {
   KIND: 'what pressed, in the `Pointer` of a click',
   PROBLEM: '`storage.problem`',
   TITLE: '`page` with a `title` (`titled`)',
+  LOOKED: 'tests, which look at a window before the browser has painted it',
   DEV: 'development builds',
 };

@@ -120,6 +120,8 @@ export component Borrow {
 
 `self.states` are all states that this component can ever be in, by clicks, by answers, by time. The promise says: from each of them, there is a way to `done`. It is proved.
 
+`mosaic states` followed by the name of a component lists these states, and what leads from one to another. Read it when you write such a promise, or when you wonder what else can happen. `nothing leads out of 3` is right for a last page, and a mistake for one where people wait.
+
 Take away the button "Try again", and you read how somebody gets stuck: *click button "Borrow …", then desk.lend answers .error(.offline)*. A form that hangs after an error is easy to miss, because nobody sees it while everything works.
 
 You can also look at the changes from one state to the next. `assert forall t in self.transitions where t.calls(desk.lend) { t.from is asking || t.from is failed }` says that a book is only borrowed from these two states, so nobody borrows it a second time while the first answer is on its way.

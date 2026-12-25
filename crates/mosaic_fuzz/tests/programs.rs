@@ -344,7 +344,7 @@ fn shrinking_leaves_what_matters() {
     on_large_stack(|| {
         be_quiet();
         let (mut tried, mut large) = (0, 0);
-        for seed in 0..600 {
+        for seed in 0..3000 {
             let case = pure(seed, Settings::default());
             let fails = |case: &Case| {
                 let printed = case
@@ -353,7 +353,7 @@ fn shrinking_leaves_what_matters() {
                     .is_some_and(|(lines, _)| lines.iter().any(|line| line.contains("true")));
                 printed && case.source().contains("match ")
             };
-            if !fails(&case) {
+            if !fails(&case) || tried == 100 {
                 continue;
             }
             tried += 1;
@@ -361,15 +361,17 @@ fn shrinking_leaves_what_matters() {
                 cases.iter().map(fails).collect()
             });
             assert!(fails(&small));
+            // A trait or a struct that something still needs stays whole, so not every program gets as small as most do: about
+            // 20 of 100 keep 450 characters or more. A few programs say nothing about that.
             let size = small.source().len();
             assert!(size < 1000, "seed {seed} is still\n{}", small.source());
             large += usize::from(size >= 450);
-            if tried == 20 {
-                break;
-            }
+            assert!(
+                size < 1000 && large <= 30,
+                "seed {seed} is still\n{}",
+                small.source()
+            );
         }
-        assert_eq!(tried, 20);
-        // A trait or a struct that something still needs stays whole, which is so in about every sixth program.
-        assert!(large < 10, "{large} of {tried} are still large");
+        assert_eq!(tried, 100);
     });
 }

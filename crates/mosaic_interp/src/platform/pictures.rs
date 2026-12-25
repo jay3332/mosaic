@@ -16,6 +16,27 @@ use crate::value::List;
 /// # Errors
 /// When a file can't be read or written, isn't a picture, or the name leads out of the folder.
 pub fn compare_picture(folder: &Path, name: &str, picture: &Pixmap) -> Result<bool> {
+    let encoded = png::encode(picture);
+    let is_same = is_approved(folder, name, &encoded)?;
+    match is_same {
+        Some(true) => {}
+        Some(false) => write(&folder.join(format!("{name}.new.png")), &encoded)?,
+        None => write(&folder.join(format!("{name}.png")), &encoded)?,
+    }
+    Ok(is_same != Some(false))
+}
+
+/// The same for somebody who only wants to know, so nothing is written. True if there is no such file yet.
+///
+/// # Errors
+/// As for [`compare_picture`].
+pub fn has_same_picture(folder: &Path, name: &str, picture: &Pixmap) -> Result<bool> {
+    let is_same = is_approved(folder, name, &png::encode(picture))?;
+    Ok(is_same != Some(false))
+}
+
+/// Whether a picture has the pixels of `name.png` in a folder. Nothing if there is no such file.
+fn is_approved(folder: &Path, name: &str, encoded: &[u8]) -> Result<Option<bool>> {
     let is_inside = Path::new(name)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
@@ -25,22 +46,12 @@ pub fn compare_picture(folder: &Path, name: &str, picture: &Pixmap) -> Result<bo
             format!("{name:?} can't be the name of a picture"),
         ));
     }
-    let encoded = png::encode(picture);
-    let file = folder.join(format!("{name}.png"));
-    match std::fs::read(&file) {
-        Ok(approved) if approved == encoded => Ok(true),
-        Ok(approved) => {
-            // Other programs write the same pixels in other ways.
-            if pixels(&approved)? == pixels(&encoded)? {
-                return Ok(true);
-            }
-            write(&folder.join(format!("{name}.new.png")), &encoded)?;
-            Ok(false)
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            write(&file, &encoded)?;
-            Ok(true)
-        }
+    match std::fs::read(folder.join(format!("{name}.png"))) {
+        // Other programs write the same pixels in other ways.
+        Ok(approved) => Ok(Some(
+            approved == encoded || pixels(&approved)? == pixels(encoded)?,
+        )),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
 }

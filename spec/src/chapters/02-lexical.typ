@@ -20,7 +20,11 @@ If the first character is U+FEFF, the byte order mark, it is left out.
 #limit("Size of a file", "4 GiB − 1 byte")[An implementation accepts files of up to 2#super[32] − 1 bytes, as far as its memory allows.]
 
 No character is changed or normalized.
-Two names are the same exactly if they have the same characters in the same order: `é` as one character and `é` as a letter with an accent after it are two names.
+Two names are the same exactly if they have the same characters in the same order: `é` as one character and `é` as a letter with an accent after it are two names, and so are a name with a Latin `a` and one with a Cyrillic letter that looks the same.
+A name stays as it is written, because the tables that would change it grow with each version of Unicode. Where one looks like another, there is a warning.
+
+#error-rule("syntax.character", severity: "warning")[A name isn't in the composed form of Unicode, Normalization Form C. Or it has Latin letters and also Cyrillic or Greek ones, and each of these looks like a Latin one. Or it has a character that nobody sees, such as U+200D, and that doesn't join two letters of a script that needs it.]
+#choice[An implementation may use any version of Unicode for these warnings, and decides which letters look like Latin ones. A letter that it doesn't know gives none.]
 
 == Reading characters <lexical-notation>
 
@@ -61,6 +65,11 @@ block-comment = "/*" (block-comment | !"*/" any-character)* "*/"
 ```
 
 Block comments nest, so a piece of code that has comments can itself be put in one.
+Text that turns the direction of what is shown has to turn it back before the comment ends; #sec("lexical-direction") says how.
+
+A line comment can't hold a carriage return, U+0085, U+2028 or U+2029: some editors begin a new line there, and show the rest of the comment as code. The carriage return of a #nt("line-break") isn't a part of the comment.
+
+#error-rule("syntax.character")[A line comment holds a carriage return, U+0085, U+2028 or U+2029.]
 
 #error-rule("syntax.unclosed_comment")[A block comment isn't closed before the end of the file.]
 #error-rule("syntax.comment")[A line comment starts with `#`, as in other languages.]
@@ -150,6 +159,7 @@ A `-` directly before an integer literal takes part in that check, so `-21474836
 *Other numbers.* A number with a fraction or an exponent and without a unit is a `float`. Its value is the binary64 number closest to what is written; if two are equally close, the one whose last bit is 0. It must be finite.
 
 *Units.* A unit makes the number a value of another type.
+A number without fraction and exponent must be less than 2#super[64] also in front of a unit: `99999999999999999999px` is the error `syntax.number`, and `1e20px` says the same on purpose.
 The number is first read as a `float`, also if it is written as an integer. Then one operation in binary64 gives the value. Bytes are counted exactly.
 
 #table(
@@ -309,6 +319,16 @@ The value is made after indentation is removed: escapes are replaced by the char
 White space that an escape stands for is never removed.
 A raw string has neither escapes nor interpolations, so its value is its text.
 A line break in a literal is always the one character U+000A, whatever the file uses.
+
+=== The direction of text <lexical-direction>
+
+The characters U+202A, U+202B, U+202D and U+202E turn the direction in which the text after them is shown until the next U+202C, and U+2066, U+2067 and U+2068 until the next U+2069.
+Text in a comment or string that turns the direction of what is shown must turn it back before it ends, so that the code after it is shown as it is read: each of these characters needs its own U+202C or U+2069, nested like brackets.
+A block comment is one text, also over several lines. In a string with interpolations each #nt("string-text") is a text of its own, because code stands between them, and so is a character literal.
+An escape such as `\u{2067}` turns nothing in the source.
+
+#error-rule("syntax.character")[A comment, a string without interpolations, a #nt("string-text") or a character literal turns the direction of the text and not back.]
+#error-rule("syntax.character", severity: "warning")[One of them holds U+202A to U+202E or U+2066 to U+2069, and that isn't the error above.]
 
 == Colors <lexical-colors>
 

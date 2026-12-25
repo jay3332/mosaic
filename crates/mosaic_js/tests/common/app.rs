@@ -8,7 +8,7 @@ use mosaic_check::{Project, check, load, start};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
-use mosaic_js::{Entry, Options, generate};
+use mosaic_js::{Entry, Options, Output, generate};
 
 /// A program that was generated.
 pub struct App {
@@ -23,8 +23,31 @@ pub fn repository() -> &'static Path {
     own.ancestors().nth(2).expect("crates/mosaic_js")
 }
 
-/// Compiles a file or the folder of a package, given from the folder of the project. `std` is the library alone.
+/// Compiles a file or the folder of a package, given from the folder of the project, and writes what a browser needs. `std` is the library alone.
 pub fn build(path: &str, entry: &Entry, is_dev: bool) -> App {
+    let (program, output) = compile(path, entry, is_dev);
+    let kind = if *entry == Entry::App { "app" } else { "tests" };
+    let level = if is_dev { "dev" } else { "release" };
+    // Tests that run at the same time can build the same program.
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("main")
+        .replace("::", "_");
+    let path = path.replace(['/', '.'], "_");
+    let folder = super::folder(&format!("{kind}_{level}/{test}/{path}"));
+    for file in &output.files {
+        let to = folder.join(&file.path);
+        std::fs::create_dir_all(to.parent().expect("a folder")).expect("a folder");
+        std::fs::write(to, &file.text).expect("a file");
+    }
+    App {
+        program: Rc::new(program),
+        folder,
+    }
+}
+
+/// The same without files.
+pub fn compile(path: &str, entry: &Entry, is_dev: bool) -> (Program, Output) {
     let file = repository().join(path);
     let project = match path {
         "std" => Project::new(),
@@ -63,24 +86,7 @@ pub fn build(path: &str, entry: &Entry, is_dev: bool) -> App {
     };
     let output = generate(&program, Some(project.sources()), &options);
     let output = output.unwrap_or_else(|missing| panic!("{path}: {missing:?}"));
-    let kind = if is_app { "app" } else { "tests" };
-    let level = if is_dev { "dev" } else { "release" };
-    // Tests that run at the same time can build the same program.
-    let test = std::thread::current()
-        .name()
-        .unwrap_or("main")
-        .replace("::", "_");
-    let path = path.replace(['/', '.'], "_");
-    let folder = super::folder(&format!("{kind}_{level}/{test}/{path}"));
-    for file in &output.files {
-        let to = folder.join(&file.path);
-        std::fs::create_dir_all(to.parent().expect("a folder")).expect("a folder");
-        std::fs::write(to, &file.text).expect("a file");
-    }
-    App {
-        program: Rc::new(program),
-        folder,
-    }
+    (program, output)
 }
 
 /// Runs a script of `tests/browser`, and gives the JSON in each line that it prints.

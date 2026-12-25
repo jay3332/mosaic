@@ -558,6 +558,12 @@ func c(n: int?) -> string { return "${n ?? unknown}" }
 >>   note: an `int?` is expected
 >> name.unknown 3:44 `unknown`: there is no name `unknown` here
 
+## branches that give an optional on the right of `??`, for an optional in an optional
+func same<T>(value: T) -> T = value
+func arms(a: int???, b: bool?) -> int?? = a ?? (match b { case _ => b.map(_ => 6) })
+func branches(a: int??, b: bool?, is_big: bool) -> int? = a ?? if is_big { b.map(_ => 6) } else { none }
+func all_of_it(a: int??, b: int??, is_big: bool) -> int?? = a ?? if is_big { b } else { same(b) }
+
 ## a lambda that gives an optional on the right of `??`
 func main() {
   let first: List<int?> = [none, 2]

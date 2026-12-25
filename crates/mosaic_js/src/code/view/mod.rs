@@ -27,7 +27,7 @@ use std::rc::Rc;
 use mosaic_base::{BitSet, Span};
 use mosaic_ir::{BlockId, CellId, Code, CompId, Expr, TokenId};
 
-use super::{Gen, Order};
+use super::{Gen, Missing, Order};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::walk::{VisitMut, write as walk_mut};
 use crate::js::{self, Item, Name, Stmt, Var};
@@ -160,6 +160,10 @@ impl<'p> Gen<'p> {
         }
         let wanted = self.wanted();
         let plan = Rc::new(Plan::of(self.program, self.options, wanted));
+        self.missing.extend(plan.too_much.iter().map(|at| Missing {
+            what: "a style with so many conditions for the size of one view".into(),
+            at: *at,
+        }));
         self.views.plan = Some(plan.clone());
         plan
     }

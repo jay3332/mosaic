@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use support::bus::python;
-use support::wayland::User;
+use support::wayland::{Desktop, User, focus};
 use support::*;
 
 fn script(name: &str) -> PathBuf {
@@ -62,8 +62,17 @@ fn preferences_and_dialogs_come_from_the_portal() {
     probe.wait_for(&["appearance", "high_contrast: true"]);
     portal.tell("set org.gnome.desktop.interface enable-animations true");
     probe.wait_for(&["appearance", "reduced_motion: false"]);
-    // What we don't use, and what says the same again, is no news.
+    portal.tell("set org.freedesktop.appearance accent-color (0.2, 0.5, 0.8)");
+    probe.wait_for(&[
+        "appearance",
+        "accent: Some([51, 128, 204]), text_scale: 1.0",
+    ]);
+    // Not from 0 to 1, which means that nobody has chosen one.
+    portal.tell("set org.freedesktop.appearance accent-color (-1.0, -1.0, -1.0)");
+    probe.wait_for(&["appearance", "accent: None"]);
+    // What we don't use, and what says the same again, is no news. In X11, larger text makes the scale larger, which says it already.
     probe.forget();
+    portal.tell("set org.gnome.desktop.interface text-scaling-factor 1.25");
     portal.tell("set org.gnome.desktop.interface clock-format '24h'");
     portal.tell("set org.freedesktop.appearance contrast uint32 1");
     let news = probe.wait(&["notice"], Duration::from_millis(500));
@@ -182,6 +191,36 @@ fn dialogs_end_with_the_portal_that_has_opened_them() {
     probe.wait_for(&["notice Dialog", r#"["/one"]"#]);
     next.tell("set org.freedesktop.appearance color-scheme uint32 2");
     probe.wait_for(&["appearance Appearance { dark: false"]);
+}
+
+#[test]
+fn the_text_size_and_what_the_middle_button_does_come_from_the_portal() {
+    let _alone = alone();
+    let Some(mut sway) = Desktop::sway("middle", "") else {
+        return;
+    };
+    let Some(python) = python(&script("portal.py")).filter(|_| installed(&["dbus-daemon"])) else {
+        return;
+    };
+    let _bus = sway.start_bus();
+    let mut portal = play_portal(sway.command(&python));
+    let mut user = User::new(&sway.socket(), false);
+    let mut probe = sway.probe(&[("PROBE_TOLD", "1"), ("PROBE_PRIMARY", "1")]);
+    focus(&mut user, &mut probe);
+    portal.tell("set org.gnome.desktop.interface text-scaling-factor 1.25");
+    probe.wait_for(&["appearance", "text_scale: 1.25"]);
+    portal.tell("set org.gnome.desktop.interface text-scaling-factor 100.0");
+    probe.wait_for(&["appearance", "text_scale: 4.0"]);
+    probe.tell("select mine");
+    let mut pasted = |line: &str| {
+        probe.tell("selected");
+        probe.wait_for(&["notice Clipboard"]).contains(line)
+    };
+    assert!(pasted("Some(\"mine\")"));
+    portal.tell("set org.gnome.desktop.interface gtk-enable-primary-paste false");
+    until("nothing is pasted", || pasted("None"));
+    portal.tell("set org.gnome.desktop.interface gtk-enable-primary-paste true");
+    until("it is pasted again", || pasted("Some(\"mine\")"));
 }
 
 /// The real portal is silent for half a minute when a service that it needs doesn't start.

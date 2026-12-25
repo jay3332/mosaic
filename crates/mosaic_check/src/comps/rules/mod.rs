@@ -2,11 +2,12 @@
 //! what its views hold, directly or through other components.
 
 mod endless;
-mod floors;
+mod hugs;
 mod keys;
 mod labels;
 mod missing;
 mod order;
+mod paths;
 mod purity;
 mod sizes;
 mod spans;
@@ -27,7 +28,6 @@ impl Checker<'_> {
         self.keys();
         self.labels();
         self.sizes();
-        self.floors();
         self.spans();
         self.endless_views();
         self.service_circles();

@@ -208,8 +208,8 @@ struct Frame {
     is_work: bool,
     /// The lambda does something that no lambda can.
     is_wrong: bool,
-    /// `e?` returned `none` from a lambda whose result nobody has said.
-    returns_none: bool,
+    /// The first `?` that returns `none` from a lambda whose result nobody has said.
+    returns_none: Option<Span>,
     /// The last statement of the function.
     last: Option<Span>,
     /// The name behind a dot at the start of a line, if that was reported as meant for a line of its own.
@@ -447,7 +447,7 @@ impl<'c, 'a> Body<'c, 'a> {
             sync_wanted: false,
             is_work: false,
             is_wrong: false,
-            returns_none: false,
+            returns_none: None,
             last: None,
             goes_on: None,
             in_defer: false,

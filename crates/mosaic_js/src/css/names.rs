@@ -11,7 +11,7 @@ use super::view::{View, ViewId};
 use super::when::What;
 
 /// Classes that the runtime has.
-const CLASSES_OF_RUNTIME: [&str; 6] = ["away", "drag", "g", "e", "leaves", "ad"];
+const CLASSES_OF_RUNTIME: [&str; 8] = ["away", "drag", "g", "e", "es", "ep", "leaves", "ad"];
 
 /// Custom properties with a meaning of their own.
 const PROPERTIES: [&str; 38] = [

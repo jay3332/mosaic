@@ -13,8 +13,9 @@ node playground/page.mjs --out site          # puts what a server needs into the
 
 | Place | What it is |
 |---|---|
-| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--show` makes the module in which programs run and which has the generator for the web, `--web` adds only the generator, `--parts` says where the bytes are |
+| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--show` makes the module in which programs run and which has the generator for the web, `--web` adds only the generator, `--fast` makes it for speed instead of size, for the preview in an editor, `--parts` says where the bytes are |
 | `page.mjs` | Makes `made/`, which the page takes from other folders: the colors from `editors/prism`, the icons from `std/icons`, the programs from `programs/` and `examples/`, the logo from `branding/`. `build.mjs` calls it. After a change in one of these, `node page.mjs` is enough |
+| `preview-speed.mjs` | Says how long a changed letter takes until its picture is there, in the package of about 50 files that `many.mjs` makes out of the examples |
 | `serve.mjs` | A small server for trying it |
 | `index.html`, `style.css`, `page/` | [The page](#the-page) |
 | `programs/` | The small programs to begin with, one idea each. The number in the name is their place in the list, and the first line says what they show |
@@ -141,7 +142,7 @@ If somebody has typed while the answer was on its way, it is about a text that i
 
 ### What is out of date
 
-`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler skips those that it hasn't begun yet. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked.
+`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler skips those that it hasn't begun yet. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked. One that takes much longer than others did, and at least 2 seconds, is given up for the newer one: its program may be in a loop that the newer one corrects.
 
 ### When there is no answer
 
@@ -204,6 +205,7 @@ const answer = await stage.show(files, { dark: true });
 - **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.
 - **Keys** go to the program while it has the focus, also Tab. After Escape, the next Tab leaves it, as in the editor.
 - **`compile(files, { dev, run, component })`** makes HTML, CSS and JavaScript of a program: see [above](#compile). `show.wasm` has the generator, and `mosaic.wasm` doesn't, so ask a `Stage` and not a `Compiler`. It has a thread of its own, which begins with the first question, so the program that runs doesn't wait. If the generator stops or takes longer than 10 s, which a few large programs still cause, the answer has a `reason`, and the program goes on.
+- **For editors**: [the panel in Visual Studio Code](../editors/vscode/README.md#preview) uses the same `Stage`. With `stage: true`, `show` has stand-ins for what isn't there, takes what somebody can choose, such as `theme` and `props`, and says what there is to choose: `Showing` and `Choices` in `compiler/index.js`. `at(x, y)` gives the view at a place, with its line and its area. `zoom` is for a page that shows the program smaller than it is. And a page that can't load files as threads gives `thread` and `module` to `new Stage`.
 - `stop()` ends the program. What is loaded stays, and the next `show` begins anew.
 - `close()` takes everything away.
 
