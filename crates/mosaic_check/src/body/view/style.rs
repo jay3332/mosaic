@@ -351,7 +351,11 @@ impl<'a> Body<'_, 'a> {
         value: &'a ast::Expr,
         ty: TyId,
     ) -> Code {
-        let code = self.code(|b| b.check(value, ty));
+        let code = if name.as_str() == PropId::Exit.name() {
+            self.when_leaving(|b| b.code(|b| b.check(value, ty)))
+        } else {
+            self.code(|b| b.check(value, ty))
+        };
         if raw {
             self.c.notes.raw(value);
         } else {

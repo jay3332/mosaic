@@ -450,3 +450,32 @@ func root(p: Percent, by: float) -> Percent = by.sqrt() * p
 >>   note: what a computation with fractions can give isn't worked out while compiling
 >>   note: `Percent.from(by.sqrt() * p)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0.0 to 100.0: 9:47 `by.sqrt() * p` -> `clamp(by.sqrt() * p, 0.0, 100.0)`
+
+## the code of `exit`, which runs once more when the view leaves
+type Pos = int where self > 0
+func part(n: Pos) -> px = 1px * n
+component Page {
+  state count = 1
+  property item: int?
+  property always: Pos
+  Column {
+    if count > 0 { Box(enter: Transition(offset_x: part(count))) }
+    if count > 0 { Box(exit: Transition(offset_x: part(count))) }
+    if count > 0 { Box(when hovered { set exit = Transition(offset_x: part(count)) }) }
+    if count > 0 { Column(exit: Transition(offset_x: part(always))) { Text("a", width: part(count)) } }
+    // The names that a view binds keep their values.
+    if let n = item { if n > 0 { Box(exit: Transition(offset_x: part(n))) } }
+    for i in 1..count key i { Box(exit: Transition(offset_x: part(i))) }
+    if count > 0 { Box(exit: Transition(offset_x: if count > 0 { part(count) } else { 0px })) }
+  }
+}
+>> refine.unproved 9:56 `count`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: `Pos.from(count)` gives a `Pos?`, which is `none` for other values; an `if` with the condition shows it too
+>>   note: the code of `exit` runs once more when the view leaves, and then the conditions around the view may no longer hold: ask for them in this code, as in `if … { … } else { … }`
+>>   fix (likely): use at least 1: 9:56 `count` -> `max(count, 1)`
+>> refine.unproved 10:76 `count`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: `Pos.from(count)` gives a `Pos?`, which is `none` for other values; an `if` with the condition shows it too
+>>   note: the code of `exit` runs once more when the view leaves, and then the conditions around the view may no longer hold: ask for them in this code, as in `if … { … } else { … }`
+>>   fix (likely): use at least 1: 10:76 `count` -> `max(count, 1)`

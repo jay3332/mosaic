@@ -1,0 +1,74 @@
+//! Code in a view that is right only while a condition holds.
+
+type Some = int where self > 0
+func part(n: Some) -> px {
+  print("part of $n")
+  return 100px / float(n)
+}
+
+component Bar {
+  property all: int
+  property xs: List<int> = []
+  computed each = 100 / all
+  Column {
+    Box(id: "divided", height: 10px, width: 1px, when all != 0 { set width = 1px * (100 / all) })
+    Box(id: "called", height: 10px, width: 1px, when all > 0 { set width = part(all) })
+    Box(id: "computed", height: 10px, width: 1px, when all != 0 { set width = 1px * each })
+    Box(id: "first", height: 10px, width: 1px, when !xs.is_empty { set width = 1px * xs[0] })
+    Box(id: "nested", height: 10px, width: 1px, when xs.count > 1 { when xs[1] == 7 { set width = 1px * (70 / all) } })
+    Box(id: "either", height: 10px, width: 1px, when hovered || all > 1 { set width = 9px })
+    Box(id: "both", height: 10px, width: 1px, when all != 0 && !hovered { set width = 1px * (100 / all) })
+    Text("some words", when all != 0 { set max_lines = if 100 / all > 10 { 1 } else { none } })
+    Frame(100 / max(all, 1), when all != 0 { set width = 1px * (100 / all) })
+  }
+}
+
+component Frame {
+  property n: int
+  Box(id: "outer", height: 10px, width: 1px * n)
+}
+
+component Bars {
+  state all = 0
+  state xs: List<int> = []
+  Column {
+    Bar(all, xs: xs)
+    Button("two", on click { all = 2; xs = [5, 7] })
+    Button("fifty", on click { all = 50; xs = [] })
+    Button("none", on click { all = 0; xs = [] })
+  }
+}
+
+func widths(view: TestView<Bars.Event>) -> List<px> =
+  ["divided", "called", "computed", "first", "nested", "either", "both", "outer"].map(id => view.by_id(id).bounds.width)
+
+test "the value of a rule runs only while its condition holds" {
+  let view = render Bars()
+  expect widths(view) == [1px, 1px, 1px, 1px, 1px, 1px, 1px, 100px]
+  view.find(.button, "two").click()
+  expect widths(view) == [50px, 50px, 50px, 5px, 35px, 9px, 50px, 50px]
+  view.find(.button, "fifty").click()
+  expect widths(view) == [2px, 2px, 2px, 1px, 1px, 9px, 2px, 2px]
+  view.find(.button, "none").click()
+  expect widths(view) == [1px, 1px, 1px, 1px, 1px, 1px, 1px, 100px]
+}
+
+component Leaving {
+  state count = 1
+  state xs = [1px, 2px]
+  Column {
+    if count > 0 { Box(id: "a", size: 10px, exit: Transition(offset_x: 1px * (100 / count), motion: linear(100ms))) }
+    for i in 0..<xs.count key i { Box(size: 10px, exit: Transition(offset_x: xs[i], motion: linear(100ms))) }
+    Button("less", on click { count -= 1; xs = [1px] })
+    Text("count $count")
+  }
+}
+
+test "a view leaves with the value from before if the code of exit stops" {
+  let clock = TestClock()
+  let view = render Leaving() with { clock, motion: true }
+  view.find(.button, "less").click()
+  clock.advance(1s)
+  expect view.text.contains("count 0")
+  expect view.find_all(.button).count == 1
+}

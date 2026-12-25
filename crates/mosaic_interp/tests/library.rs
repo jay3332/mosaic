@@ -551,6 +551,20 @@ fn seams() {
     );
 }
 
+#[test]
+fn guarded() {
+    check(
+        "guarded.mos",
+        include_str!("library/guarded.mos"),
+        "part of 2\npart of 50",
+    );
+}
+
+#[test]
+fn lazy() {
+    check("lazy.mos", include_str!("library/lazy.mos"), "");
+}
+
 const ANSWERS: &str =
     "files\nhttp\nnot found\nThere is a file with this name already\none\n3 bytes\ngone\n200 hello";
 

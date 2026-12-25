@@ -423,7 +423,7 @@ Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_
 
 **Transitions.** `enter` runs when a view is added to something that was already there, and `exit` when it is taken out of something that stays. What arrives or leaves together with its surroundings doesn't move on its own, so a new screen isn't a flurry of small motions;
 `Transition(…, with_parent: true)` asks for it anyway, as for the first screen of a site. A view that is leaving no longer reacts to anything, and one that is added again under the same key turns around from where it is. With reduced motion, only opacity changes gradually and nothing repeats.
-`exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value, and so do the properties of a component that leaves.
+`exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value, and so do the properties of a component that leaves. Conditions around the view prove nothing there, because they may no longer hold. If the code stops, the value from before counts.
 A component that declares a property or event with one of these names gets it instead of its root view. Only what a template for `View` sets still goes to the root view.
 
 ## 9 Style
