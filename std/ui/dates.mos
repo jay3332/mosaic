@@ -481,7 +481,7 @@ component DateCell {
     when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => choose(),
   ) {
-    Text(text)
+    Text(text, overflow: .ellipsis)
     if marked {
       Box(
         size: 4px,
@@ -495,22 +495,29 @@ component DateCell {
   }
 }
 
-/// What a field shows of its value. A narrow one gives up the icon before it cuts the text: what
-/// wraps to a second line isn't seen.
+/// What a field shows of its value. A narrow one gives up the icon before it cuts the text.
 component Shown {
   property text: Words
   property icon: IconData
   property empty: bool
-  Flow(
-    height: font.small.line,
-    clip: true,
-    gap: space.sm,
-    align: .center,
-    justify: .between,
-    font: font.small,
-  ) {
+  WordsAndIcon(gap: space.sm, high: font.small.line, font: font.small) {
     Text(text, overflow: .ellipsis, color: if empty { color.text_muted } else { color.text })
     Icon(icon, size: control.icon, color: color.text_muted)
+  }
+}
+
+/// Words at the start and an icon at the end, or only the words where there is no room for both.
+layout WordsAndIcon(gap: px, high: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (words, icon) = (children[0], children[1])
+    let both = words.natural_width + gap + icon.natural_width
+    let width = if limits.width == px.unlimited { both } else { limits.width }
+    words.place(x: 0px, y: 0px, width: min(words.natural_width, width))
+    // In a terminal it can lack a pixel, because the width around it is in whole cells.
+    if both <= width + 1px {
+      icon.place(x: width - icon.natural_width, y: (high - icon.natural_width) / 2)
+    }
+    return Size(width, high)
   }
 }
 
