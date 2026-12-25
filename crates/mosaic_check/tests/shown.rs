@@ -18,13 +18,26 @@ fn only(mut program: Program, root: mosaic_base::Symbol) -> String {
         ..MonoOptions::app()
     };
     let text = print::program(&mono_with(program, &options).expect("types with an end"));
-    // A component has its services in the order in which its code was looked at.
-    let mut lines: Vec<&str> = text.lines().collect();
-    let is_service = |line: &str| line.trim_start().starts_with("service ");
+    // Services, and what code reads, are in the order in which code was looked at. That is another one, and says nothing.
+    let mut lines: Vec<String> = text.lines().map(any_order).collect();
+    let is_service = |line: &String| line.trim_start().starts_with("service ");
     for services in lines.chunk_by_mut(|a, b| is_service(a) && is_service(b)) {
         services.sort_unstable();
     }
     lines.join("\n")
+}
+
+/// A line with what is read, `{@a, @b}`, in the order of the alphabet.
+fn any_order(line: &str) -> String {
+    let mut parts = line.split("{@");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (cells, after) = part.split_once('}').expect("an end");
+        let mut cells: Vec<&str> = cells.split(", @").collect();
+        cells.sort_unstable();
+        out += &format!("{{@{}}}{after}", cells.join(", @"));
+    }
+    out
 }
 
 fn same(project: &Project) {
