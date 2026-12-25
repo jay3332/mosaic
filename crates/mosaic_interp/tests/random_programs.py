@@ -5,7 +5,8 @@
     PROGRAMS=programs.txt cargo test -p mosaic_interp --test random_programs
 
 `random_programs.txt` is made with `0 40 8000`, then `1000632 1`, where a height changes that nobody uses, and then `0 20 8000 --heights`, whose
-programs use `self.height` in about half of the places where the others use `self.width`. Each program is made once as data, and turned both into source and into what
+programs use `self.height` in about half of the places where the others use `self.width`. What a component shows has no say in a height
+that it uses, so its root view gets one from its state. Each program is made once as data, and turned both into source and into what
 `spec/model/turns.py` runs. Everything random is decided before it runs. `random_programs.rs` compares what the interpreter prints.
 """
 
@@ -20,6 +21,7 @@ from turns import All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, 
 DEEPEST = 2
 SIDES = ("width", "height")
 WINDOW = (1280, 100000)
+HEIGHT = "height: 10px * (a + 3), "
 
 
 class TooLong(Exception):
@@ -419,7 +421,7 @@ class Component:
         for body in self.mounts:
             lines += ["  mount {", *self.source(body, "    "), "  }"]
         bye = [", on disappear {", *self.source(self.bye, "    "), "  }"] if self.bye else [""]
-        lines += [f"  Column(width: 100%, pad: 1px * {expr_source(self.pad)}{bye[0]}", *bye[1:-1]]
+        lines += [f"  Column(width: 100%, {HEIGHT}pad: 1px * {expr_source(self.pad)}{bye[0]}", *bye[1:-1]]
         lines[-1] += ") {" if len(bye) == 1 else ""
         if len(bye) > 1:
             lines.append("  }) {")
@@ -428,7 +430,8 @@ class Component:
             lines += [f"  {'async ' if is_async else ''}func f{i}() {{", *self.source(body, "    "), "  }"]
         lines += ["  async func fetch(n: int) -> int {", f"    await f{self.load[0]}()", "    return n + 1", "  }"]
         lines += ["  async func rest(name: string, time: Duration) {", "    await clock.sleep(time)", "    print(name)", "  }", "}"]
-        return "\n".join(lines)
+        text = "\n".join(lines)
+        return text.replace(HEIGHT, HEIGHT * ("self.height" in text))
 
     def model(self):
         if hasattr(self, "made"):
@@ -450,6 +453,9 @@ class Component:
 
             return run()
 
+        source = self.to_source()
+        sides = {side for side in SIDES if f"self.{side}" in source}
+        height = {"height": lambda x: 10 * (x.a + 3)} if "height" in sides else {}
         self.made = Comp(
             self.name,
             uses=("clock", "shared"),
@@ -459,10 +465,9 @@ class Component:
             loads={"load": Load(tuple(inputs), self.sized(fetch, inputs))},
             watches=[(self.sized(lambda x, e=e: value(x, e), cells_of(e)), self.code(body)) for e, body in self.watches],
             mounts=[self.code(body, is_mount=True) for body in self.mounts],
-            view=[Node("box", {"pad": lambda x: value(x, self.pad)}, self.view_model(self.view), {"disappear": self.code(self.bye)} if self.bye else {})],
+            view=[Node("box", {"pad": lambda x: value(x, self.pad), **height}, self.view_model(self.view), {"disappear": self.code(self.bye)} if self.bye else {})],
         )
-        source = self.to_source()
-        self.made.sides = {side for side in SIDES if f"self.{side}" in source}
+        self.made.sides = sides
         return self.made
 
 

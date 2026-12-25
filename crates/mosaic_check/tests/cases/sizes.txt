@@ -1,0 +1,244 @@
+## in a row, what a component shows has no say in how wide it is
+component Day {
+  property lanes: int
+  Box(width: .fill, height: 100px) {
+    Box(width: self.width / lanes - 2px, height: 20px, background: color.accent)
+  }
+}
+component Week { Row { Text("7:00"); for i in 0..6 key i { Day(lanes: i + 1) } } }
+
+## the same with least widths, and with what isn't in the way
+component Least {
+  Box(width: .fill, min_width: 0px, height: 100px) { Box(width: self.width / 2, height: 20px) }
+}
+component Fixed { Box(width: 200px, height: 100px) { Box(width: self.width / 2, height: 20px) } }
+component Below {
+  Box(width: .fill, height: 100px) { Box(width: self.width / 2, height: 20px) }
+}
+component Moved {
+  Box(width: .fill, height: 100px, background: if self.width > 100px { color.accent } else { color.surface }) {
+    Box(width: 20px, height: 20px, offset_x: self.width / 2)
+  }
+}
+component Cut {
+  Column(width: .fill) {
+    Text(if self.width > 100px { "Wednesday" } else { "We" }, overflow: .ellipsis)
+    Scroll(axis: .horizontal, label: "Days") { Box(width: self.width * 2, height: 20px) }
+    Box(width: 40px, height: 20px) { if self.width > 100px { "a" } else { "b" } }
+    Grid(columns: 2) { for i in 0..3 { if self.width > 100px { Text("Wednesday $i") } else { Text("We $i") } } }
+  }
+}
+component Page {
+  Column {
+    Below()
+    Row { Least(); Fixed(); Moved(); Cut(); Below(min_width: 20px); Below(width: 100px) }
+  }
+}
+
+## through a value, a choice, a rule, a property, and other components
+component Computed {
+  computed half = self.width / 2
+  Box(fill: true, height: 100px) { Box(width: half, height: 20px) }
+}
+component Choice {
+  Box(fill: true) { if self.width > 100px { Text("Wednesday") } else { Text("We") } }
+}
+component Ruled {
+  Box(fill: true) { Text("a", when self.width > 100px { set pad_x = space.xxl }) }
+}
+component Named { property name: string; Text(name) }
+component Given {
+  Box(fill: true) { Named(name: if self.width > 100px { "Wednesday" } else { "We" }) }
+}
+component Frame { property children: View; Row(gap: space.sm) { children } }
+component Inner {
+  Box(height: 100px) { Box(width: self.width / 2, height: 20px) }
+}
+component Page {
+  Column {
+    Row { Computed(); Choice() }
+    Flow { Ruled() }
+    Frame { "a"; Given() }
+    Frame { if true { Outer() } }
+  }
+}
+component Outer { Wide(fill: true) }
+component Wide {
+  Box(width: .fill, height: 100px) { Frame { Box(width: self.width / 2, height: 20px) } }
+}
+
+## the same for one of two views at the root
+component Either {
+  property is_wide: bool
+  if is_wide { Box(fill: true) { Box(width: self.width / 2, height: 20px) } }
+  else { Column(fill: true) { Box(width: self.width / 3, height: 20px) } }
+}
+component Page { Row { Either(is_wide: true); "a" } }
+
+## nothing gives a component a width
+component Flip {
+  Column(width: .fill) { Box(width: if self.width > 100px { 50px } else { 200px }, height: 10px) }
+}
+component Tall { Box(height: .fill) { Box(width: 10px, height: self.height / 2) } }
+component Outer { Flip() }
+component InColumn { Column(width: .hug) { Flip() } }
+component InRow { Row(width: .hug, gap: space.sm) { "CPU"; Box(size: 10px); Flip() } }
+component Deeper { Column(width: .hug) { Row { "CPU"; if true { Outer(min_width: 0px) } } } }
+component Many { Row(width: .hug) { for i in 1..3 key i { Flip() } } }
+component InLayer { Box(size: 10px) { Layer(anchor: .below) { Scroll { Column(pad: space.sm) { Flip() } } } } }
+component Upright { Column(height: .hug) { "a"; Tall() } }
+
+## something else gives it one
+component Flip {
+  Column(width: .fill) { Box(width: if self.width > 100px { 50px } else { 200px }, height: 10px) }
+}
+component Beside { Column(width: .hug) { "A title"; Flip() } }
+component Least { Column(width: .hug, min_width: 200px) { Flip() } }
+component Own { Column(width: .hug) { Flip(width: 200px); Flip(min_width: 20px) } }
+component Shared { Row(width: .hug) { Row { "a"; Flip() }; Row { "longer"; Flip() } } }
+component Bars {
+  property names: List<string>
+  Column(width: .hug) { for name in names { Row { Text(name); Flip() } } }
+}
+component Pushed { Row(width: .hug) { Spacer(); Flip(); "a" } }
+component InLayer {
+  Box(size: 10px) { Layer(anchor: .window) { Flip() }; Layer(anchor: .below, width: 300px) { Flip() } }
+}
+component Sometimes { property wide: bool; Column(width: .hug, when wide { set width = .fill }) { Flip() } }
+component Hugging { Column(width: .hug) { Flip() } }
+component Replaced { Column { Hugging(width: 100px) } }
+component Held { property children: View; Column(width: .hug) { children } }
+component Holds { Held { Flip() } }
+
+## the size decides itself through something else
+component Inner { property wide: px; Column(width: wide) { "a" } }
+component Property { Inner(wide: if self.width > 100px { 50px } else { 200px }) }
+component Doubled { property narrow: px; property wide: px = narrow * 2; Column(width: wide) { "a" } }
+component Default { Doubled(narrow: self.width / 4) }
+
+context side: px = 50px
+component Reads { consume side; Column(width: .fill, min_width: side) { "a" } }
+component Context { provide side = self.width / 2 { Reads() } }
+
+theme Loose { space { lg = 150px } }
+theme Tight { space { lg = 5px } }
+func padded() -> px = space.lg + 1px
+component Theme { Column(width: space.lg, theme: if self.width > 100px { Tight } else { Loose }) { "a" } }
+component Themed { Column(width: padded()) { "a" } }
+component InCall { Themed(theme: if self.width > 100px { Tight } else { Loose }) }
+
+func half(w: px) -> px? = if w > 100px { w / 2 } else { none }
+component Pattern { if let w = half(self.width) { Column(width: w) { "a" } } else { Column(width: .fill) { "b" } } }
+component Other { Column(width: self.height * 2, height: if self.width > 100px { 20px } else { 100px }) { "a" } }
+
+## the size decides something else on the way
+component Inner { property wide: px; Column(width: wide, pad: space.sm) { "a" } }
+component Hidden { Inner(wide: self.width, width: .fill) }
+component Fixed { Inner(wide: 100px, opacity: if self.width > 100px { 50% } else { 100% }) }
+
+context side: px = 50px
+component Reads { consume side; Column(width: side) { "a" } }
+component Provides { provide side = self.width / 2 { Column(width: .fill) { Reads() } } }
+
+theme Tight { space { lg = 5px } }
+theme Loose { space { lg = 50px } }
+component Theme { computed wide = space.lg; Column(width: wide, theme: if self.width > 100px { Tight } else { Loose }) { "a" } }
+component Length { Column(width: 100px, theme: if self.width > 100px { Tight } else { Loose }) { "a" } }
+
+func half(w: px) -> px? = if w > 100px { w / 2 } else { none }
+component Pattern { Column(width: .fill) { if let w = half(self.width) { Box(width: w, height: 10px) } } }
+
+## a choice between components of different widths
+component Small { Column(width: 40px) { "a" } }
+component Wide { Column(width: .fill) { "b" } }
+component Same { property text: string; Column(width: .fill) { Text(text) } }
+component Sized { property wide: px; Column(width: wide) { "a" } }
+component Folds { state open = false; Column(width: if open { 100px } else { 10px }, on click => open = !open, label: "a") }
+component Chooses { property is_small: bool; if is_small { Small() } else { Wide() } }
+
+component Calls { if self.width > 100px { Small() } else { Wide() } }
+component Matches { match self.width > 100px { case true => Small()  case false => Wide() } }
+component Through { Chooses(is_small: self.width > 100px) }
+component Arguments { if self.width > 100px { Sized(wide: 10px) } else { Sized(wide: 20px) } }
+component States { if self.width > 100px { Folds() } else { Folds() } }
+component Alike { if self.width > 100px { Same("a") } else { Wide() } }
+component Outside { if self.width > 100px { Small(width: .fill) } else { Wide() } }
+component Equal { if self.width > 100px { Sized(wide: 10px) } else { Sized(wide: 10px) } }
+
+## the same rule in all views that the size chooses between
+component Rules {
+  property half: bool
+  if self.width > 100px {
+    Box(width: .fill, when half && !hovered { set width = 50% }) { "wide" }
+  } else {
+    Box(width: .fill, when half && !hovered { set width = 50% }) { "narrow" }
+  }
+}
+component Others {
+  property half: bool
+  if self.width > 100px {
+    Box(width: .fill, when half { set width = 50% }) { "wide" }
+  } else {
+    Box(width: .fill, when !half { set width = 50% }) { "narrow" }
+  }
+}
+
+## a call takes the given width away
+component Panel { Box(fill: true) { Box(width: self.width / 2, height: 10px) } }
+component Both { property small: bool; if small { Panel(fill: false) } else { Column(width: .fill) { "a" } } }
+component Calls {
+  property grows: bool
+  Column(align: .start) {
+    Panel(fill: false)
+    Panel(fill: 0fr)
+    Panel(fill: grows)
+    Panel(when grows { set fill = false })
+    Panel(width: .hug)
+    Panel(fill: false, width: 100px)
+    Panel(when grows { set fill = 2fr })
+    Both(small: true, height: 100px)
+  }
+}
+
+## a weight that is chosen
+component Weighs { property big: bool; Column(fill: if big { 1fr } else { 2fr }) { Box(width: self.width / 2) } }
+component Matched { property big: bool; Column(fill: match big { case true => 1fr  case false => 2fr }) { Box(width: self.width / 2) } }
+component Grows { property grows: bool; Column(width: 100px, fill: grows) { Box(width: self.width / 2) } }
+component Not { property grows: bool; Column(fill: grows) { Box(width: self.width / 2) } }
+component Ratio { Box(height: 100px, aspect: 2.0) { Box(width: self.width / 2, height: 10px) } }
+component Columns { Grid(columns: 2) { Box(width: self.width / 4, height: 10px); "b" } }
+
+## many alternatives in each other
+component C0 { property x: bool; if x { C1(x: !x) } else { C1(x: x) } }
+component C1 { property x: bool; if x { C2(x: !x) } else { C2(x: x) } }
+component C2 { property x: bool; if x { C3(x: !x) } else { C3(x: x) } }
+component C3 { property x: bool; if x { C4(x: !x) } else { C4(x: x) } }
+component C4 { property x: bool; if x { C5(x: !x) } else { C5(x: x) } }
+component C5 { property x: bool; if x { C6(x: !x) } else { C6(x: x) } }
+component C6 { property x: bool; if x { C7(x: !x) } else { C7(x: x) } }
+component C7 { property x: bool; if x { C8(x: !x) } else { C8(x: x) } }
+component C8 { property x: bool; if x { C9(x: !x) } else { C9(x: x) } }
+component C9 { property x: bool; if x { C10(x: !x) } else { C10(x: x) } }
+component C10 { property x: bool; if x { C11(x: !x) } else { C11(x: x) } }
+component C11 { property x: bool; if x { C12(x: !x) } else { C12(x: x) } }
+component C12 { property x: bool; if x { C13(x: !x) } else { C13(x: x) } }
+component C13 { property x: bool; if x { C14(x: !x) } else { C14(x: x) } }
+component C14 { property x: bool; if x { C15(x: !x) } else { C15(x: x) } }
+component C15 { property x: bool; if x { C16(x: !x) } else { C16(x: x) } }
+component C16 { property x: bool; if x { C17(x: !x) } else { C17(x: x) } }
+component C17 { property x: bool; if x { C18(x: !x) } else { C18(x: x) } }
+component C18 { property x: bool; if x { C19(x: !x) } else { C19(x: x) } }
+component C19 { property x: bool; if x { C20(x: !x) } else { C20(x: x) } }
+component C20 { property x: bool; if x { C21(x: !x) } else { C21(x: x) } }
+component C21 { property x: bool; if x { C22(x: !x) } else { C22(x: x) } }
+component C22 { property x: bool; if x { C23(x: !x) } else { C23(x: x) } }
+component C23 { property x: bool; if x { C24(x: !x) } else { C24(x: x) } }
+component C24 { property x: bool; if x { C25(x: !x) } else { C25(x: x) } }
+component C25 { property x: bool; if x { C26(x: !x) } else { C26(x: x) } }
+component C26 { property x: bool; if x { C27(x: !x) } else { C27(x: x) } }
+component C27 { property x: bool; if x { C28(x: !x) } else { C28(x: x) } }
+component C28 { property x: bool; if x { C29(x: !x) } else { C29(x: x) } }
+component C29 { property x: bool; if x { C30(x: !x) } else { C30(x: x) } }
+component C30 { property x: bool; Column(width: .fill) { if x { "a" } else { "b" } } }
+component Asks { Column(width: .fill) { Box(width: self.width / 2, height: 10px); C0(x: true, width: .fill) } }
+component Root { if self.width > 100px { C0(x: true) } else { C0(x: true) } }

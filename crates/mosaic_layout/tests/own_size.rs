@@ -338,7 +338,14 @@ fn what_it_shows_changes_nothing_around_it() {
             }
         }
         let id = rng.below(arena.nodes.len()) as u32;
-        let both = lines_up || rng.chance(50);
+        // A program that places its children can make its width from their heights.
+        let mut all = 0..arena.nodes.len() as u32;
+        let is_placed = all.any(|other| {
+            other != id
+                && arena.nodes[other as usize].kind == Some(Custom)
+                && inside(&arena, other).contains(&id)
+        });
+        let both = lines_up || is_placed || rng.chance(50);
         let node = &mut arena.nodes[id as usize];
         node.uses_width = true;
         node.uses_height = both;
