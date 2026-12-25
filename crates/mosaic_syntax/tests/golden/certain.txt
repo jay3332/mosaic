@@ -1025,3 +1025,16 @@ func f() -> int? {
   1
 }
 ---
+3:21 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+---
+func f() -> int? {
+  let a = [b?: 1, c ?: 2]
+  let d = [x => { x ?? 1 }]
+  1
+}
+
+=== functions of a trait on one line, which is right
+trait A { func a() async func b() func c() -> int static func d() }
+---
+

@@ -997,3 +997,12 @@ const a: List<int> = [
 ---
 (module (const a (: (<> List int)) (map [:] (: a 1) (: b 2) (: c 3))))
 4:3 error syntax.map at `a`: either every entry has a `key:` or none has
+
+=== a type of which only the signs around it are there
+func act(a: int) ->** ? = b
+---
+(module (func act (params (param a (: int))) (-> (? <error>)) (= b)))
+1:20 error syntax.reference at `**`: there are no references or pointers
+    note: Every value is passed by value; copies are cheap.
+    fix (Certain): remove it
+1:23 error syntax.expected at `?`: expected a type, but found `?`

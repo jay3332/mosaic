@@ -124,7 +124,13 @@ impl Parser<'_> {
             needs = self.needs();
             needs_span = Some(self.span_from(start));
         }
-        if self.at(T::Async) && self.same_line() {
+        // Not `func a() async func b()` in a trait.
+        if self.at(T::Async)
+            && matches!(
+                self.nth(1),
+                T::Arrow | T::LBrace | T::Eq | T::Ident | T::Needs | T::Where
+            )
+        {
             self.async_after(word);
             modifiers.is_async = true;
         }
