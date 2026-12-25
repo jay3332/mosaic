@@ -274,7 +274,7 @@ impl Parser<'_> {
     /// `state x = 1` in a block.
     #[cold]
     pub(in super::super) fn member_in_block(&mut self) {
-        self.loose_member();
+        self.loose_member(false);
         if let Some(diagnostic) = self.diagnostics.last_mut() {
             diagnostic.notes.push(
                 "In a block, values are named with `let`, and with `var` when they change."
@@ -293,8 +293,9 @@ impl Parser<'_> {
         }
     }
 
+    /// `again` when the previous one was reported: together they are the body of something whose first line is broken.
     #[cold]
-    pub(in super::super) fn loose_member(&mut self) {
+    pub(in super::super) fn loose_member(&mut self, again: bool) {
         let span = self.tok.span;
         let word = self.word();
         let place = if matches!(self.tok.kind, T::State | T::Computed | T::Consume) {
@@ -306,11 +307,13 @@ impl Parser<'_> {
         let mut members = Vec::new();
         self.deeper(|p| p.member(Owner::Component, &mut members));
         self.keep_diagnostics(known);
-        self.report(Diagnostic::error(
-            "syntax.misplaced",
-            span,
-            format!("`{word}` belongs directly in {place}"),
-        ));
+        if !again {
+            self.report(Diagnostic::error(
+                "syntax.misplaced",
+                span,
+                format!("`{word}` belongs directly in {place}"),
+            ));
+        }
     }
 
     /// Something that only stands at the top level, inside a block.
