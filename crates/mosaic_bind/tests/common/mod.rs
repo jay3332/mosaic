@@ -80,7 +80,7 @@ fn said<'a>(
 ) -> Vec<&'a mosaic_base::Diagnostic> {
     let is_ours = |d: &&mosaic_base::Diagnostic| {
         let file = project.sources().file(d.span.file);
-        d.is_error() || !file.name.starts_with("std/")
+        d.is_error() || !file.path.starts_with("std/")
     };
     checked.diagnostics.iter().filter(is_ours).collect()
 }

@@ -97,6 +97,8 @@ Never run: Visual Studio's compiler, macOS, Windows. No program in Mosaic has ca
 
 **For `architecture.md`**: `mosaic_bind` | Declarations for C headers and npm packages | base, syntax
 
+**The library**: `std/ui/overlays.mos:97` (`Box(pad_top: 100px)`) gives the warning `style.literal` in each project that is checked. The tests of this crate therefore leave out warnings about files of `std`.
+
 What the specification, chapter 18, makes impossible or awkward. Nothing of this was changed:
 
 1. **Bytes can't come from C.** `gzread`, `compress`, `sqlite3_column_blob`: nothing can say "memory of this size, which the function fills", or "a pointer and a count as the result". This is what is missing most.
