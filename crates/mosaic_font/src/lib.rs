@@ -20,7 +20,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub use folder::{FOLDER, FontFile, License, families, files, read, read_data};
+pub use folder::{FOLDER, FontFile, Known, License, families, files, is_font, read, read_data};
 pub use letters::Letters;
 pub use mosaic_text::FaceInfo;
 pub use smaller::{Keep, smaller};

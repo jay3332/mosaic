@@ -126,7 +126,7 @@ fn lists(from: &mut Reader<'_>) -> Option<Lists> {
     let flavor = from.u32()?;
     from.u32()?;
     let count = usize::from(from.u16()?);
-    if count > MOST_TABLES {
+    if count == 0 || count > MOST_TABLES {
         return None;
     }
     from.take(6)?;
@@ -165,7 +165,7 @@ fn lists(from: &mut Reader<'_>) -> Option<Lists> {
             let mut own = own.collect::<Option<Vec<usize>>>()?;
             own.sort_unstable();
             own.dedup();
-            if own.last().is_some_and(|last| *last >= entries.len()) {
+            if own.last().is_none_or(|last| *last >= entries.len()) {
                 return None;
             }
             fonts.push((flavor, own));

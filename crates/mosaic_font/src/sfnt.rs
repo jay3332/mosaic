@@ -42,7 +42,7 @@ impl<'a> Tables<'a> {
                 list.push((tag, data.into()));
             }
         }
-        Some(Self { flavor, list })
+        (!list.is_empty()).then_some(Self { flavor, list })
     }
 
     pub fn get(&self, tag: &Tag) -> Option<&[u8]> {

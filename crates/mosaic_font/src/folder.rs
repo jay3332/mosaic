@@ -1,9 +1,11 @@
 //! The folder `fonts` of a package.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use mosaic_text::{FaceInfo, FontData};
 
@@ -44,6 +46,18 @@ pub struct FontFile {
 }
 
 impl FontFile {
+    /// One without a file. The rest comes from [`read_data`].
+    pub fn of_data(name: &str, data: Arc<Vec<u8>>, faces: Vec<FaceInfo>) -> Self {
+        Self {
+            place: name.into(),
+            name: name.to_owned(),
+            rights: Rights::of(&data),
+            data,
+            faces,
+            license: None,
+        }
+    }
+
     /// One of [`Self::faces`] as a file of its own, with nothing of the others.
     pub fn plain(&self, face: &FaceInfo) -> Result<Vec<u8>, Problem> {
         if self.data.get(..4) != Some(b"ttcf") {
@@ -62,6 +76,13 @@ pub struct License {
     pub place: PathBuf,
     /// All of it.
     pub text: String,
+}
+
+/// Whether a file is one with fonts, by its name.
+pub fn is_font(place: &Path) -> bool {
+    let name = place.file_name().unwrap_or_default().to_string_lossy();
+    let ending = ending(&name);
+    [&ENDINGS[..], &OTHERS].concat().contains(&ending.as_str())
 }
 
 /// The paths of the files with fonts in the folder of a package, which is the one with `mosaic.toml`. None of them is read, and mostly there is no such
@@ -115,9 +136,7 @@ fn collect(
             break;
         }
         let place = folder.join(&name);
-        let ending = ending(&name);
-        let is_font = |all: &[&str]| all.contains(&ending.as_str());
-        if is_font(&ENDINGS) || is_font(&OTHERS) {
+        if is_font(&place) {
             found.push(Found {
                 name: format!("{before}{name}"),
                 texts: texts.iter().rev().cloned().collect(),
@@ -181,13 +200,43 @@ fn license_of<'a>(font: &str, texts: &'a [Arc<Vec<PathBuf>>]) -> Option<&'a Path
     })
 }
 
+/// Files that were read before, for tools that go on while somebody works. Only those that are different are read again.
+#[derive(Default)]
+pub struct Known(HashMap<PathBuf, (State, Opened)>);
+
+/// The size of a file, and when it was changed.
+type State = (u64, Option<SystemTime>);
+
+/// The data and the fonts of a file.
+type Opened = Result<(Arc<Vec<u8>>, Vec<FaceInfo>), Problem>;
+
+impl Known {
+    fn read(&mut self, place: &Path) -> Opened {
+        let state = fs::metadata(place).map(|data| (data.len(), data.modified().ok()));
+        let state = state.unwrap_or_default();
+        if let Some((before, opened)) = self.0.get(place)
+            && *before == state
+        {
+            return opened.clone();
+        }
+        let opened = read_file(place).map_err(|wrong| Problem::new(place, &wrong));
+        self.0.insert(place.to_owned(), (state, opened.clone()));
+        opened
+    }
+}
+
 /// Reads the fonts of a package, which is the folder with `mosaic.toml`. What can't be used is told, and the others are there all the same.
-pub fn read(package: &Path) -> (Vec<FontFile>, Vec<Problem>) {
+pub fn read(package: &Path, known: &mut Known) -> (Vec<FontFile>, Vec<Problem>) {
     let mut fonts = Vec::new();
     let mut problems = Vec::new();
     let mut licenses: Vec<Arc<License>> = Vec::new();
-    for found in look(package) {
-        match read_file(&found.place) {
+    let all = look(package);
+    let folder = package.join(FOLDER);
+    known.0.retain(|place, _| {
+        !place.starts_with(&folder) || all.iter().any(|found| found.place == *place)
+    });
+    for found in all {
+        match known.read(&found.place) {
             Ok((data, faces)) => {
                 let license = license_of(&found.name, &found.texts);
                 let license = license.and_then(|place| {
@@ -202,15 +251,12 @@ pub fn read(package: &Path) -> (Vec<FontFile>, Vec<Problem>) {
                     })
                 });
                 fonts.push(FontFile {
-                    rights: Rights::of(&data),
                     place: found.place,
-                    name: found.name,
-                    data,
-                    faces,
                     license,
+                    ..FontFile::of_data(&found.name, data, faces)
                 });
             }
-            Err(wrong) => problems.push(Problem::new(&found.place, &wrong)),
+            Err(problem) => problems.push(problem),
         }
     }
     (fonts, problems)

@@ -1,9 +1,11 @@
 //! Fonts with only some of their letters.
 
+use std::hash::{DefaultHasher, Hasher as _};
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use harfrust::unicode::{Decomposed, combining_class, compose, decompose};
+use mosaic_text::{FontData, FontDb, OutlineSink, TextStyle};
 use read_fonts::collections::IntSet;
 use read_fonts::model::Font;
 use read_fonts::types::{GlyphId, NameId, Tag};
@@ -11,7 +13,6 @@ use read_fonts::{FontRef, TableProvider as _};
 use skera::{Plan, SubsetFlags, subset_font};
 
 use crate::Letters;
-use crate::sfnt::{self, Tables};
 
 /// What stays in a font.
 #[derive(Clone, Copy, Debug)]
@@ -46,12 +47,15 @@ const NAMES: [u16; 10] = [0, 1, 2, 4, 6, 13, 14, 16, 17, 25];
 ///
 /// `None` if that can't be done: then the whole font is right.
 pub fn smaller(font: &[u8], keep: Keep<'_>) -> Option<Vec<u8>> {
+    if !is_sound(font)? {
+        return None;
+    }
     let known = Letters::of_font(font)?;
     let wanted = match keep.letters {
         Some(letters) => with_relatives(letters, &known, font),
         None => known,
     };
-    // It reads whatever is in the file. If it ends in the middle, the program that is made has the whole font.
+    // It isn't made for fonts that are damaged in ways that nobody has thought of. Then the whole one is still there.
     let made = catch_unwind(AssertUnwindSafe(|| cut(font, &wanted, keep.hints)));
     let made = made.ok().flatten()?;
     (made.len() < font.len() && has_same(font, &made, &wanted)).then_some(made)
@@ -90,35 +94,71 @@ fn cut(data: &[u8], letters: &Letters, hints: bool) -> Option<Vec<u8>> {
     subset_font(&font, &plan).ok()
 }
 
-/// Whether both fonts have the same glyphs for some letters, as far as a look at each of them can tell. A letter that is missing would only be seen by
-/// whoever uses the program.
+/// Whether a font has the numbers of glyphs that it needs, and no others. What makes it smaller relies on that.
+fn is_sound(data: &[u8]) -> Option<bool> {
+    FontRef::from_index(data, 0).ok()?.maxp().ok()?;
+    let font = Font::new(data.to_vec(), 0)?;
+    let count = font.num_glyphs();
+    let map = font.charmap();
+    let mut glyphs = map.unicodes().map(|(_, glyph)| glyph);
+    Some(count > 0 && glyphs.all(|glyph| glyph.to_u32() < count))
+}
+
+/// Whether two fonts have the same names, and the same glyphs for some letters. A letter that is missing would only be seen by whoever uses the program.
 fn has_same(old: &[u8], new: &[u8], letters: &Letters) -> bool {
-    let widths = |data: &[u8]| {
-        let font = Font::new(data.to_vec(), 0)?;
-        let (map, count) = (font.charmap(), font.num_glyphs());
-        let widths = FontRef::from_index(data, 0).ok()?.hmtx().ok()?;
-        let of = |c: u32| {
-            let glyph = map.map_unicode(c)?;
-            let is_there = (1..count).contains(&glyph.to_u32());
-            Some((is_there, widths.advance(glyph)))
-        };
-        Some(letters.0.iter().map(of).collect::<Vec<_>>())
+    let looks_of = |data: &[u8]| {
+        let mut db = FontDb::new();
+        let family = db.register(FontData::from(data.to_vec())).ok()?;
+        let mut all = Vec::new();
+        for weight in [400, 700] {
+            let id = db.find(&TextStyle {
+                family,
+                weight,
+                ..TextStyle::default()
+            });
+            all.extend(letters.iter().map(|c| looks(db.font(id), c)));
+        }
+        Some((db.family_name(family).to_owned(), all))
     };
-    let has_outlines = |data: &[u8]| {
-        let tables = Tables::read(data, 0)?;
-        let is_there = |tag| tables.get(tag).is_some();
-        Some([b"glyf", b"CFF ", b"CFF2", b"GSUB", b"GPOS", b"gvar"].map(is_there))
-    };
-    let (Some(before), Some(after)) = (widths(old), widths(new)) else {
-        return false;
-    };
-    // Rules can be gone when no letter has any. Outlines can't.
-    let (Some(first), Some(second)) = (has_outlines(old), has_outlines(new)) else {
-        return false;
-    };
-    before == after
-        && first[..3] == second[..3]
-        && Tables::read(new, 0).as_ref().and_then(sfnt::glyphs) > Some(0)
+    let looks = looks_of(old);
+    looks.is_some() && looks == looks_of(new)
+}
+
+/// The width of a letter, and its outlines as a number.
+fn looks(font: &mosaic_text::Font, c: char) -> Option<(u32, u64)> {
+    let glyph = font.glyph(c)?;
+    let mut lines = Lines(DefaultHasher::new());
+    font.outline(glyph, 100.0, &mut lines);
+    Some((font.advance(glyph, 100.0).to_bits(), lines.0.finish()))
+}
+
+struct Lines(DefaultHasher);
+
+impl Lines {
+    fn put(&mut self, places: &[f32]) {
+        places
+            .iter()
+            .for_each(|place| self.0.write_u32(place.to_bits()));
+        self.0.write_usize(places.len());
+    }
+}
+
+impl OutlineSink for Lines {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.put(&[x, y]);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.put(&[x, y, 0.0]);
+    }
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.put(&[cx, cy, x, y]);
+    }
+    fn cubic_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        self.put(&[ax, ay, bx, by, x, y]);
+    }
+    fn close(&mut self) {
+        self.put(&[]);
+    }
 }
 
 /// The parts of Korean syllables.
