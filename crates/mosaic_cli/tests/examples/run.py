@@ -27,6 +27,8 @@ SYSTEM = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
 NOT_MEANT = re.compile(r"isn't made for|app\.missing|there is nothing to show|error\[app\.")
 # How long a program has to stay alive, in seconds.
 ALIVE = 4
+# How long a build may take, in seconds. The first one compiles the parts of Mosaic in Rust.
+PATIENCE = 900
 
 
 def examples():
@@ -46,9 +48,15 @@ def name_of(path):
 def build(tool, path, target, out, options):
     begun = time.monotonic()
     command = [tool, "build", path, "--target", target, "--out", out, "--color", "never", *options]
-    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=ROOT)
-    text = done.stderr + done.stdout
-    return done.returncode, text, time.monotonic() - begun
+    # Files, because whoever waits for the end of a pipe also waits for what a program has started and left alone.
+    with tempfile.TemporaryFile() as said:
+        try:
+            code = subprocess.run(command, stdout=said, stderr=said, stdin=subprocess.DEVNULL, cwd=ROOT, timeout=PATIENCE).returncode
+        except subprocess.TimeoutExpired:
+            return 1, f"error: it isn't built after {PATIENCE} s", PATIENCE
+        said.seek(0)
+        text = said.read().decode("utf-8", "replace")
+    return code, text, time.monotonic() - begun
 
 
 def in_terminal(program, home):
@@ -131,7 +139,12 @@ def pages(names, out):
     node = shutil.which("node")
     if not node or not names:
         return {}
-    ran = subprocess.run([node, HERE / "pages.mjs", out, *names], capture_output=True, text=True, encoding="utf-8")
+    try:
+        ran = subprocess.run([node, HERE / "pages.mjs", out, *names], capture_output=True, text=True, encoding="utf-8", timeout=PATIENCE)
+    except subprocess.TimeoutExpired as slow:
+        # It says which ones are finished.
+        there = dict(json.loads(line) for line in (slow.stdout or b"").decode("utf-8").splitlines())
+        return {name: there.get(name, "the browser doesn't answer") for name in names}
     if ran.returncode:
         reason = (ran.stderr.strip().splitlines() or ["?"])[-1]
         if "playwright" in ran.stderr and "Cannot find" in ran.stderr:
@@ -182,6 +195,11 @@ def main():
     rows, wrong = [], 0
 
     def one(job):
+        row = try_one(job)
+        print(f"{row[1]} {name_of(row[0])}: {row[3]:.1f} s", file=sys.stderr, flush=True)
+        return row
+
+    def try_one(job):
         path, target = job
         folder = out / target / name_of(path)
         code, text, took = build(tool, path, target, folder, ["--develop"] if options.develop else [])
