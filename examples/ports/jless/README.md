@@ -15,13 +15,13 @@ A viewer for JSON files. One moves through the values with the keys of vim, clos
 | `src/*.rs` without tests and without YAML | 5,348 | 139,360 |
 | Tests in these files | 2,856 | 73,014 |
 | `yamlparser.rs`, which is left out | 393 | 10,574 |
-| `src/*.mos` without tests, help and sample | 2,943 | 84,802 |
+| `src/*.mos` without tests, help and sample | 2,478 | 71,604 |
 | `help.mos` and `sample.mos` | 246 | 11,796 |
-| Tests in `src/*.mos` | 1,808 | 64,582 |
+| Tests in `src/*.mos` | 1,747 | 62,036 |
 
 Counted the same way on both sides: no blank lines and no comments, and characters without indentation. The text of the help is a file of its own in the original, with 259 lines, and isn't in its numbers.
 
-In the original, 367 lines read keys from the terminal and write escape codes to it (`input.rs`, `terminal.rs`). They have no counterpart here. On the other side, 472 lines here are an engine for regular expressions (`pattern.mos`, `regex.mos`). The original takes one from a package.
+In the original, 367 lines read keys from the terminal and write escape codes to it (`input.rs`, `terminal.rs`). They have no counterpart here.
 
 ## What became what
 
@@ -37,7 +37,7 @@ In the original, 367 lines read keys from the terminal and write escape codes to
 | `LinePrinter`, which writes to a `Terminal` and returns how many cells it has used | `Line` in `line.mos`, `preview.mos`, which gives a `Strip` | Nothing is written. A `Strip` is pieces of text with a `Look`, and it knows its cells. A test compares it, also the marks. |
 | `highlighting.rs`, `terminal::Style` | `Look` in `pieces.mos`, and `look.mos` | The logic says what a piece *is*, and the theme says how that looks, light and dark. |
 | an iterator over the matches that is handed from line to line | `Found.first_behind` in `pieces.mos` | Each line looks for its first match by halves. So a line can be made alone. |
-| `RegexBuilder` of the package `regex` | `pattern.mos`, `regex.mos` | The library has no regular expressions. |
+| `RegexBuilder` of the package `regex` | `Regex` of the library, and `places` in `search.mos` | It counts characters, and the rows have places in bytes. |
 | `SearchState`, `ImmediateSearchState` | `Search`, `Progress` in `search.mos` | Nearly the same. |
 | `App`, `InputState`, `handle` of each event | `Session` in `session.mos`, `commands.mos` | All rules are one value. A key gives an `Effect` for what needs the outside, so tests press keys and need no terminal. |
 | `ScreenWriter` | `lines()` and `status()` in `screen.mos`, and `view.mos` | The first two say what is shown. The views show it, and only the lines that differ are made again. |
@@ -69,7 +69,7 @@ The rule was: what the original does on purpose is done here too, also where it 
 - Messages about keys that the terminal sends and nobody knows ("Unknown byte sequence").
 - The sound for a key that means nothing.
 - "Unable to access clipboard" and "Unable to copy": the clipboard here doesn't say whether it worked.
-- In patterns: looking around, names of groups, flags such as `(?i)`, `\p{…}`, classes in classes and more than 1,000 repetitions. The program says so when one is typed. `\d` is only 0 to 9.
+- In patterns: looking around, `\p{…}`, and `&&` between classes. The program says so when one is typed. `\d` is only 0 to 9.
 
 **Different on purpose**
 
@@ -77,11 +77,10 @@ The rule was: what the original does on purpose is done here too, also where it 
 - *Marks in the first line.* The original forgets the matches in the name of the first line of the window.
 - *`yv` on a closing bracket* copies the whole object or array. The original copies the bracket.
 - *Messages about a broken file* have words, a line and a column. The original shows a value of its lexer.
-- *Messages about a broken pattern* are one line, without the pattern and the arrow below it. `*` and `#` on a name such as `a(` show them too. The original says there that one must be on a name.
+- *Messages about a broken pattern* are those of the library: one line that says what to write instead, without the pattern and an arrow below it. `*` and `#` on a name such as `a(` show them too. The original says there that one must be on a name.
 - *`$` at the top* goes to the start of the last value, also if it is collapsed. The original then has the focus on a bracket that nobody sees.
 - *A collapsed object without room*, in line mode and with a comma behind it, is a `>` at the edge. The original shows only the comma.
 - *The width of characters* comes from a short table in `cells.mos`. The original asks a package, and adds up the parts of an emoji, so a family is up to eight cells wide there.
-- *Ignoring case* is only for letters that have the same length in both cases. The sign for kelvin isn't found with `k`.
 - *Closing a container at its closing bracket* shows the opening one, also if that was above the window. The original can lose the focus there.
 - *`1000000000g`* goes to the first row, since only the zeros are left. In a released build of the original, 0 − 1 becomes the largest number there is, and so the last row.
 - *`:w!`* replaces the file. The original writes over its start, so the end of a longer file stays, and it can't make a new one.
@@ -103,7 +102,7 @@ The rule was: what the original does on purpose is done here too, also where it 
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-120 tests run, and all of them pass. The original has 69. Of these, 61 are translated, two of them in one test, and the names are the same where that was possible. The other 8 are about YAML and S-expressions. New are those for the patterns, for keys, messages and whole windows as text (`session_tests.mos`), one that makes lines for 59 widths and looks that none is too long, one that does 20,000 random moves and looks after each that the focus is in the window, and one that presses random keys, searches and changes the size, and looks that all lines fit.
+114 tests run, and all of them pass. The original has 69. Of these, 61 are translated, two of them in one test, and the names are the same where that was possible. The other 8 are about YAML and S-expressions. New are those for places in bytes, for keys, messages and whole windows as text (`session_tests.mos`), one that makes lines for 59 widths and looks that none is too long, one that does 20,000 random moves and looks after each that the focus is in the window, and one that presses random keys, searches and changes the size, and looks that all lines fit.
 
 9 of them, in `view_tests.mos`, use the screens with a fake disk, clipboard and window: opening a file, or saying why it can't be shown, moving with keys, clicks and the wheel, searching, copying, a value alone, writing a file, and the help.
 
@@ -117,8 +116,7 @@ The program was painted and used with a small program around Mosaic's own engine
 | Reading one with 120,002 rows | 1 to 2 s |
 | `j`, or closing one object, alone | less than 1 ms |
 | A key until all 48 lines are laid out again, with 960 or with 120,002 rows | 5 to 11 ms |
-| Finding 10,000 matches of a word in 0.9 MB | 10 to 30 ms |
-| Finding 10,000 matches of `"id": \d+` there | 0.3 to 0.5 s |
+| Finding 10,000 matches of a word, or of `"id": \d+`, in 0.9 MB | 0.4 to 0.7 s |
 | Copying all 120,002 rows, as 1.5 MB | about 0.3 s |
 | Moving a text of 1 MB in its line | 2 s the first time, then a few ms |
 

@@ -223,7 +223,14 @@ impl<'a> Walker<'a> {
 
     /// The words before `func` or `computed`, in the order of the fields of [`Func`].
     pub fn modifiers(&mut self) {
-        const ORDER: [T; 5] = [T::Async, T::Static, T::Mutating, T::Pure, T::Intrinsic];
+        const ORDER: [T; 6] = [
+            T::Async,
+            T::Static,
+            T::Const,
+            T::Mutating,
+            T::Pure,
+            T::Intrinsic,
+        ];
         let rank = |kind: T| ORDER.iter().position(|k| *k == kind);
         let mut count = 0;
         let mut sorted = true;
