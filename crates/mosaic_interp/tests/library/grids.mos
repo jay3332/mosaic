@@ -1,0 +1,92 @@
+//! Where the children of a `Grid` stand.
+
+component Screen {
+  state is_plain = false
+  Grid(
+    columns: 1,
+    rows: if is_plain { [] } else { [.hug, 1fr, .hug] },
+    width: .fill,
+    height: .fill,
+    align: .start,
+    on click => is_plain = true,
+  ) {
+    Box(id: "head", height: 40px)
+    Scroll(id: "middle") { Box(id: "long", height: 900px) }
+    Box(id: "foot", height: 30px)
+  }
+}
+
+test "a row with a weight takes what the others leave, and a scroll in it scrolls" {
+  let view = render Screen() at (300px, 200px)
+  expect view.by_id("head").bounds == Rect(0px, 0px, 300px, 40px)
+  expect view.by_id("middle").bounds == Rect(0px, 40px, 300px, 130px)
+  expect view.by_id("long").bounds.height == 900px
+  expect view.by_id("foot").bounds == Rect(0px, 170px, 300px, 30px)
+  view.by_id("head").click()
+  expect view.by_id("middle").bounds.height == 900px
+}
+
+component Cards {
+  property columns: Tracks
+  property count: int
+  property last: ColumnSpan = 1
+  Grid(columns: columns, gap: 10px, width: .fill) {
+    for i in 0..<count {
+      Box(id: "card $i", height: 20px, column_span: if i == count - 1 { last } else { 1 })
+    }
+  }
+}
+
+/// The width of the first card, and where the last one is.
+func places(columns: Tracks, count: int, last: ColumnSpan = 1) -> (px, Rect) {
+  let view = render Cards(columns: columns, count: count, last: last) at (650px, 400px)
+  return (view.by_id("card 0").bounds.width, view.by_id("card ${count - 1}").bounds)
+}
+
+test "as many columns as fit, but not more than the greatest number" {
+  expect places(.fit(min: 100px), 2) == (100px, Rect(110px, 0px, 100px, 20px))
+  expect places(.fit(min: 100px, most: 3), 2) == (210px, Rect(220px, 0px, 210px, 20px))
+  expect places(.fit(min: 100px, most: 3), 4) == (210px, Rect(0px, 30px, 210px, 20px))
+  expect places(.fit(min: 100px, most: 9), 2) == (100px, Rect(110px, 0px, 100px, 20px))
+}
+
+test "a few cards share the whole line" {
+  expect places(.fill(min: 100px), 2) == (320px, Rect(330px, 0px, 320px, 20px))
+  expect places(.fill(min: 100px), 7) == (100px, Rect(0px, 30px, 100px, 20px))
+  expect places(.fill(min: 100px, most: 3), 3) == (210px, Rect(440px, 0px, 210px, 20px))
+}
+
+test "a child across all columns" {
+  let line = Rect(0px, 30px, 650px, 20px)
+  for columns in [Tracks.count(2), .list([100px, 1fr]), .fit(min: 100px), .fill(min: 100px)] {
+    expect places(columns, 2, last: .all).1 == line
+  }
+  expect places(.fit(min: 100px), 2, last: 2).1 == line
+  expect places(3, 3, last: 2).1 == Rect(0px, 30px, 430px, 20px)
+}
+
+component Placed {
+  property align: Align
+  property own: Align?
+  Grid(columns: 2, width: .fill, align: align) {
+    Box(id: "low", width: .auto, height: 20px, when own != none { set align_self = own ?? .start }) { "a" }
+    Box(id: "high", height: 60px)
+  }
+}
+
+func place(align: Align, own: Align? = none) -> Rect {
+  let view = render Placed(align: align, own: own) at (200px, 100px)
+  let bounds = view.by_id("low").bounds
+  // How wide a letter is doesn't matter here.
+  return if bounds.width < 50px { Rect(bounds.x, bounds.y, 0px, bounds.height) } else { bounds }
+}
+
+test "in a grid, an alignment is about the height, and corners are places in the cell" {
+  expect place(.start) == Rect(0px, 0px, 100px, 20px)
+  expect place(.center) == Rect(0px, 20px, 100px, 20px)
+  expect place(.end) == Rect(0px, 40px, 100px, 20px)
+  expect place(.top_start) == Rect(0px, 0px, 0px, 20px)
+  expect place(.bottom_start) == Rect(0px, 40px, 0px, 20px)
+  expect place(.start, own: .end) == Rect(0px, 40px, 100px, 20px)
+  expect place(.stretch, own: .bottom_start) == Rect(0px, 40px, 0px, 20px)
+}

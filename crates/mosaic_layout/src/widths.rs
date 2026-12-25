@@ -75,10 +75,10 @@ impl<I: Copy + Eq> Layout<I> {
         let model = Model::of(kind, style);
         let (content, mut facts) = match model {
             Model::Leaf => return leaf_content(tree, id, kind),
-            Model::Grid => {
-                let shares = crate::grid::shares_width(&style.columns);
-                (self.grid_content(tree, id), if_so(shares, Flags::FILLS_X))
-            }
+            Model::Grid => (
+                self.grid_content(tree, id),
+                crate::grid::facts(tree, id, style),
+            ),
             Model::Custom => (self.custom_content(tree, id), Flags::default()),
             _ => line_content(tree, id, style, model),
         };

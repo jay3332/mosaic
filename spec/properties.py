@@ -58,6 +58,7 @@ MEANING = {
     "pad_y": "Space at the top and the bottom.",
     "radius": "How round the corners are.",
     "columns": "Number, least width or list of the columns.",
+    "rows": "Height of each row from the top.",
     "axis": "The direction in which the content scrolls.",
     "align": "Placement of the children across the main axis, or both ways in a `Box`.",
     "checked": "Whether something with a check mark is on.",

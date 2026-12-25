@@ -79,7 +79,7 @@ classes! {
     CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
     AS = "as", AM = "am", AB = "ab", W = "w", FX = "fx", HX = "hx", FL = "fl", H = "h", FY = "fy", HY = "hy", P = "p", ST = "st", S = "s",
     PIC = "pic", RATIO = "ratio", COVER = "cover", ICON = "icon", BY = "by", REL = "rel", OVER = "over", WR = "wr", L = "L", LX = "lx", LY = "ly",
-    KT = "kt", KB = "kb", KS = "ks", KE = "ke", AL = "al", STR = "str", BL = "bl",
+    KT = "kt", KB = "kb", KS = "ks", KE = "ke", AL = "al", AV = "av", AC = "ac", STR = "str", BL = "bl",
     // Elements.
     IMG = "img", CANVAS = "canvas", INPUT = "input", TEXTAREA = "textarea",
 }
@@ -275,7 +275,8 @@ type Weighted = (String, String, bool);
 struct LayoutRule {
     rule: Rule,
     selectors: Vec<Selector>,
-    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element.
+    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element, and for
+    /// one with `:has()`, because what an element has in it changes.
     decls: Vec<Weighted>,
 }
 
@@ -286,10 +287,12 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     rules
         .map(|rule| {
             let texts: Vec<&str> = split_list(&rule.selector).collect();
-            let is_before = texts.iter().any(|text| text.ends_with("::before"));
+            let depends = |text: &&str| text.ends_with("::before") || text.contains(":has(");
+            let is_apart = texts.iter().any(depends);
             let each = texts.iter().flat_map(|text| alternatives(text));
             let selectors = each.map(|text| {
                 let text = text.trim_end_matches("::before");
+                let text = text.split_once(":has(").map_or(text, |(text, _)| text);
                 let mut parts = text.rsplit('>').map(Compound::new);
                 Selector {
                     this: parts.next().unwrap_or_default(),
@@ -298,7 +301,7 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
                 }
             });
             let mut decls = Vec::new();
-            for (name, value) in rule.decls.iter().filter(|_| !is_before) {
+            for (name, value) in rule.decls.iter().filter(|_| !is_apart) {
                 let (value, important) = match value.strip_suffix("!important") {
                     Some(value) => (value, true),
                     None => (value.as_str(), false),

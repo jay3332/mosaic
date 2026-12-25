@@ -175,7 +175,7 @@ props! {
     OffsetY = "offset_y": F32, Paint, animatable;
     /// Paint order among siblings; higher is in front.
     Z = "z": I32, Paint;
-    /// Grid columns covered.
+    /// Grid columns covered. Any number larger than there can be is all of them.
     ColumnSpan = "column_span": I32, Layout;
     /// Grid rows covered.
     RowSpan = "row_span": I32, Layout;
@@ -362,6 +362,8 @@ props! {
     HoverOnly = "hover_only": Bool, Meaning;
     /// A scroll that follows new content while it is at the end.
     StickToEnd = "stick_to_end": Bool, Meaning;
+    /// The first rows of a `Grid`, as `Tracks.list`. The others hug.
+    Rows = "rows": Tracks, Layout;
 }
 
 named_enum! {
