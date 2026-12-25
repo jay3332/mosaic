@@ -290,7 +290,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 for parent in all.iter().filter(|view| !some_used || is_used(view)) {
                     // Several calls can be in the same place.
                     if places.insert(*parent) {
-                        add(self.context_in(*parent, web.has_theme(node)));
+                        add(self.context_in(*parent, node));
                     }
                 }
             }
@@ -317,8 +317,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         contexts
     }
 
-    /// The context that children of a view have. `has_theme` says that such a child can have another theme.
-    fn context_in(&self, parent: ViewId, has_theme: bool) -> Context {
+    /// The context that a node has in a view.
+    fn context_in(&self, parent: ViewId, node: ViewId) -> Context {
         /// What a block says to children.
         #[derive(Clone, Copy, PartialEq)]
         enum Says {
@@ -364,6 +364,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         // Later ones win, so more conditions come after fewer.
         rows.sort_by_key(|set| set.on.len());
         let usual = place(&|_| false);
+        let (apart, has_theme) = (self.web.apart(parent, node), self.web.has_theme(node));
         let mut kept: Vec<(Vec<usize>, Place)> = vec![(Vec::new(), usual)];
         let mut changes = Vec::new();
         for Set { on, from } in rows {
@@ -379,7 +380,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
             let from = from.iter();
             let when = from.fold(When::always(), |when, i| when.and(&whens[*i]));
-            changes.push((when.seen_inside(parent.marker(), has_theme), place));
+            let seen = when.seen_inside(parent.marker(), &apart, has_theme);
+            if seen.is_never() {
+                continue;
+            }
+            changes.push((seen, place));
             kept.push((on, place));
         }
         Context {

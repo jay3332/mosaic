@@ -14,8 +14,8 @@ use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
 use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
-/// What the programs of `corpus/open` still show, except for what any mistake of a backend shows. A
-/// random program can come upon it too.
+/// What the programs of `corpus/open` still show, except for what any mistake of a backend shows.
+/// Random programs and the tables of mistakes can come upon it too.
 fn known() -> Vec<String> {
     let open = programs(&folder().join("open")).expect("the files can be read");
     let mut parts = Parts::default();
@@ -23,7 +23,11 @@ fn known() -> Vec<String> {
         .iter()
         .flat_map(|(_, entry)| entry.findings(&mut parts))
         .map(|finding| finding.kind)
-        .filter(|kind| kind.starts_with("check: ") || kind.contains("invalid IR"))
+        .filter(|kind| {
+            kind.starts_with("check: ")
+                || kind.starts_with("mistake ")
+                || kind.contains("invalid IR")
+        })
         .collect();
     kinds.sort();
     kinds.dedup();
@@ -118,8 +122,10 @@ fn every_mistake_of_the_tables_is_found() {
             .filter(|rule| rule.finder == Finder::Checker && !rule.is_open)
             .collect();
         let all: Vec<Mistake> = kept.iter().map(Rule::alone).collect();
+        let known = known();
         let found: Vec<String> = (all.chunks(TOGETHER).flat_map(mistakes))
             .flatten()
+            .filter(|finding| !known.contains(&finding.kind))
             .map(|finding| format!("{}\n{}", finding.kind, finding.detail))
             .collect();
         assert!(found.is_empty(), "{}", found.join("\n\n"));

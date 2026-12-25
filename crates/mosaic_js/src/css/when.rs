@@ -265,11 +265,17 @@ impl When {
         Some(out)
     }
 
-    /// The same as a view sees it that is in this one. `has_theme` says that it can have another theme.
-    pub fn seen_inside(&self, this: Marker, has_theme: bool) -> Self {
+    /// The same as a view sees it that is in this one, and never there together with those `apart`. `has_theme` says that it can have another theme.
+    pub fn seen_inside(&self, this: Marker, apart: &[Marker], has_theme: bool) -> Self {
+        let is_apart =
+            |term: &Term| matches!(term.fact, Fact::Content(id, ..) if apart.contains(&id));
         let mut out = Self::never();
         for all in &self.0 {
-            let (mut around, inside) = split(all, has_theme);
+            if all.iter().any(|term| term.holds && is_apart(term)) {
+                continue;
+            }
+            let (mut around, mut inside) = split(all, has_theme);
+            inside.retain(|term| !is_apart(term));
             around.push(Term {
                 fact: Fact::Parent(this, inside.into()),
                 holds: true,
@@ -1065,30 +1071,30 @@ mod tests {
         let (hovered, pressed) = (state(Interaction::Hovered), state(Interaction::Pressed));
         assert!(
             hovered
-                .seen_inside(1, false)
-                .and(&pressed.seen_inside(2, false))
+                .seen_inside(1, &[], false)
+                .and(&pressed.seen_inside(2, &[], false))
                 .is_never()
         );
         assert!(
             hovered
-                .seen_inside(1, false)
-                .and(&hovered.not().seen_inside(1, false))
+                .seen_inside(1, &[], false)
+                .and(&hovered.not().seen_inside(1, &[], false))
                 .is_never()
         );
         let both = hovered.clone().and(&pressed);
         assert_eq!(
             hovered
-                .seen_inside(1, false)
-                .and(&pressed.seen_inside(1, false)),
-            both.seen_inside(1, false)
+                .seen_inside(1, &[], false)
+                .and(&pressed.seen_inside(1, &[], false)),
+            both.seen_inside(1, &[], false)
         );
         // To be in one of them says that it isn't in the other, and nothing about whether that one is hovered.
-        let (in_one, in_other) = (hovered.seen_inside(1, false), hovered.seen_inside(2, false));
+        let (in_one, in_other) = (hovered.seen_inside(1, &[], false), hovered.seen_inside(2, &[], false));
         assert!(can_meet([&in_one, &in_other.not()]));
         assert!(can_meet([&in_other.not(), &in_one]));
         assert!(!can_meet([&in_one, &in_one.not()]));
         // What is true of the one around, and what isn't, is about the same view, in any order.
-        let both = both.seen_inside(1, false);
+        let both = both.seen_inside(1, &[], false);
         for (all, can) in [
             ([&both, &in_one.not()], false),
             ([&in_one, &both.not()], true),
@@ -1103,7 +1109,7 @@ mod tests {
         // The same component in two places, each with three conditions about the view around.
         let (hovered, pressed) = (state(Interaction::Hovered), state(Interaction::Pressed));
         let both = hovered.clone().and(&pressed);
-        let places = [1, 2].map(|id| [&hovered, &pressed, &both].map(|w| w.seen_inside(id, false)));
+        let places = [1, 2].map(|id| [&hovered, &pressed, &both].map(|w| w.seen_inside(id, &[], false)));
         let whens = places.concat();
         let on: Vec<Vec<usize>> = sets(&whens, &|_, _| true)
             .into_iter()

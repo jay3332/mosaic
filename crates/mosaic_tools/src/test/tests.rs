@@ -142,7 +142,7 @@ fn closed_layers_are_not_on_the_screen() {
     let mut workspace = Workspace::in_memory("app");
     let code = r#"component Page {
   Column {
-    IconButton(icon: .star, label: "Keep")
+    IconButton(icon: .star, label: "Keep", on click => print("kept"))
     Text("it is closed")
   }
 }

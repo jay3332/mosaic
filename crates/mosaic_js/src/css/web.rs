@@ -22,6 +22,20 @@ use super::when::{Set, When, choices, sets};
 pub(crate) struct Child {
     pub view: ViewId,
     pub count: Count,
+    /// Where it is there only in some cases.
+    pub choices: Vec<Choice>,
+}
+
+/// The number of something that goes one of several ways, and of the way.
+pub type Choice = (u32, u32);
+
+impl Child {
+    /// Whether this one and the other one are never there together.
+    fn is_apart(&self, other: &Self) -> bool {
+        let is_other = |a: &Choice, b: &Choice| a.0 == b.0 && a.1 != b.1;
+        let mut choices = self.choices.iter();
+        choices.any(|a| other.choices.iter().any(|b| is_other(a, b)))
+    }
 }
 
 /// How often a view is directly in another one.
@@ -194,6 +208,18 @@ impl<'a, 'p> Web<'a, 'p> {
         self.children
             .get(&self.node(view))
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// What is never in a view together with any of what calls make of this node.
+    pub fn apart(&self, parent: ViewId, node: ViewId) -> Vec<Marker> {
+        let children = self.children_of(parent);
+        let own = children.iter().filter(|c| self.node(c.view) == node);
+        let own: Vec<&Child> = own.collect();
+        let others = children.iter();
+        others
+            .filter(|c| own.iter().all(|own| own.is_apart(c)))
+            .map(|c| c.view.marker())
+            .collect()
     }
 
     pub fn form(&self, view: ViewId) -> Form {
