@@ -344,11 +344,7 @@ impl<'a> Body<'_, 'a> {
             ast::ExprKind::Paren(inner) => inner.span,
             _ => b.span,
         };
-        let between = format!(
-            "{}.{name}({})",
-            self.as_object(a.span),
-            self.c.text(earlier)
-        );
+        let between = format!("{}.{name}({})", self.object_of(a), self.c.text(earlier));
         let status = match self.c.project.is_std(self.c.program.funcs[func].span.file) {
             true => FixStatus::Certain,
             false => FixStatus::Likely,

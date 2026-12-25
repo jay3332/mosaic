@@ -59,6 +59,7 @@ mod shortcuts;
 mod simple;
 mod spec;
 mod stmt;
+mod sums;
 mod target;
 mod terms;
 pub(crate) mod test;
