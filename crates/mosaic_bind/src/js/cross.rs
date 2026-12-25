@@ -1643,7 +1643,14 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             return Err(FUNCTION);
         }
         let how = (!fixes.is_empty()).then(|| match at.way {
-            Way::In => format!("{{ ...$, {} }}", fixes.join(", ")),
+            Way::In => {
+                let fixes: Vec<String> = data
+                    .fixes
+                    .iter()
+                    .map(|(name, how)| fix(name, how))
+                    .collect();
+                format!("{{ ...$, {} }}", fixes.join(", "))
+            }
             // What comes from JavaScript can be of a class, whose getters `...` would lose.
             Way::Out => {
                 let fields = data.fields.iter().map(|field| {
@@ -2605,6 +2612,21 @@ fn singular(name: &str) -> String {
             Some(rest) if rest.len() > 2 && !rest.ends_with(['s', 'u', 'i']) => rest.to_owned(),
             _ => name.to_owned(),
         },
+    }
+}
+
+/// A field that is given in another way. If the program has left it out, it isn't there: with `undefined` it would replace
+/// the default in `{ ...defaults, ...options }`.
+fn fix(name: &str, how: &str) -> String {
+    let field = field_name(name);
+    let value = format!("${}", access(name));
+    let rest = how.strip_prefix(&value).unwrap_or_default();
+    if let Some(how) = rest.strip_prefix(" == null ? undefined : ") {
+        format!("...({value} != null && {{ {field}: {how} }})")
+    } else if let Some(how) = rest.strip_prefix(" && ") {
+        format!("...({value} && {{ {field}: {how} }})")
+    } else {
+        format!("{field}: {how}")
     }
 }
 
