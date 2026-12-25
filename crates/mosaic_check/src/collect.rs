@@ -174,10 +174,12 @@ impl<'a> Checker<'a> {
             ast.docs.as_deref(),
             None,
         );
+        let looked_at = self.looked_at.as_ref();
         let id = self.modules.push(Module {
             package: entry.package,
             path: name,
             file,
+            is_looked_at: looked_at.is_none_or(|files| files.contains(&file)),
             ast,
             is_std,
             names: Map::default(),

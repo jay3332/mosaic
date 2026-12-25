@@ -413,7 +413,7 @@ impl Lower<'_> {
             body: FuncBody::Expr(body),
             is_pure: true,
             span,
-            ..self.program.funcs.raw[0].clone()
+            ..self.program.funcs[FuncId(0)].clone()
         })
     }
 

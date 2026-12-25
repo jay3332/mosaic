@@ -349,9 +349,15 @@ impl Workspace {
         }
     }
 
-    /// Whether an editor has a text for this file.
+    /// Whether an editor has a text for the file at a place.
     pub fn is_open_in_editor(&self, place: &Path) -> bool {
         self.texts.contains_key(&one_path(place))
+    }
+
+    /// The same for a file of the project, whose place is known.
+    pub fn is_open(&self, file: FileId) -> bool {
+        let place = self.place(file);
+        place.is_some_and(|place| self.texts.contains_key(place))
     }
 
     /// Puts a text in the place of the one in the project.
@@ -427,7 +433,7 @@ impl Workspace {
         let new = &self.loaded.project;
         for file in new.files().chain(new.translations()) {
             let text = &self.loaded.project.sources().file(file).text;
-            if project.sources().file(file).text != *text {
+            if *project.sources().file(file).text != **text {
                 has_changed = true;
                 project.set_file(file, text.clone());
             }

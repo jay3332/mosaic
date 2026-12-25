@@ -142,8 +142,12 @@ impl<'a> Checker<'a> {
     /// Takes what the parser found.
     pub fn take_syntax(&mut self, files: &[FileId]) {
         for file in files.iter().copied() {
+            let mistakes = self.project.mistakes(file);
+            if mistakes.is_empty() {
+                continue;
+            }
             let text = &self.project.sources().file(file).text;
-            self.broken.note(file, text, self.project.mistakes(file));
+            self.broken.note(file, text, mistakes);
             for item in &self.project.tree(file).items {
                 self.broken.unit(item.span);
                 self.broken_members(item);

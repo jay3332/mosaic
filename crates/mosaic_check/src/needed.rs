@@ -91,6 +91,49 @@ pub(crate) fn needed(project: &Project, of: &Set<FileId>) -> Set<FileId> {
     }
 }
 
+/// The files that import one of these files of the same package, which is where others see first what has changed in it.
+pub fn importers(project: &Project, of: &[FileId]) -> Vec<FileId> {
+    let own = own_paths(project, &of.iter().copied().collect());
+    let last = |path: &str| Symbol::new(path.rsplit('/').next().unwrap_or(path));
+    let own: Vec<_> = own.into_iter().map(|(p, path)| (p, path, last(path)));
+    let is_own = |package: PackageId, import: &Import| {
+        let name = import.path.last().map(|part| part.name);
+        own.iter().any(|(own, path, last)| {
+            let parts = import.path.iter().map(|part| part.name.as_str());
+            *own == package && Some(*last) == name && parts.eq(path.split('/'))
+        })
+    };
+    let files = project.files().filter(|file| !of.contains(file));
+    let users = files.filter(|file| {
+        let package = project.package(*file);
+        !project.is_std(*file) && imports(project.tree(*file)).any(|i| is_own(package, i))
+    });
+    users.collect()
+}
+
+/// Whether nothing is different in a file but code, so that others see it as before.
+pub fn is_same_outside(before: &Project, after: &Project, file: FileId) -> bool {
+    let is_there = |project: &Project| project.files().any(|there| there == file);
+    is_there(before) == is_there(after) && outside(before, file) == outside(after, file)
+}
+
+/// The text of a file without the code in it.
+fn outside(project: &Project, file: FileId) -> Vec<&str> {
+    let text = &*project.sources.file(file).text;
+    let mut code = Vec::new();
+    for item in &project.tree(file).items {
+        code_of(item, &mut code);
+    }
+    let mut start = 0;
+    let mut parts = Vec::with_capacity(code.len() + 1);
+    for code in code {
+        parts.extend(text.get(start..code.start as usize));
+        start = code.end as usize;
+    }
+    parts.extend(text.get(start..));
+    parts
+}
+
 /// All names that are written in some files, with those in strings.
 fn written(project: &Project, files: &Set<FileId>) -> Set<Symbol> {
     let mut found = Set::default();

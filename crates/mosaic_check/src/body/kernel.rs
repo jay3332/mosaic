@@ -92,7 +92,7 @@ impl<'a> Body<'_, 'a> {
         let (definitions, references) = (index.definitions.len(), index.references.len());
         self.parameters(id);
         let index = &mut self.c.index;
-        index.definitions.raw.truncate(definitions);
+        index.definitions.truncate(definitions);
         index.references.truncate(references);
         let own = &self.c.kernels.all[kernel].params;
         for (var, def) in self.vars.iter_mut().zip(own) {

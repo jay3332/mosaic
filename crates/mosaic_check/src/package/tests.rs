@@ -142,7 +142,11 @@ fn packages(loaded: &Loaded) -> Vec<String> {
 fn modules(project: &Project) -> Vec<String> {
     let files = project.files().filter(|file| !project.is_std(*file));
     files
-        .map(|file| project.files[crate::project::FileIx(file.0)].path.clone())
+        .map(|file| {
+            project.files[crate::project::FileIx(file.0)]
+                .path
+                .to_string()
+        })
         .collect()
 }
 

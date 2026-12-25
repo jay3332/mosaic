@@ -37,6 +37,8 @@ pub(crate) struct Module<'a> {
     pub file: mosaic_base::FileId,
     pub ast: &'a ast::Module,
     pub is_std: bool,
+    /// Its code is checked: see [`Look::files`](crate::Look::files).
+    pub is_looked_at: bool,
     /// Items and imports.
     pub names: Map<Symbol, Entry>,
     /// Which imports something in the module has used, by [`Entry::import`].

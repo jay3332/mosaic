@@ -1,5 +1,7 @@
 //! Source files and positions in them.
 
+use std::fmt;
+use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -97,19 +99,66 @@ pub struct LineCol {
     pub col: u32,
 }
 
+/// The text of a file. Copies share it.
+#[derive(Clone)]
+pub enum Text {
+    /// It is a part of this program, as the standard library is.
+    Fixed(&'static str),
+    /// It comes from elsewhere.
+    Read(Arc<str>),
+}
+
+impl Deref for Text {
+    type Target = str;
+    fn deref(&self) -> &str {
+        match self {
+            Self::Fixed(text) => text,
+            Self::Read(text) => text,
+        }
+    }
+}
+impl fmt::Debug for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&**self, f)
+    }
+}
+impl From<Arc<str>> for Text {
+    fn from(text: Arc<str>) -> Self {
+        Self::Read(text)
+    }
+}
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Self::Read(text.into())
+    }
+}
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        Self::Read(text.into())
+    }
+}
+impl From<Text> for Arc<str> {
+    fn from(text: Text) -> Self {
+        match text {
+            Text::Fixed(text) => text.into(),
+            Text::Read(text) => text,
+        }
+    }
+}
+
 /// One source file.
 #[derive(Debug, Clone)]
 pub struct SourceFile {
     /// Path as shown to people, relative to the package where possible.
     pub path: String,
     /// The whole text.
-    pub text: Arc<str>,
+    pub text: Text,
     line_starts: Vec<u32>,
 }
 
 impl SourceFile {
     /// Makes a file and indexes its lines.
-    pub fn new(path: impl Into<String>, text: impl Into<Arc<str>>) -> Self {
+    pub fn new(path: impl Into<String>, text: impl Into<Text>) -> Self {
         let text = text.into();
         let mut line_starts = vec![0];
         line_starts.extend(
@@ -118,6 +167,7 @@ impl SourceFile {
                 .filter(|(_, b)| *b == b'\n')
                 .map(|(i, _)| i as u32 + 1),
         );
+        line_starts.shrink_to_fit();
         Self {
             path: path.into(),
             text,
@@ -161,10 +211,10 @@ impl SourceFile {
     }
 }
 
-/// Every file in a compilation.
+/// Every file in a compilation. Copies share the files.
 #[derive(Debug, Clone, Default)]
 pub struct SourceMap {
-    files: Vec<SourceFile>,
+    files: Vec<Arc<SourceFile>>,
 }
 
 impl SourceMap {
@@ -173,14 +223,14 @@ impl SourceMap {
         Self::default()
     }
     /// Adds a file.
-    pub fn add(&mut self, path: impl Into<String>, text: impl Into<Arc<str>>) -> FileId {
-        self.files.push(SourceFile::new(path, text));
+    pub fn add(&mut self, path: impl Into<String>, text: impl Into<Text>) -> FileId {
+        self.files.push(Arc::new(SourceFile::new(path, text)));
         FileId(self.files.len() as u32 - 1)
     }
     /// Replaces the text of a file.
-    pub fn update(&mut self, id: FileId, text: impl Into<Arc<str>>) {
-        let path = std::mem::take(&mut self.files[id.0 as usize].path);
-        self.files[id.0 as usize] = SourceFile::new(path, text);
+    pub fn update(&mut self, id: FileId, text: impl Into<Text>) {
+        let file = &mut self.files[id.0 as usize];
+        *file = Arc::new(SourceFile::new(&*file.path, text));
     }
     /// A file.
     pub fn file(&self, id: FileId) -> &SourceFile {
@@ -198,7 +248,7 @@ impl SourceMap {
         self.files
             .iter()
             .enumerate()
-            .map(|(i, f)| (FileId(i as u32), f))
+            .map(|(i, f)| (FileId(i as u32), &**f))
     }
     /// The text a span covers.
     pub fn slice(&self, span: Span) -> &str {

@@ -118,19 +118,19 @@ pub fn fix_in_memory(workspace: &mut Workspace, likely: bool) -> Fixes {
         applied.extend(done);
         // Two fixes can undo each other.
         let texts = state.changed.keys();
-        let texts = texts.map(|f| (*f, workspace.sources().file(*f).text.clone()));
+        let texts = texts.map(|f| (*f, workspace.sources().file(*f).text.clone().into()));
         if !seen.insert(texts.collect()) {
             break;
         }
     }
     let changed = state.changed.into_iter().filter_map(|(file, before)| {
         let source = workspace.sources().file(file);
-        (source.text != before).then(|| Changed {
+        (*source.text != *before).then(|| Changed {
             file,
             path: source.path.clone(),
             place: workspace.place(file).map(Into::into).unwrap_or_default(),
             before,
-            after: source.text.clone(),
+            after: source.text.clone().into(),
         })
     });
     let changed = changed.collect();
@@ -255,7 +255,7 @@ impl State {
                 formatted.push((file, unformatted, text.clone()));
             }
             let before = workspace.sources().file(file).text.clone();
-            self.changed.entry(file).or_insert(before);
+            self.changed.entry(file).or_insert(before.into());
             if !is_code(&workspace.sources().file(file).path) {
                 self.manifests.insert(file);
             }

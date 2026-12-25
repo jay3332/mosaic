@@ -48,7 +48,7 @@ pub mod view;
 pub mod visit;
 
 use mosaic_base::index::IndexVec;
-use mosaic_base::{Span, Symbol, define_index};
+use mosaic_base::{Span, Symbol, Table, define_index};
 
 pub use expr::*;
 pub use types::*;
@@ -99,7 +99,7 @@ impl CompId {
     pub const ANY: Self = Self(u32::MAX);
 }
 
-/// A whole program.
+/// A whole program. Its large tables are of a kind whose copies share what a checker takes from the standard library again and again.
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     /// Every type.
@@ -117,11 +117,11 @@ pub struct Program {
     /// Trait implementations. Not used after [`mono`].
     pub impls: Vec<Impl>,
     /// Constants.
-    pub globals: IndexVec<GlobalId, Global>,
+    pub globals: Table<GlobalId, Global>,
     /// Functions, including closures and handlers.
-    pub funcs: IndexVec<FuncId, Func>,
+    pub funcs: Table<FuncId, Func>,
     /// Everything with instances.
-    pub comps: IndexVec<CompId, Component>,
+    pub comps: Table<CompId, Component>,
     /// Service interfaces.
     pub services: IndexVec<ServiceId, Service>,
     /// Contexts.

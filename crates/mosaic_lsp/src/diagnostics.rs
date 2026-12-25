@@ -132,11 +132,12 @@ impl Published {
 
 /// Where a place is now, if its file has changed since the project was like this.
 fn now(package: &Package, project: &Project, span: Span) -> Span {
-    let old = &project.sources().file(span.file).text;
-    let new = &package.project().sources().file(span.file).text;
-    match Arc::ptr_eq(old, new) {
+    let old = project.sources().file(span.file);
+    let new = package.project().sources().file(span.file);
+    // Copies of a project share its files.
+    match std::ptr::eq(old, new) {
         true => span,
-        false => moved(old, new, span),
+        false => moved(&old.text, &new.text, span),
     }
 }
 
