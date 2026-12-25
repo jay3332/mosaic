@@ -1,5 +1,5 @@
 # Programs translated to Mosaic, the third four
-Status: working
+Status: ready
 Updated: 2026-12-25 00:58 UTC
 Paths: as on the board: `examples/ports/` and `skills/mosaic-port/`, and in a commit of its own `skills/mosaic/references/`
 
