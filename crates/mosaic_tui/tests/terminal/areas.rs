@@ -77,8 +77,16 @@ fn frames_that_are_filled() {
 /// The bars of a chart have clean edges, wherever they are, and hide the lines behind them.
 #[test]
 fn bars_of_a_drawing() {
+    // A dark one is as clear as one that shines.
+    for color in [0x20_60e0, 0x5c_831b] {
+        bars_in(color);
+    }
+}
+
+fn bars_in(color: u32) {
+    let paint = Paint::Solid(color << 8 | 0xff);
     let mut world = World::new(16, 8);
-    world.host.draw = Some(Box::new(|_, canvas, size: Size| {
+    world.host.draw = Some(Box::new(move |_, canvas, size: Size| {
         for n in 0..4 {
             let y = n as f32 * 32.0 + 7.0;
             let line = Stroke {
@@ -96,7 +104,7 @@ fn bars_of_a_drawing() {
             };
             // One of them is a path that is round at its end only, as in the charts of the library.
             if n != 1 {
-                canvas.fill_rect(bar, &Paint::Solid(0x2060_e0ff), 3.0);
+                canvas.fill_rect(bar, &paint, 3.0);
                 continue;
             }
             let (left, top) = (bar.origin.x, bar.origin.y);
@@ -110,25 +118,25 @@ fn bars_of_a_drawing() {
             path.quad_to(at(right, top), at(right, top + 4.0));
             path.line_to(at(right, bottom));
             path.close();
-            canvas.fill_path(path, &Paint::Solid(0x2060_e0ff), FillRule::NonZero);
+            canvas.fill_path(path, &paint, FillRule::NonZero);
         }
     }));
     world.add(&view(NodeKind::Canvas).size(128.0, 128.0));
     world.check();
-    let blue = Color::Rgb(0x20_60e0);
+    let filled = Color::Rgb(color);
     for y in 0..8 {
         for x in 0..16 {
             let cell = world.terminal.cell(x, y);
             // Nothing is a mixture.
             for color in [&cell.pen.fg, &cell.pen.bg] {
-                let is_known = [blue, Color::Own, Color::Rgb(0x80_8080)].contains(color);
+                let is_known = [filled, Color::Own, Color::Rgb(0x80_8080)].contains(color);
                 assert!(is_known, "{color:?} at {x}, {y}\n{}", world.terminal.text());
             }
         }
     }
     // Nothing of the lines is in front of a bar.
     let inside = world.terminal.cell(2, 6);
-    assert_eq!((inside.text.trim(), inside.pen.bg), ("", blue));
+    assert_eq!((inside.text.trim(), inside.pen.bg), ("", filled));
     // Corners are as high as what is between them.
     let letters: Vec<char> = world.terminal.line(1).chars().collect();
     for pair in letters.windows(2) {

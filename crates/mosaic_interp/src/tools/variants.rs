@@ -57,6 +57,8 @@ pub enum Changes {
     Direction,
     /// `reduced_motion`
     ReducedMotion,
+    /// `can_hover`
+    CanHover,
 }
 
 /// What came of it.
@@ -139,6 +141,7 @@ fn dimension(
             DimensionKind::Dark => Changes::Dark,
             DimensionKind::Direction => Changes::Direction,
             DimensionKind::ReducedMotion => Changes::ReducedMotion,
+            DimensionKind::CanHover => Changes::CanHover,
             DimensionKind::Property(cell) => {
                 Changes::Property(program.comps[comp].cells[*cell].name.to_string())
             }
@@ -187,12 +190,15 @@ impl Changes {
             (Self::Height, Data::Float(height)) => setup.size.height = *height as f32,
             (Self::Dark, Data::Bool(dark)) => setup.look.dark = *dark,
             (Self::ReducedMotion, Data::Bool(reduced)) => setup.look.reduced_motion = *reduced,
+            (Self::CanHover, Data::Bool(can)) => setup.look.can_hover = *can,
             (Self::Direction, Data::Enum(_, case, _)) => {
                 setup.look.rtl = Some(matches!(case.as_str(), "right_to_left" | "rtl"));
             }
             (Self::Theme, _) => return wrong("a theme"),
             (Self::Width | Self::Height, _) => return wrong("a length"),
-            (Self::Dark | Self::ReducedMotion, _) => return wrong("`true` or `false`"),
+            (Self::Dark | Self::ReducedMotion | Self::CanHover, _) => {
+                return wrong("`true` or `false`");
+            }
             (Self::Direction, _) => return wrong("a direction"),
         }
         Ok(())

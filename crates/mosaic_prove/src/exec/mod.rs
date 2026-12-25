@@ -41,11 +41,12 @@ pub(crate) use tasks::Cut;
 pub use tasks::{Moment, Started, Waits};
 pub(crate) use theme::InForce;
 pub use theme::PartTheme;
+pub(crate) use theme::WorkedOut;
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
 use crate::boxes::Geometry;
-use crate::math::{is_false, is_larger_than};
+use crate::math::{MOST_FACTS, is_false, is_larger_than};
 use crate::scene::Scene;
 use crate::scope::Scope;
 use crate::spec::{Judging, MoreFacts};
@@ -216,6 +217,8 @@ pub struct Machine<'p> {
     pub program: &'p Program,
     /// Which themes are in force where, and what tokens are there.
     pub(crate) stacks: Rc<Stacks>,
+    /// Tokens that are constant in a theme.
+    pub(crate) worked_out: Rc<WorkedOut>,
     /// Constraints on everything, and the boxes.
     pub g: Geometry,
     /// Strings.
@@ -299,6 +302,7 @@ impl<'p> Machine<'p> {
         Self {
             program,
             stacks: Rc::new(Stacks::of(program)),
+            worked_out: Rc::default(),
             g,
             texts: Texts::default(),
             scene: Scene::default(),
@@ -666,10 +670,13 @@ impl<'p> Machine<'p> {
         }
         let token = &self.program.tokens[id];
         let in_window = |m: &mut Self| {
+            let themes = m.themes();
+            if let Some(value) = m.known_token(&themes, id) {
+                return value;
+            }
             if let Some(derived) = &token.derived {
                 return m.expr(derived, &mut Frame::default());
             }
-            let themes = m.themes();
             if themes.is_empty() {
                 return m.outside_value(token.name.as_str(), token.ty);
             }
@@ -688,6 +695,10 @@ impl<'p> Machine<'p> {
         self.facts = facts;
         let cost = STEPS_OF_A_FACT * (1 + facts as u64 / MANY_FACTS);
         self.steps += 1 + cost * new as u64;
+        if facts >= MOST_FACTS {
+            // Whoever counts from the start again must not go on either.
+            self.steps = self.steps.max(self.limits.steps);
+        }
         if is_larger_than(&self.path, LARGEST_PATH) {
             // Every condition from here on would repeat it.
             self.path = self.g.cx.name(&self.path);
