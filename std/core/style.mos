@@ -591,13 +591,13 @@ export enum Role {
   case search
 }
 
-/// Yes, no or neither, for `checked` and `expanded`. Instead of `.on` and `.off`, one can write `true` and `false`. (abi)
+/// Yes, no or neither, for `checked`. Instead of `.on` and `.off`, one can write `true` and `false`. (abi)
 export enum Tristate {
   /// It has no such state at all. The default.
   case unset
-  /// Not checked, or closed.
+  /// Not checked.
   case off
-  /// Checked, or open.
+  /// Checked.
   case on
   /// Partly checked, as a box for a whole list of which only some things are chosen.
   case mixed

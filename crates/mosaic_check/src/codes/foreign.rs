@@ -304,7 +304,7 @@ func double(int n) -> int = n * 2
 func double(n: int) -> int = n * 2
 "#,
     ),
-    error(
+    warning(
         "syntax.parens",
         "Conditions need no parentheses",
         "The braces already show where the condition of an `if` or `while` ends.",

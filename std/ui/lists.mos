@@ -1535,7 +1535,7 @@ export component Tree {
         level: row.level,
         selected: is_open_beside,
         checked: if chosen == none { .unset } else { is_chosen },
-        expanded: if is_folder { is_open } else { .unset },
+        expanded: if is_folder { is_open } else { none },
         height: control.entry,
         pad_x: space.sm,
         radius: radius.md,
