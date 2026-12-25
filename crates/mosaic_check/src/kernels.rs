@@ -508,7 +508,7 @@ impl<'a> Checker<'a> {
                     ast.name.name
                 ),
             )
-            .fix_edits(FixStatus::Certain, format!("remove {words}"), edits),
+            .fix_edits(FixStatus::Likely, format!("remove {words}"), edits),
         );
     }
 

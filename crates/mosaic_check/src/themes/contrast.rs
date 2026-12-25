@@ -463,7 +463,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
             .then(|| self.edits(say, &better))
             .flatten()
         {
-            Some((title, edits)) => diagnostic.fix_edits(FixStatus::Certain, title, edits),
+            Some((title, edits)) => diagnostic.fix_edits(FixStatus::Likely, title, edits),
             None => diagnostic,
         }
     }
