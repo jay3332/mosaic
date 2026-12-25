@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 10;
+pub const INTERFACE: u32 = 11;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -556,8 +556,12 @@ pub struct Stroke {
     pub color: u32,
     /// `butt`, `round` or `square`.
     pub cap: u8,
+    /// `miter`, `round` or `bevel`.
+    pub join: u8,
     /// Lengths of dashes and gaps.
     pub dash: *const List<f64>,
+    /// Where in the pattern the line starts.
+    pub dash_offset: f64,
 }
 
 /// `mos_op`: something that a task waits for.

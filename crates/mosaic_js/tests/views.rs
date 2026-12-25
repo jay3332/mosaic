@@ -308,7 +308,7 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     (
         "examples/counter.mos",
         [900, 700],
-        r#"click button "+"; click button "+""#,
+        r#"click button "More"; click button "More"; click button "Less""#,
     ),
     (
         "examples/todo.mos",
@@ -366,6 +366,32 @@ fn shows_the_same() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the class of a platform view is told and when, what its events do, how large it is, and that it goes with its node.
+const PLATFORM: &str = include_str!("golden/platform.txt");
+
+#[test]
+fn platform_views() {
+    if !common::has_browser() {
+        return;
+    }
+    for is_dev in [true, false] {
+        let app = build(
+            "crates/mosaic_js/tests/programs/platform.mos",
+            &Entry::App,
+            is_dev,
+        );
+        let class = include_str!("programs/meter.mjs");
+        std::fs::write(app.folder.join("meter.mjs"), class).expect("a file");
+        let folder = app.folder.to_str().expect("a path that is text");
+        let found = browser("platform.mjs", &[folder]);
+        assert_eq!(found.len(), PLATFORM.lines().count());
+        for (found, wanted) in found.iter().zip(PLATFORM.lines()) {
+            let wanted = Json::parse(wanted).expect("a line of JSON");
+            assert_eq!(*found, wanted, "dev: {is_dev}");
+        }
+    }
 }
 
 /// The files in a folder, given from the folder of the project.

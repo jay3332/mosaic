@@ -584,6 +584,10 @@ named_enum! {
         ResizeHorizontal = "resize_horizontal",
         /// Resize up and down.
         ResizeVertical = "resize_vertical",
+        /// Resize from the bottom left or top right corner.
+        ResizeDiagonalUp = "resize_diagonal_up",
+        /// Resize from the top left or bottom right corner.
+        ResizeDiagonalDown = "resize_diagonal_down",
         /// Not possible.
         NotAllowed = "not_allowed",
         /// Busy.

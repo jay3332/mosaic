@@ -478,7 +478,8 @@ $N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the p
 In a `Scroll` both ways, a picture whose `min_width` is set, and that is neither a weight nor stretched, is $"limit"_x (N)$ wide.
 
 An `Image` whose size isn't known yet is 0 by 0, without a ratio. When it is known, layout runs again.
-`fit` says how the picture is painted into the content box, and changes no box: `.cover` fills the box and cuts what is outside, `.contain` shows all of the picture, both with its own ratio and in the middle; `.fill` stretches it; `.natural` paints it in its own size in the middle, and cuts it at the box.
+`fit` says how the picture is painted into the content box, and changes no box: `.cover` fills the box and cuts what is outside, `.contain` shows all of the picture, both with its own ratio; `.fill` stretches it; `.natural` paints it in its own size, and cuts it at the box.
+The `align` of an `Image` says where: the point that it names in the picture lies on the same point of the content box. With `.top`, the upper edges are one, and what is too much is cut at the bottom. It is `.center` unless it is set, and `.stretch` and `.baseline` are the same as that. Start and end change places from right to left.
 
 == Rounding <layout-rounding>
 

@@ -21,6 +21,7 @@ use crate::geometry::{Geometry, When, grown};
 use crate::glyphs::QuickMap;
 use crate::look::{Fill, Look};
 use crate::node::{Content, Flags, Node};
+use crate::picture::MIDDLE;
 use crate::place::{Grid, Place, overlap};
 use crate::sheet::Group;
 use crate::text::{Block, TextNode};
@@ -339,12 +340,14 @@ impl<'a> CellWalk<'a> {
     fn paint(&mut self, area: &CellsBox, paint: &Paint) {
         match paint {
             Paint::Layers(all) => all.iter().rev().for_each(|p| self.paint(area, p)),
-            Paint::Picture(image) => self.picture(*image, Fit::Cover, area.radii, area.edges),
+            Paint::Picture(image) => {
+                self.picture(*image, Fit::Cover, MIDDLE, area.radii, area.edges)
+            }
             paint => self.out.fill(area, paint),
         }
     }
 
-    fn picture(&mut self, image: ImageRef, fit: Fit, radii: [f32; 4], area: IRect) {
+    fn picture(&mut self, image: ImageRef, fit: Fit, at: (f32, f32), radii: [f32; 4], area: IRect) {
         if let Some(picture) = self.scene.pictures.get(image)
             && !area.is_empty()
         {
@@ -352,6 +355,7 @@ impl<'a> CellWalk<'a> {
                 image,
                 picture,
                 fit,
+                at,
                 radii,
                 area,
                 clip: self.cells(self.clip),
@@ -470,6 +474,7 @@ impl<'a> CellWalk<'a> {
                 self.picture(
                     image.source,
                     image.fit,
+                    node.picture_at(self.geometry.rtl),
                     self.corners(&node.look),
                     self.cells(area),
                 );

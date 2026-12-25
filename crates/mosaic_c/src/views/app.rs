@@ -14,6 +14,7 @@ use super::plan::Plan;
 use super::text::Text;
 use crate::code::quoted;
 use crate::context::Cx;
+use crate::exports::Exports;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
 use crate::testing::Tests;
@@ -29,6 +30,8 @@ pub struct Roots {
     pub funcs: Vec<FuncId>,
     /// Runs these tests instead of opening windows.
     pub tests: Option<Tests>,
+    /// Other programs use these, and nothing opens windows by itself.
+    pub exports: Option<Exports>,
 }
 
 impl Roots {
@@ -43,6 +46,7 @@ impl Roots {
                 .flatten(),
             funcs: Vec::new(),
             tests: None,
+            exports: None,
         }
     }
 
@@ -57,6 +61,18 @@ impl Roots {
             main: None,
             funcs: funcs.flatten().collect(),
             tests: Some(tests),
+            exports: None,
+        }
+    }
+
+    /// A library for other programs.
+    pub fn library_of(exports: Exports) -> Self {
+        Self {
+            is_app: true,
+            main: None,
+            funcs: exports.funcs.clone(),
+            tests: None,
+            exports: Some(exports),
         }
     }
 
@@ -67,7 +83,7 @@ impl Roots {
 
     /// The components of windows, each with its place in the `app`.
     fn windows(&self, program: &Program) -> Vec<(CompId, Option<usize>)> {
-        if !self.is_app {
+        if !self.is_app || self.exports.is_some() {
             return Vec::new();
         }
         if let Some(comp) = self.main {
@@ -86,7 +102,12 @@ impl Roots {
     }
 
     pub(super) fn comps(&self, program: &Program) -> impl Iterator<Item = CompId> {
-        self.windows(program).into_iter().map(|(comp, _)| comp)
+        let exported = self
+            .exports
+            .iter()
+            .flat_map(|exports| exports.comps.clone());
+        let windows = self.windows(program).into_iter().map(|(comp, _)| comp);
+        windows.chain(exported.collect::<Vec<_>>())
     }
 
     /// Services in which the library calls something by itself, when the program uses them.
@@ -256,7 +277,6 @@ impl<'c, 'p> Views<'c, 'p> {
   .files = source_files, .constants = {constants}, .themes = {themes}, .windows = {windows},
   {}{calls}
 }};
-int main(int argc, char **argv) {{ return {main}, argc, argv); }}
 ",
             quoted(id),
             quoted(name),
@@ -265,6 +285,12 @@ int main(int argc, char **argv) {{ return {main}, argc, argv); }}
             super::style::wrapped(&numbers),
         );
         out.push(&text);
+        match &self.roots.exports {
+            Some(exports) => self.define_exports(out, exports),
+            None => out.push(&format!(
+                "int main(int argc, char **argv) {{ return {main}, argc, argv); }}\n"
+            )),
+        }
     }
 
     /// Functions for what the library calls in services by itself.
