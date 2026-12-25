@@ -705,6 +705,11 @@ fn fits(analysis: &Analysis, ty: TyId, wanted: TyId) -> bool {
         (Ty::List(a), Ty::List(b)) | (Ty::Set(a), Ty::Set(b)) => fits(analysis, *a, *b),
         (Ty::Struct(a, _), Ty::Struct(b, _)) => a == b,
         (Ty::Enum(a, _), Ty::Enum(b, _)) => a == b,
+        // The same for every part.
+        (Ty::Enum(motion, _), Ty::Struct(motions, _)) => {
+            let program = &analysis.checked.program;
+            program.enums[*motion].name == "Motion" && program.structs[*motions].name == "Motions"
+        }
         (Ty::Param(..), _) => false,
         (_, Ty::Param(..)) => true,
         _ => false,

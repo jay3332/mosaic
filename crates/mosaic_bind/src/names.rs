@@ -69,6 +69,7 @@ const LIBRARY: &[&str] = &[
     "Method",
     "Modifiers",
     "Motion",
+    "Motions",
     "NamedKey",
     "Order",
     "Overflow",

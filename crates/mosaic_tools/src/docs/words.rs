@@ -88,6 +88,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Menu", "dropdown context right click actions"),
     ("MenuButton", "dropdown kebab more"),
     ("Motion", "animation easing curve"),
+    ("Motions", "animation transition property"),
     ("NavItem", "sidebar menu link navigation"),
     ("NumberField", "stepper input integer quantity spinner"),
     ("Page", "screen container content main scaffold"),
