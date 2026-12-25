@@ -322,6 +322,13 @@ const e = [1, 2].chunked(-3).count
 const f: List<int> = []
 const g = f.index_of_min()
 const h = [3, 1, 2].index_of_min() + [1, 2, 3].chunked(2).count
+>> const.stops 1:19 `10.pow(12)`: this call can't be computed, because a result doesn't fit in its type
+>>   note: `int.pow` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 2:19 `2.pow(-1)`: this call can't be computed, because it panics with "pow(exponent) of an `int` needs an `exponent` of 0 or more, and it is -1"
+>>   note: `int.pow` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 4:11 `[1, 2].chunked(0)`: the constant `d` can't be computed, because it panics with "chunked(size) needs a `size` of 1 or more, and it is 0"
+>> const.stops 5:11 `[1, 2].chunked(-3)`: the constant `e` can't be computed, because it panics with "chunked(size) needs a `size` of 1 or more, and it is -3"
+>> const.stops 7:11 `f.index_of_min()`: the constant `g` can't be computed, because it panics with "index_of_min() of an empty list"
 
 ## the base of a number
 func a(n: int) -> string = n.text(base: 40)
@@ -335,3 +342,9 @@ func g(n: int) -> string {
   for base in 2..36 { out += n.text(base: base) }
   return out
 }
+>> refine.unproved 1:41 `40`: `40` isn't a `NumberBase`, which is only for `self >= 2 && self <= 36`
+>> refine.unproved 2:54 `1`: `1` isn't a `NumberBase`, which is only for `self >= 2 && self <= 36`
+>> refine.unproved 3:52 `base`: nothing here shows that this is a `NumberBase`, which is only for `self >= 2 && self <= 36`
+>>   note: for example, 37 doesn't fit
+>>   note: `NumberBase.from(base)` gives a `NumberBase?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 2 to 36: 3:52 `base` -> `clamp(base, 2, 36)`
