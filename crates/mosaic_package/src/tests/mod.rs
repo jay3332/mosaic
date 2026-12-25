@@ -8,6 +8,7 @@ mod locks;
 mod settings;
 mod stores;
 
+use crate::left_out::left_out;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::thread;
@@ -1148,7 +1149,7 @@ fn hashes_are_sha_256() {
     // Every length around the size of a block, against Python.
     let script = "import hashlib\nfor n in range(260): print(hashlib.sha256(bytes(i * 7 % 256 for i in range(n))).hexdigest())";
     let Ok(output) = Command::new("python3").args(["-I", "-c", script]).output() else {
-        return;
+        return left_out("Python isn't there");
     };
     let output = String::from_utf8(output.stdout).unwrap();
     for (n, expected) in output.lines().enumerate() {
