@@ -64,7 +64,7 @@ as an icon with few pixels.
   begins with a program of the AppImage project, 940 kB, which `curl` gets from a fixed address when it is missing. Only the four files whose SHA-256
   is in `src/linux/runtime.rs` get into a package, no matter who has put them there. What they contain and where its source is stands in
   `src/linux/runtime-notices.txt`, which goes into every AppImage, because a part of it, libfuse, is under the LGPL.
-- **`classes.dex`** is the Java part of `mosaic_shell`. [`tools/dex.sh`](tools/dex.sh) makes it for a release, with fixed versions of the tools and
+- **`classes.dex`** is what `mosaic_shell`, `mosaic_rt` and `mosaic_media` have in Java, 57 kB, or 28 kB in a package that is compressed. [`tools/dex.sh`](tools/dex.sh) makes it for a release, with fixed versions of the tools and
   so always the same. It isn't in the repository. With it, `Options::android_dex`, no `.apk` needs Java or Android's SDK.
 - **Kinds of files** that others have invented are known to iOS by identifiers instead of endings. Those of common ones are in `src/macos/ios.rs`,
   and `FileType::identifier` names any other one. Android can't learn a new kind. The app is offered for its own kinds when the address of the file
@@ -147,4 +147,4 @@ scripts there that write down how they are called. On a Mac the real `codesign` 
 ## Dependencies
 
 `mosaic_image` draws the icon, `miniz_oxide` compresses, and `getrandom` makes the test key. `mosaic_base` knows what letters with accents consist of.
-The Java part of Android's activity is taken from `mosaic_shell`.
+The Java files for Android are taken from `mosaic_shell`, `mosaic_rt` and `mosaic_media`.
