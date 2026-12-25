@@ -167,9 +167,9 @@ kernel triple(n: int) -> int {
   verify solver
 }
 >> warning kernel.nothing_to_verify 4:3 `verify exhaustive`: `double` has only its reference, so there is nothing for `verify` and `keep` to compare
->>   fix (certain): remove `verify` and `keep`: 3:20 `…` -> ``, 4:20 `…` -> ``
+>>   fix (likely): remove `verify` and `keep`: 3:20 `…` -> ``, 4:20 `…` -> ``
 >> warning kernel.nothing_to_verify 10:3 `verify solver`: `triple` has only its reference, so there is nothing for `verify` to compare
->>   fix (certain): remove `verify`: 9:20 `…` -> ``
+>>   fix (likely): remove `verify`: 9:20 `…` -> ``
 
 ## ways to verify
 
@@ -310,7 +310,7 @@ kernel unknown(n: int) -> int {
   reference = m + 1
 }
 >> warning name.unused 6:9 `sum`: nothing uses the name `sum`
->>   fix (certain): use `_` where a value isn't needed: 6:9 `sum` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 6:9 `sum` -> `_`
 >> function.missing_return 7:3 `}`: `wrong` must give a `Lanes<int>`, and its end can be reached without one
 >> name.unknown 19:15 `m`: there is no name `m` here
 

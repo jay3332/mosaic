@@ -5,15 +5,18 @@ assign.mutating: make `…` a `…`
 assign.target: make `…` a `…`
 async.no_wait: write `…`, it goes on by itself
 async.operand: remove `…`
+budget.form: turn it around
 call.not_callable: remove the parentheses
 component.unknown_argument: use `…`
 context.not_consumed: add `…` to `…`
 context.not_consumed: let `…` use `…`
 event.unknown: use `…`
 function.missing_return: return it
+gesture.claim: call it in a lambda
 import.unused: remove `…` from the import
 import.unused: remove the import
 layout.function: call `…` so
+layout.function: put them in this order
 load.call: leave out the word
 match.always: use `…`
 match.always: write a comma

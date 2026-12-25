@@ -391,11 +391,11 @@ theme Fog {
 >> theme.contrast 3:12 `#7a7a7a`: `color.text` can't be read well on `color.surface_sunken`: the contrast is 3.9, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_raised`
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#6c6c6c`
->>   fix (certain): use `#6c6c6c`: 3:12 `#7a7a7a` -> `#6c6c6c`
+>>   fix (likely): use `#6c6c6c`: 3:12 `#7a7a7a` -> `#6c6c6c`
 >> theme.contrast 4:18 `#767676`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 4.13, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface`
 >>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#707070`
->>   fix (certain): use `#707070`: 4:18 `#767676` -> `#707070`
+>>   fix (likely): use `#707070`: 4:18 `#767676` -> `#707070`
 
 ## values that are written out
 component Note {
@@ -455,4 +455,4 @@ app Main {
 >> theme.contrast 1:45 `if look.dark { #707070 } else { #202020 }`: `color.text` can't be read well on `color.surface_raised` in the dark form of `Cells`: the contrast is 3.47, and it needs 4.5
 >>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_sunken`
 >>   note: the nearest color for `color.text` with the same hue and enough contrast is `#949494`
->>   fix (certain): use `#949494`: 1:60 `#707070` -> `#949494`
+>>   fix (likely): use `#949494`: 1:60 `#707070` -> `#949494`
