@@ -41,9 +41,8 @@ What the marks cost: middles of 150 runs of 1,000 items in turns with and withou
 | `cargo test --profile quick -p mosaic_compute --lib --tests -- --nocapture` on the card above, with the shared branch (`de9f80a08`) and `local/nvidia` (`a3b1b7e6f`) taken in | All pass: 31 in the crate, `context` 3, `functions` 2, `lists` 9, `painting` 1, `whole` 2. The output names the card |
 | The same with the shared branch at `ab4539ea9` | Not run, because the queue for builds was too long. The crate is the same there, but shaders compare in another way (`mo_less`) |
 | `gh workflow run try.yml -f crates=mosaic_compute`, with formatting and clippy, at `47f95af12` | Linux (51795353159) and Windows (51795355851) pass |
-| The same at `d33767d09`, the last state of the code | Linux (51797001980) and Windows (51797004627) pass. macOS (51797007744) wasn't done when this was written |
+| The same at `d33767d09`, the last state of the code | Linux (51797001980), Windows (51797004627) and macOS (51797007744) pass. The output on macOS doesn't name the card, so nobody knows whether that was Metal |
 | The tests in a browser, on a temporary branch that only changed how they start | Pass in Chrome with SwiftShader, with WebGL 2 and with WebGPU (51797807970). Both had a clock there |
-| macOS, at `68aefdc1d` | Passes (51792866297). The output doesn't name the card, so nobody knows whether that was Metal |
 | The new tests with the old `job.rs` | Three fail: a piece of 480 ms after a wrong memory, one of 364 ms for a program that asks every millisecond, and the test with expensive rows |
 | `a_larger_number_makes_no_piece_longer` without its correction | Fails with 480 ms (51793632165) |
 | `short_and_long_lists_go_where_they_are_faster` without its correction | Fails: a long list stays on the processor after many short ones |
