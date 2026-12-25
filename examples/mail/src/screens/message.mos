@@ -14,10 +14,8 @@ export component MessageScreen {
   if let letter = letter {
     Page(
       title: letter.subject,
-      actions: Row(gap: space.xs) {
-        IconButton(icon: .archive, label: "Archive", on click => archive())
-        IconButton(icon: .arrow_left, label: "Back", on click => router.back())
-      },
+      back: () => router.back(),
+      actions: IconButton(icon: .archive, label: "Archive", on click => archive()),
     ) {
       Row(gap: space.md) {
         Avatar(name: letter.from)

@@ -101,6 +101,7 @@ export component Main {
         value: cell?.format ?? .plain,
         on change(f) => sheet.restyle(area, c => c.with(format: f)),
       )
+      Spacer()
       Button(icon: .download, on click => await save()) { "Save as CSV" }
     }
     Row(gap: space.sm, pad: space.sm, border_bottom: color.line) {

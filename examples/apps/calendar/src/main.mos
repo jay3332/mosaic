@@ -106,6 +106,7 @@ export component Main {
         )
         Button(on click => day = agenda.today) { "Today" }
         Segments(label: "Show", options: Range.cases, name: r => r.title, value: bind range)
+        Spacer()
         Button(use Primary, icon: .plus, on click => add()) {
           "New event"
           Tooltip("Add an event", keys: "N")
