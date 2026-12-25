@@ -42,7 +42,7 @@ Each tool has one turn in every round, in another order each time. The turn befo
 
 `mosaic run .` and `slint-viewer --auto-reload .`, which are the ways of both to see a program from a terminal while writing it. Slint is there twice, because it paints with OpenGL if nobody says anything else. On a display without a graphics card that is software, and its own software renderer may be faster. `mosaic run` paints with the processor.
 
-Neither has to say when it is done. The window is as large as a private display, `Xvfb`, which keeps its pixels in a file, and `measure.mjs` compares this file with the one before it every millisecond. A picture counts as complete when at least 99 % of the pixels that change in the end are there, and it is the end when nothing changes for a second.
+Neither has to say when it is done. The window is as large as a private display, `Xvfb`, which keeps its pixels in a file, and `measure.mjs` compares this file with the one before it every millisecond. A picture counts as complete when at least 99 % of the pixels that change in the end are there, and it is the end when nothing changes for a second. If nothing changes for two minutes, the tool is given up, and the numbers that it has by then stay in the table.
 
 - **From the start** of the program to the first pixels, and to the complete picture.
 - **From saving** a file to the complete picture: a new sentence in a screen, which only its area uses, and another color of the small print, which nearly everything uses. The file is written in place, as VS Code does it. Then the change is taken back, which counts as well, and the picture has to be the first one again. Each change comes when the program has had nothing to do for a second.

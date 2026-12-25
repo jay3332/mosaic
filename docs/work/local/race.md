@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 12:21 UTC
+Updated: 2026-12-25 13:00 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -22,7 +22,7 @@ Paths: `bench/large` (new), `bench/native`
 There are numbers, but they aren't here: first somebody checks whether the comparison is fair.
 
 ## How it was tested
-Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,000 and 5,000 components. `mosaic check` finds no problem, and `slint-viewer --check` says nothing with 100 and 1,000. With 5,000 it needs more than the 4 GB that one program may have on this computer. With 100 components, all seven pages of both previews were looked at beside each other, also after the same clicks and keys: choosing, filtering, searching, adding, editing, saving and removing. Both show the same at every step, apart from what the README names. Mosaic's built program is the same as its preview, pixel by pixel. `node bench/large/measure.mjs <folder>` was tried with all three numbers.
+Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,000 and 5,000 components. `mosaic check` finds no problem, and `slint-viewer --check` says nothing with 100 and 1,000. With 5,000 it needs more than the 4 GB that one program may have on this computer. With 100 components, all seven pages of both previews were looked at beside each other, also after the same clicks and keys: choosing, filtering, searching, adding, editing, saving and removing. Both show the same at every step, apart from what the README names. Mosaic's built program is the same as its preview, pixel by pixel. `node bench/large/measure.mjs <folder>` was tried with 100 components and three rounds, `release` and `libraries` with one round because rustc takes long. With 1,000 components, previews, editors, compilers and Mosaic's builds were tried with one round. With 5,000 it was Mosaic's preview and both language servers. Previews and editors were those of `95c186f7`. Builds were made with the `mosaic` that GitHub makes of `dcc1c2a2`: without link-time optimization and with 16 codegen units, where the workspace has `lto = "thin"` and four, so for numbers that count it has to be built with these.
 
 Small programs: `node run.mjs --virtual --only check --toolkits …` uses each program like a person and reads its window. Right are the three of Mosaic at `balanced`, `speed` and `size`, and those of Slint with its default, with each renderer alone, with the software renderer at every level, also with X11 alone and without support for screen readers, and in the style `material`. Of the 40 examples of this repository, 33 became native programs before there was `mosaic build`, through the example `build` of `mosaic_c`. `compass`, `drawing_board` and `jetsnack` need `canvas.clip_rect`, which `docs/work/local/build-2.md` on the shared branch knows, `sqlime` needs the headers of SQLite, and `checkout`, `invite_row` and `kernels` show nothing alone.
 
@@ -59,7 +59,7 @@ Large projects:
 
 1. Somebody checks the comparison. What differs between both programs is in [the README](../../../bench/large/README.md#the-program), and also how each time is taken.
 2. Then ten rounds, all of them anew, with one `mosaic` that has windows and `mosaic build`. `--add` puts rounds together that were taken in pieces. A round of `preview editor check` with 100 components takes 2 minutes, and `build` 3. `release` and `libraries` take 5 each, nearly all of it for Slint, so one or three rounds have to do.
-3. With 1,000 components, everything but `release` and `libraries`. rustc needs 1.7 GB for Slint's program for development with 100 components, so that with 1,000 needs a computer on which one program may have much more than 4 GB.
+3. With 1,000 components, everything but `release` and `libraries`. rustc needs 1.7 GB for Slint's program for development with 100 components, so that with 1,000 needs a computer on which one program may have much more than 4 GB. Its live preview in a debug build was given up there: `measure.mjs` waits two minutes for a picture. So with 1,000 its viewer is what can be compared.
 4. The causes below, a branch for each.
 
 Small programs:
