@@ -5,7 +5,17 @@ edition = "2024"
 publish = false
 
 [dependencies]
-slint = "=1.19.1"
+slint = { version = "=1.19.1", default-features = false }
+
+[features]
+# As its template has it: with femtovg, which paints with OpenGL, and the software renderer for where there is none.
+default = ["slint/default"]
+# With one renderer, and without what these programs don't use.
+one = ["slint/std", "slint/compat-1-2", "slint/backend-winit", "slint/accessibility"]
+femtovg = ["one", "slint/renderer-femtovg"]
+skia = ["one", "slint/renderer-skia"]
+skia-software = ["one", "slint/renderer-skia-software"]
+software = ["one", "slint/renderer-software"]
 
 [profile.release]
 lto = true

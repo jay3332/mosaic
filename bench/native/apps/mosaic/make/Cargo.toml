@@ -1,0 +1,17 @@
+# What `mosaic build` will do, until it is there: see ../README.md.
+[package]
+name = "mosaic-bench-make"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mosaic_c = { path = "../../../../../crates/mosaic_c" }
+mosaic_ir = { path = "../../../../../crates/mosaic_ir" }
+mosaic_tools = { path = "../../../../../crates/mosaic_tools" }
+
+# It runs once for each program, so compiling it shouldn't take longer than it does.
+[profile.release]
+opt-level = 1
+
+[workspace]

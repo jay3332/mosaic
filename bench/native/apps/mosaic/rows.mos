@@ -1,0 +1,67 @@
+//! 10,000 rows with a filter.
+
+app RowsApp {
+  id = "dev.mosaic.bench.rows"
+  title = "Rows"
+  window Main(title: "Rows", width: 800px, height: 600px) { Rows() }
+}
+
+const adjectives = [
+  "pretty", "large", "big", "small", "tall", "short", "long", "handsome", "plain", "quaint", "clean",
+  "elegant", "easy", "angry", "crazy", "helpful", "mushy", "odd", "unsightly", "adorable", "important",
+  "inexpensive", "cheap", "expensive", "fancy",
+]
+const colors =
+  ["red", "yellow", "blue", "green", "pink", "brown", "purple", "brown", "white", "black", "orange"]
+const nouns = [
+  "table", "chair", "house", "bbq", "desk", "car", "pony", "cookie", "sandwich", "burger", "pizza", "mouse",
+  "keyboard",
+]
+
+struct Entry {
+  id: int
+  label: string
+}
+
+/// The first `count` rows of `bench/web/shared/data.js`.
+func entries(count: int) -> List<Entry> {
+  var seed = 1
+  var all: List<Entry> = []
+  for id in 1..count {
+    var label: List<string> = []
+    for words in [adjectives, colors, nouns] {
+      seed = seed * 2141 % 1000003
+      label.push(words[seed % words.count])
+    }
+    all.push(Entry(id: id, label: label.join(" ")))
+  }
+  return all
+}
+
+component Rows {
+  state all = entries(10_000)
+  state filter = ""
+  computed shown = matching(all, filter.lower())
+
+  func matching(all: List<Entry>, wanted: string) -> List<Entry> = all.filter(e => e.label.contains(wanted))
+
+  Column(width: .fill, height: .fill) {
+    Column(height: 96px, pad: space.lg, gap: space.sm) {
+      TextField(label: "Filter", hide_label: true, placeholder: "Filter", value: bind filter)
+      Text("${shown.count} of ${all.count}", font: font.small)
+    }
+    // Another filter makes another list, which begins at its start.
+    for wanted in [filter] key wanted {
+      Scroll(fill: true) {
+        Column(lazy: true, role: .list) {
+          for entry in shown key entry.id {
+            Row(role: .list_item, height: 32px, pad_start: space.lg) {
+              Text("${entry.id}", width: 64px, color: color.text_muted)
+              Text(entry.label)
+            }
+          }
+        }
+      }
+    }
+  }
+}

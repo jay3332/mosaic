@@ -4,3 +4,5 @@
 /apps/tauri/gen/
 /apps/mosaic/*
 !/apps/mosaic/README.md
+!/apps/mosaic/*.mos
+!/apps/mosaic/make/

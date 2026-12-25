@@ -74,11 +74,31 @@ function deliver(executable, program, to) {
 
 // ---- Languages
 
-function cargo(toolkit) {
+function cargo(toolkit, { target = toolkit, features = [], env } = {}) {
   return (program, to) => {
-    const target = join(work, toolkit);
-    run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', join(apps, toolkit, 'Cargo.toml'), '--target-dir', target, '--bin', program], { cwd: join(apps, toolkit) });
-    deliver(join(target, 'release', program), program, to);
+    const folder = join(work, target), chosen = features.length ? ['--no-default-features', '--features', features.join()] : [];
+    run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', join(apps, toolkit, 'Cargo.toml'), '--target-dir', folder, '--bin', program, ...chosen], { cwd: join(apps, toolkit), env });
+    deliver(join(folder, 'release', program), program, to);
+  };
+}
+
+/** Until there is `mosaic build`, a small program calls the same functions. What somebody has put into apps/mosaic/<program>/ goes first. */
+function mosaic(title, optimize) {
+  const own = program => join(apps, 'mosaic', program);
+  return {
+    title,
+    systems: ['linux', 'darwin'],
+    needs: [needs.cargo, needs.python],
+    version: () => existsSync(own('version')) ? read(own('version')).trim() : ask('git', '-C', here, 'rev-parse', '--short', 'HEAD') ?? 'unknown',
+    build(program, to) {
+      if (existsSync(own(program))) return cpSync(own(program), to, { recursive: true, verbatimSymlinks: true });
+      const at = join(work, 'mosaic'), out = join(at, optimize, program);
+      const env = { CARGO_TARGET_DIR: join(at, 'target') };
+      run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', own('make/Cargo.toml')], { env });
+      mkdirSync(dirname(out), { recursive: true });
+      run(join(at, 'target/release/mosaic-bench-make'), [own(`${program}.mos`), out, join(at, 'cache'), '--optimize', optimize], { env });
+      deliver(out, program, to);
+    },
   };
 }
 
@@ -134,6 +154,7 @@ function installPackages(toolkit) {
 const has = (command, ...args) => ask(command, ...args) !== null;
 const needs = {
   cargo: { there: () => has('cargo', '--version'), install: { linux: 'https://rustup.rs', darwin: 'https://rustup.rs' } },
+  python: { there: () => has('python3', '--version'), install: { linux: 'apt install python3', darwin: 'xcode-select --install' } },
   npm: { there: () => has('npm', '--version'), install: { linux: 'apt install npm', darwin: 'brew install node' } },
   xcode: { there: () => has('xcrun', '--find', 'swiftc'), install: { darwin: 'xcode-select --install' } },
   appleSilicon: { there: () => process.arch === 'arm64' && parseInt(ask('sw_vers', '-productVersion')) >= 15, install: { darwin: "a Mac with Apple's processor and macOS 15" } },
@@ -144,15 +165,7 @@ const qmake = () => ['qmake6', '/usr/lib/qt6/bin/qmake', 'qmake'].find(name => a
 const flutter = () => [process.env.FLUTTER_ROOT && join(process.env.FLUTTER_ROOT, 'bin/flutter'), 'flutter', join(homedir(), 'flutter/bin/flutter')].find(name => name && has(name, '--version', '--machine', '--suppress-analytics'));
 
 export const toolkits = {
-  mosaic: {
-    title: 'Mosaic',
-    systems: ['linux', 'darwin'],
-    needs: [{ there: () => Object.keys(programs).some(program => existsSync(join(apps, 'mosaic', program))), install: { linux: 'programs in apps/mosaic', darwin: 'programs in apps/mosaic' } }],
-    version: () => existsSync(join(apps, 'mosaic/version')) ? read(join(apps, 'mosaic/version')).trim() : 'unknown',
-    /** Programs of Mosaic are made elsewhere and only copied. See apps/mosaic/README.md. */
-    has: program => existsSync(join(apps, 'mosaic', program)),
-    build: (program, to) => cpSync(join(apps, 'mosaic', program), to, { recursive: true, verbatimSymlinks: true }),
-  },
+  mosaic: mosaic('Mosaic', 'balanced'),
   swiftui: apple('swiftui', 'SwiftUI'),
   appkit: apple('appkit', 'AppKit'),
   gtk: {
@@ -276,6 +289,20 @@ export const toolkits = {
   egui: { title: 'egui', systems: ['linux', 'darwin'], needs: [needs.cargo], version: () => pinned('egui/Cargo.toml', 'eframe'), build: cargo('egui') },
   iced: { title: 'Iced', systems: ['linux', 'darwin'], needs: [needs.cargo], version: () => pinned('iced/Cargo.toml', 'iced'), build: cargo('iced') },
 };
+
+// The same toolkits in other ways that they offer. They are only measured if somebody names them.
+for (const level of ['speed', 'size']) toolkits[`mosaic-${level}`] = { ...mosaic(`Mosaic, for ${level}`, level), isVariant: true };
+// Slint with one renderer instead of two, in each style, and made for size instead of speed.
+for (const renderer of ['femtovg', 'skia', 'skia-software', 'software']) {
+  for (const style of ['fluent', 'material', 'cupertino', 'cosmic']) {
+    for (const small of [false, true]) {
+      const target = `slint-${renderer}${small ? '-small' : ''}`, env = { SLINT_STYLE: style, ...small ? { CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z' } : {} };
+      const name = `slint-${renderer}${style === 'fluent' ? '' : `-${style}`}${small ? '-small' : ''}`;
+      const title = `Slint, ${renderer}${style === 'fluent' ? '' : `, ${style}`}${small ? ', for size' : ''}`;
+      toolkits[name] = { ...toolkits.slint, title, build: cargo('slint', { target, features: [renderer], env }), isVariant: true };
+    }
+  }
+}
 
 /** Why a toolkit can't be measured on this machine, or null. */
 export function missing(name) {

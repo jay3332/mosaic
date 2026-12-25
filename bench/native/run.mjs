@@ -15,13 +15,19 @@ import { canRead, readText } from './screen.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === 'darwin';
 
+const usual = Object.keys(toolkits).filter(name => !toolkits[name].isVariant);
+const others = name => Object.keys(toolkits).filter(other => other.startsWith(`${name}-`)).join(', ');
+
 const help = `node run.mjs [options]
 
   --toolkits a,b    which to compare (default: all that this machine can build)
-                    ${Object.keys(toolkits).join(', ')}
+                    ${usual.join(', ')}
+                    or in other ways: ${others('mosaic')}, slint-<renderer>[-<style>][-small]
+                    with ${['femtovg', 'skia', 'skia-software', 'software'].join(', ')} and material, cupertino, cosmic
   --programs a,b    counter, todo, rows (default: all)
-  --only a,b        size, check, speed (default: all)
+  --only a,b        size, check, start, idle, scroll, type (default: all). The last four together are called speed
   --samples n       rounds (default 5). In each, every program is started three times and measured once
+  --add             adds the rounds to those in the file of results, so that they can be taken in several short pieces
   --jobs n          how many processes compilers may use (default: as they like)
   --virtual         use a display of its own (Xvfb), even if there is a real one. Only on Linux
   --note text       a sentence about the circumstances for the report
@@ -32,7 +38,7 @@ const help = `node run.mjs [options]
 const { values: options } = parseArgs({
   options: {
     toolkits: { type: 'string' }, programs: { type: 'string' }, only: { type: 'string' }, samples: { type: 'string', default: '5' },
-    jobs: { type: 'string', default: '0' }, virtual: { type: 'boolean' }, note: { type: 'string' }, out: { type: 'string', default: join(here, 'results') },
+    add: { type: 'boolean' }, jobs: { type: 'string', default: '0' }, virtual: { type: 'boolean' }, note: { type: 'string' }, out: { type: 'string', default: join(here, 'results') },
     'no-build': { type: 'boolean' }, list: { type: 'boolean' }, help: { type: 'boolean' },
   },
 });
@@ -40,7 +46,7 @@ function fail(text) {
   console.error(text);
   process.exit(1);
 }
-function choose(name, all, chosen = options[name]?.split(',') ?? all) {
+function choose(name, all, usual = all, chosen = options[name]?.split(',') ?? usual) {
   for (const one of chosen) if (!all.includes(one)) fail(`--${name}: there is no "${one}". There are ${all.join(', ')}.`);
   return all.filter(one => chosen.includes(one));
 }
@@ -49,13 +55,15 @@ if (options.help) {
   process.exit();
 }
 if (options.list) {
-  for (const name in toolkits) console.log(`${name.padEnd(9)} ${missing(name) ?? `can be built, version ${toolkits[name].version()}`}`);
+  for (const name of usual) console.log(`${name.padEnd(9)} ${missing(name) ?? `can be built, version ${toolkits[name].version()}`}`);
   process.exit();
 }
 const samples = Number(options.samples);
 if (!(samples >= 1)) fail('--samples is a number from 1');
 jobs.count = Number(options.jobs);
-const parts = choose('only', ['size', 'check', 'speed']);
+const speeds = ['start', 'idle', 'scroll', 'type'];
+options.only = options.only?.split(',').flatMap(part => part === 'speed' ? speeds : part).join();
+const parts = choose('only', ['size', 'check', ...speeds]), isMeasured = speeds.some(part => parts.includes(part));
 const wanted = choose('programs', Object.keys(programs));
 
 // ---- Building
@@ -63,7 +71,7 @@ const wanted = choose('programs', Object.keys(programs));
 const problems = [];
 const skipped = {}, versions = {};
 const runs = [];
-for (const name of choose('toolkits', Object.keys(toolkits))) {
+for (const name of choose('toolkits', Object.keys(toolkits), usual)) {
   const { title, has = () => true, version } = toolkits[name], reason = missing(name);
   if (reason) {
     skipped[name] = reason;
@@ -171,7 +179,7 @@ const idle = run => running(run, 'idle', async program => {
   return result;
 });
 
-const summary = values => values.length ? { mean: mean(values), median: median(values), high: quantile(values, 0.95), highest: Math.max(...values) } : null;
+const summary = values => values.length ? { mean: mean(values), median: median(values), high: quantile(values, 0.95), slowest: quantile(values, 0.99), highest: Math.max(...values) } : null;
 
 const scroll = run => running(run, 'scroll', async program => {
   const { event, busy, process: each, shown, pictures, ...result } = await program.next('scroll');
@@ -179,6 +187,7 @@ const scroll = run => running(run, 'scroll', async program => {
   result.of ??= each.length;
   result.process = summary(each);
   if (busy) result.busy = summary(busy);
+  if (shown) result.shown = summary(shown.filter(time => time !== null));
   if (pictures) {
     // Lists that glide go on after the last notch, but not at full speed.
     const steady = pictures.filter(time => time < result.ms);
@@ -226,6 +235,15 @@ function shuffle(items) {
 
 // ---- What is done
 
+/** A round can be in pieces: a part goes to the first round that hasn't got it. */
+function put(run, part, result) {
+  let session = run.sessions.find(session => !session[part]);
+  if (!session) run.sessions.push(session = {});
+  session[part] = result;
+}
+
+const base = join(resolve(options.out), `${mac ? 'macos' : 'linux'}-${arch()}`);
+const earlier = options.add && existsSync(`${base}.json`) ? JSON.parse(readFileSync(`${base}.json`, 'utf8')) : null;
 const results = {
   date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
   system: `${mac ? `macOS ${ask('sw_vers', '-productVersion')}` : /PRETTY_NAME="(.*)"/.exec(existsSync('/etc/os-release') ? readFileSync('/etc/os-release', 'utf8') : '')?.[1] ?? 'Linux'}, ${release()}, ${arch()}`,
@@ -236,10 +254,9 @@ function ask(name, ...args) {
   return spawnSync(name, args, { encoding: 'utf8' }).stdout?.trim();
 }
 
-const names = [...new Set(runs.map(run => run.toolkit))];
 if (parts.includes('size')) for (const run of runs) run.size = sizeOf(folder(run.toolkit, run.program));
 
-if (parts.includes('check') || parts.includes('speed')) {
+if (parts.includes('check') || isMeasured) {
   try {
     results.display = await prepare(options.virtual);
     results.renderer = renderer();
@@ -265,8 +282,8 @@ if (parts.includes('check') || parts.includes('speed')) {
         }
       }
     }
-    if (parts.includes('speed')) {
-      const right = runs.filter(run => run.right !== false), others = [];
+    if (isMeasured) {
+      const right = runs.filter(run => run.right !== false), others = earlier?.others?.values ?? [];
       const attempt = async (run, when, action) => {
         try {
           await action();
@@ -280,10 +297,10 @@ if (parts.includes('check') || parts.includes('speed')) {
       for (let sample = 1; sample <= samples; sample++) {
         for (const run of shuffle(right)) {
           await attempt(run, `in round ${sample}`, async () => {
-            for (let i = 0; i < 3; i++) await running(run, 'start', program => run.starts.push(look(run, program.started)));
-            const session = { idle: await idle(run) };
-            if (run.program === 'rows') Object.assign(session, { scroll: await scroll(run), type: await type(run) });
-            run.sessions.push(session);
+            if (parts.includes('start')) for (let i = 0; i < 3; i++) await running(run, 'start', program => run.starts.push(look(run, program.started)));
+            if (parts.includes('idle')) put(run, 'idle', await idle(run));
+            if (run.program === 'rows' && parts.includes('scroll')) put(run, 'scroll', await scroll(run));
+            if (run.program === 'rows' && parts.includes('type')) put(run, 'type', await type(run));
             const before = busy();
             await wait(1);
             others.push((busy() - before) / 10);
@@ -291,7 +308,7 @@ if (parts.includes('check') || parts.includes('speed')) {
         }
         console.log(`Measured ${sample} of ${samples}`);
       }
-      if (others.length) results.others = { median: median(others), highest: Math.max(...others) };
+      if (others.length) results.others = { median: median(others), highest: Math.max(...others), values: others };
       results.scale = right.flatMap(run => run.starts)[0]?.scale;
     }
   } finally {
@@ -299,15 +316,31 @@ if (parts.includes('check') || parts.includes('speed')) {
   }
 }
 
-if (!parts.includes('size') && !parts.includes('speed')) {
+if (!parts.includes('size') && !isMeasured) {
   if (problems.length) fail(problems.join('\n'));
   process.exit();
 }
-const out = resolve(options.out), base = join(out, `${mac ? 'macos' : 'linux'}-${arch()}`);
-mkdirSync(out, { recursive: true });
-results.toolkits = names;
-results.problems = problems;
+mkdirSync(dirname(base), { recursive: true });
 results.programs = runs.map(({ command, name, ...run }) => run);
+if (earlier) {
+  for (const run of earlier.programs) {
+    const now = results.programs.find(other => other.toolkit === run.toolkit && other.program === run.program);
+    if (!now) {
+      results.programs.push(run);
+      continue;
+    }
+    now.starts.unshift(...run.starts);
+    const all = [...run.sessions, ...now.sessions];
+    now.sessions = [];
+    for (const session of all) for (const part in session) put(now, part, session[part]);
+    for (const what of ['size', 'libraries', 'right']) now[what] ??= run[what];
+  }
+  for (const what of ['versions', 'skipped']) results[what] = { ...earlier[what], ...results[what] };
+  for (const what of ['display', 'renderer', 'scale', 'others', 'note']) results[what] ??= earlier[what];
+}
+results.toolkits = Object.keys(toolkits).filter(name => results.programs.some(run => run.toolkit === name));
+results.problems = [...earlier?.problems ?? [], ...problems];
+results.samples = Math.max(0, ...results.programs.map(run => Math.max(run.sessions.length, Math.floor(run.starts.length / 3))));
 writeFileSync(`${base}.json`, `${JSON.stringify(results, null, 1)}\n`);
 writeFileSync(`${base}.md`, report(results));
 console.log(`Wrote ${base}.md`);
