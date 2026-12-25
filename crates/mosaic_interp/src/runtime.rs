@@ -154,6 +154,8 @@ pub struct Runtime {
     /// An empty scene that takes its place.
     spare: Option<Scene>,
     frame_rounds: u32,
+    /// How many frames there were, in all windows.
+    frame_count: u64,
     /// The turn in which instances hear of new sizes has begun.
     is_sizing: bool,
     just_sized: Vec<Rc<Scope>>,
@@ -337,6 +339,7 @@ impl Runtime {
             lent: None,
             spare: None,
             frame_rounds: 0,
+            frame_count: 0,
             is_sizing: false,
             just_sized: Vec::new(),
             usual: drive::Usual::default(),

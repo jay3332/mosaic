@@ -29,7 +29,8 @@ fn keeping() -> OptOptions {
 
 /// Optimizes and checks the result.
 #[track_caller]
-fn run(program: Program, options: &OptOptions) -> Program {
+fn run(mut program: Program, options: &OptOptions) -> Program {
+    text::record(&mut program);
     assert_valid(&program, Stage::Mono);
     let after = opt(program, options);
     assert_valid(&after, Stage::Mono);

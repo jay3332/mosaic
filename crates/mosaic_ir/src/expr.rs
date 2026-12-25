@@ -40,6 +40,10 @@ pub struct Code {
     pub expr: Expr,
     /// Cells of the component it reads, directly or through functions and computed cells.
     pub deps: BitSet,
+    /// Its text names the size of the instance, directly or through computed values, defaults and functions. Views, watches and
+    /// `async computed` with such a code wait until the size is known. Set by [`crate::mono`], and [`crate::opt`] leaves it as it is,
+    /// also when nothing is left that reads the size. See [`crate::text`].
+    pub needs_size: bool,
 }
 
 /// An expression.
@@ -475,6 +479,7 @@ impl Code {
             locals: IndexVec::new(),
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 }

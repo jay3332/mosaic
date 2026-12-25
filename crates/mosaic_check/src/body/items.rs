@@ -249,6 +249,7 @@ impl<'a> Checker<'a> {
             locals: frame.locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         };
         (code, frame.effects, frame.closures)
     }
@@ -273,6 +274,7 @@ impl<'a> Checker<'a> {
             locals: frame.locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         };
         (code, frame.effects, frame.uses)
     }
