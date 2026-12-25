@@ -22,11 +22,12 @@
 //! - `float` has 32 bits there. So has everything that is stored like one: lengths, times, angles, shares.
 //! - `float32` is what the language says with Metal and CUDA, whose `+ - * /` follow IEEE 754 if the compiler isn't told otherwise. GLSL and
 //!   WGSL let the compiler compute `a * b + c` with one rounding instead of two and divide by multiplying, and have no way to forbid it, so
-//!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.
+//!   the last digits can differ, and dividing by more than 8e37 can give 0. HLSL has a way for the first, `/Gis`, but Direct3D also divides by
+//!   multiplying. `%` is exact everywhere.
 //! - GLSL and WGSL let the compiler assume that arithmetic never gives NaN, and GLSL has 0 without a sign. So `0.0 / 0.0`, the difference of
 //!   two infinities and the root of a negative number can be any number there, and so can what comes of them, such as a color that is
 //!   mixed with them. What is NaN is compared as everywhere, also by `min`, `max`, `clamp`, `match` and `is_nan`.
-//! - Numbers below about 1.2e-38 can be taken for 0, but not with CUDA.
+//! - Numbers below about 1.2e-38 can be taken for 0, but not with CUDA. Direct3D always does so.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with

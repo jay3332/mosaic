@@ -91,7 +91,7 @@ last place where nothing else is said:
 | | Direct3D |
 | --- | --- |
 | `+ - *` | The nearest number, as on the processor |
-| `a / b` | It may be `a * (1 / b)`, which is off by up to 1.5. For `b` above 8.5e37 it may be 0, and NaN if `a` is infinite |
+| `a / b` | It may be `a * (1 / b)` with a reciprocal that is off by 1. For `b` above 8.5e37 that may be 0, and NaN if `a` is infinite |
 | `sqrt` | 1 |
 | `exp2`, `log2` | 2^-21 of the result. From 0.5 to 2, `log2` may be off by 2^-21 |
 | `sin`, `cos` | 0.0008 from -100π to 100π, and nothing beyond. That is more than WGSL allows, which is 2^-11 |

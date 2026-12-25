@@ -30,8 +30,8 @@ pub enum Language {
     Wgsl,
     /// Metal's language, version 2.0 and later, after `#include <metal_stdlib>` and `using namespace metal;`.
     Metal,
-    /// The language of Direct3D, shader model 5.0 and later. Compile it with `/Gis`, because otherwise the compiler may change what
-    /// floating-point arithmetic gives.
+    /// The language of Direct3D, shader model 5.0 and later, for `fxc` and `dxc`. Compile it with `/Gis`, because otherwise the compiler may
+    /// change what floating-point arithmetic gives.
     Hlsl,
     /// C++ for cards from NVIDIA. Compile it with [`CUDA_OPTIONS`].
     Cuda,
