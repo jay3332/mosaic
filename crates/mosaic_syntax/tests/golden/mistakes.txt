@@ -3638,3 +3638,38 @@ draw Lines {
     fix (Certain): move it there
 13:3 error syntax.misplaced at `property`: what a `draw` takes stands in its parentheses: `draw Dots(count: int)`
 17:3 error syntax.expected at `state`: expected `func`, `spec` or `}`, but found `state`
+
+=== type parameters where there are none
+draw Picture<S>(position: S) { func paint(canvas: Canvas, size: Size) {} }
+gesture Swipe<T: Equatable>(least: px) { }
+template Plain<T>(a: T) for Card {}
+layout Wide<T> { }
+---
+1:13 error syntax.unexpected at `<S>`: a `draw` has no type parameters
+2:14 error syntax.unexpected at `<T: Equatable>`: a `gesture` has no type parameters
+3:15 error syntax.unexpected at `<T>`: a `template` has no type parameters
+4:12 error syntax.unexpected at `<T>`: a `layout` has no type parameters
+
+=== an arrow for a value
+struct A {
+  x: int
+  computed double: int => x * 2
+}
+const a => 3
+component B { state on: bool => true  computed off => !on }
+---
+3:24 error syntax.missing_value at `=>`: the value of `computed` stands after `=`
+    fix (Certain): write `=`
+5:9 error syntax.missing_value at `=>`: the value of `const` stands after `=`
+    fix (Certain): write `=`
+6:30 error syntax.missing_value at `=>`: the value of `state` stands after `=`
+    fix (Certain): write `=`
+6:52 error syntax.missing_value at `=>`: the value of `computed` stands after `=`
+    fix (Certain): write `=`
+---
+struct A {
+  x: int
+  computed double: int = x * 2
+}
+const a = 3
+component B { state on: bool = true  computed off = !on }

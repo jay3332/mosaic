@@ -175,6 +175,21 @@ impl Parser<'_> {
         })
     }
 
+    /// Reports `<S>` behind the name of something that has none, `what`, and goes on after it.
+    pub(super) fn no_type_params(&mut self, what: &str) {
+        if !(self.at(T::Lt) && self.same_line()) {
+            return;
+        }
+        let start = self.tok.span;
+        self.generics();
+        let span = start.to(self.prev.span);
+        self.report(Diagnostic::error(
+            "syntax.unexpected",
+            span,
+            format!("{what} has no type parameters"),
+        ));
+    }
+
     /// Like [`Self::list`] for `<…>`, which are not brackets elsewhere.
     fn angle_list<R>(
         &mut self,

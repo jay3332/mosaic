@@ -81,6 +81,7 @@ impl Parser<'_> {
     pub(super) fn primitive(&mut self, word: &'static str) -> Primitive {
         self.bump();
         let name = self.type_name(&format!("`{word}`"), word);
+        self.no_type_params(&format!("a `{word}`"));
         let after_name = self.prev.span.end;
         let mut params = self.optional_params();
         // Where another parameter would be written, and what stands before it.
@@ -195,6 +196,7 @@ impl Parser<'_> {
     pub(super) fn gesture(&mut self) -> Gesture {
         self.bump();
         let name = self.type_name("`gesture`", "gesture");
+        self.no_type_params("a `gesture`");
         let params = self.optional_params();
         let mut members = Vec::new();
         let mut phases = Vec::new();
@@ -233,6 +235,7 @@ impl Parser<'_> {
     pub(super) fn platform(&mut self) -> Platform {
         self.bump();
         let name = self.type_name("`platform`", "platform view");
+        self.no_type_params("a `platform` view");
         let mut members = Vec::new();
         let mut impls = Vec::new();
         self.members("`property`, `event`, `impl` or `}`", |p, _| {

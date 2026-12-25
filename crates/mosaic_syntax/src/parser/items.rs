@@ -547,6 +547,8 @@ impl Parser<'_> {
         };
         let value = if self.eat(T::Eq) {
             self.beside(|p| p.expr_after("`=`"))
+        } else if !name.name.is_empty() && self.arrow_for_equals(word) {
+            self.beside(|p| p.expr_after("`=`"))
         } else if self.at(T::LBrace) && !name.name.is_empty() {
             self.block_after(name, word)
         } else {
@@ -564,6 +566,24 @@ impl Parser<'_> {
             self.missing_expr()
         };
         Const { name, ty, value }
+    }
+
+    /// Takes the `=>` in `computed double: int => x * 2`, where a `=` belongs.
+    pub(super) fn arrow_for_equals(&mut self, word: &str) -> bool {
+        if !(self.at(T::FatArrow) && self.same_line()) {
+            return false;
+        }
+        let arrow = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.missing_value",
+                arrow,
+                format!("the value of {word} stands after `=`"),
+            )
+            .fix(FixStatus::Certain, "write `=`", arrow, "="),
+        );
+        self.bump();
+        true
     }
 
     /// `type A<T> = B where e`
