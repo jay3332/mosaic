@@ -304,13 +304,7 @@ func sin_of_degrees(quadrant: int, rest: float) -> float {
     return sin_of_quadrant(quadrant, rest * 0.017453292519943295, 0.0)
   }
   let q = quadrant % 4
-  let value = if size == 45.0 {
-    0.7071067811865476
-  } else if q % 2 == 0 {
-    0.5
-  } else {
-    0.8660254037844386
-  }
+  let value = if size == 45.0 { 0.7071067811865476 } else if q % 2 == 0 { 0.5 } else { 0.8660254037844386 }
   // The cosine is the same on both sides.
   return if (q >= 2) != (q % 2 == 0 && rest < 0.0) { -value } else { value }
 }

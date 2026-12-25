@@ -235,8 +235,28 @@ extend int64: Comparable {
   func compare(other: int64) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
 }
+extend int8: Comparable {
+  func compare(other: int8) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend int16: Comparable {
+  func compare(other: int16) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
 extend uint8: Comparable {
   func compare(other: uint8) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend uint16: Comparable {
+  func compare(other: uint16) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend uint32: Comparable {
+  func compare(other: uint32) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend uint64: Comparable {
+  func compare(other: uint64) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
 }
 extend char: Comparable {
@@ -283,6 +303,10 @@ extend float: Comparable {
       .less
     }
   }
+}
+/// Like `float`.
+extend float32: Comparable {
+  func compare(other: float32) -> Order = float(self).compare(float(other))
 }
 extend bool: Comparable {
   func compare(other: bool) -> Order = if self == other { .equal } else if other { .less } else { .greater }

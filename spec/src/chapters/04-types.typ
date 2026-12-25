@@ -479,7 +479,7 @@ Type arguments that are written are used. Otherwise they are inferred from the c
   + If $E$ is known, take away its `?` if the result type isn't an optional, and take the base of a refinement type. If the result type isn't just one of the $X_i$, and has the same head as $E$, unify the two. If that fails, forget what it found.
   + Go through the arguments from first to last, leaving out lambdas and flexible ones. Let $P$ be the type of the parameter, with what is known put in.
     + If $P$ has no unknowns, check $e arrow.l.double P$.
-    + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$.
+    + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$. Float literals wait until all others are noted, and are flexible if those are `float32`s (#sec("types-join")).
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
   + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")).
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.
@@ -510,6 +510,7 @@ Where several expressions make one value and no type is expected, their types ar
 
 #algorithm("Join", takes: [the types of expressions, from first to last], gives: [one type])[
   + Leave out `never`, and set flexible expressions aside. If nothing is left, each flexible expression that has a type gives it.
+  + If float literals such as `0.5` and `-1.5` are left, and at least one other expression, and all of the others are a `float32` or a `float32?`, set the literals aside as well.
   + If all types are the same, that is the join.
   + If they are the same after replacing refinement types by their bases, that is the join.
   + If some are optionals, join what is below one `?` of those with the others. The result is that with a `?`.
@@ -517,7 +518,7 @@ Where several expressions make one value and no type is expected, their types ar
   + Check each flexible expression against the join. If one of them is `none` and the join isn't an optional, the join gets a `?` first.
 ]
 
-Nothing else is converted: `[1px, 50%]` has no type by itself, but fits a `List<Extent>`. `[count, 1.5]` has none either, if `count` is an `int`.
+So `min(x, 0.5)` is a `float32` if `x` is one, as `x * 0.5` is. Nothing else is converted: `[1px, 50%]` has no type by itself, but fits a `List<Extent>`. `[count, 1.5]` has none either, if `count` is an `int`.
 
 #error-rule("type.no_join")[Expressions that make one value have different types, and no type is expected.]
 

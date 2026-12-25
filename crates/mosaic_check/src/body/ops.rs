@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::call::after;
 use super::expr::dimension;
+use super::flexible::is_float_literal;
 use super::infer::is_inert;
 use super::{Body, Want};
 use crate::decl::Structural;
@@ -784,17 +785,6 @@ fn is_none(e: &ast::Expr) -> bool {
     match &e.kind {
         ast::ExprKind::None => true,
         ast::ExprKind::Paren(inner) => is_none(inner),
-        _ => false,
-    }
-}
-
-/// `1.5`, `-1.5`, `(1.5)`
-fn is_float_literal(e: &ast::Expr) -> bool {
-    match &e.kind {
-        ast::ExprKind::Number(n) => {
-            n.unit.is_none() && matches!(n.value, ast::NumberValue::Float(_))
-        }
-        ast::ExprKind::Paren(e) | ast::ExprKind::Unary(ast::UnaryOp::Neg, e) => is_float_literal(e),
         _ => false,
     }
 }
