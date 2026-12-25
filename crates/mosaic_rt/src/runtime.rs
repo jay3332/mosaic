@@ -67,6 +67,9 @@ pub(crate) struct Runtime {
     pub nodes: Nodes,
     pub windows: Vec<Window>,
     pub images: Images,
+    /// By key, the shaders of drawings that say where they stop.
+    #[cfg(feature = "gpu")]
+    pub shaders: std::collections::HashMap<u64, &'static crate::abi::Shader>,
     pub ops: Ops,
     /// The time of the platform's clock in ms. It stands still while the program runs.
     pub time: f64,
@@ -126,6 +129,8 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         nodes: Nodes::default(),
         windows: Vec::new(),
         images: Images::default(),
+        #[cfg(feature = "gpu")]
+        shaders: std::collections::HashMap::default(),
         ops: Ops::default(),
         time: 0.0,
         last_frame: 0.0,
