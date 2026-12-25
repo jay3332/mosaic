@@ -278,6 +278,9 @@ fn toml_with_many_keys() {
     assert!(links.get("l99999").is_some() && links.get("l100000").is_none());
     let (_, errors) = toml::read(FILE, &"a = 1\n".repeat(1000));
     assert_eq!(errors.len(), 999);
+    // A lock can have 16 MB, and all of it can be one line.
+    let line = format!("a = [{}]", "'',\"\",".repeat(400_000));
+    assert_eq!(toml::read(FILE, &line).1, []);
     // Much less, but computers can be busy.
     assert!(start.elapsed() < Duration::from_secs(10));
 }

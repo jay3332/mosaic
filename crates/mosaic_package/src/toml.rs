@@ -612,13 +612,14 @@ impl Reader<'_> {
 
     fn literal_string(&mut self) -> Read<String> {
         let start = self.at;
-        let line = self.rest().lines().next().unwrap_or_default();
-        match line[1..].find('\'') {
-            Some(len) => {
+        // Not further than the line: with many of these in a long one, each would look at all of the rest.
+        let rest = &self.rest()[1..];
+        match rest.find(['\'', '\n']) {
+            Some(len) if rest[len..].starts_with('\'') => {
                 self.at += len + 2;
                 Ok(self.text[start + 1..self.at - 1].to_owned())
             }
-            None => self.unclosed(start, "`'`"),
+            _ => self.unclosed(start, "`'`"),
         }
     }
 
