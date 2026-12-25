@@ -9,8 +9,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    BlockId, CompId, CompKind, Expr, ExprKind, Func, FuncBody, FuncId, Local, Program, TyId,
-    TypeTable,
+    BlockId, CompId, CompKind, Expr, ExprKind, FuncBody, FuncId, Local, Program, TyId, TypeTable,
 };
 use mosaic_shader::{OnStop, Pixel};
 use mosaic_syntax::ast::{self, ItemKind};
