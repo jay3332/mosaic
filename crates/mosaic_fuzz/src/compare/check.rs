@@ -8,6 +8,8 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::validate::{Stage, validate};
 use mosaic_ir::{Optimize, Program};
+use mosaic_syntax::lex;
+use mosaic_syntax::token::TokenKind;
 
 use super::Finding;
 use crate::change::is_added;
@@ -175,14 +177,11 @@ impl Checker {
         let source = &*self.project.sources().file(file).text;
         // Many programs have names that nothing uses, and names are different everywhere in a
         // program. So this one is right if it is about a name that isn't mentioned again.
-        let is_unused = move |d: &Diagnostic| {
+        let is_unused =
+            move |d: &Diagnostic| mentions(source, self.project.sources().slice(d.span)) == 1;
+        let is_unneeded = move |d: &Diagnostic| {
             let name = self.project.sources().slice(d.span);
-            let is_word = |c: char| c.is_alphanumeric() || c == '_';
-            source
-                .split(|c| !is_word(c))
-                .filter(|word| *word == name)
-                .count()
-                == 1
+            !is_needed(source, d.span.start as usize, name)
         };
         let all = || {
             // Whether children fit is a question for the prover, and the generator doesn't know the
@@ -196,6 +195,7 @@ impl Checker {
                 | "watch.stops_itself" => true,
                 "statement.unreachable" => is_added(self.project.sources().slice(d.span)),
                 "name.unused" => is_unused(d),
+                "needs.unused" => is_unneeded(d),
                 _ => false,
             };
             checked
@@ -214,6 +214,51 @@ impl Checker {
     }
 }
 
+/// How often a name is mentioned in code. Words in texts don't count.
+fn mentions(code: &str, name: &str) -> usize {
+    let lexed = lex(FileId::default(), code);
+    let tokens = lexed.tokens.iter();
+    let names = tokens.filter(|t| t.kind != TokenKind::StrText);
+    let texts = names.map(|t| &code[t.span.start as usize..t.span.end as usize]);
+    // In a text it is written `$name`.
+    texts
+        .filter(|text| text.trim_start_matches('$') == name)
+        .count()
+}
+
+/// Whether the declaration around `at`, which consumes or needs a service there, mentions its name again, or calls a function of the
+/// module that needs it.
+fn is_needed(source: &str, at: usize, name: &str) -> bool {
+    // Every declaration starts at the beginning of a line, and nothing inside of it does.
+    let mut declarations = Vec::new();
+    let mut start = 0;
+    for (end, _) in source.match_indices('\n') {
+        let next = source[end + 1..].chars().next();
+        if next.is_some_and(char::is_alphabetic) {
+            declarations.push(&source[start..=end]);
+            start = end + 1;
+        }
+    }
+    declarations.push(&source[start..]);
+    let mut from = 0;
+    let own = declarations.iter().find(|text| {
+        from += text.len();
+        at < from
+    });
+    let Some(own) = own else {
+        return true;
+    };
+    mentions(own, name) > 1
+        || declarations.iter().any(|other| {
+            let head = other.lines().next().unwrap_or_default();
+            let called = head
+                .strip_prefix("func ")
+                .and_then(|h| h.split(['(', '<']).next());
+            let needs = head.split_once(" needs {").map_or("", |(_, needs)| needs);
+            called.is_some_and(|called| mentions(own, called) > 0) && mentions(needs, name) > 0
+        })
+}
+
 /// A message without the parts of the program in it, so that messages about other programs are the
 /// same.
 fn without_names(message: &str) -> String {
@@ -222,4 +267,47 @@ fn without_names(message: &str) -> String {
         .step_by(2)
         .collect::<Vec<_>>()
         .join("`…`")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROGRAM: &str = "func load() needs { store } {
+  store.load()
+}
+
+service queue {
+  consume store, clock
+  func wait() { await clock.sleep(1s) }
+}
+
+component App {
+  consume store, clock
+  mount { load() }
+  \"the store, ß and $size\"
+  \"ß\"
+}
+";
+
+    #[test]
+    fn words_in_texts_are_no_names() {
+        assert_eq!(mentions(PROGRAM, "ß"), 0);
+        assert_eq!(mentions(PROGRAM, "size"), 1);
+        assert_eq!(mentions(PROGRAM, "store"), 4);
+    }
+
+    #[test]
+    fn a_service_is_needed_by_what_mentions_it_or_calls_what_needs_it() {
+        let needed = |from: &str, name: &str| {
+            let start = PROGRAM.find(from).expect("it is there");
+            let at = start + PROGRAM[start..].find(name).expect("it is there");
+            is_needed(PROGRAM, at, name)
+        };
+        assert!(needed("func load", "store"));
+        assert!(!needed("service", "store"));
+        assert!(needed("service", "clock"));
+        assert!(needed("component", "store"));
+        assert!(!needed("component", "clock"));
+    }
 }
