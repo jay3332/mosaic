@@ -43,6 +43,32 @@ fn split(text: &str) -> (&str, &str) {
     text.split_at(i)
 }
 
+/// `0XFF`, `0B101` and `0o17`, without the first `0`: what is wrong with it and how the number is written.
+#[cold]
+fn in_another_base(suffix: &str) -> Option<(FixStatus, &'static str, String)> {
+    let digits = suffix.get(1..)?;
+    let only = |base: u32| {
+        let is_digit = |c: char| c == '_' || c.is_digit(base);
+        digits.starts_with(|c: char| c.is_digit(base)) && digits.chars().all(is_digit)
+    };
+    match suffix.as_bytes()[0] {
+        b'X' if only(16) => {
+            let message = "a hexadecimal number begins with `0x`, in small letters";
+            Some((FixStatus::Certain, message, format!("0x{digits}")))
+        }
+        b'B' if only(2) => {
+            let message = "a binary number begins with `0b`, in small letters";
+            Some((FixStatus::Certain, message, format!("0b{digits}")))
+        }
+        b'o' | b'O' if only(8) => {
+            let value = u64::from_str_radix(&digits.replace('_', ""), 8).ok()?;
+            let message = "there are no octal numbers, only `0xff` and `0b101`";
+            Some((FixStatus::Likely, message, value.to_string()))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn unit(suffix: &str) -> Option<Unit> {
     Some(match suffix {
         "px" => Unit::Px,
@@ -335,6 +361,16 @@ impl Lexer<'_> {
         let hex = digits.starts_with("0x") || (digits == "0" && suffix.starts_with('x'));
         if hex || digits.starts_with("0b") || (digits == "0" && suffix.starts_with('b')) {
             let kind = if hex {
+        if digits == "0"
+            && let Some((status, message, text)) = in_another_base(suffix)
+        {
+            let span = self.span(start, self.pos);
+            let title = format!("write `{text}`");
+            self.report(
+                Diagnostic::error("syntax.number", span, message).fix(status, title, span, text),
+            );
+            return;
+        }
                 "a hexadecimal number"
             } else {
                 "a binary number: it has only 0 and 1"

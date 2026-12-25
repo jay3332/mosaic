@@ -45,11 +45,11 @@ impl Parser<'_> {
             };
             if p.tok.kind.is_word() && labeled {
                 fields.extend(p.field(docs, is_private));
-                p.eat(T::Comma);
+                p.field_end();
             } else if matches!(p.tok.kind, T::Let | T::Var) && p.nth(1).is_word() {
                 p.drop_field_word();
                 fields.extend(p.field(docs, is_private));
-                p.eat(T::Comma);
+                p.field_end();
             } else if let Some(member) = p.type_member(docs, hiding) {
                 members.push(member);
             } else if p.at_type_then_name() {
@@ -61,6 +61,7 @@ impl Parser<'_> {
                 fields.push(p.untyped_field(is_private));
             }
         });
+                p.field_end();
         Struct {
             name,
             generics,
@@ -77,6 +78,13 @@ impl Parser<'_> {
 
     /// `name: T = e`
     fn field(&mut self, docs: Option<String>, is_private: bool) -> Option<Field> {
+    fn field_end(&mut self) {
+        if self.at(T::Comma) {
+            self.thousands();
+            self.eat(T::Comma);
+        }
+    }
+
         let name = if self.tok.kind.is_name() {
             let name = self.ident();
             self.declare(name, Case::Snake, "field");

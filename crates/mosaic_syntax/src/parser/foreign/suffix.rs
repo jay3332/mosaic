@@ -187,8 +187,48 @@ impl Parser<'_> {
         self.report(diagnostic);
     }
 
+    /// `1,000`, at the comma, where no list can go on.
+    #[cold]
+    pub(in super::super) fn thousands(&mut self) -> bool {
+        let first = self.prev;
+        let digits = self.slice(first.span);
+        if digits.len() > 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        let mut edits = Vec::new();
+        while self.at(T::Comma) && self.touching() && self.second_touches(T::Number) {
+            let group = self.slice(self.nth_token(1).span).as_bytes();
+            let count = group.iter().take_while(|b| b.is_ascii_digit()).count();
+            if count != 3 || group.get(3) == Some(&b'_') {
+                break;
+            }
+            edits.push(self.edit(self.tok.span.start, self.tok.span.end, "_"));
+            self.bump();
+            self.bump();
+        }
+        if edits.is_empty() {
+            return false;
+        }
+        let span = first.span.to(self.prev.span);
+        let text = self.slice(span).replace(',', "_");
+        self.report(
+            Diagnostic::error(
+                "syntax.number",
+                span,
+                "a number has no commas; `_` can stand between its digits",
+            )
+            .fix_edits(FixStatus::Certain, format!("write `{text}`"), edits),
+        );
+        true
+    }
+
     /// `8 px`
     fn unit_apart(&mut self, left: &mut Expr) -> bool {
+        if let ExprKind::Unary(UnaryOp::Neg, number) = &mut left.kind {
+            let found = self.unit_apart(number);
+            left.span.end = left.span.end.max(number.span.end);
+            return found;
+        }
         let word = self.tok.span;
         let ExprKind::Number(Number {
             unit: none @ None, ..

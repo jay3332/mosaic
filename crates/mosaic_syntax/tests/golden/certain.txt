@@ -2327,3 +2327,71 @@ struct Box<T extends Show> { value: T }
 ---
 func f<T: Show, U: Order + Show, V>(a: T, b: U) -> string = "$a"
 struct Box<T: Show> { value: T }
+
+=== numbers from other languages
+const a = 0XFF
+const b = 0B101 + 0XaB
+const c = 0o17 + 0O7
+const d = 0o19
+const e = 1,000,000
+const g = [1,000, 2,500]
+const h = 1,00
+struct A { size: int = 10,000 }
+component B {
+  state n = 1,500
+  Text("${n}")
+}
+func f(p: px) -> px {
+  let a = 2,000
+  g(1,000)
+  return -10 px + p
+}
+---
+1:11 error syntax.number at `0XFF`: a hexadecimal number begins with `0x`, in small letters
+    fix (Certain): write `0xFF`
+2:11 error syntax.number at `0B101`: a binary number begins with `0b`, in small letters
+    fix (Certain): write `0b101`
+2:19 error syntax.number at `0XaB`: a hexadecimal number begins with `0x`, in small letters
+    fix (Certain): write `0xaB`
+3:11 error syntax.number at `0o17`: there are no octal numbers, only `0xff` and `0b101`
+    fix (Likely): write `15`
+3:18 error syntax.number at `0O7`: there are no octal numbers, only `0xff` and `0b101`
+    fix (Likely): write `7`
+4:12 error syntax.unit at `o19`: `o19` is not a unit
+    note: Units are `px fr deg ms s min h % x b kb mb gb`.
+5:11 error syntax.number at `1,000,000`: a number has no commas; `_` can stand between its digits
+    fix (Certain): write `1_000_000`
+7:12 error syntax.unexpected at `,`: expected a new line after this declaration, but found `,`
+8:24 error syntax.number at `10,000`: a number has no commas; `_` can stand between its digits
+    fix (Certain): write `10_000`
+10:13 error syntax.number at `1,500`: a number has no commas; `_` can stand between its digits
+    fix (Certain): write `1_500`
+14:11 error syntax.number at `2,000`: a number has no commas; `_` can stand between its digits
+    fix (Certain): write `2_000`
+16:11 error syntax.unit at `10 px`: a unit stands right after its number
+    fix (Certain): remove the space
+---
+const a = 0xFF
+const b = 0b101 + 0xaB
+const c = 0o17 + 0O7
+const d = 0o19
+const e = 1_000_000
+const g = [1,000, 2,500]
+const h = 1,00
+struct A { size: int = 10_000 }
+component B {
+  state n = 1_500
+  Text("${n}")
+}
+func f(p: px) -> px {
+  let a = 2_000
+  g(1,000)
+  return -10px + p
+}
+3:11 error syntax.number at `0o17`: there are no octal numbers, only `0xff` and `0b101`
+    fix (Likely): write `15`
+3:18 error syntax.number at `0O7`: there are no octal numbers, only `0xff` and `0b101`
+    fix (Likely): write `7`
+4:12 error syntax.unit at `o19`: `o19` is not a unit
+    note: Units are `px fr deg ms s min h % x b kb mb gb`.
+7:12 error syntax.unexpected at `,`: expected a new line after this declaration, but found `,`

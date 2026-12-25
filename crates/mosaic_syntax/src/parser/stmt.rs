@@ -164,6 +164,9 @@ impl Parser<'_> {
             return;
         }
         if self
+        if self.at(T::Comma) && self.thousands() {
+            return self.end_stmt();
+        }
             .recovery
             .let_again
             .is_some_and(|(at, _)| at == self.pos)
@@ -667,6 +670,7 @@ impl Parser<'_> {
                 mutable,
                 pattern,
                 ty,
+            && !self.thousands()
                 value,
                 or_else,
             },

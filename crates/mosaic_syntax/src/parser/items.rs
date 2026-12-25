@@ -64,6 +64,9 @@ impl Parser<'_> {
         {
             return;
         }
+        if self.at(T::Comma) && self.thousands() {
+            return self.end_item();
+        }
         self.structural(|p| {
             Diagnostic::error(
                 "syntax.unexpected",
