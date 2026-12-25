@@ -371,9 +371,6 @@ impl<'p> Gen<'p> {
                 let value = self.storage_cell(id, name);
                 cells.bind(id, value);
             }
-            CellKind::SelfIs(_) => {
-                self.missing("`self.hovered`, `self.pressed` and `self.focused`");
-            }
             CellKind::Prop
             | CellKind::Item
             | CellKind::Bound
@@ -381,6 +378,7 @@ impl<'p> Gen<'p> {
             | CellKind::SlotParam
             | CellKind::SelfWidth
             | CellKind::SelfHeight
+            | CellKind::SelfIs(_)
             | CellKind::Environment(_) => {}
         }
     }

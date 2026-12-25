@@ -1048,6 +1048,43 @@ fn the_focus_at_a_small_box() {
     );
 }
 
+/// A choice that is done is faded, and can have the focus. With 16 colors its box is as gray as its line then, and isn't between
+/// two strokes of another gray.
+#[test]
+fn the_focus_at_a_faded_box() {
+    for (look, is_dark) in [(DARK, true), (LIGHT, false)] {
+        let mut world = World::with(30, 4, Abilities::default(), |c| Capabilities {
+            colors: Depth::Ansi,
+            foreground: if is_dark { 0xd6d6_dcff } else { 0x2425_2aff },
+            background: if is_dark { 0x1313_16ff } else { 0xfbfb_fcff },
+            ..c
+        });
+        let mark = boxed().size(24.0, 16.0).fill(look.accent).radius(4.0);
+        let mark = mark.border(1.0, look.accent).with([icon("check", 14.0)]);
+        let choice = row().gap(8.0).p(PropId::Focusable, Value::Bool(true));
+        let choice = choice
+            .p(PropId::FocusRing, color(look.focus))
+            .f(PropId::Opacity, 0.6)
+            .named("choice")
+            .with([mark, text("Call Ben")]);
+        world.add(&look.window().with([choice]));
+        world.check();
+        world.scene.focus(Some(world.names["choice"]), true);
+        world.check();
+        let cell = |x| world.terminal.cell(x, 0);
+        assert_eq!(cell(1).text, "✓");
+        for x in [0, 2] {
+            let end = cell(x);
+            let is_whole = [cell(1).pen.bg, end.pen.bg].contains(&end.pen.fg);
+            assert!(
+                is_whole || end.text.trim().is_empty(),
+                "{end:?} beside {:?}",
+                cell(1)
+            );
+        }
+    }
+}
+
 /// What the pointer is on is a little lighter, which few colors don't have.
 #[test]
 fn chosen_in_few_colors() {

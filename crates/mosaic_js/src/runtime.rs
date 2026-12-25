@@ -14,7 +14,7 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
+    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "style" "router"
     "canvas" "shader" "effect" "ruler" "arrange" "service" "outside" "test" "hands" "extern" "locale" "again"
 }
 
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE DEV
 }
 
 /// Parts that follow from others.
@@ -52,6 +52,7 @@ const FOLLOW: &[(Part, &[Part])] = {
         (LAYER, &[FIRST, GONE, AFTER, SHOW]),
         (SHARED, &[GONE, AFTER, SHOW]),
         (SIZE, &[FIRST]),
+        (STATE, &[GONE]),
         (ENTER, &[SHOW]),
         (DRAG, &[PRESS]),
         (CLAIM, &[PRESS]),
@@ -102,6 +103,7 @@ const NEEDS: &[(&str, Part)] = {
         ("arranging", FIRST),
         ("eachLazy", FIRST),
         ("runAdopted", ADOPT),
+        ("statesOf", STATE),
         ("readInt", LONG),
         ("readInt64", LONG),
     ]

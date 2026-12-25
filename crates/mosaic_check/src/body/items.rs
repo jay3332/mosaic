@@ -84,7 +84,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for cell in 0..self.program.services[id].cells.len() as u32 {
-                self.service_cell_type(id, cell);
+                self.service_cell_type(id, cell, Span::default());
             }
         }
     }

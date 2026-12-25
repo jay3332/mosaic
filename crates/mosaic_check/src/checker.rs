@@ -185,6 +185,8 @@ pub(crate) struct Checker<'a> {
     pub implemented: Vec<(Span, ServiceId)>,
     /// Definitions of the states and computed values of services.
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
+    /// Values of services without a written type that need their own types, and where one is used that isn't known yet.
+    pub service_value_cycles: Vec<(Symbol, Span)>,
     /// Definitions of all members of services, by their names in the text.
     pub service_defs: Map<Span, DefinitionId>,
     /// The enums of the events of components.
@@ -342,6 +344,7 @@ impl<'a> Checker<'a> {
             trait_names: IndexVec::new(),
             implemented: Vec::new(),
             service_cells: Map::default(),
+            service_value_cycles: Vec::new(),
             service_defs: Map::default(),
             event_enums: Map::default(),
             settings: Map::default(),

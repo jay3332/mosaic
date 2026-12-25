@@ -361,7 +361,7 @@ impl<'a> Body<'_, 'a> {
                     self.c.index.refer(name.span, *def);
                 }
                 self.effect(EffectKind::Read(name.name), name.span);
-                let ty = self.c.service_cell_type(id, cell);
+                let ty = self.c.service_cell_type(id, cell, name.span);
                 // An instance follows the cells of a service like its own.
                 let kind = match self.comp() {
                     Some(comp) => ExprKind::Cell(self.c.service_cell(comp, id, cell)),

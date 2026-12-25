@@ -28,44 +28,25 @@ type C = Classes;
 pub(crate) struct Child {
     pub view: ViewId,
     pub count: Count,
-    /// Where it is there only in some cases: the number of each choice, and all cases of it that have this view.
-    pub choices: Vec<(u32, Vec<u32>)>,
+    /// See `Css::put_where`.
+    pub ways: Vec<Vec<Choice>>,
 }
 
 /// The number of something that goes one of several ways, and of the way.
 pub type Choice = (u32, u32);
 
 impl Child {
-    pub fn new(view: ViewId, count: Count, choices: &[Choice]) -> Self {
-        Self {
-            view,
-            count,
-            choices: choices.iter().map(|c| (c.0, vec![c.1])).collect(),
-        }
-    }
-
     /// Whether this one and the other one are never there together.
-    fn is_apart(&self, other: &Self) -> bool {
-        self.choices.iter().any(|(choice, ours)| {
-            let mut theirs = other.choices.iter().filter(|c| c.0 == *choice);
-            theirs.any(|(_, theirs)| !ours.iter().any(|case| theirs.contains(case)))
-        })
-    }
-
-    /// The same view is there in other cases too.
-    pub fn or(&mut self, other: &Self) {
-        self.count = if self.is_apart(other) && self.count != Count::Many {
-            other.count.maybe()
-        } else {
-            Count::Many
-        };
-        self.choices.retain_mut(|(choice, cases)| {
-            let more = other.choices.iter().find(|c| c.0 == *choice);
-            let more = more.map(|(_, more)| more.iter().filter(|case| !cases.contains(case)));
-            let more: Option<Vec<u32>> = more.map(|more| more.copied().collect());
-            cases.extend(more.iter().flatten());
-            more.is_some()
-        });
+    pub fn is_apart(&self, other: &Self) -> bool {
+        let is_other = |a: &Choice, b: &Choice| a.0 == b.0 && a.1 != b.1;
+        let are_other =
+            |a: &Vec<Choice>, b: &Vec<Choice>| a.iter().any(|a| b.iter().any(|b| is_other(a, b)));
+        !self.ways.is_empty()
+            && !other.ways.is_empty()
+            && self
+                .ways
+                .iter()
+                .all(|a| other.ways.iter().all(|b| are_other(a, b)))
     }
 }
 

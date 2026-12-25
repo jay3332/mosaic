@@ -212,7 +212,7 @@ component Main {
       columns: .fit(min: 80px),
       min_width: 200px,
       min_height: 40px,
-      background: .radial(50%, 50%, 50%, [Stop(#ff0000, 0%), Stop(#0000ff, 100%)]),
+      background: .radial(50%, 25%, 75%, [Stop(#ff0000, 0%), Stop(#0000ff, 100%)]),
     ) {
       for i in 0..<rows { Box(height: 20px, label: "tile $i") }
     }

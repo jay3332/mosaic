@@ -652,7 +652,7 @@ app Notes {
 >>   note: a component is shown by writing it among the views of another one
 >> service.missing 10:5 `cloud.save("a")`: this needs the service `cloud`, and nothing provides it
 >>   1:9 `cloud`: it has functions without a body, so it needs an implementation
->>   note: give it one: `with { cloud: FakeCloud() }`
+>>   note: write an implementation, `service MyCloud for cloud { … }`, and provide it in the app
 >> event.duplicate 12:6 `stop`: this app already has `on stop`
 >>   6:6 `stop`: the first one is here
 
@@ -827,3 +827,29 @@ app Hello {
   window C() { Few() }
   window D() { Side() }
 }
+
+## the last moment needs a service that nothing provides
+service log_of { func add(x: string) }
+component Page {
+  consume log_of
+  Button("a", on click => log_of.add("a"))
+}
+app Demo {
+  window Main { Page() }
+  on stop(problem) { log_of.add(problem.message) }
+}
+>> service.missing 6:5 `Demo`: `Page` needs the service `log_of`, and nothing provides it
+>>   3:11 `log_of`: it is needed here
+>>   1:9 `log_of`: it has functions without a body, so it needs an implementation
+>>   note: write an implementation, `service MyLogOf for log_of { … }`, and provide it in the app
+
+## only the last moment needs a service that nothing provides
+service log_of { func add(x: string) }
+service Printed for log_of { func add(x: string) { print(x) } }
+app Demo {
+  window Main { "a" }
+  on stop(problem) { log_of.add(problem.message) }
+}
+>> service.missing 5:22 `log_of.add(problem.message)`: this needs the service `log_of`, and nothing provides it
+>>   1:9 `log_of`: it has functions without a body, so it needs an implementation
+>>   fix (likely): provide `Printed` in the app: 3:11 `` -> `\n  provide log_of = Printed()`

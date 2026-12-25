@@ -144,10 +144,12 @@ export const frontLayers = () => {
   const all = layersHere(), i = all.findLastIndex(el => el._layer._modal);
   return i < 0 ? [] : all.slice(i);
 };
+/** The layer that an element is in, which can be the element, or null. */
+export const layerOf = el => nearest(el, n => n._layer) || null;
 /** Whether an element is behind a modal layer, where nothing can be used. */
 export const isBehind = el => {
   const front = frontLayers();
-  return !!front[0] && !front.includes(nearest(el, n => n._layer));
+  return !!front[0] && !front.includes(layerOf(el));
 };
 /** For `focusin`: something behind a modal layer got the focus from the browser's own controls, or from assistive technology. */
 export const keepInside = e => {
@@ -176,14 +178,16 @@ export const onPointed = e => {
   pointed._target = e.target;
   pointed._at = { x: e.clientX, y: e.clientY };
 };
-/** For `click` on the document, in the capture phase: closes layers that the press and the click were outside of. What a layer is beside counts as inside, unless that is modal. */
+/** For `click` on the document, in the capture phase: closes layers that a press began and ended outside of. What a layer is beside counts as inside, unless that is modal. */
 export const onClickOutside = e => {
   if (!e.detail) return;
   if (press._over) return;                                      //?PRESS
+  // The browser gives the click to what is around both ends of the press, so that doesn't say where it ended.
+  const end = document.elementFromPoint?.(e.clientX, e.clientY) || e.target;
   let closed = false;
   for (const el of layersHere().slice().reverse()) {
     const { _dismiss: dismiss, _modal: modal } = el._layer, home = !modal && isBeside(el._layer) ? el.parentNode : el;
-    if (home.contains(e.target) || home.contains(pointed._target) || modal && closed) break;
+    if (home.contains(end) || home.contains(pointed._target) || modal && closed) break;
     if (dismiss) turn(dismiss), closed = true;
     if (modal) break;
   }

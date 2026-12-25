@@ -132,6 +132,17 @@ pub(super) fn error<'a>(kind: &'static str, what: &str) -> V<'a> {
     error
 }
 
+/// What an exception says.
+pub(super) fn message(error: &V<'_>) -> String {
+    let V::Obj(o) = error else {
+        return "without a message".to_owned();
+    };
+    match o.props.borrow().get(Symbol::new("message")) {
+        Some(Slot::Value(V::Str(text))) => text.to_string(),
+        _ => "without a message".to_owned(),
+    }
+}
+
 pub(super) fn type_error<'a, T>(what: &str) -> Result<'a, T> {
     Err(Stop::Throws(error("TypeError", what)))
 }
@@ -543,11 +554,22 @@ impl<'a> Browser<'a> {
         Ok(out)
     }
 
-    fn expr(&self, e: &'a Expr, scope: &Rc<Scope<'a>>) -> Result<'a> {
-        self.steps.set(self.steps.get() + 1);
+    /// Counts the steps, so that no program can keep the compiler busy for long.
+    fn work(&self, steps: usize) -> Result<'a, ()> {
+        self.steps.set(self.steps.get() + steps as u64);
         if self.steps.get() > LONGEST {
             return asks("too much work");
         }
+        Ok(())
+    }
+
+    /// Going through something with so many items or bytes, or copying it, is work too, and takes memory.
+    pub fn go_through(&self, count: usize) -> Result<'a, ()> {
+        self.work(count / 4)
+    }
+
+    fn expr(&self, e: &'a Expr, scope: &Rc<Scope<'a>>) -> Result<'a> {
+        self.work(1)?;
         Ok(match e {
             Expr::Undefined => V::Undefined,
             Expr::Null => V::Null,
@@ -562,6 +584,7 @@ impl<'a> Browser<'a> {
                     out.push_str(&self.text(&self.expr(value, scope)?)?);
                     out.push_str(text.as_str());
                 }
+                self.go_through(out.len())?;
                 V::str(out)
             }
             Expr::Var(var) => match scope.get(*var) {

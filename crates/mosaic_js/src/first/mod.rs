@@ -56,7 +56,7 @@ pub fn show(script: &Script, place: &str) -> std::result::Result<Screen, String>
         let run = || {
             screen(script, place).map_err(|stop| match stop {
                 Stop::Asks(what) => what,
-                Stop::Throws(_) => "an exception".to_owned(),
+                Stop::Throws(error) => format!("an exception ({})", run::message(&error)),
                 Stop::Waits(_) => "something that happens later".to_owned(),
             })
         };

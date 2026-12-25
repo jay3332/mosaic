@@ -17,8 +17,9 @@ pub(super) struct Item {
     pub what: What,
     /// How often it is in what is around it.
     pub count: Count,
-    /// Where it is only in one of several cases. Two items with other cases of the same choice are never there together.
-    pub choices: Vec<Choice>,
+    /// Each way on which it gets there, with the case of every choice on it. Empty if they aren't known. Two items are never there together if each two of
+    /// their ways have other cases of the same choice.
+    pub ways: Vec<Vec<Choice>>,
 }
 
 /// A step on the way to an item.
@@ -34,13 +35,17 @@ struct Step {
 enum Source {
     Cell(CompId, CellId),
     Func(FuncId),
+    /// The page.
+    Routes,
 }
 
 /// A source that was found.
 struct Found {
+    /// The first step in it. What is in it is found only once, on the first way.
     choice: u32,
-    /// The way to it.
-    way: Vec<Step>,
+    ways: Vec<Vec<Step>>,
+    /// It is a function that calls itself.
+    is_endless: bool,
 }
 
 struct Search<'a, 'p> {
@@ -51,13 +56,37 @@ struct Search<'a, 'p> {
     /// How many choices there are.
     choices: u32,
     sources: HashMap<Source, Found>,
-    /// The choice of a route.
-    route: Option<u32>,
-    /// Sources to which more than one way leads. Those that aren't in different cases of a choice have `true`.
-    again: HashMap<u32, bool>,
     /// The types of values that weren't followed.
     loose: Vec<TyId>,
     out: Vec<(What, Count, Vec<Step>)>,
+}
+
+/// More ways to the same view aren't followed.
+const MOST: usize = 16;
+
+/// All ways that a way stands for: in each source on it, `sources` by their choices, there are others. `None` if two of them can be taken at once, or there are
+/// too many.
+fn all_ways(way: &[Step], sources: &HashMap<u32, &Found>) -> Option<Vec<Vec<Step>>> {
+    let is_source = |step: &Step| sources.contains_key(&step.choice.0);
+    let Some(at) = way.iter().rposition(is_source) else {
+        return Some(vec![way.to_vec()]);
+    };
+    let (_, rest) = way.split_at(at);
+    let source = sources[&rest[0].choice.0];
+    if source.is_endless || source.ways.len() > MOST {
+        return None;
+    }
+    let mut all: Vec<Vec<Step>> = Vec::new();
+    for to in &source.ways {
+        for mut way in all_ways(to, sources)? {
+            way.extend(rest);
+            if all.len() == MOST || !all.iter().all(|other| are_apart(other, &way)) {
+                return None;
+            }
+            all.push(way);
+        }
+    }
+    Some(all)
 }
 
 /// Whether two ways are in different cases of a choice.
@@ -99,28 +128,26 @@ impl<'a, 'p> Search<'a, 'p> {
             loops: 0,
             choices: 0,
             sources: HashMap::new(),
-            route: None,
-            again: HashMap::new(),
             loose: Vec::new(),
             out: Vec::new(),
         }
     }
 
     fn finish(self) -> Vec<Item> {
-        let again = self.again;
+        // Only those that change anything.
+        let sources = self.sources.values();
+        let sources = sources.filter(|found| found.is_endless || found.ways.len() > 1);
+        let sources = sources.map(|found| (found.choice, found)).collect();
+        let choices = |way: Vec<Step>| {
+            let common = way.into_iter().filter(|step| step.is_common);
+            common.map(|step| step.choice).collect()
+        };
         let item = |(what, count, way): (What, Count, Vec<Step>)| {
-            let known = |step: &Step| again.get(&step.choice.0).copied();
-            let found: Vec<bool> = way.iter().filter_map(known).collect();
-            // The other way to it wasn't followed, so nothing is known about its choices.
-            let common = way.iter().filter(|step| step.is_common && found.is_empty());
+            let ways = all_ways(&way, &sources);
             Item {
                 what,
-                count: if found.contains(&true) {
-                    Count::Many
-                } else {
-                    count
-                },
-                choices: common.map(|step| step.choice).collect(),
+                count: if ways.is_some() { count } else { Count::Many },
+                ways: ways.into_iter().flatten().map(choices).collect(),
             }
         };
         self.out.into_iter().map(item).collect()
@@ -144,17 +171,23 @@ impl<'a, 'p> Search<'a, 'p> {
         }
     }
 
-    /// The number of the choice that a source is. `None` if there is another way to it.
+    /// The number of the choice that a source is. `None` if what is in it was found already.
     fn source(&mut self, source: Source) -> Option<u32> {
-        if let Some(old) = self.sources.get(&source) {
-            let is_inside = self.way.iter().any(|step| step.choice.0 == old.choice);
-            let is_twice = !is_inside && !are_apart(&old.way, &self.way);
-            *self.again.entry(old.choice).or_default() |= is_twice;
+        if let Some(found) = self.sources.get_mut(&source) {
+            if !self.way.iter().any(|step| step.choice.0 == found.choice) {
+                found.ways.push(self.way.clone());
+            } else if matches!(source, Source::Func(_)) {
+                found.is_endless = true;
+            }
             return None;
         }
         let choice = self.choice();
-        let way = self.way.clone();
-        self.sources.insert(source, Found { choice, way });
+        let found = Found {
+            choice,
+            ways: vec![self.way.clone()],
+            is_endless: false,
+        };
+        self.sources.insert(source, found);
         Some(choice)
     }
 
@@ -310,12 +343,9 @@ impl<'a, 'p> Search<'a, 'p> {
 
     /// The page. A route is shown without a call of its own.
     fn routes(&mut self) {
-        if let Some(choice) = self.route {
-            self.again.insert(choice, true);
+        let Some(choice) = self.source(Source::Routes) else {
             return;
-        }
-        let choice = self.choice();
-        self.route = Some(choice);
+        };
         let program = self.plan.program;
         let mut shown = HashSet::new();
         for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {

@@ -56,8 +56,9 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
             };
             if out.fg == OWN || cell.fg == cell.bg {
                 // It is made for what is behind it, or not meant to be seen.
-            } else if is_area && has_hue(out.fg >> 8) {
-                // A part that is as good as the same as the rest of it.
+            } else if is_area && (has_hue(out.fg >> 8) || cell.attrs & attr::MARK != 0) {
+                // A part that is as good as the same as the rest of it, or the end of something that is as gray as what is
+                // marked around it. Its middle can't be told from that either.
             } else if is_shape(out.text) && matches!((out.fg >> 8, behind >> 8), (3 | 11, 7 | 15)) {
                 // Nobody has to read a dot, so it doesn't become black, but a light yellow could be overlooked.
                 out.fg = 3 << 8 | NUMBERED;

@@ -38,7 +38,7 @@ Six modules have no section below, only comments: `again.js` hands the state of 
 
 *Statements.* Each `export` is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER` and `SHARED`; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER`, `SHARED` and `STATE`; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
@@ -196,7 +196,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 
 `==` and `watch` use a function for each type: `===`, `sameNumber`, `(a, b) => sameList(a, b, sameItem)`, `(a, b) => a === b || a.$id === b.$id && …`. `===` comes first, as it is mostly enough.
 
-`stop(code, message)` ends the program with an exception that nothing catches; after it no turn runs. `at(list, i)` checks an index, `item(list, i)` reads.
+`stop(code, message)` ends the program with an exception that nothing catches; after it no turn runs. `atStop(f)` is for `on stop` of the app: `f({ $code, $message, $place })` runs once, as soon as the page hears of the exception, and `$place` is empty. `at(list, i)` checks an index, `item(list, i)` reads.
 
 *JSON.* Per type a function that writes and one that reads `(v, path)`, as in `examples/todo/app.js`: `writeTodo`, `readTodo`, and `decode(text, readTodo)`, which gives a `Result`. `tests/value.node.mjs` has them for every kind of type.
 
@@ -375,6 +375,8 @@ The last argument of `watchSize` tells which sides the component uses: 1 is the 
 
 If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, …)` for its own root. The next root can be as large as the one before, and that is no new size either: `w => { if (!known || w !== width) { … } }`.
 `resize` hears of both sides, after all cells have their values: `watchSize(o, n, (w, h) => …)`.
+
+*`self.hovered`, `self.pressed`, `self.focused`.* `const is = statesOf(o, 4)` gives `is._hovered`, `is._pressed` and `is._focused`, which share the bit 4. They follow the pointer, presses and the focus on the document, before handlers hear of the same event, and look at the element of the root view of `o` each time. So another root needs nothing more. All instances for which something is different change in one turn. A style with `when self.hovered` switches a class, as with any other cell.
 
 ## 9. Events
 

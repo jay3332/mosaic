@@ -64,6 +64,8 @@ The other roles are attributes: `.text` nothing, `.image` `img`, `.text_field` `
 
 A role that needs a certain element around it (`row`, `option`, `tab`, …) keeps `role` even if that isn't there.
 
+A `Text` that can be empty also has the class `e`, because an empty one is still a line high: `.e:empty::before { content: "\200b" }`.
+
 A `Text` can do without an element of its own if it is the only child of a `Box`, has no arguments besides `text`, and no selector needs it: `<button class="m B box">Save</button>`. The text is then an item of the grid that is placed as an element with the class `m` would be. In a list this saves an element for each item.
 
 ## What a kind has of its own

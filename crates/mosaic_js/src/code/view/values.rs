@@ -230,6 +230,7 @@ impl<'p> Gen<'p> {
         let css = plan.text.map(|view| &plan.views[view]);
         let mut element = Element::new("p");
         element.set("class", css.map_or("", |css| css.classes[0].as_str()));
+        element.set("class", "e");
         if self.options.entry == crate::Entry::Tests {
             element.set("data-text", "");
         }

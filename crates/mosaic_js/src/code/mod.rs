@@ -454,12 +454,16 @@ impl<'p> Gen<'p> {
 
     /// The same value as an expression that can stand in several places and always gives the same.
     fn stable(&mut self, name: &str, value: js::Expr) -> js::Expr {
-        // Who asks uses it several times, but a function is written once.
         if self.can_repeat(&value) {
             value
         } else {
             self.save(name, value)
         }
+    }
+
+    /// Whether an expression can stand in several places and always gives the same. A function is written once: its variables belong to it.
+    fn can_repeat(&self, e: &js::Expr) -> bool {
+        self.is_stable(e) && !matches!(e, js::Expr::Func(_))
     }
 
     /// Whether an expression gives the same whenever it is evaluated, and does nothing else.
@@ -477,11 +481,6 @@ impl<'p> Gen<'p> {
             js::Expr::Member(of, name, false) => name.is_fixed() && self.is_stable(of),
             _ => false,
         }
-    }
-
-    /// Whether an expression can be written several times. A function has variables of its own, and each of them is declared once.
-    fn can_repeat(&self, e: &js::Expr) -> bool {
-        self.is_stable(e) && !matches!(e, js::Expr::Func(_))
     }
 
     /// What `f` generates, as statements of their own.
