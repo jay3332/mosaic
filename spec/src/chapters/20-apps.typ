@@ -31,7 +31,8 @@ Settings have the form `name = e`, with a constant expression:
   [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],
   [`theme`], [`Theme`], [`Base`], [See #sec("style-themes")],
   [`dark_theme`], [`Theme`], [made from `theme`], [See #sec("style-themes")],
-  [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`, light and dark],
+  [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`],
+  [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],
   [`fidelity`], [`Fidelity`], [`.balanced`], [See #sec("apps-fidelity")],
   [`optimize`], [`Optimize`], [`.balanced`], [See #sec("apps-optimize")],
 )
@@ -53,8 +54,9 @@ Settings have the form `name = e`, with a constant expression:
 
 A #term[route] is a pattern for places in the app, and the view that is shown there.
 
-The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it, and so do links.
+The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it.
 `push(p)` does nothing if `p` is the current place. `back()` goes to the place before, if there is one. `back(to: p)` goes to the last time that `p` was shown and forgets what came after it, and if `p` isn't in the history, it is the only place in it afterwards.
+A link whose `href` begins with `/` (#sec("input-controls")) and an address of this kind that the platform hands to the program go to `router.push`, on every target. So `href: "/notes"` is all that a link needs.
 A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 
 #algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[

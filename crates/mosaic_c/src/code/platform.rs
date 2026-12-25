@@ -27,7 +27,6 @@ pub(crate) const SEES: Fx = Fx {
 const NOW: &[(&str, &str, Fx)] = &[
     ("clipboard.write_text", "mos_clipboard_write_text", ACTS),
     ("clock.now", "mos_clock_now", SEES),
-    ("clock.utc_offset", "mos_clock_utc_offset", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
@@ -38,6 +37,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("window.close", "mos_window_close", ACTS),
     ("window.open_url", "mos_window_open_url", ACTS),
     ("window.set_title", "mos_window_set_title", ACTS),
+    ("zone_offset", "mos_clock_utc_offset", SEES),
 ];
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
@@ -178,7 +178,8 @@ impl<'p> Fun<'_, 'p> {
                     ..Val::one(format!("({ty}){{mos_clock_now()}}"), fx)
                 }
             }
-            "clock.utc_offset" => {
+            // The number of the time zone only says when to ask again.
+            "zone_offset" => {
                 let at = &vals[0];
                 let ms = if at.is_place {
                     at.member("ms")

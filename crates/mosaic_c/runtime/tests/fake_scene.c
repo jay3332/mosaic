@@ -71,7 +71,8 @@ static const char *const *cases_of(uint32_t prop) {
     case MOS_P_STICKY: return sticky_names;
     case MOS_P_OVERFLOW: return overflow_names;
     case MOS_P_TEXT_ALIGN: return text_align_names;
-    case MOS_P_BORDER_STYLE: return line_names;
+    case MOS_P_BORDER_TOP_STYLE: case MOS_P_BORDER_END_STYLE: case MOS_P_BORDER_BOTTOM_STYLE: case MOS_P_BORDER_START_STYLE:
+      return line_names;
     case MOS_P_CURSOR: return cursor_names;
     case MOS_P_BLEND: return blend_names;
     case MOS_P_FIT: return fit_names;
@@ -220,15 +221,15 @@ typedef struct {
 typedef struct {
   bool alive;
   bool sized; // was told of a second size in this frame
-  bool uses_width, uses_height; // of what `watcher` is
-  uint8_t kind, layers, listeners;
+  bool uses_width, uses_height; // of what the watchers are
+  uint8_t kind, layers, listeners, gestures, watching;
   uint32_t parent, first, last, before, after;
   mos_style *styles[LAYERS];
   value *slots[LAYERS];
   listener *listens;
   mos_size told; // the size that the program knows, or 0
-  bool news;     // of it for `watcher`
-  void *watcher, *painter, *arranger, *lister;
+  bool news;     // of it for the watchers
+  void *watcher[4], *painter, *arranger, *lister;
   void (*items)(void *cx, uint32_t from, uint32_t to);
   uint32_t total, from, to; // items
   void (*paint)(void *cx, mos_canvas *canvas, mos_size size);
@@ -402,9 +403,18 @@ void mos_node_on(mos_node n, const mos_handler *handlers, uint32_t count, void *
     printf("\n");
   }
 }
+void mos_node_gesture(mos_node n, const mos_handler *handlers, uint32_t count, void *cx) {
+  mos_node_on(n, handlers, count, cx);
+  node *x = at(n);
+  listener new = x->listens[x->listeners - 1];
+  memmove(x->listens + x->gestures + 1, x->listens + x->gestures, (x->listeners - 1u - x->gestures) * sizeof *x->listens);
+  x->listens[x->gestures++] = new;
+}
 void mos_node_watch_size(mos_node n, void *cx, bool width, bool height) {
   node *x = at(n);
-  x->watcher = cx, x->uses_width |= width, x->uses_height |= height;
+  x->uses_width |= width, x->uses_height |= height;
+  if (x->watching == sizeof x->watcher / sizeof *x->watcher) wrong("too many ask for the size", n);
+  else x->watcher[x->watching++] = cx;
 }
 void mos_node_claim(mos_node n, const void *gesture) {
   at(n), MOS_UNUSED(gesture);
@@ -422,6 +432,9 @@ void mos_node_splice(mos_node n, uint32_t from, uint32_t taken, uint32_t put) {
   if (from + taken > x->total) wrong("there are not so many items", n);
   x->total = x->total - taken + put;
   if (fake_log) printf("  %u: items at %u: %u taken out, %u put in\n", n, from, taken, put);
+}
+void mos_node_exist(mos_node n, uint32_t from, uint32_t to) {
+  if (from > to || to > at(n)->total) wrong("there are not so many items", n);
 }
 void fake_scroll(mos_node n, uint32_t from, uint32_t to) { at(n)->from = from, at(n)->to = to; }
 uint32_t fake_total(mos_node n) { return at(n)->total; }
@@ -900,10 +913,10 @@ static void find_resized(mos_node n) {
   bool listens = false;
   for (uint32_t i = 0; i < x->listeners; i++)
     for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == MOS_ON_RESIZE;
-  if (listens || x->watcher) {
+  if (listens || x->watching) {
     mos_size size = {length_of(n, MOS_P_WIDTH), length_of(n, MOS_P_HEIGHT)};
     bool width = size.width != x->told.width, height = size.height != x->told.height;
-    x->news = x->watcher && (x->told.width == 0 || (x->uses_width && width) || (x->uses_height && height));
+    x->news = x->watching && (x->told.width == 0 || (x->uses_width && width) || (x->uses_height && height));
     bool other = x->news || (listens && (width || height));
     if (other && x->sized) found_later = true;
     if (other && !x->sized) {
@@ -943,7 +956,7 @@ static void draw_frame(void) {
       if (nodes[i].alive && !nodes[i].parent) find_resized(i);
     if (found_count) {
       for (uint32_t i = 0; i < found_count; i++)
-        if (nodes[found[i]].news) mos_resized(nodes[found[i]].watcher, nodes[found[i]].told);
+        for (uint32_t w = 0; nodes[found[i]].news && w < nodes[found[i]].watching; w++) mos_resized(nodes[found[i]].watcher[w], nodes[found[i]].told);
       for (uint32_t i = 0; i < found_count; i++) {
         mos_size size = nodes[found[i]].told;
         call_all(found[i], MOS_ON_RESIZE, &size);

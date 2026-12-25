@@ -77,7 +77,10 @@ impl Front {
 
 /// Whether a view and what is in it are part of the tree, as far as itself is concerned.
 pub(super) fn is_shown(scene: &Scene, node: NodeId) -> bool {
-    !yes(&scene.prop(node, PropId::Hidden)) && has_place(scene, node)
+    let is_out = [PropId::Hidden, PropId::Inert]
+        .iter()
+        .any(|prop| yes(&scene.prop(node, *prop)));
+    !is_out && has_place(scene, node)
 }
 
 /// Whether a view is laid out. A `Span` is, though it has no box of its own.

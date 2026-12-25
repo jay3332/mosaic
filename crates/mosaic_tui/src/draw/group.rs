@@ -20,6 +20,9 @@ const HALF: u32 = 128;
 /// From here on nothing can be read behind something.
 const COVERS: u32 = 216;
 
+/// Up to here something is so faint that it means something: that it is disabled, or on its way.
+const FAINT: u32 = 160;
+
 impl Drawer<'_> {
     pub(super) fn open_group(&mut self, area: IRect, opacity: f32) {
         let mut area = area.intersect(&self.grid.bounds());
@@ -48,6 +51,10 @@ impl Drawer<'_> {
             return;
         }
         let look = self.look;
+        let faded = match group.opacity <= FAINT {
+            true => attr::FADED,
+            false => 0,
+        };
         for (y, below) in (area.top..area.bottom).zip(group.cells.chunks(width)) {
             let row = self.grid.row_mut(y, area.left, area.right);
             let is_rest = |row: &[Cell], x: usize| row.get(x).is_some_and(|c| c.text == text::REST);
@@ -73,7 +80,9 @@ impl Drawer<'_> {
                     || !is_empty(new) && (group.opacity >= HALF || is_empty(old))
                     || group.opacity >= COVERS;
                 for (old, new) in old.iter().zip(new) {
+                    let is_new = old.bg != new.bg || shows_new;
                     *new = blend(old, new, group.opacity, shows_new, same, (look.fg, look.bg));
+                    new.attrs |= if is_new { faded } else { 0 };
                 }
             }
         }

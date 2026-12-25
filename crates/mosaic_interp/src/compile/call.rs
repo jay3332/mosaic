@@ -437,7 +437,7 @@ impl<'p> Compiler<'p> {
     }
 
     /// Evaluates what is waited for. A call that gives the task belongs to the one that waits.
-    fn task(&mut self, e: &'p Expr, d: V) {
+    pub(super) fn task(&mut self, e: &'p Expr, d: V) {
         let mark = self.top;
         match &e.kind {
             ExprKind::Call(..) | ExprKind::CallValue(..) | ExprKind::CallService(..) => {

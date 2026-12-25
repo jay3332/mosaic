@@ -10,6 +10,7 @@ export struct Instant {
 
 /// Time and timers.
 export service clock {
+  consume time_zone
   /// The current moment.
   intrinsic func now() -> Instant
   /// Continues after `time` has passed.
@@ -19,9 +20,21 @@ export service clock {
   async func until(moment: Instant) { await sleep(moment.since(now())) }
   /// Continues at the next frame, and gives the time from the call to that frame.
   async intrinsic func frame() -> Duration
-  /// How far this place's clocks are from UTC at a moment.
-  intrinsic func utc_offset(at: Instant) -> Duration
+  /// How far this place's clocks are from UTC at a moment. Views that show it follow the person to another time zone.
+  func utc_offset(at: Instant) -> Duration = time_zone.offset(at)
 }
+
+/// Which clocks this place has.
+service time_zone {
+  /// How often they were replaced by others while the program runs.
+  state changes: int = 0
+  /// Says that this place has other clocks now, as after a journey. Whoever runs the program calls it.
+  func travelled() { changes += 1 }
+  func offset(at: Instant) -> Duration = zone_offset(at, changes)
+}
+
+/// How far this place's clocks are from UTC at a moment. After more `changes` the same moment can have another offset.
+intrinsic func zone_offset(at: Instant, changes: int) -> Duration
 
 /// Random numbers.
 export service random {
@@ -176,7 +189,7 @@ export service router {
   computed path: string = history.last ?? "/"
   /// True when there is somewhere to go back to.
   computed can_go_back: bool = history.count > 1
-  /// Goes to a place. Nothing happens when it is the current one.
+  /// Goes to a place. Nothing happens when it is the current one. A link with an `href` such as `/books/3` does this by itself.
   func push(path: string) {
     if path != self.path { history.push(path) }
   }

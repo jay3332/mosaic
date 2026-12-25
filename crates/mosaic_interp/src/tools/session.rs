@@ -253,6 +253,8 @@ impl Session {
                 drop(self.act(action));
             }
             Step::Look(look) => self.set_look(*look),
+            Step::Travelled => self.travelled(),
+            Step::Open(address) => drop(self.open_place(address)),
             Step::Size(size) => self.resize(*size),
             Step::Restore(snapshot) => drop(self.restore(snapshot)?),
         }
@@ -322,6 +324,21 @@ impl Session {
         self.note(|| Step::Look(look));
         self.runtime.set_look(look);
         let _ = self.runtime.settle_now();
+    }
+
+    /// Has the person go to another time zone.
+    pub fn travelled(&mut self) {
+        self.note(|| Step::Travelled);
+        self.runtime.travelled();
+        let _ = self.runtime.settle_now();
+    }
+
+    /// Follows a link from outside to a place in the program. False if it leads nowhere.
+    pub fn open_place(&mut self, address: &str) -> bool {
+        self.note(|| Step::Open(address.to_owned()));
+        let is_place = self.runtime.open_place(address);
+        let _ = self.runtime.settle_now();
+        is_place
     }
 
     /// Changes the size of all windows.

@@ -14,6 +14,14 @@ use super::{Body, VarKind, Want};
 use crate::decl::Structural;
 use crate::text::is_inside;
 
+/// Whether an operator compares its sides, or looks for one in the other.
+pub(super) fn is_test(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
+    )
+}
+
 /// The left side of an operator: written, or already found, as in `t += e`.
 struct Side<'a> {
     ast: &'a ast::Expr,
@@ -96,6 +104,9 @@ impl<'a> Body<'_, 'a> {
                     Ty::Error | Ty::Never => return value,
                     Ty::Int(int) if int.signed() => {}
                     Ty::Float | Ty::Float32 | Ty::Dim(_) => {}
+                    _ if let Some(id) = self.vector(ty) => {
+                        return self.negative_vector(id, value, span);
+                    }
                     _ => {
                         let shown = self.show(ty);
                         self.report(Diagnostic::error(
@@ -119,6 +130,9 @@ impl<'a> Body<'_, 'a> {
                         Expr::new(ExprKind::Unary(UnaryOp::Not, Box::new(value)), ty, span)
                     }
                     _ => {
+                        if self.meant_as_whole(ty, operand.span, span) {
+                            return self.error(span);
+                        }
                         if !self.own_in_rule(operand, ty) {
                             self.not_a_bool(ty, operand.span, span);
                         }
@@ -127,6 +141,41 @@ impl<'a> Body<'_, 'a> {
                 }
             }
         }
+    }
+
+    /// Remembers that a test starts with `!`.
+    pub(super) fn not_first(&mut self, first: &ast::Expr, whole: Span) {
+        if matches!(first.kind, ast::ExprKind::Unary(ast::UnaryOp::Not, _)) {
+            self.not_first = Some((first.span, whole));
+        }
+    }
+
+    /// Reports `!a == b` and `!a is p` where `a` isn't a `bool`. Then `!` is meant for all of it.
+    fn meant_as_whole(&mut self, ty: TyId, operand: Span, not: Span) -> bool {
+        let Some((_, whole)) = self.not_first.filter(|(first, _)| *first == not) else {
+            return false;
+        };
+        let shown = self.show(ty);
+        let text = self.c.text(operand);
+        let edits = vec![
+            Edit {
+                span: operand.at_start(),
+                text: "(".into(),
+            },
+            Edit {
+                span: whole.at_end(),
+                text: ")".into(),
+            },
+        ];
+        self.report(
+            Diagnostic::error(
+                "type.operator",
+                Span::new(not.file, not.start, operand.start),
+                format!("this `!` is only for `{text}`, which is a `{shown}` and not a `bool`"),
+            )
+            .fix_edits(FixStatus::Certain, "put the test into parentheses", edits),
+        );
+        true
     }
 
     /// `!x` with something that isn't a `bool`, with the test that is most likely meant.
@@ -360,6 +409,7 @@ impl<'a> Body<'_, 'a> {
             Ty::Dim(_) => Some(TypeTable::FLOAT),
             Ty::Error => Some(TypeTable::ERROR),
             _ if self.is_number(base) => Some(base),
+            _ if self.vector(base).is_some() => Some(TypeTable::FLOAT),
             _ => None,
         }
     }
@@ -428,6 +478,10 @@ impl<'a> Body<'_, 'a> {
             self.check_share(&right, a_ast);
         }
         let (left, right) = match self.moments(op, left, right, span) {
+            Ok(value) => return value,
+            Err(operands) => *operands,
+        };
+        let (left, right) = match self.vectors(op, left, right, span) {
             Ok(value) => return value,
             Err(operands) => *operands,
         };
@@ -646,6 +700,11 @@ impl<'a> Body<'_, 'a> {
                 self.report(diagnostic.note(self.how_to_read(e.span)));
                 return;
             }
+        }
+        if let Some((at, new)) = self.compares_case_with_text((left, a), (right, b)) {
+            let title = format!("use `{new}`");
+            self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
+            return;
         }
         // One side converts to the other.
         for (value, ty, e, name) in [(left, right.ty, a, &y), (right, left.ty, b, &x)] {

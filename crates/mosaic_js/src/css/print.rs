@@ -39,9 +39,11 @@ struct Sides {
     /// Top and bottom, then start and end.
     pairs: Option<[&'static str; 2]>,
     all: &'static str,
+    /// What a side is about which nothing is said.
+    usual: &'static str,
 }
 
-const SIDES: [Sides; 4] = [
+const SIDES: [Sides; 6] = [
     Sides {
         logical: [
             "padding-block-start",
@@ -57,6 +59,7 @@ const SIDES: [Sides; 4] = [
         ],
         pairs: Some(["padding-block", "padding-inline"]),
         all: "padding",
+        usual: "0",
     },
     Sides {
         logical: [
@@ -68,6 +71,7 @@ const SIDES: [Sides; 4] = [
         physical: ["margin-top", "margin-right", "margin-bottom", "margin-left"],
         pairs: Some(["margin-block", "margin-inline"]),
         all: "margin",
+        usual: "0",
     },
     Sides {
         logical: super::rules::BORDER_WIDTHS,
@@ -79,6 +83,31 @@ const SIDES: [Sides; 4] = [
         ],
         pairs: Some(["border-block-width", "border-inline-width"]),
         all: "border-width",
+        usual: "0",
+    },
+    Sides {
+        logical: super::rules::BORDER_COLORS,
+        physical: [
+            "border-top-color",
+            "border-right-color",
+            "border-bottom-color",
+            "border-left-color",
+        ],
+        pairs: Some(["border-block-color", "border-inline-color"]),
+        all: "border-color",
+        usual: "currentColor",
+    },
+    Sides {
+        logical: super::rules::BORDER_STYLES,
+        physical: [
+            "border-top-style",
+            "border-right-style",
+            "border-bottom-style",
+            "border-left-style",
+        ],
+        pairs: Some(["border-block-style", "border-inline-style"]),
+        all: "border-style",
+        usual: "solid",
     },
     Sides {
         // The order of `border-radius`, which begins at the left.
@@ -96,6 +125,7 @@ const SIDES: [Sides; 4] = [
         ],
         pairs: None,
         all: "border-radius",
+        usual: "0",
     },
 ];
 
@@ -163,7 +193,7 @@ fn combine_sides(all: &mut BTreeMap<String, String>, sides: &Sides, style: Style
         return;
     }
     if count > 1 && style.is_first {
-        given = given.map(|value| Some(value.unwrap_or_else(|| "0".into())));
+        given = given.map(|value| Some(value.unwrap_or_else(|| sides.usual.into())));
     }
     let names: [&str; 4] = std::array::from_fn(|i| {
         let is_down = sides.pairs.is_some() && i % 2 == 0;
@@ -229,6 +259,7 @@ fn border(all: &mut BTreeMap<String, String>, style: Style) {
     if let (Some(width), Some(line), Some(color)) =
         (all.get("border-width"), line, all.get("border-color"))
         && !width.contains(' ')
+        && !line.contains(' ')
         && !color.contains(' ')
     {
         let value = format!("{width} {line} {color}");
@@ -410,15 +441,21 @@ mod tests {
     fn borders_and_corners() {
         let widths = super::super::rules::BORDER_WIDTHS.map(|name| (name, "1px"));
         let mut all = widths.to_vec();
-        all.push(("border-color", "#abc"));
+        all.extend(super::super::rules::BORDER_COLORS.map(|name| (name, "#abc")));
         assert_eq!(text(&all, true, true), "border:1px solid #abc");
         assert_eq!(
             text(&all, true, false),
             "border-color:#abc;border-width:1px"
         );
-        all.push(("border-style", "dashed"));
+        all.extend(super::super::rules::BORDER_STYLES.map(|name| (name, "dashed")));
         assert_eq!(text(&all, true, false), "border:1px dashed #abc");
-        let corners = SIDES[3].logical;
+        // An edge with a color of its own.
+        all[4].1 = "red";
+        assert_eq!(
+            text(&all, true, false),
+            "border-color:red #abc #abc;border-style:dashed;border-width:1px"
+        );
+        let corners = SIDES[5].logical;
         let radius = |values: [&str; 4], mirror| {
             let values: Vec<(&str, &str)> = corners.into_iter().zip(values).collect();
             text(&values, mirror, false)

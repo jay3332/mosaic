@@ -310,6 +310,18 @@ test('pictures from numbers', async () => {
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
 });
+test('another time zone', () => {
+  const { getTimezoneOffset } = Date.prototype;
+  let summer = 0, heard = 0;
+  // Two places with the same time in winter.
+  Date.prototype.getTimezoneOffset = function () { return this.getUTCMonth() > 3 && this.getUTCMonth() < 9 ? -60 - summer : -60 };
+  try {
+    m.followClocks(() => heard++);
+    dispatchEvent(new Event('focus')), same(heard, 0);
+    summer = 60, same(heard, 0);
+    dispatchEvent(new Event('focus')), document.dispatchEvent(new Event('visibilitychange', { bubbles: true })), same(heard, 1);
+  } finally { Date.prototype.getTimezoneOffset = getTimezoneOffset }
+});
 test('choosing files', async () => {
   const { click } = HTMLInputElement.prototype;
   let asked;

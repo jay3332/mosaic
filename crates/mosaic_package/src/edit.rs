@@ -56,12 +56,7 @@ pub(crate) fn set(text: &str, name: &str, source: &Source, version: &str) -> Opt
             replaced(text, range(written), &quote(path))
         }
         (Some(entry), ..) if form(text, entry) == Form::Inline => {
-            let place = range(entry.value.span);
-            if text[place.clone()].contains('\n') {
-                file.with_other_keys(name, source, version)?
-            } else {
-                replaced(text, place, &value)
-            }
+            replaced(text, range(entry.value.span), &value)
         }
         (Some(_), ..) => {
             let without = file.without(name)?;
@@ -347,26 +342,6 @@ impl File<'_> {
             // Something else is in this line, and this is right before a comma and before the last brace.
             Some(Item { place, .. }) => replaced(text, place.end..place.end, &format!(", {new}")),
         }
-    }
-
-    /// A dependency in an inline table of several lines gets a path in the place of an address, or the other way around.
-    fn with_other_keys(&self, name: &str, source: &Source, version: &str) -> Option<String> {
-        let entry = self.dependency(name)?;
-        let (old, key, value) = match source {
-            Source::Path { path, .. } => ("git", "path", path),
-            Source::Git { url, .. } => ("path", "git", url),
-        };
-        let items = self.items(entry);
-        let place = items.iter().find(|item| item.key == old)?.place.clone();
-        let text = replaced(self.text, place, &format!("{key} = {}", quote(value)));
-        let file = File::read(&text);
-        let entry = file.dependency(name)?;
-        Some(match source {
-            Source::Path { .. } => file.without_item(entry, "version"),
-            Source::Git { .. } => {
-                file.with_item(entry, "version", &quote(version), self.line_break())
-            }
-        })
     }
 }
 

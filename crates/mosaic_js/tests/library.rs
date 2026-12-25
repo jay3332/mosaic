@@ -304,6 +304,17 @@ fn text() {
 }
 
 #[test]
+fn private_members() {
+    let mut project = Project::new();
+    let package = project.add_package("example", "");
+    let declared = include_str!(library!("private.mos"));
+    project.add_file(package, "private_members.mos", declared);
+    let user = include_str!(library!("private_user.mos"));
+    project.add_file(package, "private_user.mos", user);
+    check("private_members", &project);
+}
+
+#[test]
 fn numbers() {
     let source = include_str!(library!("numbers.mos"));
     check("numbers", &Project::single("numbers.mos", source));
@@ -332,6 +343,12 @@ fn positions() {
 fn angles() {
     let source = include_str!(library!("angles.mos"));
     check("angles", &Project::single("angles.mos", source));
+}
+
+#[test]
+fn vectors() {
+    let source = include_str!(library!("vectors.mos"));
+    check("vectors", &Project::single("vectors.mos", source));
 }
 
 #[test]

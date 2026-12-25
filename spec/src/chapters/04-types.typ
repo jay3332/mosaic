@@ -221,6 +221,28 @@ To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and 
 `a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
 Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
 
+== Several numbers in one value <types-vectors>
+
+`float2`, `float3` and `float4` are structs of the library with the fields `x` and `y`, then `z`, then `w`, all of type `float`. They are for directions, for colors in numbers, and for shaders. Their names can't be given to anything else, like those of the number types.
+`Point` is a struct with the fields `x` and `y` of type `px`. #Sec("expressions-arithmetic") says how `+`, `-`, `*` and `/` work on the four.
+
+In this table $v$ and $v'$ are values of the same type out of `float2`, `float3` and `float4`.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Written][Type][Value],
+  [`v.dot(v')`], [`float`], [the products of the fields with the same name, added from `x` on],
+  [`v.length`], [`float`], [`v.dot(v).sqrt()`],
+  [`v.normalized`], [that of $v$], [`v / v.length`, and $v$ itself if its length isn't above 0],
+  [`v.mix(v', n)`], [that of $v$], [`v + (v' - v) * n`; without $n$ it is 0.5],
+)
+
+#example[
+```mosaic
+func brightness(color: float3) -> float = color.dot(float3(0.2126, 0.7152, 0.0722))
+func toward(from: float2, to: float2) -> float2 = (to - from).normalized
+```]
+
 == Text and colors <types-text>
 
 A `char` is one Unicode scalar value, as #sec("lexical") says for "#t[character]".
@@ -578,7 +600,7 @@ These types have the trait without an `extend`:
   [`Describable`], [use in an interpolation], [numbers, dimensions, `char`, `string`, `bool`],
 )
 
-`Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
+A struct with a private field is `Codable` only if its module says so (#sec("declarations-private")). Apart from that, `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A refinement type has every trait of its base, and may have its own `Describable`.

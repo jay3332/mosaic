@@ -2,7 +2,7 @@ name: Site
 
 on:
   push:
-    branches: [main, "claude/**", "local/**"]
+    branches: [main, "claude/**", local/site, local/join]
     # What the site is made of.
     paths: [site/**, docs/guide/**, docs/design/language.md, spec/**, std/**, examples/**, skills/**, editors/prism/**, crates/mosaic_cli/**, README.md, .github/workflows/pages.yml]
   pull_request:

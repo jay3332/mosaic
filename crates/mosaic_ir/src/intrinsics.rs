@@ -173,6 +173,7 @@ const TOTAL: &[&str] = &[
     "wrapping_add",
     "wrapping_mul",
     "wrapping_sub",
+    "zone_offset",
 ];
 
 /// Pure intrinsics that can stop, in alphabetical order.

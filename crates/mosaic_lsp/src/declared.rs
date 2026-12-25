@@ -43,6 +43,15 @@ pub fn member_word(project: &Project, name: Span) -> Option<&'static str> {
     })
 }
 
+/// Whether a name is that of a phase of a gesture.
+pub fn is_phase(project: &Project, name: Span) -> bool {
+    let item = item_at(&project.parsed(name.file).module.items, name.start);
+    match item.map(|item| &item.kind) {
+        Some(ItemKind::Gesture(it)) => it.phases.iter().any(|phase| phase.name.span == name),
+        _ => false,
+    }
+}
+
 /// The declaration of something in a module, or of the module's item that has it as a part.
 pub fn declaration(project: &Project, name: Span) -> Option<Declaration> {
     let module = &project.parsed(name.file).module;
@@ -91,7 +100,7 @@ pub fn item_at(items: &[Item], offset: u32) -> Option<&Item> {
 /// A part of a declaration as it would be declared.
 pub fn part_text(of: Kind, part: &Part) -> String {
     let word = match (of, part.kind) {
-        (Kind::Component | Kind::Gesture, PartKind::Property) => "property ",
+        (Kind::Component, PartKind::Property) => "property ",
         (_, PartKind::Event) => return format!("event {}", part.text.trim_start_matches("on ")),
         (_, PartKind::Case) => "case ",
         (_, PartKind::State) => "state ",
@@ -142,6 +151,9 @@ pub fn signature(analysis: &Analysis, id: DefinitionId) -> String {
             }
         }
         DefinitionKind::Cell => {
+            if is_phase(project, definition.span) {
+                return format!("when {plain}");
+            }
             let word = member_word(project, definition.span).unwrap_or_default();
             if word == "event" {
                 let event = analysis.text(line_of(analysis, definition.span)).trim();
@@ -153,7 +165,9 @@ pub fn signature(analysis: &Analysis, id: DefinitionId) -> String {
                     None => plain,
                 };
             }
-            let default = default_of(project, definition.span).filter(|_| word == "property");
+            // Without a word it is what a gesture, layout or drawing is made with.
+            let has_default = matches!(word, "property" | "");
+            let default = default_of(project, definition.span).filter(|_| has_default);
             let default = default.map(|span| format!(" = {}", short(analysis.text(span))));
             let default = default.unwrap_or_default();
             format!("{word} {plain}{default}").trim_start().to_owned()
@@ -197,15 +211,24 @@ fn line_of(analysis: &Analysis, span: Span) -> Span {
 
 fn whole(found: &Declaration) -> String {
     let mut out = found.head.clone();
-    if found.parts.is_empty() {
+    // Some take their settings as parameters.
+    let has_params = ["gesture ", "layout ", "draw "];
+    let has_params = has_params.iter().any(|word| found.head.starts_with(word));
+    let is_param = |part: &&Part| has_params && part.kind == PartKind::Property;
+    let (params, parts): (Vec<&Part>, Vec<&Part>) = found.parts.iter().partition(is_param);
+    if !params.is_empty() {
+        let params: Vec<&str> = params.iter().map(|part| part.text.as_str()).collect();
+        out.push_str(&format!("({})", params.join(", ")));
+    }
+    if parts.is_empty() {
         return out;
     }
     out.push_str(" {");
-    for part in found.parts.iter().take(MOST_PARTS) {
+    for part in parts.iter().take(MOST_PARTS) {
         out.push_str("\n  ");
         out.push_str(&part_text(found.kind, part));
     }
-    if found.parts.len() > MOST_PARTS {
+    if parts.len() > MOST_PARTS {
         out.push_str("\n  …");
     }
     out.push_str("\n}");

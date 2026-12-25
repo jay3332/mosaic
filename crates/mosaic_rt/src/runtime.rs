@@ -87,6 +87,8 @@ pub(crate) struct Runtime {
     pub data: Option<PathBuf>,
     /// What the user speaks, such as `en-US`.
     pub language: String,
+    /// Which clocks this place has, once somebody has looked.
+    pub zone: Option<crate::turns::Zone>,
     /// Whether a part of a window has its own theme.
     pub has_parts: bool,
     /// Whether a slot of a node depends on the theme.
@@ -133,6 +135,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         fake: None,
         data: None,
         language: "en".to_owned(),
+        zone: None,
         has_parts: false,
         has_themed: false,
     }
@@ -217,12 +220,12 @@ impl Runtime {
 
     /// The theme that is right for a window.
     pub fn theme_for(&self, dark: bool) -> u8 {
-        if crate::front::is_terminal() {
-            self.app.terminal_theme
-        } else if dark {
-            self.app.dark_theme
-        } else {
-            self.app.light_theme
+        let app = self.app;
+        match (crate::front::is_terminal(), dark) {
+            (true, true) => app.terminal_dark_theme,
+            (true, false) => app.terminal_theme,
+            (false, true) => app.dark_theme,
+            (false, false) => app.light_theme,
         }
     }
 

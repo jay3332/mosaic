@@ -42,7 +42,7 @@ import export struct enum trait extend const true false none async await defer i
 watch mount semantics spec given assert budget provide template theme context service layout draw gesture
 platform extern kernel test explore app type where needs key on use when set bind raw go expect render with
 reference impl verify keep vary across judge route window targets forall exists self pure intrinsic
-static mutating as at out close`. Names start with an upper-case letter for types and a lower-case one for values (an error otherwise); the rest of the style is a warning (`naming.case`).
+static private mutating as at out close`. Names start with an upper-case letter for types and a lower-case one for values (an error otherwise); the rest of the style is a warning (`naming.case`).
 
 **Literals**
 
@@ -82,6 +82,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `int` | 32-bit signed on every target. Overflow stops the program with a source location |
 | `int8 int16 int64 uint8 uint16 uint32 uint64 float32` | explicit sizes, mostly for interop and kernels |
 | `float` | IEEE 754 binary64 |
+| `float2` `float3` `float4` | structs of the library with the parts `x`, `y`, `z` and `w`, each a `float`: colors in numbers, directions, shaders |
 | `px fr deg Duration Ratio ByteSize` | dimensions; each is its own type |
 | `Color` | sRGB with alpha, 8 bits per channel, built with `oklch(l, c, h)`, `rgb(r, g, b)`, `#rrggbb` |
 | `T?` | optional: `none` or a value |
@@ -102,6 +103,11 @@ arithmetic. Everything else (`44px + 2`) is an error.
 Angles are `deg`: `sin`, `cos` and `tan` take one, and `atan2`, `atan`, `asin` and `acos` give one, as in `dy.atan2(dx)`.
 `angle.radians()` is the number of radians, and `deg.radians(x)` the way back. On a `float`, `sin`, `cos` and `tan` take
 it as a number of radians.
+
+**Several numbers at once.** `Point`, `float2`, `float3` and `float4` have `a + b`, `a - b` and `-a`, and `*` and `/` with a `float` on the right, for
+`*` also on the left: `(a + b) * 0.5`. Each works on the parts one by one. Two `float2`, `float3` or `float4` also multiply part by part; two
+points don't, because the product of two lengths is no length. `dot`, `length`, `normalized` and `mix` are members of `float2`, `float3` and
+`float4`. No other struct has operators, and none can be declared: whoever reads `a + b` knows what it does.
 
 **Implicit conversions** (the complete list, applied only where a type is expected):
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;
@@ -130,7 +136,9 @@ struct Track {
 ```
 
 Fields on one line are separated by commas: `struct Person { name: string, photo: image? = none }`. Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
-idiomatic. `track.with(title: "Outro")` returns a changed copy. In a method, fields and other methods can be used without `self.`.
+idiomatic. `track.with(title: "Outro")` returns a changed copy.
+`private` in front of a field, constant, `computed` or function means that only the module of the declaration knows it (`export.private_member`); its tests and templates do, too. It stands before all other words: `private static func`.
+A struct with a private field that has no default is made only in its module, which has a function for others: `static func new(…)`. If all have one, others make it without them. It is `Codable` only if its module says so with `extend Token: Codable { }`, because JSON shows every field. `==` still compares all fields. An enum's cases and what belongs to a trait can't be private. In a method, fields and other methods can be used without `self.`.
 `computed` members are read without parentheses. Only a `mutating func` may assign to `self` and its fields, and it can only be called on a `var` or `state`
 (or a path into one, also through `?.`); it means "compute the new value and store it back", so other copies are unaffected. Arguments are evaluated first, then the current value is taken. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
 
@@ -242,7 +250,7 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 ## 6 Items
 
 `import const func struct enum type trait extend component template theme context service layout draw gesture platform extern
-kernel test explore app`. `export` makes an item visible to other modules, and in a library build to host languages. What it names must be exported too (`export.private_type`).
+kernel test explore app`. `export` makes an item visible to other modules, and in a library build to host languages. What it names must be exported too (`export.private_type`). The members of an exported type or service are visible with it, except for those with `private`, which may name what isn't exported.
 
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
@@ -387,8 +395,8 @@ Every view accepts these, including your own components, where they apply to the
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
 | Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
-| Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology) |
-| Focus | `focusable`, `autofocus`, `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
+| Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology), `inert: bool` (nobody can use it or what is inside, and it looks the same) |
+| Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
 | Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
 | Tooling | `id: string` for tests and tools |
 
@@ -461,11 +469,11 @@ Layout is defined by this section, not by a browser. It was chosen so that it ca
 - `%` is of the parent's content box, in a `Box` or `Grid` of the cell, and in a `Scroll` of the visible part. It counts as `.auto` while a parent that hugs finds its own size.
 - In a `Row`, `Column` or `Flow`, a height in `%` stays `.auto` where the parent's height follows from its content. It doesn't when that height is a length, fills or is stretched, follows from `aspect`, or when the parent is itself in a `Column` whose height doesn't follow from its content, as the outermost view is.
 - `min_*`/`max_*` clamp the result; a minimum beats a maximum. Nothing is smaller than its own padding and border.
-- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column`, `Box` and `Layer`, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
+- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column` and a `Layer` in the window, through a `Box` in which every child fills that axis, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
 
 **Boxes.** Size includes padding and border. There are no margins. Border thickness takes up space inside the box.
 
-**Intrinsic sizes.** Every view has a natural width (`max-content`) and a least width (`min-content`): for wrapping text, the longest unbreakable word; for text that is cut, for pictures, and for a `Scroll` along its axis, 0;
+**Intrinsic sizes.** Every view has a natural width (`max-content`) and a least width (`min-content`): for wrapping text, the longest unbreakable word; for text that is cut, for pictures, for a view with `clip: true`, and for a `Scroll` along its axis, 0;
 for a length, that length; for containers, the sum (main axis) or maximum (cross axis) of children plus gaps and padding. A `TextInput` has room for 160px of text by nature and may shrink to nothing.
 
 **Row** (Column is the same with axes swapped, except as noted).
@@ -479,7 +487,7 @@ Row's default `align` is `.center`; Column's is `.stretch`. `align_self` replace
 
 **Column** differs from this in two ways.
 - Where its height follows from its content, nothing grows or shrinks, and `.fill` children have their natural height.
-- Otherwise only a `Scroll`, and a `Row`, `Column`, `Box` or horizontal `Scroll` that holds one, becomes lower than its content, down to 0, and only with a height of `.auto`, `.hug` or `.fill`. For all others the least height is the natural height at the width they have.
+- Otherwise only a view that cuts or scrolls what doesn't fit becomes lower than its content, and only with a height of `.auto`, `.hug` or `.fill`: a `Scroll` and a view with `clip: true` down to 0, and a `TextInput` with `multiline` down to one line. So does a `Row`, `Column`, `Box` or horizontal `Scroll` that holds one and passes its height on to it, as a `Row` does only to children that it stretches. For all others the least height is the natural height at the width they have.
 
 So that a vertical `Scroll` gets the space there is, one with the height `.auto`, or an `.auto` view that holds one, is as high as its `Row`, `Box`, cell or line whatever `align` is, unless it sets `align_self` or `max_height`.
 
@@ -487,6 +495,7 @@ So that a vertical `Scroll` gets the space there is, one with the height `.auto`
 Views that are stretched or have a height in `%` don't take part. In a `Column` `.baseline` is `.start`, in a `Box` `.top_start`.
 
 **Box** lays every child in its content box, on top of each other. `align` is `.stretch` (default) or one of nine positions: `.top_start .top .top_end`, `.start .center .end` for the middle of each side and the center, `.bottom_start .bottom .bottom_end`. It hugs its largest child, where a `min_width` counts in place of the least width of the child's content.
+Children that fill an axis are as large as the others make the box, so a view with `fill: true` is a background or a cover for the rest. Only if all children fill does the box fill, too.
 In a `Row` and a `Column` only the part of these names that is across the axis counts.
 
 **Grid** `columns:` is a count, `.fit(min: 240px)`, or a list of `px`, `fr`, `.hug`.
@@ -496,25 +505,27 @@ In a `Row` and a `Column` only the part of these names that is across the axis c
 
 **Flow** wraps children onto new lines, each at its natural width, or least width if it fills. Each line is then laid out like a `Row`, with the height of its highest child. `gap` applies both ways; `line_gap` overrides it between lines.
 
-**Text** wraps at word boundaries by default. `overflow: .ellipsis` limits it to `max_lines` (default 1). `overflow: .wrap` is the default, `.clip` cuts. A word longer than the line breaks anywhere. Without any text it is still one line high.
+**Text** wraps at word boundaries by default. `overflow: .ellipsis` limits it to `max_lines` (default 1). `overflow: .wrap` is the default, `.clip` cuts. A word longer than the line breaks anywhere. In a `Column`, a `Box`, a `Grid` or a layer, a text is never wider than its place, whatever `align` is; in a `Row` it isn't narrower than its longest word. Without any text it is still one line high.
 
 **Ratio.** With `aspect: 1.5` and an `.auto` or `.hug` height, the height follows from the width, whatever the content needs, and isn't stretched. With a height in px and an `.auto` or `.hug` width, the width follows from the height. In the first case `min_height` and `max_height` limit the natural width too, through the ratio. A side that follows doesn't fill. Otherwise `aspect` does nothing.
 
-**Pictures.** An `Image` is as large as its picture, and an `Icon` as its `size`. An `Image` keeps its ratio like a view with `aspect` and shrinks when there is less room; an `Icon` doesn't shrink. An `Image` with a height in `%` or that fills covers the place it is given and asks for none.
+**Pictures.** An `Image` is as large as its picture, and an `Icon` as its `size`. Padding comes on top of that. An `Image` keeps its ratio like a view with `aspect` and shrinks when there is less room; an `Icon` doesn't shrink. An `Image` with a height in `%` or that fills covers the place it is given and asks for none.
 
 **Scroll** gives its content unlimited space along `axis` and the available space across it. Its padding is part of what scrolls. Children that fill along the axis share the visible part, but none is smaller than its natural size.
 With `stick_to_end: true` it follows new content while it is scrolled to the end.
 
 **Sticky.** `sticky: .top` keeps a view at that edge of the nearest `Scroll` around it while its place is scrolled out, but never moves it out of its parent. Nothing happens if that `Scroll` doesn't scroll along the axis. The other views don't move.
 
-**Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size.
+**Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size. Next to its parent or the pointer it does so even if something in it fills; `width: .fill` makes it as wide as the window.
 Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
+The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
 
-**Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end.
+**Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can.
 
 **Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout. Shares of free space may still be parts of a cell; those are rounded when painted.
 
-**Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content (the root fills or is fixed on that axis; otherwise `layout.cyclic`).
+**Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content, wherever the component stands: the root view says `.fill`, a length or a percentage on that axis (otherwise `layout.cyclic`). Being stretched isn't enough, because that is up to the parent.
+Where the root fills and shares a line of a `Row` or `Flow`, it is at least as wide as its content, so `self.width` can't decide how wide that is unless the root has a `min_width`.
 Views under an `if`, `match` or `for` that depends on them are made after the first layout, when the size is known, so that the wrong ones are never made. When the size changes later, affected views update and layout runs again before anything is drawn.
 
 **Custom layouts** are described under [`layout`](#custom-layout-drawing-and-embedding).
@@ -566,9 +577,9 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology |
 | `hover` | `(inside: bool)` |
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
-| `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |
+| `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`, `k.text`, which is what it types, and `k.base`, which is the key without Shift and Alt. A shortcut fits either of the two, so `"s"` and `">"` work on every keyboard. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
@@ -606,7 +617,7 @@ gesture Swipe(threshold: px = 48px) {
 
 component Page {
   event next()
-  Box(use Swipe(threshold: 60px, on end(d) => next())) { "Swipe me" }
+  Box(use Swipe(threshold: 60px, on end => next())) { "Swipe me" }
 }
 ```
 
@@ -646,6 +657,7 @@ component CartButton {
 - A service may have properties, `state`, `computed`, `consume`, `watch`, `mount` (runs in the first frame after the instance was made) and functions, but no views and events.
 - What a service has no body or value for, each implementation has to have: `func logout()`, `state token: string?`, `computed signed_in: bool`. Values can be left open like this only in a service that has a function without a body, too.
   A `state` of the service is a `state` in the implementation, because the service's functions can change it. A `computed` can be either.
+- `private` in front of a `property`, `state`, `computed` or `func` of a service keeps it to the module: `private state token: string? = none`. An implementation in another module takes it over as it is, can't use or replace it, and can't implement a service that leaves something private open.
 - Service state is read by anyone who declares the service and written only by the service's own functions. Views that read it update when it changes.
 - Declare use with `consume x` (whole component) or `needs { x }` (one function, `watch` or `mount`). A function that calls a function with `needs` must declare them too. `needs` flows into a component from its members.
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
@@ -655,7 +667,7 @@ component CartButton {
 - JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
-and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many; where an async function is asked for, `i => load(i)` stands for `async i => await load(i)`. Tasks belong to the component instance (or service) that started them and are cancelled when it is removed: a cancelled task stops at its current `await`, and its `defer`s run.
+and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many; where an async function is asked for, `i => load(i)` stands for `async i => await load(i)`. A task belongs to the component instance or service whose function it runs, and is cancelled when that is removed: a cancelled task stops at its current `await`, and its `defer`s run. So `store.add(x)` in a handler goes on when the screen is closed, because `add` is a function of the service, and `await store.add(x)` doesn't, because it is a part of the handler. A function of a module runs for its caller.
 
 ## 13 Turns: execution model
 
@@ -783,6 +795,9 @@ app Notes {
 ```
 
 A file with no `app` runs its only exported component, or the one called `App`.
+`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the first is for both.
+
+Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
 `system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build.

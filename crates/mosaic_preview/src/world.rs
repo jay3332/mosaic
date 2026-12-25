@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -320,13 +320,8 @@ impl Platform for World {
                 data,
                 overwrite,
             } => {
-                // Two programs that make a file at once are nothing for a preview.
-                let is_there = |place: PathBuf| fs::symlink_metadata(place).is_ok();
-                if !overwrite && self.place_to_change(&path).is_ok_and(is_there) {
-                    Answer::Done(Err(FileFailure::AlreadyExists))
-                } else {
-                    Answer::Done(self.change(&path, |place| write(place, &data)))
-                }
+                let write = if overwrite { write } else { write_new };
+                Answer::Done(self.change(&path, |place| write(place, &data)))
             }
             Request::RemoveFile(path) => {
                 Answer::Done(self.change(&path, |place| fs::remove_file(place)))
@@ -462,6 +457,7 @@ fn failure(error: io::Error) -> FileFailure {
     match error.kind() {
         io::ErrorKind::NotFound => FileFailure::NotFound,
         io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => FileFailure::Denied,
+        io::ErrorKind::AlreadyExists => FileFailure::AlreadyExists,
         _ => FileFailure::Other(error.to_string()),
     }
 }
@@ -483,6 +479,16 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
         fs::rename(&new, path)
     });
     done.inspect_err(|_| drop(fs::remove_file(&new)))
+}
+
+/// The same, but only where nothing is yet, not even from another program that was a moment faster.
+fn write_new(path: &Path, data: &[u8]) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut file = fs::File::create_new(path)?;
+    let done = file.write_all(data);
+    done.inspect_err(|_| drop(fs::remove_file(path)))
 }
 
 /// Where the program at a path keeps its things. Previews never touch what the finished program has.

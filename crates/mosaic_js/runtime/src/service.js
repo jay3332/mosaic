@@ -2,6 +2,7 @@
 import { isExternal } from './router.js';
 import { wait } from './task.js';
 import { fromBytes } from './text.js';
+import { turn } from './tree.js';
 
 /** Waits for a promise. */
 export function* settled(promise) {
@@ -232,8 +233,17 @@ export const print = message => console.log(message);
 /** `system.language`, `system.platform` */
 export const language = () => navigator.language;
 export const platform = () => 'web';
-/** `clock.utc_offset`, in ms, for a moment in ms since 1970. */
+/** `zone_offset`, in ms, for a moment in ms since 1970. */
 export const utcOffset = ms => 0 - new Date(ms).getTimezoneOffset() * 60000;
+/**
+ * Calls `travelled` in a turn when this place has other clocks, as after a journey. Browsers don't tell, so this looks when somebody comes back to the page.
+ * How far the clocks are from UTC in winter and in summer tells time zones apart.
+ */
+export const followClocks = travelled => {
+  const start = Date.now(), clocks = () => utcOffset(start) + ' ' + utcOffset(start + 182 * 864e5);
+  let known = clocks();
+  for (const what of ['focus', 'visibilitychange']) addEventListener(what, () => { if (known !== (known = clocks())) turn(travelled) });
+};
 /** `window` */
 export const setTitle = title => { document.title = title };
 export const openUrl = url => { if (isExternal(url)) open(url, '_blank', 'noopener') };

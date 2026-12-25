@@ -1,10 +1,30 @@
 # the small changes of the language
-Status: ready
-Updated: 2026-12-25 02:20 UTC
+Status: working
+Updated: 2026-12-25 04:19 UTC
 Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars in `editors/`, `language.md` and the chapters. Also `std/core/math.mos` with its copy `crates/mosaic_ir/src/math.rs`, tests of the interpreter, of both generators and of the shaders, `skills/`, and one file of `examples/ports/ray_weekend`
 
 ## Done
-Three of the eight changes. The other five (109, 77, 76, 110, 75) aren't begun.
+### The second part
+- **A service that asks for values (109)**, `838ce3e2`. `state token: string?` and `computed signed_in: bool` without a value, beside a function without a body.
+- **Texts in which nothing is special (77)**, `b3997847`. `#"\d+ "x""#`, with more `#` where needed, and over several lines with three quotes.
+- **`private` (76)**, `4b7da4f9`. In front of a field, constant, `computed` or function of a type or an `extend`, and of the members of a service. What a failed test prints still shows the field: question 1.
+- **Operators for points and several numbers (110)**, `ff0520e9`. `(a + b) * 0.5` for `Point`, `float2`, `float3` and `float4`, which are new in `std/core/vectors.mos`. The checker writes them as arithmetic with the parts, so the IR and the generators are as they were.
+
+What was decided where the rule left something open:
+
+- 109: an implementation leaves nothing open itself. A `state` of the service stays a `state`, because the service's functions change it; a `computed` can be either. An `intrinsic` function doesn't count as one that is left open.
+- 77: three quotes behind a `#` always begin the form over several lines, so `#"""#` isn't the text `"`. `r"\d"` gets the certain fix `#"\d"#`.
+- 76: `private` stands before all other words. Cases of enums, what belongs to a trait, and the members of components can't have it.
+- 76: `==`, hashing and patterns don't change. Others make a struct without its private fields if each of these has a default, and `with` keeps their values.
+- 76: `extend Token: Codable { }` is allowed only in the module of a struct with a private field, and counts everywhere.
+- 76: an implementation in another module takes a private member over as it is. It can't use or replace it, nor implement a service that leaves one open.
+- 76: the fix that takes `private` away is certain only where it changes nothing, as in a component. For a case or a trait it is likely.
+- 110: the number may stand on the left of `*`, as with dimensions, and may be anything that becomes a `float` by itself, so an `int` and a `Ratio` too. Two points have no product, because the product of two lengths is no length.
+- 110: `length` and `normalized` are `computed`, `mix` takes 0.5 if no amount is given, and `normalized` of zero is zero.
+- 110: the names `float2`, `float3` and `float4` are kept for the library, like `float32`. `Point.plus` and `Point.minus` stay, because programs use them.
+
+### The first part
+Three of the eight changes.
 
 - **`?.` in front of a change (108)**, `91ad6395`. `page?.count += 1`, `page?.lines.push(x)` and `pages[id]?.count += 1` change what is there and do nothing without a value. It becomes a test, a copy that is changed and an assignment, without a new part of the IR.
 - **Any whole number as an index (111)**, `da7a0a54`. For lists, `Bytes` and `slice`, and also for `get`, `insert(at:)` and `remove(at:)`.
@@ -42,7 +62,8 @@ After taking in the shared branch at `9372352b`, and beside a copy of that commi
 - Every program in `examples/` has as many errors as on the shared branch, where 12 of the 13 ports have some.
 
 ## Questions
-1. 111: should the message about an index outside of the list name the real number for an `int64` or `uint64` that is too large for an `int`? That needs a change of `list.at` in every generator. Until there is an answer it stays as it is.
+1. 76: the text of a value should leave out private fields. A failed `expect` prints values in `mosaic_interp/src/value/show.rs`, which knows only the IR. Proposal: `mosaic_ir::Field` gets `is_private: bool`, the checker fills it in, and the interpreter shows `Token(id: 1, …)`. Nothing else reads it. Is this new part of the IR all right?
+2. 111: should the message about an index outside of the list name the real number for an `int64` or `uint64` that is too large for an `int`? That needs a change of `list.at` in every generator. Until there is an answer it stays as it is.
 
 ## For others
 - **`messages`**: `x += 0.5` with an `int` gets the certain fix `float(x) += 0.5`, which isn't a place that can be assigned to (`body/operands.rs`).

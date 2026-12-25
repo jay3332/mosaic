@@ -138,6 +138,12 @@ impl<'a> Library<'a> {
                 if found.kind == Kind::Extend && hidden.contains(&found.name) {
                     continue;
                 }
+                if !is_open && found.parts.iter().any(|part| part.is_private) {
+                    found.parts.retain(|part| !part.is_private);
+                    if found.kind == Kind::Extend && found.parts.is_empty() {
+                        continue;
+                    }
+                }
                 if package.is_none() {
                     // A mark for those who work on the library.
                     if let Some(docs) = found

@@ -60,11 +60,21 @@ OPTIMIZED = ["mosaic_paint", "mosaic_layout", "mosaic_text", "mosaic_solver", "m
 PATIENCE = 3600
 
 
+def modest(command):
+    """The command so that it fails if it takes more than half of the memory. Else the system would end something, perhaps
+    another part."""
+    command = [str(word) for word in command]
+    if os.name != "posix":
+        return command
+    most = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2048
+    return ["sh", "-c", f'ulimit -d {most} 2> /dev/null; exec "$@"', "sh", *command]
+
+
 def run(command, folder=ROOT, more=None, patience=PATIENCE):
     """Runs a command to its end: the number that it ends with, or none if it took too long, and all that it said."""
     with tempfile.TemporaryFile() as said:
         process = subprocess.Popen(
-            [str(word) for word in command], cwd=folder, env={**ENVIRONMENT, **(more or {})}, stdin=subprocess.DEVNULL,
+            modest(command), cwd=folder, env={**ENVIRONMENT, **(more or {})}, stdin=subprocess.DEVNULL,
             stdout=said, stderr=subprocess.STDOUT, start_new_session=True,
         )
         try:
@@ -280,8 +290,9 @@ def in_other_ways(binary):
         ("mosaic_compute", "lists"): older,
         ("mosaic_compute", "painting"): older,
         ("mosaic_js", "css"): ("in a browser", {"MOSAIC_BROWSER": "1"}, []),
-        ("mosaic_tui", "terminal"): ("in tmux", {"MOSAIC_REAL": "tmux"}, ["others_show_the_same"]) if shutil.which("tmux") else None,
     }
+    if shutil.which("tmux"):
+        of["mosaic_tui", "terminal"] = "in tmux", {"MOSAIC_REAL": "tmux"}, ["others_show_the_same"]
     if path := browser():
         of["mosaic_text", "chromium"] = "in a browser", {"CHROMIUM": path}, []
         alone = "in a browser", {"MOSAIC_CHROME": path, "MOSAIC_SOFTWARE": "1"}, ["--ignored", "--test-threads=1"]
@@ -290,14 +301,16 @@ def in_other_ways(binary):
 
 
 def rust(files, binaries):
-    folders = sorted({name.split("/")[0] for name in files.of if "/" in name} - {"crates", "docs"} | {"docs/guide", "docs/design"})
+    folders = {name.split("/")[0] for name in files.of if "/" in name} - {"crates", "docs"}
+    folders = sorted(folders | {"docs/guide", "docs/design"})
     for binary in binaries:
         # Many tests read programs of the library, examples or chapters. They run again when these have changed.
         code = "".join(path.read_text("utf-8", "replace") for path in sorted(binary.folder.rglob("*.rs")))
         reads = [folder for folder in folders if re.search(rf"\b{re.escape(folder)}[/\"]", code)]
         key = hashlib.sha1(binary.path.read_bytes()).hexdigest()[:16]
         key += files.key(f"crates/{binary.crate}/", *(f"{folder}/" for folder in reads))
-        about = {"CARGO_MANIFEST_DIR": str(binary.folder), "CARGO_PKG_NAME": binary.crate, "CARGO": shutil.which("cargo") or "cargo"}
+        about = {"CARGO_MANIFEST_DIR": str(binary.folder), "CARGO_PKG_NAME": binary.crate}
+        about["CARGO"] = shutil.which("cargo") or "cargo"
         if binary.out:
             about["OUT_DIR"] = binary.out
         for way, more, words in in_other_ways(binary):
@@ -322,7 +335,8 @@ def documentation(files):
     for folder in sorted((ROOT / "crates").iterdir()):
         if not (folder / "src/lib.rs").exists():
             continue
-        if not any(re.search(r"^\s*//[/!] *```", path.read_text("utf-8", "replace"), re.M) for path in folder.glob("src/**/*.rs")):
+        code = "".join(path.read_text("utf-8", "replace") for path in folder.glob("src/**/*.rs"))
+        if not re.search(r"^\s*//[/!] *```", code, re.M):
             continue
 
         def work(folder=folder):
@@ -339,7 +353,7 @@ def programs():
     found = {"std": [ROOT / "std"]}
     for path in sorted((ROOT / "examples").glob("*.mos")):
         found[f"examples/{path.name}"] = [path]
-    for manifest in sorted([*ROOT.glob("examples/**/mosaic.toml"), *ROOT.glob("site/**/mosaic.toml"), *ROOT.glob("bench/**/mosaic.toml")]):
+    for manifest in sorted(path for folder in ("examples", "site", "bench") for path in (ROOT / folder).rglob("mosaic.toml")):
         if "node_modules" not in manifest.parts and ".mosaic" not in manifest.parts:
             found[manifest.parent.relative_to(ROOT).as_posix()] = [manifest.parent]
     return found
@@ -357,7 +371,7 @@ def answer(*words):
 
 
 def describe(problem):
-    return f"{problem.get('file')}:{problem.get('line')}: {problem.get('severity')}[{problem.get('code')}]: {problem.get('message')}"
+    return "{file}:{line}: {severity}[{code}]: {message}".format_map(problem)
 
 
 def check_program(paths):
@@ -451,26 +465,70 @@ def pages(name, files, command, folder):
     return Part(name, files.key(), work)
 
 
-def node(name, files, folder, *commands, more=None):
-    """Programs of Node with what they need from npm, one after the other until one fails."""
+def read_tap(code, text):
+    """The results that tests of Node have printed with `--test-reporter=tap`. A test with tests in it is only their sum."""
+    cases, inner = {}, {}
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if not (found := re.match(r"( *)(ok|not ok) \d+ - (.*?)(?: # (SKIP|TODO).*)?$", line)):
+            continue
+        depth = len(found[1])
+        is_sum = inner.pop(depth + 4, False)
+        inner[depth] = True
+        if is_sum:
+            continue
+        name = found[3].replace("`", "'")
+        if found[4]:
+            cases[name] = "left out: skipped"
+        elif found[2] == "ok":
+            cases.setdefault(name, "ok")
+        else:
+            end = next((k for k, line in enumerate(lines[i:i + 60]) if line.strip() == "..."), 40)
+            cases[name] = "failed:\n" + "\n".join(line[depth:] for line in lines[i + 1:i + end])
+    if code is None or code and not any(map(fails, cases.values())) or not cases:
+        cases["(all)"] = f"ended with {code}:\n{end_of(text)}"
+    return cases
+
+
+def node(name, files, folder, command, more=None, before=()):
+    """Tests of Node in a folder with what they need from npm. `before` are commands that come first."""
 
     def work():
         if wrong := packages_of_node(ROOT / folder):
             return {"(all)": f"left out: {wrong}"}
-        for command in commands:
-            code, text = run(command, ROOT / folder, more)
+        for first in before:
+            code, text = run(first, ROOT / folder, more)
             if code:
-                return {"(all)": f"`{' '.join(map(str, command))}` ended with {code}:\n{what_failed(text)}"}
-        return {"(all)": "ok"}
+                return {f"`{' '.join(map(str, first))}`".strip("`"): f"ended with {code}:\n{end_of(text)}"}
+        bin = ROOT / folder / "node_modules/.bin"
+        code, text = run(command, ROOT / folder, {"PATH": f"{bin}:{os.environ['PATH']}", **(more or {})})
+        if "--test" in command:
+            return read_tap(code, text)
+        return {"(all)": "ok" if code == 0 else f"ended with {code}:\n{what_failed(text)}"}
 
     return Part(name, files.key(), work)
 
 
 def what_failed(text):
-    """The part of what tests of Node say that is about what failed."""
+    """The lines about what failed, if they can be told from the others."""
     lines = text.splitlines()
-    first = next((i for i, line in enumerate(lines) if re.match(r"\s*(not ok|✖|FAIL|failing)", line)), None)
+    first = next((i for i, line in enumerate(lines) if re.match(r"\s*(FAILED|WRONG|failing)", line)), None)
     return end_of(text, 60) if first is None else "\n".join(lines[first:first + 60])
+
+
+def commands(name, files, folder, chosen, gap=None):
+    """Several commands that test something each. Each is a case."""
+
+    def does(case):
+        code, text = run(chosen[case], ROOT / folder)
+        return "ok" if code == 0 else f"ended with {code}:\n{end_of(text, 60)}"
+
+    def work():
+        if missing := gap and gap():
+            return {"(all)": f"left out: {missing}"}
+        return {case: does(case) for case in chosen}
+
+    return Part(name, files.key(), work, does)
 
 
 def format_of_rust(files):
@@ -489,12 +547,11 @@ def format_of_rust(files):
 
 
 def clippy(files):
-    """What Clippy says, for each crate. Without `-D warnings`, because crates that need one with a warning would be left out."""
+    """What Clippy says about each crate. Not with `-D warnings`, which would leave out all that need a crate with one."""
 
     def work():
-        code, text = run([
-            "cargo", "clippy", "--workspace", "--all-targets", "--keep-going", "--message-format=json", "--features", ",".join(FEATURES),
-        ])
+        chosen = ["--workspace", "--all-targets", "--features", ",".join(FEATURES)]
+        code, text = run(["cargo", "clippy", *chosen, "--keep-going", "--message-format=json"])
         said = {folder.name: [] for folder in sorted((ROOT / "crates").iterdir()) if folder.is_dir()}
         for line in text.splitlines():
             if not line.startswith("{"):
@@ -513,6 +570,27 @@ def clippy(files):
     return Part("clippy", files.key("crates/", "Cargo", "clippy"), work)
 
 
+def site():
+    """Builds the site, looks at its pages, and opens them in a browser."""
+    if not shutil.which("typst"):
+        return {"(all)": "left out: `typst` isn't installed"}
+    code, text = run(["node", "site/build.mjs", "--data", "--mosaic", MOSAIC])
+    if code != 0:
+        return {"build": f"ended with {code}:\n{end_of(text)}"}
+    cases = {"build": "ok"}
+    code, text = run(["node", "site/check.mjs"])
+    for line in text.splitlines():
+        if found := re.match(r"(\S+\.(?:html|css|js)): (.+)$", line):
+            # Sizes change with each state, so the number isn't part of the name.
+            cases[f"{found[1]}: {re.sub(r'[0-9]+ bytes', 'too much', found[2])}"] = found[2]
+    if code and len(cases) == 1:
+        cases["check"] = f"ended with {code}:\n{end_of(text)}"
+    if wrong := packages_of_node(ROOT / "site"):
+        return {**cases, "in a browser": f"left out: {wrong}"}
+    test = ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "test/*.test.mjs"]
+    return {**cases, **read_tap(*run(test, ROOT / "site", {"BROWSERS": "chromium"}))}
+
+
 def others(files):
     python = sys.executable
     yield format_of_rust(files)
@@ -523,18 +601,45 @@ def others(files):
     yield pages("skills", files, [python, "skills/check.py", "--mosaic", MOSAIC], "skills")
 
     def typst():
-        return None if subprocess.run([python, "-c", "import typst"], capture_output=True).returncode == 0 else "`pip install typst`"
+        found = subprocess.run([python, "-c", "import typst"], capture_output=True).returncode == 0
+        return None if found else "the package `typst` of Python isn't installed"
 
-    yield script("specification", files, ["make", "-C", "spec", "check", f"PYTHON={python}"], gap=typst)
-    yield node("editors", files, "editors", ["npm", "run", "build"], ["npm", "test"])
+    grammar = [python, "check_grammar.py"]
+    yield commands("specification", files, "spec", {
+        "grammar": grammar,
+        "grammar of the scenarios": [*grammar, *sorted((ROOT / "spec/model/scenarios").glob("*.mos"))],
+        "turns": [python, "model/check_turns.py"],
+        "layout": [python, "model/check_layout.py"],
+        "properties": [python, "properties.py", "--check"],
+        "diagnostics": [python, "diagnostics.py", "--check"],
+    })
+    yield commands("text of the specification", files, "spec", {
+        "build": [python, "build.py", "--check", "--output", KEPT / "specification.pdf"],
+    }, typst)
+    # These come first, because `npm run build` would write anew what is out of date.
+    yield commands("files of the editors", files, "editors", {
+        name: ["node", name, "--check"]
+        for name in ("textmate/build.mjs", "sublime/build.mjs", "tree-sitter-mosaic/scripts/port-queries.mjs")
+    })
+    test = ["node", "--test", "--test-reporter=tap"]
+    server = {"MOSAIC_PROGRAM": str(MOSAIC), "MOSAIC": str(MOSAIC)}
+    yield node("editors: tree-sitter", files, "editors", ["npm", "test", "--workspace", "tree-sitter-mosaic"])
+    yield node(
+        "editors: vscode", files, "editors", [*test, "vscode/test/*.test.mjs"], server,
+        [["npm", "run", "check", "--workspace", "vscode"], ["npm", "run", "build", "--workspace", "vscode"]],
+    )
+    yield node("editors: others", files, "editors", [*test, "{textmate,sublime,highlightjs,prism,neovim}/**/*.test.mjs"])
     yield script("runtime in C", files, [python, "crates/mosaic_c/runtime/tests/run.py"])
     yield script("notices", files, [python, "crates/mosaic_rt/tools/notices.py", "--check"])
     yield node("runtime in browsers", files, "bench/web", ["node", ROOT / "crates/mosaic_js/runtime/tests/run.mjs"])
-    yield node("client of the server for agents", files, "crates/mosaic_mcp/tests/client", ["npm", "test"], more={"MOSAIC": str(MOSAIC)})
+    yield node(
+        "benchmark in browsers", files, "bench/web", ["node", "run.mjs", "--only", "size,check", "--out", KEPT / "benchmark"],
+        before=[["node", ROOT / "crates/mosaic_js/runtime/build.mjs"]],
+    )
+    yield node("client of the server for agents", files, "crates/mosaic_mcp/tests/client", [*test, "client.test.mjs"], server)
     yield script("css", files, ["node", "tests/css/compare.js"])
     yield script("css of other views", files, ["node", "tests/css/other-views.js"])
-    site = ["node", "build.mjs", "--data", "--mosaic", MOSAIC], ["node", "check.mjs"], ["npm", "test"]
-    yield node("site", files, "site", *site, more={"BROWSERS": "chromium"})
+    yield Part("site", files.key(), site)
 
 
 # What comes out

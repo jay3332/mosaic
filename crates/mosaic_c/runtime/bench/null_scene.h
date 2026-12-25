@@ -6,7 +6,9 @@ uint32_t mos_node_layer(mos_node node, mos_style *style) { return MOS_UNUSED(nod
 void mos_node_move(mos_node node, mos_node before) { MOS_UNUSED(node), MOS_UNUSED(before), operations++; }
 void mos_node_remove(mos_node node) { MOS_UNUSED(node), operations++; }
 void mos_node_splice(mos_node node, uint32_t at, uint32_t taken, uint32_t put) { MOS_UNUSED(node), MOS_UNUSED(at), MOS_UNUSED(taken), MOS_UNUSED(put), operations++; }
+void mos_node_exist(mos_node node, uint32_t from, uint32_t to) { MOS_UNUSED(node), MOS_UNUSED(from), MOS_UNUSED(to), operations++; }
 void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, void *cx) { MOS_UNUSED(node), MOS_UNUSED(handlers), MOS_UNUSED(count), MOS_UNUSED(cx), operations++; }
+void mos_node_gesture(mos_node node, const mos_handler *handlers, uint32_t count, void *cx) { MOS_UNUSED(node), MOS_UNUSED(handlers), MOS_UNUSED(count), MOS_UNUSED(cx), operations++; }
 void mos_set_str(mos_node node, uint32_t slot, mos_str given) { MOS_UNUSED(node), MOS_UNUSED(slot), operations++, mos_str_drop(given); }
 void mos_set_bool(mos_node node, uint32_t slot, bool value) { MOS_UNUSED(node), MOS_UNUSED(slot), MOS_UNUSED(value), operations++; }
 void mos_warned(const char *code, const char *message, const char *file, uint32_t line) { MOS_UNUSED(code), MOS_UNUSED(message), MOS_UNUSED(file), MOS_UNUSED(line); }

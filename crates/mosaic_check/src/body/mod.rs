@@ -30,6 +30,7 @@ mod items;
 mod kernel;
 mod lambda;
 mod looks;
+mod meant;
 mod members;
 mod mismatch;
 mod moments;
@@ -40,6 +41,7 @@ mod optional;
 mod pattern;
 mod place;
 mod position;
+mod private;
 mod proof;
 mod range;
 mod simple;
@@ -52,6 +54,7 @@ mod text;
 mod type_args;
 mod type_call;
 mod unused;
+mod vectors;
 mod view;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol, define_index};
@@ -288,6 +291,8 @@ pub(crate) struct Body<'c, 'a> {
     contexts: Vec<(ContextId, VarId)>,
     /// The code belongs to a test, which has this after `with`.
     test: Option<test::InTest>,
+    /// An entry after a `with` stands for nothing, which was reported.
+    is_with_unclear: bool,
     /// The code belongs to a route with these names.
     route: Option<view::InRoute>,
     /// This is the value of a constant, context or token.
@@ -304,6 +309,8 @@ pub(crate) struct Body<'c, 'a> {
     task_ok: bool,
     /// Where an `await` or `spawn` starts that is a statement.
     statement: Option<u32>,
+    /// In `!a == b`, the places of `!a` and of all of it: `!` is done first.
+    not_first: Option<(Span, Span)>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
@@ -356,6 +363,7 @@ impl<'c, 'a> Body<'c, 'a> {
             default_of: None,
             contexts: Vec::new(),
             test: None,
+            is_with_unclear: false,
             route: None,
             stating: None,
             is_constant: false,
@@ -364,6 +372,7 @@ impl<'c, 'a> Body<'c, 'a> {
             unknown: Set::default(),
             task_ok: false,
             statement: None,
+            not_first: None,
             passing: None,
             implied: None,
             quiet_implied: false,
@@ -860,7 +869,10 @@ impl<'a> Body<'_, 'a> {
         if expr.ty == TypeTable::NEVER || matches!(ret, TypeTable::VOID | TypeTable::ERROR) {
             return expr;
         }
-        self.missing_return(block, &expr, ret, name);
+        // What can't be read may be the `return`, as in `throw error`.
+        if !self.c.broken.is_inside(block.span) {
+            self.missing_return(block, &expr, ret, name);
+        }
         Expr {
             ty: TypeTable::NEVER,
             ..expr

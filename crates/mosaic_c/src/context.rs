@@ -86,6 +86,8 @@ pub struct Cx<'p> {
     pub options: &'p Options,
     /// Types in C.
     pub layouts: Layouts,
+    /// Every name that is taken.
+    pub(crate) names: Names,
     /// Types that stand in JSON in a way of their own.
     pub json_forms: mosaic_ir::json::JsonForms,
     /// Names of functions.
@@ -114,9 +116,13 @@ pub struct Cx<'p> {
 
 /// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
 const MADE: &[&str] = &[
+    "answer",
+    "arrange",
+    "ask",
     "at",
     "call",
     "called",
+    "cells",
     "change",
     "close",
     "concat",
@@ -125,7 +131,10 @@ const MADE: &[&str] = &[
     "cut",
     "data",
     "decode",
+    "disappear",
     "done",
+    "dress",
+    "dress_cx",
     "drop",
     "drop_all",
     "drop_at",
@@ -137,9 +146,12 @@ const MADE: &[&str] = &[
     "entry",
     "eq",
     "eq_at",
+    "events",
+    "fetch",
     "find",
     "free",
     "get",
+    "global",
     "hash",
     "hash_at",
     "insert",
@@ -151,20 +163,32 @@ const MADE: &[&str] = &[
     "keep_some",
     "keys",
     "kind",
+    "leave",
     "list",
+    "loading",
+    "made",
+    "make",
+    "mounted",
     "names",
     "new",
+    "nodes",
+    "on",
     "op_kind",
     "open",
     "order",
     "own",
     "pack",
+    "paint",
+    "props",
+    "provided",
     "push",
     "put",
     "read",
     "read_key",
     "remove",
+    "resized",
     "result",
+    "rules",
     "same",
     "same_at",
     "same_key",
@@ -174,9 +198,21 @@ const MADE: &[&str] = &[
     "show",
     "slice",
     "some_type",
+    "spread",
+    "start",
+    "tell",
+    "theme",
+    "tokens",
+    "told",
     "type",
     "unpack",
+    "update",
+    "use",
+    "value",
     "values",
+    "view",
+    "visit",
+    "watch",
     "write",
     "write_key",
 ];
@@ -185,7 +221,7 @@ impl<'p> Cx<'p> {
     /// Looks at a program that went through [`mosaic_ir::mono`] and [`mosaic_ir::opt`].
     pub fn new(program: &'p Program, sources: &'p SourceMap, options: &'p Options) -> Self {
         // Four that need nothing of each other, and take most of the time for large programs.
-        let (proofs, calls, effects, services, (layouts, funcs, globals)) =
+        let (proofs, calls, effects, services, (layouts, funcs, globals, names)) =
             std::thread::scope(|scope| {
                 let proofs = beside(scope, || Known::of(program, !options.develop));
                 let calls = beside(scope, || Calls::of(program));
@@ -199,7 +235,7 @@ impl<'p> Cx<'p> {
                     .map(|g| names.unique(func_name(g.name.as_str())))
                     .collect();
                 let (effects, services) = effects();
-                let named = (layouts, funcs, globals);
+                let named = (layouts, funcs, globals, names);
                 (proofs(), calls(), effects, services, named)
             });
         let analysis = Analysis::of(
@@ -218,6 +254,7 @@ impl<'p> Cx<'p> {
             options,
             json_forms: mosaic_ir::json::JsonForms::of(program),
             layouts,
+            names,
             funcs,
             globals,
             calls,
@@ -244,7 +281,7 @@ impl<'p> Cx<'p> {
 
     /// Whether a function gets the instance of the component or service that it belongs to.
     pub fn has_instance(&self, func: FuncId) -> bool {
-        self.services.has_instance(&self.program.funcs[func])
+        self.services.has_instance(func)
     }
 
     /// Whether a function is the built-in one with this name.

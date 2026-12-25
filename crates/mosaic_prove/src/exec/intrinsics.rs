@@ -476,7 +476,8 @@ impl Machine<'_> {
                     }
                     parts.push(self.text(item));
                 }
-                (Value::Str(Text::joined(parts)), None)
+                let text = self.one_of_few(Text::joined(parts));
+                (Value::Str(text), None)
             }
             _ => return None,
         })
