@@ -68,7 +68,7 @@ export component App {
 
 `titles[0]` is the first item, because counting begins at 0. If there is none, the program stops. `titles.first` and `titles.get(0)` are careful: they give *maybe* a title.
 
-A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once.
+A **map** finds things by a key, `["Emma": 474, "Dune": 612]`, and a **set** has everything only once. Two sets can be put together with `union`, and `mine.minus(yours)` is what only the first one has.
 
 ## Maybe
 

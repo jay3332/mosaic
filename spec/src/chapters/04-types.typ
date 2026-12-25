@@ -375,6 +375,7 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`s.contains(v)`], [whether $v$ is in the set],
   [`s.insert(v)` `s.remove(v)`], [adds or takes out $v$; `true` if this changed the set],
   [`s.to_list()`], [the items as a list, in order],
+  [`Map.from(ps)`], [the map made by adding the pairs of a list from first to last],
 )
 
 *Positions.* `i`, `a` and `b` in `xs[i]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.

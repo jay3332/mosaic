@@ -86,7 +86,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `Color` | sRGB with alpha, 8 bits per channel, built with `oklch(l, c, h)`, `rgb(r, g, b)`, `#rrggbb` |
 | `T?` | optional: `none` or a value |
 | `Result<T, E>` | `.ok(T)` or `.error(E)` |
-| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `[1, 2]`, `["a": 1]`; a list literal where a `Set` is expected makes a set. `Map` and `Set` iterate in insertion order |
+| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `[1, 2]`, `["a": 1]`; a list literal where a `Set` is expected makes a set. `Map` and `Set` iterate in insertion order, which `==` ignores |
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
