@@ -58,7 +58,8 @@ impl Gen {
     /// view of the app.
     pub(super) fn add_scenes(&mut self, count: usize) -> (Vec<String>, Vec<String>, Vec<Action>) {
         /// Each with whether it is only about sizes.
-        const KINDS: &[(fn(&mut Gen, &str) -> Scene, bool)] = &[
+        type Kind = (fn(&mut Gen, &str) -> Scene, bool);
+        const KINDS: &[Kind] = &[
             (Gen::boxes, true),
             (Gen::boxes, true),
             (Gen::own_layout, true),
@@ -669,6 +670,12 @@ impl Gen {
         } else {
             (" ${p.clicks}", ("pointer_up(_)", ""))
         };
+        // Positions of the interpreter have less digits than those of a page.
+        let moved = if self.set.measures {
+            " ${d.phase.name} ${d.offset.x}"
+        } else {
+            " ${d.phase.name} ${(d.offset.x / 1px).round()}"
+        };
         let mut say = |view: &str| {
             let mut all = Vec::new();
             for (event, with) in [
@@ -676,7 +683,7 @@ impl Gen {
                 up,
                 ("pointer_cancel(_)", ""),
                 ("hover(inside)", " $inside"),
-                ("drag(d)", " ${d.phase.name} ${d.offset.x}"),
+                ("drag(d)", moved),
                 ("double_click(_)", ""),
             ] {
                 if self.chance(45) {
@@ -701,7 +708,8 @@ impl Gen {
                 0 => format!("view.by_id(\"{inner}\").hover()"),
                 1 => format!("view.by_id(\"{inner}\").double_click()"),
                 2 => format!("view.find(.button, \"{off}\").click()"),
-                3 => format!("view.by_id(\"{outer}\").click()"),
+                // What is at its middle depends on sizes.
+                3 if self.set.measures => format!("view.by_id(\"{outer}\").click()"),
                 _ => format!(
                     "view.by_id(\"{inner}\").drag(by: Point({}px, 0px))",
                     5 * self.rng.range(-20, 20)
