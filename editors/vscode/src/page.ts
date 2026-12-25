@@ -66,7 +66,7 @@ export function page({ script, style, module, all }: Sources, nonce: string): st
   <div id="over"></div>
 </main>
 <footer>
-  <p id="played" hidden></p>
+  <p id="around" hidden></p>
   <details id="printed" hidden><summary><span></span></summary><ol tabindex="0" aria-label="What the program prints"></ol></details>
 </footer>
 <script type="module" nonce="${nonce}" src="${escape(script)}"></script>

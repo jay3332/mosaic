@@ -40,7 +40,7 @@ const high = get<HTMLInputElement>('high');
 const zoom = get('zoom');
 const colors = get<HTMLSelectElement>('colors');
 const more = get<HTMLButtonElement>('more');
-const played = get('played');
+const around = get('around');
 const printed = get<HTMLDetailsElement>('printed');
 
 let chosen: Chosen = {};
@@ -143,11 +143,9 @@ function accept(answer: Shown, of: NonNullable<typeof good>): void {
   say('nothing');
   isNew = true;
   const { lost, left_out = [], choices, stand_ins, wrong = [] } = answer;
-  sayForAWhile([
-    ...lost.map(({ name, why }) => `\`${name}\` began again: ${why}`),
-    ...left_out.map(file => `Shown without \`${file}\`, which has errors`),
-  ].join('. '));
-  sayPlayed(stand_ins);
+  sayForAWhile(lost.map(({ name, why }) => `\`${name}\` began again: ${why}`).join('. '));
+  leftOut = left_out;
+  sayAround(stand_ins);
   showParts();
   if (choices) more.hidden = !form.show(answer.component, choices, wrong, chosen);
   openChoices();
@@ -184,7 +182,7 @@ function hear(said: Said): void {
   // A place in the web that it wants to go to is only a link, with all of its address.
   const address = said.open === undefined ? undefined : webAddress(said.open);
   if (address) print([make('span', {}, 'It wants to open ', make('a', { href: address }, address))]);
-  if (said.stand_ins) sayPlayed(said.stand_ins, said.unanswered);
+  if (said.stand_ins) sayAround(said.stand_ins, said.unanswered);
 }
 
 const runAgain = () => make('button', { onclick: () => {
@@ -262,11 +260,18 @@ function sayForAWhile(words: string): void {
   if (words) isOver = setTimeout(() => say('lost'), A_WHILE);
 }
 
-function sayPlayed(standIns: NonNullable<Shown['stand_ins']> = [], unanswered: readonly string[] = []): void {
-  played.hidden = !standIns.length;
-  const text = `Stand-ins: ${standIns.map(({ service, by }) => `${service} (${by ?? 'nobody answers'})`).join(', ')}`;
-  const words = unanswered.length ? `${text}. Without an answer: ${unanswered.join(', ')}` : text;
-  if (played.textContent !== words) played.textContent = played.title = words;
+/** Files with mistakes that the component doesn't need. */
+let leftOut: readonly string[] = [];
+
+/** What is different from the real program: who plays its services, and what is missing. */
+function sayAround(standIns: NonNullable<Shown['stand_ins']> = [], unanswered: readonly string[] = []): void {
+  const words = [
+    leftOut.length && `Without ${leftOut.join(', ')}, because of errors there`,
+    standIns.length && `Stand-ins: ${standIns.map(({ service, by }) => `${service} (${by ?? 'nobody answers'})`).join(', ')}`,
+    unanswered.length && `No answer to ${unanswered.join(', ')}`,
+  ].filter(Boolean).join('. ');
+  around.hidden = !words;
+  if (around.textContent !== words) around.textContent = around.title = words;
 }
 
 /** The text has changed since the last line that was printed. */
@@ -398,11 +403,11 @@ async function markAt(place: readonly [number, number] | undefined): Promise<voi
   mark.hidden = !found;
   if (!found) return;
   const box = frame.getBoundingClientRect();
-  const around = view.getBoundingClientRect();
+  const outside = view.getBoundingClientRect();
   const factor = stage?.zoom ?? 1;
   const [x, y, width, height] = found.area;
   Object.assign(mark.style, {
-    left: `${box.left - around.left + x * factor}px`, top: `${box.top - around.top + y * factor}px`,
+    left: `${box.left - outside.left + x * factor}px`, top: `${box.top - outside.top + y * factor}px`,
     width: `${width * factor}px`, height: `${height * factor}px`,
   });
 }

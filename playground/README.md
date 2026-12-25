@@ -204,6 +204,7 @@ const answer = await stage.show(files, { dark: true });
 - **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.
 - **Keys** go to the program while it has the focus, also Tab. After Escape, the next Tab leaves it, as in the editor.
 - **`compile(files, { dev, run, component })`** makes HTML, CSS and JavaScript of a program: see [above](#compile). `show.wasm` has the generator, and `mosaic.wasm` doesn't, so ask a `Stage` and not a `Compiler`. It has a thread of its own, which begins with the first question, so the program that runs doesn't wait. If the generator stops or takes longer than 10 s, which a few large programs still cause, the answer has a `reason`, and the program goes on.
+- **For editors**: [the panel in Visual Studio Code](../editors/vscode/README.md#preview) uses the same `Stage`. With `stage: true`, `show` has stand-ins for what isn't there, takes what somebody can choose, such as `theme` and `props`, and says what there is to choose: `Showing` and `Choices` in `compiler/index.js`. `at(x, y)` gives the view at a place, with its line and its area. `zoom` is for a page that shows the program smaller than it is. And a page that can't load files as threads gives `thread` and `module` to `new Stage`.
 - `stop()` ends the program. What is loaded stays, and the next `show` begins anew.
 - `close()` takes everything away.
 

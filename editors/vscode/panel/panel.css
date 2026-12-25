@@ -105,8 +105,8 @@ header { display: flex; flex: none; flex-wrap: wrap; gap: 2px 12px; padding: 4px
 :is(.line, #empty) button:not(.words):hover { background: var(--vscode-button-secondaryHoverBackground); }
 
 footer { flex: none; color: var(--vscode-descriptionForeground); }
-#played, #printed { margin: 0; border-top: 1px solid var(--line); }
-#played, summary { padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#around, #printed { margin: 0; border-top: 1px solid var(--line); }
+#around, summary { padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 summary { display: flex; gap: 4px; cursor: pointer; }
 summary::before { flex: none; width: 1em; content: '›'; text-align: center; }
 [open] > summary::before { rotate: 90deg; }
