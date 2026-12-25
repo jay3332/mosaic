@@ -11,7 +11,7 @@ func demo() -> string {
   names.push("Cleo")
   for i in names.indices { names[i] = names[i].upper() }   // `for name in names` gives copies
   let age = ages["Ana"] ?? 0             // a map gives an optional
-  let first = names.get(9) ?? "nobody"   // names[9] would stop the program
+  let first = names.get(9) ?? "nobody"   // names[9] would stop the program. Any whole number type is an index
   let point = (3, "three")               // tuple: point.0, point.1
   return "$first is not ${age + 1}, and ${point.1} costs \$5"
 }
@@ -21,7 +21,7 @@ func demo() -> string {
 |---|---|
 | `int` (32 bits, overflow stops the program), `int64`, `float` | `42`, `1_000_000`, `2.5` |
 | `string`, `char`, `bool` | `"a $name and ${a + b}"`, `'x'`, `true` |
-| `px`, `Ratio`, `fr`, `deg`, `Duration` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min` |
+| `px`, `Ratio`, `fr`, `deg`, `Duration`, `ByteSize` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min`, `4kb`, `0kb` (`0b…` begins a binary number) |
 | `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")` |
 | `T?` | `none`, or any `T` |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
@@ -67,9 +67,12 @@ func first_even(numbers: List<int>) -> int? {
 
 - One statement per line, or `;` between them.
 - `1..5` includes 5, `0..<n` doesn't include `n`. `for (i, x) in xs.enumerated()`, `for (key, value) in map`.
-- Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`.
+- Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`. A pair is one value: `xs.enumerated().map(p => "${p.0}: ${p.1}")`.
+- A lambda has its own copies of the `var`s around it. What it changes for good is a `state`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
-- `text?.count` is `none` when `text` is. `value?` at the end of an expression returns early with the `none` or the error.
+- Angles are `deg`: `angle.sin()`, `dy.atan2(dx)`. `angle.radians()` and `deg.radians(x)` are for numbers of radians.
+- An `if` that gives a value has an `else`, also for a `T?` or a `View?`: `else { none }`.
+- `text?.count` is `none` when `text` is. `page?.count += 1` and `page?.lines.push(x)` change what is in an optional, or in an entry of a map as in `pages[id]?.count += 1`, and do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
 - `.value` of a `Result` is what is in `ok`, or `none`.
 - A value that needs several statements: `run(() => { … return x })`.
 - List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.
@@ -101,7 +104,6 @@ func describe(step: Step, track: Track) -> string = match step {
 - Make one with `Track(id: 1, title: "Intro")`, and a changed copy with `track.with(title: "Outro")`.
 - Write `.done` where the type is known, `Step.done` elsewhere. `step is .payment` tests a case, and `if let .payment(card) = step { … }` takes it apart.
 - A line that begins with a dot goes on with the line above. At the end of a block write `return .ball(size)`, or `Shape.ball(size)` where the block is a value.
-- What is in an optional can't be changed in place, also not with `?.`. Take it out, change it and put it back: `if let now = page { var next = now; next.turn(); page = next }`.
 - `match` must cover every case.
 - `match` on an optional enum uses the plain cases and `none`: `case top => …`, `case none => …`.
 - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.

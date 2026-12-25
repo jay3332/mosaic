@@ -53,7 +53,9 @@ fn measure(cells: &Cells, cluster: &[Char]) -> (u32, usize) {
     let regional = base.grapheme() == gcb::REGIONAL_INDICATOR;
     for (n, c) in cluster.iter().enumerate() {
         let code = c.code();
-        if !cells.joins && (code == JOINER && picture || code == AS_EMOJI || SKIN.contains(&code)) {
+        // The first one is always sent, whatever it is.
+        let ends = code == JOINER && picture || code == AS_EMOJI || SKIN.contains(&code);
+        if !cells.joins && n > 0 && ends {
             return (width.clamp(1, 2), n);
         }
         if cells.joins && picture && (code == JOINER || code == AS_EMOJI) {
@@ -290,6 +292,39 @@ mod tests {
         assert_eq!(all("❤\u{FE0F}!", false), ["0❤", "1!"]);
         assert_eq!(all("a🇩🇪b", true), ["0a", "1🇩🇪", "3b"]);
         assert_eq!(all("a🇩🇪b", false), ["0a", "1D", "2E", "3b"]);
+    }
+
+    /// What changes the character before it can also stand alone, at the start or after a sign that isn't shown.
+    #[test]
+    fn clusters_without_a_first_character() {
+        for joins in [true, false] {
+            for text in [
+                "\u{FE0F}\u{301}א",
+                "\u{1F3FB}\u{FE0F}א",
+                "\u{200D}\u{FE0F}א",
+                "a\u{202E}\u{1F3FB}\u{301}ب",
+            ] {
+                assert!(!cells(text, Cells { joins, ..CELLS }).is_empty(), "{text}");
+            }
+            assert_eq!(width("\u{1F3FB}\u{301}א", joins), 3.0);
+            assert_eq!(width("\u{FE0F}\u{301}א", joins), 1.0);
+        }
+    }
+
+    /// A text can't tell the terminal to do anything.
+    #[test]
+    fn no_commands_get_through() {
+        let all: String = (0..0xA0u32).filter_map(char::from_u32).collect();
+        for joins in [true, false] {
+            for text in [&*all, "\u{1B}[2J", "a\u{9B}31mא\u{7}"] {
+                let shown = cells(text, Cells { joins, ..CELLS });
+                let bad = |c: char| c.is_control();
+                assert!(
+                    !shown.iter().any(|(_, text)| text.contains(bad)),
+                    "{shown:?}"
+                );
+            }
+        }
     }
 
     #[test]

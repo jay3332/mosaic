@@ -482,6 +482,103 @@ fn templates_and_settings_are_known() {
 }
 
 #[test]
+fn apps_and_explorations_have_their_own_names() {
+    first_is(&[
+        ("app A {\n  win‸\n}", "window"),
+        ("app A {\n  ti‸\n}", "title"),
+        (
+            "kernel f(a: int) -> int {\n  reference = a\n  impl ‸\n}",
+            "simd",
+        ),
+        (
+            "kernel f(a: int) -> int {\n  reference = a\n  ver‸\n}",
+            "verify",
+        ),
+        (
+            "kernel f(a: int) -> int {\n  reference = a\n  verify e‸\n}",
+            "exhaustive",
+        ),
+        ("app A { targets { ‸ } }", "web"),
+        ("app A { targets { web, t‸ } }", "terminal"),
+        ("component B { }\napp A { window Main(‸) { B() } }", "title"),
+        (
+            "component B { }\napp A { window Main(title: \"a\", ‸) { B() } }",
+            "width",
+        ),
+        (
+            "component B { }\napp A { window Main(title: \"a\") { ‸ } }",
+            "B",
+        ),
+        ("component B { }\napp A { route \"/\" => ‸ }", "B"),
+        (
+            "theme Night { color { accent = .black } }\napp A { theme = ‸ }",
+            "Night",
+        ),
+        ("app A { optimize = ‸ }", ".balanced"),
+        (
+            "component B { }\nexplore B {\n  vary da‸ in [true]\n}",
+            "dark",
+        ),
+        ("component B { }\nexplore B {\n  judge ‸\n}", "contrast"),
+        (
+            "component B { }\nexplore B {\n  judge contrast && b‸\n}",
+            "balance",
+        ),
+    ]);
+    let mut editor = Editor::new();
+    let list = editor.complete("app A { targets { web, ‸ } }");
+    assert!(!list.has("web") && list.has("linux"));
+    // An app is no value.
+    let list = editor.complete("component B { }\napp Shop { route \"/\" => ‸ }");
+    assert!(!list.has("Shop"));
+}
+
+#[test]
+fn tests_know_what_they_test() {
+    first_is(&[
+        ("test \"a\" w‸ { }", "with"),
+        (
+            "test \"a\" {\n  let clock = TestClock()\n  clock.ad‸\n}",
+            "advance",
+        ),
+        (
+            "component B { }\ntest \"a\" {\n  let view = re‸\n}",
+            "render",
+        ),
+        (
+            "component B { }\ntest \"a\" {\n  let view = render B() ‸\n}",
+            "with",
+        ),
+        (
+            "component B { }\ntest \"a\" {\n  let view = render B() with { clock } ‸\n}",
+            "at",
+        ),
+        ("component A {\n  spec {\n    assert fo‸\n  }\n}", "forall"),
+        (
+            "component A {\n  spec {\n    budget self.memory <= 1mb o‸\n  }\n}",
+            "on",
+        ),
+        ("const count = 3\ntest \"a\" { expect cou‸ }", "count"),
+        ("component B { }\ntest \"a\" { let view = render ‸ }", "B"),
+        (
+            "component B { }\ntest \"a\" {\n  let view = render B()\n  view.te‸\n}",
+            "text",
+        ),
+        (
+            "component B { }\ntest \"a\" {\n  let view = render B()\n  exp‸\n}",
+            "expect",
+        ),
+        (
+            "component B { consume clock }\ntest \"a\" { let view = render B() with { clo‸ } }",
+            "clock",
+        ),
+    ]);
+    let mut editor = Editor::new();
+    let list = editor.complete("component B { }\ntest \"a\" { let view = render ‸ }");
+    assert!(!list.has("none") && !list.has("count"));
+}
+
+#[test]
 fn a_trigger_asks_only_where_little_fits() {
     let mut editor = Editor::new();
     let list = editor.complete_after("func f() { let a = ‸ }", Some(" "));

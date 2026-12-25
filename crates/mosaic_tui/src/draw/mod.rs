@@ -29,7 +29,11 @@ pub(crate) struct Look {
     pub fg: u32,
     /// What is behind them.
     pub bg: u32,
+    /// What the program made its colors for.
+    pub surface: u32,
     pub depth: Depth,
+    /// It takes what a person sees as one character as one.
+    pub joins: bool,
 }
 
 /// The number of the layer that the window itself is.

@@ -246,6 +246,19 @@ mod tests {
         );
     }
 
+    /// GNU Screen shows strings that it doesn't know as letters, but tmux calls itself the same.
+    #[test]
+    fn strings_go_to_those_that_take_them() {
+        let takes = |vars: &[(&str, &str)]| guess(vars).unwrap().takes_strings;
+        assert!(takes(&[("TERM", "xterm-256color")]));
+        assert!(takes(&[("TERM", "tmux-256color")]));
+        assert!(!takes(&[("TERM", "screen.xterm-256color")]));
+        assert!(takes(&[
+            ("TERM", "screen"),
+            ("TMUX", "/tmp/tmux-0/default,1,0")
+        ]));
+    }
+
     #[test]
     fn learns() {
         let mut c = guess(&[("TERM", "xterm-256color"), ("COLORFGBG", "0;15")]).unwrap();

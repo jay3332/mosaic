@@ -1,9 +1,10 @@
 //! What people see. The first tests are those of the original, with their names.
 
 import fakes.{FakeGitHub, Memory, credentials}
-import home.{Home}
+import home.{Frame, Home}
 import pages.{Settings}
 import small.engine.{SmallSqlite}
+import sqlite.{sqlite}
 
 const gist = "e012594111ce51f91590c4737e41a046"
 
@@ -16,7 +17,7 @@ service At for router {
 test "new database" {
   let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
   expect view.text.contains("new.db")
-  expect view.by_id("keys").value == ""
+  expect view.by_id("code").label == ""
   expect view.find(.button, label: "run").disabled
   expect view.text.contains("demo database")
   expect !view.has(.table)
@@ -48,7 +49,7 @@ test "execute selection" {
 test "load demo" {
   let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
   view.find(.button, label: "demo database").click()
-  expect view.text.contains("select * from employees limit 10")
+  expect view.by_id("code").label == "select * from employees limit 10"
   expect view.text.contains("10 rows")
   expect view.find(.table).text.contains("Diane")
 }
@@ -63,7 +64,7 @@ test "load url" {
 test "load invalid url" {
   let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#whatever") }
   expect view.text.contains("Failed to load database from URL whatever")
-  expect view.by_id("keys").value == ""
+  expect view.by_id("code").label == ""
   expect !view.has(.table)
 }
 
@@ -75,7 +76,7 @@ test "load gist" {
     router: At("/#gist:$gist"),
   }
   expect view.text.contains("employees.en.db")
-  expect view.by_id("keys").value.starts_with("select name, city")
+  expect view.by_id("code").label.starts_with("select name, city")
   expect view.find(.table).text.contains("Henry")
 }
 
@@ -136,6 +137,7 @@ test "update snippet" {
   // Nothing has changed, so nothing is sent.
   view.find(.button, label: "share").click()
   expect http.sent.count == 1
+  view.by_id("code").click()
   view.shortcut("a")
   view.type("select 'updated'")
   view.find(.button, label: "share").click()
@@ -185,7 +187,9 @@ test "a gist of somebody else is saved as a new one" {
 }
 
 test "an error is one line, and takes the result away" {
-  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#demo.db") }
+  // Control and Enter reach the frame, which is around all screens.
+  let view =
+    render Frame { Home() } with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#demo.db") }
   view.shortcut("a")
   view.type("selec 1")
   view.press(.enter, modifiers: Modifiers(control: true))
@@ -198,11 +202,27 @@ test "Tab writes two spaces, and Control and arrows go by words" {
   view.type("a b")
   view.press(.left, modifiers: Modifiers(control: true))
   view.press(.tab)
-  expect view.by_id("keys").value == "a   b"
+  expect view.by_id("code").label == "a   b"
+}
+
+test "what is in the editor is read aloud" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
+  view.type("select 1")
+  expect view.spoken.contains("SQL, text field") && view.spoken.contains("select 1")
+}
+
+test "shortcuts work when the button that was pressed has gone" {
+  let view =
+    render Frame { Home() } with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#demo.db") }
+  view.find(.button, label: "tables").click()
+  view.find(.button, label: "employees").click()
+  expect !view.has(.button, label: "employees")
+  view.shortcut("/")
+  expect view.has(.button, label: "employees")
 }
 
 test "a phone has the same commands in a menu" {
-  let view = render Home() at (390px, 700px) with { sqlite: SmallSqlite(), storage: Memory() }
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() } at (390px, 700px)
   expect !view.has(.button, label: "open file")
   view.find(.button, label: "More").click()
   expect view.has(.menu_item, label: "Open file")

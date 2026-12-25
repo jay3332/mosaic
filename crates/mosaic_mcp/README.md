@@ -1,0 +1,74 @@
+# mosaic_mcp
+
+The server of Mosaic for coding agents, which they start with `mosaic mcp`, and the guides that they read, which `mosaic skills` shows and
+installs. What both do is described in [`docs/design/tools.md`](../../docs/design/tools.md).
+
+```rust
+// Serves the agent that has started this program, over standard input and output.
+let project = mosaic_mcp::Project::new(".".as_ref())?;
+mosaic_mcp::run(project)?;
+```
+
+`serve(input, output, project)` does the same with any other pair of streams, which is what the tests use, and `serve_http(&listener, project)`
+over HTTP.
+
+## Setting it up
+
+Most agents take these lines, each in a file of its own, such as `.mcp.json` in the project:
+
+```json
+{ "mcpServers": { "mosaic": { "command": "mosaic", "args": ["mcp"] } } }
+```
+
+Agents that don't start their servers in the project need its folder after `mcp`. `mosaic mcp --http 8000` is for those that can only
+connect to an address, and prints it.
+
+## Parts
+
+| Module | Has |
+|---|---|
+| `protocol` | Messages, and the two ways in which clients say which revision they speak |
+| `server` | What each request gives, and the thread that does the work of the tools |
+| `stdio`, `http` | How messages come and go |
+| `tools` | The tools: descriptions, parameters, and which function of `mosaic_tools` does it |
+| `problems` | What `check` answers |
+| `project` | Open packages, and the folder that nothing leaves |
+| `skills` | The guides in `skills/`, which `build.rs` puts into the program |
+| `install` | Copies of them in the folders of agents |
+
+## How it works
+
+**The protocol** is that of July 2026 (`2026-07-28`), in which every request stands for itself, and the extension of it for skills. Clients
+that begin with `initialize` get the revision of 2025-11-25, 2025-06-18 or 2024-11-05. No request needs anything that another one has left
+behind, so both kinds go through the same code.
+
+**One thread does the work of all tools**, one call after the other, because they share the packages that are open, and because `check`
+after `fix` has to see what `fix` has written. Everything else is answered at once, and calls that wait can be canceled. Four packages stay
+open. Before each call it is looked which files have changed.
+
+**Words are expensive.** The descriptions of all tools are in every request that an agent makes, so they say only what a model can't guess:
+450 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
+30 percent less. No answer has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
+
+**Nothing from outside of the project** gets into an answer. An agent often may read less than the programs that it starts, and with HTTP
+everybody on the computer can ask. So paths, links, and folders that a `mosaic.toml` names have to stay in the folder of the server;
+otherwise the call fails and says that a person can choose a wider one. The exception are packages from repositories, which are copies.
+Like `mosaic check`, a call can fetch those, and write `mosaic.lock`.
+
+**HTTP** is only for programs on the same computer: the server listens at 127.0.0.1, wants its own name in `Host`, and refuses requests from
+pages in a browser (`Origin`). It doesn't ask who somebody is, so everybody who has an account on the computer can use it while it runs.
+
+**Mistakes in calls** are answers and not errors of the protocol, because only answers reach the model, which can then correct them.
+Parameters that don't exist are such a mistake, too: who writes `limits` believes that it does something.
+
+## Adding a tool
+
+Write its function and its entry in `TOOLS`. The places for those that show something, `tree`, `render` and `try`, are the same: a tool
+gives a list of blocks, and a picture is one of them, `{"type": "image", "mimeType": "image/png", "data": "…"}`. Then run `npm run tokens`,
+and shorten the description.
+
+## Tests
+
+`cargo test -p mosaic_mcp` has the server answer whole, broken, huge and simultaneous requests over both transports, tries to get at files
+outside of the project, and installs guides into temporary folders. `tests/client` uses the official clients from npm, which stay outside
+of the repository: `npm ci && npm test`, after `cargo build -p mosaic_cli`.

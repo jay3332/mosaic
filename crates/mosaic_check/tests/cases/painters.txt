@@ -1,0 +1,147 @@
+## functions with a canvas paint, and are called with one
+func turned(canvas: Canvas, turn: deg, paint: (Canvas) -> void) {
+  canvas.save()
+  canvas.rotate(turn)
+  paint(canvas)
+  canvas.restore()
+}
+func dot(canvas: Canvas) { canvas.fill_circle(Point(10px, 10px), 10px, color.accent) }
+func ring(width: px) -> (Canvas, Size) -> void = (canvas, size) =>
+  canvas.stroke_circle(size.center, 10px, Stroke(width, color.line))
+struct Mark {
+  name: string
+  paint: (Canvas) -> void
+}
+const marks = [Mark("line", canvas => canvas.line(Point(0px, 0px), Point(9px, 9px), Stroke(1px, #000000)))]
+draw Dots(count: int, extra: ((Canvas, Size) -> void)? = none) {
+  func paint(canvas: Canvas, size: Size) {
+    for i in 0..<count {
+      turned(canvas, 30deg * i, dot)
+      turned(canvas, 10deg, c => {
+        var left = 4px
+        left += 1px * i
+        c.line(Point(0px, 0px), Point(left, 9px), Stroke(1px, color.line))
+      })
+    }
+    for mark in marks { mark.paint(canvas) }
+    ring(2px)(canvas, size)
+    if let more = extra { more(canvas, size) }
+  }
+}
+component Page {
+  Column { Dots(count: 3, extra: ring(1px)); Dots(count: 2, extra: (canvas, _) => dot(canvas)) }
+}
+
+## what paints does nothing else
+service log { state lines = 0  func more() { lines += 1 } }
+func noted(canvas: Canvas) needs { log } { log.more(); canvas.save() }
+func told(canvas: Canvas, tell: () -> void) { tell(); canvas.save() }
+func with(canvas: Canvas, paint: (Canvas) -> void) { paint(canvas) }
+draw Dot(paint_more: (Canvas) -> void) {
+  func paint(canvas: Canvas, size: Size) {
+    noted(canvas)
+    with(canvas, noted)
+    paint_more(canvas)
+  }
+}
+component Page {
+  state count = 0
+  event painted(canvas: Canvas)
+  func counted(canvas: Canvas) { count += 1; canvas.save() }
+  Column {
+    Dot(paint_more: canvas => { count += 1; canvas.save() })
+    Dot(paint_more: counted)
+    Dot(paint_more: painted)
+  }
+}
+>> effect.not_pure 3:47 `tell`: this calls a function value that can have effects, which pure code can't do
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+>> needs.missing 7:5 `noted`: `noted` needs `log`, and `paint` doesn't have it
+>>   note: layouts and drawings only know their parameters: pass the value as one
+>> effect.hidden 8:18 `noted`: `noted` has effects, and the type that is expected here is for functions without
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+>>   note: `noted` calls `log.more`
+>> effect.hidden 17:21 `canvas =>`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+>>   note: it changes a state
+>> effect.hidden 18:21 `counted`: `counted` has effects, and the type that is expected here is for functions without
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+>>   note: `counted` changes a state
+>> effect.hidden 19:21 `painted`: `painted` has effects, and the type that is expected here is for functions without
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+>>   note: it sends an event
+
+## only who has a canvas can call what paints
+func dot(canvas: Canvas) { canvas.fill_circle(Point(10px, 10px), 10px, color.accent) }
+component Page {
+  Column {
+    Button(on click => dot()) { "Dot" }
+    Button(on click => dot(Canvas())) { "Dot" }
+  }
+}
+>> call.arguments 4:28 `)`: `dot` also needs `canvas: Canvas`
+>>   1:10 `canvas`: declared here
+>> call.not_callable 5:28 `Canvas`: `Canvas` can't be called
+
+## types that aren't of painters stay what they were
+func each<T>(items: List<T>, act: (T) -> void) needs { } { for x in items { act(x) } }
+func measured(canvas: Canvas, width: (Canvas) -> px) -> px = width(canvas)
+func waits(canvas: Canvas, act: async (Canvas) -> void) { act(canvas) }
+draw Dot() {
+  func paint(canvas: Canvas, size: Size) {
+    each([canvas], c => c.save())
+    let w = measured(canvas, c => c.measure("a", font.body))
+    canvas.line(Point(0px, 0px), Point(w, 0px), Stroke(1px, color.line))
+  }
+}
+component Page {
+  state count = 0
+  Column(on appear => each([1, 2], n => { count += n })) { Dot() }
+}
+>> effect.not_pure 3:59 `act`: this calls a function value that can have effects, which pure code can't do
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+>> effect.not_pure 6:5 `each`: `each` has effects, so it can't be called in pure code
+>>   note: `each` calls a function value that can have effects
+>>   note: a `draw` only paints, and does it again whenever something that it uses has changed
+
+## a type argument doesn't make a painter of a function that can have effects
+service log { state lines = 0  func more() { lines += 1 } }
+func loud<T>() -> (T) -> void needs { log } = _ => log.more()
+func same<T>(act: (T) -> void) -> (T) -> void = act
+struct Held<T> { act: (T) -> void }
+func first<T>(items: List<T>) -> T? = items.first
+draw Dot(paint_more: (Canvas) -> void) { func paint(canvas: Canvas, size: Size) { paint_more(first([canvas]) ?? canvas) } }
+component Page {
+  consume log
+  state act: (Canvas) -> void = loud()
+  state count: (int) -> void = loud()
+  Column {
+    Dot(paint_more: act)
+    Dot(paint_more: same(canvas => canvas.save()))
+    Dot(paint_more: Held(act: (canvas: Canvas) => canvas.save()).act)
+    Button(on click => count(1)) { "Count" }
+  }
+}
+>> effect.hidden 9:33 `loud`: this gives a `(Canvas) -> void`, and `loud` doesn't promise that it has no effects
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+>> effect.hidden 13:21 `same`: this gives a `(Canvas) -> void`, and `same` doesn't promise that it has no effects
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+>> effect.hidden 14:21 `Held`: this gives a `(Canvas) -> void`, and `Held` doesn't promise that it has no effects
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
+
+## nor does a computed value
+func shout() needs { } { }
+struct Held<T> {
+  first: T
+  computed act: (T) -> void = _ => shout()
+  computed paint: (Canvas) -> void = canvas => canvas.save()
+}
+draw Dot() {
+  func paint(canvas: Canvas, size: Size) {
+    Held(canvas).act(canvas)
+    Held(1).paint(canvas)
+  }
+}
+component Page { Dot() }
+>> effect.hidden 9:18 `act`: this gives a `(Canvas) -> void`, and `act` doesn't promise that it has no effects
+>>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed

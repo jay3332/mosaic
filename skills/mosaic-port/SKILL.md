@@ -32,7 +32,7 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 - **Sizes and counts that get smaller**: look for each place that keeps a position in them, such as a cursor. Reading outside of a list stops the program.
 - **Large lists**: give a row its item and not the whole list, or every change makes all rows again.
 - **Numbers**: `a / b` of two `int`s cuts, also inside `float(a / b)`. Write `float(a) / float(b)`. Too large an `int` stops the program, so clamp what comes from people and files before you calculate with it.
-- **Angles**: `atan2`, `asin`, `acos` and `atan` give radians as a `float`. Write `y.atan2(x) * (180.0 / float.pi) * 1deg`. Don't take the advice `deg(…)`, and don't run `mosaic fix` before: it makes 1.57deg out of a right angle.
+- **Angles**: `atan2`, `asin`, `acos` and `atan` give a `deg`, so `y.atan2(x)` is what `atan2(y, x) * 180 / PI` is elsewhere. For numbers of radians there are `angle.radians()` and `deg.radians(x)`. Don't write `deg(x)` for them, which takes the number for degrees.
 - **Files**: `json.decode` fills in fields that have a default. If all have one, any object can be read as this struct, so check that the names are there.
 - **JSON from a server**: a field has the name that stands in the text. Don't follow the advice to rename `tagList` to `tag_list`, or nothing is read any more.
 - **Texts**: walk over `text.chars()`. `slice` in a loop is slow.

@@ -1,0 +1,158 @@
+//! What only code of gestures can do: `go`, and `claim()`.
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{
+    CellId, CompId, CompKind, Const, Expr, ExprKind, Place, PlaceRoot, Stmt, StmtKind, Ty,
+    TypeTable,
+};
+use mosaic_syntax::ast::Ident;
+
+use super::{Body, Ret, Want};
+use crate::comps::Sort;
+use crate::effects::EffectKind;
+
+impl<'a> Body<'_, 'a> {
+    /// The gesture around the code.
+    fn gesture(&self) -> Option<CompId> {
+        let comp = self.comp()?;
+        (self.c.comps[comp].sort == Sort::Gesture).then_some(comp)
+    }
+
+    /// Whether the code is directly in a handler of a phase.
+    pub(super) fn in_phase(&self) -> bool {
+        let is_handler = matches!(&self.frames[..], [only] if only.handler.is_some());
+        is_handler && self.gesture().is_some()
+    }
+
+    /// `go x`: the phase changes, and the handler is left.
+    pub(super) fn go(&mut self, to: Ident, span: Span, out: &mut Vec<Stmt>) {
+        let word = Span::new(span.file, span.start, span.start + 2);
+        let Some(comp) = self.gesture() else {
+            self.report(Diagnostic::error(
+                "gesture.go",
+                word,
+                "`go` changes the phase of a gesture, and this isn't in one",
+            ));
+            return;
+        };
+        if to.name == Symbol::EMPTY {
+            return;
+        }
+        let found = self.c.reach_phase(comp, to.name);
+        match found {
+            Some((_, def)) => self.c.index.refer(to.span, def),
+            None => self.c.unknown_phase(comp, to),
+        }
+        if !self.in_phase() {
+            let what = match self.frame().lambda {
+                Some(_) => "a lambda",
+                None => "a function",
+            };
+            self.report(
+                Diagnostic::error(
+                    "gesture.go",
+                    word,
+                    format!("`go` ends a handler of a phase, and this is in {what}"),
+                )
+                .note(format!(
+                    "`go {}` has to stand in the handler itself, which can also ask what a function gives",
+                    to.name
+                )),
+            );
+            return;
+        }
+        if self.frame().in_defer {
+            self.report(Diagnostic::error(
+                "defer.leaves",
+                word,
+                "code after `defer` can't leave the handler, because it is being left already",
+            ));
+            return;
+        }
+        let CompKind::Gesture { phase, .. } = self.c.program.comps[comp].kind else {
+            return;
+        };
+        let Some((number, _)) = found else {
+            return;
+        };
+        out.push(self.set_phase(phase, number, span));
+        // A key that changes the phase isn't used by that alone.
+        let answer = matches!(self.frame().ret, Ret::Known(TypeTable::BOOL));
+        let answer =
+            answer.then(|| Expr::new(ExprKind::Const(Const::Bool(false)), TypeTable::BOOL, span));
+        out.push(Stmt {
+            kind: StmtKind::Return(answer),
+            span,
+        });
+    }
+
+    fn set_phase(&mut self, phase: CellId, number: usize, span: Span) -> Stmt {
+        self.effect(EffectKind::Write(Symbol::new("phase")), span);
+        let place = Place {
+            root: PlaceRoot::Cell(phase),
+            path: Vec::new(),
+            ty: TypeTable::INT,
+        };
+        let number = ExprKind::Const(Const::Int(number as i128));
+        let number = Expr::new(number, TypeTable::INT, span);
+        Stmt {
+            kind: StmtKind::Assign(place, number),
+            span,
+        }
+    }
+
+    /// Reports an `await` in a handler of a phase.
+    pub(super) fn no_wait_in_phase(&mut self, word: Span) {
+        self.report(
+            Diagnostic::error(
+                "gesture.handler",
+                word,
+                "a handler of a phase can't wait, because the gesture goes on with the next event",
+            )
+            .note("call an `async` function without `await`: that starts a task, which can wait"),
+        );
+    }
+
+    /// `claim()`
+    pub(super) fn claims(&mut self, name: Span) {
+        if self.gesture().is_some() {
+            self.effect(EffectKind::Claim, name);
+        } else {
+            self.not_in_gesture(name);
+        }
+    }
+
+    fn not_in_gesture(&mut self, name: Span) {
+        self.report(
+            Diagnostic::error(
+                "gesture.claim",
+                name,
+                "`claim` takes a press for a gesture, and this isn't in one",
+            )
+            .note("a `gesture` has handlers that can, and `use` attaches it to a view"),
+        );
+    }
+
+    /// `claim` without a call.
+    pub(super) fn claim_as_value(&mut self, span: Span, want: Want) -> Expr {
+        if self.gesture().is_none() {
+            self.not_in_gesture(span);
+            return self.error(span);
+        }
+        let mut diagnostic = Diagnostic::error(
+            "gesture.claim",
+            span,
+            "`claim` can only be called, and isn't a value",
+        );
+        let is_action = want.is_none_or(|ty| {
+            matches!(self.c.kind(ty), Ty::Func { params, ret, .. }
+                if params.is_empty() && *ret == TypeTable::VOID)
+        });
+        if is_action {
+            let title = "call it in a lambda";
+            diagnostic = diagnostic.fix(FixStatus::Certain, title, span, "() => claim()");
+        }
+        self.report(diagnostic);
+        self.error(span)
+    }
+}

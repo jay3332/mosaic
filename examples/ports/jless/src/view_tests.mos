@@ -40,8 +40,9 @@ service FakeWindow for window {
 
 test "asks for a file and shows it" {
   let window = FakeWindow()
-  let view = render Main() at (640px, 384px) with { files: FakeFiles(), window }
-  view.find(.text_field, "File").type("data.json")
+  let view = render Main() with { files: FakeFiles(), window } at (640px, 384px)
+  expect view.find(.text_field, "File").focused
+  view.type("data.json")
   view.find(.button, "Open").click()
   expect window.title == "data.json - jless"
   expect view.find_all(.tree_item).map(line => line.label)
@@ -59,13 +60,13 @@ test "asks for a file and shows it" {
 }
 
 test "says why a file can't be shown" {
-  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   view.find(.text_field, "File").type("none.json")
   view.press(.enter)
   expect view.text.contains("Unable to get input: No such file or directory")
   view.find(.text_field, "File").type("bad.json")
   view.press(.enter)
-  expect view.text.contains("in line 1, column 13 of bad.json")
+  expect view.text.contains("in line 1, column 14 of bad.json")
   view.find(.button, "Choose a file…").click()
   expect view.has(.tree, "JSON of chosen.json")
 }

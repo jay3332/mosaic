@@ -36,6 +36,10 @@
 //! another one, as in hot reload, or comes from outside in some other way, the proofs about the new program don't hold for it.
 //! Then ask nothing. Properties of exported components, results of foreign functions and decoded values are known to come from
 //! outside.
+//!
+//! Codes and functions of a component are looked at each on its own, with what its cells can hold at any time. What a `for`, a
+//! `match` or an `if let` in a view gives a name to is known as well, but not the conditions of the views around a code: in
+//! `if n > 0 { Text("{12 / n}") }`, the division keeps its check.
 
 mod arith;
 mod calls;

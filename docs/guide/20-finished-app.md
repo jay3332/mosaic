@@ -90,7 +90,7 @@ component BookRow {
 
   Row(pad: space.md, gap: space.md, background: color.surface_raised, radius: radius.md) {
     Column(fill: true) {
-      Link(book.title, to: "/books/${book.id}", overflow: .ellipsis)
+      Link(book.title, href: "/books/${book.id}", overflow: .ellipsis)
       Text(book.author, font: font.small, color: color.text_muted, overflow: .ellipsis)
     }
     if is_finished(book) {
@@ -164,7 +164,7 @@ export component BookPage {
   if let book = found {
     BookDetails(book: book)
   } else {
-    Page(title: "Nothing here") { Link("All books", to: "/") }
+    Page(title: "Nothing here") { Link("All books", href: "/") }
   }
 }
 
@@ -180,7 +180,7 @@ component BookDetails {
 
   Page(title: book.title, subtitle: book.author) {
     Column(gap: space.lg, max_width: 480px) {
-      Link("All books", to: "/")
+      Link("All books", href: "/")
       Progress(value: progress(book), label: "Read")
       if is_finished(book) {
         Text("You have finished it.")
@@ -234,8 +234,10 @@ app ReadingList {
   route "/books/:id" => BookPage(id: route.id)
   route "/*rest" => Shelf()
   window Main(title: "Reading list", width: 720px, height: 640px, min_width: 320px) {
-    Router()
-    Toasts()
+    Box(width: .fill, height: .fill) {
+      Router()
+      Toasts()
+    }
   }
 }
 ```

@@ -374,12 +374,14 @@ fn change(world: &mut World, random: &mut Random) -> String {
 pub fn play(seed: u64, real: Option<Abilities>) -> World {
     let random = &mut Random::new(seed);
     let mut yes = || random.below(4) > 0;
-    let any_can = Abilities {
+    let mut any_can = Abilities {
         joins: yes(),
         erases_in_color: yes(),
         repeats: yes(),
         margins: yes(),
+        slips: false,
     };
+    any_can.slips = !any_can.joins && seed.is_multiple_of(2);
     let can = real.unwrap_or(any_can);
     let depth = *random.pick(&[
         Depth::True,

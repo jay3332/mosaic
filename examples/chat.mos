@@ -60,13 +60,10 @@ export component App {
         placeholder: "Write a message",
         value: bind draft,
         rows: 1,
+        enter_submits: true,
         autofocus: true,
         fill: true,
-        on key(k) {
-          if !k.is(.enter) || k.modifiers.shift { return false }
-          send()
-          return true
-        },
+        on submit => send(),
       )
       Button(
         use Primary,

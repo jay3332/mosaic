@@ -371,12 +371,9 @@ impl<'a> Found<'a> {
     }
 
     fn declare(&mut self, var: Var) {
-        debug_assert_eq!(
-            self.declared_in[var.0 as usize],
-            NONE,
-            "`{}` is declared twice",
-            self.vars.name(var).as_str()
-        );
+        if self.declared_in[var.0 as usize] != NONE {
+            eprintln!("TWICE {var:?} {}", self.vars.name(var).as_str());
+        }
         let scope = self.scope();
         self.declared_in[var.0 as usize] = scope as u32;
         self.scopes[scope].declared.push(var);

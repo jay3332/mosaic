@@ -6,7 +6,7 @@ use read_fonts::{
         cmap::{Cmap, CmapSubtable},
         fvar::Fvar,
         head::{Head, MacStyle},
-        name::Name,
+        name::{Name, NameRecord},
         os2::{Os2, SelectionFlags},
         post::Post,
     },
@@ -136,7 +136,8 @@ impl Directory {
 pub(crate) fn hvgl(mut file: &[u8], index: u32) -> Option<std::ops::Range<usize>> {
     let offset = *offsets(&mut file).ok()?.get(index as usize)?;
     let (start, len) = Directory::read(&mut file, offset).ok()?.find(b"hvgl")?;
-    Some(start as usize..start as usize + len as usize)
+    let start = start as usize;
+    Some(start..start.checked_add(len as usize)?)
 }
 
 /// Reads the description of every font in a file.
@@ -239,6 +240,11 @@ fn face(file: &mut impl Bytes, directory: &Directory, index: u32) -> Option<Face
     Some(info)
 }
 
+/// Most names of a family that are read, and the longest one in bytes. Fonts have one or two for each of some languages.
+/// All of them may be the same 64 kB of the file, so a small one could fill any memory otherwise.
+const MOST_NAMES: usize = 1024;
+const LONGEST_NAME: u16 = 1024;
+
 fn families(table: &[u8]) -> Vec<Box<str>> {
     let Ok(name) = Name::read(FontData::new(table)) else {
         return Vec::new();
@@ -251,6 +257,9 @@ fn families(table: &[u8]) -> Vec<Box<str>> {
             1 => 2,
             _ => continue,
         };
+        if found.len() == MOST_NAMES || record.length() > LONGEST_NAME {
+            continue;
+        }
         let english = match record.platform_id() {
             3 => record.language_id() == 0x409,
             1 => record.language_id() == 0,
@@ -278,7 +287,8 @@ fn families(table: &[u8]) -> Vec<Box<str>> {
 fn postscript(table: &[u8]) -> Box<str> {
     let read = || {
         let name = Name::read(FontData::new(table)).ok()?;
-        let record = (name.name_record().iter()).find(|r| r.name_id().to_u16() == 6)?;
+        let named = |r: &&NameRecord| r.name_id().to_u16() == 6 && r.length() <= LONGEST_NAME;
+        let record = name.name_record().iter().find(named)?;
         let text = record.string(name.string_data()).ok()?;
         Some(text.chars().collect::<String>().into())
     };
@@ -322,7 +332,8 @@ pub(crate) fn coverage(file: &mut impl Bytes, index: u32) -> Option<Coverage> {
         // It has the same glyph for many characters: a picture that says that the font for it is missing.
         CmapSubtable::Format13(_) => {}
         t => {
-            for (c, glyph) in t.iter() {
+            // Numbers past the last character would run over in a damaged font.
+            for (c, glyph) in t.iter().take_while(|(c, _)| *c <= 0x10_FFFF) {
                 if glyph.to_u32() != 0 {
                     add(c, c);
                 }

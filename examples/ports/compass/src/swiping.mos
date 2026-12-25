@@ -45,7 +45,7 @@ gesture Push {
   }
   when pressed {
     on pointer_move(p) {
-      let way = p.position - start
+      let way = p.position.minus(start)
       if way.x.abs() > 10px && way.x.abs() > way.y.abs() {
         claim()
         go pushing

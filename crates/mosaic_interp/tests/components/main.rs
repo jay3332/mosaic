@@ -17,29 +17,15 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 9] = [
-    // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
-    ("App", "Scroll with \"Name\" cuts off the focus ring"),
-    ("App", "Scroll with \"Overview\" cuts off the focus ring"),
-    // The buttons are in a row with `clip`.
-    (
-        "NumberField",
-        "Row stepper \"Label\" cuts off the focus ring",
-    ),
-    // The yellow of `color.warning` on a light surface.
-    ("App", "The outline of Box radio \"Ink 5\" has a contrast"),
-    ("Rating", "Icon has a contrast"),
-    // The tools of the drawing example need more than 390px.
-    ("App", "Box button \"Redo\" reaches"),
+const KNOWN: [(&str, &str); 4] = [
     // It has a hairline below it, in place of an outline.
     ("CommandPalette", "The outline of TextInput"),
-    // The program has to put a button into it.
-    (
-        "DropZone",
-        "Column region \"Drop files here\" listens to `drop`",
-    ),
     // Only one day of a calendar is reached with Tab. This one alone isn't it.
-    ("DayCell", "Box button #"),
+    ("DateCell", "Box button \"Label\" listens to `click`"),
+    // The arrow keys do the same in the field around it.
+    ("StepButton", "Box button listens to `click`"),
+    // Drawing by hand needs something to point with.
+    ("App", "Box image \"Drawing with 0 lines\" listens to"),
 ];
 
 fn compile(project: &Project) -> Rc<Program> {
@@ -78,10 +64,11 @@ fn services(program: &Program) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Whether a problem comes from showing something alone, with values that are made up: it has no content or no name, and touches the edge
-/// of the window.
+/// Whether a problem comes from showing something alone, with values that are made up: it has no content or no name, its links are words, and
+/// it touches the edge of the window.
 fn is_from_showing_alone(problem: &Problem) -> bool {
-    matches!(problem.kind, ProblemKind::Empty | ProblemKind::NoName)
+    use ProblemKind::{Empty, Link, NoName};
+    matches!(problem.kind, Empty | NoName | Link)
         || problem.message.starts_with("the window cuts off")
 }
 
@@ -112,6 +99,10 @@ fn show(project: &Project, is_wanted: &dyn Fn(&str) -> bool) -> (usize, Vec<Stri
             let platform = Box::new(Memory::default());
             let mut session = match Session::start(program.clone(), platform, setup, options()) {
                 Ok(session) => session,
+                // What takes things of any kind needs functions, which can't be made up. The tests of the library show it.
+                Err(why) if comp.name.as_str().contains('<') && why.0.contains("needs a value") => {
+                    break;
+                }
                 Err(why) => {
                     wrong.push(format!("{name}: {why}"));
                     break;

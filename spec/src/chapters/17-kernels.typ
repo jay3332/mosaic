@@ -74,6 +74,8 @@ A kernel without `impl` is an ordinary function. `verify` and `keep` then have n
 The body is pure code in Mosaic, with the same rules as the reference. It can't call the kernel itself.
 In `portable`, the parameters and the result have the types from the declaration.
 
+#error-rule("kernel.itself")[The `reference` or an `impl` of a kernel calls the kernel, directly or through other functions.]
+
 #error-rule("kernel.target")[The name after `impl` isn't in this table.]
 
 === Lanes <kernels-lanes>

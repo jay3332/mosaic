@@ -359,7 +359,8 @@ impl Checker<'_> {
             }
         }
         self.diagnostics.extend(stops.into_iter().map(|(_, d)| d));
-        self.contrasts(&all);
+        let low = self.contrasts(&all);
+        self.check_shades(&all, &low);
     }
 
     fn token_stops(

@@ -2,7 +2,7 @@
 
 use mosaic_interp::value as interp;
 use mosaic_ir::{IntTy, Program, Ty, TyId};
-use mosaic_solver::{Model, Rational};
+use mosaic_solver::{Formula, Model, Rational, Term};
 
 use crate::answer::{Input, Shown};
 use crate::exec::{Leaf, Leaves, Machine, optional_name};
@@ -61,6 +61,56 @@ impl Machine<'_> {
             }
             _ => {}
         }
+    }
+
+    /// Whether a model may say something else about a value than a run: the items of a list that was changed, or a product.
+    pub(super) fn is_guess(&mut self, value: &Value) -> bool {
+        let (mut formulas, mut terms) = (Vec::new(), Vec::new());
+        self.has_loose_items(value, DEEPEST, &mut formulas, &mut terms)
+            || self.g.cx.is_loose(&formulas, &terms)
+    }
+
+    /// Whether there is a list with items that nobody knows. Also collects the formulas and terms of the value.
+    fn has_loose_items(
+        &mut self,
+        value: &Value,
+        depth: usize,
+        formulas: &mut Vec<Formula>,
+        terms: &mut Vec<Term>,
+    ) -> bool {
+        if depth == 0 {
+            return false;
+        }
+        let parts: Vec<Value> = match self.settle(value) {
+            Value::Bool(holds) => {
+                formulas.push(holds);
+                return false;
+            }
+            Value::Num(term) => {
+                terms.push(term);
+                return false;
+            }
+            Value::List(List::Unknown(list)) => {
+                terms.push(list.count.clone());
+                return list.loose.is_some();
+            }
+            Value::Cases(cases) => {
+                formulas.extend(cases.iter().map(|case| case.when.clone()));
+                cases.iter().flat_map(|case| case.parts.clone()).collect()
+            }
+            Value::Parts(parts) | Value::List(List::Known(parts)) => parts.to_vec(),
+            Value::Map(entries) => entries
+                .iter()
+                .flat_map(|(k, v)| [k.clone(), v.clone()])
+                .collect(),
+            Value::Either(both) => {
+                formulas.push(both.when.clone());
+                vec![both.then.clone(), both.otherwise.clone()]
+            }
+            _ => return false,
+        };
+        let mut parts = parts.iter();
+        parts.any(|part| self.has_loose_items(part, depth - 1, formulas, terms))
     }
 
     /// What a value is in a model.

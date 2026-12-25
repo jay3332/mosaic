@@ -3,7 +3,7 @@
 import itinerary.{itinerary}
 import languages.{texts}
 import models.{Destination, Itinerary}
-import pieces.{Loaded, Margins, OnPicture, Page, SearchBar, TagChip, TopLine, narrow, shade}
+import pieces.{Loaded, Margins, OnPicture, Page, SearchBar, TagChip, TopLine, narrow}
 import places.{go, go_up}
 import scenery.{Picture, scene_of}
 import texts.{Texts}
@@ -68,6 +68,12 @@ export func summary(plan: Itinerary, texts: Texts) -> string {
   return "$continent - ${texts.date_range(dates)} - ${texts.guests(plan.guests)}"
 }
 
+/// Together they lie in front of a picture, so that white words can be read on it.
+const above_words: Paint =
+  .linear(180deg, [Stop(#000000.faded(0%), at: 0%), Stop(#000000.faded(60%), at: 100%)])
+const behind_words: Paint =
+  .linear(180deg, [Stop(#000000.faded(60%), at: 0%), Stop(#000000.faded(75%), at: 100%)])
+
 component ResultCard {
   property destination: Destination
   event click()
@@ -92,18 +98,14 @@ component ResultCard {
         scale: if over { 1.04 } else { 1.0 },
         animate: motion.settle,
       )
-      Column(
-        width: .fill,
-        height: .fill,
-        justify: .end,
-        gap: space.sm,
-        pad: space.md,
-        background: raw shade,
-        color: raw #ffffff,
-      ) {
-        Text(destination.name.upper(), font: font.place)
-        Flow(gap: space.xs) {
-          for tag in destination.tags { TagChip(tag, use OnPicture) }
+      // The dark begins above the name, however many lines there are
+      Column(width: .fill, align_self: .bottom, color: raw #ffffff) {
+        Box(width: .fill, height: 40px, background: raw above_words)
+        Column(width: .fill, gap: space.sm, pad: space.md, pad_top: 0px, background: raw behind_words) {
+          Text(destination.name.upper(), font: font.place)
+          Flow(gap: space.xs) {
+            for tag in destination.tags { TagChip(tag, use OnPicture) }
+          }
         }
       }
     }

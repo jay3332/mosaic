@@ -19,6 +19,13 @@ export extend Kind {
     case friends => color.on_success_soft
     case sport => color.on_danger_soft
   }
+  /// The same colors for a dot, where there is no room for words.
+  computed tone: Tone = match self {
+    case work => .accent
+    case home => .warning
+    case friends => .success
+    case sport => .danger
+  }
 }
 
 /// Hours from the top of a day to a moment in it.
@@ -150,6 +157,8 @@ component DayColumn {
 
   Box(
     width: .fill,
+    // Its events are as wide as it says, so they can't say how wide it has to be.
+    min_width: 0px,
     height: hour * (24 - first),
     align: .top_start,
     border_start: color.line,
@@ -198,6 +207,7 @@ component EventBox {
   Column(
     role: .button,
     label: "${event.title}, ${event.hours}",
+    width: .fill,
     pad_x: space.xs,
     radius: radius.sm,
     clip: true,
@@ -208,9 +218,22 @@ component EventBox {
     when hovered { set shadow = shadow.md },
     on click => open(),
   ) {
-    Text(event.title, font: font.caption.semibold, overflow: .ellipsis)
-    if event.length >= 45 { Text(event.hours, overflow: .ellipsis) }
-    if event.length >= 60 && event.place != "" { Text(event.place, overflow: .ellipsis) }
+    // On a phone a day is 45px wide. There the title has all of the box, with a line for each
+    // 20 minutes, and half a day has only its color.
+    if self.width < 80px {
+      if self.width >= 40px {
+        Text(
+          event.title,
+          font: font.caption.semibold,
+          overflow: .ellipsis,
+          max_lines: max(event.length / 20, 1),
+        )
+      }
+    } else {
+      Text(event.title, font: font.caption.semibold, overflow: .ellipsis)
+      if event.length >= 45 { Text(event.hours, overflow: .ellipsis) }
+      if event.length >= 60 && event.place != "" { Text(event.place, overflow: .ellipsis) }
+    }
   }
 
   // A title is cut, and never leaves its place in the day.

@@ -10,16 +10,21 @@ export struct Note {
   computed title: string = text.lines().find(l => !l.trim().is_empty)?.trim_prefix("# ").trim() ?? "New note"
 
   /// Something from the rest, to recognize it by.
-  computed excerpt: string = text.lines().filter(l => !l.trim().is_empty).drop(1).take(2).join(" ")
+  computed excerpt: string = text.lines().filter(l => !l.trim().is_empty).get(1) ?? ""
 
   /// `#travel` anywhere in the text.
-  computed tags: List<string> = text
-    .words()
-    .filter(w => w.count > 1 && w.starts_with("#") && w.chars()[1].is_letter())
-    .map(w => w.trim_prefix("#").lower())
-    .unique()
+  computed tags: List<string> = text.words().compact_map(tag_of).unique()
 
-  computed word_count: int = text.words().count
+  /// Marks such as `#`, `-` and `[x]` aren't words.
+  computed word_count: int =
+    text.replace("[x]", "").words().count_where(w => w.chars().any(c => c.is_letter() || c.is_digit()))
+}
+
+/// `travel` for `#Travel` and for `#travel.`, and `none` for a word that is no tag.
+func tag_of(word: string) -> string? {
+  if !word.starts_with("#") { return none }
+  let name = word.chars().drop(1).take_while(c => c.is_letter() || c.is_digit() || c == '-' || c == '_')
+  return if name.first?.is_letter() ?? false { string.from_chars(name).lower() } else { none }
 }
 
 /// What is kept about a note besides its text.
@@ -173,7 +178,15 @@ test "a title is the first line" {
   expect note.title == "Rye bread"
   expect note.excerpt == "For two #kitchen #Kitchen"
   expect note.tags == ["kitchen"]
+  expect note.with(text: "Like #help. Or #self-made, #2nd").tags == ["help", "self-made"]
   expect note.with(text: "").title == "New note"
+}
+
+test "finds tags, and counts words without the marks" {
+  let note =
+    Note(id: "1", text: "# Rye bread\n#Kitchen, #kitchen. #1 #\n- [x] 20 g salt", changed: Instant(0.0))
+  expect note.tags == ["kitchen"]
+  expect note.word_count == 8
 }
 
 test "finds notes with all words, pinned ones first" {
