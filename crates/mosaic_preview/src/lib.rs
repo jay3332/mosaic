@@ -1,0 +1,194 @@
+//! `mosaic run`: a program in a window or in a terminal, run by the interpreter, that changes when its files are saved.
+//!
+//! | Module | |
+//! | --- | --- |
+//! | [`source`] | Makes programs from files on a thread of its own, now and after each change, and says what is wrong |
+//! | [`preview`] | Runs one: what a person does goes in, and what to paint, to ask the system and to wait for comes out |
+//! | [`world`], [`http`] | This computer as a `Platform`: files, storage, pictures, HTTP |
+//! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
+//! | [`tell`] | Tells whoever started it what happens |
+
+mod http;
+mod preview;
+mod source;
+mod tell;
+mod terminal;
+mod window;
+mod world;
+
+#[path = "../../mosaic_rt/src/fonts.rs"]
+mod fonts;
+/// What mosaic_rt has for the same purpose. It is a library for finished programs, which gives it to nobody else.
+#[path = "../../mosaic_rt/src/front/keys.rs"]
+mod keys;
+
+use std::time::Instant;
+
+use mosaic_base::obj;
+use mosaic_interp::Look;
+use mosaic_tools::stage::{self, Surroundings};
+use mosaic_tools::{Color, Exit, Failure};
+
+use source::Source;
+
+/// Where a program runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// In a window of this computer.
+    Native,
+    /// In the terminal that the command was started from.
+    Terminal,
+    /// In a browser.
+    Web,
+}
+
+impl Target {
+    /// As they are written after `--target`.
+    pub const NAMES: &'static [&'static str] = &["native", "web", "terminal"];
+
+    /// The one with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "native" => Self::Native,
+            "web" => Self::Web,
+            "terminal" => Self::Terminal,
+            _ => return None,
+        })
+    }
+
+    /// Its name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Web => "web",
+            Self::Terminal => "terminal",
+        }
+    }
+}
+
+/// What to run, and what is around it.
+#[derive(Clone, Debug, Default)]
+pub struct Run {
+    /// The program, as [`stage::open`] takes it. Without it, the package around the current folder.
+    pub what: Option<String>,
+    /// Without it, what the program is made for and this computer has.
+    pub target: Option<Target>,
+    /// What somebody has said about what is around it.
+    pub around: Surroundings,
+    /// Dark or light colors, whatever the system prefers.
+    pub dark: Option<bool>,
+    /// The language of the person, in place of that of the system.
+    pub language: Option<String>,
+    /// Tells what happens in lines of JSON.
+    pub json: bool,
+    /// Whether messages have colors.
+    pub color: Color,
+}
+
+/// Runs a program until somebody closes it. This has to be called on the main thread, because some systems only have windows there.
+///
+/// # Errors
+/// When there is nothing to run, or no place for it.
+pub fn run(run: Run) -> Result<Exit, Failure> {
+    let start = Instant::now();
+    tell::begin(run.json, run.color);
+    let (workspace, subject) = stage::open(run.what.as_deref())?;
+    let (target, why) = target(&run, &source::targets(&workspace))?;
+    let what = source::title(&workspace, &subject);
+    let data = world::data_folder(&workspace.package().folder);
+    let source = Source {
+        workspace,
+        subject,
+        around: Surroundings {
+            terminal: target == Target::Terminal,
+            ..run.around.clone()
+        },
+    };
+    let show = Show {
+        run,
+        what,
+        why,
+        data,
+        start,
+    };
+    match target {
+        Target::Terminal => terminal::run(show, source),
+        _ => window::run(show, source),
+    }
+}
+
+/// What both kinds of places need to show a program.
+struct Show {
+    run: Run,
+    /// What is shown, for messages.
+    what: String,
+    /// Why it isn't where somebody may expect it.
+    why: Option<&'static str>,
+    /// Where the program keeps its things.
+    data: Option<std::path::PathBuf>,
+    /// When the command began.
+    start: Instant,
+}
+
+/// Languages that are written from right to left.
+const RIGHT_TO_LEFT: [&str; 10] = ["ar", "ckb", "dv", "fa", "he", "iw", "ps", "ug", "ur", "yi"];
+
+impl Show {
+    /// The language of the person: what was asked for, or that of the system.
+    fn language(&self, system: &str) -> String {
+        let said = self.run.language.as_deref();
+        said.unwrap_or(system).to_owned()
+    }
+
+    /// What the person prefers: what was asked for, or what the system says.
+    fn look(&self, dark: bool, reduced_motion: bool, language: &str) -> Look {
+        let language = self.language(language);
+        let first = language.split(['-', '_', '.']).next().unwrap_or("");
+        let is_rtl = RIGHT_TO_LEFT.contains(&first);
+        Look {
+            dark: self.run.dark.unwrap_or(dark),
+            reduced_motion: reduced_motion || self.run.around.reduced_motion,
+            rtl: self.run.around.rtl.unwrap_or(is_rtl),
+        }
+    }
+
+    /// The first picture is there.
+    fn tell_shown(&self) {
+        let ms = self.start.elapsed().as_secs_f64() * 1000.0;
+        let fields = obj! { "what" => self.what.as_str(), "target" => Target::Native.name(), "ms" => ms.round() };
+        tell::event("shown", fields, |style| {
+            let hint = "Save a change, and it shows at once. Ctrl+C or closing the window ends it.";
+            format!("{} runs in a window.\n{}\n", style.bold(&self.what), style.dim(hint))
+        });
+    }
+
+    /// There is nothing to show yet.
+    fn tell_waiting(&self) {
+        tell::event("waiting", obj! {}, |style| {
+            let hint = "It starts as soon as this is corrected. Ctrl+C ends it.";
+            format!("\n{}\n", style.dim(hint))
+        });
+    }
+}
+
+/// Where the program runs, and what to say about that.
+fn target(run: &Run, made_for: &[String]) -> Result<(Target, Option<&'static str>), Failure> {
+    let only_terminal = made_for == ["terminal"];
+    match run.target {
+        Some(Target::Web) => Err(Failure::usage(
+            "Mosaic can't run programs in a browser yet: what makes their pages isn't finished",
+        )
+        .hint("Without `--target`, the program runs in a window, where it looks the same.")),
+        Some(Target::Native) if !window::is_possible() => Err(Failure::usage(
+            "there is no display here for a window",
+        )
+        .hint("With `--target terminal`, the program runs in this terminal.")),
+        Some(target) => Ok((target, None)),
+        None if only_terminal => Ok((Target::Terminal, None)),
+        None if !window::is_possible() => Ok((
+            Target::Terminal,
+            Some("There is no display here for a window, so it ran in the terminal."),
+        )),
+        None => Ok((Target::Native, None)),
+    }
+}

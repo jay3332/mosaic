@@ -7,6 +7,7 @@ mod check;
 mod dependencies;
 mod lsp;
 mod package;
+mod run;
 mod seeing;
 
 use crate::arguments::{Argument, Command, Opt, Value};
@@ -120,6 +121,17 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic fmt src",
         run: package::fmt,
+    },
+    Command {
+        name: "run",
+        about: "Runs a program, and shows each change that is saved",
+        details: "State stays where the changed program still has a place for it. A mistake lies over the program until it is corrected. \
+                  What the program stores is apart from what the finished one has.\n\n\
+                  Ctrl+C or closing the window ends it. In a terminal, `q` does too, unless the program uses it.",
+        arguments: &[seeing::WHAT],
+        options: &run::OPTIONS,
+        example: "mosaic run examples/todo.mos",
+        run: run::run,
     },
     Command {
         name: "tree",

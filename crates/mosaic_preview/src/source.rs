@@ -1,31 +1,40 @@
 //! From files to a program that can run, again after each change.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 
-use mosaic_base::{Diagnostic, SourceMap, Symbol};
+use mosaic_base::json::Json;
+use mosaic_base::{Diagnostic, SourceMap};
 use mosaic_interp::Trap;
-use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{CompKind, Component, Program};
-use mosaic_shell::Waker;
-use mosaic_tools::report::{Report, count};
+use mosaic_ir::Program;
+use mosaic_syntax::ast::ItemKind;
+use mosaic_tools::report::{Report, View};
+use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
 use mosaic_tools::watch::Watcher;
-use mosaic_tools::{Answer, Color, Failure, Style, View, Workspace};
+use mosaic_tools::{Answer, Workspace};
 
-use crate::say;
+use crate::tell;
 
 /// Room for programs that are nested as deeply as the parser allows, as in `mosaic_cli`.
 const STACK: usize = 128 << 20;
+
+/// What to run, and what somebody has said about what is around it.
+pub struct Source {
+    pub workspace: Workspace,
+    pub subject: Subject,
+    pub around: Surroundings,
+}
 
 /// A program without mistakes, with what is needed to run it.
 pub struct Loaded {
     pub program: Program,
     /// The path of the component to show. Nothing for the `app` of the program.
     pub component: Option<String>,
+    /// What implements services that the program doesn't provide itself.
+    pub services: Vec<(String, String)>,
     /// For the places of stops.
     pub sources: SourceMap,
     /// Where the files are that `asset` names.
@@ -34,33 +43,57 @@ pub struct Loaded {
     pub folder: PathBuf,
 }
 
-/// Wakes the window when a program was loaded, once there is a window.
-pub type Bell = Arc<OnceLock<Waker>>;
+/// What has come of the files.
+pub enum News {
+    /// A program that runs.
+    Program(Box<Loaded>),
+    /// The files have mistakes. They were told.
+    Problems,
+}
 
-/// Loads a program on a thread of its own, and again whenever a file changes. What is wrong with it is printed there. The channel ends when
-/// nothing more will come: when there is nothing to open, or after the first try if nobody `watches`.
-pub fn load(path: PathBuf, component: Option<String>, watches: bool) -> (Receiver<Loaded>, Bell) {
+/// Wakes the window when there are news, once there is a window.
+pub type Bell = Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>;
+
+/// Rings.
+pub fn ring(bell: &Bell) {
+    if let Some(wake) = bell.get() {
+        wake();
+    }
+}
+
+/// Loads a program on a thread of its own, and again whenever a file changes. What is wrong with it is told there. The channel ends when
+/// nothing more will come: after the first try if nobody `watches`.
+pub fn load(source: Source, watches: bool) -> (Receiver<News>, Bell) {
     let (sender, receiver) = channel();
     let bell = Bell::default();
     let window = bell.clone();
     let work = move || {
-        let mut workspace = match Workspace::open(&path) {
-            Ok(workspace) => workspace,
-            Err(failure) => return say(&failure.text(style())),
-        };
+        let Source {
+            mut workspace,
+            subject,
+            around,
+        } = source;
         let mut watcher = Watcher::for_sources(workspace.watched());
         loop {
-            match compile(&workspace, &path, component.as_deref()) {
-                Ok(loaded) => {
-                    if sender.send(loaded).is_err() {
-                        return;
-                    }
-                    if let Some(waker) = window.get() {
-                        waker.wake();
-                    }
+            let news = match Play::new(&workspace, &subject, &around) {
+                Ok(play) => {
+                    let assets = assets(&workspace, &play);
+                    // Pictures and fonts matter as much as the code that names them.
+                    let mut places = workspace.watched();
+                    places.extend(assets.values().cloned());
+                    places.sort();
+                    watcher.set_places(places);
+                    News::Program(Box::new(loaded(&workspace, play, assets)))
                 }
-                Err(problems) => say(&problems),
+                Err(refusal) => {
+                    tell_refusal(&workspace, refusal);
+                    News::Problems
+                }
+            };
+            if sender.send(news).is_err() {
+                return;
             }
+            ring(&window);
             if !watches {
                 return;
             }
@@ -72,147 +105,113 @@ pub fn load(path: PathBuf, component: Option<String>, watches: bool) -> (Receive
     (receiver, bell)
 }
 
+fn tell_refusal(workspace: &Workspace, refusal: Refusal) {
+    match refusal {
+        Refusal::Failure(failure) => tell::failed(&failure),
+        Refusal::Errors(view) => {
+            let report = workspace.report(view);
+            tell::event("problems", report.json(), |style| report.text(style));
+        }
+    }
+}
+
 /// Waits until files are different, and gives whether the program is.
 fn has_changed(workspace: &mut Workspace, watcher: &mut Watcher) -> bool {
-    watcher.wait(None, &|| true);
+    let changed = watcher.wait(None, &|| true);
     match workspace.refresh() {
-        Ok(changed) => {
-            watcher.set_places(workspace.watched());
-            changed
+        Ok(is_other) => {
+            // Files without code matter by being there.
+            is_other
+                || changed
+                    .iter()
+                    .any(|place| workspace.file_at(place).is_none())
         }
-        // The package is gone. It may come back.
+        // The package is gone. It may come back, as it does when somebody goes to another commit.
         Err(failure) => {
-            say(&failure.text(style()));
+            tell::failed(&failure);
             false
         }
     }
 }
 
-/// How messages look.
-fn style() -> Style {
-    Style::for_stderr(Color::Auto)
+fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -> Loaded {
+    fn own<T: Clone>(shared: std::rc::Rc<T>) -> T {
+        std::rc::Rc::unwrap_or_clone(shared)
+    }
+    Loaded {
+        program: own(play.program),
+        component: play.setup.component,
+        services: play.setup.services,
+        sources: own(play.sources),
+        assets,
+        folder: workspace.package().folder.clone(),
+    }
 }
 
-fn compile(workspace: &Workspace, path: &Path, wanted: Option<&str>) -> Result<Loaded, String> {
-    if workspace.diagnostics().any(Diagnostic::is_error) {
-        let first = path.is_file().then(|| workspace.file_at(path)).flatten();
-        let view = View {
-            first,
-            ..View::default()
-        };
-        return Err(workspace.report(view).text(style()));
-    }
-    let checked = workspace.checked();
-    let program = &checked.program;
-    let component = match (wanted, &program.app) {
-        (None, Some(_)) => None,
-        _ => Some(choose(workspace, program, wanted).map_err(|why| why.text(style()))?),
-    };
-    let options = MonoOptions {
-        tests: false,
-        explores: false,
-        specs: false,
-        roots: component.iter().map(|path| Symbol::new(path)).collect(),
-        ..MonoOptions::default()
-    };
-    let program = mono_with(program.clone(), &options)
-        .map_err(|problem| problem_text(workspace.sources(), &problem))?;
-    let options = OptOptions {
-        keep_unused: true,
-        ..OptOptions::default()
-    };
+/// Where the files are that the program names with `asset`.
+fn assets(workspace: &Workspace, play: &Play) -> HashMap<String, PathBuf> {
     let project = workspace.project();
     let place =
         |asset: &mosaic_check::Asset| Some((asset.name.clone(), project.place_of_asset(asset)?));
-    Ok(Loaded {
-        program: opt(program, &options),
-        component,
-        sources: workspace.sources().clone(),
-        assets: checked.assets.iter().filter_map(place).collect(),
-        folder: workspace.package().folder.clone(),
-    })
+    play.assets.iter().filter_map(place).collect()
 }
 
-/// Finds the component to show, by its path: the wanted one, `Main`, `App`, or the first of those that need no values.
-fn choose(
-    workspace: &Workspace,
-    program: &Program,
-    wanted: Option<&str>,
-) -> Result<String, Failure> {
-    let files: Vec<_> = workspace.files().collect();
-    let is_own =
-        |comp: &&Component| matches!(comp.kind, CompKind::View) && files.contains(&comp.span.file);
-    let mut own: Vec<&Component> = program.comps.iter().filter(is_own).collect();
-    own.sort_by_key(|comp| (comp.span.file, comp.span.start));
-    let names = |comps: &[&Component]| {
-        let names: Vec<_> = comps.iter().map(|comp| comp.name.as_str()).collect();
-        names.join(", ")
-    };
-    if let Some(wanted) = wanted {
-        let is_it = |comp: &&&Component| comp.name.as_str() == wanted || comp.path == wanted;
-        let found = own.iter().find(is_it).ok_or_else(|| {
-            Failure::usage(format!("there is no component `{wanted}`"))
-                .hint(format!("There are: {}", names(&own)))
-        })?;
-        return Ok(found.path.to_string());
-    }
-    let needs_nothing = |comp: &Component| comp.props.iter().all(|prop| prop.default.is_some());
-    own.retain(|comp| needs_nothing(comp));
-    let called = |name: &str| own.iter().find(|comp| comp.name.as_str() == name);
-    if let Some(comp) = called("Main").or_else(|| called("App")) {
-        return Ok(comp.path.to_string());
-    }
-    match own[..] {
-        [] => Err(Failure::usage(
-            "there is no `app`, and no component that can be shown without values",
-        )
-        .hint("Give the properties of one defaults, or add a component `Main` that uses it.")),
-        [only] => Ok(only.path.to_string()),
-        [first, ..] => {
-            say(&format!(
-                "Shows `{}`. `--component` chooses another one: {}\n",
-                first.name,
-                names(&own)
-            ));
-            Ok(first.path.to_string())
-        }
-    }
+/// What the `app` of the package is made for, or nothing if it doesn't say.
+pub fn targets(workspace: &Workspace) -> Vec<String> {
+    let items = workspace.files().flat_map(|file| {
+        let module = &workspace.project().parsed(file).module;
+        module.items.iter()
+    });
+    let targets = items.filter_map(|item| match &item.kind {
+        ItemKind::App(app) => Some(app.targets.iter().map(|target| target.name.to_string())),
+        _ => None,
+    });
+    targets.flatten().collect()
 }
 
-fn problem_text(sources: &SourceMap, problem: &Diagnostic) -> String {
-    Report::new(
-        sources,
-        "the program",
-        [problem],
-        &|_| false,
-        View::default(),
-    )
-    .text(style())
+/// What is shown, for messages: `garden`, `Card in garden`, `/articles/1 of garden`.
+pub fn title(workspace: &Workspace, subject: &Subject) -> String {
+    let package = workspace.name();
+    match subject {
+        Subject::App(None) => package,
+        Subject::App(Some(address)) => format!("{address} of {package}"),
+        Subject::Component { name, .. } if package.is_empty() => name.clone(),
+        Subject::Component { name, .. } => format!("{name} of {package}"),
+    }
 }
 
 /// Why a program stopped, with the place.
-pub fn stop_text(sources: &SourceMap, trap: &Trap) -> String {
-    let Some(span) = trap.span() else {
-        return Failure::tool(trap.to_string()).text(style());
-    };
-    let mut problem = Diagnostic::error(trap.code().name(), span, trap.message());
+pub fn stop(sources: &SourceMap, trap: &Trap) -> Diagnostic {
+    let mut problem = Diagnostic::error(
+        trap.code().name(),
+        trap.span().unwrap_or_default(),
+        trap.message(),
+    );
     if let Some(turn) = trap.turn() {
         problem = problem.note(format!("it happened during {turn}"));
     }
     if let Some([left, right]) = trap.sides() {
         problem = problem.note(format!("left is {left}, right is {right}"));
     }
-    problem_text(sources, &problem)
+    let _ = sources;
+    problem
 }
 
-/// What to say when a changed program goes on.
-pub fn kept_text(kept: usize, lost: usize) -> String {
-    let lost = match lost {
-        0 => String::new(),
-        lost => format!(", {lost} new"),
-    };
-    style().dim(&format!(
-        "Loaded again: {} kept{lost}",
-        count(kept, "value")
-    )) + "\n"
+/// Tells why a program stopped.
+pub fn tell_stop(sources: &SourceMap, trap: &Trap) {
+    let problem = stop(sources, trap);
+    if trap.span().is_none() {
+        return tell::failed(&mosaic_tools::Failure::tool(trap.to_string()));
+    }
+    let json: Json = mosaic_tools::report::json(sources, &problem);
+    tell::event("stopped", json, |style| {
+        let text = Report::new(
+            sources,
+            "the program",
+            [&problem],
+            &|_| false,
+            View::default(),
+        );
+        text.text(style)
+    });
 }

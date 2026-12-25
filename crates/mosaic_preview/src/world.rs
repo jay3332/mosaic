@@ -18,8 +18,8 @@ use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_scene::{ImageRef, Picture};
 
-use crate::source::Bell;
-use crate::{http, say};
+use crate::source::{Bell, ring};
+use crate::{http, tell};
 
 /// Something that only the window can do.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +48,8 @@ type Arrival = Box<dyn FnOnce(&mut World) + Send>;
 
 /// This computer, for one program.
 pub struct World {
+    /// What `platform` is.
+    name: &'static str,
     language: String,
     epoch: f64,
     secret: RandomState,
@@ -70,9 +72,10 @@ pub struct World {
 }
 
 impl World {
-    pub fn new(language: String, data: Option<PathBuf>, bell: Bell) -> Self {
+    pub fn new(name: &'static str, language: String, data: Option<PathBuf>, bell: Bell) -> Self {
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let mut world = Self {
+            name,
             language,
             epoch: now.map_or(0.0, |time| (time.as_secs_f64() * 1000.0).floor()),
             secret: RandomState::new(),
@@ -117,7 +120,7 @@ impl World {
         let entries = entries.map(|(key, text)| (key.clone(), Json::Str(text.clone())));
         let text = Json::Obj(entries.collect()).to_string();
         if let Err(why) = write(&file, text.as_bytes()) {
-            say(&format!("{}: {why}\n", file.display()));
+            tell::note(&format!("{}: {why}", file.display()));
         }
     }
 
@@ -163,9 +166,7 @@ impl World {
         let (sender, bell) = (self.arrivals.0.clone(), self.bell.clone());
         thread::spawn(move || {
             let _ = sender.send(work());
-            if let Some(waker) = bell.get() {
-                waker.wake();
-            }
+            ring(&bell);
         });
     }
 
@@ -182,7 +183,7 @@ impl World {
                 Some((Str::new(&name), Str::new(""), data))
             }
             Err(why) => {
-                say(&format!("{}: {why}\n", path.display()));
+                tell::note(&format!("{}: {why}", path.display()));
                 None
             }
         };
@@ -225,7 +226,7 @@ impl Platform for World {
                 self.work(move || {
                     let reply = http::send(&call);
                     if let Err(why) = &reply {
-                        say(&format!("{} {}: {why:?}\n", call.method, call.url));
+                        tell::note(&format!("{} {}: {why:?}", call.method, call.url));
                     }
                     Box::new(move |world| {
                         let answer = reply.map(http::Reply::into_response);
@@ -261,13 +262,15 @@ impl Platform for World {
                 return Ok(());
             }
             Request::Notify { title, text } => {
-                say(&format!(
-                    "A preview shows no notifications: {title}: {text}\n"
+                tell::note(&format!(
+                    "`mosaic run` can't show messages of the system yet: {title}: {text}"
                 ));
                 Answer::Agreed(false)
             }
             Request::Share { text, url, .. } => {
-                say(&format!("A preview shares nothing: {text} {url}\n"));
+                tell::note(&format!(
+                    "`mosaic run` can't share with other programs yet: {text} {url}"
+                ));
                 Answer::Agreed(false)
             }
             Request::Foreign { function, .. } => {
@@ -325,7 +328,7 @@ impl Platform for World {
     }
 
     fn name(&self) -> &str {
-        std::env::consts::OS
+        self.name
     }
 
     fn language(&self) -> &str {
@@ -333,9 +336,7 @@ impl Platform for World {
     }
 
     fn print(&mut self, line: &str) {
-        use io::Write;
-        // Nobody may be there to read it.
-        let _ = writeln!(io::stdout(), "{line}");
+        tell::printed(line);
     }
 
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
@@ -350,8 +351,8 @@ impl Platform for World {
                     Box::new(
                         move |world| match bytes.map(|bytes| decode_picture(&bytes)) {
                             Ok(Some(picture)) => world.pictures.push((image, picture)),
-                            Ok(None) => say(&format!("{url}: this isn't a picture\n")),
-                            Err(why) => say(&format!("{url}: {why:?}\n")),
+                            Ok(None) => tell::note(&format!("{url}: this isn't a picture")),
+                            Err(why) => tell::note(&format!("{url}: {why:?}")),
                         },
                     )
                 });
@@ -360,7 +361,7 @@ impl Platform for World {
             Image::Url(path) => self.folder.join(path.as_str()),
         };
         let bytes = fs::read(&place).inspect_err(|why| {
-            say(&format!("{}: {why}\n", place.display()));
+            tell::note(&format!("{}: {why}", place.display()));
         });
         decode_picture(&bytes.ok()?)
     }
@@ -393,7 +394,7 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     done.inspect_err(|_| drop(fs::remove_file(&new)))
 }
 
-/// Where the program at a path keeps its things. Previews never touch what the finished program has.
+/// Where the program of a package keeps its things while it is written. It never touches what the finished program has.
 pub fn data_folder(path: &Path) -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let base = if cfg!(windows) {
@@ -404,7 +405,9 @@ pub fn data_folder(path: &Path) -> Option<PathBuf> {
         let home = || Some(PathBuf::from(var("HOME")?).join(".local/share"));
         var("XDG_DATA_HOME").map(PathBuf::from).or_else(home)?
     };
-    let path = fs::canonicalize(path).ok()?;
+    // Something of the library belongs to no package.
+    let path = Some(path).filter(|path| !path.as_os_str().is_empty());
+    let path = fs::canonicalize(path?).ok()?;
     let name: String = path
         .to_string_lossy()
         .chars()
@@ -413,7 +416,7 @@ pub fn data_folder(path: &Path) -> Option<PathBuf> {
             if stays { c } else { '_' }
         })
         .collect();
-    Some(base.join("mosaic-preview").join(name.trim_matches('_')))
+    Some(base.join("mosaic-run").join(name.trim_matches('_')))
 }
 
 #[cfg(unix)]

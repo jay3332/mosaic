@@ -8,10 +8,12 @@ mod complete;
 mod help;
 mod output;
 
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::{env, io, panic, process, thread};
 
 use mosaic_tools::{Answer, Color, Exit, Failure};
@@ -26,13 +28,39 @@ const STACK: usize = 128 << 20;
 /// Whether failures are for programs.
 static JSON: AtomicBool = AtomicBool::new(false);
 
+/// Something to do for another thread.
+type Job = Box<dyn FnOnce() + Send>;
+
+thread_local! {
+    /// The way from the thread with the command to the main thread, which waits meanwhile.
+    static MAIN: RefCell<Option<Sender<Job>>> = const { RefCell::new(None) };
+}
+
+/// Does something on the main thread, the only one that can have windows on some systems, and gives what comes of it.
+pub fn on_main_thread<R: Send + 'static>(job: impl FnOnce() -> R + Send + 'static) -> R {
+    let main = MAIN.with_borrow(Clone::clone);
+    let main = main.expect("only the thread with the command asks for this");
+    let (sender, answer) = channel();
+    let job = move || drop(sender.send(job()));
+    main.send(Box::new(job))
+        .expect("the main thread waits until the command has ended");
+    // A panic ends the whole program before this could wait in vain.
+    answer.recv().expect("the main thread does what it is given")
+}
+
 fn main() -> ExitCode {
     panic::set_hook(Box::new(broken));
     let words: Vec<OsString> = env::args_os().skip(1).collect();
+    let (sender, jobs) = channel::<Job>();
     let worker = thread::Builder::new()
         .name("mosaic".into())
         .stack_size(STACK)
-        .spawn(move || run(words));
+        .spawn(move || {
+            MAIN.set(Some(sender));
+            run(words)
+        });
+    // Until the other thread has ended.
+    jobs.iter().for_each(|job| job());
     let exit = match worker {
         Ok(worker) => worker.join().unwrap_or(Exit::Failure),
         Err(_) => {
