@@ -218,9 +218,6 @@ component A {
 >> syntax.mode 4:34 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
 >>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
 >>   fix (likely): leave it out: 4:34 `raw ` -> ``
->> syntax.mode 9:5 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
->>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
->>   fix (likely): leave it out: 9:5 `raw ` -> ``
 >> syntax.mode 10:28 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
 >>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
 >>   fix (likely): leave it out: 10:28 `raw ` -> ``
