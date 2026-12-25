@@ -675,3 +675,65 @@ struct A {
   func f(a: int) -> int { return a; }
   b: int;
 }
+
+=== `>>=`, and values that bind less than the operator
+func f() { a >>= 1
+ a <<= 1
+ a.b[1] >>= x + 1
+ if a >>= b { }
+ let x = a >>= b
+}
+func f() { a &&= b || c
+ a ??= b ?? c
+ a ||= b && c
+ a <<= b + 1
+ a &= b & 2
+ a &&= x is .b
+ a |= b == c
+ a ??= b..c
+ a &&= if b { c } else { d } }
+---
+1:14 error syntax.operator at `>>=`: there is no `>>=`; name the target twice
+    fix (Certain): write `= a >>`
+2:4 error syntax.operator at `<<=`: there is no `<<=`; name the target twice
+    fix (Certain): write `= a <<`
+3:9 error syntax.operator at `>>=`: there is no `>>=`; name the target twice
+    fix (Certain): write `= a.b[1] >>`
+4:7 error syntax.expected at `>`: expected `{`, but found `>`
+5:12 error syntax.same_line at `>`: expected an operator or a new line, but found `>`
+7:14 error syntax.operator at `&&=`: there is no `&&=`; name the target twice
+    fix (Certain): write `= a &&`
+8:4 error syntax.operator at `??=`: there is no `??=`; name the target twice
+    fix (Certain): write `= a ??`
+9:4 error syntax.operator at `||=`: there is no `||=`; name the target twice
+    fix (Certain): write `= a ||`
+10:4 error syntax.operator at `<<=`: there is no `<<=`; name the target twice
+    fix (Certain): write `= a <<`
+11:4 error syntax.operator at `&=`: there is no `&=`; name the target twice
+    fix (Certain): write `= a &`
+12:4 error syntax.operator at `&&=`: there is no `&&=`; name the target twice
+    fix (Certain): write `= a &&`
+13:4 error syntax.operator at `|=`: there is no `|=`; name the target twice
+    fix (Certain): write `= a |`
+14:4 error syntax.operator at `??=`: there is no `??=`; name the target twice
+    fix (Certain): write `= a ??`
+15:4 error syntax.operator at `&&=`: there is no `&&=`; name the target twice
+    fix (Certain): write `= a &&`
+---
+func f() { a = a >> 1
+ a = a << 1
+ a.b[1] = a.b[1] >> x + 1
+ if a >>= b { }
+ let x = a >>= b
+}
+func f() { a = a && (b || c)
+ a = a ?? b ?? c
+ a = a || b && c
+ a = a << b + 1
+ a = a & b & 2
+ a = a && x is .b
+ a = a | (b == c)
+ a = a ?? b..c
+ a = a && if b { c } else { d } }
+4:7 error syntax.expected at `>`: expected `{`, but found `>`
+5:12 error syntax.same_line at `>`: expected an operator or a new line, but found `>`

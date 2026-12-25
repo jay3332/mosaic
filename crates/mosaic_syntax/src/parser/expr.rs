@@ -14,7 +14,7 @@ pub(super) enum Op {
     Is,
 }
 
-const COMPARISON: u8 = 4;
+pub(super) const COMPARISON: u8 = 4;
 pub(super) const RANGE: u8 = 5;
 
 impl Parser<'_> {
@@ -369,6 +369,7 @@ impl Parser<'_> {
             | T::Amp
             | T::Caret
             | T::Shl => self.second_touches(T::Eq),
+            T::Gt => self.second_touches(T::Ge),
             T::Plus | T::Minus if self.second_touches(self.tok.kind) => {
                 // `a--` and the end of the line; `a --` leads to a negative number on the next line.
                 let after = self.nth_token(2);
