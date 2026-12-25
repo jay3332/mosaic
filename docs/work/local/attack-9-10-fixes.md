@@ -1,6 +1,6 @@
 # Corrections for chapters 9 and 10
-Status: working
-Updated: 2026-12-25 18:13 UTC
+Status: ready
+Updated: 2026-12-25 19:14 UTC
 Paths: `spec/src/chapters/08-components.typ` (one step of "Remove an instance"), `09-views.typ`, `10-style.typ`, `b-properties.typ`, two lines of `docs/design/language.md`, one of `docs/guide/13-motion.md`, `crates/mosaic_check/src/body/view/{dead,sheet,call,template}.rs`, `codes/style.rs`, `tests/cases/style.txt`, `tests/precedence.rs`, `crates/mosaic_interp/tests/components/looks.rs`, and this report
 
 Taken over by the [third machine](machine-3.md) at 2026-12-25 18:13 UTC.
@@ -64,6 +64,8 @@ Where only the text was wrong, the program was right before. So the new tests in
 
 **Speed.** Processor time of `mosaic check` for `glass.mos`, `dashboard.mos`, `sketch.mos`, `conduit` and `compass`, 21 times with each of the two commands, alternating, both built by GitHub in the same way: the medians of the ratios are 0.998 to 1.010, and the least times differ in both directions. Measured under limits, times vary.
 
+**With the shared branch of 17:57 (`297bb2703`)**, on the third machine, Linux with 4 cores: it came in without a conflict. `cargo test -p mosaic_check` for `--lib` (91), `certain`, `library`, `lowered`, `precedence`, `random` and `spec`, and all of `mosaic_interp`, pass. Of `golden` six cases fail, the same six as in `Whole` on `603096592` without this branch: `gestures`, keys; `habits`, percentages as text, borders, fonts, and tokens as texts; `services`, an implementation that does more than its service says. `cargo fmt --check` and clippy with `-D warnings` for both crates: nothing. `make check` in `spec/` wasn't run again, because there is no Typst on this machine.
+
 ## Questions
 
 None.
@@ -91,3 +93,7 @@ None.
 
 - `local/moments-2`: in `language.md` the row *Motion* (its `Motions`, and my "its place when siblings come, go or change their order"), in chapter 9 the paragraph about `shared`, and in appendix B the explanation of "Affects".
 - `local/space`: in chapter 9 the two new rows `Router` and `Scene3D`, and the sentence about universal arguments, which needs both: views with a box in the window, but not `Router`.
+
+## To go on
+
+This branch is complete. On a second one, as the Mac now has the chapters: first the serious ones that nobody has begun, 9-10.2 and 9-10.3 (right programs stop), 9-10.10 to 9-10.16 (state goes to the wrong item; `comps/rules/keys.rs` and `lazy.rs`), and 9-10.24. Then the 17 above, each with its place in the code.
