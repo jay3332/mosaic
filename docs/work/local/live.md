@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
-Status: working
-Updated: 2026-12-25 15:27 UTC
+Status: ready
+Updated: 2026-12-25 15:46 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts, and **this branch is the first**: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window, in a terminal and hidden. It can be merged by itself. What comes next goes onto `local/live-2`: `log`, `wait` for something, passwords, the title while a tool is there, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -50,16 +50,16 @@ At `d7320525`, which has the shared branch of 14:55 UTC (`dd972407`), and on Win
 
 | Passed | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| `mosaic_live` | 27 | being tested | 27 |
-| `mosaic_preview` | 27, and 1 left out that measures | being tested | 27, and 1 left out |
-| `mosaic_cli` | 149, and 3 left out, and **1 failed**. 35 of them in a pseudo terminal | being tested | see below |
-| `mosaic_tools` | 230, and **2 failed** | being tested | |
+| `mosaic_live` | 27 | 24, with named pipes | 27 |
+| `mosaic_preview` | 27, and 1 left out that measures | 27, and 1 left out | 27, and 1 left out |
+| `mosaic_cli` | 149, and 3 left out, and **1 failed**. 35 of them in a pseudo terminal | 110, and 2 left out | see below |
+| `mosaic_tools` | 230, and **2 failed** | 224, and the same **2 failed** | |
 | `mosaic_interp` | 332, and 1 left out | | |
 | `mosaic_scene` | 519 | | 519 |
 | `mosaic_base`, `mosaic_mcp`, `mosaic_lsp`, `mosaic_play` | 13, 64, 107, 20 | | |
 
 The three that failed aren't about something that this branch changes:
-- `prove::tests::what_is_offered_is_proved` gets one of two corrections, and `stage::tests::problems_are_told_where_they_are_written` uses a `padding` that `Button` doesn't have. Both failed on the shared branch at `ab4539ea`, too, in the job `Tools` of its run 51796421911.
+- `prove::tests::what_is_offered_is_proved` gets one of two corrections, and `stage::tests::problems_are_told_where_they_are_written` has a button of 8 px in its program, which the checker refuses now. Both failed on the shared branch at `ab4539ea`, too, in the job `Tools` of its run 51796421911.
 - `gallery::rows` of `mosaic_cli` looks for `▐✓▌ Ben Okafor` with one space, and there are two. The command of the shared branch itself, built from `dd972407`, shows two.
 
 **Of `mosaic_cli` on macOS**, all five tests of a running program passed at `7f77bac0`. What failed of the others is under *For others*.
