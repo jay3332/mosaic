@@ -2,7 +2,7 @@
 
 `mosaic run` is for you. `mosaic build` makes something for others.
 
-`mosaic build` is being written, and so are `mosaic prove`, `mosaic bench`, `why` and `diff`. `mosaic check` reads the settings of the `app`.
+`mosaic build` makes programs for the web so far, with `--target web`. The other targets are being written, and so are `mosaic prove`, `mosaic bench`, `why` and `diff`. `mosaic check` reads the settings of the `app`.
 
 ## Describe the program
 
