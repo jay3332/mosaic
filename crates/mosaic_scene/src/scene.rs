@@ -226,6 +226,7 @@ impl Scene {
         if std::mem::replace(&mut self.rtl, rtl) == rtl {
             return;
         }
+        self.adjust_layout(self.root);
         self.window_changed = true;
         // Views take it over from the root, up to those with a direction of their own.
         self.dirty(self.root, dirty::INHERITED);

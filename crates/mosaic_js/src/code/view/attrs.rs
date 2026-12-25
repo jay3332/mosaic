@@ -117,6 +117,9 @@ impl<'p> Gen<'p> {
             children.extend(self.views_in(&node.children, Some(&parent), is_alone));
             self.frame().is_lazy = outer;
         }
+        if of.layer.events.contains(EventId::Drag) {
+            elements[inner].set("class", "drag");
+        }
         self.handlers(
             &node.handlers,
             &host.inner,
@@ -230,6 +233,11 @@ impl<'p> Gen<'p> {
                     outer.is_some_and(|(layer, _)| layer.events.contains(event))
                 })
         };
+        if layer.events.contains(EventId::Drag) {
+            let list = js::Expr::from(inner.var(&mut self.script.vars)).member("classList");
+            let add = js::Expr::method(list, "add", vec![js::Expr::str("drag")]);
+            self.once(vec![Stmt::expr(add)]);
+        }
         self.handlers(
             &usage.usage.outer_handlers,
             &inner,

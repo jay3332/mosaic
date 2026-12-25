@@ -40,7 +40,9 @@ fn setting(name: &str, otherwise: usize) -> usize {
 /// What one line of a script leads to.
 #[derive(Clone, Default)]
 pub struct Step {
+    /// The line itself.
     pub line: String,
+    /// What the program printed.
     pub printed: Vec<String>,
     /// The views afterwards.
     pub tree: String,
@@ -242,6 +244,14 @@ fn each(cases: &[Case], act: &(dyn Fn(&Case, &Native) -> Result<(), String> + Sy
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Any other program, to look into something: `FILE=…`, and `SCRIPT=…` for a file with the steps.
+#[test]
+#[ignore = "needs a file"]
+fn a_file() {
+    let file = std::env::var("FILE").expect("FILE is the path of a program");
+    try_all(&[Case::new(Path::new(&file))]);
+}
+
 #[test]
 fn examples() {
     try_all(&Case::all(&root().join("examples")));
@@ -257,8 +267,8 @@ fn library() {
     let mut cases: Vec<Case> = pages
         .map(|page| Case {
             name: format!("gallery_{}", page.to_lowercase()),
-            path: gallery.clone(),
             shows: Some(page.into()),
+            ..Case::new(&gallery)
         })
         .into();
     cases.push(Case::new(&gallery));

@@ -190,6 +190,33 @@ fn a_chosen_item_is_the_stop_of_its_group() {
     assert_eq!(tabs(&mut stage, 2, false), "be");
 }
 
+/// `autofocus` on a list whose third item is chosen begins there, and not at the first one.
+#[test]
+fn a_group_gets_the_focus_where_tab_goes() {
+    let chosen = |slot: PropId| stop().slot(slot, 0);
+    let mut stage = Stage::new(column().with([
+        stop(),
+        column().with([group(2).with([stop(), chosen(PropId::Selected), stop()])]),
+    ]));
+    let [around, list, first, second, third] = ["c", "d", "e", "f", "g"].map(|n| stage.node(n));
+    let focus = |stage: &mut Stage, node| {
+        stage.scene.focus(Some(node), false);
+        stage.focused().to_owned()
+    };
+    assert_eq!(focus(&mut stage, around), "e");
+    stage.set(second, 0, yes());
+    stage.check();
+    for node in [around, list] {
+        assert_eq!(focus(&mut stage, third), "g");
+        // If it is in there already, it stays.
+        assert_eq!(focus(&mut stage, node), "g");
+        stage.scene.focus(None, false);
+        assert_eq!(focus(&mut stage, node), "f");
+    }
+    // An item itself is an item.
+    assert_eq!(focus(&mut stage, first), "e");
+}
+
 #[test]
 fn groups_from_right_to_left() {
     let mut stage = Stage::new(group(1).with([stop(), stop(), stop()]));
