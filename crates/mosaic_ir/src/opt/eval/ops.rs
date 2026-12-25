@@ -17,6 +17,8 @@ impl Eval<'_> {
                 if let (Value::List(a), Value::List(b)) = (a, b) {
                     self.go_through(a.len().min(b.len()))?;
                 }
+                self.whole(a)?;
+                self.whole(b)?;
                 return Ok(Value::Bool(a.equals(b) == (op == Eq)));
             }
             Lt | Le | Gt | Ge => {

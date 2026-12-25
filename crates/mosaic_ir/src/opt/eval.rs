@@ -5,6 +5,7 @@
 
 mod ops;
 mod place;
+mod skip;
 mod stmt;
 
 use std::sync::Arc;
@@ -19,6 +20,7 @@ use crate::{
     TraitId, Ty, TyId, intrinsics::normalized, types_util::is_generic,
 };
 use ops::{convert, unary};
+pub(super) use skip::Skip;
 
 /// Why there is no value.
 #[derive(Clone, Debug)]
@@ -68,6 +70,8 @@ pub(super) struct Eval<'a> {
     pub running: Vec<Span>,
     /// A file couldn't be opened.
     pub is_missing: bool,
+    /// What can be skipped, if only the files are wanted.
+    pub skip: Option<Skip<'a>>,
     /// Where a pattern puts what it binds to cells. Without this, one that does isn't evaluated.
     pub bound: Option<Vec<(CellId, Value)>>,
     /// Work that may still be done, in steps of about one expression each.
@@ -121,6 +125,7 @@ impl<'a> Eval<'a> {
             files: None,
             running: Vec::new(),
             is_missing: false,
+            skip: None,
             bound: None,
             fuel,
             rounds: u64::MAX,
@@ -410,10 +415,16 @@ impl<'a> Eval<'a> {
     pub fn call_value(&mut self, callee: &Value, args: Vec<Value>) -> Result {
         match callee {
             Value::Func(id, captures, types) => {
-                let around = std::mem::replace(&mut self.types, types.to_vec());
-                let result = self.call_with(*id, captures, args);
-                self.types = around;
-                result
+                let call = |eval: &mut Self, args| {
+                    let around = std::mem::replace(&mut eval.types, types.to_vec());
+                    let result = eval.call_with(*id, captures, args);
+                    eval.types = around;
+                    result
+                };
+                if self.opens(captures)? {
+                    return call(self, args);
+                }
+                self.call_or_skip(*id, args, call)
             }
             _ => Err(Stop::Unknown),
         }
@@ -472,10 +483,14 @@ impl<'a> Eval<'a> {
         if is_call {
             self.running.pop();
         }
-        if let Err(Stop::Trap) = result {
-            self.trap.push(e.span);
+        match result {
+            Err(Stop::Trap) => {
+                self.trap.push(e.span);
+                result
+            }
+            Err(Stop::Unknown) if self.can_skip(e, locals) => Ok(Value::Skipped),
+            result => result,
         }
-        result
     }
 
     fn value(&mut self, e: &Expr, locals: &mut Locals) -> Result {
@@ -501,18 +516,19 @@ impl<'a> Eval<'a> {
             }
             ExprKind::Unary(op, a) => {
                 let a = self.expr(a, locals)?;
-                unary(program, *op, e.ty, &a)?
+                self.or_skipped(unary(program, *op, e.ty, &a))?
             }
             ExprKind::Binary(op, a, b) => {
                 let left = self.expr(a, locals)?;
                 let right = self.expr(b, locals)?;
-                self.binary(*op, a.ty, &left, &right)?
+                let result = self.binary(*op, a.ty, &left, &right);
+                self.or_skipped(result)?
             }
             ExprKind::And(a, b) => Value::Bool(self.truth(a, locals)? && self.truth(b, locals)?),
             ExprKind::Or(a, b) => Value::Bool(self.truth(a, locals)? || self.truth(b, locals)?),
             ExprKind::Convert(conversion, a) => {
                 let value = self.expr(a, locals)?;
-                convert(program, *conversion, a.ty, e.ty, value)?
+                self.or_skipped(convert(program, *conversion, a.ty, e.ty, value))?
             }
             ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
                 Value::Parts(self.all(parts, locals)?.into())
@@ -522,6 +538,7 @@ impl<'a> Eval<'a> {
             }
             ExprKind::Field(a, i) => match self.expr(a, locals)? {
                 Value::Parts(parts) => parts.get(*i as usize).cloned().ok_or(Stop::Unknown)?,
+                Value::Skipped => Value::Skipped,
                 _ => return Err(Stop::Unknown),
             },
             ExprKind::None => Value::None,
@@ -529,6 +546,7 @@ impl<'a> Eval<'a> {
             ExprKind::List(items) => {
                 let items = self.all(items, locals)?;
                 if is_set(program, e.ty) {
+                    items.iter().try_for_each(|item| self.whole(item))?;
                     Value::set(items)
                 } else {
                     Value::list(items)
@@ -538,16 +556,17 @@ impl<'a> Eval<'a> {
                 let mut map = Keyed::default();
                 for (k, v) in entries {
                     let key = self.expr(k, locals)?;
+                    self.whole(&key)?;
                     map.insert(key, self.expr(v, locals)?);
                 }
                 Value::Map(Arc::new(map))
             }
             ExprKind::Concat(parts) => {
                 let mut text = String::new();
-                for part in parts {
-                    match self.expr(part, locals)? {
+                for part in self.all(parts, locals)? {
+                    match part {
                         Value::Str(s) => text.push_str(&s),
-                        _ => return Err(Stop::Unknown),
+                        _ => return self.or_skipped(Err(Stop::Unknown)),
                     }
                 }
                 self.go_through(text.len() / 16)?;
@@ -562,7 +581,9 @@ impl<'a> Eval<'a> {
                     return opened;
                 }
                 let inside = self.types_inside(*func, types);
-                self.call_generic(*func, inside, args)?
+                self.call_or_skip(*func, args, |eval, args| {
+                    eval.call_generic(*func, inside, args)
+                })?
             }
             ExprKind::CallMut(func, types, place, args) => {
                 let inside = self.types_inside(*func, types);
@@ -649,7 +670,7 @@ impl<'a> Eval<'a> {
                     return Err(Stop::Unknown);
                 };
                 let values = self.all(values, locals)?;
-                self.call(func, values)?
+                self.call_or_skip(func, values, |eval, values| eval.call(func, values))?
             }
             ExprKind::Quantifier(q) => {
                 let items: Vec<Value> = match self.expr(&q.domain, locals)? {

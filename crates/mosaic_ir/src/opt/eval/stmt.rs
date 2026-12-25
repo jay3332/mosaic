@@ -65,6 +65,7 @@ impl Eval<'_> {
                 let old = self.target(place, &path, false, locals)?.clone();
                 let right = self.expr(value, locals)?;
                 let new = self.binary(*op, place.ty, &old, &right);
+                let new = self.or_skipped(new);
                 if let Err(Stop::Trap) = new {
                     self.trap.push(s.span);
                 }
@@ -170,6 +171,7 @@ impl Eval<'_> {
                 bound.push((*id, value.clone()));
                 true
             }
+            (Pattern::Const(_), Value::Skipped) => return Err(Stop::Unknown),
             (Pattern::Const(c), value) => {
                 let constant = pattern_const(c)?;
                 value.equals(&constant)
@@ -192,6 +194,11 @@ impl Eval<'_> {
             (Pattern::Some(part), Value::Some(value)) => self.pattern(part, value, locals)?,
             (Pattern::Tuple(parts), Value::Parts(values)) => {
                 self.patterns(parts, values, locals)?
+            }
+            // It always has these parts.
+            (Pattern::Tuple(parts), Value::Skipped) => {
+                let values = vec![Value::Skipped; parts.len()];
+                self.patterns(parts, &values, locals)?
             }
             (Pattern::Or(parts), value) => {
                 for part in parts {

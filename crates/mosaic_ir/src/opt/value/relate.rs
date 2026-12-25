@@ -162,6 +162,8 @@ fn hash(value: &Value, deep: u32) -> u64 {
         // No key holds one.
         Value::Func(id, ..) => id.0.hash(&mut hasher),
         Value::File(_, path) => path.hash(&mut hasher),
+        // Nothing asks for the key of one.
+        Value::Skipped => {}
     }
     hasher.finish()
 }

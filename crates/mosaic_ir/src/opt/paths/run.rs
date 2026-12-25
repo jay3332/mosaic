@@ -4,39 +4,47 @@ use std::collections::HashMap;
 
 use mosaic_base::{Idx, Span};
 
-use super::super::eval::{Eval, Stop};
+use super::super::eval::{Eval, Skip, Stop};
 use super::super::evaluate::{Evaluator, Outcome};
 use super::super::value::Value;
 use super::index::{Bound, Each, Kind, Name, Owner, Piece};
-use super::{How, Plan, Step, What};
-use crate::{Expr, FuncId, PatternVar, TyId, visit::Visitor};
+use super::{How, Plan, Reach, Step, What};
+use crate::{Expr, FuncId, GlobalId, PatternVar, TyId, visit::Visitor};
 
 /// Goes through all values, and evaluates what the plan is for. What would stop the program is left out: it stops there before it opens the
 /// file, or never gets there.
 pub(super) fn run(
     evaluator: &mut Evaluator<'_>,
     plan: &Plan,
+    reach: &Reach<'_>,
     left: &mut u32,
 ) -> Result<(), (Span, What)> {
     let Some(order) = order(plan) else {
         // Something needs itself, which is reported where it is written.
         return Ok(());
     };
-    for piece in order
-        .iter()
-        .flat_map(|step| step.pieces())
-        .chain([&*plan.root])
-    {
+    for piece in order.iter().flat_map(|step| step.pieces()) {
         match evaluator.needed(&piece.e) {
             None => {}
             Some((_, Outcome::Stops(..))) => return Ok(()),
             Some((constant, _)) => return Err((piece.e.span, What::Constant(constant))),
         }
     }
+    let without = match evaluator.needed(&plan.root.e) {
+        Some((_, Outcome::Stops(..))) => return Ok(()),
+        missing => missing.map(|(constant, _)| constant),
+    };
     let mut calls: Vec<Span> = plan.way.iter().map(|(_, call)| *call).collect();
     calls.reverse();
+    // What is around the call can do much with what is in the files.
+    let skipping = plan.is_around.then(|| Skipping {
+        reach,
+        globals: evaluator.with_skipped(|id| !reach.holds(id)),
+    });
     let mut run = Run {
         evaluator,
+        without,
+        skipping,
         calls,
         order,
         left,
@@ -130,8 +138,18 @@ fn name(var: PatternVar, from: &Piece) -> Option<Name> {
     }
 }
 
+/// What is needed to skip what opens no file.
+struct Skipping<'r> {
+    reach: &'r Reach<'r>,
+    /// The values of the constants. Those that need too much work are skipped.
+    globals: Vec<Option<Value>>,
+}
+
 struct Run<'r, 'a> {
     evaluator: &'r Evaluator<'a>,
+    /// A constant without a value that the last expression needs.
+    without: Option<GlobalId>,
+    skipping: Option<Skipping<'r>>,
     /// The calls that lead to the code, the outermost first.
     calls: Vec<Span>,
     order: Vec<&'r Step>,
@@ -148,7 +166,7 @@ impl Run<'_, '_> {
     fn go(&mut self, at: usize, root: &Piece) -> Result<(), (Span, What)> {
         *self.left = self.left.checked_sub(1).ok_or((root.e.span, What::Many))?;
         let Some(step) = self.order.get(at).copied() else {
-            return match self.evaluate(root) {
+            return match self.evaluate_root(root) {
                 Err((_, What::Wrong)) => {
                     self.is_missing = true;
                     Ok(())
@@ -255,8 +273,31 @@ impl Run<'_, '_> {
         Ok(Some(found.collect()))
     }
 
+    /// Evaluates what the plan is for. Its value doesn't matter, since the files are opened on the way.
+    fn evaluate_root(&self, root: &Piece) -> Result<(), (Span, What)> {
+        if let Some(skipping) = &self.skipping {
+            let result = self.evaluate_with(root, Some(skipping));
+            if !matches!(result, Err((_, What::Work))) {
+                return result.map(|_| ());
+            }
+        }
+        // Something has to be known after all.
+        match self.without {
+            Some(constant) => Err((root.e.span, What::Constant(constant))),
+            None => self.evaluate(root).map(|_| ()),
+        }
+    }
+
     /// Evaluates code with the values that are known now. `None` if the program would stop or leave there.
     fn evaluate(&self, piece: &Piece) -> Result<Option<Value>, (Span, What)> {
+        self.evaluate_with(piece, None)
+    }
+
+    fn evaluate_with(
+        &self,
+        piece: &Piece,
+        skipping: Option<&Skipping<'_>>,
+    ) -> Result<Option<Value>, (Span, What)> {
         let of = self.evaluator;
         let program = of.program;
         let mut locals = Vec::new();
@@ -280,10 +321,11 @@ impl Run<'_, '_> {
         let (code, calls): (&Expr, _) = (&piece.e, &self.calls);
         let (eval, result) = Eval::constant(
             program,
-            &of.globals,
+            skipping.map_or(&of.globals, |skipping| &skipping.globals),
             of.most,
             |eval| {
                 of.prepare(eval);
+                eval.skip = skipping.map(|skipping| Skip::new(skipping.reach, of.most));
                 eval.cells = &cells;
                 eval.types.clone_from(&types);
                 eval.running.clone_from(calls);

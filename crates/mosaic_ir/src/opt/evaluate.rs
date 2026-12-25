@@ -161,6 +161,16 @@ impl<'a> Evaluator<'a> {
         outcomes.into_iter().find(|(_, out)| *out != Outcome::Done)
     }
 
+    /// The values of all constants that were evaluated, where one without a value is skipped if `can_skip`.
+    pub(super) fn with_skipped(&self, can_skip: impl Fn(GlobalId) -> bool) -> Vec<Option<Value>> {
+        let all = self.program.globals.indices().zip(&self.globals);
+        let values = all.map(|(id, value)| {
+            let skipped = || can_skip(id).then_some(Value::Skipped);
+            value.clone().or_else(skipped)
+        });
+        values.collect()
+    }
+
     /// Evaluates code without parameters that isn't a constant itself, such as a setting of the app, and gives an
     /// expression that says its value outright.
     pub fn code(&mut self, code: &Code) -> (Outcome, Option<Expr>) {

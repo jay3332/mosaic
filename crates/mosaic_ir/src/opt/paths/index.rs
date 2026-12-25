@@ -8,6 +8,7 @@ use mosaic_base::{Idx, Span};
 
 use super::super::evaluate::Files;
 use super::What;
+use super::reach::Reach;
 use crate::{
     CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncBody, FuncId,
     GlobalId, Handler, Iter, LocalId, Pattern, PatternVar, PlaceRoot, Program, Stmt, StmtKind, Ty,
@@ -108,7 +109,7 @@ impl Mention {
 
 /// A part of the program that is looked at as a whole.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-enum Unit {
+pub(super) enum Unit {
     Global(GlobalId),
     Func(FuncId),
     Comp(CompId),
@@ -121,6 +122,8 @@ pub(super) struct Index<'p> {
     files: &'p dyn Files,
     /// The parts that mention a function.
     users: HashMap<FuncId, BTreeSet<Unit>>,
+    /// The parts that mention a constant.
+    global_users: HashMap<GlobalId, BTreeSet<Unit>>,
     /// The parts with a computed path.
     with_sites: BTreeSet<Unit>,
     /// Functions that the running program calls by itself, such as handlers.
@@ -185,6 +188,7 @@ impl<'p> Index<'p> {
             files,
             unit: Unit::Rest,
             users: HashMap::new(),
+            global_users: HashMap::new(),
             with_sites: BTreeSet::new(),
             run: HashSet::new(),
         };
@@ -201,6 +205,7 @@ impl<'p> Index<'p> {
             program,
             files,
             users: users.users,
+            global_users: users.global_users,
             with_sites: users.with_sites,
             run: users.run,
             seen: HashSet::new(),
@@ -217,6 +222,39 @@ impl<'p> Index<'p> {
             self.look(unit);
         }
         std::mem::take(&mut self.sites)
+    }
+
+    /// Everything that can open files with a computed path.
+    pub fn reach(&self) -> Reach<'p> {
+        let program = self.program;
+        let mut in_component: HashMap<CompId, Vec<Unit>> = HashMap::new();
+        for (id, func) in program.funcs.iter_enumerated() {
+            if let Some((comp, _)) = func.owner {
+                in_component.entry(comp).or_default().push(Unit::Func(id));
+            }
+        }
+        let mut units = HashSet::new();
+        let mut open: Vec<Unit> = self.with_sites.iter().copied().collect();
+        while let Some(unit) = open.pop() {
+            if !units.insert(unit) {
+                continue;
+            }
+            match unit {
+                Unit::Global(id) => open.extend(self.global_users.get(&id).into_iter().flatten()),
+                Unit::Func(id) => {
+                    open.extend(self.users.get(&id).into_iter().flatten());
+                    let owner = program.funcs[id].owner;
+                    open.extend(owner.map(|(comp, _)| Unit::Comp(comp)));
+                }
+                Unit::Comp(id) => open.extend(in_component.get(&id).into_iter().flatten()),
+                Unit::Rest => {}
+            }
+        }
+        Reach {
+            program,
+            files: self.files,
+            units,
+        }
     }
 
     /// Whether the running program calls a function by itself.
@@ -368,10 +406,10 @@ impl Visitor for Types<'_> {
 }
 
 /// The values that a mention gives the first locals of a function.
-type Values<'v> = dyn Iterator<Item = Option<&'v Expr>> + 'v;
+pub(super) type Values<'v> = dyn Iterator<Item = Option<&'v Expr>> + 'v;
 
 /// Calls `f` for the functions that an expression mentions itself, with the values of their first locals that it gives and the type arguments.
-fn each_mention(
+pub(super) fn each_mention(
     program: &Program,
     e: &Expr,
     f: &mut dyn FnMut(FuncId, &mut Values<'_>, &[TyId]),
@@ -413,7 +451,7 @@ fn each_mention(
 }
 
 /// Whether this opens a file with a path that is computed.
-fn is_site(files: &dyn Files, e: &Expr) -> bool {
+pub(super) fn is_site(files: &dyn Files, e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Call(func, ..) if files.opens(func) && files.is_computed(e.span))
 }
 
@@ -423,11 +461,17 @@ struct Users<'p> {
     files: &'p dyn Files,
     unit: Unit,
     users: HashMap<FuncId, BTreeSet<Unit>>,
+    global_users: HashMap<GlobalId, BTreeSet<Unit>>,
     with_sites: BTreeSet<Unit>,
     run: HashSet<FuncId>,
 }
 
 impl Visitor for Users<'_> {
+    fn global_id(&mut self, id: &GlobalId) {
+        let users = self.global_users.entry(*id).or_default();
+        users.insert(self.unit);
+    }
+
     fn expr(&mut self, e: &Expr) {
         if is_site(self.files, e) {
             self.with_sites.insert(self.unit);

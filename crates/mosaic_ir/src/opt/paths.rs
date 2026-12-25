@@ -12,6 +12,7 @@
 //! Conditions don't count: a path in an `if` is opened for all values that the names in it can have.
 
 mod index;
+mod reach;
 mod run;
 
 use std::collections::HashSet;
@@ -20,6 +21,7 @@ use std::rc::Rc;
 use mosaic_base::Span;
 
 use self::index::{Index, Kind, Mention, Name, Owner, Piece, Source, Wanted};
+pub(super) use self::reach::Reach;
 use super::evaluate::{Evaluator, Files};
 use crate::{CellId, CompId, FuncId, GlobalId, LocalId, effects::Effects};
 
@@ -67,8 +69,9 @@ pub fn find(evaluator: &mut Evaluator<'_>, files: &dyn Files, effects: &Effects)
         done: HashSet::new(),
         unknown: Vec::new(),
     };
+    let reach = index.reach();
     for site in index.sites() {
-        search.open(evaluator, &mut index, effects, &site);
+        search.open(evaluator, &mut index, effects, &reach, &site);
     }
     search.unknown
 }
@@ -103,6 +106,8 @@ struct Plan {
     seen: HashSet<Name>,
     steps: Vec<Step>,
     way: Vec<(FuncId, Span)>,
+    /// The expression has more in it than the call.
+    is_around: bool,
 }
 
 impl Plan {
@@ -113,6 +118,15 @@ impl Plan {
             seen: HashSet::new(),
             steps: Vec::new(),
             way,
+            is_around: false,
+        }
+    }
+
+    fn around(root: Rc<Piece>, way: Vec<(FuncId, Span)>) -> Self {
+        let is_around = true;
+        Self {
+            is_around,
+            ..Self::new(root, way)
         }
     }
 
@@ -142,6 +156,7 @@ impl Search {
         evaluator: &mut Evaluator<'_>,
         index: &mut Index<'_>,
         effects: &Effects,
+        reach: &Reach<'_>,
         site: &Rc<Piece>,
     ) {
         let call = site.e.span;
@@ -171,12 +186,12 @@ impl Search {
             };
             match result {
                 Next::Go => {
-                    if let Err((at, what)) = run::run(evaluator, &plan, &mut left) {
+                    if let Err((at, what)) = run::run(evaluator, &plan, &reach, &mut left) {
                         self.report(call, at, what, plan.way);
                     }
                 }
                 Next::Stop(at, what) => self.report(call, at, what, plan.way),
-                Next::Around(Some(around), ..) => plans.push(Plan::new(around, plan.way)),
+                Next::Around(Some(around), ..) => plans.push(Plan::around(around, plan.way)),
                 Next::Around(None, at, what) => self.report(call, at, what, plan.way),
                 Next::Fork(mentions, local) => {
                     for mention in mentions {
@@ -191,7 +206,7 @@ impl Search {
                                 mention.around()
                             };
                             match whole {
-                                Some(whole) => plans.push(Plan::new(whole, plan.way)),
+                                Some(whole) => plans.push(Plan::around(whole, plan.way)),
                                 None => self.report(
                                     call,
                                     mention.piece.e.span,

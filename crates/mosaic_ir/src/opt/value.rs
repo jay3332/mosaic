@@ -36,6 +36,9 @@ pub(super) enum Value {
     Func(FuncId, Many, Arc<Vec<Option<TyId>>>),
     /// A file of the package that only the running program can open: the function that does, and the path.
     File(FuncId, Arc<str>),
+    /// Something that opens no file, where only the files are wanted. It is only there while [`super::eval::skip`] is at work, and never holds a
+    /// function that opens files.
+    Skipped,
 }
 
 /// Values next to each other, shared and copied when changed.
@@ -140,7 +143,10 @@ impl Value {
     /// Lets go of a value. Those in it that nobody else has are left in `open`.
     fn take_apart(mut self, open: &mut Vec<Self>) {
         match &mut self {
-            Self::Parts(many) | Self::Variant(_, many) | Self::List(many) | Self::Func(_, many, _) => {
+            Self::Parts(many)
+            | Self::Variant(_, many)
+            | Self::List(many)
+            | Self::Func(_, many, _) => {
                 if let Some(values) = Arc::get_mut(&mut many.0) {
                     open.append(values);
                 }
@@ -190,6 +196,29 @@ impl Value {
             _ => return None,
         };
         Some(int_compare(op, order))
+    }
+
+    /// Whether `test` is true for this value or one in it.
+    pub fn has(&self, test: &mut dyn FnMut(&Self) -> bool) -> bool {
+        let mut open = vec![self];
+        while let Some(value) = open.pop() {
+            if test(value) {
+                return true;
+            }
+            match value {
+                Self::Parts(parts)
+                | Self::Variant(_, parts)
+                | Self::List(parts)
+                | Self::Func(_, parts, _) => open.extend(parts.iter()),
+                Self::Some(value) => open.push(value),
+                Self::Set(items) => open.extend(items.iter().map(|(item, ())| item)),
+                Self::Map(entries) => {
+                    open.extend(entries.iter().flat_map(|(key, value)| [key, value]));
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// How many expressions it takes to write this down, or `None` when it's more than `most` or they would be too deep inside each other.
