@@ -111,6 +111,7 @@ export theme Promise: Site {
     text_success = #ffffff
     text_warning = #ffffff
   }
+  code { word = #ffffff  name = #ffffff  type = #ffffff  text = #ffffff  number = #ffffff }
 }
 
 /// The theme of a whole page.
