@@ -30,8 +30,9 @@ test "searches once after typing stops" {
 ```
 
 - `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
-- `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds`, and `find(role, name)`, `find_all(role)` for what is inside: `view.find(.dialog).find(.button, "Delete")`.
+- `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds shown`, and `find(role, name)`, `find_all(role)` for what is inside: `view.find(.dialog).find(.button, "Delete")`.
 - Time stands still: `clock.advance(1s)` runs all that would happen in that second.
+- Motion is at its end at once. To look at a moment: `with { clock, motion: true }`, then `clock.advance(80ms)` and `found.shown.box`, `.opacity`, `.scale`, `.rotate`. `view.settle()` goes on until nothing moves. `drag(by: p, over: 80ms)` has a speed when it lets go.
 - What waits for `clock.frame()`, such as something that glides in, needs `clock.advance(16ms)` before it can be pressed.
 - The role is what a screen reader says. Not evident: a row of a `RowList(selectable: true)` is an `.option`, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A number beside a name isn't part of it.
 - A failing `expect` prints the whole tree with roles, names and places. So `expect false` shows what there is.
