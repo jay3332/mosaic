@@ -55,7 +55,7 @@ From 12:23 to 12:57 on a common state of the shared branch of 12:20 (`6fc7bc77e`
 
 What fails there fails on the shared branch alone too, in its own `Whole` of 12:21.
 
-`cargo test -p mosaic_js`, with a browser, on this branch: `library` passes. Seven tests fail: `results_are_taken_apart`, `a_ring_can_be_clear_in_one_theme_only`, the two of `seams` and `first_screens`, `scenarios` and `shows_the_same`. The first two and `first_screens` fail in `Whole` too. The others skip themselves there, because it has no browser, so I ran them here with the library, the checker and the interpreter of the shared branch: they fail in the same way.
+`cargo test -p mosaic_js`, with a browser, on this branch: `library` passes. Seven tests failed with the shared branch of 11:25: `results_are_taken_apart`, `a_ring_can_be_clear_in_one_theme_only`, the two of `seams` and `first_screens`, `scenarios` and `shows_the_same`. The first two and `first_screens` fail in `Whole` too. The others skip themselves there, because it has no browser, so I ran them here with the library, the checker and the interpreter of the shared branch: they fail in the same way.
 
 ## Questions
 
