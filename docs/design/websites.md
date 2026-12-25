@@ -717,7 +717,20 @@ guide = "../docs/guide"
 
 **What the build doesn't do.** It runs no commands and asks no network. If contents come out of another program, that program writes them into a file first, in a line before `mosaic build`: `mosaic docs --all --json > reference.json`. So a build gives the same site each time, and a package can't run anything on somebody's computer.
 
-**How large it may get.** The checker and the optimizer give up on a constant after 10 million steps. A site reads some megabytes of text. So constants that a route needs are computed by the interpreter, without this limit, each one once. What came out is kept under a hash of the code and of the files that were read, beside the answers of the prover. Nobody knows yet how fast this is: the first step of the work measures it, and [step 1](#21-in-which-order) says what to do if it is too slow.
+**How large it may get.** The checker and the optimizer give up on a constant after 10 million steps, and the optimizer keeps none that is larger than 50,000 parts. Such a constant is no mistake. It is computed when the program needs it for the first time, once, on every target. The interpreter has no limit for that. (`mosaic test` and `mosaic render` stop a program after 500 and 100 million steps. A megabyte of Markdown needs fewer than 5 million of them.) So a site can read some megabytes of text, and what its routes need is computed by the interpreter in the build. What came out is kept under a hash of the code and of the files that were read, beside the answers of the prover.
+
+Measured with the Markdown files of this repository, in a build for development, in seconds of one processor:
+
+| | Check | Compute in the interpreter | Memory |
+| --- | --- | --- | --- |
+| `markdown.parse(asset.text("$file.md"))`, one file with 1 MB | 4.0 | 0.6 | 123 MB |
+| `names.map(…)` over 235 files with 3.2 MB, `markdown.parse` and `markdown.summary` for each | 1.7 | 3.0 | 136 MB |
+
+This is far below the 10 seconds of [step 1](#21-in-which-order), so Markdown needs no second body in Rust. The step "Pages" still needs:
+
+- **Constants as data.** The interpreter turns what it has computed into an expression, as the evaluator does with `to_expr`, and the generators for JavaScript and C write that. Until then a program for the browser has the texts in it and parses them there.
+- **The files that belong to a value.** `Checked.seen` has all files of a program. The hash needs those of one constant.
+- **No work that leads nowhere.** Checker and optimizer both try 10 million steps with each large constant, and the editor does so after each change: that is most of the 4 seconds above. A mark at the constant, "this is much work", would save the second attempt, and a hash of its code and files the next ones.
 
 **Why not like others.** Astro's [content collections](https://docs.astro.build/en/guides/content-collections/) are the best of their kind: a schema for each folder, checked when the site is built. They need a file of their own, a library for schemas and a query language. Here the schema is a `struct`, and the query is `filter` and `sorted`.
 
@@ -1416,7 +1429,7 @@ Each step leaves everything working. Small is under 500 lines with tests, medium
 
 - **Side by side**: 1, 3, 4, 5 and 6 need nothing. After 1 come 2 and 7. After 8 come 9, 10 and 12. They meet in one place, where `mosaic_site` puts the runs together, so step 8 begins with the types of [section 15](#15-inside).
 - **What works after it**: after 2, 3 and 7 every program above runs natively and with `mosaic run`. After 8 the blog is complete, without a script. After 9 every page is right at every size. After 10 and 11 the scripts are small, and after 12 there is the restaurant in two languages.
-- **If Markdown is too slow in step 1**, which is more than 10 seconds for the 3 MB: `markdown.parse` and `code.parts` get a second body in Rust for the build, held to the first one by the examples of CommonMark, as kernels are.
+- **Markdown is fast enough**: the 3 MB take 3 seconds, and 10 were the limit ([section 3](#3-contents)). So `markdown.parse` and `code.parts` need no second body in Rust.
 - **Before step 10**, the search is written by hand for the runtime of today, to know what 16 kB hold.
 - 3, 4, 5 and 6 are worth it alone: they make programs better that aren't a site.
 
