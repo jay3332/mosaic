@@ -400,7 +400,7 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
 
 #[test]
 fn nothing_shows_what_is_kept() {
-    let (rounds, seed) = (number("ROUNDS", 200), number("SEED", 1));
+    let (rounds, seed) = (number("ROUNDS", 30_000), number("SEED", 11));
     let runs = match number("RUN", u64::MAX) {
         u64::MAX => 0..rounds.div_ceil(STEPS),
         one => one..one + 1,
