@@ -3,8 +3,10 @@
 use std::fmt::Write;
 
 use mosaic_ir::const_intrinsics::{
-    JsonNames, color_hex, float_to_string, float32_to_string, json_name,
+    JsonNames, color_hex, date_iso, float_to_string, float32_to_string, instant_iso, json_name,
+    time_iso,
 };
+use mosaic_ir::json::{JsonForm, JsonForms};
 use mosaic_ir::{Program, Ty, TyId};
 
 use super::DEEPEST;
@@ -24,6 +26,7 @@ pub(super) fn encode(
         depth: 0,
         pretty,
         names,
+        forms: JsonForms::of(program),
     };
     writer.value(ty, value)?;
     room_for(writer.out.len(), 1)?;
@@ -36,6 +39,7 @@ struct Writer<'p> {
     depth: usize,
     pretty: bool,
     names: JsonNames,
+    forms: JsonForms,
 }
 
 type Done = Result<(), Trap>;
@@ -97,6 +101,18 @@ impl Writer<'_> {
                     this.value(*item, value)
                 })
             }
+            (of @ Ty::Struct(..), Value::Struct(parts))
+                if self.forms.form(of) != JsonForm::Parts =>
+            {
+                let int = |i: usize| parts[i].as_int() as i32;
+                let text = match self.forms.form(of) {
+                    JsonForm::Instant => instant_iso(parts[0].as_float()),
+                    JsonForm::Date => date_iso(int(0), int(1), int(2)),
+                    _ => time_iso(int(0), int(1), int(2)),
+                };
+                self.string(&text);
+                Ok(())
+            }
             (Ty::Struct(id, _), Value::Struct(parts)) => {
                 let fields = program.structs[*id].fields.iter().zip(parts.iter());
                 let fields = fields.filter(|(_, value)| !matches!(value, Value::None));
@@ -105,8 +121,17 @@ impl Writer<'_> {
                     this.value(field.ty, value)
                 })
             }
-            (Ty::Enum(id, _), Value::Enum(case, payload)) => {
+            (of @ Ty::Enum(id, _), Value::Enum(case, payload)) => {
                 let case = &program.enums[*id].cases[*case as usize];
+                if self.forms.form(of) == JsonForm::Any {
+                    return match (&*case.payload, payload.as_slice()) {
+                        ([(_, ty)], [value]) => self.value(*ty, value),
+                        _ => {
+                            self.out.push_str("null");
+                            Ok(())
+                        }
+                    };
+                }
                 if case.payload.is_empty() {
                     self.string(&json_name(case.name.as_str(), self.names));
                     return Ok(());

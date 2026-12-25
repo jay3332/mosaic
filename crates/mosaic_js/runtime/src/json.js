@@ -145,6 +145,13 @@ export const readFields = (v, path, fields) => {
   }
   return fields.map(([name, , other], i) => keys[i] ? values[i] : other ? other() : bad(path + '.' + name, 'there is no "' + name + '"'));
 };
+/** A `Json`: the value itself. Its cases are `null`, `bool`, `number`, `text`, `list` and `object`. */
+export const writeAny = ({ _tag, _0 }) => [() => 'null', String, writeNumber, writeText, list => writeList(list, writeAny), map => writeMap(map, writeAny)][_tag](_0);
+export const readAny = (v, path) => {
+  if (v === null) return { _tag: 0 };
+  const _tag = ['a boolean', 'a number', 'a text', 'a list', 'an object'].indexOf(kindOf(v)) + 1;
+  return { _tag, _0: _tag < 2 ? v : [readNumber, readString, readList, readMap][_tag - 2](v, path, readAny) };
+};
 export const readOptional = read => (v, path) => v === null ? undefined : read(v, path);
 /** An enum without payloads: the number of the case. */
 export const readCase = (v, path, names) => names.includes(readString(v, path)) ? names.indexOf(v) : bad(path, `there is no case "${v}"`);

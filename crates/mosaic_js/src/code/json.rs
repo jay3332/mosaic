@@ -2,6 +2,7 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::const_intrinsics::{JsonNames, json_name};
+use mosaic_ir::json::JsonForm;
 use mosaic_ir::{Dim, IntTy, Ty, TyId};
 
 use super::{Gen, Helper, Want};
@@ -185,6 +186,11 @@ impl<'p> Gen<'p> {
         visit(self, ty, &mut Vec::new(), &mut Vec::new())
     }
 
+    /// How values of a type stand in JSON.
+    fn form(&self, ty: TyId) -> JsonForm {
+        self.json_forms.form(self.types.get(ty))
+    }
+
     // Writing
 
     /// A function that writes a value.
@@ -194,6 +200,7 @@ impl<'p> Gen<'p> {
             Ty::Float32 => self.of_runtime("writeFloat32"),
             Ty::Float | Ty::Dim(_) => self.of_runtime("writeNumber"),
             Ty::Str => self.of_runtime("writeText"),
+            of if self.json_forms.form(of) == JsonForm::Any => self.of_runtime("writeAny"),
             _ => self.helper(Helper::Write(self.names), ty).into(),
         }
     }
@@ -265,6 +272,19 @@ impl<'p> Gen<'p> {
                     value = plus(value, without_empty(written));
                 }
                 plus(value, text("]"))
+            }
+            // The words for these need no escapes.
+            Ty::Struct(id, _) if self.form(ty) != JsonForm::Parts => {
+                let name = match self.form(ty) {
+                    JsonForm::Instant => "isoInstant",
+                    JsonForm::Date => "isoDate",
+                    _ => "isoTime",
+                };
+                let count = self.program.structs[*id].fields.len() as u32;
+                let fields = (0..count).map(|i| self.part(x.clone(), ty, i)).collect();
+                let written = self.call(name, fields, Span::default());
+                let quote = text("\"");
+                plus(plus(quote.clone(), written), quote)
             }
             Ty::Struct(id, _) => {
                 let fields = &self.program.structs[*id].fields;
@@ -380,6 +400,10 @@ impl<'p> Gen<'p> {
             Ty::Float | Ty::Dim(Dim::Px | Dim::Fr | Dim::Deg | Dim::Duration | Dim::Ratio) => {
                 self.of_runtime("readNumber")
             }
+            _ if self.form(ty) == JsonForm::Any => self.of_runtime("readAny"),
+            _ if self.form(ty) == JsonForm::Instant => self.of_runtime("readInstant"),
+            _ if self.form(ty) == JsonForm::Date => self.of_runtime("readDate"),
+            _ if self.form(ty) == JsonForm::Time => self.of_runtime("readTime"),
             _ => self.helper(Helper::Read(self.names), ty).into(),
         }
     }
@@ -434,6 +458,10 @@ impl<'p> Gen<'p> {
                 let read = self.reader(*inner);
                 let found = call(read, vec![v.clone(), path]);
                 let some = self.some(found, ty);
+                // A `Json` can be `null` itself.
+                if self.form(*inner) == JsonForm::Any {
+                    return some;
+                }
                 let is_null = js::Expr::binary(Binary::Eq, v, js::Expr::Null);
                 js::Expr::cond(is_null, js::Expr::Undefined, some)
             }

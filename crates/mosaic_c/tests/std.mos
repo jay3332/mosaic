@@ -275,6 +275,26 @@ func named_back(n: Named, names: json.Names) -> bool = json.decode<Named>(json.e
 func pascal_back(n: Named) -> bool = json.decode<Named>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
 /// Names of another kind than expected: what is said about them, and where.
 func named_wrong(n: Named, a: json.Names, b: json.Names) -> string = match json.decode<Named>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}"  case error(e) => "${e.message} ${e.path}" }
+struct Dated {
+  at: Instant
+  day: Date
+  time: Time?
+  any: json.Json?
+}
+func dated_json(d: Dated, names: json.Names) -> string = json.encode(d, names: names)
+func dated_back(d: Dated) -> string = match json.decode<Dated>(json.encode(d)) { case ok(x) => json.encode(x, pretty: true)  case error(e) => "${e.message} ${e.path}" }
+func any_json(all: List<json.Json>) -> string = json.encode(all)
+func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
+func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
+/// Texts that are almost right: each moment written in one of the ways of others, with one character changed.
+func moment_near(ms: float, i: int, at: int, c: char) -> string {
+  let iso = Instant(ms % 100000000000000.0).iso
+  let text = [iso, iso.replace("Z", "+05:30"), iso.replace("T", " ").replace("Z", "-08"), iso.slice(0, 16) + "Z", iso.slice(0, 19) + "+0100", iso.replace("Z", "9999Z")][i.modulo(6)]
+  let place = at.modulo(text.count + 4)
+  let near = text.slice(0, place) + (if c.is_digit() || i % 3 == 0 { "$c" } else { "5" }) + text.slice(place + 1)
+  let read = (Instant.parse(text)?.ms ?? -1.0, Instant.parse(near)?.ms ?? -1.0, Date.parse(near.slice(0, 10))?.iso, Time.parse(near.slice(11, 19))?.iso, Time.parse(near.slice(11))?.iso)
+  return "$text $near ${read.0} ${read.1} ${read.2 ?? "-"} ${read.3 ?? "-"} ${read.4 ?? "-"}"
+}
 func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message} ${e.path}" }
 
 /// One branch gives the list away, and the others, which are an `if` themselves, have to end it.

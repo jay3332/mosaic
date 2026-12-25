@@ -106,3 +106,77 @@ test "names in messages are those of the text" {
   // A name with an escape in it is the same name.
   expect json.decode<Article>("{\"title\": \"a\", \"tag\\u004cist\": [], \"readCount\": {}}", names: .camel).value?.title == "a"
 }
+
+struct Visit {
+  at: Instant
+  day: Date
+  opens: Time?
+  until: Instant?
+}
+
+test "moments, days and times are texts" {
+  let at = Instant(1518600600250.0)
+  expect at.iso == "2018-02-14T09:30:00.250Z"
+  let visit = Visit(at, Date(2026, 12, 25), Time(9, 30), none)
+  let text = "{\"at\":\"2018-02-14T09:30:00.250Z\",\"day\":\"2026-12-25\",\"opens\":\"09:30:00\"}"
+  expect json.encode(visit) == text
+  expect json.decode<Visit>(text) == .ok(visit)
+  // As PostgreSQL, Go, Java and .NET write them.
+  for other in ["2018-02-14T10:30:00.25+01:00", "2018-02-14 09:30:00.250123+00", "2018-02-14T09:30:00.2501234Z", "2018-02-14t04:00:00.250-0530"] {
+    expect Instant.parse(other) == at
+    expect json.decode<List<Instant>>(json.encode([other])) == .ok([at])
+  }
+  expect json.decode<Time>("\"09:30\"") == .ok(Time(9, 30))
+  for (wrong, message) in [
+    ("{\"at\": \"2018-02-14T09:30:00\"}", "at: expected a moment such as 2026-12-25T09:30:00.250Z"),
+    ("{\"at\": 5}", "at: expected a text but found a number"),
+    ("{\"at\": \"2018-02-14T09:30:00Z\", \"day\": \"2026-02-30\"}", "day: expected a day such as 2026-12-25"),
+    ("{\"at\": \"2018-02-14T09:30:00Z\", \"day\": \"2026-02-03\", \"opens\": \"25:00\"}", "opens: expected a time such as 09:30:00"),
+  ] {
+    expect said(json.decode<Visit>(wrong)) == message
+  }
+  expect Date.parse("2026-02-29") == none && Date.parse("2028-02-29") == Date(2028, 2, 29)
+  expect Date.parse(Date(-44, 3, 15).iso) == Date(-44, 3, 15)
+  expect Time.parse("23:59:59.999") == Time(23, 59, 59) && Time.parse("24:00") == none
+}
+
+func said(read: Result<Visit, json.JsonError>) -> string = match read {
+  case ok(_) => "ok"
+  case error(e) => "${e.path}: ${e.message}"
+}
+
+struct Change {
+  name: string
+  image: json.Json?
+}
+
+test "null can be written, and any value read" {
+  expect json.encode(Change("ana", none)) == "{\"name\":\"ana\"}"
+  expect json.encode(Change("ana", .null)) == "{\"name\":\"ana\",\"image\":null}"
+  expect json.encode(Change("ana", .text("a.png"))) == "{\"name\":\"ana\",\"image\":\"a.png\"}"
+  for text in ["{\"name\":\"ana\"}", "{\"name\":\"ana\",\"image\":null}", "{\"name\":\"ana\",\"image\":[1,{\"a_b\":true}]}"] {
+    expect json.decode<Change>(text).map(change => json.encode(change, names: .camel)) == .ok(text)
+  }
+  let text = "{\"user\":{\"tags\":[\"a\",null,2.5],\"is_new\":false},\"0\":[],\"\":{}}"
+  expect json.decode<json.Json>(text).map(value => json.encode(value)) == .ok(text)
+  if let .ok(value) = json.decode<json.Json>(text) {
+    expect value.get("user")?.get("tags")?.at(2) == json.Json.number(2.5)
+    expect value.get("user")?.get("tags")?.at(1) == json.Json.null
+    expect value.get("user")?.get("tags")?.at(3) == none && value.at(0) == none
+    expect value.get("user")?.get("is_new") == json.Json.bool(false)
+  }
+}
+
+// These are compared for many arguments, by the tests of the generators.
+func any_json(all: List<json.Json>) -> string = json.encode(all)
+func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
+func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x)  case error(e) => "wrong ${e.path}" }
+/// Texts that are almost right: each moment written in one of the ways of others, with one character changed.
+func moment_near(ms: float, i: int, at: int, c: char) -> string {
+  let iso = Instant(ms % 100000000000000.0).iso
+  let text = [iso, iso.replace("Z", "+05:30"), iso.replace("T", " ").replace("Z", "-08"), iso.slice(0, 16) + "Z", iso.slice(0, 19) + "+0100", iso.replace("Z", "9999Z")][i.modulo(6)]
+  let place = at.modulo(text.count + 4)
+  let near = text.slice(0, place) + (if c.is_digit() || i % 3 == 0 { "$c" } else { "5" }) + text.slice(place + 1)
+  let read = (Instant.parse(text)?.ms ?? -1.0, Instant.parse(near)?.ms ?? -1.0, Date.parse(near.slice(0, 10))?.iso, Time.parse(near.slice(11, 19))?.iso, Time.parse(near.slice(11))?.iso)
+  return "$text $near ${read.0} ${read.1} ${read.2 ?? "-"} ${read.3 ?? "-"} ${read.4 ?? "-"}"
+}

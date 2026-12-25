@@ -534,6 +534,10 @@ static char first(const mos_reader *r) { return r->text[r->now.at]; }
 static bool is_number(const mos_reader *r) { return first(r) == '-' || digit(r, r->now.at); }
 
 bool mos_json_null(mos_reader *r) { return first(r) == 'n'; }
+char mos_json_kind(const mos_reader *r) {
+  char c = first(r);
+  return c == 't' || c == 'f' ? 'b' : is_number(r) ? '0' : c;
+}
 
 bool mos_json_read_bool(mos_reader *r, bool *out) {
   if (first(r) != 't' && first(r) != 'f') return expected(r, "a boolean");

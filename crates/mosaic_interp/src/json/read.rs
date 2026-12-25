@@ -2,7 +2,10 @@
 
 use std::borrow::Cow;
 
-use mosaic_ir::const_intrinsics::{JsonNames, json_name, parse_color, parse_int};
+use mosaic_ir::const_intrinsics::{
+    JsonNames, json_name, parse_color, parse_date, parse_instant, parse_int, parse_time,
+};
+use mosaic_ir::json::{JsonCase, JsonForm, JsonForms};
 use mosaic_ir::{Dim, EnumId, IntTy, RefinedId, StructId, Ty, TyId, TypeTable};
 
 use super::tape::{Kind, Tape};
@@ -17,9 +20,10 @@ pub(super) fn decode(
 ) -> Result<Value, Trap> {
     let read = match Tape::new(text) {
         Ok(tape) => Reader {
-            cx,
             tape: &tape,
             names,
+            forms: JsonForms::of(cx.program()),
+            cx,
         }
         .value(ty, 0),
         Err(message) => bad(message),
@@ -91,6 +95,7 @@ struct Reader<'a, 'c, 't> {
     cx: &'a mut Cx<'c>,
     tape: &'a Tape<'t>,
     names: JsonNames,
+    forms: JsonForms,
 }
 
 impl Reader<'_, '_, '_> {
@@ -110,7 +115,8 @@ impl Reader<'_, '_, '_> {
                 .map(|value| Value::Float(f64::from(value as f32))),
             Ty::Char | Ty::Str | Ty::Color => self.text(ty, part),
             Ty::Optional(inner) => match self.tape.kind(part) {
-                Kind::Null => Ok(Value::None),
+                // A `Json` can be `null` itself.
+                Kind::Null if self.form(inner) != JsonForm::Any => Ok(Value::None),
                 _ => self.value(inner, part).map(Value::some),
             },
             Ty::Refined(id) => self.refined(id, part),
@@ -121,10 +127,49 @@ impl Reader<'_, '_, '_> {
                 Ok(items.as_list().iter().collect::<Set>().into())
             }
             Ty::Map(key, item) => self.map(key, item, part),
-            Ty::Struct(id, _) => self.structure(id, part),
+            Ty::Struct(id, _) => match self.form(ty) {
+                JsonForm::Parts => self.structure(id, part),
+                form => self.moment(form, part),
+            },
+            Ty::Enum(id, _) if self.form(ty) == JsonForm::Any => self.any(id, part),
             Ty::Enum(id, _) => self.variant(id, part),
             _ => Err(Trap::new(Code::Unsupported, "a type that can't be read from JSON").into()),
         }
+    }
+
+    fn form(&self, ty: TyId) -> JsonForm {
+        self.forms.form(self.cx.ty(ty))
+    }
+
+    /// A `Json`.
+    fn any(&mut self, id: EnumId, part: usize) -> Read {
+        let case = match self.tape.kind(part) {
+            Kind::Null => return Ok(Value::Enum(JsonCase::Null as u32, Fields::default())),
+            Kind::True | Kind::False => JsonCase::Bool,
+            Kind::Number => JsonCase::Number,
+            Kind::Text(_) => JsonCase::Text,
+            Kind::List => JsonCase::List,
+            Kind::Object => JsonCase::Object,
+        } as u32;
+        let ty = self.cx.program().enums[id].cases[case as usize].payload[0].1;
+        let value = self.value(ty, part)?;
+        Ok(Value::Enum(case, vec![value].into()))
+    }
+
+    /// An `Instant`, a `Date` or a `Time`.
+    fn moment(&self, form: JsonForm, part: usize) -> Read {
+        let text = self.string(part)?;
+        let small = |value: i32| Value::Int(value.into());
+        let value = match form {
+            JsonForm::Instant => {
+                parse_instant(&text).map(|ms| Value::structure([Value::Float(ms)]))
+            }
+            JsonForm::Date => parse_date(&text)
+                .map(|(year, month, day)| Value::structure([year, month, day].map(small))),
+            _ => parse_time(&text)
+                .map(|s| Value::structure([s / 3600, s / 60 % 60, s % 60].map(small))),
+        };
+        value.map_or_else(|| bad(form.expected()), Ok)
     }
 
     #[cold]

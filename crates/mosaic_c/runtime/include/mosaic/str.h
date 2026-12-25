@@ -141,6 +141,13 @@ mos_opt_i64 mos_i64_parse(mos_str text);
 mos_opt_f64 mos_f64_parse(mos_str text);
 mos_str mos_color_hex(uint32_t color);
 mos_opt_u32 mos_color_parse(mos_str text);
+// `2026-12-25T09:30:00.250Z`, `2026-12-25` and `09:30:00`. Reading gives milliseconds since 1970, days since 1970, and seconds since midnight.
+mos_str mos_instant_iso(double ms);
+mos_opt_f64 mos_instant_parse(mos_str text);
+mos_str mos_date_iso(int32_t year, int32_t month, int32_t day);
+mos_opt_i32 mos_date_parse(mos_str text);
+mos_str mos_time_iso(int32_t hour, int32_t minute, int32_t second);
+mos_opt_i32 mos_time_parse(mos_str text);
 // The library writes these with `slice` and `index_of`; here they copy nothing.
 bool mos_str_starts_with(mos_str s, mos_str part);
 bool mos_str_ends_with(mos_str s, mos_str part);

@@ -26,6 +26,7 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::const_intrinsics::JsonNames;
+use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
@@ -124,6 +125,8 @@ pub struct Gen<'p> {
     funcs: HashMap<FuncId, Var>,
     globals: HashMap<GlobalId, constants::Place>,
     helpers: HashMap<(Helper, TyId), Var>,
+    /// Types that stand in JSON in a way of their own.
+    json_forms: JsonForms,
     /// How the JSON that is made or read now has its names.
     names: JsonNames,
     todo: VecDeque<Todo>,
@@ -279,6 +282,7 @@ impl<'p> Gen<'p> {
             funcs: HashMap::new(),
             globals: HashMap::new(),
             helpers: HashMap::new(),
+            json_forms: JsonForms::of(program),
             names: JsonNames::Same,
             todo: VecDeque::new(),
             items: Vec::new(),
