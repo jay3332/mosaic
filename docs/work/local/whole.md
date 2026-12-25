@@ -1,6 +1,6 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 15:30 UTC
+Updated: 2026-12-25 15:45 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means what is in the join. The task itself goes on.
@@ -13,18 +13,21 @@ Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere
 
 ## What fails
 
-On `ab4539ea`, from `Whole` 51796421911. `Programs`, `Interpreter`, `Random programs`, `Terminal`, `Editor server`, `Previews` and **`Web` are green**. What says *corrected*, `Tools`, `Command` and `Native` I also ran here a second time, alone; `Checker`, `Prover` and `CI` only ran on GitHub.
+On `dd972407`, from `Whole` 51804262663. `Programs`, `Prover`, `Interpreter`, `Previews`, `Random programs`, `Editor server` and `Terminal` are green. `Web` and `Tools` I also ran here.
 
 | Where | What it says | Since | Whose part | State |
 | --- | --- | --- | --- | --- |
-| **Tools** `stage::tests::problems_are_told_where_they_are_written`, `stage::tests::what_is_shown`, `test::tests::closed_layers_are_not_on_the_screen` | three new ones | `9bf6143c` | `mosaic_tools` | cloud |
+| **Web** `contents_of_a_slot_dont_look_for_each_other` | `.panel:has(>.third-9.first-tag2-0)` is in the sheet | `dd972407` | `mosaic_js/src/css` | cloud |
+| **Web** `states_look_as_if_written_down`, page 30. Only here, with Chromium 159 | **a real mistake**: where a token is a side, as in `text_align: if look.dark { .end } else { .center }`, a page from right to left had no `--end`, so the text stood on the wrong side | before `dd972407` | `mosaic_js/src/css/finish.rs` | **corrected in the join** |
+| **Command** `gallery::rows` | looks for `▐✓▌ Ben Okafor`, and there are two spaces between them | `dd972407` | the test, or the row of a list | cloud |
+| **Tools** `problems_are_told_where_they_are_written` | | `9bf6143c` | `mosaic_tools` | cloud |
 | **Tools** `what_is_offered_is_proved` | the prover no longer offers "let long words break with `min_width: 0px`" for a text in a row | `de9f80a0` | `mosaic_prove/src/fix` | cloud |
-| **Checker** `golden`, `certain_fixes_are_what_was_meant` | 8 cases. Two offered fixes don't help: `use surface` for an unused token leads to `theme.contrast`, and `write the type string` for `type.mismatch` leads to `type.operator` | `de9f80a0` | `mosaic_check` | cloud: read the two fixes, the rest is `UPDATE=1` |
-| **Prover** `problems_are_told_in_these_words` | texts of `tests/messages` | `9283710f` | `mosaic_prove` | cloud |
-| **Native** `blocks_of_the_model` | `sizes_that_never_settle`. All others of `blocks` and `apps` pass now | `dcc1c2a2` | `mosaic_c` | cloud |
-| **Windows** `windows_change_when_it_is_ready`, X11 and Wayland | without a graphics card, `MOSAIC_RENDERER=later` never took the emulated one that its description promises | before 06:10 | `mosaic_shell/src/gpu.rs` | **corrected in the join** |
-| **CI**, `mosaic_compute`: `functions_do_the_same_as_in_the_interpreter` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `nvidia-negations` | on its way |
-| **Prover** `everything_in_the_library_fits` | components that stick out of a narrow window. GitHub's computer ends it when its memory is full | `cbee0959` | `library-4` | on its way |
+| **Checker** `components_with_two_ways_to_the_next` | `layout.cyclic` for 40 components in a chain that use their width | `dd972407` | `mosaic_check` | cloud |
+| **Checker** `golden`, `certain_fixes_are_what_was_meant` | two offered fixes don't help: `use surface` for an unused token leads to `theme.contrast`, and `write the type string` for `type.mismatch` leads to `type.operator` | `de9f80a0` | `mosaic_check` | cloud |
+| **Native** `handles_and_failures_of_rust` | "Text file busy": chance, when another test starts a process at the same moment | long | `mosaic_c`'s tests | **corrected in the join** |
+| **Native** `javascript_calls_functions_of_the_program` | GCC 15 itself crashes while linking with `-Oz`. Once, on GitHub only | once | GCC | watch it |
+| **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window. It ends in 102 s now, so its memory is enough | `cbee0959` | `library-4` | on its way |
+| **CI**, `mosaic_compute` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `nvidia-negations` | on its way |
 
 ## The examples, everywhere
 
@@ -125,6 +128,8 @@ On top of `dd972407`:
 - **A window that begins with a focused view shows the ring**, in native programs and the interpreter as in browsers.
 - **The site in Mosaic looks like the one in HTML**: the first page, documents, reference, examples, on phones and in the dark. See [`phone.md`](phone.md).
 - **The site in HTML**: a little room above a program or pictures that begin a part.
+- **`MOSAIC_RENDERER=later`** takes an emulated graphics processor on a computer without a card too, as its description says. Its two tests failed here since the morning.
+- **`mosaic docs`** finds something for `stopwatch` and `game loop`, `files.list` says how to tell a folder from a file, and the skill says at the top that nothing scrolls by itself.
 - The corrections from the table above, and three remarks of clippy in `mosaic_js`.
 
 **How it was tested**: here, all of `mosaic_js` with a browser, `mosaic_scene`, `mosaic_interp`, `mosaic_tui`, `mosaic_preview`, `mosaic_cli`, `mosaic_c`, `mosaic_rt` and `mosaic_shell` with windows on X11 and Wayland; the site's 82 tests with Chromium and its 13 in Mosaic.
