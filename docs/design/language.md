@@ -300,7 +300,7 @@ component TrackList {
 
 | Member | Meaning |
 |---|---|
-| `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required |
+| `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required, except for a `View`, which is empty then |
 | `event name(p: T)` | Output to the parent, called like a function. Leaving it unhandled is an error at the use site |
 | `event name?(p: T)` | Optional event; calling it with no handler does nothing |
 | `state name[: T] = e` | A slot owned by this instance. `e` runs once, when the instance is created |
