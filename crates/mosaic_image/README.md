@@ -45,10 +45,16 @@ dependencies, and every format can be left out.
   `Info` has the size after that.
 - **Animations**: frames come out as they look when shown, with all ways of disposal and blending. A frame that lasts
   10 ms or less lasts 100 ms, as in browsers.
-- **SVG**: shapes, paths, groups, transforms, `use`, nested `svg`, strokes with all joins, caps and dashes, linear and
-  radial gradients, opacity, `clipPath`, `mask`, and style sheets with simple selectors. Left out: text, filters,
-  patterns, markers, pictures inside, `foreignObject`, scripts, animation. What is left out is not drawn, the rest is.
-  `left_out` says whether there was text, a picture, a `foreignObject` or a `use` without its target.
+- **SVG**: shapes, paths, groups, transforms, `use`, `switch`, nested `svg`, strokes with all joins, caps and dashes,
+  linear and radial gradients, opacity, `clipPath`, `mask`, the background of the whole picture, and style sheets with
+  simple selectors. Files are UTF-8 or UTF-16, with any prefix for names, and can declare entities. Left out: text,
+  filters, patterns, markers, pictures inside, `foreignObject`, scripts, animation. What is left out is not drawn, the
+  rest is. `left_out` says whether there was text, a picture, a `foreignObject` or a `use` without its target.
+
+  Smaller things that have no effect: selectors that depend on other elements, attributes or states (`.a .b`, `[d]`,
+  `:root`), values of variables (only the fallback in `var()` counts), `paint-order`, `mix-blend-mode`,
+  `transform-box`, the properties `translate`, `rotate` and `scale`, a transform on `symbol`, and elements inside
+  entities. A `switch` takes the child for all languages, as nobody says which one the person reads.
 
 ## Sizes
 
@@ -67,9 +73,17 @@ Catmull-Rom.
 Files with more pixels than `Options::max_pixels` (2^26 unless changed) are refused before decoding, and so are those
 that are so wide that a few rows take more memory than such a picture. No input may make the crate panic. JPEG files
 with many times more scans than programs write are refused, as each one costs time however small it is. Decoding takes
-4 to 10 bytes per pixel besides the file, and 16 at most, which a turned progressive CMYK JPEG needs. Pictures of a few
-pixels can take some megabytes for tables. For SVG, where the size of the file and of the picture say little about the
-work, there are budgets for work and memory, after which it fails with `Error::Unsupported` or `Error::TooLarge`.
+4 to 10 bytes per pixel besides the file, and 16 at most, which a turned progressive CMYK JPEG needs. Pictures of a
+few pixels can take some megabytes for tables.
+
+For SVG, the size of the file and of the picture say little about the work, so there are budgets, after which it fails
+with `Error::Unsupported` or `Error::TooLarge`:
+
+- **Time**: everything is counted in steps of about a nanosecond. A small picture gets a quarter of a second, and more
+  with its size and that of the file, but none gets more than about two seconds on a laptop, or two to three times that
+  in WebAssembly.
+- **Memory**: canvases, clips and masks take at most 16 bytes for each of `max_pixels` together. Lines and elements take
+  up to 40 MB, less with a smaller `max_pixels`, and up to 100 times the size of the file.
 
 ## Own decoders or crates
 
@@ -93,7 +107,7 @@ AVX2 where they have code for it. Ours has no such code, only loops that the com
 | **own GIF** | **42** | **27** |
 | gif 0.14.2 | 53 | 24 |
 | **own PNG, JPEG, WebP and GIF together** | **225** | **148** |
-| **own SVG subset** | **145** | **101** |
+| **own SVG subset** | **189** | **132** |
 | resvg 0.51.0 without text and pictures | 1240 | 1069 |
 | **own PNG encoder** | **37** | **24** |
 
@@ -120,9 +134,10 @@ So all decoders are our own. They are smaller than the crates, except for GIF, w
 1.6 times as slow as the fastest crate. The largest gain would be zune-jpeg, which saves 5 ms on a photo and adds five
 to six times as much code.
 
-resvg is far more complete, but would be larger than the rest of an app. The subset here costs about a tenth. On
-drawings of 448 × 336 pixels both take between 0.3 and 2.1 ms, ours from 0.4 to twice as long as resvg. For a drawing
-with text or filters, convert it to another format when building the app.
+resvg is far more complete, but would be larger than the rest of an app. The subset here costs about an eighth. On
+drawings of 448 × 336 pixels both took between 0.3 and 2.1 ms, ours from 0.4 to twice as long as resvg, and ours has
+become 1.5 to 2.7 times as fast since then. For a drawing with text or filters, convert it to another format when
+building the app.
 
 | Other work | ms |
 |---|--:|
@@ -148,6 +163,7 @@ The last one is small because it is written with a palette, which Pillow does on
 
 - `tests/corpus.rs` compares decoded pixels with those of Pillow, ImageMagick and, for SVG, resvg.
 - `tests/target.rs` checks smaller sizes, limits, raw numbers, and files that end early.
+- `tests/drawings.rs` checks how single features of SVG look, and that drawings take neither long nor much memory.
 - `tests/hostile.rs` changes the files at random and checks that nothing panics, takes long, or allocates much.
 
 `tests/data/generate.py` makes the files again, which needs Pillow, NumPy, resvg_py and ImageMagick. It gives the same
