@@ -2,9 +2,12 @@
 // What it doesn't have is `undefined`, and the runtime does without it where it can.
 import { matches, parse, select } from './select.js';
 
-/** Counts what changes in the page, for what is remembered about it, in `looks` without texts. `focus`: what has the keyboard. `over`, `down`: what the mouse is on, and pressed on. */
+/**
+ * For what is remembered about the page: `version` counts what changes in it, and `looks` what selectors may ask for, so neither texts nor inline styles.
+ * `focus`: what has the keyboard. `over`, `down`: what the mouse is on, and what it was pressed on. `problems`: what listeners have thrown.
+ */
 export const state = { version: 0, looks: 0, focus: null, over: null, down: null, problems: [], window: null };
-const changed = () => { state.version++, state.looks++ }, changedText = () => { state.version++ };
+const changed = () => { state.version++, state.looks++ }, changedPlaces = () => { state.version++ };
 
 export class Target {
   addEventListener(type, f, options) {
@@ -47,7 +50,10 @@ const call = (f, n, e) => {
 
 export class Event {
   constructor(type, init = {}) {
-    Object.assign(this, { bubbles: false, cancelable: false, composed: false, defaultPrevented: false, isTrusted: false, target: null, detail: 0, isStopped: false, isOver: false, timeStamp: performance.now() }, init, { type });
+    Object.assign(this, {
+      bubbles: false, cancelable: false, composed: false, defaultPrevented: false, isTrusted: false, target: null, detail: 0,
+      isStopped: false, isOver: false, timeStamp: performance.now(),
+    }, init, { type });
   }
   preventDefault() { if (this.cancelable) this.defaultPrevented = true }
   stopPropagation() { this.isStopped = true }
@@ -160,7 +166,7 @@ export class Text extends Node {
   get data() { return this.text }
   set data(data) {
     data = String(data ?? '');
-    if (this.text !== data) this.text = data, changedText();
+    if (this.text !== data) this.text = data, changedPlaces();
   }
   get nodeValue() { return this.text }
   set nodeValue(data) { this.data = data }
@@ -178,7 +184,7 @@ class Style {
     if ((this.values.get(name) || '') === value) return;
     this.values.delete(name);
     if (value) this.values.set(name, value);
-    changed();
+    changedPlaces();
   }
   getPropertyValue(name) { return (this.values.get(name) || '').replace(/ *! *important$/, '') }
   removeProperty(name) { this.setProperty(name, '') }
@@ -190,11 +196,14 @@ class Style {
       const i = part.indexOf(':');
       if (i > 0) this.values.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
     }
-    changed();
+    changedPlaces();
   }
 }
 const styleOf = () => new Proxy(new Style, {
-  get: (style, name) => typeof name !== 'string' || name in style ? typeof style[name] === 'function' ? style[name].bind(style) : style[name] : style.getPropertyValue(dashed(name)),
+  get: (style, name) => {
+    if (typeof name === 'string' && !(name in style)) return style.getPropertyValue(dashed(name));
+    return typeof style[name] === 'function' ? style[name].bind(style) : style[name];
+  },
   set: (style, name, value) => {
     if (name === 'cssText') style.cssText = value;
     else style.setProperty(dashed(name), value);
@@ -228,8 +237,8 @@ export class Element extends Node {
   }
   hasAttribute(name) { return this.getAttribute(name) !== null }
   removeAttribute(name) {
-    if (name === 'style') this.ownStyle = undefined;
-    if (this.attributes.delete(name) || name === 'style') changed();
+    if (name === 'style') this.ownStyle = undefined, changedPlaces();
+    if (this.attributes.delete(name)) changed();
   }
   toggleAttribute(name, on = !this.hasAttribute(name)) { return on ? this.setAttribute(name, '') : this.removeAttribute(name), on }
   getAttributeNames() { return [...this.attributes.keys()] }
@@ -274,7 +283,7 @@ export class Element extends Node {
     if (this.ownStyle) copy.style.cssText = this.ownStyle.cssText;
     return copy;
   }
-  click() { if (!this.disabled) this.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, composed: true })) }
+  click() { if (!this.matches(':disabled')) this.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, composed: true })) }
   focus() {
     const old = state.window.document.activeElement;
     if (old === this || !this.isConnected || !matches(this, FOCUSABLE) || this.closest(':disabled,[inert]') || !this.checkVisibility()) return;
@@ -288,11 +297,23 @@ export class Element extends Node {
   getAnimations() { return [] }
   /** At its end at once. */
   animate() {
-    const over = { finished: Promise.resolve(), playState: 'finished', currentTime: 0, startTime: 0, cancel() {}, finish() {}, pause() {}, effect: { target: this, updateTiming() {}, getKeyframes: () => [], getTiming: () => ({}), getComputedTiming: () => ({ endTime: 0 }) } };
-    return over;
+    const effect = { target: this, updateTiming() {}, getKeyframes: () => [], getTiming: () => ({}), getComputedTiming: () => ({ endTime: 0 }) };
+    return { effect, finished: Promise.resolve(), playState: 'finished', currentTime: 0, startTime: 0, cancel() {}, finish() {}, pause() {} };
   }
-  showPopover() { this.isOpen = true, changed() }
-  hidePopover() { this.isOpen = false, changed() }
+  /** A dialog takes the focus with it, as in a browser. */
+  showPopover() {
+    this.isOpen = true;
+    changed();
+    if (this.localName !== 'dialog') return;
+    const all = select(this, FOCUSABLE).filter(el => el.checkVisibility() && !el.closest(':disabled,[inert]')), first = all.find(el => el.autofocus) || all[0];
+    if (first) first.focus();
+    else leave(state.focus, null);
+  }
+  hidePopover() {
+    this.isOpen = false;
+    changed();
+    if (state.focus && this.contains(state.focus)) leave(state.focus, null);
+  }
   setPointerCapture() {}
   scrollIntoView() {}
   scrollTo({ left = this.scrollLeft, top = this.scrollTop }) { this.scrollBy({ left: left - this.scrollLeft, top: top - this.scrollTop }) }
@@ -351,10 +372,12 @@ class Canvas extends Element {
   height = 150;
   getContext(kind) {
     if (kind !== '2d') return null;
-    const nothing = { width: 0, addColorStop() {}, setTransform() {} };
+    const nothing = { width: 0, addColorStop() {}, setTransform() {} }, sizeOf = text => ({
+      width: text.length * 8, fontBoundingBoxAscent: 15, fontBoundingBoxDescent: 5, actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 8,
+    });
     return this.drawing ||= new Proxy({ canvas: this }, {
       get: (own, name) => name in own ? own[name]
-        : name === 'measureText' ? text => ({ width: text.length * 8, fontBoundingBoxAscent: 15, fontBoundingBoxDescent: 5, actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 8 })
+        : name === 'measureText' ? sizeOf
         : name === 'getImageData' ? (x, y, width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) })
         : name === 'getTransform' ? () => new state.window.DOMMatrix : () => nothing,
       set: (own, name, value) => (own[name] = value, true),
@@ -375,10 +398,13 @@ export const create = name => new (KINDS[name] || Element)(name);
 
 const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/, RAW = /^(script|style|title|textarea)$/;
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
-const plain = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (all, hex, number, name) => name ? ENTITIES[name] ?? all : String.fromCodePoint(hex ? parseInt(hex, 16) : +number));
+const plain = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (all, hex, number, name) =>
+  name ? ENTITIES[name] ?? all : String.fromCodePoint(hex ? parseInt(hex, 16) : +number));
+/** A comment, a closing tag, an opening tag with attributes and perhaps `/`, a text, or a lone `<`. */
+const TOKEN = /<!--([^]*?)-->|<!doctype[^>]*>|<\/([\w-]+)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*))?)*)\s*(\/?)>|[^<]+|</gi;
 /** The nodes in a piece of HTML that a program has written. */
 export const read = html => {
-  const out = fragment(), rest = /<!--([^]*?)-->|<!doctype[^>]*>|<\/([\w-]+)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*))?)*)\s*(\/?)>|[^<]+|</gi;
+  const out = fragment(), rest = new RegExp(TOKEN);
   let at = out;
   for (let found; found = rest.exec(html);) {
     const [all, comment, end, name, attributes, closed] = found;

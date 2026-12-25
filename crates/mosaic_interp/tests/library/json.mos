@@ -176,7 +176,7 @@ func said(read: Result<Visit, json.JsonError>) -> string = match read {
 
 func usual() -> string? = none
 
-struct Settings {
+struct Choices {
   name: string? = "Ana"
   sizes: List<int>? = []
   note: string? = none
@@ -185,13 +185,13 @@ struct Settings {
 }
 
 test "what was cleared stays so" {
-  let cleared = Settings(name: none, sizes: none, more: .null)
+  let cleared = Choices(name: none, sizes: none, more: .null)
   let text = json.encode(cleared)
   expect text == "{\"name\":null,\"sizes\":null,\"other\":null,\"more\":null}"
-  expect json.decode<Settings>(text) == .ok(cleared)
-  expect json.decode<Settings>("{}") == .ok(Settings())
+  expect json.decode<Choices>(text) == .ok(cleared)
+  expect json.decode<Choices>("{}") == .ok(Choices())
   // `null` would be a value there.
-  expect json.encode(Settings(more: none)) == "{\"name\":\"Ana\",\"sizes\":[],\"other\":null}"
+  expect json.encode(Choices(more: none)) == "{\"name\":\"Ana\",\"sizes\":[],\"other\":null}"
 }
 
 struct Change {

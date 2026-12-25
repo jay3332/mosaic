@@ -12,7 +12,7 @@ use super::shape::binds_cells;
 use super::value::{Value, from_expr, is_constant, to_expr};
 use super::{Budget, OptLevel, OptOptions};
 use crate::{
-    Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
+    Attr, Code, Component, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
     Program, Spec, Token, TokenId, TyId, mono, print,
     visit::{Visitor, VisitorMut, read, write},
 };
@@ -43,7 +43,6 @@ impl Constants {
             is_first,
         };
         let globals = fold_globals(program, &work);
-        split_dark(program);
         let themes = fold_themes(program, &globals, &work);
         let count = program.tokens.len();
         // An exploration can change tokens.
@@ -269,38 +268,6 @@ pub(super) fn global_order(
 
 /// Values of tokens by theme and token.
 type Themes = Vec<Vec<Option<Value>>>;
-
-/// An app without a dark theme uses its own one with `look.dark`. Other tokens can follow from that one, so it becomes a theme of its own before
-/// values are written into the usual one.
-fn split_dark(program: &mut Program) {
-    let Some(app) = &mut program.app else {
-        return;
-    };
-    let mut tokens = program.tokens.iter_enumerated();
-    let look = tokens
-        .find(|(_, token)| token.name.as_str() == "look.dark")
-        .map(|(id, _)| id);
-    let (Some(look), true) = (look, app.dark_theme == app.theme) else {
-        return;
-    };
-    let mut dark = program.themes[app.theme].clone();
-    match dark.values.iter_mut().nth(look.index()) {
-        Some(value) if !matches!(value.kind, ExprKind::Const(Const::Bool(true))) => {
-            value.kind = ExprKind::Const(Const::Bool(true));
-        }
-        _ => return,
-    }
-    let mut name = format!("{}Dark", dark.name);
-    while program
-        .themes
-        .iter()
-        .any(|theme| theme.name.as_str() == name)
-    {
-        name.push('_');
-    }
-    dark.name = name.as_str().into();
-    app.dark_theme = program.themes.push(dark);
-}
 
 /// Evaluates every token in every theme.
 fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>) -> Themes {
