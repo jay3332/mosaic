@@ -277,6 +277,9 @@ fn words_come_where_they_fit() {
     for word in ["return", "if", "state", "component"] {
         assert!(!list.has(word), "`{word}` after a dot");
     }
+    assert!(editor.complete("con‸").has("const func"));
+    let list = editor.complete("struct A {\n  a: int\n  c‸\n}");
+    assert!(list.has("const func") && list.has("static const func"));
     let list = editor.complete("‸");
     for word in [
         "component",

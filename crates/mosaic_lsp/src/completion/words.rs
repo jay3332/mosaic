@@ -41,7 +41,6 @@ const ITEMS: &[Word] = &[
         "async func $0",
         "A function that waits for something",
     ),
-    CONST_FUNC,
     word("struct", "struct $0", "A type with fields"),
     word("enum", "enum $0", "A type that is one of several cases"),
     word(
@@ -49,6 +48,7 @@ const ITEMS: &[Word] = &[
         "const $0",
         "A value that is known before the program runs",
     ),
+    CONST_FUNC,
     word(
         "service",
         "service $0",
@@ -239,14 +239,14 @@ const TYPE: &[Word] = &[
         "static func $0",
         "A function of the type itself",
     ),
+    word("computed", "computed $0", "What follows from the value"),
+    word("const", "const $0", "A constant of the type"),
     CONST_FUNC,
     word(
         "static const func",
         "static const func $0",
         "The same as a function of the type itself",
     ),
-    word("computed", "computed $0", "What follows from the value"),
-    word("const", "const $0", "A constant of the type"),
 ];
 
 const CODE: &[Word] = &[
