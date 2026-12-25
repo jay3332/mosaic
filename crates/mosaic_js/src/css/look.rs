@@ -117,6 +117,8 @@ pub(crate) struct Setting {
     pub is_pressed: bool,
     /// Something in it can show its exit when it is gone, and is placed in it then.
     pub is_left: bool,
+    /// It covers something in the same `Box` that CSS would paint in front of it.
+    pub covers: bool,
     /// What `enter` and `exit` add to.
     pub normal: Normal,
     /// These ask for its opacity.
@@ -224,7 +226,7 @@ pub(crate) fn add(
     ];
     let is_placed = sticks.into_iter().any(|class| look.classes.has(class))
         || state.place.parent.has(Classes::REL);
-    if setting.is_left && !setting.has_helper && !is_placed {
+    if (setting.is_left || setting.covers) && !setting.has_helper && !is_placed {
         look.set("position", "relative");
     }
     background(look, kind, state, setting);

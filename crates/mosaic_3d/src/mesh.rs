@@ -83,6 +83,9 @@ pub struct Mesh {
     /// How many bones a skeleton has to have for it.
     pub(crate) bones_needed: usize,
     bounds: Bounds,
+    /// Whether its vertices have colors.
+    #[cfg(feature = "gpu")]
+    colored: bool,
     tree: OnceLock<Tree>,
     closed: OnceLock<bool>,
 }
@@ -400,6 +403,8 @@ impl Mesh {
                 .map_or(0, |b| usize::from(b) + 1),
             bones: parts.bones,
             forms: parts.forms,
+            #[cfg(feature = "gpu")]
+            colored: !parts.colors.is_empty(),
             tree: OnceLock::new(),
             closed: OnceLock::new(),
         }
@@ -444,6 +449,17 @@ impl Mesh {
     /// The box around it, without any of its other forms.
     pub fn bounds(&self) -> Bounds {
         self.bounds
+    }
+
+    /// Whether its vertices have colors.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn is_colored(&self) -> bool {
+        self.colored
+    }
+
+    /// Whether all of it is in one plane along two of its axes, so that only one of its sides can be seen at once.
+    pub(crate) fn is_flat(&self) -> bool {
+        self.bounds.size().smallest() == 0.0
     }
 
     /// The number of forms between which it can change.

@@ -11,7 +11,7 @@ use std::{env, fs};
 
 use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
-use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Version};
+use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Publish, Version};
 use mosaic_check::{Checked, Project};
 
 use crate::answer::Failure;
@@ -149,6 +149,7 @@ impl Workspace {
                 manifest: None,
                 git: None,
                 links: Vec::new(),
+                publish: Publish::default(),
             });
         }
         for (i, package) in packages.iter().enumerate() {
