@@ -5,6 +5,7 @@ use mosaic_syntax::ast::{ItemKind, Module};
 use mosaic_syntax::format::{format, format_range};
 use mosaic_syntax::token::TokenKind;
 use mosaic_syntax::tree::Tree;
+use mosaic_tools::files::with_breaks;
 
 use super::{Pieces, beginning, closed};
 use crate::common::{Random, mos_files, parse_text};
@@ -264,9 +265,12 @@ fn only_the_indentation_is_wrong() {
     let library = mos_files("std").into_iter().map(|(_, text)| text);
     let mut random = Random::new(3);
     for text in texts.chain(library.filter(|text| text.len() < 6000)) {
-        let Ok(tidy) = format(&text) else {
+        let Ok(mut tidy) = format(&text) else {
             continue;
         };
+        if random.below(3) == 0 {
+            tidy = with_breaks(&tidy, "\r\n");
+        }
         let parsed = parse_text(&tidy);
         let pieces = Pieces::of(&tidy, &parsed);
         for place in braces(&tidy).into_iter().take(20) {

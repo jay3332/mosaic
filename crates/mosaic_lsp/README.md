@@ -69,7 +69,8 @@ message for that.
 
 ## Tests
 
-`cargo test -p mosaic_lsp` runs the tests in the modules and whole sessions of an editor in `tests/session`. `random.rs` makes random edits and
+`cargo test -p mosaic_lsp` runs the tests in the modules and whole sessions of an editor in `tests/session`. `src/closed/tests.rs`
+types `}` in random programs and all over the library. `random.rs` makes random edits and
 compares the answers with those of a server that has just started; `MOSAIC_ROUNDS=2000` makes more of them. `speed.rs` measures answers in a
 package with 1,000 files: `cargo test --release -p mosaic_lsp --test session speed -- --nocapture`. The real process is tested in
 `mosaic_cli/tests/program/lsp.rs`, and together with the parts of the extension in `editors/vscode/test/server.test.mjs`.

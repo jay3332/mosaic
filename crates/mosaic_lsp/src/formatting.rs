@@ -1,9 +1,10 @@
 //! Formatting, as few and small changes, so that cursors stay where they are.
 
-use mosaic_base::Span;
 use mosaic_base::json::Json;
+use mosaic_base::{Diagnostic, Edit, Span};
 use mosaic_syntax::format::{format, format_range};
 use mosaic_syntax::token::TokenKind;
+use mosaic_tools::files::{line_break, with_breaks};
 
 use crate::closed::closed;
 use crate::protocol::{Reply, text_edit};
@@ -17,7 +18,10 @@ const MOST_DIFFERENT: usize = 2000;
 /// every time that somebody saves would only disturb.
 pub fn whole(question: &Question) -> Reply {
     match format(question.text()) {
-        Ok(new) => Ok(edits(question, &new)),
+        Ok(new) => {
+            let new = with_breaks(&new, line_break(question.text()));
+            Ok(edits(question, &new))
+        }
         Err(_) => Ok(Json::Null),
     }
 }
@@ -25,10 +29,28 @@ pub fn whole(question: &Question) -> Reply {
 /// Answers `textDocument/rangeFormatting`.
 pub fn range(question: &Question) -> Reply {
     let span = question.span()?;
-    match format_range(question.text(), span.start..span.end) {
-        Ok(edit) => Ok(one(question, edit)),
+    match part(question.text(), span) {
+        Ok(Some(edit)) => Ok(edits(question, &applied(question.text(), &edit))),
+        Ok(None) => Ok(Json::Arr(Vec::new())),
         Err(_) => Ok(Json::Null),
     }
+}
+
+/// The change that makes the items tidy that a place touches, with the line breaks of the file.
+pub fn part(text: &str, place: Span) -> Result<Option<Edit>, Vec<Diagnostic>> {
+    let edit = format_range(text, place.start..place.end)?;
+    let edit = edit.map(|edit| Edit {
+        text: with_breaks(&edit.text, line_break(text)),
+        ..edit
+    });
+    // The formatter changes the breaks of Windows, which may have been all.
+    Ok(edit.filter(|edit| applied(text, edit) != text))
+}
+
+/// The text after a change.
+pub fn applied(text: &str, edit: &Edit) -> String {
+    let (start, end) = (edit.span.start as usize, edit.span.end as usize);
+    format!("{}{}{}", &text[..start], edit.text, &text[end..])
 }
 
 /// Answers `textDocument/onTypeFormatting`: a block that was just closed.
@@ -38,18 +60,6 @@ pub fn on_type(question: &Question) -> Reply {
     let closing = tokens.find(|t| t.span.end == offset && t.kind == TokenKind::RBrace);
     let new = closing.and_then(|t| closed(question.text(), question.parsed(), t.span));
     Ok(new.map_or(Json::Null, |new| edits(question, &new)))
-}
-
-fn one(question: &Question, edit: Option<mosaic_base::Edit>) -> Json {
-    let Some(edit) = edit else {
-        return Json::Arr(Vec::new());
-    };
-    let old = question.text();
-    let mut new = String::with_capacity(old.len() + edit.text.len());
-    new.push_str(&old[..edit.span.start as usize]);
-    new.push_str(&edit.text);
-    new.push_str(&old[edit.span.end as usize..]);
-    edits(question, &new)
 }
 
 /// The changes that turn the document into a text.

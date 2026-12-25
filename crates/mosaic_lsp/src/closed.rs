@@ -5,13 +5,13 @@
 //! lines here. Both are cut into the same pieces, which are their tokens and comments, and the closed thing takes over
 //! what stands between its pieces. Whatever is around it, no piece can get lost or come twice.
 
-use mosaic_base::{Edit, FileId, Severity, Span};
+use mosaic_base::{FileId, Severity, Span};
 use mosaic_syntax::ast::Item;
-use mosaic_syntax::format::format_range;
 use mosaic_syntax::token::TokenKind;
 use mosaic_syntax::tree::Tree;
 use mosaic_syntax::{Parsed, parse};
 
+use crate::formatting::{applied, part};
 use crate::walk::{Node, around};
 
 #[cfg(test)]
@@ -20,7 +20,7 @@ mod tests;
 /// The text with what ends at `closing` made tidy. `None` if that can't be done without changing the program.
 pub fn closed(text: &str, parsed: &Parsed, closing: Span) -> Option<String> {
     // Only an item without mistakes: what is around can be half finished.
-    let edit = format_range(text, closing.start..closing.end).ok()??;
+    let edit = part(text, closing).ok()??;
     let whole = applied(text, &edit);
     let formatted = parse(FileId::default(), &whole);
     let old = Pieces::of(text, parsed);
@@ -92,12 +92,6 @@ fn is_same(old: &Parsed, new: &Parsed, place: Span) -> bool {
     old_items.len() == new_items.len()
         && errors(old) == errors(new)
         && tree(&old_items[at]) == tree(&new_items[at])
-}
-
-/// The text after a change.
-fn applied(text: &str, edit: &Edit) -> String {
-    let (start, end) = (edit.span.start as usize, edit.span.end as usize);
-    format!("{}{}{}", &text[..start], edit.text, &text[end..])
 }
 
 /// Adds what stands between two pieces, with the next line `shift` columns further to the right.
