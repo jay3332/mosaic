@@ -83,8 +83,11 @@ fn is_control(kind: Option<NodeKind>, attrs: &[Attr], rules: &[Rule], on: &[Hand
 
 /// Whether people who only hear the program never hear of it.
 fn is_hidden(attrs: &[Attr]) -> bool {
-    let hidden = attrs.iter().find(|a| a.prop == PropId::Hidden);
-    hidden.is_some_and(|a| matches!(a.value.expr.kind, ExprKind::Const(Const::Bool(true))))
+    let is_true = |a: &Attr| matches!(a.value.expr.kind, ExprKind::Const(Const::Bool(true)));
+    let mut out = attrs
+        .iter()
+        .filter(|a| matches!(a.prop, PropId::Hidden | PropId::Inert));
+    out.any(is_true)
 }
 
 /// The views that can be the root of a component.

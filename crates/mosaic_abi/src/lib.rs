@@ -215,10 +215,10 @@ props! {
     BorderBottom = "border_bottom_width": F32, Layout, animatable;
     /// Border thickness at the start.
     BorderStart = "border_start_width": F32, Layout, animatable;
-    /// Border color.
-    BorderColor = "border_color": Color, Paint, animatable;
-    /// A [`LineStyle`].
-    BorderStyle = "border_style": Enum, Paint;
+    /// Color of the border at the top.
+    BorderTopColor = "border_top_color": Color, Paint, animatable;
+    /// Line of the border at the top. A [`LineStyle`].
+    BorderTopStyle = "border_top_style": Enum, Paint;
     /// Corner radius.
     RadiusTopStart = "radius_top_start": F32, Paint, animatable;
     /// Corner radius.
@@ -362,6 +362,23 @@ props! {
     HoverOnly = "hover_only": Bool, Meaning;
     /// A scroll that follows new content while it is at the end.
     StickToEnd = "stick_to_end": Bool, Meaning;
+    /// It and everything in it can only be seen: no presses, no focus, and not there for assistive technology.
+    Inert = "inert": Bool, Meaning;
+    /// Color of the border at the end.
+    BorderEndColor = "border_end_color": Color, Paint, animatable;
+    /// Color of the border at the bottom.
+    BorderBottomColor = "border_bottom_color": Color, Paint, animatable;
+    /// Color of the border at the start.
+    BorderStartColor = "border_start_color": Color, Paint, animatable;
+    /// Line of the border at the end. A [`LineStyle`].
+    BorderEndStyle = "border_end_style": Enum, Paint;
+    /// Line of the border at the bottom. A [`LineStyle`].
+    BorderBottomStyle = "border_bottom_style": Enum, Paint;
+    /// Line of the border at the start. A [`LineStyle`].
+    BorderStartStyle = "border_start_style": Enum, Paint;
+    /// The number of a theme of the program, from which the view and everything inside take their tokens. It isn't a part of styles: programs
+    /// give it to the scene by itself.
+    Theme = "theme": Enum, Layout, inherited;
 }
 
 named_enum! {
@@ -864,6 +881,31 @@ impl Extent {
             _ => Self::Auto,
         }
     }
+}
+
+/// The properties of a border, in the order top, end, bottom, start.
+impl PropId {
+    /// How thick each edge is.
+    pub const BORDER_WIDTHS: [Self; 4] = [
+        Self::BorderTop,
+        Self::BorderEnd,
+        Self::BorderBottom,
+        Self::BorderStart,
+    ];
+    /// The color of each edge.
+    pub const BORDER_COLORS: [Self; 4] = [
+        Self::BorderTopColor,
+        Self::BorderEndColor,
+        Self::BorderBottomColor,
+        Self::BorderStartColor,
+    ];
+    /// The [`LineStyle`] of each edge.
+    pub const BORDER_STYLES: [Self; 4] = [
+        Self::BorderTopStyle,
+        Self::BorderEndStyle,
+        Self::BorderBottomStyle,
+        Self::BorderStartStyle,
+    ];
 }
 
 #[cfg(test)]

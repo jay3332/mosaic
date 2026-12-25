@@ -132,11 +132,12 @@ static const mos_prop Button_13_props[] = {
   MOS_PROP_LENGTH_TOKEN(MOS_P_HEIGHT, T_control_height), MOS_PROP_TOKEN(MOS_P_PAD_END, T_space_lg), MOS_PROP_TOKEN(MOS_P_PAD_START, T_space_lg),
   MOS_PROP_TOKEN(MOS_P_GAP, T_space_sm), MOS_PROP_U32(MOS_P_JUSTIFY, MOS_JUSTIFY_CENTER), MOS_PROP_TOKEN(MOS_P_BACKGROUND, T_color_surface_raised),
   MOS_PROP_F32(MOS_P_BORDER_TOP, 1), MOS_PROP_F32(MOS_P_BORDER_END, 1), MOS_PROP_F32(MOS_P_BORDER_BOTTOM, 1), MOS_PROP_F32(MOS_P_BORDER_START, 1),
-  MOS_PROP_TOKEN(MOS_P_BORDER_COLOR, T_color_line), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_START, T_radius_md),
+  MOS_PROP_TOKEN(MOS_P_BORDER_TOP_COLOR, T_color_line), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_START, T_radius_md),
   MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_END, T_radius_md), MOS_PROP_TOKEN(MOS_P_RADIUS_BOTTOM_END, T_radius_md),
   MOS_PROP_TOKEN(MOS_P_RADIUS_BOTTOM_START, T_radius_md), MOS_PROP_TOKEN(MOS_P_SHADOW, T_shadow_sm), MOS_PROP_U32(MOS_P_CURSOR, MOS_CURSOR_POINTER),
   MOS_PROP_TOKEN(MOS_P_COLOR, T_color_text), MOS_PROP_TOKEN(MOS_P_FONT, T_font_label), MOS_PROP_TOKEN(MOS_P_ANIMATE, T_motion_quick),
-  MOS_PROP_U32(MOS_P_ROLE, MOS_ROLE_BUTTON),
+  MOS_PROP_U32(MOS_P_ROLE, MOS_ROLE_BUTTON), MOS_PROP_TOKEN(MOS_P_BORDER_END_COLOR, T_color_line),
+  MOS_PROP_TOKEN(MOS_P_BORDER_BOTTOM_COLOR, T_color_line), MOS_PROP_TOKEN(MOS_P_BORDER_START_COLOR, T_color_line),
 };
 static const mos_prop Button_13_when_0[] = {
   MOS_PROP_TOKEN(MOS_P_BACKGROUND, T_button_hovered),
@@ -151,7 +152,7 @@ static const mos_prop Button_13_when_2[] = {
 };
 static const mos_cond Button_13_if_2[] = {{MOS_WHEN_INTERACTION, MOS_IS_DISABLED, 0, 0}};
 static const mos_rule Button_13_rules[] = {{Button_13_if_0, Button_13_when_0, 1}, {Button_13_if_1, Button_13_when_1, 2}, {Button_13_if_2, Button_13_when_2, 3}};
-static mos_style Button_13 = {Button_13_props, Button_13_rules, 21, 3, 0, 0};
+static mos_style Button_13 = {Button_13_props, Button_13_rules, 24, 3, 0, 0};
 // std/ui/overlays.mos Layer
 static const mos_prop Tooltip_11_props[] = {
   MOS_PROP_F32(MOS_P_MAX_WIDTH, 280), MOS_PROP_TOKEN(MOS_P_GAP, T_space_sm), MOS_PROP_LARGE(MOS_P_ENTER, C_tooltip_enter),
@@ -287,22 +288,25 @@ static const mos_prop TextField_43_props[] = {
   MOS_PROP_LENGTH_TOKEN(MOS_P_HEIGHT, T_control_height), MOS_PROP_TOKEN(MOS_P_PAD_END, T_space_md), MOS_PROP_TOKEN(MOS_P_PAD_START, T_space_md),
   MOS_PROP_TOKEN(MOS_P_GAP, T_space_sm), MOS_PROP_TOKEN(MOS_P_BACKGROUND, T_color_surface_raised), MOS_PROP_F32(MOS_P_BORDER_TOP, 1),
   MOS_PROP_F32(MOS_P_BORDER_END, 1), MOS_PROP_F32(MOS_P_BORDER_BOTTOM, 1), MOS_PROP_F32(MOS_P_BORDER_START, 1),
-  MOS_PROP_TOKEN(MOS_P_BORDER_COLOR, T_color_line_strong), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_START, T_radius_md),
+  MOS_PROP_TOKEN(MOS_P_BORDER_TOP_COLOR, T_color_line_strong), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_START, T_radius_md),
   MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_END, T_radius_md), MOS_PROP_TOKEN(MOS_P_RADIUS_BOTTOM_END, T_radius_md),
   MOS_PROP_TOKEN(MOS_P_RADIUS_BOTTOM_START, T_radius_md), MOS_PROP_U32(MOS_P_CURSOR, MOS_CURSOR_TEXT), MOS_PROP_TOKEN(MOS_P_ANIMATE, T_motion_quick),
-  MOS_PROP_U32(MOS_P_FOCUS_RING, 0),
+  MOS_PROP_U32(MOS_P_FOCUS_RING, 0), MOS_PROP_TOKEN(MOS_P_BORDER_END_COLOR, T_color_line_strong),
+  MOS_PROP_TOKEN(MOS_P_BORDER_BOTTOM_COLOR, T_color_line_strong), MOS_PROP_TOKEN(MOS_P_BORDER_START_COLOR, T_color_line_strong),
 };
 static const mos_prop TextField_43_when_0[] = {
   MOS_PROP_F32(MOS_P_BORDER_TOP, 1), MOS_PROP_F32(MOS_P_BORDER_END, 1), MOS_PROP_F32(MOS_P_BORDER_BOTTOM, 1), MOS_PROP_F32(MOS_P_BORDER_START, 1),
-  MOS_PROP_TOKEN(MOS_P_BORDER_COLOR, T_color_focus), MOS_PROP_TOKEN(MOS_P_SHADOW, T_shadow_focus),
+  MOS_PROP_TOKEN(MOS_P_BORDER_TOP_COLOR, T_color_focus), MOS_PROP_TOKEN(MOS_P_SHADOW, T_shadow_focus),
+  MOS_PROP_TOKEN(MOS_P_BORDER_END_COLOR, T_color_focus), MOS_PROP_TOKEN(MOS_P_BORDER_BOTTOM_COLOR, T_color_focus),
+  MOS_PROP_TOKEN(MOS_P_BORDER_START_COLOR, T_color_focus),
 };
 static const mos_cond TextField_43_if_0[] = {{MOS_WHEN_INTERACTION, MOS_IS_FOCUSED, 0, 0}};
 static const mos_prop TextField_43_when_1[] = {
   MOS_PROP_F32(MOS_P_OPACITY, 0.55f),
 };
 static const mos_cond TextField_43_if_1[] = {{MOS_WHEN_INTERACTION, MOS_IS_DISABLED, 0, 0}};
-static const mos_rule TextField_43_rules[] = {{TextField_43_if_0, TextField_43_when_0, 6}, {TextField_43_if_1, TextField_43_when_1, 1}};
-static mos_style TextField_43 = {TextField_43_props, TextField_43_rules, 17, 2, 0, 0};
+static const mos_rule TextField_43_rules[] = {{TextField_43_if_0, TextField_43_when_0, 9}, {TextField_43_if_1, TextField_43_when_1, 1}};
+static mos_style TextField_43 = {TextField_43_props, TextField_43_rules, 20, 2, 0, 0};
 // std/ui/fields.mos TextInput
 static const mos_prop TextField_55_props[] = {
   MOS_PROP_F32(MOS_P_FILL, 1), MOS_PROP_TOKEN(MOS_P_FONT, T_font_small), MOS_PROP_SLOT(MOS_P_LABEL, 1), MOS_PROP_LARGE(MOS_P_ID, C_s_input),
@@ -328,12 +332,13 @@ static mos_style Checkbox_120 = {Checkbox_120_props, Checkbox_120_rules, 10, 1, 
 static const mos_prop Checkbox_125_props[] = {
   MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_LENGTH, 18), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_LENGTH, 18), MOS_PROP_F32(MOS_P_OFFSET_Y, 1),
   MOS_PROP_U32(MOS_P_ALIGN, MOS_ALIGN_CENTER), MOS_PROP_SLOT(MOS_P_BACKGROUND, 0), MOS_PROP_F32(MOS_P_BORDER_TOP, 1),
-  MOS_PROP_F32(MOS_P_BORDER_END, 1), MOS_PROP_F32(MOS_P_BORDER_BOTTOM, 1), MOS_PROP_F32(MOS_P_BORDER_START, 1), MOS_PROP_SLOT(MOS_P_BORDER_COLOR, 1),
-  MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_START, T_radius_xs), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_END, T_radius_xs),
+  MOS_PROP_F32(MOS_P_BORDER_END, 1), MOS_PROP_F32(MOS_P_BORDER_BOTTOM, 1), MOS_PROP_F32(MOS_P_BORDER_START, 1),
+  MOS_PROP_SLOT(MOS_P_BORDER_TOP_COLOR, 1), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_START, T_radius_xs), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_END, T_radius_xs),
   MOS_PROP_TOKEN(MOS_P_RADIUS_BOTTOM_END, T_radius_xs), MOS_PROP_TOKEN(MOS_P_RADIUS_BOTTOM_START, T_radius_xs),
-  MOS_PROP_TOKEN(MOS_P_COLOR, T_color_on_accent), MOS_PROP_TOKEN(MOS_P_ANIMATE, T_motion_quick),
+  MOS_PROP_TOKEN(MOS_P_COLOR, T_color_on_accent), MOS_PROP_TOKEN(MOS_P_ANIMATE, T_motion_quick), MOS_PROP_SLOT(MOS_P_BORDER_END_COLOR, 1),
+  MOS_PROP_SLOT(MOS_P_BORDER_BOTTOM_COLOR, 1), MOS_PROP_SLOT(MOS_P_BORDER_START_COLOR, 1),
 };
-static mos_style Checkbox_125 = {Checkbox_125_props, NULL, 16, 0, 2, 0};
+static mos_style Checkbox_125 = {Checkbox_125_props, NULL, 19, 0, 2, 0};
 // std/ui/fields.mos Icon
 static const mos_prop Checkbox_133_props[] = {
   MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_LENGTH, 14), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_LENGTH, 14),
@@ -2241,6 +2246,6 @@ static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "todo", .name = "todo", .title = "todo", .version = "0.1.0",
   .files = files, .constants = constants, .themes = themes, .windows = windows,
   .constant_count = sizeof constants / sizeof *constants, .theme_count = 2, .token_count = sizeof Base_tokens / sizeof *Base_tokens, .window_count = 1,
-  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .surface_token = 1 + T_color_surface, .settle_token = 1 + T_motion_settle,
+  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .terminal_dark_theme = 1, .surface_token = 1 + T_color_surface, .settle_token = 1 + T_motion_settle,
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }

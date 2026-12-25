@@ -28,10 +28,10 @@ A line counts if something other than a comment stands on it. The 4,485 lines in
 
 ## Try it
 
-There are two apps in this folder, as the original has two ways to start.
+There are two apps, as the original has two ways to start. A package has one app, so the second is a package of its own, which uses everything else of this one.
 
-- `src/main.mos` needs nothing. The places lie in the app, somebody is signed in, and there is one trip.
-- `src/server.mos` begins with the login, whose fields are filled in. It asks a server. `provide http = DemoHttp()` puts a server into the app that answers from the same places. Without that line it talks to `localhost:8080`, where the server of the original listens. That hasn't been tried.
+- `src/main.mos` here needs nothing. The places lie in the app, somebody is signed in, and there is one trip.
+- [`../compass_online`](../compass_online/src/main.mos) begins with the login, whose fields are filled in. It asks a server. `provide http = DemoHttp()` puts a server into the app that answers from the same places. Without that line it talks to `localhost:8080`, where the server of the original listens. That hasn't been tried.
 
 ## What became what
 
@@ -49,7 +49,7 @@ There are two apps in this folder, as the original has two ways to start.
 | `LocalDataService` with JSON from the assets | `local_trips.mos`, with the JSON as text in two files | Read once when it is first needed. The checker sees that the files are there, but not that they are right: a test does that |
 | API models and domain models, `freezed`, `json_serializable`, 1,863 generated lines | Structs in `wire.mos` and `models.mos`, `json.decode` | Comparing, copying with changes and JSON are part of every struct. `wire.mos` has only what differs from `models.mos` |
 | **Use cases** `BookingCreateUseCase`, `BookingShareUseCase` | Functions: `book` and `booking_from` in `trips.mos`, `share_text` in `booking.mos` | A class with one function and its dependencies is a function with `needs`. The rules (what is missing in an itinerary) are pure and stand apart from the asking |
-| `MultiProvider`, `providersLocal`, `providersRemote`, `context.read()` | `provide` in two `app`s, `consume` where it is used | One line for each choice, without casts. By the language, a service that nobody provides is an error of the checker. Today the checker doesn't look into `app` yet, and the program stops when it starts. In the original it stops when the screen opens |
+| `MultiProvider`, `providersLocal`, `providersRemote`, `context.read()` | `provide` in two `app`s, `consume` where it is used | One line for each choice, without casts. A service that nobody provides is an error of the checker. In the original the program stops when the screen opens |
 | `GoRouter` with a view model made in each route, `Routes`, `int.parse` of the number | `enum Place` with `path` and `of` in `places.mos`, one `route`, and `match` in `frame.mos` | Two apps can't share routes, so they share an enum. `match` forgets no screen, and `/booking/abc` is an unknown address instead of an exception |
 | `_redirect`, `refreshListenable` | `detour` in `places.mos`, `Gate` in `frame.mos` | Who may see what is a pure function with a test. `watch` leads on when somebody signs in or out |
 | `AppLocalization` with a map of strings, `intl` | `struct Texts` and `context texts`, in English and German | A language that lacks a text doesn't check. The original shows `[TRYAGAIN]` then. The library's own words can't be translated, so names of months and weekdays are in there as well |
@@ -103,7 +103,7 @@ Not good yet:
 
 ## How it was tested
 
-- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into tests, themes, templates and `app` yet.
+- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing.
 - There are 102 tests. **53 have run and pass.** 14 of them ask the demo server and read its answers as the app does. The others are about JSON, dates, the itinerary, booking, addresses, languages, swiping, drawings and the data.
 - **49 haven't run, because they render, and nothing can run those yet.** Their names and types were checked in a copy in which each test is a function and what the fakes remember is a function as well, all but one line about the events of the calendar. The `spec` of a trip on the home screen hasn't been proven.
 - 62 of the 102 tests have the name that they have in the original, which has 86. These have no test of their own here: "should load screen", "should load widget" and "should load app", because each other test of a screen begins with that; the four about `Command` with `void` and `bool`, because there is no `Command`; and the nine about `ApiClient` and `AuthApiClient`, because the tests of the server ask the same questions through `api.mos`. "Create booking" and "Open a booking" of the integration tests are there once, and not once for each way to get data. One test of the activities is called "should get destinations from cache" in the original, and "should get activities from cache" here.
@@ -114,6 +114,6 @@ Not good yet:
 
 ## Worth reading
 
-- `trips.mos` with `local_trips.mos` and `server_trips.mos`: one interface, two ways to answer, and the two lines in `main.mos` and `server.mos` that choose.
+- `trips.mos` with `local_trips.mos` and `server_trips.mos`: one interface, two ways to answer, and the two lines in `main.mos` of each app that choose.
 - `remote_tests.mos`: how the memory of `ServerTrips` is tested through a screen, with a server that counts.
 - `places.mos` and `frame.mos`: addresses as an enum, and who may see which.

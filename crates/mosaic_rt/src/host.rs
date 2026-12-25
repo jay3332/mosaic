@@ -120,11 +120,11 @@ impl Host for Program {
     }
 
     fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
-        let watcher = with(|rt| {
+        let watchers = with(|rt| {
             let node = rt.nodes.number(self.window as u16, node)?;
-            rt.nodes.get(node)?.more.as_ref()?.watcher
+            Some(rt.nodes.get(node)?.more.as_ref()?.watchers.clone())
         });
-        if let Some(cx) = watcher {
+        for cx in watchers.into_iter().flatten() {
             with(|rt| rt.is_sizing = true);
             // SAFETY: the program gave this pointer for this function. The turn goes on until `settle`.
             lent(self.window, scene, || unsafe {
@@ -133,7 +133,13 @@ impl Host for Program {
         }
     }
 
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
+    /// A compiled program knows only one range, so what is between two of them exists too.
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
+        let from = ranges.first().map_or(0, |range| range.start);
+        let to = ranges.last().map_or(0, |range| range.end);
+        if ranges.len() > 1 {
+            scene.name_items(node, from..to);
+        }
         let items = with(|rt| {
             let node = rt.nodes.number(self.window as u16, node)?;
             rt.nodes.get(node)?.more.as_ref()?.items
@@ -143,7 +149,7 @@ impl Host for Program {
                 Self::end_sizing();
                 // SAFETY: the program gave the function and `cx` together, and `mos_settle` ends the turn.
                 unsafe {
-                    items(cx, range.start, range.end);
+                    items(cx, from, to);
                     mos_settle();
                 }
                 turn_is_over();

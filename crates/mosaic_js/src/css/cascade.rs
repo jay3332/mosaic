@@ -14,7 +14,7 @@ use mosaic_ir::Expr;
 use super::form::Form;
 use super::layout::{Look, looks};
 use super::look::{self, Setting};
-use super::rules::{Classes, Decl, Place, layout};
+use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
 use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
@@ -775,8 +775,9 @@ fn initial(name: &str) -> &'static str {
         "position" => "static",
         "overflow-x" | "overflow-y" => "visible",
         "background" => "0 0",
-        "border-style" => "solid",
-        "border-color" | "stroke" => "currentColor",
+        name if BORDER_STYLES.contains(&name) => "solid",
+        name if BORDER_COLORS.contains(&name) => "currentColor",
+        "stroke" => "currentColor",
         "stroke-linecap" | "stroke-linejoin" => "round",
         "stroke-width" => "2",
         "fill-rule" => "nonzero",

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::ast::*;
+use crate::closed::Closed;
 use crate::make::Case;
 use crate::program::SELF;
 use crate::rng::Rng;
@@ -29,16 +30,19 @@ pub enum Way {
     Component,
     /// Code that never runs is added, and declarations that nothing uses.
     Dead,
+    /// Expressions that read nothing become constants, which are evaluated while compiling.
+    Constant,
 }
 
 /// All ways.
-pub const WAYS: [Way; 6] = [
+pub const WAYS: [Way; 7] = [
     Way::Rename,
     Way::Reorder,
     Way::Name,
     Way::Match,
     Way::Component,
     Way::Dead,
+    Way::Constant,
 ];
 
 /// Another form of a program that means the same, and how it was made. The seed chooses the way.
@@ -59,6 +63,7 @@ impl Way {
             Self::Match => "match",
             Self::Component => "component",
             Self::Dead => "dead",
+            Self::Constant => "constant",
         }
     }
 
@@ -85,6 +90,7 @@ impl Way {
             }
             Self::Component => own_component(&mut new.program, rng),
             Self::Dead => dead_code(&mut new.program, rng),
+            Self::Constant => constants(&mut new.program, rng),
         };
         is_changed.then_some(new)
     }
@@ -169,7 +175,7 @@ fn rename(program: &mut Program, rng: &mut Rng) -> bool {
     !new.is_empty()
 }
 
-fn new_name(program: &mut Program, start: &str) -> Id {
+pub(crate) fn new_name(program: &mut Program, start: &str) -> Id {
     let mut n = 1;
     while program
         .names
@@ -533,6 +539,75 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
         program.parts[i].root = root;
     }
     put.call.is_none()
+}
+
+/// Goes through the expressions that could be constants. A name in a pattern is another thing, so
+/// those of patterns don't count.
+struct Places<'p, F> {
+    closed: &'p Closed<'p>,
+    each: F,
+}
+
+impl<F: FnMut(&mut Expr)> Change for Places<'_, F> {
+    fn expr(&mut self, e: &mut Expr) {
+        if self.closed.is_closed(e) {
+            (self.each)(e);
+        }
+    }
+
+    fn walk_pat(&mut self, _: &mut Pat) {}
+}
+
+/// Up to three expressions that could be constants, with their values.
+pub(crate) fn closed_values(program: &Program, rng: &mut Rng) -> Vec<(usize, Expr, Value)> {
+    let closed = Closed::new(program);
+    let mut all = Vec::new();
+    let each = |e: &mut Expr| all.push(e.clone());
+    Places {
+        closed: &closed,
+        each,
+    }
+    .walk_program(&mut program.clone());
+    let mut found = Vec::new();
+    for _ in 0..12 {
+        if found.len() == 3 || all.is_empty() {
+            break;
+        }
+        let at = rng.below(all.len());
+        if let Some(value) = closed.value(&all[at]) {
+            found.push((at, all[at].clone(), value));
+        }
+    }
+    found
+}
+
+/// Makes constants of some expressions.
+fn constants(program: &mut Program, rng: &mut Rng) -> bool {
+    let mut any = false;
+    for _ in 0..rng.below(4) + 1 {
+        let Some((at, value, _)) = closed_values(program, rng).into_iter().next() else {
+            break;
+        };
+        any = true;
+        let id = new_name(program, "constant");
+        let old = program.clone();
+        let mut count = 0;
+        let each = |e: &mut Expr| {
+            if count == at {
+                e.kind = Kind::Const(id);
+            }
+            count += 1;
+        };
+        Places {
+            closed: &Closed::new(&old),
+            each,
+        }
+        .walk_program(program);
+        let place = rng.below(program.items.len() + 1);
+        let ty = value.ty.clone();
+        program.items.insert(place, Item::Const(id, Some(ty), value));
+    }
+    any
 }
 
 /// Adds blocks whose condition doesn't hold, and declarations that nothing uses.

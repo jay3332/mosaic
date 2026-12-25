@@ -14,6 +14,8 @@ use crate::text::list_of_names;
 /// From where components are reached.
 struct Start {
     span: Span,
+    /// The app, or the `test` or `render` whose `with` gives the services. What it lacks is one mistake.
+    of: Span,
     /// The app, or a test.
     is_app: bool,
     given: Vec<ServiceId>,
@@ -35,6 +37,7 @@ impl Checker<'_> {
             let routes = app.routes.iter().map(|(_, comp)| *comp);
             starts.push(Start {
                 span: app.span,
+                of: app.span,
                 is_app: true,
                 given: app.provides.iter().map(|(service, _)| *service).collect(),
                 comps: windows.chain(routes).chain(implementations).collect(),
@@ -45,20 +48,24 @@ impl Checker<'_> {
             let mut code = TestCode {
                 checker: self,
                 given: test.services.iter().map(|(service, _)| *service).collect(),
+                is_unclear: self.unclear_with.contains(&test.span),
                 starts: &mut starts,
                 missing: Vec::new(),
                 seen: Set::default(),
             };
             code.func(test.func);
+            for (service, value) in &test.services {
+                code.entry(*service, &value.expr, code.given.clone(), test.span);
+            }
             found.append(&mut code.missing);
         }
         let mut problems = Vec::new();
+        let mut seen = Set::default();
         for start in &starts {
-            let mut seen = Set::default();
             for comp in &start.comps {
                 for missing in missing_services(&self.program, *comp, &start.given) {
                     // The first user of each is enough.
-                    if seen.insert(missing.service) {
+                    if seen.insert((start.of, missing.service)) {
                         problems.push((missing, start.span, start.is_app));
                     }
                 }
@@ -171,6 +178,8 @@ fn capital(name: &str) -> String {
 struct TestCode<'t, 'a> {
     checker: &'t Checker<'a>,
     given: Vec<ServiceId>,
+    /// What it is given isn't known.
+    is_unclear: bool,
     starts: &'t mut Vec<Start>,
     /// Services that its code needs, and where first.
     missing: Vec<(ServiceId, Span)>,
@@ -188,8 +197,31 @@ impl TestCode<'_, '_> {
         }
     }
 
+    /// An entry of a `with`. The entries see each other, and an implementation that uses its own service gets the one
+    /// around it.
+    fn entry(&mut self, service: ServiceId, value: &Expr, mut given: Vec<ServiceId>, of: Span) {
+        let ExprKind::MakeService(comp, _) = &value.kind else {
+            self.expr(value);
+            return;
+        };
+        if let Some(at) = given.iter().rposition(|s| *s == service) {
+            given.remove(at);
+        }
+        if !self.is_unclear {
+            self.starts.push(Start {
+                span: value.span,
+                of,
+                is_app: false,
+                given,
+                comps: vec![*comp],
+            });
+        }
+        walk_expr(self, value);
+    }
+
     fn needs(&mut self, service: ServiceId, span: Span) {
         let is_there = self.given.contains(&service)
+            || self.is_unclear
             || self.checker.program.services[service].default.is_some();
         // The entry after `with` is one mistake, however often the service is used.
         if !is_there && self.missing.iter().all(|(known, _)| *known != service) {
@@ -217,23 +249,38 @@ impl Visitor for TestCode<'_, '_> {
                 }
             }
             ExprKind::Closure(func, _) => self.func(*func),
-            ExprKind::MakeService(comp, _) => {
+            ExprKind::MakeService(comp, _) if !self.is_unclear => {
                 self.starts.push(Start {
                     span: e.span,
+                    of: e.span,
                     is_app: false,
                     given: self.given.clone(),
                     comps: vec![*comp],
                 });
             }
             ExprKind::Render(render) => {
+                if self.is_unclear || self.checker.unclear_with.contains(&e.span) {
+                    return;
+                }
                 let mut given = self.given.clone();
                 given.extend(render.services.iter().map(|(service, _)| *service));
+                for (_, value) in &render.props {
+                    self.expr(value);
+                }
+                for (_, value) in &render.contexts {
+                    self.expr(value);
+                }
                 self.starts.push(Start {
                     span: e.span,
+                    of: e.span,
                     is_app: false,
-                    given,
+                    given: given.clone(),
                     comps: vec![render.comp],
                 });
+                for (service, value) in &render.services {
+                    self.entry(*service, value, given.clone(), e.span);
+                }
+                return;
             }
             _ => {}
         }

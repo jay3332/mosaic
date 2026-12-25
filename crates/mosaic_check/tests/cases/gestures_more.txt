@@ -97,12 +97,11 @@ gesture Unknown {
 component Pad {
   Box(label: "Pad", use Nothing, use Twice, use Unknown)
 }
->> gesture.phase 2:9 `Nothing`: `Nothing` has no phase, so it never does anything
->>   note: handlers stand in a phase: `when idle { on pointer_down => … }`
->> gesture.phase 13:8 `idle`: this gesture already has a phase `idle`
+>> gesture.phase 2:9 `Nothing`: `Nothing` has no phase, so it never reacts to anything
+>>   note: its handlers stand in a phase: `when idle { on pointer_down(p) { … } }`
+>> gesture.phase 13:8 `idle`: `Twice` already has a phase `idle`
 >>   7:8 `idle`: the first one is here
->>   note: a phase has one `when`, with all its handlers
->> gesture.phase 20:27 `hold`: this gesture has no phase `hold`
+>> gesture.phase 20:27 `hold`: `Unknown` has no phase `hold`
 >>   fix (likely): use `held`: 20:27 `hold` -> `held`
 >> event.unhandled 28:25 `Nothing`: nothing here handles the event `done` of `Nothing`
 >>   3:9 `done`: declared here
@@ -124,7 +123,7 @@ component Pad {
   Box(label: "Pad", use Hold(on done => print("done")))
 }
 >> warning gesture.unreachable 7:8 `held`: no `go` leads to `held`, so its handlers never run
->>   note: a gesture starts in its first phase, which is `idle`
+>>   note: the gesture starts in `idle`, its first phase
 
 ## handlers
 
@@ -152,18 +151,19 @@ gesture Wrong {
 component Pad {
   Box(label: "Pad", use Wrong)
 }
->> gesture.handler 5:8 `click`: a gesture doesn't get `click`, which is for the view itself
->>   note: a phase can handle `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`
->> gesture.handler 7:8 `pointer_down`: this phase already handles `pointer_down`
->>   6:8 `pointer_down`: the first handler is here
+>> gesture.handler 5:8 `click`: a phase can't handle `click`
+>>   note: the view with the gesture can: `use Wrong(…), on click => …`
+>>   note: it can handle `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`
+>> gesture.handler 7:8 `pointer_down`: the phase `idle` has a handler for `pointer_down` already
+>>   6:8 `pointer_down`: the first one is here
 >>   note: one handler can do both, one after the other
->> gesture.handler 8:8 `pointer_cancl`: there is no event `pointer_cancl`
->>   note: a phase can handle `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`
+>> gesture.handler 8:8 `pointer_cancl`: a phase can't handle `pointer_cancl`
+>>   note: it can handle `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`
 >>   fix (likely): use `pointer_cancel`: 8:8 `pointer_cancl` -> `pointer_cancel`
 >> warning name.unused 9:14 `w`: nothing uses the parameter `w`
 >>   fix (certain): use `_` where a value isn't needed: 9:14 `w` -> `_`
->> gesture.handler 11:7 `await`: the handlers of a gesture can't wait, because its phase could change meanwhile
->>   note: a call of an `async` function without `await` starts a task
+>> gesture.handler 11:7 `await`: a handler of a phase can't wait, because the gesture goes on with the next event
+>>   note: call an `async` function without `await`: that starts a task, which can wait
 >> context.not_consumed 11:13 `clock`: the service `clock` is used, but nothing here says that it is needed
 >>   fix (certain): let `Wrong` use `clock`: 3:3 `` -> `consume clock\n  `
 >> event.unhandled 24:25 `Wrong`: nothing here handles the event `done` of `Wrong`
@@ -193,12 +193,12 @@ func outside() {
 component Pad {
   Box(label: "Pad", use Hold, on click => go idle)
 }
->> gesture.go 6:25 `go`: a lambda can't change the phase, because it can run at any time
->>   note: `go held` can stand in the handler itself, after what it calls
->> gesture.go 13:18 `go`: only the handlers of a phase can change it, not a function
->>   note: `go held` can stand in the handler itself, after what it calls
->> gesture.go 17:3 `go`: `go` changes the phase of a gesture, and this isn't one
->> gesture.go 21:43 `go`: `go` changes the phase of a gesture, and this isn't one
+>> gesture.go 6:25 `go`: `go` ends a handler of a phase, and this is in a lambda
+>>   note: `go held` has to stand in the handler itself, which can also ask what a function gives
+>> gesture.go 13:18 `go`: `go` ends a handler of a phase, and this is in a function
+>>   note: `go held` has to stand in the handler itself, which can also ask what a function gives
+>> gesture.go 17:3 `go`: `go` changes the phase of a gesture, and this isn't in one
+>> gesture.go 21:43 `go`: `go` changes the phase of a gesture, and this isn't in one
 
 ## claim in other places
 
@@ -223,12 +223,12 @@ gesture Good {
 component Other {
   Box(label: "Pad", use Good)
 }
->> gesture.claim 2:26 `claim`: only a gesture can claim a press
->>   note: write a `gesture` that calls `claim()` in one of its handlers, and attach it with `use`
->> gesture.claim 5:40 `claim`: only a gesture can claim a press
->>   note: write a `gesture` that calls `claim()` in one of its handlers, and attach it with `use`
->> gesture.claim 15:17 `claim`: `claim` can only be called
->>   note: `claim()` takes over the presses at the moment when it is called
+>> gesture.claim 2:26 `claim`: `claim` takes a press for a gesture, and this isn't in one
+>>   note: a `gesture` has handlers that can, and `use` attaches it to a view
+>> gesture.claim 5:40 `claim`: `claim` takes a press for a gesture, and this isn't in one
+>>   note: a `gesture` has handlers that can, and `use` attaches it to a view
+>> gesture.claim 15:17 `claim`: `claim` can only be called, and isn't a value
+>>   fix (certain): call it in a lambda: 15:17 `claim` -> `() => claim()`
 >> event.unhandled 21:25 `Good`: nothing here handles the event `done` of `Good`
 >>   9:9 `done`: declared here
 >>   fix (likely): handle it: 21:29 `` -> `(on done { })`
@@ -269,20 +269,20 @@ template Held for Box { use Hold(least: 3px) }
 >> event.unknown 12:40 `finished`: the gesture `Hold` has no event `finished`
 >>   note: it has `done`
 >> type.mismatch 13:39 `"a"`: this is a `string`, and a `px` is expected
->> component.unknown_argument 14:44 `more`: `Hold` has no property `more`
+>> component.unknown_argument 14:44 `more`: the gesture `Hold` has no parameter `more`
 >>   note: it has `least`
->> component.unknown_argument 14:53 `width`: `Hold` has no property `width`
->>   note: it has `least`
+>> component.unknown_argument 14:53 `width`: the gesture `Hold` has no parameter `width`
+>>   note: views have `width`: it stands next to `use Hold`, not in it
 >> template.unknown 15:27 `Nothing`: there is no template `Nothing` for `Box`
 >>   note: there are `Held`
->> name.not_a_value 16:5 `Hold`: `Hold` is a gesture, not a value
->>   note: `use Hold(…)` in the arguments of a view attaches it
->> name.not_a_value 22:14 `Hold`: `Hold` is a gesture, not a value
->>   note: `use Hold(…)` in the arguments of a view attaches it
+>> call.not_callable 16:5 `Hold`: `Hold` is a gesture, so it can't be called
+>>   note: `use Hold` among the arguments of a view attaches it
+>> call.not_callable 22:14 `Hold`: `Hold` is a gesture, so it can't be called
+>>   note: `use Hold` among the arguments of a view attaches it
 >> name.not_a_value 23:14 `Held`: `Held` is a template, not a value
 >>   note: `use Held(…)` in the arguments of a view gives it this look
->> template.unknown 27:29 `Hold`: `Hold` is a gesture, and only a template can stand here
->>   note: `use Hold(…)` directly in the arguments of a view attaches it
+>> template.unknown 27:29 `Hold`: `Hold` is a gesture, and a `when` can only use templates
+>>   note: `use Hold` stands directly among the arguments of the view: handlers can't come and go with a condition, but a parameter can say when it does something
 
 ## unused parts
 

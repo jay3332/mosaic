@@ -229,7 +229,7 @@ impl Scene {
     /// Finds out what changes the state of a node, and returns that.
     fn update_meaning(&mut self, ix: u32) -> u8 {
         let (mut disabled, mut selected, mut checked, mut animated) = (false, false, false, false);
-        let (mut autofocus, mut goes) = (false, false);
+        let (mut autofocus, mut goes, mut inert) = (false, false, false);
         self.each_value(ix, Group::Meaning, |prop, value| match prop {
             PropId::Disabled => disabled = yes(value),
             PropId::Selected => selected = yes(value),
@@ -241,6 +241,7 @@ impl Scene {
                     matches!(value, Value::Motion(motion) if !matches!(**motion, Motion::Instant));
             }
             PropId::Autofocus => autofocus = yes(value),
+            PropId::Inert => inert = yes(value),
             PropId::Enter | PropId::Exit | PropId::Shared => goes |= *value != Value::Unset,
             _ => {}
         });
@@ -253,6 +254,12 @@ impl Scene {
         let node = &mut self.nodes[ix];
         node.put(Flags::OWN_DISABLED, disabled);
         node.put(Flags::ANIMATED, animated);
+        if inert != node.is_inert() {
+            node.own().inert = inert;
+            // Other things may be under the pointer now.
+            self.mark_paint(ix, Flags::REPAINT);
+        }
+        let node = &mut self.nodes[ix];
         if goes != node.has(Flags::GOES) {
             motion::goes(self, ix, goes);
         }
@@ -467,10 +474,14 @@ impl Scene {
             self.nodes[parent].set(Flags::HAS_Z);
         }
         let node = &mut self.nodes[ix];
+        let changes_order = node.is_layer() && node.look.z != look.z;
         let blurs = look.backdrop_blur > 0.0;
         let listed = blurs != node.has(Flags::BACKDROP);
         node.put(Flags::BACKDROP, blurs);
         node.look = look;
+        if changes_order {
+            self.order_layers();
+        }
         if listed {
             self.list(ix);
         }
@@ -704,6 +715,8 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         justify,
         axis,
         sticky,
+        clip,
+        beside,
     } = a;
     let same = |a: &f32, b: &f32| a == b || (a.is_nan() && b.is_nan());
     (width, height) == (&b.width, &b.height)
@@ -719,6 +732,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         && (column_span, row_span) == (&b.column_span, &b.row_span)
         && (align, align_self) == (&b.align, &b.align_self)
         && (justify, axis, sticky) == (&b.justify, &b.axis, &b.sticky)
+        && (clip, beside) == (&b.clip, &b.beside)
         && columns == &b.columns
 }
 

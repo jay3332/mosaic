@@ -314,6 +314,7 @@ component Page {
 >>   note: a value that is there has no case of its own: `case x` takes it, and `case none` is for the other
 >>   fix (certain): leave out the case: 9:30 `some(first)` -> `first`
 >> name.unknown 9:65 `first`: there is no name `first` here
+>>   9:35 `first`: this `first` is only known in its block
 
 ## one name for several things
 component Page {

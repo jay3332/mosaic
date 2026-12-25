@@ -45,7 +45,7 @@ The first line that fits decides. The classes of css-mapping.md are the same wha
 | View | Element |
 |---|---|
 | `TextInput`, `Image`, `Icon`, `draw`, `platform`, `layout` | Those of css-mapping.md |
-| `Layer` | `<dialog>` with `modal`, otherwise `<div popover=manual>` |
+| `Layer` | `<dialog>` with `modal`, otherwise `<div popover=manual>`. The runtime makes a popover of the `<dialog>` too |
 | `href` that is constant and not empty, or can be so | `<a href>`; `<div role=link tabindex=0>` if there is another link in it |
 | the role `.button`; or a handler for `click` and no role, or one of `.checkbox .switch .radio .tab .option .menu_item .combo_box .tree_item` | `<button>`, with `role` for all but the first two. Only if there is nothing in it that can have the focus or be clicked, and no `Layer` except one with `hover_only`; otherwise `<div tabindex=0 role=…>`, which the runtime clicks for Enter and Space |
 | a handler for `click` and any other role | its element from below, with `tabindex=0` |

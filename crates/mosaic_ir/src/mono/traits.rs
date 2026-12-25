@@ -4,7 +4,7 @@ use mosaic_base::{BitSet, Diagnostic, IndexVec, Span};
 
 use super::{Args, Mono};
 use crate::{
-    Arm, BinaryOp, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Pattern,
+    Arm, BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Pattern,
     TraitId, Ty, TyId, TypeTable, print,
 };
 
@@ -197,10 +197,16 @@ impl Mono<'_> {
                 TypeTable::STR,
             ),
             (Ty::Tuple(parts), true) => self.compare_parts(of, parts, ret, local, at)?,
-            (Ty::Float32, true) => {
+            (Ty::Float32 | Ty::Dim(_), true) if actual != Ty::Dim(Dim::Bytes) => {
                 // NaN has a place in the order, which only the implementation for `float` knows.
                 let wide = |i| {
-                    let kind = ExprKind::Convert(Conversion::FloatToFloat, Box::new(local(i)));
+                    let value = Box::new(local(i));
+                    let kind = if actual == Ty::Float32 {
+                        ExprKind::Convert(Conversion::FloatToFloat, value)
+                    } else {
+                        let one = e(ExprKind::Const(Const::Float(1.0)), ty);
+                        ExprKind::Binary(BinaryOp::Div, value, Box::new(one))
+                    };
                     e(kind, TypeTable::FLOAT)
                 };
                 let (func, _) = self.implementation(of, &[], 0, TypeTable::FLOAT, &[], at);

@@ -105,7 +105,7 @@ impl Host for Question {
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
     fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
-    fn items(&mut self, _: &mut Scene, _: NodeId, _: Range<u32>) {}
+    fn items(&mut self, _: &mut Scene, _: NodeId, _: &[Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
     fn wake_at(&self) -> Option<f64> {

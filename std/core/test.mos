@@ -62,7 +62,8 @@ export service TestClock for clock {
   intrinsic func now() -> Instant
   async intrinsic func sleep(time: Duration)
   async intrinsic func frame() -> Duration
-  intrinsic func utc_offset(at: Instant) -> Duration
+  /// Its place has the time of UTC.
+  func utc_offset(at: Instant) -> Duration = 0ms
 }
 
 /// Remembers what happened, for functions that are given to the tested code.

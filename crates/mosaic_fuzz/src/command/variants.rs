@@ -8,7 +8,7 @@ use super::{Options, chosen};
 use crate::change::changed;
 use crate::compare::Finding;
 use crate::compare::mistakes::mistakes;
-use crate::compare::parts::{TOGETHER, panicked, same};
+use crate::compare::parts::{Pair, Parts, TOGETHER, panicked, same};
 use crate::make::{Case, any};
 use crate::mistake::{Finder, Mistake, Rule, mistake, rules};
 use crate::shrink::Limits;
@@ -61,34 +61,61 @@ pub(super) fn rules_alone(o: &Options) -> bool {
     tally.is_empty()
 }
 
+/// Compares both forms of programs. If something panics for one, all are looked at alone.
+fn compared(parts: &mut Parts, pairs: &[Pair]) -> Vec<Option<Finding>> {
+    let mut look = |pairs: &[Pair]| {
+        catch_unwind(AssertUnwindSafe(|| same(parts, pairs))).map_err(|p| panicked(&*p))
+    };
+    look(pairs).unwrap_or_else(|_| {
+        let alone = pairs.iter().map(|pair| match look(std::slice::from_ref(pair)) {
+            Ok(mut found) => found.remove(0),
+            Err(finding) => Some(finding),
+        });
+        alone.collect()
+    })
+}
+
+/// A program and another form of it.
+fn pair(old: Case, seed: u64) -> Option<Pair> {
+    let (new, way) = changed(&old, seed)?;
+    Some(Pair::new(old, new, way))
+}
+
 /// Many programs with mistakes, or in two forms.
-pub(super) fn run(o: &Options) -> bool {
+pub(super) fn run(o: &Options) -> Result<bool, String> {
     let start = Instant::now();
     let mut tally = Tally::default();
     let mut tried = 0;
     let all = rules();
-    let mut waiting: Vec<(u64, Mistake)> = Vec::new();
+    let mut parts = o.parts()?;
+    let is_change = o.words[1] == "changed";
+    let mut mistaken: Vec<(u64, Mistake)> = Vec::new();
+    let mut pairs: Vec<(u64, Pair)> = Vec::new();
     quietly(|| {
         for seed in o.from..o.from + o.count {
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                if o.words[1] == "changed" {
-                    let old = any(seed, o.set);
-                    let (new, way) = changed(&old, seed)?;
-                    tried += 1;
-                    return same(&old, &new, way);
+            let made = catch_unwind(AssertUnwindSafe(|| {
+                let case = any(seed, o.set);
+                if is_change {
+                    pairs.extend(pair(case, seed).map(|p| (seed, p)));
+                } else {
+                    mistaken.extend(mistake(&case, seed, &all).map(|m| (seed, m)));
                 }
-                waiting.extend(mistake(&any(seed, o.set), seed, &all).map(|m| (seed, m)));
-                None
             }));
-            if let Some(finding) = result.unwrap_or_else(|panic| Some(panicked(&*panic))) {
-                tally.add(seed, finding);
+            if let Err(panic) = made {
+                tally.add(seed, panicked(&*panic));
             }
-            if waiting.len() < TOGETHER && seed + 1 < o.from + o.count {
+            if mistaken.len() + pairs.len() < TOGETHER && seed + 1 < o.from + o.count {
                 continue;
             }
-            let (seeds, group): (Vec<u64>, Vec<Mistake>) = waiting.drain(..).unzip();
-            tried += group.len();
-            for (seed, finding) in seeds.into_iter().zip(judged(&group)) {
+            tried += mistaken.len() + pairs.len();
+            let (seeds, found): (Vec<u64>, _) = if is_change {
+                let (seeds, group): (_, Vec<Pair>) = pairs.drain(..).unzip();
+                (seeds, compared(&mut parts, &group))
+            } else {
+                let (seeds, group): (_, Vec<Mistake>) = mistaken.drain(..).unzip();
+                (seeds, judged(&group))
+            };
+            for (seed, finding) in seeds.into_iter().zip(found) {
                 finding
                     .into_iter()
                     .for_each(|finding| tally.add(seed, finding));
@@ -97,16 +124,17 @@ pub(super) fn run(o: &Options) -> bool {
     });
     println!("{tried} of {} programs in {:.1?}", o.count, start.elapsed());
     tally.show(o, |_, _| ());
-    tally.is_empty()
+    Ok(tally.is_empty())
 }
 
 /// Writes the program that the seed makes of a right one, and what is wrong about it.
-fn shown(kind: &str, case: &Case, seed: u64) -> Result<Option<Finding>, String> {
+fn shown(o: &Options, kind: &str, case: &Case, seed: u64) -> Result<Option<Finding>, String> {
     if kind == "changed" {
-        let (new, way) = changed(case, seed)
+        let pair = pair(case.clone(), seed)
             .ok_or("this program can't be changed in the way that was chosen")?;
-        println!("{}\n// changed: {way}\n\n{}", case.source(), new.source());
-        return Ok(same(case, &new, way));
+        let (old, new) = (pair.old.source(), pair.new.source());
+        println!("{old}\n// changed: {}\n\n{new}", pair.way);
+        return Ok(compared(&mut o.parts()?, &[pair]).remove(0));
     }
     let mistake = mistake(case, seed, &rules())
         .ok_or("this program has no place for the mistake that was chosen")?;
@@ -122,7 +150,7 @@ fn shown(kind: &str, case: &Case, seed: u64) -> Result<Option<Finding>, String> 
 /// Shows one of them with what is wrong about it.
 pub(super) fn show(o: &Options) -> Result<(), String> {
     let (kind, seed) = chosen(o)?;
-    if let Some(finding) = shown(kind, &any(seed, o.set), seed)? {
+    if let Some(finding) = shown(o, kind, &any(seed, o.set), seed)? {
         println!("{}\n{}", finding.kind, finding.detail);
     }
     Ok(())
@@ -132,16 +160,14 @@ pub(super) fn show(o: &Options) -> Result<(), String> {
 pub(super) fn shrink(o: &Options) -> Result<(), String> {
     let (kind, seed) = chosen(o)?;
     let all = rules();
-    let look = |cases: &[Case]| -> Vec<Option<Finding>> {
+    let mut parts = o.parts()?;
+    let mut look = |cases: &[Case]| -> Vec<Option<Finding>> {
         if kind == "changed" {
-            let one =
-                |case: &Case| changed(case, seed).and_then(|(new, way)| same(case, &new, way));
-            return cases
-                .iter()
-                .map(|case| {
-                    catch_unwind(|| one(case)).unwrap_or_else(|panic| Some(panicked(&*panic)))
-                })
-                .collect();
+            let one = |case: &Case| match catch_unwind(|| pair(case.clone(), seed)) {
+                Ok(pair) => compared(&mut parts, &[pair?]).remove(0),
+                Err(panic) => Some(panicked(&*panic)),
+            };
+            return cases.iter().map(one).collect();
         }
         let made: Vec<Option<Mistake>> = cases
             .iter()
@@ -165,7 +191,7 @@ pub(super) fn shrink(o: &Options) -> Result<(), String> {
         };
         Ok::<_, String>(crate::shrink::shrink(case, Limits::default(), &mut fails))
     })?;
-    if let Some(finding) = shown(kind, &small, seed)? {
+    if let Some(finding) = shown(o, kind, &small, seed)? {
         println!("{}\n{}", finding.kind, finding.detail);
     }
     Ok(())

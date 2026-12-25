@@ -1,6 +1,6 @@
 //! Checks components and views.
 
-use mosaic_abi::{EventId, NodeKind, ValueKind};
+use mosaic_abi::{EventId, NodeKind, PropId, ValueKind};
 use mosaic_base::Idx;
 
 use super::{
@@ -731,6 +731,21 @@ impl<'a> Validator<'a> {
         for gesture in &usage.outer_gestures {
             self.codes_of_use(gesture, out);
         }
+    }
+
+    /// Whether a property can have a value of this type.
+    pub(super) fn fits_prop(&self, prop: PropId, ty: TyId) -> bool {
+        if prop != PropId::Theme {
+            return self.encodes(prop.kind(), ty);
+        }
+        // The number of a theme, which the type `Theme` stands for.
+        let types = &self.program.types;
+        let ty = match types.get(ty) {
+            Ty::Optional(inner) => *inner,
+            _ => ty,
+        };
+        matches!(types.get(underlying(self.program, ty)), Ty::Opaque(id)
+            if self.program.opaques[*id].name == "Theme")
     }
 
     /// Whether a value of this type can be sent to the scene as `kind`. An optional leaves the property unset when it is `none`.

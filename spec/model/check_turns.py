@@ -967,6 +967,135 @@ def the_end_of_the_program():
     return m
 
 
+@scenario
+def services_take_their_places():
+    """`store` uses `journal`, so `journal` is complete first and stands before it. At the end they go the other way round, in one turn: the
+    watch of `journal` doesn't hear what `store` writes there last."""
+
+    def there(x):
+        x.defer_in_mount(lambda: (x.log(f"store ends with {x.count}"), x.use("journal").write("store is gone")))
+        x.log("store")
+        x.use("journal").write("store is there")
+
+    def ready(x):
+        x.defer_in_mount(lambda: x.log(f"journal ends with {len(x.lines)} lines"))
+        x.log("journal")
+
+    def shown(x):
+        x.defer_in_mount(lambda: x.log("window ends"))
+        x.log("window")
+
+    def write(x, line):
+        x.set(lines=(*x.lines, line))
+
+    store = Comp("store", uses=("journal",), state={"made": logs("make store"), "count": 0}, funcs={"add": lambda x: x.set(count=x.count + 1)}, mounts=[there])
+    journal = Comp("journal", funcs={"write": lambda x, line: None})
+    numbered = Comp(
+        "Numbered",
+        state={"made": logs("make journal"), "lines": ()},
+        funcs={"write": write},
+        watches=[(lambda x: x.lines[-1] if x.lines else "", lambda x: x.log(f"{len(x.lines)}: {x.lines[-1]}"))],
+        mounts=[ready],
+    )
+    m = Machine({"store": store, "journal": journal})
+    m.open(Comp("App", uses=("store",), mounts=[shown], view=[text("add", click=lambda x: x.use("store").add())]), provide={"journal": Impl(numbered)})
+    m.run()
+    m.click("add")
+    return m
+
+
+@scenario
+def the_time_between_two_frames():
+    def turn(x):
+        start = x.use("clock").now()
+        for _ in range(3):
+            time = yield x.use("clock").frame()
+            x.log(f"{time:g}, at {x.use('clock').now() - start:g}")
+        yield sleep(x, 10)
+        time = yield x.use("clock").frame()
+        x.log(f"{time:g}, at {x.use('clock').now() - start:g}")
+
+    m = Machine()
+    m.open(Comp("App", uses=("clock",), mounts=[turn], view=[text("turning")]), provide={"clock": m.clock.impl()})
+    m.run()
+    m.clock.advance(20)
+    m.trace.append("20")
+    m.clock.advance(100)
+    return m
+
+
+@scenario
+def tasks_of_a_service():
+    """Who owns a task is seen by what is cancelled with the screen."""
+
+    def add(x, name):
+        end = "cancelled"
+        try:
+            yield sleep(x, 400)
+            x.set(items=(*x.items, name))
+            end = "saved"
+        finally:
+            x.log(f"{name}: {end}")
+
+    def read(x):
+        try:
+            yield sleep(x, 1000)
+        finally:
+            x.log("reading ends")
+        return len(x.items)
+
+    def later(x, name):
+        """A function of a module: it runs for its caller, and what it calls in the store belongs to the store."""
+        try:
+            yield sleep(x, 100)
+            m.call(x, lambda x: x.use("store").add(name))
+            yield sleep(x, 1000)
+        finally:
+            x.log("later ends")
+
+    def wait(x, name):
+        yield Call(x.use("store").add(name))
+
+    store = Comp("store", uses=("clock",), state={"items": ()}, funcs={"add": add, "read": read})
+    screen = Comp(
+        "Screen",
+        uses=("store", "clock"),
+        loads={"all": Load((), lambda x: x.use("store").read())},
+        view=[
+            text("call", click=lambda x: x.use("store").add("called")),
+            text("spawn", click=lambda x: x.spawn(x.use("store").add("spawned")) and None),
+            text("await", click=lambda x: wait(x, "awaited")),
+            text("own", click=lambda x: x.spawn(wait(x, "by its own function")) and None),
+            text("module", click=lambda x: later(x, "from a module")),
+            text("close", click=lambda x: x.emit("close")),
+        ],
+    )
+    m = Machine({"store": store})
+    m.open(
+        Comp(
+            "App",
+            uses=("store",),
+            state={"open": True},
+            view=[
+                If(lambda x: x.open, [Use(screen, on={"close": lambda x: x.set(open=False)})]),
+                text("open", click=lambda x: x.set(open=True)),
+            ],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    for name in ("call", "spawn", "await", "own", "module"):
+        m.trace.append(f"-- {name}")
+        m.click(name)
+        m.clock.advance(200)
+        m.click("close")
+        m.clock.advance(400)
+        m.click("open")
+    m.trace.append("-- the end")
+    m.click("call")
+    return m
+
+
 # --------------------------------------------------------------------------------------------------------------------
 
 

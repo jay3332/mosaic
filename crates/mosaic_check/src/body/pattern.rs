@@ -598,7 +598,7 @@ impl<'a> Body<'_, 'a> {
         cases.iter().position(|c| c.name == name).map(|i| i as u32)
     }
 
-    fn refer_case(&mut self, id: EnumId, case: u32, span: Span) {
+    pub(super) fn refer_case(&mut self, id: EnumId, case: u32, span: Span) {
         let head = crate::decl::Head::Enum(id);
         let name = self.c.program.enums[id].cases[case as usize].name;
         let found = self.c.by_name.get(&(head, name));

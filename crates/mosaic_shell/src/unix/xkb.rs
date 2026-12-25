@@ -13,10 +13,12 @@ library! {
         fn xkb_keymap_new_from_buffer(*mut c_void, *const c_char, usize, c_int, c_int) -> *mut c_void;
         fn xkb_keymap_unref(*mut c_void);
         fn xkb_keymap_key_repeats(*mut c_void, u32) -> c_int;
+        fn xkb_keymap_key_get_syms_by_level(*mut c_void, u32, u32, u32, *mut *const u32) -> c_int;
         fn xkb_state_new(*mut c_void) -> *mut c_void;
         fn xkb_state_unref(*mut c_void);
         fn xkb_state_update_mask(*mut c_void, u32, u32, u32, u32, u32, u32) -> c_int;
         fn xkb_state_key_get_one_sym(*mut c_void, u32) -> u32;
+        fn xkb_state_key_get_layout(*mut c_void, u32) -> u32;
         fn xkb_state_mod_name_is_active(*mut c_void, *const c_char, c_int) -> c_int;
         fn xkb_keysym_to_utf32(u32) -> u32;
         fn xkb_compose_table_new_from_locale(*mut c_void, *const c_char, c_int) -> *mut c_void;
@@ -133,6 +135,27 @@ impl Keyboard {
         }
         // SAFETY: the state is valid. X11 and xkbcommon count from 8.
         unsafe { (self.x.xkb_state_key_get_one_sym)(self.state, code + 8) }
+    }
+
+    /// The symbol on a key without any other key, or 0.
+    pub(super) fn plain_symbol(&self, code: u32) -> u32 {
+        if self.state.is_null() {
+            return 0;
+        }
+        let (key, mut symbols) = (code + 8, std::ptr::null());
+        // SAFETY: the state and its keymap are valid. The symbols belong to the keymap, and there are as many as it says. For a
+        // key without a layout, there are none.
+        unsafe {
+            let layout = (self.x.xkb_state_key_get_layout)(self.state, key);
+            let count = (self.x.xkb_keymap_key_get_syms_by_level)(
+                self.keymap,
+                key,
+                layout,
+                0,
+                &raw mut symbols,
+            );
+            if count == 1 { *symbols } else { 0 }
+        }
     }
 
     pub(super) fn repeats(&self, code: u32) -> bool {

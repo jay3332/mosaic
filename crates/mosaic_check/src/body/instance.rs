@@ -21,7 +21,7 @@ use crate::members::Env;
 use crate::text::similar;
 
 /// Facts that any code of a component can name.
-pub(super) const FACTS: [&str; 2] = ["dark", "reduced_motion"];
+pub(super) const FACTS: [&str; 3] = ["dark", "reduced_motion", "direction"];
 
 /// What is known of a `Load`.
 struct Loaded {

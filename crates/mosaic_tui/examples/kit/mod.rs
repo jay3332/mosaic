@@ -269,7 +269,13 @@ impl View {
         ];
         all.into_iter()
             .fold(self, |s, p| s.f(p, width))
-            .p(PropId::BorderColor, Value::Color(color))
+            .lines(color)
+    }
+
+    /// The color of the border at every edge.
+    pub fn lines(self, color: u32) -> Self {
+        let edges = PropId::BORDER_COLORS.into_iter();
+        edges.fold(self, |s, p| s.p(p, Value::Color(color)))
     }
 
     pub fn fill(self, color: u32) -> Self {
@@ -450,7 +456,7 @@ impl Look {
             .p(PropId::FocusRing, Value::Color(0))
             .when(
                 Interaction::Focused,
-                &[(PropId::BorderColor, Value::Color(self.focus))],
+                &PropId::BORDER_COLORS.map(|p| (p, Value::Color(self.focus))),
             )
             .when(
                 Interaction::Disabled,

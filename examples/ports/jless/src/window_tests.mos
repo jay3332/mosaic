@@ -51,7 +51,7 @@ test "ensure focused line is visible in line mode" {
   viewer.height = 6
   viewer.json.collapse(2)
   viewer = after(viewer, [(.down(3), 0, 6), (.down(1), 1, 7), (.down(1), 2, 8), (.down(1), 6, 9)])
-  viewer = after(viewer, [(.up(2), 2, 7), (.up(1), 1, 6), (.up(1), 0, 2)])
+  expect after(viewer, [(.up(2), 2, 7), (.up(1), 1, 6), (.up(1), 0, 2)]).focused_row == 2
 }
 
 test "ensure focused line is visible in data mode" {
@@ -69,7 +69,7 @@ test "ensure focused line is visible in data mode" {
   viewer.height = 5
   viewer.json.collapse(2)
   viewer = after(viewer, [(.down(2), 0, 2), (.down(1), 1, 6), (.down(1), 2, 7), (.down(1), 6, 8)])
-  viewer = after(viewer, [(.up(1), 2, 7), (.up(1), 1, 6), (.up(1), 0, 2)])
+  expect after(viewer, [(.up(1), 2, 7), (.up(1), 1, 6), (.up(1), 0, 2)]).focused_row == 2
 }
 
 test "ensure focused line is visible centers focus line after big jump" {
@@ -83,7 +83,7 @@ test "ensure focused line is visible centers focus line after big jump" {
   viewer = after(viewer, [(.down(13), 11, 13)])
   // The lines above the focus count more.
   viewer.scrolloff_setting = 3
-  viewer = after(viewer, [(.top, 0, 0), (.down(13), 10, 13)])
+  expect after(viewer, [(.top, 0, 0), (.down(13), 10, 13)]).focused_row == 13
 }
 
 test "scroll" {
@@ -97,7 +97,7 @@ test "scroll" {
 
   viewer = at(viewer, top: 12, focus: 12)
   viewer = after(viewer, [(.scroll_up(1), 11, 12), (.scroll_up(1), 10, 12), (.scroll_up(4), 6, 11)])
-  viewer = after(viewer, [(.scroll_up(1), 5, 10), (.scroll_up(6), 0, 5)])
+  expect after(viewer, [(.scroll_up(1), 5, 10), (.scroll_up(6), 0, 5)]).focused_row == 5
 }
 
 test "jump" {
@@ -122,7 +122,11 @@ test "jump" {
   viewer = after(viewer, [(.jump_down(none), 12, 18), (.jump_down(none), 12, 19), (.jump_up(none), 10, 17)])
 
   // The window shows more behind the end only if it did already.
-  after(at(viewer, top: 14, focus: 15), [(.jump_down(2), 14, 17), (.jump_down(none), 14, 19)])
+  expect after(
+    at(viewer, top: 14, focus: 15),
+    [(.jump_down(2), 14, 17), (.jump_down(none), 14, 19)],
+  ).focused_row
+    == 19
 }
 
 test "move focus" {
@@ -136,7 +140,8 @@ test "move focus" {
     at(viewer, top: 4, focus: 6).with(height: 7),
     [(to_top, 5, 6), (to_center, 3, 6), (to_bottom, 1, 6)],
   )
-  viewer = after(viewer.with(height: 8), [(to_top, 5, 6), (to_center, 2, 6), (to_bottom, 0, 6)])
+  expect after(viewer.with(height: 8), [(to_top, 5, 6), (to_center, 2, 6), (to_bottom, 0, 6)]).focused_row
+    == 6
 }
 
 test "click row" {
@@ -148,13 +153,13 @@ test "click row" {
   expect is_collapsed(viewer, 2)
   viewer = after(viewer, [(.click(2), 0, 2)])
   expect !is_collapsed(viewer, 2)
-  after(viewer, [(.click(4), 1, 4)])
+  expect after(viewer, [(.click(4), 1, 4)]).focused_row == 4
 }
 
 test "focus top and bottom" {
   let line = open(object, .line, height: 8)
-  after(line, [(.bottom, 5, 12), (.top, 0, 0)])
-  after(line.with(mode: .data), [(.bottom, 2, 11), (.top, 0, 0)])
+  expect after(line, [(.bottom, 5, 12), (.top, 0, 0)]).focused_row == 0
+  expect after(line.with(mode: .data), [(.bottom, 2, 11), (.top, 0, 0)]).focused_row == 0
 }
 
 test "focus bottom newline delimited json" {
@@ -165,19 +170,19 @@ test "focus bottom newline delimited json" {
   viewer.json.expand(3)
   viewer = after(viewer, [(.bottom, 0, 4), (.top, 0, 0)])
   viewer.json.collapse(3)
-  viewer = after(viewer, [(.bottom, 0, 3)])
+  expect after(viewer, [(.bottom, 0, 3)]).focused_row == 3
 }
 
 test "toggle mode" {
   let viewer = open(containers, .line, height: 5).with(scrolloff_setting: 1)
-  after(viewer.with(mode: .data), [(.toggle_mode, 0, 0)])
-  after(viewer, [(.toggle_mode, 0, 0)])
+  expect after(viewer.with(mode: .data), [(.toggle_mode, 0, 0)]).focused_row == 0
+  expect after(viewer, [(.toggle_mode, 0, 0)]).focused_row == 0
   // Closing brackets appear above the focus, or go away there.
-  after(at(viewer, top: 2, focus: 4).with(mode: .data), [(.toggle_mode, 3, 4)])
-  after(at(viewer, top: 2, focus: 4), [(.toggle_mode, 1, 4)])
+  expect after(at(viewer, top: 2, focus: 4).with(mode: .data), [(.toggle_mode, 3, 4)]).focused_row == 4
+  expect after(at(viewer, top: 2, focus: 4), [(.toggle_mode, 1, 4)]).focused_row == 4
   // The focus is on a closing bracket, and then on the last one of the file.
-  after(at(viewer, top: 7, focus: 11), [(.toggle_mode, 5, 12)])
-  after(at(viewer, top: 12, focus: 15), [(.toggle_mode, 8, 13)])
+  expect after(at(viewer, top: 7, focus: 11), [(.toggle_mode, 5, 12)]).focused_row == 12
+  expect after(at(viewer, top: 12, focus: 15), [(.toggle_mode, 8, 13)]).focused_row == 13
 }
 
 test "collapsing at a closing bracket shows the opening one" {
@@ -189,10 +194,11 @@ test "collapsing at a closing bracket shows the opening one" {
 test "a window with one line" {
   let viewer = after(open(object, .line), [(.resize(0), 0, 0), (.down(3), 3, 3), (.jump_down(none), 4, 4)])
   expect viewer.height == 1
-  after(
+  expect after(
     viewer,
     [(.page_down(1), 5, 5), (.focus_to_bottom, 5, 5), (.bottom, 12, 12), (.jump_up(none), 11, 11)],
-  )
+  ).focused_row
+    == 11
 }
 
 /// Every action that a key can cause.

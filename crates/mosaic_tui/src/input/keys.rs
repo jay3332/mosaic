@@ -12,7 +12,7 @@ pub(super) fn named(named: NamedKey) -> Key {
     }
 }
 
-/// A key that types a character.
+/// A key that types a character. What it types without Shift is only known for letters.
 pub(super) fn typed(c: char) -> Key {
     Key {
         named: match c {
@@ -20,6 +20,7 @@ pub(super) fn typed(c: char) -> Key {
             _ => NamedKey::Character,
         },
         text: (&*c.encode_utf8(&mut [0; 4])).into(),
+        base: c.to_lowercase().collect::<String>().as_str().into(),
         modifiers: Modifiers {
             shift: c.is_uppercase(),
             ..Modifiers::default()
@@ -33,13 +34,9 @@ pub(super) fn with_alt(mut key: Key) -> Key {
     key
 }
 
-/// A character with keys held. Shortcuts have small letters.
+/// A character with keys held.
 fn with(c: char, modifiers: Modifiers) -> Key {
     let mut key = typed(c);
-    if modifiers.control || modifiers.meta {
-        let small: String = c.to_lowercase().collect();
-        key.text = small.as_str().into();
-    }
     key.modifiers = modifiers;
     key.command = modifiers.control;
     key
@@ -79,6 +76,51 @@ pub(super) fn control(b: u8) -> Key {
         1..0x1b => with(char::from(b'a' + b - 1), CONTROL),
         _ => with(char::from(b + 0x40), CONTROL),
     }
+}
+
+/// What Ghostty sends for Command with Left, Right and Backspace, since that is what shells know.
+pub(super) fn for_command(b: u8) -> Option<Key> {
+    Some(match b {
+        1 => named(NamedKey::Home),
+        5 => named(NamedKey::End),
+        // All before the caret, as `mosaic_scene` knows it.
+        0x15 => Key {
+            modifiers: Modifiers {
+                shift: true,
+                ..CONTROL
+            },
+            command: true,
+            ..named(NamedKey::Backspace)
+        },
+        _ => return None,
+    })
+}
+
+/// On a Mac, Option moves by words where Control does it elsewhere, which there changes the desktop. Terminals send Alt
+/// with the arrow, or what shells know: `ESC b`, `ESC f` and `ESC d`.
+pub(crate) fn by_word(key: &Key) -> Option<Key> {
+    let held = key.modifiers;
+    if !held.alt || held.control || held.meta {
+        return None;
+    }
+    let name = match (key.named, &*key.base) {
+        (name @ (NamedKey::Left | NamedKey::Right | NamedKey::Backspace | NamedKey::Delete), _) => {
+            name
+        }
+        (NamedKey::Character, "b") => NamedKey::Left,
+        (NamedKey::Character, "f") => NamedKey::Right,
+        (NamedKey::Character, "d") => NamedKey::Delete,
+        _ => return None,
+    };
+    Some(Key {
+        modifiers: Modifiers {
+            shift: held.shift,
+            ..CONTROL
+        },
+        command: true,
+        repeated: key.repeated,
+        ..named(name)
+    })
 }
 
 fn modifiers(number: u32) -> Modifiers {
@@ -202,14 +244,14 @@ fn coded(code: u32, base: u32, held: Modifiers, types: &str) -> Option<Key> {
         });
     }
     let c = char::from_u32(code).filter(|c| !c.is_control())?;
-    let is_shortcut = held.control || held.meta;
-    if is_shortcut {
-        // Where the layout has other letters, shortcuts are where they are on a keyboard with Latin ones.
-        let latin = char::from_u32(base).filter(char::is_ascii_graphic);
-        let c = if c.is_ascii() { c } else { latin.unwrap_or(c) };
-        return Some(with(c, held));
-    }
     let mut key = with(c, held);
+    // Where the layout has other letters, shortcuts are where they are on a keyboard with Latin ones.
+    let latin = char::from_u32(base).filter(char::is_ascii_graphic);
+    if let Some(latin) = latin
+        && !(c < '\u{250}' || ('\u{1e00}'..='\u{1eff}').contains(&c))
+    {
+        key.base = (&*latin.encode_utf8(&mut [0; 4])).into();
+    }
     if !types.is_empty() {
         key.text = types.into();
     }

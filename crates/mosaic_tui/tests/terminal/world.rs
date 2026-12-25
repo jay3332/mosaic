@@ -14,7 +14,7 @@ use super::kit::{Names, View};
 use super::picture::{self, Palette};
 
 type OnDraw = Box<dyn FnMut(NodeId, &mut Canvas<'_>, Size)>;
-type OnItems = Box<dyn FnMut(&mut Scene, NodeId, Range<u32>)>;
+type OnItems = Box<dyn FnMut(&mut Scene, NodeId, &[Range<u32>])>;
 
 /// A program that takes what is typed.
 #[derive(Default)]
@@ -42,9 +42,9 @@ impl Host for Fake {
         }
     }
     fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
         if let Some(mut items) = self.items.take() {
-            items(scene, node, range);
+            items(scene, node, ranges);
             self.items = Some(items);
         }
     }

@@ -7,7 +7,7 @@ use super::layout::Look;
 use super::length::Length;
 use super::motion::{Normal, Transition};
 use super::print::two;
-use super::rules::{Classes, split_list};
+use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, split_list};
 use super::slot::{Format, Part, Test};
 use super::state::{Hole, Size, State, Val};
 use super::value::{Longer, case, goes_outward};
@@ -109,12 +109,7 @@ pub(crate) struct Setting {
 }
 
 /// Widths of the border.
-pub(crate) const EDGES: [PropId; 4] = [
-    PropId::BorderTop,
-    PropId::BorderEnd,
-    PropId::BorderBottom,
-    PropId::BorderStart,
-];
+pub(crate) const EDGES: [PropId; 4] = PropId::BORDER_WIDTHS;
 
 const RADII: [(PropId, &str); 4] = [
     (PropId::RadiusTopStart, "border-start-start-radius"),
@@ -137,8 +132,11 @@ pub(crate) fn add(
             look.set(name, text);
         }
     };
-    copy(PropId::BorderColor, "border-color", Format::Color);
-    copy(PropId::BorderStyle, "border-style", Format::Word(LINES));
+    for edge in 0..4 {
+        let (color, style) = (PropId::BORDER_COLORS[edge], PropId::BORDER_STYLES[edge]);
+        copy(color, BORDER_COLORS[edge], Format::Color);
+        copy(style, BORDER_STYLES[edge], Format::Word(LINES));
+    }
     for (prop, name) in RADII {
         copy(prop, name, Format::Px);
     }
@@ -450,7 +448,10 @@ pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
         P::Gap | P::LineGap => &["gap"],
         P::Background => &["background"],
         P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => &["border-width"],
-        P::BorderColor => &["border-color"],
+        P::BorderTopColor
+        | P::BorderEndColor
+        | P::BorderBottomColor
+        | P::BorderStartColor => &["border-color"],
         P::RadiusTopStart | P::RadiusTopEnd | P::RadiusBottomEnd | P::RadiusBottomStart => {
             &["border-radius"]
         }

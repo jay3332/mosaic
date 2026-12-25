@@ -243,6 +243,18 @@ test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
   m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
 });
+test('another time zone', () => {
+  const { getTimezoneOffset } = Date.prototype;
+  let summer = 0, heard = 0;
+  // Two places with the same time in winter.
+  Date.prototype.getTimezoneOffset = function () { return this.getUTCMonth() > 3 && this.getUTCMonth() < 9 ? -60 - summer : -60 };
+  try {
+    m.followClocks(() => heard++);
+    dispatchEvent(new Event('focus')), same(heard, 0);
+    summer = 60, same(heard, 0);
+    dispatchEvent(new Event('focus')), document.dispatchEvent(new Event('visibilitychange', { bubbles: true })), same(heard, 1);
+  } finally { Date.prototype.getTimezoneOffset = getTimezoneOffset }
+});
 test('choosing files', async () => {
   const { click } = HTMLInputElement.prototype;
   let asked;

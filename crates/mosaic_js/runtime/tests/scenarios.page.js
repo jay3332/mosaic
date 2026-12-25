@@ -472,3 +472,67 @@ scenarios.services_around_services = () => {
     });
   }, () => click('app')];
 };
+scenarios.services_take_their_places = () => {
+  const Numbered = up => {
+    const o = child(up), lines = [];
+    say('make journal'), o.$write = line => { lines.push(line), mark(o, 1) };
+    watch(o, () => lines.at(-1), () => print(`${lines.length}: ${lines.at(-1) ?? ''}`));
+    mount(o, () => start(o, function* () { try { print('journal'), yield m.parked } finally { print(`journal ends with ${lines.length} lines`) } }()));
+    return o;
+  };
+  const make_store = up => {
+    const o = child(up), journal = service(o, 'journal');
+    let count = 0;
+    say('make store'), o.$add = () => { count++ };
+    mount(o, () => start(o, function* () {
+      try { print('store'), journal.$write('store is there'), yield m.parked } finally { print(`store ends with ${count}`), journal.$write('store is gone') }
+    }()));
+    return o;
+  };
+  return [up => {
+    serve(top, { journal: Numbered });
+    const o = child(up), store = service(o, 'store', make_store);
+    mount(o, () => start(o, function* () { try { print('window'), yield m.parked } finally { print('window ends') } }()));
+    o._n = push('add', () => store.$add());
+    return o;
+  }, () => click('add')];
+};
+scenarios.tasks_of_a_service = () => {
+  const make_store = up => {
+    const o = child(up), items = [];
+    o.$add = function* (name) { let end = 'cancelled'; try { yield* sleep(400), items.push(name), end = 'saved' } finally { print(`${name}: ${end}`) } };
+    o.$read = function* () { try { yield* sleep(1000); return items.length } finally { print('reading ends') } };
+    return o;
+  };
+  // It runs for its caller, `o`, and what it calls in the store belongs to the store.
+  const later = function* (o, name) {
+    const store = service(o, 'store', make_store);
+    try { yield* sleep(100), start(store, store.$add(name)), yield* sleep(1000) } finally { print('later ends') }
+  };
+  const Screen = (up, close) => column(up, (o, n) => {
+    const store = service(o, 'store', make_store), save = function* (name) { yield* store.$add(name) };
+    load(o, 1, false, () => 0, () => store.$read()), startLoads(o);
+    n.append(
+      push('call', () => { start(store, store.$add('called')) }), push('spawn', () => { start(store, store.$add('spawned')) }),
+      push('await', () => { start(o, function* () { yield* store.$add('awaited') }()) }), push('own', () => { start(o, save('by its own function')) }),
+      push('module', () => { start(o, later(o, 'from a module')) }), push('close', () => emit(o, close)),
+    );
+  });
+  return [up => column(up, (o, n) => {
+    let open = true;
+    n.append(push('open', () => { open = true, mark(o, 1) }));
+    const r = spot(o, undefined, n.appendChild(box()), [b => { b._n = Screen(b, () => { open = false, mark(o, 1) })._n }]);
+    (o._u = d => choose(r, open ? 0 : 1, d))(-1);
+  }), () => {
+    for (const name of ['call', 'spawn', 'await', 'own', 'module']) print(`-- ${name}`), click(name), clock.advance(200), click('close'), clock.advance(400), click('open');
+    print('-- the end'), click('call');
+  }];
+};
+scenarios.the_time_between_two_frames = () => [up => {
+  const o = child(up), tell = time => print(`${time}, at ${m.clock._now()}`);
+  o._n = text(line, 'turning');
+  // The frames of a test come after 16ms, whatever the browser does.
+  const frame = function* () { yield* sleep(16); return 16 };
+  mount(o, () => start(o, function* () { for (let i = 0; i < 3; i++) tell(yield* frame()); yield* sleep(10), tell(yield* frame()) }()));
+  return o;
+}, () => { clock.advance(20), print('20'), clock.advance(100) }];

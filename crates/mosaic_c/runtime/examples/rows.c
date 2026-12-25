@@ -175,7 +175,7 @@ static const mos_prop App_58_props[] = {
 static mos_style App_58 = {App_58_props, NULL, 2, 0, 0, 0};
 // examples/rows.mos:60 Row
 static const mos_prop App_60_props[] = {
-  MOS_PROP_F32(MOS_P_BORDER_TOP, 1), MOS_PROP_TOKEN(MOS_P_BORDER_COLOR, T_color_line), MOS_PROP_U32(MOS_P_ROLE, MOS_ROLE_TABLE_ROW),
+  MOS_PROP_F32(MOS_P_BORDER_TOP, 1), MOS_PROP_TOKEN(MOS_P_BORDER_TOP_COLOR, T_color_line), MOS_PROP_U32(MOS_P_ROLE, MOS_ROLE_TABLE_ROW),
   MOS_PROP_SLOT(MOS_P_SELECTED, 0),
 };
 static const mos_prop App_60_when_0[] = {
@@ -586,6 +586,6 @@ static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "rows", .name = "rows", .title = "rows", .version = "0.1.0",
   .files = files, .constants = constants, .themes = themes, .windows = windows,
   .constant_count = sizeof constants / sizeof *constants, .theme_count = 2, .token_count = sizeof Base_tokens / sizeof *Base_tokens, .window_count = 1,
-  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .surface_token = 1 + T_color_surface,
+  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .terminal_dark_theme = 1, .surface_token = 1 + T_color_surface,
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }

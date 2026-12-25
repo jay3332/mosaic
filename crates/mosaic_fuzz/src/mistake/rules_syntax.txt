@@ -249,7 +249,7 @@ for alpha ‹in¦of› [1, 2] { print("$alpha") }
 === syntax.for stmt free
 for ‹alpha in 0..<3¦(var alpha = 0; alpha < 3; alpha += 1)› { print("$alpha") }
 === syntax.for_colon free
-template Alpha‹ for ¦: ›Button { set gap = raw 2px }
+template Alpha‹ for ¦: ›Button { set pad = raw 2px }
 === syntax.import package free
 --- main.mos
 import ‹bravo¦"bravo"›
@@ -276,7 +276,7 @@ for alpha in ‹0..3¦0..=3› { print("$alpha") }
 === syntax.reference free
 func alpha(a: ‹int¦&int›) -> int = a
 === syntax.set free
-template Alpha for Row { ‹set gap = ¦gap: ›raw 2px }
+template Alpha for Row { ‹set gap¦gap› = raw 2px }
 === syntax.spread stmt free
 let bravo = [1]
 let alpha = ‹bravo.concat([2])¦[...bravo, 2]›

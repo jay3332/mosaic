@@ -65,7 +65,7 @@ component ProductPage {
 }
 ```
 
-For small differences use a rule instead of two trees: `Row(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+For small differences use a rule instead of two trees: `Row(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 `self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout` and `Page` already adapt.
 
 What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. `self.width < 640px` in two components are two questions. Look at the widths between the usual ones, too.

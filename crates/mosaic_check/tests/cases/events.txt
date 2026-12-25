@@ -306,7 +306,8 @@ component Page {
 >>   fix (certain): return it: 19:65 `` -> `return `, 19:94 `` -> `return `
 >> function.missing_return 20:12 `key`: this never says whether it has used the key, so the key also goes to the views around
 >>   note: write `return true` where the key is used, and `return false` where it isn't
->> statement.return 21:32 `return`: a handler gives a `bool`, so `return` needs a value
+>> function.missing_return 21:12 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
 
 ## the arguments of an event
 component Field {
@@ -605,3 +606,10 @@ component Page {
 >>   fix (certain): remove `() =>`: 4:24 `() => ` -> ``
 >> syntax.handler 5:24 `() => `: what follows `=>` runs when the event happens; it is not a function
 >>   fix (certain): remove `() =>`: 5:24 `() => ` -> ``
+
+## a key handler that waits
+
+async func known(key: Key) -> bool needs {} = key.text == "a"
+component Page {
+  Box(on key(k) => await known(k)) { "" }
+}

@@ -156,7 +156,7 @@ $c$ is a pure expression of the type `bool`. These names mean something in it th
 All of these are about the built-in view that the rule ends up on. For something in a `Layer`, "in it" ends at the layer.
 They can be combined with `&&`, `||`, `!` and parentheses, among themselves and with other expressions of the type `bool`, but not used in any other way.
 
-`dark`, `reduced_motion`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. They can be used in conditions and in every other expression of a component.
+`dark`, `reduced_motion`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction of the window. They can be used in conditions and in every other expression of a component.
 
 *Names.* In a rule in arguments, names mean the same as in the arguments around it: `self` is the component where the rule is written. In a template for $C$, `self` and the names of properties are those of $C$.
 A name is looked up in this order: a parameter, `let` or bound name, then a property or other member, then the names in the table. So a component with a property `selected` uses that one.

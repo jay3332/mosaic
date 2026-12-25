@@ -56,11 +56,12 @@ static const mos_prop Button_12_props[] = {
   MOS_PROP_LENGTH_TOKEN(MOS_P_HEIGHT, T_control_height), MOS_PROP_TOKEN(MOS_P_PAD_END, T_space_lg), MOS_PROP_TOKEN(MOS_P_PAD_START, T_space_lg),
   MOS_PROP_TOKEN(MOS_P_GAP, T_space_sm), MOS_PROP_U32(MOS_P_JUSTIFY, MOS_JUSTIFY_CENTER), MOS_PROP_TOKEN(MOS_P_BACKGROUND, T_color_surface_raised),
   MOS_PROP_F32(MOS_P_BORDER_TOP, 1), MOS_PROP_F32(MOS_P_BORDER_END, 1), MOS_PROP_F32(MOS_P_BORDER_BOTTOM, 1), MOS_PROP_F32(MOS_P_BORDER_START, 1),
-  MOS_PROP_TOKEN(MOS_P_BORDER_COLOR, T_color_line), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_START, T_radius_md),
+  MOS_PROP_TOKEN(MOS_P_BORDER_TOP_COLOR, T_color_line), MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_START, T_radius_md),
   MOS_PROP_TOKEN(MOS_P_RADIUS_TOP_END, T_radius_md), MOS_PROP_TOKEN(MOS_P_RADIUS_BOTTOM_END, T_radius_md),
   MOS_PROP_TOKEN(MOS_P_RADIUS_BOTTOM_START, T_radius_md), MOS_PROP_TOKEN(MOS_P_SHADOW, T_shadow_sm), MOS_PROP_U32(MOS_P_CURSOR, MOS_CURSOR_POINTER),
   MOS_PROP_TOKEN(MOS_P_COLOR, T_color_text), MOS_PROP_TOKEN(MOS_P_FONT, T_font_label), MOS_PROP_TOKEN(MOS_P_ANIMATE, T_motion_quick),
-  MOS_PROP_U32(MOS_P_ROLE, MOS_ROLE_BUTTON),
+  MOS_PROP_U32(MOS_P_ROLE, MOS_ROLE_BUTTON), MOS_PROP_TOKEN(MOS_P_BORDER_END_COLOR, T_color_line),
+  MOS_PROP_TOKEN(MOS_P_BORDER_BOTTOM_COLOR, T_color_line), MOS_PROP_TOKEN(MOS_P_BORDER_START_COLOR, T_color_line),
 };
 static const mos_prop Button_12_when_0[] = {
   MOS_PROP_TOKEN(MOS_P_BACKGROUND, T_button_hovered),
@@ -75,7 +76,7 @@ static const mos_prop Button_12_when_2[] = {
 };
 static const mos_cond Button_12_if_2[] = {{MOS_WHEN_INTERACTION, MOS_IS_DISABLED, 0, 0}};
 static const mos_rule Button_12_rules[] = {{Button_12_if_0, Button_12_when_0, 1}, {Button_12_if_1, Button_12_when_1, 2}, {Button_12_if_2, Button_12_when_2, 3}};
-static mos_style Button_12 = {Button_12_props, Button_12_rules, 21, 3, 0, 0};
+static mos_style Button_12 = {Button_12_props, Button_12_rules, 24, 3, 0, 0};
 // std/ui/buttons.mos:24 Icon
 static const mos_prop Button_24_props[] = {
   MOS_PROP_LENGTH_TOKEN(MOS_P_WIDTH, T_control_icon), MOS_PROP_LENGTH_TOKEN(MOS_P_HEIGHT, T_control_icon), MOS_PROP_SLOT(MOS_P_DATA, 0),
@@ -309,6 +310,6 @@ static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "counter", .name = "counter", .title = "counter", .version = "0.1.0",
   .files = files, .constants = constants, .themes = themes, .windows = windows,
   .constant_count = sizeof constants / sizeof *constants, .theme_count = 2, .token_count = sizeof Base_tokens / sizeof *Base_tokens, .window_count = 1,
-  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .surface_token = 1 + T_color_surface,
+  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .terminal_dark_theme = 1, .surface_token = 1 + T_color_surface,
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }

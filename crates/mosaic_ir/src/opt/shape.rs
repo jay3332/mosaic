@@ -32,6 +32,11 @@ pub(super) fn has_defer(stmts: &[Stmt]) -> bool {
     stmts.iter().any(|s| matches!(s.kind, StmtKind::Defer(_)))
 }
 
+/// Whether an expression is a block with something that waits for its end.
+pub(super) fn defers(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Block(stmts, _) if has_defer(stmts))
+}
+
 /// Moves the statements of a block to `out`, leaving the value they lead to. A block that never ends or ends without a value stays
 /// when its type says that it never ends, and becomes `void` otherwise.
 pub(super) fn splice(e: &mut Expr, out: &mut Vec<Stmt>) {

@@ -33,6 +33,7 @@ impl Checker<'_> {
             self.value_effects(&effects);
         }
         self.lonely_colors();
+        self.misspelled_tokens();
         let circles = self.theme_circles();
         self.break_circles(&circles);
         self.missing_tokens();

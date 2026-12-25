@@ -28,6 +28,9 @@ export const sizeOf = el => {
   return [parseFloat(width) || 0, parseFloat(height) || 0];
 };
 export const observed = { _sizes: undefined, _of: new WeakMap };
+/** Tells about new sizes of elements that somebody watches. */
+export const checkSizes = els => turnInFrame(() =>
+  els.flatMap(el => observed._of.get(el)).sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]()));
 /**
  * Runs `f(width, height)` for the first size of an element of `o`, which is before `mount`, and as a turn when it has changed. `rank` is 1 for `self.width`
  * and `self.height`, which are cells that `f` sets, and 2 for `resize`.
@@ -39,8 +42,7 @@ export const watchSize = (o, el, f, rank) => {
     const size = sizeOf(el);
     if (o._path >= 0 && el.isConnected && (size[0] !== old[0] || size[1] !== old[1])) f(...old = size);
   }, el];
-  observed._sizes ||= new ResizeObserver(entries => turnInFrame(() =>
-    entries.flatMap(e => of.get(e.target)).sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]())));
+  observed._sizes ||= new ResizeObserver(entries => checkSizes(entries.map(e => e.target)));
   if (!of.has(el)) of.set(el, []);
   of.get(el).push(check);
   observed._sizes.observe(el, { box: 'border-box' });

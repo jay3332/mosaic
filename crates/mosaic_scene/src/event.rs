@@ -209,8 +209,11 @@ pub enum PointerAction {
 pub struct Key {
     /// Which, for keys that don't type.
     pub named: NamedKey,
-    /// What it types, in lower case when a shortcut key is held.
+    /// What it types with the Shift and Alt that are held, also with a shortcut key.
     pub text: Str,
+    /// What it types without any other key, in lower case. Always in Latin letters: if the keyboard has none, what this
+    /// key types on an American one. Empty if it doesn't type.
+    pub base: Str,
     /// Keys held.
     pub modifiers: Modifiers,
     /// Sent again because it is held.
@@ -379,6 +382,8 @@ pub struct Drag {
     pub velocity: Point,
     /// The view's size.
     pub size: Size,
+    /// The drag has taken the press, so no click will follow.
+    pub claimed: bool,
 }
 
 /// What the scene wants from the window it is in.
@@ -392,7 +397,8 @@ pub enum Ask {
     Cursor(mosaic_abi::Cursor),
     /// Turn text input on, with the place of the caret, or off. Phones show their keyboard.
     TextInput(Option<TextInputState>),
-    /// Follow a link that the program doesn't handle.
+    /// Follow a link. An address that begins with `/` is for the router of the program: [`Scene::take_places`](crate::Scene::take_places).
+    /// The system opens the others.
     Open(Str),
 }
 

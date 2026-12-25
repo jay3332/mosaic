@@ -1,6 +1,6 @@
 //! Optionals: `a?.b`, `a ?? b` and `e?`.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 use mosaic_ir::{
     Arm, Conversion, EnumId, Expr, ExprKind, LocalId, Pattern, PatternVar, Stmt, StmtKind, Ty,
     TyId, TypeTable,
@@ -9,6 +9,7 @@ use mosaic_syntax::ast;
 
 use super::behind::{Held, Link};
 use super::call::after;
+use super::ops::is_test;
 use super::{Body, Ret, Want};
 
 /// A member behind `?.`, what stands before that, and the name.
@@ -373,6 +374,13 @@ impl<'a> Body<'_, 'a> {
             inner
         };
         let right = self.value(b, Some(first));
+        if let Some(tested) = tested_first(b)
+            && self.c.underlying(right.ty) == TypeTable::BOOL
+            && !self.fits(right.ty, inner)
+        {
+            self.report(coalesced_last(a, b, tested, &self.show(inner)));
+            return self.error(span);
+        }
         let (right, ty) = if first == inner && self.fits(right.ty, inner) {
             (self.convert(right, inner, b.span), inner)
         } else if self.fits(right.ty, left.ty) {
@@ -575,4 +583,39 @@ pub(super) fn choose(
         },
     ];
     Expr::new(ExprKind::Match(Box::new(found), arms), ty, span)
+}
+
+/// What a test starts with that isn't in parentheses: `b` in `b > 3 && c`.
+fn tested_first(e: &ast::Expr) -> Option<Span> {
+    let mut first = e;
+    while let ast::ExprKind::Is(a, _) | ast::ExprKind::Binary(_, a, _) = &first.kind {
+        if let ast::ExprKind::Binary(op, ..) = &first.kind
+            && !is_test(*op)
+            && !matches!(op, ast::BinaryOp::And | ast::BinaryOp::Or)
+        {
+            break;
+        }
+        first = a;
+    }
+    (first.span != e.span).then_some(first.span)
+}
+
+/// `a ?? b > 3`, where `(a ?? b) > 3` is meant.
+fn coalesced_last(a: &ast::Expr, b: &ast::Expr, tested: Span, inner: &str) -> Diagnostic {
+    let edits = vec![
+        Edit {
+            span: a.span.at_start(),
+            text: "(".into(),
+        },
+        Edit {
+            span: tested.at_end(),
+            text: ")".into(),
+        },
+    ];
+    Diagnostic::error(
+        "type.mismatch",
+        b.span,
+        format!("`??` takes all of this as the other value, which is a `bool` and not a `{inner}`"),
+    )
+    .fix_edits(FixStatus::Certain, "replace `none` first", edits)
 }

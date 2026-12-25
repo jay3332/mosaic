@@ -54,7 +54,7 @@ component SectionTab {
     // A ring would stand on the page behind the bar
     focus_ring: .clear,
     when focus_visible { set background = color.on_brand.faded(25%) },
-    color: if chosen { color.on_brand } else { color.on_brand_quiet },
+    color: if chosen { color.on_brand } else { color.brand_quiet },
     cursor: .pointer,
     animate: motion.settle,
     on click => click(),

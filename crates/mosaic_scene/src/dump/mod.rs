@@ -233,6 +233,7 @@ impl Scene {
         say(node.layer().is_some_and(|layer| layer.modal), "modal");
         say(node.look.clip, "clip");
         say(crate::look::yes(&self.value(ix, PropId::Hidden)), "hidden");
+        say(node.is_inert(), "inert");
         say(node.has(Flags::LEAVING), "leaving");
         let opacity = self.geometry().pose(ix, When::Now).opacity;
         if opacity != 1.0 {
@@ -244,9 +245,12 @@ impl Scene {
             dump_scroll(out, at, inside, size);
         }
         if let Some(lazy) = node.lazy() {
-            let (first, count) = lazy.numbers();
-            let here = node.children.for_layout().len() as u32;
-            let _ = write!(out, " items {first}..{} of {count}", first + here);
+            out.push_str(" items ");
+            for (n, range) in lazy.ranges().iter().enumerate() {
+                let comma = if n == 0 { "" } else { ", " };
+                let _ = write!(out, "{comma}{}..{}", range.start, range.end);
+            }
+            let _ = write!(out, " of {}", lazy.count());
         }
     }
 

@@ -468,7 +468,8 @@ mos_bytes mos_str_to_bytes(mos_str s) {
   return out;
 }
 
-static bool valid(const unsigned char *p, const unsigned char *end) {
+bool mos_utf8_valid(const char *text, size_t bytes) {
+  const unsigned char *p = (const unsigned char *)text, *end = p + bytes;
   while (p < end) {
     uint32_t c = *p++;
     if (c < 0x80) continue;
@@ -484,7 +485,7 @@ static bool valid(const unsigned char *p, const unsigned char *end) {
 }
 
 mos_str mos_str_from_bytes(mos_bytes bytes) {
-  if (!valid(bytes->at, bytes->at + bytes->head.count)) return NULL;
+  if (!mos_utf8_valid((const char *)bytes->at, bytes->head.count)) return NULL;
   return mos_str_utf8((const char *)bytes->at, bytes->head.count);
 }
 

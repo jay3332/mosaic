@@ -17,7 +17,7 @@ use mosaic_syntax::ast::MemberKind;
 
 use super::{Change, InstanceKind, Sort};
 use crate::checker::Checker;
-use crate::text::list_of_names;
+use crate::text::{is_inside, list_of_names};
 
 impl Checker<'_> {
     /// Checks what can only be known when all code and all views are there, with what they read.
@@ -41,7 +41,20 @@ impl Checker<'_> {
         if info.sort == Sort::Made {
             return;
         }
+        // An implementation has what its service consumes for the members that it takes over.
+        let service = match info.sort {
+            Sort::Service(id) => {
+                let place = &self.services[id].place;
+                (info.def != Some(place.def)).then_some(place.ast)
+            }
+            _ => None,
+        };
+        let is_taken_over = |name: Span| {
+            let mut members = service.iter().flat_map(|ast| &ast.members);
+            members.any(|member| is_inside(name, member.span))
+        };
         let unused = info.consumed.iter().filter(|c| c.is_everywhere && !c.used);
+        let unused = unused.filter(|c| !is_taken_over(c.name.span));
         let unused: Vec<_> = unused.map(|c| c.name).collect();
         let (of, word) = (info.name, self.comp_word(comp));
         for name in unused {

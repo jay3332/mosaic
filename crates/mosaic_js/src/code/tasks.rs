@@ -233,9 +233,14 @@ impl<'p> Gen<'p> {
         })
     }
 
-    /// Runs steps up to their first wait, as a task of the instance.
-    pub(super) fn started(&mut self, steps: js::Expr) -> js::Expr {
-        let owner = self.owner();
+    /// Runs a call that nobody waits for up to its first wait. The task belongs to the instance whose function it is: a service, or this one.
+    pub(super) fn started(&mut self, call: &'p Expr) -> js::Expr {
+        let steps = self.steps(call);
+        let owner = match &call.kind {
+            ExprKind::CallService(id, ..) if self.tasks.is_direct(*id) => self.of_runtime("top"),
+            ExprKind::CallService(id, ..) => self.service_of(*id),
+            _ => self.owner(),
+        };
         self.call("start", vec![owner, steps], self.at)
     }
 

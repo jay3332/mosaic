@@ -407,8 +407,7 @@ In this order, as far as one thing waits for another:
 
 What was found and isn't done, by part. Some of it may be done by now: look before you begin.
 
-- **Scene**: keys without a focused view go to the front layer that is modal or can be dismissed (chapter 13); a press outside of layers; no `scroll` event for a first layout at 0; momentum in text fields that are scrolled by finger; whether an instance has a new size counts for each direction by itself.
-- **Every runtime**: a service comes after those that it uses, and is removed before them. `clock.frame()` gives the time since it was called. An item of a lazy list that has the focus or a press stays, however far away.
+- **Scene**: whether an instance has a new size counts for each direction by itself.
 - **ABI**: a color and a style for each side of a border; the attribute `theme` of a view.
 - **Browser**: about 10% of random layouts differ in WebKitGTK, mostly icons and images with an aspect ratio inside of padding. The to-do example costs 7 times as much as one written by hand, because of motion and saving.
 - **Text**: 1,000 rows take about 49 million instructions to the first frame. Fonts of the system that aren't simple are slower than Inter: 7,000 to 32,000 instructions for each text instead of 4,000 to 13,000.

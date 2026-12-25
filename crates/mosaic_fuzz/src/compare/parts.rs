@@ -2,13 +2,18 @@
 
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(feature = "interp")]
+use std::rc::Rc;
 
 #[cfg(feature = "interp")]
-use super::check::Accepted;
+use mosaic_ir::Program;
+
 #[cfg(feature = "check")]
-use super::check::Checker;
+use super::check::{Accepted, Checker};
 #[cfg(feature = "interp")]
 use super::interp::Interpreter;
+#[cfg(feature = "interp")]
+use super::levels::{Level, may_differ};
 use super::{Backend, Ending, Finding, Job, Outcome};
 use crate::make::Case;
 #[cfg(feature = "interp")]
@@ -30,6 +35,8 @@ pub struct Parts {
     only: Vec<String>,
     /// Those that were added.
     backends: Vec<Box<dyn Backend>>,
+    /// How many programs each of those has run.
+    ran: Vec<u64>,
     #[cfg(feature = "check")]
     checker: Checker,
 }
@@ -44,24 +51,22 @@ impl fmt::Debug for Parts {
     }
 }
 
-/// Does in windows what a test does, with input as a shell gives it. The program prints the same,
-/// and the optimizer changes nothing in the trees.
-#[cfg(feature = "interp")]
-fn windows(accepted: &Accepted, job: &Job, tested: &Outcome) -> Vec<Finding> {
-    let show = |program| Interpreter::show_program(program, accepted.file, job);
-    let plain = show(&accepted.program);
-    let fast = show(&accepted.fast);
-    let mut found = Vec::new();
-    // What only a test can do isn't done in a window.
-    if !job.script.iter().any(|a| matches!(a, Action::Raw(_))) {
-        found.extend(super::compare(tested, "window", &plain).err());
-    }
-    found.extend(super::compare(&plain, "window-opt", &fast).err());
-    found
-}
-
 /// How many programs are checked at once.
 pub const TOGETHER: usize = 32;
+
+/// What was seen of a program.
+struct Seen {
+    found: Vec<Finding>,
+    /// What it does, if anybody knows.
+    right: Option<Outcome>,
+}
+
+/// What a backend does with each program.
+fn all(backend: &mut dyn Backend, jobs: &[Job]) -> Vec<(usize, Option<Outcome>)> {
+    (jobs.iter().enumerate())
+        .map(|(i, job)| (i, Some(backend.run(job))))
+        .collect()
+}
 
 #[cfg_attr(
     not(feature = "syntax"),
@@ -78,6 +83,7 @@ impl Parts {
         Self {
             only,
             backends: Vec::new(),
+            ran: Vec::new(),
             #[cfg(feature = "check")]
             checker: Checker::default(),
         }
@@ -86,11 +92,27 @@ impl Parts {
     /// These, and another backend.
     pub fn with(mut self, backend: impl Backend + 'static) -> Self {
         self.backends.push(Box::new(backend));
+        self.ran.push(0);
         self
+    }
+
+    /// How many programs each backend that was added has run: it leaves out what it can't do yet.
+    pub fn ran(&self) -> impl Iterator<Item = (&str, u64)> {
+        (self.backends.iter().zip(&self.ran)).map(|(backend, count)| (backend.name(), *count))
     }
 
     fn has(&self, name: &str) -> bool {
         self.only.is_empty() || self.only.iter().any(|p| p == name)
+    }
+
+    /// Whether anything needs programs that are checked.
+    #[cfg(feature = "check")]
+    fn needs_check(&self) -> bool {
+        // Every other name is one of the interpreter with something, or of a backend.
+        self.only.is_empty()
+            || (self.only.iter())
+                .any(|p| p != "syntax" && !self.backends.iter().any(|b| b.name() == p))
+            || (self.backends.iter()).any(|b| b.wants_checked() && self.has(b.name()))
     }
 
     /// Compares programs with everything there is. Each has its own findings.
@@ -98,9 +120,27 @@ impl Parts {
     /// What a backend does is compared with what this crate knows about the program, or else with
     /// what the interpreter does.
     pub fn compare(&mut self, cases: &[Case]) -> Vec<Vec<Finding>> {
+        self.look(cases).into_iter().map(|seen| seen.found).collect()
+    }
+
+    fn look(&mut self, cases: &[Case]) -> Vec<Seen> {
         let jobs: Vec<Job> = cases.iter().map(Job::new).collect();
-        let mut found: Vec<Vec<Finding>> = vec![Vec::new(); cases.len()];
-        let mut right: Vec<Option<Outcome>> = cases.iter().map(super::expected).collect();
+        self.look_at(&jobs, cases.iter().map(super::expected).collect())
+    }
+
+    /// Compares the program of a file with what it must do, if that is known. Gives also what is
+    /// right: what the interpreter does if nothing is known.
+    pub fn look_at_file(
+        &mut self,
+        job: Job,
+        right: Option<Outcome>,
+    ) -> (Option<Outcome>, Vec<Finding>) {
+        let seen = self.look_at(&[job], vec![right]).remove(0);
+        (seen.right, seen.found)
+    }
+
+    fn look_at(&mut self, jobs: &[Job], mut right: Vec<Option<Outcome>>) -> Vec<Seen> {
+        let mut found: Vec<Vec<Finding>> = vec![Vec::new(); jobs.len()];
         #[cfg(feature = "syntax")]
         if self.has("syntax") {
             for (job, found) in jobs.iter().zip(&mut found) {
@@ -108,43 +148,43 @@ impl Parts {
             }
         }
         #[cfg(feature = "check")]
-        if ["check", "interp", "opt", "window"]
-            .iter()
-            .any(|name| self.has(name))
-        {
+        let accepted: Vec<Option<Accepted>> = if self.needs_check() {
             let sources: Vec<&str> = jobs.iter().map(|job| job.source.as_str()).collect();
-            let checked = self.checker.accepts(&sources);
-            for (i, checked) in checked.into_iter().enumerate() {
-                match checked {
+            let checked = self.checker.accepts(&sources).into_iter().enumerate();
+            let each = checked.map(|(i, checked)| match checked {
+                Ok(accepted) => {
                     #[cfg(feature = "interp")]
-                    Ok(accepted) if self.has("interp") || self.has("opt") || self.has("window") => {
-                        let run =
-                            |program| Interpreter::run_program(program, accepted.file, &jobs[i]);
-                        let plain = run(&accepted.program);
-                        if let Some(expected) = &right[i] {
-                            found[i].extend(super::compare(expected, "interp", &plain).err());
-                        } else if let Ending::Broken(why) = &plain.end {
-                            found[i].push(super::broken("interp", why));
-                        }
-                        if self.has("opt") {
-                            found[i]
-                                .extend(super::compare(&plain, "opt", &run(&accepted.fast)).err());
-                        }
-                        if self.has("window") && jobs[i].main.is_none() {
-                            found[i].extend(windows(&accepted, &jobs[i], &plain));
-                        }
-                        right[i].get_or_insert(plain);
-                    }
-                    checked => found[i].extend(checked.err()),
+                    self.interpret(&jobs[i], &accepted, &mut right[i], &mut found[i]);
+                    Some(accepted)
                 }
-            }
-        }
-        for backend in &mut self.backends {
+                Err(finding) => {
+                    found[i].push(finding);
+                    None
+                }
+            });
+            each.collect()
+        } else {
+            vec![None; jobs.len()]
+        };
+        for (backend, ran) in self.backends.iter_mut().zip(&mut self.ran) {
             if !self.only.is_empty() && !self.only.iter().any(|name| name == backend.name()) {
                 continue;
             }
-            for (i, job) in jobs.iter().enumerate() {
-                let outcome = backend.run(job);
+            #[cfg(feature = "check")]
+            let outcomes = if backend.wants_checked() {
+                let (at, checked): (Vec<usize>, Vec<_>) = (accepted.iter().enumerate())
+                    .filter_map(|(i, accepted)| Some((i, (&jobs[i], accepted.as_ref()?))))
+                    .unzip();
+                let outcomes = backend.run_checked(&checked);
+                at.into_iter().zip(outcomes).collect()
+            } else {
+                all(&mut **backend, jobs)
+            };
+            #[cfg(not(feature = "check"))]
+            let outcomes = all(&mut **backend, jobs);
+            for (i, outcome) in outcomes {
+                let Some(outcome) = outcome else { continue };
+                *ran += 1;
                 match &right[i] {
                     Some(right) if !matches!(right.end, Ending::Broken(_)) => {
                         found[i].extend(super::compare(right, backend.name(), &outcome).err());
@@ -157,7 +197,61 @@ impl Parts {
                 }
             }
         }
-        found
+        (found.into_iter().zip(right))
+            .map(|(found, right)| Seen { found, right })
+            .collect()
+    }
+
+    /// Runs a program with the interpreter, as it is and in all levels of the optimizer, in its
+    /// test and in windows. What it does as it is, is right if nothing else is known.
+    #[cfg(feature = "interp")]
+    fn interpret(
+        &self,
+        job: &Job,
+        accepted: &Accepted,
+        right: &mut Option<Outcome>,
+        found: &mut Vec<Finding>,
+    ) {
+        let levels = || Level::ALL.into_iter().filter(|l| *l == Level::Dev || !may_differ(&job.source));
+        let has_level = |level: &Level| self.has("opt") || self.has(level.name());
+        let has_window = |level: &Level| self.has("window") || self.has(level.window());
+        // The name of a backend alone doesn't ask for anything here.
+        let is_wanted = self.only.is_empty()
+            || (self.only.iter())
+                .any(|p| p == "interp" || p.starts_with("opt") || p.starts_with("window"));
+        if !is_wanted {
+            return;
+        }
+        let run = |program: &Rc<Program>| Interpreter::run_program(program, accepted.file, job);
+        let show = |program: &Rc<Program>| Interpreter::show_program(program, accepted.file, job);
+        let plain = run(&accepted.program);
+        if let Some(expected) = &*right {
+            found.extend(super::compare(expected, "interp", &plain).err());
+        } else if let Ending::Broken(why) = &plain.end {
+            found.push(super::broken("interp", why));
+        }
+        for level in levels().filter(has_level) {
+            let fast = accepted.levels.get(level);
+            let same = fast.and_then(|fast| super::compare(&plain, level.name(), &run(&fast)));
+            found.extend(same.err());
+        }
+        // In windows it gets input as a shell gives it. The program prints the same, and the
+        // optimizer changes nothing in the trees.
+        let has_windows = self.has("window") || Level::ALL.iter().any(has_window);
+        if has_windows && job.main.is_none() {
+            let shown = show(&accepted.program);
+            // What only a test can do isn't done in a window.
+            if !job.script.iter().any(|a| matches!(a, Action::Raw(_))) {
+                found.extend(super::compare(&plain, "window", &shown).err());
+            }
+            for level in levels().filter(has_window) {
+                let fast = accepted.levels.get(level);
+                let same =
+                    fast.and_then(|fast| super::compare(&shown, level.window(), &show(&fast)));
+                found.extend(same.err());
+            }
+        }
+        right.get_or_insert(plain);
     }
 
     /// Makes a program smaller for which there is a finding, so that there is still one of the same
@@ -167,8 +261,8 @@ impl Parts {
         let only: &[&str] = match part {
             "parse" | "format" => &["syntax"],
             "check" | "mono" => &["check"],
-            "interp" | "opt" | "window" => &[part],
-            "window-opt" => &["window"],
+            "interp" => &[part],
+            _ if part.starts_with("opt") || part.starts_with("window") => &[part],
             _ if !self.backends.iter().any(|b| b.name() == part) => &[],
             // Programs stay right while they become smaller, and something says what they do.
             _ if case.expected.is_some() => &["check", part],
@@ -204,61 +298,62 @@ impl Parts {
     }
 }
 
-/// Compares two forms of a program that mean the same.
+/// Two forms of a program that mean the same.
 #[cfg(feature = "check")]
-pub fn same(old: &Case, new: &Case, way: &str) -> Option<Finding> {
-    let mut parts = Parts::default();
-    let found = |found: Option<Finding>, form: &str| {
-        found.map(|f| {
-            Finding::new(
-                format!("changed, {way}: {}", f.kind),
-                format!("the {form} form\n{}", f.detail),
-            )
-        })
-    };
-    // What the old form does is known, and the new one has the same prediction, if there is one.
-    let new = Case {
-        expected: old.expected.clone(),
-        ..new.clone()
-    };
-    // Each is alone, because both have the same `extend`s.
-    let first = parts
-        .compare(std::slice::from_ref(old))
-        .remove(0)
-        .into_iter()
-        .next();
-    if first.is_some() {
-        // This isn't about the change.
-        return found(first, "old");
+#[derive(Clone, Debug)]
+pub struct Pair {
+    /// The program.
+    pub old: Case,
+    /// What was made of it.
+    pub new: Case,
+    /// What was done to it.
+    pub way: &'static str,
+}
+
+#[cfg(feature = "check")]
+impl Pair {
+    /// What the old form does is known, and the new one has the same prediction, if there is one.
+    pub fn new(old: Case, new: Case, way: &'static str) -> Self {
+        let new = Case {
+            expected: old.expected.clone(),
+            ..new
+        };
+        Self { old, new, way }
     }
-    if let found @ Some(_) = found(
-        parts
-            .compare(std::slice::from_ref(&new))
-            .remove(0)
-            .into_iter()
-            .next(),
-        "new",
-    ) {
+}
+
+/// Compares the two forms of each program with everything there is, and with each other.
+#[cfg(feature = "check")]
+pub fn same(parts: &mut Parts, pairs: &[Pair]) -> Vec<Option<Finding>> {
+    // Both forms have the same `extend`s, so they can't be checked together.
+    let [old, new] = [|pair: &Pair| pair.old.clone(), |pair: &Pair| pair.new.clone()]
+        .map(|form| parts.look(&pairs.iter().map(form).collect::<Vec<_>>()));
+    let found = pairs.iter().zip(old.into_iter().zip(new)).map(|(pair, (old, new))| {
+        let known = |form: &str, found: Option<Finding>| {
+            found.map(|f| {
+                Finding::new(
+                    format!("changed, {}: {}", pair.way, f.kind),
+                    format!("the {form} form\n{}", f.detail),
+                )
+            })
+        };
+        // The first isn't about the change.
+        known("old", old.found.into_iter().next())
+            .or_else(|| known("new", new.found.into_iter().next()))
+            .or_else(|| {
+                let (old, new) = (old.right?, new.right?);
+                known("new", super::compare(&old, "interp", &new).err())
+            })
+    });
+    let found: Vec<Option<Finding>> = found.collect();
+    if pairs.len() == 1 {
         return found;
     }
-    #[cfg(feature = "interp")]
-    if old.expected.is_none() {
-        let mut outcome = |case: &Case| {
-            let accepted = parts
-                .checker
-                .accepts(&[case.source().as_str()])
-                .remove(0)
-                .ok()?;
-            Some(super::interp::Interpreter::run_program(
-                &accepted.program,
-                accepted.file,
-                &super::Job::new(case),
-            ))
-        };
-        let (a, b) = (outcome(old)?, outcome(&new)?);
-        return found(super::compare(&a, "interp", &b).err(), "new");
-    }
-    None
+    // What `extend` gives to types of the library is known in all programs that are checked
+    // together, so what is wrong is looked at again alone.
+    (found.into_iter().zip(pairs))
+        .map(|(found, pair)| found.and_then(|_| same(parts, std::slice::from_ref(pair)).remove(0)))
+        .collect()
 }
 
 fn with_own_traits(case: &Case, number: usize) -> Case {

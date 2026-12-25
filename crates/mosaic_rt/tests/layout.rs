@@ -292,13 +292,19 @@ fn structs_are_the_same_in_c() {
         light_theme,
         dark_theme,
         terminal_theme,
+        terminal_dark_theme,
         fidelity,
         optimize,
         renderer,
         enter_motion,
         exit_motion,
         surface_token,
-        settle_token
+        settle_token,
+        color_token,
+        font_token,
+        focus_token,
+        push,
+        travelled
     );
     same!(
         out,

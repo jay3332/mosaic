@@ -3,10 +3,10 @@
 use mosaic_paint::IRect;
 use mosaic_scene::{CellsBox, Paint, Stop};
 
-use super::border::is_flat;
+use super::border::{BLOCKS, is_flat, is_mark, strongest};
 use super::lines::{Arms, THICK, THIN};
 use super::{Drawer, common, contains};
-use crate::color::{Depth, OWN, alpha, is_faint, is_quiet, mix, stands_out};
+use crate::color::{Depth, OWN, alpha, is_faint, is_quiet, is_tinted, mix, stands_out};
 use crate::grid::{Cell, attr, text};
 use crate::screen::{CELL_HEIGHT as HEIGHT, CELL_WIDTH as WIDTH};
 
@@ -19,9 +19,13 @@ const NEAR: f32 = 1.0 / 16.0;
 
 impl Drawer<'_> {
     pub(super) fn fill_box(&mut self, area: &CellsBox, paint: &Paint) {
+        let is_new = std::mem::take(&mut self.is_new);
         match paint {
+            // It is drawn with its border.
+            Paint::Solid(color) if is_mark(area) => self.fill_cells(area, *color),
             Paint::Solid(color) if is_chip(area) => self.fill_chip(area, *color),
             Paint::Solid(color) if is_knob(area) => self.draw_knob(area, *color, area.opacity),
+            Paint::Solid(color) if is_frame(area) && self.fill_frame(area, *color, is_new) => {}
             Paint::Solid(color) => {
                 if !self.fill_thin(area, *color) && !(area.leaf && self.fill_parts(area, *color)) {
                     self.fill_cells(area, *color);
@@ -29,6 +33,42 @@ impl Drawer<'_> {
             }
             paint => self.fill_gradient(area, paint),
         }
+    }
+
+    /// A line goes through the middle of its cells, so a color would be seen outside of the border as well. Where the border
+    /// says enough, because the color is nearly that of what is behind it, there is none. False if it has to be there.
+    fn fill_frame(&mut self, area: &CellsBox, color: u32, is_new: bool) -> bool {
+        let part = common(&area.edges, &area.clip, self.grid.bounds());
+        if alpha(color, area.opacity) != 255 || part.is_empty() {
+            return false;
+        }
+        let own = self.look.bg;
+        let is_plain = |cell: &Cell| {
+            let behind = if cell.bg == OWN { own } else { cell.bg };
+            is_quiet(color, behind) && !is_tinted(color, behind)
+        };
+        // A layer is in front of other things, so it is as the page is.
+        let page = Cell::blank(*self.page);
+        let corners = [
+            (part.left, part.top),
+            (part.right - 1, part.top),
+            (part.left, part.bottom - 1),
+            (part.right - 1, part.bottom - 1),
+        ];
+        let is_plain = match is_new {
+            true => is_plain(&page),
+            false => corners.iter().all(|&(x, y)| self.grid.get(x, y).is_some_and(is_plain)),
+        };
+        if !is_plain {
+            return false;
+        }
+        for y in part.top..part.bottom {
+            self.grid.cut(y, part.left, part.right);
+            for cell in self.grid.row_mut(y, part.left, part.right) {
+                *cell = if is_new { page } else { Cell::blank(cell.bg) };
+            }
+        }
+        true
     }
 
     /// Fills whole cells.
@@ -82,20 +122,22 @@ impl Drawer<'_> {
     }
 
     /// Fills a box that is one line high, which has no room for all of its border. Where mostly that would tell it from what
-    /// is behind it, as for a button, it is filled with nearly the color of the border. A strong border, as that of a field, stays
-    /// one.
+    /// is behind it, it is filled with more of the color of the border: nearly all of a faint one, as that of a button, and a
+    /// little of a strong one, as that of a field.
     fn fill_chip(&mut self, area: &CellsBox, color: u32) {
         let part = common(&area.edges, &area.clip, self.grid.bounds());
-        let line = area.lines.map_or(0, |lines| lines.color);
+        let line = area.lines.map_or(0, |lines| strongest(&lines));
         let own = self.look.bg;
         self.each_cell(part, area.blurs, |cell| {
             let behind = if cell.bg == OWN { own } else { cell.bg };
             let filled = mix(behind, color, alpha(color, area.opacity));
-            let color = if is_quiet(filled, behind) && is_faint(line, filled) {
+            let color = if !is_quiet(filled, behind) {
+                color
+            } else if is_faint(line, filled) {
                 // Still lighter or darker as that of the box is, under the pointer.
                 mix(filled, line, 190)
             } else {
-                color
+                mix(filled, line, 60)
             };
             (color, alpha(color, area.opacity))
         });
@@ -361,6 +403,14 @@ impl Drawer<'_> {
             (color, alpha(color, opacity))
         });
     }
+}
+
+/// Whether a box has thin lines all around, with room for what is in it.
+fn is_frame(area: &CellsBox) -> bool {
+    area.lines.as_ref().is_some_and(|lines| {
+        let is_thin = lines.widths.iter().all(|w| *w > 0.0 && *w < BLOCKS);
+        is_thin && lines.room == [true; 4]
+    })
 }
 
 /// Whether a box is a button or something like that: one line high, with a border that has no room above and below.

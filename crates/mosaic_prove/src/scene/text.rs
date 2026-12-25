@@ -183,13 +183,13 @@ impl Machine<'_> {
             .map(|piece| piece.font.clone())
             .collect();
         let nothing = Text::constant("");
-        let text = Text::joined(
+        let text = self.one_of_few(Text::joined(
             [own].into_iter().chain(
                 pieces
                     .into_iter()
                     .map(|p| Text::either(&p.when, p.text, nothing.clone())),
             ),
-        );
+        ));
         if !mixed.is_empty() {
             // A paragraph in several fonts is like one in a font of its own.
             let key = self.texts.mixed_font();
@@ -401,7 +401,8 @@ impl Machine<'_> {
                     Lines::Fixed(m.g.cx.ite(&multiline, more + 1, 1.into()))
                 };
                 let zero = Term::zero;
-                Content::Field(Rc::new(TextBox::new(zero(), zero(), line, ascent, lines)))
+                let shown = TextBox::new(zero(), zero(), line, ascent, lines);
+                Content::Field(Rc::new(shown), multiline)
             }),
             NodeKind::Image => {
                 let loaded = self.outside_value(&format!("{path}.loaded"), TypeTable::BOOL);

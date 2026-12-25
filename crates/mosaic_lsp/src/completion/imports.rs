@@ -105,7 +105,8 @@ pub enum Wanted {
     Type,
     Trait,
     Service,
-    Template,
+    /// A template or gesture.
+    Used,
 }
 
 impl Wanted {
@@ -139,7 +140,7 @@ impl Wanted {
             Self::Type => is_type,
             Self::Trait => matches!(item.kind, ItemKind::Trait(_) | ItemKind::Service(_)),
             Self::Service => matches!(item.kind, ItemKind::Service(_) | ItemKind::Context(_)),
-            Self::Template => matches!(item.kind, ItemKind::Template(_)),
+            Self::Used => matches!(item.kind, ItemKind::Template(_) | ItemKind::Gesture(_)),
         }
     }
 }

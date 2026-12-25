@@ -71,7 +71,6 @@ export component NavItem {
     background: if here { color.hover } else { .clear },
     animate: motion.quick,
     when hovered { set background = color.hover  set color = color.text },
-    on click => router.push(to),
   ) {
     if let mark = icon { Icon(mark, size: 18px) }
     Text(text, fill: true, overflow: .ellipsis)

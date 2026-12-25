@@ -9,6 +9,7 @@ reads cells (`x.count`), writes them (`x.set(count=1)`), sends events (`x.emit("
 """
 
 import math
+import weakref
 from dataclasses import dataclass, field, fields, is_dataclass
 from types import GeneratorType
 
@@ -326,7 +327,14 @@ class Service:
     def __getattr__(self, name):
         func = self._inst.comp.funcs.get(name)
         x = X(self._m, self._inst)
-        return (lambda *args: func(x, *args)) if func else getattr(x, name)
+
+        def call(*args):
+            result = func(x, *args)
+            if isinstance(result, GeneratorType):
+                self._m.homes[result] = self._inst
+            return result
+
+        return call if func else getattr(x, name)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -341,6 +349,7 @@ class Machine:
         self.input = []
         self.trace, self.frames, self.stopped = [], [], None
         self.tracking, self.running = [], []
+        self.homes = weakref.WeakKeyDictionary()  # of calls of async functions of services: the instance
         self.fresh = []  # instances and nodes that wait for their first layout
         self.clock = Clock(self)
         self.defaults = {"clock": self.clock.comp, **(defaults or {})}
@@ -413,7 +422,10 @@ class Machine:
         return result
 
     def start(self, owner, code, told=None, mount=False):
-        """T-Start: a task that belongs to an instance runs at once, up to its first wait."""
+        """T-Start: a task runs at once, up to its first wait. It belongs to the instance whose function it runs, which is `owner` unless the
+        function is one of a service. An `async computed`, which is told the result, awaits its call and so owns it in any case."""
+        home = self.homes.get(code) if isinstance(code, GeneratorType) and not told else None
+        owner = home or owner
         t = Task(owner, code)
         t.told, t.kept = told, [] if mount else None
         owner.tasks.append(t)

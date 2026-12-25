@@ -219,7 +219,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `await` or `spawn` in a handler that says whether it has used a key. All other handlers can wait.
-    fn key_waits(
+    pub(super) fn key_waits(
         &self,
         word: Span,
         operand: &ast::Expr,

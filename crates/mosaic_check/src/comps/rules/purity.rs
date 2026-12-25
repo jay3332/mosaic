@@ -32,6 +32,9 @@ impl Checker<'_> {
                 if noted.role == CodeRole::Spec
                     && let Some(print) = effects.iter().find(|e| prints(e, does))
                 {
+                    if self.has_no_value(print) {
+                        continue;
+                    }
                     self.report(
                         Diagnostic::error(
                             "effect.not_pure",
@@ -90,15 +93,19 @@ impl Checker<'_> {
         }
     }
 
-    fn impure_code(&mut self, effect: &Effect, role: CodeRole, does: &[Does]) {
-        // A call that gives nothing can't stand here whatever it does, and that was said.
-        let is_void = |d: &Diagnostic| {
-            matches!(d.code, "view.type" | "type.void")
+    /// A call that gives nothing can't stand in pure code whatever it does, nor can one that starts a task, and that was
+    /// said.
+    fn has_no_value(&self, effect: &Effect) -> bool {
+        self.diagnostics.iter().any(|d| {
+            matches!(d.code, "view.type" | "type.void" | "async.task_value")
                 && d.span.file == effect.span.file
                 && d.span.start <= effect.span.start
                 && effect.span.end <= d.span.end
-        };
-        if self.diagnostics.iter().any(is_void) {
+        })
+    }
+
+    fn impure_code(&mut self, effect: &Effect, role: CodeRole, does: &[Does]) {
+        if self.has_no_value(effect) {
             return;
         }
         let found = self.reached(*effect, does);

@@ -1,0 +1,358 @@
+//! Handlers of nodes and components, and what the page listens to for them, by section 9 of the runtime's README.
+
+use mosaic_abi::EventId;
+use mosaic_base::Span;
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, Ty};
+
+use super::html::NodeRef;
+use crate::code::{Gen, Want};
+use crate::js::tree::{Binding, FuncKind, Prop, StmtKind as Js};
+use crate::js::{self, Name, Stmt, Var};
+
+/// Something that the page listens to. In the order in which they are added.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(in crate::code) enum Listener {
+    Click,
+    DoubleClick,
+    ContextMenu,
+    Pointer,
+    PointerDown,
+    Hover,
+    Focus,
+    Key,
+    MouseDown,
+    Input,
+    Outside,
+    Layers,
+    Hints,
+    Springs,
+}
+
+impl Listener {
+    /// Types of events with the functions of the runtime that take them.
+    pub(super) const fn table(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::Click => &[("click", "onClick")],
+            Self::DoubleClick => &[("dblclick", "onDoubleClick")],
+            Self::ContextMenu => &[("contextmenu", "onContextMenu")],
+            Self::Pointer => &[
+                ("pointermove", "onPointerMove"),
+                ("pointerup", "onPointerUp"),
+                ("pointercancel", "onPointerCancel"),
+            ],
+            Self::PointerDown => &[("pointerdown", "onPointerDown")],
+            Self::Hover => &[
+                ("pointerover", "onPointerOver"),
+                ("pointerout", "onPointerOut"),
+            ],
+            Self::Focus => &[("focusin", "onFocusIn"), ("focusout", "onFocusOut")],
+            Self::Key => &[("keydown", "onKeyDown")],
+            Self::MouseDown => &[("mousedown", "onMouseDown")],
+            Self::Input => &[("input", "onInput"), ("compositionend", "onComposed")],
+            Self::Hints => &[
+                ("pointerover", "onHint"),
+                ("pointerout", "onHint"),
+                ("pointerdown", "onHint"),
+                ("focusin", "onHint"),
+                ("focusout", "onHint"),
+            ],
+            Self::Springs => &[("transitionrun", "onTransition")],
+            // These don't go through `on`.
+            Self::Outside | Self::Layers => &[],
+        }
+    }
+}
+
+/// What a handler of a node is.
+pub(super) enum Kind {
+    /// A property of the element, with what its argument is made of.
+    Property(&'static str, Argument),
+    /// `f(element, handler)`
+    Call(&'static str),
+    /// It belongs to something else than the element.
+    Other,
+}
+
+pub(super) enum Argument {
+    /// None is given.
+    Nothing,
+    /// `pointer(event, element)`
+    Pointer,
+    /// `keyData(event)`
+    Key,
+    /// What the runtime gives is the argument already.
+    Same,
+}
+
+pub(super) const fn kind(event: EventId) -> Kind {
+    use Argument::{Key, Nothing, Pointer, Same};
+    use EventId as E;
+    match event {
+        E::Click => Kind::Property("_click", Pointer),
+        E::DoubleClick => Kind::Property("_double", Pointer),
+        E::LongPress => Kind::Property("_hold", Pointer),
+        E::ContextMenu => Kind::Property("_menu", Pointer),
+        E::PointerDown => Kind::Property("_down", Pointer),
+        E::PointerMove => Kind::Property("_move", Pointer),
+        E::PointerUp => Kind::Property("_up", Pointer),
+        E::PointerCancel => Kind::Property("_cancel", Pointer),
+        E::Hover => Kind::Property("_hover", Same),
+        E::Drag => Kind::Property("_drag", Same),
+        E::Key => Kind::Property("_key", Key),
+        E::Focus => Kind::Property("_focus", Nothing),
+        E::Blur => Kind::Property("_blur", Nothing),
+        E::Change => Kind::Property("_change", Same),
+        E::Submit => Kind::Property("_submit", Same),
+        E::Increment => Kind::Property("_more", Nothing),
+        E::Decrement => Kind::Property("_less", Nothing),
+        E::Wheel => Kind::Call("onWheel"),
+        E::Drop => Kind::Call("onDrop"),
+        _ => Kind::Other,
+    }
+}
+
+impl<'p> Gen<'p> {
+    /// Notes that the page has to listen for an event. `is_button` if the browser clicks the element for keys.
+    pub(super) fn listen(&mut self, event: EventId, is_button: bool) {
+        use EventId as E;
+        use Listener as L;
+        let found: &[L] = match event {
+            E::Click if is_button => &[L::Click],
+            E::Click => &[L::Click, L::Key],
+            E::DoubleClick => &[L::DoubleClick],
+            E::ContextMenu | E::LongPress => &[L::ContextMenu, L::PointerDown, L::Pointer],
+            E::PointerDown | E::PointerMove | E::PointerUp | E::PointerCancel | E::Drag => {
+                &[L::PointerDown, L::Pointer]
+            }
+            E::Hover => &[L::Hover],
+            E::Focus | E::Blur => &[L::Focus],
+            E::Key | E::Submit | E::Increment | E::Decrement | E::Dismiss => &[L::Key],
+            _ => &[],
+        };
+        self.views.listeners.extend(found);
+        use crate::runtime::Part;
+        match event {
+            E::Drag => self.uses(Part::DRAG),
+            E::LongPress | E::ContextMenu => self.uses(Part::HOLD),
+            _ => {}
+        }
+    }
+
+    /// The function of a handler, with the parameters of the program.
+    fn plain_handler(&mut self, id: FuncId) -> js::Func {
+        if !matches!(self.program.funcs[id].body, FuncBody::Expr(_)) {
+            return self.wrapper(id);
+        }
+        let owner = Some(self.owner());
+        let mut f = self.function(id, &[], owner);
+        if f.kind == FuncKind::Generator {
+            // It belongs to the instance from its start, and nobody waits for it.
+            let params: Vec<Var> = (f.params.iter())
+                .filter_map(|(param, _)| match param {
+                    Binding::Var(var) => Some(*var),
+                    _ => None,
+                })
+                .collect();
+            let given = params.iter().map(|var| self.var(self.script.vars.name(*var).as_str()));
+            let given: Vec<Var> = given.collect();
+            let args = given.iter().map(|var| (*var).into()).collect();
+            let steps = js::Expr::call(f.into(), args, Span::default());
+            let o = self.owner();
+            let start = self.call("start", vec![o, steps], Span::default());
+            f = js::Func::arrow(given, vec![Stmt::expr(start)]);
+        }
+        f
+    }
+
+    /// The function that a component is given for one of its events.
+    pub(super) fn event_function(&mut self, handler: &'p Handler) -> js::Expr {
+        let id = handler.func;
+        // `on change: change` hands on the function.
+        if let Some(event) = self.forwards(id) {
+            return self.body.cells.event(event);
+        }
+        self.plain_handler(id).into()
+    }
+
+    /// The event of the component that a handler does nothing but send on, with the same arguments.
+    fn forwards(&self, id: FuncId) -> Option<u32> {
+        let func = &self.program.funcs[id];
+        let FuncBody::Expr(body) = &func.body else {
+            return None;
+        };
+        let mut e: &Expr = body;
+        loop {
+            match &e.kind {
+                ExprKind::Block(stmts, Some(value)) if stmts.is_empty() => e = value,
+                ExprKind::Block(stmts, None) => match &**stmts {
+                    [stmt] => match &stmt.kind {
+                        mosaic_ir::StmtKind::Expr(only) => e = only,
+                        _ => return None,
+                    },
+                    _ => return None,
+                },
+                ExprKind::Emit(event, args) => {
+                    let is_same = args.len() == func.params as usize
+                        && args.iter().enumerate().all(|(i, arg)| {
+                            matches!(arg.kind, ExprKind::Local(local) if local.0 as usize == i)
+                        });
+                    // An event with a name of its own in the way of effects would lose its check for removed instances, which only async code needs.
+                    return is_same.then_some(*event);
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    /// A handler for a node: `(event, element) => …`.
+    pub(super) fn node_handler(&mut self, id: FuncId, argument: &Argument) -> js::Func {
+        let mut f = self.plain_handler(id);
+        if f.params.is_empty() {
+            return f;
+        }
+        let (e, n) = (self.var("e"), self.var("n"));
+        let value = match argument {
+            Argument::Same => return f,
+            Argument::Nothing => js::Expr::Undefined,
+            Argument::Pointer => self.call("pointer", vec![e.into(), n.into()], Span::default()),
+            Argument::Key => self.call("keyData", vec![e.into()], Span::default()),
+        };
+        let (binding, _) = f.params.remove(0);
+        let first = Stmt::new(Js::Let(js::tree::Let::Const, vec![(binding, Some(value))]));
+        f.body.insert(0, first);
+        f.params.push((Binding::Var(e), None));
+        if matches!(argument, Argument::Pointer) {
+            f.params.push((Binding::Var(n), None));
+        }
+        f
+    }
+
+    /// Sets the handlers of a node. `has` tells for which events there are some already, which run before.
+    pub(super) fn handlers(
+        &mut self,
+        handlers: &'p [Handler],
+        node: &NodeRef,
+        is_button: bool,
+        has: &dyn Fn(EventId) -> bool,
+    ) {
+        for handler in handlers {
+            let HandlerEvent::Scene(event) = handler.event else {
+                continue;
+            };
+            self.listen(event, is_button);
+            let n = js::Expr::from(node.var(&mut self.script.vars));
+            match kind(event) {
+                Kind::Property(name, argument) => {
+                    let f = self.node_handler(handler.func, &argument);
+                    let place = Self::member(n, name);
+                    let value = if has(event) {
+                        self.after_others(place.clone(), f, event == EventId::Key)
+                    } else {
+                        f.into()
+                    };
+                    self.once(vec![Stmt {
+                        kind: Js::Expr(js::Expr::assign(place, value)),
+                        at: handler.span,
+                    }]);
+                }
+                Kind::Call(name) => {
+                    let f = self.plain_handler(handler.func).into();
+                    let call = self.call(name, vec![n, f], handler.span);
+                    self.once(vec![Stmt::expr(call)]);
+                }
+                Kind::Other => self.other_handler(handler, event, n),
+            }
+        }
+    }
+
+    /// A handler that comes after the one that an element has already. For keys, the first one that uses the key is the last one that gets it.
+    fn after_others(&mut self, place: js::Expr, f: js::Func, is_key: bool) -> js::Expr {
+        let first = self.var("before");
+        self.once(vec![Stmt::constant(first, place)]);
+        let own = self.var("f");
+        self.once(vec![Stmt::constant(own, f.into())]);
+        let (e, n) = (self.var("e"), self.var("n"));
+        let args = || vec![e.into(), n.into()];
+        let run = |f: Var| js::Expr::call(f.into(), args(), Span::default());
+        if is_key {
+            let any = js::Expr::binary(js::tree::Binary::Or, run(first), run(own));
+            return js::Func::giving(vec![e, n], any).into();
+        }
+        js::Func::arrow(vec![e, n], vec![Stmt::expr(run(first)), Stmt::expr(run(own))]).into()
+    }
+
+    /// Events that aren't about the element as such.
+    fn other_handler(&mut self, handler: &'p Handler, event: EventId, n: js::Expr) {
+        let owner = js::Expr::from(self.frame().owner);
+        self.frame().is_owner = true;
+        match event {
+            EventId::Appear | EventId::Disappear => {
+                let is_first = event == EventId::Appear;
+                let f = self.plain_handler(handler.func);
+                let run = if is_first {
+                    f
+                } else {
+                    let gone = self.call("gone", vec![owner.clone(), f.into()], Span::default());
+                    js::Func::arrow(Vec::new(), vec![Stmt::expr(gone)])
+                };
+                let mount = self.call("mount", vec![owner, run.into(), n], handler.span);
+                self.once(vec![Stmt::expr(mount)]);
+            }
+            EventId::Resize => {
+                let f = self.plain_handler(handler.func);
+                let f = self.with_size(f);
+                let args = vec![owner, n, f, js::Expr::int(2)];
+                let watch = self.call("watchSize", args, handler.span);
+                self.uses(crate::runtime::Part::SIZE);
+                self.once(vec![Stmt::expr(watch)]);
+            }
+            // Those of a `Scroll`, `Layer` or `draw` are set with what the kind has of its own.
+            _ => {}
+        }
+    }
+
+    /// Gives a handler that takes a size the two numbers of which the runtime makes one.
+    fn with_size(&mut self, mut f: js::Func) -> js::Expr {
+        if f.params.is_empty() {
+            return f.into();
+        }
+        let (w, h) = (self.var("w"), self.var("h"));
+        let size = js::Expr::Object(vec![
+            Prop::Named(Name::field("width"), w.into()),
+            Prop::Named(Name::field("height"), h.into()),
+        ]);
+        let (binding, _) = f.params.remove(0);
+        let first = Stmt::new(Js::Let(js::tree::Let::Const, vec![(binding, Some(size))]));
+        f.body.insert(0, first);
+        f.params = vec![(Binding::Var(w), None), (Binding::Var(h), None)];
+        f.into()
+    }
+
+    /// The handler for one event, if there is one, with the parameters of the program.
+    pub(super) fn handler_for(
+        &mut self,
+        handlers: &'p [Handler],
+        event: EventId,
+    ) -> Option<js::Expr> {
+        let wanted = HandlerEvent::Scene(event);
+        let handler = handlers.iter().find(|handler| handler.event == wanted)?;
+        self.listen(event, false);
+        Some(self.plain_handler(handler.func).into())
+    }
+
+    /// The function that somebody listens to an event with.
+    pub(in crate::code) fn event_handler(&mut self, event: u32, _: &str) -> js::Expr {
+        self.body.cells.event(event)
+    }
+
+    /// Whether nobody would notice if a value was computed again.
+    pub(super) fn is_harmless(&self, e: &Expr) -> bool {
+        self.changes(e).is_nothing() && !matches!(self.types.get(e.ty), Ty::Func { .. })
+    }
+
+    /// The value of an expression that views read.
+    pub(super) fn seen(&mut self, code: &'p mosaic_ir::Code) -> js::Expr {
+        let comp = self.body.cells.comp();
+        self.code(comp, code, Want::Read)
+    }
+}

@@ -6,7 +6,7 @@ use mosaic_fuzz::change::changed;
 use mosaic_fuzz::command::on_large_stack;
 use mosaic_fuzz::compare::corpus::{folder, programs};
 use mosaic_fuzz::compare::interp::Interpreter;
-use mosaic_fuzz::compare::parts::{Parts, TOGETHER, same};
+use mosaic_fuzz::compare::parts::{Pair, Parts, TOGETHER, same};
 use mosaic_fuzz::compare::syntax::{accepts, agrees};
 use mosaic_fuzz::compare::{Backend, Ending, Job, Outcome};
 use mosaic_fuzz::grammar::{Grammar, Texts};
@@ -26,9 +26,10 @@ fn settings() -> Settings {
 /// random program can come upon it too.
 fn known() -> Vec<String> {
     let open = programs(&folder().join("open")).expect("the files can be read");
+    let mut parts = Parts::default();
     let mut kinds: Vec<String> = open
         .iter()
-        .flat_map(|(_, entry)| entry.findings())
+        .flat_map(|(_, entry)| entry.findings(&mut parts))
         .map(|finding| finding.kind)
         .filter(|kind| kind.starts_with("check: ") || kind.contains("invalid IR"))
         .collect();
@@ -98,18 +99,17 @@ fn interfaces_do_what_is_known_about_them() {
 fn both_forms_of_a_program_do_the_same() {
     on_large_stack(|| {
         let known = known();
-        for seed in 0..24 {
+        let mut parts = Parts::default();
+        let pair = |seed| {
             let old = any(seed, settings());
-            let Some((new, way)) = changed(&old, seed) else {
-                continue;
-            };
-            if let Some(finding) = same(&old, &new, way).filter(|f| !known.contains(&f.kind)) {
-                panic!(
-                    "program {seed}: {}\n{}\n{}",
-                    finding.kind,
-                    finding.detail,
-                    new.source()
-                );
+            let (new, way) = changed(&old, seed)?;
+            Some((seed, Pair::new(old, new, way)))
+        };
+        let (seeds, pairs): (Vec<u64>, Vec<Pair>) = (0..48).filter_map(pair).unzip();
+        for ((seed, pair), found) in seeds.iter().zip(&pairs).zip(same(&mut parts, &pairs)) {
+            if let Some(finding) = found.filter(|f| !known.contains(&f.kind)) {
+                let new = pair.new.source();
+                panic!("program {seed}: {}\n{}\n{new}", finding.kind, finding.detail);
             }
         }
     });
@@ -180,4 +180,40 @@ fn a_backend_that_fails_is_found() {
         let kinds: Vec<&str> = found.iter().map(|f| f.kind.as_str()).collect();
         assert_eq!(kinds, ["nothing: broken: it can't do `…` 0 times"]);
     });
+}
+
+/// Programs without an interface, as a generator and its compilers make them. The checker and the
+/// interpreter are asked too, so that a difference is one of the generator.
+#[cfg(any(feature = "js", feature = "c"))]
+fn generated(backend: impl Backend + 'static) {
+    on_large_stack(move || {
+        let only = ["check", "interp", backend.name()].map(str::to_owned);
+        let mut parts = Parts::new(only.into()).with(backend);
+        let cases: Vec<Case> = (0..32).map(|seed| pure(seed, settings())).collect();
+        let mut wrong = String::new();
+        for (seed, found) in parts.compare(&cases).iter().enumerate() {
+            for finding in found {
+                wrong.push_str(&format!("{seed}: {}\n{}\n", finding.kind, finding.detail));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong}");
+    });
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn programs_do_the_same_in_javascript() {
+    use mosaic_fuzz::compare::js::JavaScript;
+    for is_dev in [false, true] {
+        generated(JavaScript::new(is_dev).expect("there is room for its files"));
+    }
+}
+
+#[cfg(feature = "c")]
+#[test]
+fn programs_do_the_same_in_c() {
+    use mosaic_fuzz::compare::c::{C, Way};
+    for way in Way::ALL {
+        generated(C::new(way).expect("the compilers are there"));
+    }
 }

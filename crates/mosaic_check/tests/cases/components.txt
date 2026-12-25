@@ -382,6 +382,7 @@ component B { semantics(colour: 1, .image, role: "button")  Icon(.star) }
 >>   note: there are `role`, `label`, `hint`, `checked` and others
 >> component.semantics 6:36 `.image`: `semantics` only takes arguments with a name, such as `role: .slider`
 >> type.mismatch 6:50 `"button"`: this is a `string`, and a `Role` is expected
+>>   fix (certain): use `.button`: 6:50 `"button"` -> `.button`
 
 ## generic components
 component Choice<T: Equatable> {
@@ -608,6 +609,16 @@ draw Both { func paint(canvas: Canvas, size: Size) {}; func pixel(at: Point, siz
 draw Turned { func paint(size: Size, canvas: Canvas) {} }
 draw Short { func pixel(at: Point) -> Color = #ffffff }
 layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
+>> layout.function 1:6 `Nothing`: `Nothing` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   note: if `other` is meant, it needs this name and these parameters
+>> layout.function 2:8 `Nowhere`: `Nowhere` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
+>>   fix (likely): add it: 2:26 `` -> ` func arrange(children: Children, limits: Limits) -> Size { … } `
+>> warning name.unused 3:61 `pixel`: nothing in `Both` uses the function `pixel`
+>>   note: a `draw` is painted by one of `paint` and `pixel`: with both, by `paint`
+>>   fix (likely): remove it: 3:56 `func pixel(at: Point, size: Size) -> Color = #ffffff` -> ``
+>> layout.function 4:20 `paint`: `Turned` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>> layout.function 5:19 `pixel`: `Short` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>> layout.function 6:21 `arrange`: `Large` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 
 ## a drawing with properties
 draw Bars {
@@ -676,3 +687,39 @@ export component A {
 }
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
+
+## a view without the value that it shows and changes
+
+component Page {
+  state on = false
+  state name = ""
+  state part = 0.5
+  Column {
+    Switch()
+    Switch(checked: bind on)
+    Switch(value: on)
+    TextField(bind name, on change(text) => name = text.trim())
+    TextField()
+    Slider(checked: bind part)
+    Switch(bind on)
+    "$name $part"
+  }
+}
+
+## a component that is written as in React
+
+component Page {
+  state count = 0
+  useEffect(() => count += 1, [])
+  Text("$count")
+}
+component Other {
+  state count = 0
+  func render() -> View {
+    return Text("$count")
+  }
+}
+component Third {
+  func part() -> View = Text("a")
+  func other() -> View = part()
+}

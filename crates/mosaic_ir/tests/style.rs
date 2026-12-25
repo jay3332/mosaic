@@ -483,7 +483,7 @@ const PROPS: [(PropId, usize); 6] = [
     (PropId::PadTop, 0),
     (PropId::Opacity, 0),
     (PropId::Color, 1),
-    (PropId::BorderColor, 1),
+    (PropId::BorderTopColor, 1),
     (PropId::Clip, 2),
     (PropId::MaxLines, 3),
 ];

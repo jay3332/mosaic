@@ -306,6 +306,7 @@ impl Person<'_> {
         let key = Key {
             named,
             text: Str::new(text),
+            base: Str::new(&text.to_lowercase()),
             modifiers,
             repeated: false,
             command: modifiers.control,
@@ -397,7 +398,7 @@ fn text(scene: &Scene) -> String {
     let mut all = String::new();
     let mut work = vec![(scene.root(), !front.is_empty())];
     while let Some((node, is_behind)) = work.pop() {
-        if is(node, PropId::Hidden) {
+        if is(node, PropId::Hidden) || is(node, PropId::Inert) {
             continue;
         }
         let kind = scene.kind(node);

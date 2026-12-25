@@ -74,10 +74,13 @@ test('a modal layer: focus inside and back, nothing else can be used, Escape and
   const { stage, open, el } = withLayer('<button id=in>ok</button><input id=text>', { _anchor: 0, _modal: true }, 'dialog');
   const before = stage.querySelector('#before'), after = stage.querySelector('#after');
   before._click = say('before'), after.focus();
-  open(true), same([document.activeElement.id, el().matches(':modal')], ['in', true]);
+  open(true), same([document.activeElement.id, el().ariaModal, stage.nextElementSibling.matches(':popover-open')], ['in', 'true', true]);
   const r = el().getBoundingClientRect();
   same([Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)], [400, 300]);
-  await input('press', 'Tab'), same(document.activeElement.id, 'text');
+  await input('press', 'Tab'), same(document.activeElement.id, 'text'), await input('press', 'Tab'), same(document.activeElement.id, 'in');
+  await input('press', 'Shift+Tab'), same(document.activeElement.id, 'text');
+  // Neither the program nor the browser gives the focus to something behind it, and assistive technology clicks nothing there.
+  before.focus(), same(document.activeElement.id, 'in'), turn(() => m.focusOn(before)), same(document.activeElement.id, 'in'), before.click(), same(taken(), []);
   await input('click', ...middle(el())), await frames(), same(taken(), []);
   await input('click', ...middle(before)), await frames(), same([taken(), m.layers.length, document.activeElement.id], [['dismiss'], 0, 'after']);
   open(true), await input('press', 'Escape'), await frames(), same([taken(), m.layers.length], [['dismiss'], 0]);
@@ -85,7 +88,7 @@ test('a modal layer: focus inside and back, nothing else can be used, Escape and
 test('a modal layer without `dismiss` stays', async () => {
   listen();
   const { stage, open, el } = withLayer('<p>wait</p>', { _anchor: 0, _modal: true, _dismiss: undefined }, 'dialog');
-  open(true), await input('press', 'Escape'), await input('press', 'Escape'), await input('click', 700, 550), await frames(), same([el().open, m.layers.length], [true, 1]), open(false);
+  open(true), await input('press', 'Escape'), await input('press', 'Escape'), await input('click', 700, 550), await frames(), same([el().matches(':popover-open'), m.layers.length], [true, 1]), open(false);
 });
 test('two layers: the one in front goes first', async () => {
   listen();
@@ -144,17 +147,57 @@ test('a modal layer that fades out does not block the page, is seen, and can com
   const { stage, open, el } = withLayer('<button id=in>ok</button>', { _anchor: 0, _modal: true }, 'dialog', el => { el._exit = el._enter = fade }), before = stage.querySelector('#before');
   before._click = say('before'), before.focus(), open(true), await frames();
   const first = el();
-  open(false), await frames(2), same([first.isConnected, getComputedStyle(first).display !== 'none', first.matches(':popover-open'), first.matches(':modal'), document.activeElement.id], [true, true, true, false, 'before']);
+  open(false), await frames(2), same([first.isConnected, getComputedStyle(first).display !== 'none', first.matches(':popover-open'), document.activeElement.id], [true, true, true, 'before']);
   await input('click', ...middle(before)), same(taken(), ['before']);
-  open(true), same([el().matches(':modal'), m.layers.length, document.activeElement.id], [true, 1, 'in']), await pause(400), same([first.isConnected, stage.querySelectorAll('dialog').length], [false, 1]);
+  open(true), same([m.layers.length, document.activeElement.id], [1, 'in']), await pause(400), same([first.isConnected, stage.querySelectorAll('dialog').length], [false, 1]);
   open(false), await pause(400), same(stage.querySelectorAll('dialog').length, 0);
 });
-test('a modal layer that the browser closes by itself is still up to the program', async () => {
+test('what a phone closes with its button to go back is still up to the program', async () => {
   listen();
   const { open, el } = withLayer('<button id=in>ok</button>', { _anchor: 0, _modal: true }, 'dialog');
-  open(true), el().close(), await pause(30), same([taken(), m.layers.length], [['dismiss'], 0]);
+  open(true), el()._layer._back.requestClose(), await pause(30), same([taken(), m.layers.length], [['dismiss'], 0]);
   const stays = withLayer('<button id=in>ok</button>', { _anchor: 0, _modal: true, _dismiss: undefined }, 'dialog');
-  stays.open(true), stays.el().close(), await pause(30), same([stays.el().matches(':modal'), m.layers.length], [true, 1]), stays.open(false);
+  stays.open(true);
+  for (let i = 0; i < 2; i++) stays.el()._layer._back.requestClose(), await pause(30), same([stays.el().matches(':popover-open'), m.layers.length], [true, 1]);
+  stays.open(false);
+});
+test('z: messages in front of a dialog, whichever comes first', async () => {
+  listen();
+  let o, shown = [0, 0, 0], at, list;
+  const stage = page('<div><button id=behind>behind</button><!><!><!></div>', p => {
+    o = p;
+    const layer = (i, html, options, open) => m.spot(o, list[i], undefined, [b => {
+      const el = b._n = m.template(html)();
+      m[open](b, el, { _gap: 10, _dismiss: undefined, ...options });
+      if (!i) at = el._layer;
+    }]);
+    list = [...o._n.childNodes].slice(1);
+    const toasts = layer(0, '<div popover=manual class=L><button id=undo>undo</button></div>', { _anchor: 5, _z: 1 }, 'openLayer');
+    const dialog = layer(1, '<dialog class=L style="width:200px;height:100px"><input id=name><div id=box style="height:20px;overflow:auto"><p style="height:90px">x</p></div></dialog>', { _anchor: 0, _dismiss: say('dismiss') }, 'openModal');
+    const menu = layer(2, '<div popover=manual class=L><button id=item>item</button></div>', { _anchor: 1, _z: -1 }, 'openLayer');
+    (o._u = d => [toasts, dialog, menu].forEach((r, i) => m.choose(r, shown[i] ? 0 : 1, d)))(-1);
+  }), show = (...s) => turn(() => { shown = s, mark(o, 1) }), find = id => stage.querySelector('#' + id), focus = () => document.activeElement.id;
+  const top = el => { const [x, y] = middle(el), found = document.elementFromPoint(x, y); return found === el || el.contains(found) };
+  for (const id of ['behind']) find(id)._click = say(id), find(id)._focus = say('focus ' + id), find(id)._blur = say('blur ' + id);
+  for (const first of [[1, 0, 0], [0, 1, 0]]) {
+    find('behind').focus(), show(...first), show(1, 1, 0), taken();
+    find('undo')._click = say('undo'), find('name')._blur = say('blur');
+    same([focus(), top(find('undo')), top(find('name')), top(find('behind'))], ['name', true, true, false]);
+    // It can be used, and that is no press outside of the dialog. The focus goes there and back.
+    find('undo')._click = say('undo'), await input('click', ...middle(find('undo'))), await frames(), same(taken(), ['blur', 'undo']);
+    find('name').focus(), await input('press', 'Tab'), same(focus(), 'undo'), await input('press', 'Tab'), same(focus(), 'name'), await input('press', 'Shift+Tab'), same(focus(), 'undo');
+    find('name').focus(), find('name').value = 'abc', find('name').setSelectionRange(1, 2), find('box').scrollTop = 15, taken();
+    // One that comes behind both of them changes nothing in them.
+    show(1, 1, 1), same([focus(), find('name').selectionStart, find('box').scrollTop, taken()], ['name', 1, 15, []]);
+    same([top(find('item')), m.layers.map(el => el._layer._z || 0)], [false, [-1, 0, 1]]), find('item').focus(), same(focus(), 'name');
+    // Another `z`, now the dialog is in front.
+    turn(() => { at._z = 0, find('undo').blur(), at._nr = 0, m.orderLayers() }), same([top(find('undo')), focus(), m.layers.length], [false, 'name', 3]);
+    turn(() => { at._z = 1, m.orderLayers() }), same([top(find('undo')), focus()], [true, 'name']), taken();
+    // A press on the wall closes only the dialog.
+    await input('click', 5, 500), await frames(), same(taken().filter(what => what !== 'blur'), ['dismiss']);
+    show(0, 0, 0), same([focus(), document.body.querySelectorAll('body > [popover]').length], ['behind', 0]), taken();
+  }
+  find('behind').blur(), taken();
 });
 /** A modal layer with a button, to which a menu with a button is attached. */
 const twoLayers = () => {

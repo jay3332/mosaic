@@ -268,7 +268,8 @@ export service toasts {
 export component Toasts {
   consume toasts
   if !toasts.shown.is_empty {
-    Layer(anchor: .window_bottom, gap: space.lg) {
+    // In front of dialogs, where it can be used too.
+    Layer(anchor: .window_bottom, gap: space.lg, z: 1) {
       Column(gap: space.sm, align: .center, live: .polite) {
         for toast in toasts.shown key toast.id {
           Row(

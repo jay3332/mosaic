@@ -8,13 +8,13 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
-use crate::again::{Before, is_inside, keep};
+use crate::again::{Before, keep};
 use crate::checker::Mention;
 use crate::comps::CellInfo;
 use crate::decl::{FuncInfo, Owner};
 use crate::effects::{EffectKind, Passed};
 use crate::hash::Set;
-use crate::text::count_of;
+use crate::text::{count_of, is_inside};
 
 /// How often lambdas with an unknown result can be inside of each other. Each of them may have to be checked twice.
 const DEEP: u32 = 6;

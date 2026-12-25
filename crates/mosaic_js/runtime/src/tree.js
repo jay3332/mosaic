@@ -49,6 +49,7 @@ export const adopt = (up, o) => ((up._in ||= []).push(o), o);
 
 /** What everything belongs to. */
 export const top = {
+  _root: undefined,     // the instance of the component that everything else is in
   _in: [],
   _path: 0,
   _dirty: 0,
@@ -258,7 +259,7 @@ export const mount = (o, f, node) => { now._mounts.push([o, f, node]) };
 
 /** Starts the program: `make` makes the root instance. */
 export const run = (make, into) => turn(() => {
-  const o = make(top);
+  const o = top._root = make(top);
   freshNodes().add(into);                                 //?ENTER
   placeNodes(o, into, null);
 });

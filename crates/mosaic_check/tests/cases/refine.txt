@@ -260,3 +260,22 @@ func some(x: float) -> Share { if x >= 0.0 && x <= 1.0 { return x }; return 0.5 
 >> refine.unproved 10:65 `x`: this can be 0 to 1, and `Share` is only for `self > 0.0 && self < 1.0`
 >>   note: for example, 1 doesn't fit
 >>   note: `Share.from(x)` gives a `Share?`, which is `none` for other values; an `if` with the condition shows it too
+
+## repairs of `+=`
+
+type Percent = int where self >= 0 && self <= 100
+component Page {
+  state part: Percent = 0
+  Button("$part", on click { part += 10 })
+}
+func more(start: Percent) -> Percent {
+  var part = start
+  part *= 2
+  return part
+}
+
+## other names for the value of a condition
+
+type Percent = int where value >= 0 && value <= 100
+type Name = string where it.count > 0
+type Odd = int where number % 2 == 1

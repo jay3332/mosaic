@@ -14,10 +14,12 @@
 //! What the parser can tell by itself is not here: `null`, `Some(x)`, `new`, tags, and units such as `rem` have their
 //! errors and fixes in `mosaic_syntax`.
 
+mod looks;
 mod types;
 mod values;
 mod views;
 
+pub use looks::{look_token, look_value};
 pub(crate) use views::SHOWN;
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    CellId, CompId, CompKind, Const, Expr, ExprKind, Place, PlaceRoot, Stmt, StmtKind, Ty,
+    CellId, CompId, CompKind, Const, Expr, ExprKind, FuncId, Place, PlaceRoot, Stmt, StmtKind, Ty,
     TypeTable,
 };
 use mosaic_syntax::ast::Ident;
@@ -114,7 +114,10 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `claim()`
-    pub(super) fn claims(&mut self, name: Span) {
+    pub(super) fn claims(&mut self, claim: FuncId, name: Span) {
+        // Its own effect says more than that it is called.
+        let effects = &mut self.frame().effects;
+        effects.pop_if(|effect| effect.kind == EffectKind::Call(claim));
         if self.gesture().is_some() {
             self.effect(EffectKind::Claim, name);
         } else {

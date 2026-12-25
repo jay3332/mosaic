@@ -788,3 +788,17 @@ component A {
 >> syntax.block_value 14:26 `{`: `computed` takes a value, `twice = …`, and this is a block
 >>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
 >>   fix (likely): put the block into `run`: 14:26 `` -> `= run(() => `, 14:72 `` -> `)`
+
+## the last item of a copy
+
+func last(names: List<string>, more: List<string>?) -> string? {
+  var names = names
+  var more = more
+  let a = names.pop()
+  let b = more?.pop()
+  return a ?? b
+}
+func lost(more: List<string>?) {
+  var more = more
+  more?.pop()
+}

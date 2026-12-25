@@ -250,3 +250,39 @@ const limit = twice("a")
 func twice(x: int) -> int = x * 2
 >> type.mismatch 7:21 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## an implementation doesn't have to use what its service consumes
+service rates { func now() -> float = 1.5 }
+service prices {
+  consume rates
+  func in_euros(price: float) -> float = price * rates.now()
+}
+service FakePrices for prices { func in_euros(price: float) -> float = price }
+component Page { consume prices; Text("${prices.in_euros(2.0)}") }
+test "a price" { expect (render Page() with { prices: FakePrices() }).text == "2" }
+
+## tasks that are started without saying what the function needs
+
+async func save(text: string) needs {} { print(text) }
+async func store(text: string) {
+  save(text)
+}
+func start(text: string) {
+  save(text)
+}
+
+## an implementation doesn't use what its service consumes
+
+service zone { state name = "UTC" }
+export service times {
+  consume zone
+  func now() -> int
+  func place() -> string = zone.name
+}
+export service Fixed for times {
+  func now() -> int = 3
+  func place() -> string = "UTC"
+}
+export service Real for times {
+  func now() -> int = 4
+}

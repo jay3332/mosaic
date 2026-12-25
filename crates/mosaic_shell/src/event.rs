@@ -195,9 +195,12 @@ pub struct Key {
     pub pressed: bool,
     /// What the key means.
     pub named: NamedKey,
-    /// For [`NamedKey::Character`] and [`NamedKey::Dead`]: the character on the key in the current layout. With the shortcut key held it
-    /// is in lower case, and the one on a US keyboard when the layout has no Latin letters, so that shortcuts work everywhere.
+    /// For [`NamedKey::Character`] and [`NamedKey::Dead`]: the character on the key in the current layout, with the Shift and Alt that
+    /// are held.
     pub character: String,
+    /// For the same keys: the character without any other key held, in lower case. When the layout has no Latin letters it is the one on
+    /// a US keyboard, so that shortcuts work everywhere.
+    pub base: String,
     /// What it types into a text field. Empty for releases, for shortcuts, and when an input method uses the key.
     pub text: String,
     /// Where the key is.

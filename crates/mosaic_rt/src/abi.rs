@@ -387,6 +387,7 @@ pub struct Drag {
     pub delta: Point,
     pub velocity: Point,
     pub size: Size,
+    pub claimed: bool,
 }
 
 /// `mos_wheel`
@@ -406,6 +407,7 @@ pub struct Key {
     pub modifiers: Modifiers,
     pub repeated: bool,
     pub command: bool,
+    pub base: TextRef,
 }
 
 /// `mos_scroll_position`
@@ -707,6 +709,7 @@ pub struct App {
     pub light_theme: u8,
     pub dark_theme: u8,
     pub terminal_theme: u8,
+    pub terminal_dark_theme: u8,
     pub fidelity: u8,
     pub optimize: u8,
     pub renderer: u8,
@@ -714,6 +717,11 @@ pub struct App {
     pub exit_motion: u16,
     pub surface_token: u16,
     pub settle_token: u16,
+    pub color_token: u16,
+    pub font_token: u16,
+    pub focus_token: u16,
+    pub push: Option<unsafe extern "C" fn(TextRef)>,
+    pub travelled: Option<unsafe extern "C" fn()>,
 }
 
 /// `mos_surroundings`

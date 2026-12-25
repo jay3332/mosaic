@@ -359,6 +359,7 @@ fn kernels_of_the_checker_are_proved() {
         );
         versions.push(answer.version.to_string());
     }
+    versions.sort();
     assert_eq!(versions, ["portable", "simd", "simd"]);
 }
 

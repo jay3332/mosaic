@@ -187,8 +187,8 @@ impl Scene {
         }
     }
 
-    /// Layers in the order they are painted in, which is the order in which they came into the tree. One that is inside
-    /// another always comes after that.
+    /// Layers in the order they are painted in: by `z`, and equal ones in the order in which they came into the tree. One
+    /// that is inside another always comes after that.
     pub(crate) fn layers_in_order(&self) -> impl DoubleEndedIterator<Item = u32> + '_ {
         let there = |ix: &u32| self.nodes[*ix].has(Flags::ATTACHED);
         self.layers.iter().copied().filter(there)

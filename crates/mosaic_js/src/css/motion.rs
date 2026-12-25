@@ -117,6 +117,11 @@ fn easing_of_spring(spring: [f64; 3]) -> (String, f64) {
     (format!("linear({},1)", points.join(",")), time)
 }
 
+/// A constant `Motion` for the runtime.
+pub(crate) fn motion_script(e: &Expr) -> String {
+    Motion::new(e).script()
+}
+
 /// The opacity that a view has by itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Opacity {

@@ -78,6 +78,7 @@ MOS_INLINE void mos_str_set_some(mos_str *slot, mos_str value) {
 mos_str mos_str_alloc(uint32_t bytes, uint32_t chars); // the text must be written before anything reads it
 mos_str mos_str_ascii(const char *text, uint32_t bytes);
 mos_str mos_str_utf8(const char *text, size_t bytes); // counts characters
+bool mos_utf8_valid(const char *text, size_t bytes);
 mos_str mos_str_of_char(mos_char c);
 
 bool mos_str_same(mos_str a, mos_str b);    // the slow half of mos_str_eq

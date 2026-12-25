@@ -489,6 +489,21 @@ impl<'a> Body<'_, 'a> {
                 self.several_places(span);
                 None
             }
+            ExprKind::Token(token) => {
+                let name = self.c.program.tokens[token].name.as_str();
+                let (group, name) = name.split_once('.').unwrap_or(("color", name));
+                self.report(
+                    Diagnostic::error(
+                        "assign.target",
+                        whole,
+                        format!("`{group}.{name}` gets its value from the theme, and nothing else can change it"),
+                    )
+                    .note(format!(
+                        "another theme can have another value, `theme Mine {{ {group} {{ {name} = … }} }}`, and `theme: Mine` shows a view with it"
+                    )),
+                );
+                None
+            }
             _ => {
                 self.not_a_place(whole, how, "the result of an expression");
                 None

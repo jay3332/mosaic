@@ -61,7 +61,7 @@ impl Host for World<'_> {
         self.draw.as_mut().unwrap()(canvas);
     }
     fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
-    fn items(&mut self, _: &mut Scene, _: NodeId, _: std::ops::Range<u32>) {}
+    fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
     fn wake_at(&self) -> Option<f64> {

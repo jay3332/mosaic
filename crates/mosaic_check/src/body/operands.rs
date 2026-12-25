@@ -42,6 +42,11 @@ impl<'a> Body<'_, 'a> {
             )
         };
         let mut diagnostic = Diagnostic::error("type.operator", span, message);
+        let sides = ((left, a.span), (right, b.span));
+        if let Some(diagnostic) = self.with_lanes(diagnostic.clone(), op, sides.0, sides.1, span) {
+            self.report(diagnostic);
+            return;
+        }
         let (kx, ky) = (self.c.kind(x).clone(), self.c.kind(y).clone());
         let below_x = self.c.below_optionals(x);
         let below_y = self.c.below_optionals(y);

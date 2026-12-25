@@ -1,7 +1,7 @@
 //! Arguments about the look of a view, and `when`.
 
 use mosaic_abi::{Interaction, PropId};
-use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
     Arm, Attr, BinaryOp, CellId, CellKind, Code, Const, Expr, ExprKind, Local, LocalId, Pattern,
     PatternVar, StyleCond, TyId, TypeTable, UnaryOp,
@@ -11,7 +11,7 @@ use mosaic_syntax::ast::{self, Ident, StyleKind};
 use super::super::Body;
 use super::args::Use;
 use super::dead::Before;
-use super::sheet::{Own, Sheet, Styling, is_zero, moved, part};
+use super::sheet::{Own, Sheet, Styling, moved, part};
 use crate::comps::{InstanceKind, ViewTarget};
 
 /// How specific a name is. In one list of arguments, the more specific one wins, wherever it stands.
@@ -110,35 +110,25 @@ impl<'a> Body<'_, 'a> {
                 let Some(style) = self.c.style_enum("LineStyle") else {
                     return;
                 };
-                for prop in [P::BorderTop, P::BorderEnd, P::BorderBottom, P::BorderStart] {
-                    set(0, prop, px(1));
+                for edge in 0..4 {
+                    set(0, P::BORDER_WIDTHS[edge], px(1));
+                    set(0, P::BORDER_COLORS[edge], part(whole, 0, TypeTable::COLOR));
+                    set(0, P::BORDER_STYLES[edge], part(whole, 2, style));
                 }
-                set(0, P::BorderColor, part(whole, 0, TypeTable::COLOR));
-                set(0, P::BorderStyle, part(whole, 2, style));
             }
             "border_top" | "border_end" | "border_bottom" | "border_start" => {
                 let Some(style) = self.c.style_enum("LineStyle") else {
                     return;
                 };
-                let prop = match name.as_str() {
-                    "border_top" => P::BorderTop,
-                    "border_end" => P::BorderEnd,
-                    "border_bottom" => P::BorderBottom,
-                    _ => P::BorderStart,
+                let edge = match name.as_str() {
+                    "border_top" => 0,
+                    "border_end" => 1,
+                    "border_bottom" => 2,
+                    _ => 3,
                 };
-                let width = px(1);
-                set(1, prop, width.clone());
-                // An edge without a line says nothing about the color of the others.
-                for (prop, index, ty) in [
-                    (P::BorderColor, 0, TypeTable::COLOR),
-                    (P::BorderStyle, 2, style),
-                ] {
-                    let value = part(whole, index, ty);
-                    match self.where_line(&width, value) {
-                        Some(value) => set(1, prop, value),
-                        None => break,
-                    }
-                }
+                set(1, P::BORDER_WIDTHS[edge], px(1));
+                set(1, P::BORDER_COLORS[edge], part(whole, 0, TypeTable::COLOR));
+                set(1, P::BORDER_STYLES[edge], part(whole, 2, style));
             }
             "label" => {
                 for (prop, value) in self.label(&value) {
@@ -151,30 +141,6 @@ impl<'a> Body<'_, 'a> {
                 }
             }
         }
-    }
-
-    /// Something about a line, as long as the line isn't `0px` thick. `None` if it is.
-    fn where_line(&mut self, width: &Expr, value: Expr) -> Option<Expr> {
-        let span = value.span;
-        if is_zero(width) {
-            return None;
-        }
-        if let ExprKind::Const(_) = width.kind {
-            return Some(value);
-        }
-        let optional = self.c.optional(value.ty);
-        let zero = Expr::new(ExprKind::Const(Const::Float(0.0)), TypeTable::PX, span);
-        let is_there = Expr::new(
-            ExprKind::Binary(BinaryOp::Gt, Box::new(width.clone()), Box::new(zero)),
-            TypeTable::BOOL,
-            span,
-        );
-        let kind = ExprKind::If(
-            Box::new(is_there),
-            Box::new(Expr::new(ExprKind::Some(Box::new(value)), optional, span)),
-            Some(Box::new(Expr::new(ExprKind::None, optional, span))),
-        );
-        Some(Expr::new(kind, optional, span))
     }
 
     /// Takes a `Label` apart: into its text, and whether the view is hidden from assistive technology.
@@ -492,7 +458,34 @@ impl<'a> Body<'_, 'a> {
                 self.has_interaction(a) || self.has_interaction(b)
             }
             ast::ExprKind::Name(name) => self.interaction(*name).is_some(),
-            _ => false,
+            _ => self.compared(e).is_some(),
+        }
+    }
+
+    /// The name in `hovered == false` or `hovered is true`, and whether it has to hold.
+    fn compared(&mut self, e: &ast::Expr) -> Option<(Interaction, bool)> {
+        let bool_of = |e: &ast::Expr| match e.kind {
+            ast::ExprKind::Bool(value) => Some(value),
+            _ => None,
+        };
+        let (name, value) = match &e.kind {
+            ast::ExprKind::Binary(op @ (ast::BinaryOp::Eq | ast::BinaryOp::Ne), a, b) => {
+                let (name, value) = match (bool_of(a), bool_of(b)) {
+                    (None, Some(value)) => (a, value),
+                    (Some(value), None) => (b, value),
+                    _ => return None,
+                };
+                (name, value == (*op == ast::BinaryOp::Eq))
+            }
+            ast::ExprKind::Is(name, pattern) => match &pattern.kind {
+                ast::PatternKind::Literal(value) => (name, bool_of(value)?),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match name.kind {
+            ast::ExprKind::Name(name) => Some((self.interaction(name)?, value)),
+            _ => None,
         }
     }
 
@@ -548,7 +541,24 @@ impl<'a> Body<'_, 'a> {
                     StyleCond::Any(all)
                 }
             }
-            _ => StyleCond::All(Vec::new()),
+            _ => {
+                let Some((found, holds)) = self.compared(e) else {
+                    return StyleCond::All(Vec::new());
+                };
+                let name = found.name();
+                let new = if holds { name.to_owned() } else { format!("!{name}") };
+                let message = format!("`{name}` is a condition itself, and nothing can be compared with it");
+                self.report(
+                    Diagnostic::error("style.condition", e.span, message).fix(
+                        FixStatus::Certain,
+                        format!("write `{new}`"),
+                        e.span,
+                        new,
+                    ),
+                );
+                let cond = StyleCond::Interaction(found);
+                if holds { cond } else { StyleCond::Not(Box::new(cond)) }
+            }
         }
     }
 

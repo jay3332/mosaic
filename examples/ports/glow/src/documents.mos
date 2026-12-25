@@ -1,7 +1,7 @@
 //! The documents in the list: which files are some, how they are called, and what stands below their names.
 
 import addresses.{extension_of, host_of, is_web, name_of}
-import blocks.{Block, parse}
+import blocks.{parse}
 import inline.{parse_inline}
 import marks.{plain_text}
 
@@ -72,7 +72,7 @@ export func relative_time(then: Instant, now: Instant, offset: Duration = 0s) ->
   let date = Date.at(then, offset: offset)
   let time = Time.at(then, offset: offset)
   let two = (n: int) => "$n".pad_start(2, with: '0')
-  return "${two(date.day)} ${date.month_name.slice(0, 3)} ${date.year} ${two(time.hour)}:${two(time.minute)}"
+  return "${two(date.day)} ${Date.month_name(date.month).slice(0, 3)} ${date.year} ${two(time.hour)}:${two(time.minute)}"
 }
 
 func counted(n: int, unit: string) -> string = "$n $unit${if n == 1 { "" } else { "s" }} ago"

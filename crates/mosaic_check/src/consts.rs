@@ -1,7 +1,7 @@
 //! Constants: which types they can have, circles, and what stops while they are evaluated.
 
 use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::opt::evaluate::{Evaluator, Outcome, Why};
+use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, Outcome, Why};
 use mosaic_ir::{Expr, FuncId, GlobalId, Ty, TyId, TypeTable};
 
 use crate::checker::{Checker, Mention};
@@ -9,8 +9,9 @@ use crate::decl::Owner;
 use crate::effects::{Effect, EffectKind, does_what};
 use crate::hash::Map;
 
-/// How much work computing one constant can be, in about as many expressions.
-pub(crate) const STEPS: u64 = 5_000_000;
+/// How much work computing one constant can be, in calls and rounds of loops. A build does as much, so that a constant that stops is
+/// always reported here.
+pub(crate) const STEPS: u64 = MOST_WORK;
 
 /// A constant value for a refinement type, whose condition couldn't be proved.
 pub(crate) struct PendingProof {
@@ -346,6 +347,7 @@ impl<'a> Checker<'a> {
             Why::DividesByZero => "it divides by zero".to_string(),
             Why::Overflow => "a result doesn't fit in its type".to_string(),
             Why::Outside => "an index isn't in its list".to_string(),
+            Why::TooDeep => "too many calls are inside each other".to_string(),
         };
         let mut diagnostic = Diagnostic::error(
             "const.stops",
