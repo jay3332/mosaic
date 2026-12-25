@@ -107,7 +107,8 @@ On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux:
 | `cargo test -p mosaic_compute` | 33 passed, with OpenGL on the same card |
 | `cargo test -p mosaic_shader --test cuda_functions -- --ignored --nocapture --test-threads 1` | The tables above |
 
-Not tried: other cards, older drivers, Windows, and `nvcc` of other versions.
+NVRTC of other versions is on PyPI: `nvidia-cuda-nvrtc`, `nvidia-cuda-nvrtc-cu12` and `nvidia-cuda-nvrtc-cu11`. `LD_LIBRARY_PATH` has to name the folder, because
+it looks for a second library there. Not tried: other cards, older drivers, Windows, and `nvcc` of other versions.
 
 ## Questions
 None. What I would like somebody to decide is under *For others*.
