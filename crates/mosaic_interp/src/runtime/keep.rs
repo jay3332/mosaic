@@ -350,7 +350,7 @@ impl Runtime {
         };
         let mut inputs = Vec::with_capacity(load.inputs.len());
         for (at, cell) in load.inputs.iter().enumerate() {
-            let value = self.input(scope, *cell)?;
+            let value = self.input_of_load(scope, *cell)?;
             let data = (value.as_ref()).and_then(|v| Data::of(&program, cells[*cell].ty, v));
             if data.is_none() || data.as_ref() != old_inputs.get(at) {
                 return Ok(false);

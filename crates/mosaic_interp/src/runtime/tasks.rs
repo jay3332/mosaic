@@ -384,7 +384,11 @@ impl Runtime {
     }
 
     /// The value of an input of an `async computed`, or nothing if its code would stop the program. The call may be able to do without it.
-    pub(super) fn input(&mut self, scope: &Rc<Scope>, cell: CellId) -> Result<Option<Value>, Trap> {
+    pub(super) fn input_of_load(
+        &mut self,
+        scope: &Rc<Scope>,
+        cell: CellId,
+    ) -> Result<Option<Value>, Trap> {
         match self.read_cell(scope, cell) {
             Ok(value) => Ok(Some(value)),
             Err(trap) if trap.code() == Code::Interrupted => Err(trap),
@@ -396,7 +400,7 @@ impl Runtime {
     fn load_has_all(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
         let plan = scope.plan.clone();
         for cell in &plan.loads[at].inputs {
-            if self.input(scope, *cell)?.is_none() {
+            if self.input_of_load(scope, *cell)?.is_none() {
                 return Ok(false);
             }
         }
@@ -417,7 +421,7 @@ impl Runtime {
             None => return Ok(false),
         };
         for (cell, old) in plan.loads[at].inputs.iter().zip(&old) {
-            let is_same = match (old, self.input(scope, *cell)?) {
+            let is_same = match (old, self.input_of_load(scope, *cell)?) {
                 (Some(old), Some(new)) => unchanged(old, &new),
                 (old, new) => old.is_none() && new.is_none(),
             };
@@ -499,7 +503,7 @@ impl Runtime {
         let inputs = load
             .inputs
             .iter()
-            .map(|cell| self.input(scope, *cell))
+            .map(|cell| self.input_of_load(scope, *cell))
             .collect::<Result<Vec<_>, _>>()?;
         scope.inst().loads.borrow_mut()[at].inputs = Some(inputs);
         let Value::Task(task) = self
