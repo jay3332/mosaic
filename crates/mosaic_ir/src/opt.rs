@@ -35,7 +35,7 @@ use std::cell::Cell;
 use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 
 use crate::{
-    Code, CompId, Component, Const, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Optimize,
+    Code, CompId, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Optimize,
     Program, Stmt, StmtKind, effects, mono, text,
     visit::{VisitorMut, write},
 };
@@ -172,10 +172,8 @@ fn put_addresses(program: &mut Program, address_of: fn(&str) -> String) {
         }
     }
 
-    let mut funcs = program.funcs.iter_enumerated();
-    let found = funcs.find(|(_, func)| matches!(&func.body, FuncBody::Intrinsic(name) if name.as_str() == "asset_address"));
-    let found = found.map(|(func, _)| func);
-    drop(funcs);
+    let is_it = |func: &Func| matches!(&func.body, FuncBody::Intrinsic(name) if name.as_str() == "asset_address");
+    let found = program.funcs.indices().find(|func| is_it(&program.funcs[*func]));
     if let Some(func) = found {
         write::walk_program(&mut Put { func, address_of }, program);
     }
