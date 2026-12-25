@@ -3849,3 +3849,9 @@ extern c "a.h" { private func f() -> int }
 ---
 theme T { color { accent = #00aaff } use Plain for Card }
 extern c "a.h" { func f() -> int }
+
+=== names in a tuple type
+type A = (a: int, b: int)
+type B = (a: int)
+type C = (in: int) -> void
+---

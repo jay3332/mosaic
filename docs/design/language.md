@@ -213,6 +213,7 @@ func label(load: Load<int, HttpError>) -> string = match load {
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
   has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later and the lambda can be kept, so not for `xs.map(x => x * n)`: a pure function gets it for a parameter with a function type, and nothing that is left after the call contains a function or `View`), and they can't assign it.
   A function value of a type that gives nothing (`() -> void`) or is `async` counts as an effect when called; one that gives a value must be pure (`effect.hidden`).
+  The values that a function type takes can have names for those who read it: `cell: (left: T, right: T, at: int) -> R`. They are no part of the type.
   One that takes a `Canvas` must be pure too, also if it gives nothing: `(Canvas) -> void` only paints.
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.

@@ -551,7 +551,9 @@ export default grammar({
       '->',
       field('return_type', $.type),
     )),
-    _function_type_parameters: $ => seq('(', commaSep($.type), ')'),
+    _function_type_parameters: $ => seq('(', commaSep(choice($.type, $.named_type)), ')'),
+    // `(at: int) -> string`
+    named_type: $ => seq(field('name', $._name), ':', field('type', $.type)),
 
     // Statements
 

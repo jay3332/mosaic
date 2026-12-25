@@ -486,3 +486,11 @@ func g(b: Block) -> bool = b is .heading("a")
 >>   5:22 `int`: declared here
 >> match.payload 8:33 `.heading("a")`: the case `heading` has 2 parts, and this pattern is for 1
 >>   fix (likely): use `_` for the parts that don't matter: 8:45 `` -> `, _`
+
+## names in the type of a function
+type Cell = (left: int, right: int, at: int) -> string
+func shown(cell: Cell, all: List<int>, done: async (value: int, bool) -> void) -> string = cell(all[0], all[1], 0)
+func same(cell: (int, int, int) -> string) -> Cell = cell
+func f(all: List<int>) -> string = shown((a, b, at) => "$a $b $at", all, async (value, _) => print("$value"))
+func g(cell: Cell) -> string = cell(left: 1, right: 2, at: 3)
+struct Pair { both: (left: int, right: int) }

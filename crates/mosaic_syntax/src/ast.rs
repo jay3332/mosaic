@@ -770,12 +770,14 @@ pub enum TypeKind {
     Optional(Box<Type>),
     /// `(A, B)`
     Tuple(Vec<Type>),
-    /// `(A) -> B`, `async (A) -> B`
+    /// `(A) -> B`, `async (A) -> B`, `(a: A) -> B`
     Func {
         /// Has `async`.
         is_async: bool,
         /// Parameter types.
         params: Vec<Type>,
+        /// Names of the parameters, for those who read the type. They mean nothing else. As many as there are parameters, or none.
+        names: Vec<Option<Ident>>,
         /// Result type.
         ret: Box<Type>,
     },

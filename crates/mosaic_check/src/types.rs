@@ -88,6 +88,7 @@ impl<'a> Checker<'a> {
                 is_async,
                 params,
                 ret,
+                ..
             } => {
                 let params = params.iter().map(|p| self.written(p, scope)).collect();
                 let ret = self.written(ret, scope);
