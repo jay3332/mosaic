@@ -2,6 +2,9 @@
 
 - `set <namespace> <key> <GVariant>` changes a preference.
 - `answer <code> <uri>...` answers the dialog that is open.
+- `end` ends it, whatever is open.
+
+It also gives files for keys that are dropped: for `key` the two that the tests ask for.
 """
 
 import os
@@ -28,6 +31,10 @@ XML = """<node>
 <method name="SaveFile"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="o" direction="out"/></method>
 </interface>
 </node>"""
+DOCUMENTS = "org.freedesktop.portal.Documents"
+TRANSFER = """<node><interface name="org.freedesktop.portal.FileTransfer">
+<method name="RetrieveFiles"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="as" direction="out"/></method>
+</interface></node>"""
 
 settings = {
     "org.freedesktop.appearance": {
@@ -66,6 +73,13 @@ def called(_bus, sender, _path, _interface, method, parameters, invocation):
         invocation.return_value(GLib.Variant("(o)", (path,)))
 
 
+def transferred(_bus, _sender, _path, _interface, _method, parameters, invocation):
+    if parameters.unpack()[0] == "key":
+        invocation.return_value(GLib.Variant("(as)", (["/tmp/Größe a.png", "/b"],)))
+    else:
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "no such key")
+
+
 def lines(source, _condition):
     # Several can have come at once, and a file that reads ahead would leave the others until the next one comes.
     text = os.read(source, 65536)
@@ -89,10 +103,14 @@ def line(words):
         results = {"uris": GLib.Variant("as", words[2:]), "other": GLib.Variant("(sat)", ("x", [1, 2]))}
         response = GLib.Variant("(ua{sv})", (int(words[1]), results))
         bus.emit_signal(sender, path, "org.freedesktop.portal.Request", "Response", response)
+    elif words[0] == "end":
+        loop.quit()
 
 
 for interface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
     bus.register_object(PATH, interface, called)
+bus.register_object("/org/freedesktop/portal/documents", Gio.DBusNodeInfo.new_for_xml(TRANSFER).interfaces[0], transferred)
+Gio.bus_own_name_on_connection(bus, DOCUMENTS, Gio.BusNameOwnerFlags.NONE, None, None)
 loop = GLib.MainLoop()
 Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.NONE, lambda *_: say("ready"), lambda *_: loop.quit())
 GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, lines)

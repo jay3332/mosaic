@@ -344,6 +344,7 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
         }
     };
     soonest(common.wake_at);
+    soonest(common.portal.deadline());
     let ours = [
         display,
         common.wake.descriptor(),

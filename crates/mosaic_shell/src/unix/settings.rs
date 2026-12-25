@@ -348,7 +348,7 @@ pub(super) fn is_gnome() -> bool {
     desktop_is("GNOME") || desktop_is("Unity")
 }
 
-fn desktop_is(name: &str) -> bool {
+pub(super) fn desktop_is(name: &str) -> bool {
     let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     current.split(':').any(|d| d == name)
 }

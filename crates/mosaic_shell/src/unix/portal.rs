@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use super::bus::{Bus, DAEMON, Kind, Message, Reader, Writer};
 use super::settings::{self, Changed, Settings};
-use super::{Item, Wake, uri};
+use super::{Item, Wake, now, uri};
 use crate::event::{Appearance, Drop, Event, Notice, RequestId};
 use crate::geometry::Point;
 use crate::options::{Dialog, DialogKind, WindowId};
@@ -20,6 +20,7 @@ const KDE_NEWS: &str = "org.kde.kconfig.notify";
 /// GNOME's news about its settings.
 const GNOME_NEWS: &str = "ca.desrt.dconf.Writer";
 const FILE_CHOOSER: &str = "org.freedesktop.portal.FileChooser";
+const REQUEST: &str = "org.freedesktop.portal.Request";
 /// The type under which other programs offer files to those that may not open them otherwise. The content is a key.
 pub(super) const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
 #[cfg(feature = "accessibility")]
@@ -32,6 +33,8 @@ const A11Y_PATH: &str = "/org/a11y/bus";
 /// How long the first picture may wait for the user's preferences, in milliseconds. The service answers in about one when it runs already; if it
 /// doesn't, nobody waits for it.
 const PATIENCE: f64 = 150.0;
+/// How long a service may take to answer, in milliseconds. That is enough to start it.
+const LATE: f64 = 25_000.0;
 
 /// Files that were dropped at a place in a window, but only as a key.
 pub(super) struct Keyed {
@@ -43,15 +46,25 @@ pub(super) struct Keyed {
 /// A call without an answer yet.
 enum Pending {
     Settings,
-    Dialog(RequestId, Dialog),
-    /// Files that were dropped here.
-    Files(WindowId, Point),
+    /// Also the time when we don't wait any longer.
+    Dialog(RequestId, Dialog, f64),
+    /// Files that were dropped here, and until when we wait for them.
+    Files(WindowId, Point, f64),
     #[cfg(feature = "accessibility")]
     A11yRunning,
     #[cfg(feature = "accessibility")]
     A11yStatus,
     #[cfg(feature = "accessibility")]
     A11yAddress,
+}
+
+impl Pending {
+    fn deadline(&self) -> Option<f64> {
+        match self {
+            Self::Dialog(_, _, end) | Self::Files(_, _, end) => Some(*end),
+            _ => None,
+        }
+    }
 }
 
 type Finished = Arc<Mutex<Vec<(RequestId, Vec<PathBuf>)>>>;
@@ -62,6 +75,8 @@ pub(super) struct Portal {
     pending: Vec<(u32, Pending)>,
     /// Dialogs that are open, by the path of their request.
     dialogs: Vec<(String, RequestId)>,
+    /// We hear of what happens with dialogs.
+    listening: bool,
     wake: Arc<Wake>,
     finished: Finished,
     pub(super) settings: Settings,
@@ -83,6 +98,7 @@ impl Portal {
             bus: Bus::session(),
             pending: Vec::new(),
             dialogs: Vec::new(),
+            listening: false,
             wake,
             finished: Finished::default(),
             settings: Settings::default(),
@@ -214,6 +230,14 @@ impl Portal {
         self.bus.as_ref().is_some_and(Bus::wants_to_write)
     }
 
+    /// When to look again, even if nothing arrives.
+    pub(super) fn deadline(&self) -> Option<f64> {
+        self.pending
+            .iter()
+            .filter_map(|p| p.1.deadline())
+            .reduce(f64::min)
+    }
+
     pub(super) fn has_waiting(&self) -> bool {
         self.bus.as_ref().is_some_and(Bus::has_waiting)
     }
@@ -235,10 +259,50 @@ impl Portal {
         }
         if !alive {
             self.bus = None;
-            for (_, request) in self.dialogs.drain(..) {
-                queue.push_back(Item::Notice(Notice::Dialog(request, Vec::new())));
-            }
         }
+        let now = now();
+        let is_late = |p: &Pending| p.deadline().is_some_and(|end| !alive || end <= now);
+        while let Some(i) = self.pending.iter().position(|p| is_late(&p.1)) {
+            let (_, pending) = self.pending.swap_remove(i);
+            self.unanswered(pending, queue);
+        }
+        if !alive {
+            self.portal_ended(queue);
+        }
+    }
+
+    /// Nobody can do what we have asked for.
+    fn unanswered(&mut self, pending: Pending, queue: &mut VecDeque<Item>) {
+        match pending {
+            Pending::Dialog(request, dialog, _) => {
+                if let Some(i) = self.dialogs.iter().position(|d| d.1 == request) {
+                    let (path, _) = self.dialogs.swap_remove(i);
+                    // In case it comes after all.
+                    if let Some(bus) = &mut self.bus {
+                        bus.call(PORTAL, &path, REQUEST, "Close", "", |_| {});
+                    }
+                }
+                self.dialog_program(request, dialog);
+            }
+            Pending::Files(window, _, _) => {
+                queue.push_back(Item::Event(window, Event::Drop(Drop::Left)));
+            }
+            _ => {}
+        }
+    }
+
+    /// Nobody answers for the dialogs that were open.
+    fn portal_ended(&mut self, queue: &mut VecDeque<Item>) {
+        let pending = &self.pending;
+        self.dialogs.retain(|(_, open)| {
+            // The bus says about these that nobody has heard of them.
+            let asked = |p: &(u32, Pending)| matches!(&p.1, Pending::Dialog(r, ..) if r == open);
+            let keep = pending.iter().any(asked);
+            if !keep {
+                queue.push_back(Item::Notice(Notice::Dialog(*open, Vec::new())));
+            }
+            keep
+        });
     }
 
     fn handle(
@@ -271,12 +335,16 @@ impl Portal {
                     if self.settings_elsewhere(Some(message), appearance) {
                         queue.push_back(Item::Notice(Notice::Appearance));
                     }
-                } else if message.is_signal("org.freedesktop.portal.Request", "Response") {
+                } else if message.is_signal(REQUEST, "Response") {
                     if let Some(i) = self.dialogs.iter().position(|d| d.0 == message.path) {
                         let (_, request) = self.dialogs.swap_remove(i);
                         let files = chosen_files(message.body()).unwrap_or_default();
                         queue.push_back(Item::Notice(Notice::Dialog(request, files)));
                     }
+                } else if message.is_signal(DAEMON, "NameOwnerChanged")
+                    && new_owner(message) == Some((PORTAL, ""))
+                {
+                    self.portal_ended(queue);
                 } else {
                     #[cfg(feature = "accessibility")]
                     self.accessibility_signal(message);
@@ -300,28 +368,23 @@ impl Portal {
                     queue.push_back(Item::Notice(Notice::Appearance));
                 }
             }
-            Pending::Dialog(request, dialog) => {
-                if ok {
-                    // Very old services choose the path themselves.
-                    if let Some(path) = answer.body().string()
-                        && let Some(open) = self.dialogs.iter_mut().find(|d| d.1 == request)
-                    {
-                        path.clone_into(&mut open.0);
-                    }
-                } else {
-                    self.dialogs.retain(|d| d.1 != request);
-                    self.dialog_program(request, dialog);
+            Pending::Dialog(..) | Pending::Files(..) if !ok => self.unanswered(pending, queue),
+            Pending::Dialog(request, ..) => {
+                // Very old services choose the path themselves.
+                if let Some(path) = answer.body().string()
+                    && let Some(open) = self.dialogs.iter_mut().find(|d| d.1 == request)
+                {
+                    path.clone_into(&mut open.0);
                 }
             }
-            Pending::Files(window, position) => {
-                let files = ok.then(|| strings(&mut answer.body())).flatten();
-                let files: Vec<_> = files.into_iter().flatten().map(PathBuf::from).collect();
+            Pending::Files(window, position, _) => {
+                let files = strings(&mut answer.body()).unwrap_or_default();
                 let drop = if files.is_empty() {
                     Drop::Left
                 } else {
                     Drop::Dropped {
                         position,
-                        files,
+                        files: files.into_iter().map(PathBuf::from).collect(),
                         text: None,
                     }
                 };
@@ -351,7 +414,7 @@ impl Portal {
     /// Opens an address with the user's program for it.
     pub(super) fn open_url(&mut self, parent: &str, url: &str, token: Option<&str>) -> bool {
         if !is_sandboxed() {
-            let mut command = Command::new("xdg-open");
+            let mut command = program("xdg-open");
             command.arg(url);
             if let Some(token) = token {
                 command.env("XDG_ACTIVATION_TOKEN", token);
@@ -399,7 +462,9 @@ impl Portal {
                 w.array(8, |_| {});
             },
         );
-        self.pending.push((call, Pending::Files(window, position)));
+        let end = now() + LATE;
+        let pending = Pending::Files(window, position, end);
+        self.pending.push((call, pending));
     }
 
     /// Opens a file dialog. `parent` names the window it belongs to, in the form that portals define.
@@ -408,7 +473,14 @@ impl Portal {
             self.dialog_program(request, dialog);
             return;
         };
-        bus.listen("type='signal',interface='org.freedesktop.portal.Request',member='Response'");
+        if !std::mem::replace(&mut self.listening, true) {
+            bus.listen(&format!(
+                "type='signal',interface='{REQUEST}',member='Response'"
+            ));
+            bus.listen(&format!(
+                "type='signal',sender='{DAEMON}',member='NameOwnerChanged',arg0='{PORTAL}'"
+            ));
+        }
         let token = format!("mosaic{}", request.0);
         let sender = bus.name.trim_start_matches(':').replace('.', "_");
         let path = format!("{PORTAL_PATH}/request/{sender}/{token}");
@@ -423,7 +495,8 @@ impl Portal {
             write_dialog(w, &dialog, &token);
         });
         self.dialogs.push((path, request));
-        self.pending.push((call, Pending::Dialog(request, dialog)));
+        let pending = Pending::Dialog(request, dialog, now() + LATE);
+        self.pending.push((call, pending));
     }
 
     /// Without a portal: GNOME's or KDE's program for dialogs.
@@ -433,8 +506,13 @@ impl Portal {
             finished: self.finished.clone(),
             wake: self.wake.clone(),
         };
-        if !start(zenity(&dialog), Some(done.clone()))
-            && !start(kdialog(&dialog), Some(done.clone()))
+        let mut programs = [zenity(&dialog), kdialog(&dialog)];
+        if settings::desktop_is("KDE") {
+            programs.reverse();
+        }
+        if !programs
+            .into_iter()
+            .any(|p| start(ends_with_us(p), Some(done.clone())))
         {
             done.finish(Vec::new());
         }
@@ -443,14 +521,10 @@ impl Portal {
     #[cfg(feature = "accessibility")]
     fn accessibility_signal(&mut self, message: &Message) {
         if message.is_signal(DAEMON, "NameOwnerChanged") {
-            let mut body = message.body();
-            let (name, _, owner) = (body.string(), body.string(), body.string());
-            if name == Some(A11Y) {
-                if owner.is_some_and(|o| !o.is_empty()) {
-                    self.ask_accessibility();
-                } else {
-                    self.accessibility_enabled(false);
-                }
+            match new_owner(message) {
+                Some((A11Y, "")) => self.accessibility_enabled(false),
+                Some((A11Y, _)) => self.ask_accessibility(),
+                _ => {}
             }
         } else if message.path == A11Y_PATH && message.is_signal(PROPERTIES, "PropertiesChanged") {
             self.ask_accessibility();
@@ -481,6 +555,13 @@ impl Portal {
 /// Whether the program runs in a Flatpak, where it can start no programs of the desktop and see few files.
 pub(super) fn is_sandboxed() -> bool {
     std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists()
+}
+
+/// The name in a `NameOwnerChanged`, and who has it now.
+fn new_owner(message: &Message) -> Option<(&str, &str)> {
+    let mut body = message.body();
+    let (name, _, owner) = (body.string()?, body.string()?, body.string()?);
+    Some((name, owner))
 }
 
 fn has_owner(bus: &mut Bus, name: &str) -> u32 {
@@ -612,6 +693,31 @@ impl Done {
     }
 }
 
+/// A program of the desktop. What we were started with to get the focus isn't meant for it.
+fn program(name: &str) -> Command {
+    let mut command = Command::new(name);
+    command
+        .env_remove("XDG_ACTIVATION_TOKEN")
+        .env_remove("DESKTOP_STARTUP_ID");
+    command
+}
+
+/// Lets a dialog disappear when nobody waits for its answer any more.
+fn ends_with_us(mut command: Command) -> Command {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: this only makes one call to the kernel, which is allowed between `fork` and `exec`.
+        unsafe {
+            command.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
+    }
+    command
+}
+
 /// Starts another program and waits for its end on a thread, so that it doesn't stay around as a zombie. False when it doesn't exist.
 fn start(mut command: Command, done: Option<Done>) -> bool {
     use std::os::unix::ffi::OsStringExt;
@@ -660,7 +766,7 @@ fn start_path(dialog: &Dialog) -> PathBuf {
 }
 
 fn zenity(dialog: &Dialog) -> Command {
-    let mut command = Command::new("zenity");
+    let mut command = program("zenity");
     command.args(["--file-selection", "--separator=\n"]);
     if !dialog.title.is_empty() {
         command.arg(format!("--title={}", dialog.title));
@@ -685,7 +791,7 @@ fn zenity(dialog: &Dialog) -> Command {
 }
 
 fn kdialog(dialog: &Dialog) -> Command {
-    let mut command = Command::new("kdialog");
+    let mut command = program("kdialog");
     if !dialog.title.is_empty() {
         command.args(["--title", &dialog.title]);
     }
