@@ -1,0 +1,76 @@
+//! What a browser finds out by itself: how high a text without letters is, and which of many conditions hold.
+
+component Lines {
+  property name: string
+  property words: List<string> = []
+
+  Column(gap: 4px, width: 300px, align: .start) {
+    Text(name, id: "plain")
+    Text(name, id: "large", font: font.body.with(size: 30px, line: 41px))
+    Text(name, id: "most", max_lines: 2)
+    Text(name, id: "short", overflow: .ellipsis)
+    Text(name, id: "some", overflow: .ellipsis, max_lines: 3)
+    Text(name, id: "cut", overflow: .clip)
+    Text(name, id: "padded", pad: 5px, border: 1px)
+    Text(name, id: "centered", text_align: .center, width: .fill)
+    Text(name, id: "low", height: 7px)
+    Text(id: "parts") {
+      Span(name)
+      Span(name)
+    }
+    Text(id: "many") {
+      for word in words { Span(word) }
+    }
+    Row(gap: 8px, align: .baseline, id: "row") {
+      Text("Name", id: "before", font: font.body.with(size: 30px, line: 41px))
+      Text(name, id: "beside")
+      Text(name, id: "beside_short", overflow: .ellipsis)
+      Column(id: "two") {
+        Text(name, id: "first")
+        Text("second", id: "second")
+      }
+    }
+    TextInput(value: name, id: "field")
+    TextInput(value: name, id: "area", multiline: true)
+    Text("below", id: "below")
+  }
+}
+
+component Asking {
+  state name = ""
+  state words: List<string> = []
+
+  Column {
+    Lines(name, words)
+    Button("Word", on click => name = "word")
+    Button("None", on click => name = "")
+    Button("Empty", on click => words = ["", ""])
+    Button("One", on click => words = ["", "one"])
+  }
+}
+
+const LINES = [
+  "plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "row", "before", "beside", "beside_short", "two", "first",
+  "second", "field", "area", "below",
+]
+
+/// Where the lines are. Letters aren't equally wide everywhere, so this says nothing of widths.
+func places(view: TestView<never>) -> List<string> {
+  LINES.map(id => {
+    let bounds = view.by_id(id).bounds
+    "$id ${bounds.y} ${bounds.height}"
+  })
+}
+
+test "a text without letters is as high as one line" {
+  let view = render Asking()
+  let empty = places(view)
+  for line in empty { print(line) }
+  view.find(.button, "Empty").click()
+  expect places(view) == empty
+  view.find(.button, "Word").click()
+  view.find(.button, "One").click()
+  expect places(view) == empty
+  view.find(.button, "None").click()
+  expect places(view) == empty
+}
