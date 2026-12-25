@@ -368,6 +368,11 @@ fn optional_views() {
 }
 
 #[test]
+fn handled_events() {
+    check("handled.mos", include_str!("library/handled.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");
@@ -392,11 +397,18 @@ fn views() {
 
 #[test]
 fn moments() {
+    // What the first two tests have rendered goes when they end.
     check(
         "moments.mos",
         include_str!("library/moments.mos"),
-        "gone\nsettled",
+        // At the end of a test, everything in it goes too.
+        "gone\ngone\ngone\nsettled",
     );
+}
+
+#[test]
+fn rest() {
+    check("rest.mos", include_str!("library/rest.mos"), "");
 }
 
 #[test]

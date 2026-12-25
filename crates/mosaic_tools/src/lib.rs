@@ -10,6 +10,10 @@
 #![forbid(unsafe_code)]
 
 pub mod answer;
+#[cfg(not(target_family = "wasm"))]
+pub mod bind;
+#[cfg(not(target_family = "wasm"))]
+pub mod build;
 pub mod declarations;
 pub mod dependencies;
 pub mod docs;
@@ -28,6 +32,7 @@ pub mod run;
 mod search;
 pub mod stage;
 pub mod style;
+pub mod test;
 #[cfg(test)]
 mod testing;
 pub mod watch;

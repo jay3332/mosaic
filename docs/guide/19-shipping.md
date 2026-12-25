@@ -2,7 +2,7 @@
 
 `mosaic run` is for you. `mosaic build` makes something for others.
 
-Both are being written, and so are `mosaic test`, `prove`, `bench`, `why` and `diff`. `mosaic check` reads the settings of the `app`, and `mosaic doctor` and `mosaic tree` work.
+`mosaic build` is being written, and so are `mosaic prove`, `mosaic bench`, `why` and `diff`. `mosaic check` reads the settings of the `app`.
 
 ## Describe the program
 

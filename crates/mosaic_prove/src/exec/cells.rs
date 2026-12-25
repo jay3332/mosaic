@@ -101,7 +101,14 @@ impl Machine<'_> {
                 self.changing.push((home.clone(), id));
                 self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
             }
-            CellKind::Prop | CellKind::Item | CellKind::Bound | CellKind::SlotParam => {
+            CellKind::Prop => {
+                let path = instance.name(cell.name.as_str());
+                if self.scene.passed_is_plain {
+                    self.scene.passed.push(path.as_str().into());
+                }
+                self.outside_value(&path, cell.ty)
+            }
+            CellKind::Item | CellKind::Bound | CellKind::SlotParam => {
                 self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
             }
         }

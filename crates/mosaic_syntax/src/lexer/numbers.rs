@@ -121,7 +121,13 @@ fn digits_value(digits: &str) -> Option<NumberValue> {
 fn is_whole(digits: &str, power: u32) -> bool {
     let (mantissa, exponent) = digits.split_once(['e', 'E']).unwrap_or((digits, "0"));
     let (_, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let exponent = exponent.replace('_', "").parse().unwrap_or(0_i64);
+    // One that doesn't fit is far beyond every digit.
+    let far = if exponent.starts_with('-') {
+        i64::MIN
+    } else {
+        i64::MAX
+    };
+    let exponent = exponent.replace('_', "").parse().unwrap_or(far);
     let places = fraction.bytes().filter(u8::is_ascii_digit).count() as i64;
     // Zeros at the end, before and after the point.
     let mut digits = mantissa.bytes().rev().filter(u8::is_ascii_digit);
@@ -464,10 +470,18 @@ mod tests {
             ("0.0", 0),
             ("1200e-2", 0),
             ("0.000_000_001", 9),
+            ("1.5e99999999999999999999", 0),
+            ("0e-99999999999999999999", 0),
         ] {
             assert!(is_whole(digits, power), "{digits}");
         }
-        for (digits, power) in [("1.5", 0), ("1.0005", 3), ("1e-10", 9), ("1200e-3", 0)] {
+        for (digits, power) in [
+            ("1.5", 0),
+            ("1.0005", 3),
+            ("1e-10", 9),
+            ("1200e-3", 0),
+            ("1e-99999999999999999999", 9),
+        ] {
             assert!(!is_whole(digits, power), "{digits}");
         }
     }

@@ -1,8 +1,0 @@
-// Chapter 6: a string has no places.
-
-func main() {
-  var alpha = "abc"
-  alpha[0] = "b"
-}
-
-// error assign.target in line 5
