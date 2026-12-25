@@ -124,6 +124,25 @@ fn more_masks_than_fit_on_a_page() {
     }
 }
 
+/// Only pixels along edges take memory, in rows of tiles that are narrower than the window. These would be higher together
+/// than a texture can be.
+#[test]
+fn a_fine_grid_all_over_a_window() {
+    let Some((gpu, _)) = checked(1024) else {
+        return;
+    };
+    let mut grid = Path::new();
+    for i in 0..=25 {
+        let at = 40.0 * i as f32 - 1.0;
+        grid.rect(Rect::new(at, 0.0, 2.0, 1024.0));
+        grid.rect(Rect::new(0.0, at, 1024.0, 2.0));
+    }
+    same(&gpu, 1024, 1024, &|p| {
+        p.fill_rect(Rect::new(0.0, 0.0, 1024.0, 1024.0), WHITE);
+        p.fill_path(&grid, FillRule::NonZero, &RED.into());
+    });
+}
+
 #[test]
 fn masks_that_are_larger_than_pages() {
     let Some((gpu, seen)) = checked(16384) else {
