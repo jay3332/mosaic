@@ -23,7 +23,7 @@
 
 mod answer;
 mod chain;
-mod names;
+pub(crate) mod names;
 mod place;
 mod reasons;
 mod said;
@@ -31,7 +31,7 @@ mod sizes;
 #[cfg(test)]
 mod tests;
 mod updates;
-mod value;
+pub(crate) mod value;
 
 use std::rc::Rc;
 

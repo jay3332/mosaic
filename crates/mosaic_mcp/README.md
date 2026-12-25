@@ -35,7 +35,7 @@ connect to an address, and prints it: `http://127.0.0.1:8000/` with a random wor
 | `server` | What each request gives, and the thread that does the work of the tools |
 | `stdio`, `http` | How messages come and go |
 | `tools` | The tools: descriptions, parameters, and which function of `mosaic_tools` does it |
-| `seeing` | What `tree`, `render` and `why` show, on a stage of `mosaic_tools` |
+| `seeing` | What `tree`, `render`, `why` and `diff` show, on a stage of `mosaic_tools` |
 | `problems` | What `check` answers |
 | `project` | Open packages, and the folder that nothing leaves |
 | `skills` | The guides in `skills/`, which `build.rs` puts into the program |
@@ -54,7 +54,7 @@ after `fix` has to see what `fix` has written. Everything else is answered at on
 open. Before each call it is looked which files have changed.
 
 **Words are expensive.** The descriptions of all tools are in every request that an agent makes, so they say only what a model can't guess:
-960 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
+1,060 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
 30 percent less. No text has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
 
 **Nothing from outside of the project** gets into an answer. An agent often may read less than the programs that it starts, and with HTTP

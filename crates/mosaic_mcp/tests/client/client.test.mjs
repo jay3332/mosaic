@@ -72,7 +72,7 @@ for (const [name, { make, transport, version }] of Object.entries(clients)) {
 
     test('lists the tools', async () => {
       const { tools } = await client.listTools();
-      assert.deepEqual(tools.map((tool) => tool.name), ['docs', 'outline', 'check', 'fix', 'tree', 'render', 'why', 'explain', 'icons']);
+      assert.deepEqual(tools.map((tool) => tool.name), ['docs', 'outline', 'check', 'fix', 'tree', 'render', 'why', 'diff', 'explain', 'icons']);
       assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ['fix']);
     });
 

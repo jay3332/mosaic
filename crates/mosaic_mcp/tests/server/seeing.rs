@@ -268,6 +268,51 @@ fn says_what_decides() {
 }
 
 #[test]
+fn says_what_is_different() {
+    let folder = package();
+    let diff = |arguments: Json| {
+        let (failed, blocks) = ask(&folder, "diff", arguments);
+        assert_eq!(blocks.len(), 1);
+        (failed, blocks[0].clone())
+    };
+    let (failed, text) = diff(obj! {});
+    assert!(
+        failed && text.contains("isn't in a Git repository"),
+        "{text}"
+    );
+    for words in [
+        &["init", "--quiet"][..],
+        &["add", "--all"],
+        &["commit", "--quiet", "--message", "All"],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(words)
+            .current_dir(folder.path())
+            .status();
+        assert!(status.expect("git").success());
+    }
+    let cards = folder.read("src/cards.mos");
+    folder.write("src/cards.mos", &cards.replace("\"Save\"", "\"Keep\""));
+    let (failed, text) = diff(obj! { "since" => "HEAD" });
+    assert!(
+        !failed && text.contains("button \"Keep\" text \"Save\" → \"Keep\""),
+        "{text}"
+    );
+    let (failed, text) = diff(obj! { "component" => "Low" });
+    assert!(
+        !failed && text.contains("\n  Low  ") && !text.contains("as before"),
+        "{text}"
+    );
+    let (failed, text) = diff(obj! { "since" => "yesterday" });
+    assert!(
+        failed && text.contains("there is no commit `yesterday` here"),
+        "{text}"
+    );
+}
+
+#[test]
 fn says_why_nothing_is_shown() {
     let folder = package();
     folder.write(

@@ -7,7 +7,7 @@ use mosaic_abi::{
 use mosaic_scene::{Motion, Paint, Tracks, Value};
 
 /// A value of a property: `#1f6feb`, `16px`, `.center`. What has no short form is told in words.
-pub(super) fn written(prop: PropId, value: &Value) -> String {
+pub(crate) fn written(prop: PropId, value: &Value) -> String {
     match value {
         Value::Unset => "none".to_owned(),
         Value::F32(number) if number.is_nan() => "none".to_owned(),

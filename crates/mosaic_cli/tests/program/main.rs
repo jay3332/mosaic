@@ -6,6 +6,7 @@ mod build;
 mod check;
 mod common;
 mod depend;
+mod diff;
 mod edit;
 mod find;
 mod languages;

@@ -242,7 +242,7 @@ A test may use services directly, without `consume`.
 
 ## What not to test
 
-- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff`, which is being written too, compares pictures and layout with the last version in Git, and shows what has changed.
+- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff` compares looks, layout and pictures with the last version in Git, and shows what has changed.
 - **Not every line.** Test what the program promises to people.
 
 Some promises can't be tested, because there are too many cases: "no text sticks out, at any width". They can be *proved*, and that is the next chapter.

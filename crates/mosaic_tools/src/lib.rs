@@ -16,6 +16,9 @@ pub mod bind;
 pub mod build;
 pub mod declarations;
 pub mod dependencies;
+// It needs `git`, and a folder for what that gives.
+#[cfg(not(target_family = "wasm"))]
+pub mod diff;
 pub mod docs;
 pub mod doctor;
 pub mod explain;

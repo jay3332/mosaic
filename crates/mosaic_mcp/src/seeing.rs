@@ -1,9 +1,11 @@
-//! What a program looks like: as text with `tree`, as pictures with `render`, and with `why` what decides it.
+//! What a program looks like: as text with `tree`, as pictures with `render`, with `why` what decides it, and with `diff` what is
+//! different than it was.
 
 use mosaic_base::base64;
 use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_base::{Diagnostic, Severity};
+use mosaic_tools::diff::{Diff, Options};
 use mosaic_tools::stage::{Extent, Play, Refusal, Seen, Stage, Steps, Subject, Surroundings};
 use mosaic_tools::why::{Question, Updates, Why};
 use mosaic_tools::{Answer, Failure, Style, View, Workspace};
@@ -91,6 +93,13 @@ pub const UPDATES: Parameter = Parameter {
     needed: false,
 };
 
+pub const SINCE: Parameter = Parameter {
+    name: "since",
+    about: "A commit, a branch or a tag. Default: `HEAD`, the last commit",
+    kind: Kind::Text,
+    needed: false,
+};
+
 /// Everything that is shown, as `mosaic tree` writes it.
 pub fn tree(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
     let all = surroundings(arguments)?;
@@ -148,6 +157,22 @@ pub fn why(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failu
         explained(workspace, &question, around)?
     };
     Ok(text(&answer))
+}
+
+/// What behaves differently than in an older version, as `mosaic diff` writes it.
+pub fn diff(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
+    let mut options = Options {
+        component: arguments.text("component").map(str::to_owned),
+        within: Some(project.root().to_owned()),
+        ..Options::default()
+    };
+    if let Some(since) = arguments.text("since") {
+        since.clone_into(&mut options.since);
+    }
+    let Asked { workspace, .. } = project.ask(arguments.text("path"))?;
+    let workspace: &Workspace = workspace;
+    let diff = Diff::of(workspace, &options).map_err(|refusal| refused(refusal, workspace))?;
+    Ok(text(&diff.text(Style::default())))
 }
 
 fn explained(

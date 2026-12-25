@@ -19,7 +19,7 @@ const NAMES: [&[&str]; 3] = [
 ];
 
 /// The properties that a name stands for. None for a name that no view has by itself.
-pub(super) fn props(name: &str) -> Vec<PropId> {
+pub(crate) fn props(name: &str) -> Vec<PropId> {
     use PropId as P;
     let edges = |edges: &[usize]| {
         let of = |edge: &usize| {
@@ -66,7 +66,7 @@ pub(super) fn rank(name: &str) -> usize {
 pub(super) const VAGUE: &[&str] = NAMES[0];
 
 /// The shortest name for a property together with those that are written with it: `pad` for `pad_top`.
-pub(super) fn family(prop: PropId) -> &'static str {
+pub(crate) fn family(prop: PropId) -> &'static str {
     let vague = NAMES[0]
         .iter()
         .copied()
@@ -78,7 +78,7 @@ pub(super) fn family(prop: PropId) -> &'static str {
 }
 
 /// One name for properties of one [`family`] that have the same reason: `pad`, `pad_x`, or `pad_top, pad_start`.
-pub(super) fn together(all: &[PropId]) -> String {
+pub(crate) fn together(all: &[PropId]) -> String {
     let mut wanted: Vec<PropId> = all.to_vec();
     wanted.sort();
     let fits = |name: &&str| {

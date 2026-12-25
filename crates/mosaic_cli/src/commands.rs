@@ -7,6 +7,7 @@ mod bind;
 mod build;
 mod check;
 mod dependencies;
+mod diff;
 mod languages;
 mod lsp;
 mod package;
@@ -400,6 +401,33 @@ pub const COMMANDS: &[Command] = &[
         options: &WHY,
         example: "mosaic why examples/todo.mos 'button \"Add\"' background",
         run: why::why,
+    },
+    Command {
+        name: "diff",
+        about: "Says what behaves differently since a commit",
+        details: "Runs both versions and compares what they do, and not their text: properties and events, how each component looks at \
+                  390, 768 and 1280 px in light and dark, with other values for its properties, and after what people can do there. \
+                  Specs that promise less are a problem, and so is what stops now.\n\n\
+                  First comes what is different although nobody has changed its source, because those are the accidents. \
+                  Nothing in the repository is changed: the older version is in a folder for temporary files for a moment.",
+        arguments: &[Argument {
+            name: "since",
+            about: "A commit, as Git names it: `main`, `v1.0.0`, `HEAD~2`. Without it, `HEAD`, which is the last commit",
+            value: Value::Word("commit", Vec::new),
+            needed: false,
+            many: false,
+        }],
+        options: &[
+            Opt {
+                name: "component",
+                letter: None,
+                about: "Only this component, with everything that is different: `Card` or `src/cards.mos:Card`",
+                value: Some(Value::Word("name", complete::components)),
+            },
+            IN,
+        ],
+        example: "mosaic diff main",
+        run: diff::diff,
     },
     Command {
         name: "add",

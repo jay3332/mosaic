@@ -22,7 +22,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
 | `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |
 | `mosaic apps`, `state`, `log`, `record` | Programs that are running: which there are, what they keep, what happened in them, and a test made of it |
-| `mosaic diff [ref]` | What behaves differently since a commit |
+| `mosaic diff [commit] [--component …]` | What behaves differently since a commit |
 | `mosaic why <place>` | Why a view has a size, color or value, or why it updated |
 | `mosaic explore <what>` | Variants side by side, ranked |
 | `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
@@ -167,13 +167,50 @@ Dot: 1 proved
 
 ## What changed: `diff`
 
-Compares the working tree with a commit (default `HEAD`), by behavior and not by text:
-- the interface of each component: properties, events, services;
-- its picture and tree at three widths in light and dark, in every state its tests and samples reach;
-- its state graph: states and transitions added or gone;
-- specs that became weaker, budgets, and the size of the program.
+Compares the working tree with a commit, a branch or a tag (default `HEAD`), by behavior and not by text. It reads the older version with `git`, which it changes nothing in, and runs both next to each other:
 
-Things that changed though their source did not are listed first, because those are the accidents.
+```
+$ mosaic diff
+shop since b74da9114 "Sell milk and bread"
+
+different, though nobody has changed them
+  Basket, because of Look  src/main.mos:25:18
+    Text "Ana de Vries" and 2 more like it radius 8px → 12px  src/main.mos:28:25
+    Shelf and Shop show it too
+
+changed in a way that breaks those who use them
+  Entry  src/main.mos:16:18
+    breaks: `busy: bool = false` is gone
+    breaks: `on pick()` is `on pick(count: int)` now
+    sends pick → pick(1), after click button "Take"
+    Row pad 12px → 10px  src/main.mos:19:3
+    button "Take" radius 8px → 12px  src/main.mos:21:5
+    height 60px → 56px
+    Shelf and Shop show it too
+
+changed
+  theme Look  src/main.mos:1:7
+    `look.roundness = 1.0` is `look.roundness = 1.5` now
+
+the program for the web: 13,617 → 13,182 bytes (-435)
+also changed: Shelf
+```
+
+Things that changed though their source did not are listed first, because those are the accidents. Then comes what breaks those who use it, and what is gone, changed and new. Each difference is told once, at the component whose source it comes from, and `because of` names what that uses and has another source.
+
+It looks at:
+- the interface of each component, and of what the package exports: properties, events, functions, fields, services. `breaks` says that code that uses it has to change;
+- each component and each address of the app at three widths (390px, 768px and 1280px) in light and dark: views that are new, gone or something else, words, roles, looks, sizes, problems. Where all of that is the same, it compares the pictures;
+- each component with other values of its properties: both of a `bool`, each case of an enum, something in what can be `none`;
+- what people can do, in both versions step by step, up to three steps deep: what is possible now and wasn't before, which events are sent, what a state gets, and how it looks after that;
+- specs that promise less than before;
+- the size of the program for the web, without pictures and fonts.
+
+It doesn't take the states that `test` blocks reach, and tries nothing at the addresses of an app other than its start. `more_to_reach` in JSON says that there is more than it has tried. Where a function computes each pixel, it looks for problems only at the first width, and says so. A fault that needs more than three steps isn't seen, but what has another source is always named: `also changed` has all of it that nothing was seen of.
+
+`--component Entry` compares only one, with all that is different in it, and tries everything there. `--json` has `different` with `kind`, `name`, `how` (`not touched`, `changed`, `new`, `gone`), `source`, `breaks`, `because_of`, `changes`, `more_to_reach`, `differences` (`view`, `what`, `name`, `from`, `to`, `seen`, `source`) and `seen_in`, and besides that `weaker_specs`, `also_changed`, `not_compared` and `bytes`. The older version is a copy in a private temporary folder, without links, which is gone afterwards. In `mosaic mcp` it can only have what was in the folder of the server.
+
+Exit code 1 if something stops that didn't stop before, or if a spec promises less and nobody has approved that. A difference by itself is no problem.
 
 ## Why: `why`
 

@@ -132,6 +132,58 @@ fn dependencies() {
     assert!(!said(answer(&answers, 1)).0);
 }
 
+/// An older version can have needed other places than this one, and the repository can be larger than the folder.
+#[test]
+fn older_versions() {
+    let folder = beside();
+    let git = |words: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(words)
+            .current_dir(folder.path())
+            .status();
+        assert!(status.expect("git").success());
+    };
+    let shown = format!("export component Word {{\n  \"{SECRET}\"\n}}\n");
+    folder.write("other/src/main.mos", &shown);
+    git(&["init", "--quiet"]);
+    let diff = || {
+        let calls = lines(&[call(1, "diff", obj! { "component" => "Shown" })]);
+        let answers = talk(folder.project_in("project"), calls);
+        let (failed, text) = said(answer(&answers, 1));
+        assert!(!text.contains(SECRET), "{text}");
+        (failed, text.to_owned())
+    };
+    let absolute = folder.path().join("other");
+    let absolute = absolute.to_string_lossy();
+    let (fine, main) = (
+        folder.read("project/mosaic.toml"),
+        folder.read("project/src/main.mos"),
+    );
+    for other in ["../other", &absolute] {
+        let used = "import other.main.{Word}\n\nexport component Shown {\n  Word()\n}\n";
+        folder.write(
+            "project/mosaic.toml",
+            &format!("{fine}\n[dependencies]\nother = {{ path = \"{other}\" }}\n"),
+        );
+        folder.write("project/src/main.mos", used);
+        git(&["add", "--all"]);
+        git(&["commit", "--quiet", "--message", "With another one"]);
+        folder.write("project/mosaic.toml", &fine);
+        folder.write("project/src/main.mos", &main);
+        diff();
+    }
+    git(&["add", "--all"]);
+    git(&["commit", "--quiet", "--message", "Without it"]);
+    folder.write(
+        "project/src/main.mos",
+        &main.replace("\"shown\"", "\"seen\""),
+    );
+    let (failed, text) = diff();
+    assert!(!failed && text.contains("\"shown\" → \"seen\""), "{text}");
+}
+
 /// What a manifest can say about other places.
 #[test]
 fn manifests() {

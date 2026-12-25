@@ -50,7 +50,7 @@ fn newer_clients() {
     let tools = answer(&answers, "two")
         .at("result.tools")
         .and_then(Json::as_arr);
-    assert_eq!(tools.map(<[Json]>::len), Some(9));
+    assert_eq!(tools.map(<[Json]>::len), Some(10));
     let guide = answer(&answers, 3)
         .at("result.contents.0.text")
         .and_then(Json::as_str);

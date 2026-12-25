@@ -157,6 +157,11 @@ impl Workspace {
         }
     }
 
+    /// The absolute path that was opened: a package, or something in one.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// The packages, as they were loaded.
     pub fn loaded(&self) -> &Loaded {
         &self.loaded
