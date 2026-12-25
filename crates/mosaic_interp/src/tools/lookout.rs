@@ -380,7 +380,7 @@ impl Going {
 impl Session {
     /// Everything that code waits for: times, frames and answers.
     pub fn open(&mut self) -> Vec<Open> {
-        self.runtime().open()
+        self.runtime().awaited()
     }
 
     /// Lets time pass until something is there, or can't come any more. The program is [alone](Lookout::alone), and `lookout` begins at

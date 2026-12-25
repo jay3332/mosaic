@@ -55,7 +55,7 @@ const DEEPEST: usize = 64;
 
 impl Runtime {
     /// Everything that code waits for. What a `TestClock` has to bring isn't here.
-    pub(crate) fn open(&self) -> Vec<Open> {
+    pub(crate) fn awaited(&self) -> Vec<Open> {
         let timers = self.timers.of_platform().filter_map(|timer| {
             let Wakes::Task(task, _) = &timer.wakes else {
                 // Works are below, and nobody waits for a run that was out of date for too long.
