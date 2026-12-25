@@ -615,3 +615,82 @@ func right(prices: List<float>) -> float = prices.min_by(p => p) ?? prices.max()
 >> type.not_optional 3:47 `prices.min()`: this is a `float`, which is never `none`, so `??` has nothing to replace
 >>   note: `min()` stops the program if the list is empty, and `min_by(x => x)` is `none` then
 >>   fix (certain): use `.min_by(x => x)`: 3:53 `.min()` -> `.min_by(x => x)`
+
+## `??` between other operators
+struct User { age: int?; name: string? }
+func a(u: User) { if u.age ?? 0 > 3 || u.name ?? "" == "x" { print("a") } }
+func b(u: User, on: bool) { if on && u.age ?? 0 > 3 { print("a") } }
+func c(u: User, on: bool) -> bool = on && u.age ?? 0 > 3
+func d(all: Map<string, string>) -> bool = all["a"] ?? "" != "" && all["b"] ?? "" != ""
+func e(all: Map<string, int>) -> int = all["a"] ?? 0 + all["b"] ?? 0
+func f(all: Map<string, int>) -> int = 1 + all["b"] ?? 0
+func g(a: int?, b: int?) -> bool = a ?? 0 > b ?? 0
+func h(a: int?, b: int?) -> bool = a ?? 0 == b ?? 0
+func i(a: int?, b: int?) -> bool = a ?? b ?? 0 > 3 && true
+func j(a: int?, b: int) -> bool = b > 3 && a ?? 0 > 3
+>> type.mismatch 2:31 `0 > 3 || u.name`: `??` takes all of this as the other value, and not only `0`
+>>   fix (likely): replace `none` first: 2:22 `` -> `(`, 2:32 `` -> `)`, 2:40 `` -> `(`, 2:52 `` -> `)`
+>> type.mismatch 3:47 `0 > 3`: `??` takes all of this as the other value, and not only `0`
+>>   fix (likely): replace `none` first: 3:38 `` -> `(`, 3:48 `` -> `)`
+>> type.mismatch 4:52 `0 > 3`: `??` takes all of this as the other value, and not only `0`
+>>   fix (likely): replace `none` first: 4:43 `` -> `(`, 4:53 `` -> `)`
+>> type.mismatch 5:56 `"" != "" && all["b"]`: `??` takes all of this as the other value, and not only `""`
+>>   fix (likely): replace `none` first: 5:44 `` -> `(`, 5:58 `` -> `)`, 5:68 `` -> `(`, 5:82 `` -> `)`
+>> type.mismatch 6:52 `0 + all["b"]`: `??` takes all of this as the other value, and not only `0`
+>>   fix (likely): replace `none` first: 6:40 `` -> `(`, 6:53 `` -> `)`, 6:56 `` -> `(`, 6:69 `` -> `)`
+>> type.not_optional 7:40 `1 + all["b"]`: `??` takes all of this as the value that may be `none`, and not only `all["b"]`
+>>   fix (likely): replace `none` first: 7:44 `` -> `(`, 7:57 `` -> `)`
+>> type.mismatch 8:41 `0 > b`: `??` takes all of this as the other value, and not only `0`
+>>   fix (likely): replace `none` first: 8:36 `` -> `(`, 8:42 `` -> `)`, 8:45 `` -> `(`, 8:51 `` -> `)`
+>> type.mismatch 9:41 `0 == b`: `??` takes all of this as the other value, and not only `0`
+>>   fix (likely): replace `none` first: 9:36 `` -> `(`, 9:42 `` -> `)`, 9:46 `` -> `(`, 9:52 `` -> `)`
+>> type.mismatch 10:46 `0 > 3 && true`: `??` takes all of this as the other value, which is a `bool` and not an `int`
+>>   fix (certain): replace `none` first: 10:36 `` -> `(`, 10:47 `` -> `)`
+>> type.mismatch 11:49 `0 > 3`: `??` takes all of this as the other value, and not only `0`
+>>   fix (likely): replace `none` first: 11:44 `` -> `(`, 11:50 `` -> `)`
+
+## `??` behind something that is never `none`, in front of a comparison
+func a(u: int, b: int, c: int) { if u ?? b > c { print("a") } }
+func b(u: int, b: int, c: int) -> bool = u ?? b > c
+func c(u: int, b: int?) { let x = u ?? 0 > b ?? 1; print("$x") }
+>> type.not_optional 1:37 `u`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   fix (likely): remove the other value: 1:38 ` ?? b` -> ``
+>> type.not_optional 2:42 `u`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   fix (likely): remove the other value: 2:43 ` ?? b` -> ``
+>> type.not_optional 3:35 `u`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   fix (likely): remove the other value: 3:36 ` ?? 0` -> ``
+>> type.not_optional 3:40 `0 > b`: `??` takes all of this as the value that may be `none`, and not only `b`
+>>   fix (likely): replace `none` first: 3:44 `` -> `(`, 3:50 `` -> `)`
+
+## `??` that groups as it is meant
+func a(on: bool?, n: int) -> bool = on ?? n > 3
+func b(n: int?, m: int) -> int = n ?? m + 1
+func c(n: int?, m: int, text: string) -> int = n ?? m + text
+func d(n: int?, m: int) -> int = n ?? m + missing
+func e(n: int, m: int) -> int = n ?? m + 1
+>> type.operator 3:53 `m + text`: `+` doesn't work between an `int` and a `string`
+>>   note: other values go into a text with an interpolation: `"…${m}"`
+>> name.unknown 4:43 `missing`: there is no name `missing` here
+>> type.not_optional 5:33 `n`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   fix (likely): remove the other value: 5:33 `n ?? m + 1` -> `n`
+
+## branches behind `??` where the value is an optional itself
+func a(x: float??, y: float?, on: bool) -> bool {
+  let found = x ?? (if on { none } else { y.map(_ => 0.5) })
+  return if let value = found { value > 0.0 } else { false }
+}
+func b(x: float??, y: float??, on: bool) -> float?? = x ?? (if on { none } else { y })
+func c(x: float??, y: string?, on: bool) -> bool {
+  let found = x ?? (if on { none } else { y })
+  return found == none
+}
+>> type.mismatch 7:43 `y`: this is a `string?`, and a `float??` is expected
+
+## a function behind `??` that gives an optional of what is expected
+func some<T>(x: T?) -> T? = x
+func a(x: float?) -> float? = x ?? some(1)
+func b(x: float?) -> float = x ?? some(1)
+func c(x: float?) -> float? = x ?? some("a")
+>> type.optional 3:30 `x ?? some(1)`: this is a `float?`, which can be `none`, and a `float` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.mismatch 4:36 `some("a")`: this is a `string?`, and a `float` is expected

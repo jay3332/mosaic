@@ -1,5 +1,5 @@
-// Chapter 5, T-Or-Else: `a ?? b` has the type `float?` if `b` fits it, and here both branches do. The checker expects a `float??` in the
-// branches first, and `map` makes one.
+// Chapter 5, T-Or-Else: `a ?? b` has the type `float?` if `b` fits it, and here both branches do. The checker expected a `float??` in the
+// branches first, and `map` made one.
 
 func same<T>(x: T) -> T = x
 

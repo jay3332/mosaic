@@ -104,6 +104,7 @@ fn texts(shader: &'static Shader) -> Option<Rc<ShaderTexts>> {
     Some(Rc::new(ShaderTexts {
         glsl: [text(shader.vertex).into(), text(shader.fragment).into()],
         metal: text(shader.metal).into(),
+        spirv: Default::default(),
         runner: &mosaic_gpu::SHADERS,
     }))
 }
