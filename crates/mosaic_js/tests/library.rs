@@ -316,6 +316,12 @@ fn optional() {
 }
 
 #[test]
+fn regex() {
+    let source = include_str!(library!("regex.mos"));
+    check("regex", &Project::single("regex.mos", source));
+}
+
+#[test]
 fn json() {
     let source = include_str!(library!("json.mos"));
     check("json", &Project::single("json.mos", source));

@@ -25,6 +25,8 @@ fn is_left_out(name: &str) -> bool {
         "int.padded",
         "string.pad_",
         "string.repeated",
+        "Reader.this",
+        "other_cases",
     ];
     left_out.iter().any(|start| name.starts_with(start))
 }

@@ -178,6 +178,11 @@ fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
 }
 
+#[test]
+fn regex() {
+    check_functions("regex.mos", include_str!("library/regex.mos"), "");
+}
+
 const JSON: &str = r#"{"name":"a \"b\"\n","shapes":["dot",{"circle":{"radius":1.5}},{"pair":{"0":2,"1":"é"}}],"tags":{"x":1},"size":2}
 shapes.0.circle.radius: expected a number but found a text"#;
 
