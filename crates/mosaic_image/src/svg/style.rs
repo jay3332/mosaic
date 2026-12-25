@@ -123,7 +123,7 @@ impl<'a> Style<'a> {
             ..*self
         };
         for (name, value) in document.attributes(element) {
-            style.set(name, value);
+            style.set(name, value, self);
         }
         let tag = document.elements[element].name;
         let id = document.get(element, "id").unwrap_or("");
@@ -141,10 +141,10 @@ impl<'a> Style<'a> {
                 budget.spend(10 * count * u64::from(rule.count))?;
                 if rule.has_classes(class) {
                     budget.spend(TEXT * rule.properties.len() as u64)?;
-                    has_others |= style.set_all(rule.properties, important);
+                    has_others |= style.set_all(rule.properties, important, self);
                 }
             }
-            has_others |= style.set_all(own.unwrap_or(""), important);
+            has_others |= style.set_all(own.unwrap_or(""), important, self);
             if !has_others {
                 break;
             }
@@ -153,7 +153,7 @@ impl<'a> Style<'a> {
     }
 
     /// Changes the properties that are important, or the others. Returns whether there are others.
-    fn set_all(&mut self, text: &'a str, important: bool) -> bool {
+    fn set_all(&mut self, text: &'a str, important: bool, parent: &Style<'a>) -> bool {
         let mut has_others = false;
         for (name, value) in text
             .split(';')
@@ -161,7 +161,7 @@ impl<'a> Style<'a> {
         {
             let (value, mark) = value.split_once('!').unwrap_or((value, ""));
             if mark.is_empty() != important {
-                self.set(name.trim_ascii(), value);
+                self.set(name.trim_ascii(), value, parent);
             } else {
                 has_others = true;
             }
@@ -170,54 +170,66 @@ impl<'a> Style<'a> {
     }
 
     /// Changes a property. Ignores what is unknown or wrong.
-    fn set(&mut self, name: &str, value: &'a str) {
+    fn set(&mut self, name: &str, value: &'a str, parent: &Style<'a>) {
         let value = value.trim_ascii();
-        // What is taken over is already there.
-        if value == "inherit" {
-            return;
-        }
-        fn put<T>(property: &mut T, value: Option<T>) {
+        /// Reads the value, or takes over the one of the parent.
+        fn put<'a, T>(
+            property: &mut T,
+            parent: T,
+            value: &'a str,
+            read: impl FnOnce(&'a str) -> Option<T>,
+        ) {
+            let value = if value == "inherit" {
+                Some(parent)
+            } else {
+                read(value)
+            };
             if let Some(value) = value {
                 *property = value;
             }
         }
-        let number = || Scanner::new(value).number();
+        macro_rules! put {
+            ($property:ident, $read:expr) => {
+                put(&mut self.$property, parent.$property, value, $read)
+            };
+        }
+        let is_even_odd = |v: &str| Some(v == "evenodd");
+        let id = |v: &'a str| Some(url(v).map(|(id, _)| id));
         match name {
-            "color" => put(&mut self.color, color(value)),
-            "fill" => put(&mut self.fill, Paint::read(value)),
-            "fill-opacity" => put(&mut self.fill_opacity, fraction(value)),
-            "fill-rule" => self.fill_even_odd = value == "evenodd",
-            "clip-rule" => self.clip_even_odd = value == "evenodd",
-            "stroke" => put(&mut self.stroke, Paint::read(value)),
-            "stroke-opacity" => put(&mut self.stroke_opacity, fraction(value)),
-            "stroke-width" => put(&mut self.stroke_width, Length::read(value)),
-            "stroke-linejoin" => {
-                self.join = match value {
-                    "round" => Join::Round,
-                    "bevel" => Join::Bevel,
-                    _ => Join::Miter,
-                }
-            }
-            "stroke-linecap" => {
-                self.cap = match value {
-                    "round" => Cap::Round,
-                    "square" => Cap::Square,
-                    _ => Cap::Butt,
-                }
-            }
-            "stroke-miterlimit" => put(&mut self.miter, number()),
-            "stroke-dasharray" => self.dashes = value,
-            "stroke-dashoffset" => put(&mut self.dash_offset, Length::read(value)),
-            "visibility" => self.is_visible = value == "visible",
-            "display" => self.is_displayed = value != "none",
-            "opacity" => put(&mut self.opacity, fraction(value)),
-            "clip-path" => self.clip = url(value).map(|(id, _)| id),
-            "mask" => self.mask = url(value).map(|(id, _)| id),
-            "mask-type" => self.mask_uses_alpha = value == "alpha",
-            "transform" => self.transform = Some(value),
-            "overflow" => self.is_overflow_visible = matches!(value, "visible" | "auto"),
-            "stop-color" => put(&mut self.stop_color, Paint::read(value)),
-            "stop-opacity" => put(&mut self.stop_opacity, fraction(value)),
+            "color" => put!(color, color),
+            "fill" => put!(fill, Paint::read),
+            "fill-opacity" => put!(fill_opacity, fraction),
+            "fill-rule" => put!(fill_even_odd, is_even_odd),
+            "clip-rule" => put!(clip_even_odd, is_even_odd),
+            "stroke" => put!(stroke, Paint::read),
+            "stroke-opacity" => put!(stroke_opacity, fraction),
+            "stroke-width" => put!(stroke_width, Length::read),
+            "stroke-linejoin" => put!(join, |v| Some(match v {
+                "round" => Join::Round,
+                "bevel" => Join::Bevel,
+                _ => Join::Miter,
+            })),
+            "stroke-linecap" => put!(cap, |v| Some(match v {
+                "round" => Cap::Round,
+                "square" => Cap::Square,
+                _ => Cap::Butt,
+            })),
+            "stroke-miterlimit" => put!(miter, |v| Scanner::new(v).number()),
+            "stroke-dasharray" => put!(dashes, Some),
+            "stroke-dashoffset" => put!(dash_offset, Length::read),
+            "visibility" => put!(is_visible, |v| Some(v == "visible")),
+            "display" => put!(is_displayed, |v| Some(v != "none")),
+            "opacity" => put!(opacity, fraction),
+            "clip-path" => put!(clip, id),
+            "mask" => put!(mask, id),
+            "mask-type" => put!(mask_uses_alpha, |v| Some(v == "alpha")),
+            "transform" => put!(transform, |v| Some(Some(v))),
+            "overflow" => put!(is_overflow_visible, |v| Some(matches!(
+                v,
+                "visible" | "auto"
+            ))),
+            "stop-color" => put!(stop_color, Paint::read),
+            "stop-opacity" => put!(stop_opacity, fraction),
             _ => {}
         }
     }
@@ -343,7 +355,7 @@ mod tests {
         );
         let rules = read_rules(&sheet);
         let text = "<svg stroke-width='3'><rect class='b a' fill='white' opacity='1'/><rect id='i' class='a b'/>\
-                    <g class='a' style='fill:url(#x) tan;stroke : inherit; stroke-dasharray:1,2 3%'/></svg>";
+                    <g class='a' style='fill:url(#x) tan;stroke : inherit; stroke-dasharray:1,2 3%; opacity:1!important'/></svg>";
         let document = Document::read(text, false).unwrap();
         let base = Style {
             opacity: 0.1,
@@ -369,7 +381,7 @@ mod tests {
         );
         let style = root.of(&document, &rules, 3, budget).unwrap();
         assert_eq!(style.fill, Paint::Server("x", Some([210, 180, 140, 255])));
-        assert_eq!(style.stroke, Paint::Color([0, 0, 255, 255]));
+        assert_eq!((style.stroke, style.opacity), (Paint::None, 1.0));
         assert_eq!(
             read_lengths(style.dashes).collect::<Vec<_>>(),
             [Length::new(4.0)]

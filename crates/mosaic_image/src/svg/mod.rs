@@ -247,6 +247,22 @@ impl<'a> Painter<'a> {
         parent.of(self.document, self.rules, element, &mut self.budget)
     }
 
+    /// The style of an element that isn't drawn where it is, such as a clip path. It takes over properties from what is
+    /// around it in the file, not from what refers to it.
+    fn own_style(&mut self, element: usize) -> Result<Style<'a>, Error> {
+        let mut chain = vec![element];
+        while let Some(&last) = chain.last()
+            && last != 0
+        {
+            chain.push(self.document.elements[last].parent);
+        }
+        let root = Style::default();
+        chain
+            .into_iter()
+            .rev()
+            .try_fold(root, |parent, element| self.style(element, &parent))
+    }
+
     fn leave_out(&mut self, name: &str) {
         let name = NOT_DRAWN.iter().find(|n| **n == name);
         if let Some(name) = name.filter(|n| !self.left_out.contains(n)) {

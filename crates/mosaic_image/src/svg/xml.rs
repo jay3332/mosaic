@@ -14,6 +14,8 @@ pub(super) struct Element<'a> {
     pub name: &'a str,
     /// The index after the last element inside this one.
     pub end: usize,
+    /// The index of the element around this one. For the first one, that is itself.
+    pub parent: usize,
     attributes: Range<usize>,
 }
 
@@ -65,7 +67,8 @@ impl<'a> Document<'a> {
                     return Ok(document);
                 }
             } else {
-                let (is_empty, after) = document.read_element(rest)?;
+                let parent = open.last().copied().unwrap_or(0);
+                let (is_empty, after) = document.read_element(rest, parent)?;
                 rest = after;
                 if only_first || is_empty && open.is_empty() {
                     return Ok(document);
@@ -82,7 +85,7 @@ impl<'a> Document<'a> {
     }
 
     /// Reads from the name of an element to the end of its tag. Returns whether nothing can be in it, and the rest.
-    fn read_element(&mut self, text: &'a str) -> Result<(bool, &'a str), Error> {
+    fn read_element(&mut self, text: &'a str, parent: usize) -> Result<(bool, &'a str), Error> {
         const WRONG: Error = Error::Corrupt("the XML is wrong");
         let is_end = |c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/' | '=');
         let (name, mut rest) = text.split_at(text.find(is_end).ok_or(Error::Truncated)?);
@@ -120,6 +123,7 @@ impl<'a> Document<'a> {
         self.elements.push(Element {
             name,
             end,
+            parent,
             attributes: first..self.attributes.len(),
         });
         Ok((is_empty, rest))

@@ -21,7 +21,7 @@ impl<'a> Painter<'a> {
             && let Some(element) = self.find(id)
             && matches!(self.name(element), "linearGradient" | "radialGradient")
         {
-            return self.gradient(element, opacity, style, bounds, place);
+            return self.gradient(element, opacity, bounds, place);
         }
         Ok(style
             .solid(paint, opacity)
@@ -33,7 +33,6 @@ impl<'a> Painter<'a> {
         &mut self,
         element: usize,
         opacity: f32,
-        style: &Style<'a>,
         bounds: [f32; 4],
         place: Place<'_>,
     ) -> Result<Option<Source>, Error> {
@@ -44,7 +43,7 @@ impl<'a> Painter<'a> {
         {
             chain.push(next);
         }
-        let Some(stops) = self.stops(&chain, opacity, style)? else {
+        let Some(stops) = self.stops(&chain, opacity)? else {
             return Ok(None);
         };
         self.budget.spend(10_000)?;
@@ -52,12 +51,7 @@ impl<'a> Painter<'a> {
     }
 
     /// Places and colors of the first gradient that has any.
-    fn stops(
-        &mut self,
-        chain: &[usize],
-        opacity: f32,
-        style: &Style<'a>,
-    ) -> Result<Option<Vec<Stop>>, Error> {
+    fn stops(&mut self, chain: &[usize], opacity: f32) -> Result<Option<Vec<Stop>>, Error> {
         let document = self.document;
         let is_stop = |child: &usize| document.elements[*child].name == "stop";
         for &element in chain {
@@ -70,13 +64,14 @@ impl<'a> Painter<'a> {
             .copied()
             .find(|&e| document.children(e).any(|child| is_stop(&child)));
         let Some(owner) = owner else { return Ok(None) };
+        let style = self.own_style(owner)?;
         let mut stops: Vec<Stop> = Vec::new();
         for child in document.children(owner).filter(is_stop) {
             let place = document
                 .get(child, "offset")
                 .and_then(fraction)
                 .unwrap_or(0.0);
-            let stop = self.style(child, style)?;
+            let stop = self.style(child, &style)?;
             let Some(color) = stop.solid(stop.stop_color, stop.stop_opacity * opacity) else {
                 return Ok(None);
             };

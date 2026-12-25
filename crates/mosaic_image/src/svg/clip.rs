@@ -18,7 +18,7 @@ impl<'a> Painter<'a> {
         if place.depth > MAX_DEPTH {
             return Ok(Mask::default());
         }
-        let style = self.style(element, &Style::default())?;
+        let style = self.own_style(element)?;
         let mut place = place.transformed(Transform::IDENTITY);
         let mut own_clip = Mask::default();
         if let Some(clip) = self.find_kind(style.clip, "clipPath") {
@@ -153,7 +153,7 @@ impl<'a> Painter<'a> {
         place: Place<'_>,
     ) -> Result<Mask, Error> {
         let document = self.document;
-        let style = self.style(element, &Style::default())?;
+        let style = self.own_style(element)?;
         let is_relative = |name: &str, default: &str| {
             document.get(element, name).unwrap_or(default) == "objectBoundingBox"
         };

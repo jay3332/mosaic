@@ -248,3 +248,64 @@ fn long_strokes_look_like_short_ones() {
         assert!(a.abs_diff(b) < 8 || (1..255).contains(&a), "{i}: {a} {b}");
     }
 }
+
+/// Checks the colors at some places of a drawing with 100 x 100 pixels.
+fn check(file: &str, places: &[((usize, usize), [u8; 4])]) {
+    let pixels = decode(file.as_bytes(), Options::default()).unwrap();
+    for ((x, y), color) in places {
+        let pixel = pixels.data.as_chunks().0[y * 100 + x];
+        assert_eq!(pixel, *color, "at {x} {y} in {file}");
+    }
+}
+
+const NONE: [u8; 4] = [0; 4];
+const RED: [u8; 4] = [255, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+#[test]
+fn definitions_take_over_what_is_around_them() {
+    let ring = "M10 10H90V90H10zM30 30H70V70H30z";
+    let all = "d='M0 0h100v100H0z'";
+    let hole = [((20, 20), RED), ((50, 50), NONE)];
+    // Some programs set the rule for the whole file.
+    check(
+        &format!(
+            "<svg width='100' height='100' style='clip-rule:evenodd'>\
+             <clipPath id='c'><path d='{ring}'/></clipPath><path fill='red' clip-path='url(#c)' {all}/></svg>"
+        ),
+        &hole,
+    );
+    // Others set it for the group around a mask.
+    check(
+        &svg(
+            100,
+            &format!(
+                "<defs><path id='a' d='{ring}'/></defs><g fill-rule='evenodd'>\
+                 <mask id='m' fill='#fff'><use href='#a'/></mask><path fill='red' mask='url(#m)' {all}/></g>"
+            ),
+        ),
+        &hole,
+    );
+    check(
+        &svg(
+            100,
+            &format!(
+                "<linearGradient id='g' color='red'><stop stop-color='currentColor'/></linearGradient>\
+                 <path color='blue' fill='url(#g)' {all}/>"
+            ),
+        ),
+        &[((50, 50), RED)],
+    );
+}
+
+#[test]
+fn inherit_means_the_parent() {
+    check(
+        &svg(
+            100,
+            "<g fill='red'><path fill='blue' style='fill:inherit' d='M0 0h50v99H0z'/>\
+             <path style='fill:blue!important' d='M50 0h50v99H50z'/></g>",
+        ),
+        &[((20, 20), RED), ((70, 20), BLUE)],
+    );
+}
