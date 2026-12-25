@@ -15,7 +15,7 @@ On [the sixth machine](machine-6.md). What is decided for each part stands in [t
 - **Icons that mean "back" and "on" follow the line** (question 1 of [`library-3`](library-3.md#questions)): `.arrow_back`, `.arrow_forward`, `.chevron_back` and `.chevron_forward`. `IconData` has `mirrors: true` for that, also for own icons. The library no longer asks for the direction to choose an arrow, and eleven files of the examples use the new names where they mean "back". The documentation of `.arrow_left` and the other three says that they always point to their side, and `mosaic icons back` finds `.arrow_back` first.
 - **Lists say that several entries can be chosen** (question 3): a `.list_box`, a `.tree` or a `.table` where an entry says that it isn't `checked`, or two are. My rule in the report was too simple: the list of a `Combobox` marks its one chosen entry with `checked`, too, and leaves the others unset. On the web a `.table` doesn't say it, because ARIA doesn't allow it there.
 
-`MOS_INTERFACE` is 10 on this branch.
+`MOS_INTERFACE` is 12 on this branch, because `moments-2` takes 11.
 
 ## To go on
 
