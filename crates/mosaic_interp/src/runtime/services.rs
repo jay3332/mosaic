@@ -112,9 +112,8 @@ impl Runtime {
             How::Made => unreachable!("it is there"),
         };
         let instance = self.new_service(comp, level.hiding(hidden), window)?;
-        match &above {
-            Some(scope) => *instance.above.borrow_mut() = Rc::downgrade(scope),
-            None => {}
+        if let Some(scope) = &above {
+            *instance.above.borrow_mut() = Rc::downgrade(scope);
         }
         provided.is_making.set(true);
         let _ = provided.instance.set(instance.clone());

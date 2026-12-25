@@ -115,6 +115,14 @@ impl Scene {
 
     /// When something will be different without anything happening.
     fn next_frame(&self, host: &dyn Host) -> Option<f64> {
+        [motion::next(self), self.next_besides_motion(host)]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
+    }
+
+    /// The same as [`Frame::next`], but not because something moves. For tests, whose time only passes when they say so.
+    pub fn next_besides_motion(&self, host: &dyn Host) -> Option<f64> {
         let waiting = !self.is_settled()
             || !self.raised.is_empty()
             || !self.resized.is_empty()
@@ -123,7 +131,6 @@ impl Scene {
         [
             waiting.then_some(self.now),
             host.wake_at(),
-            motion::next(self),
             input::next(self),
             edit::next(self),
         ]

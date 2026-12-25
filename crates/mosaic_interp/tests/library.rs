@@ -392,6 +392,15 @@ fn views() {
 }
 
 #[test]
+fn moments() {
+    check(
+        "moments.mos",
+        include_str!("library/moments.mos"),
+        "gone\nsettled",
+    );
+}
+
+#[test]
 fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }
