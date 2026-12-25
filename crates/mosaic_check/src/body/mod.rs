@@ -20,6 +20,7 @@ mod flexible;
 mod func_value;
 mod held;
 mod here;
+mod hidden;
 mod infer;
 mod instance;
 mod items;

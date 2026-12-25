@@ -59,7 +59,14 @@ impl<'a> Body<'_, 'a> {
                     e.span,
                     "a task can only be named, awaited or left alone, not used as a value",
                 );
-                let diagnostic = if self.can_wait() {
+                let diagnostic = match called_by_name(e) {
+                    Some(name) => self.with_hidden(diagnostic, name),
+                    None => diagnostic,
+                };
+                let diagnostic = if !diagnostic.notes.is_empty() {
+                    // With `await`, a function that hides another one often calls itself for ever.
+                    diagnostic
+                } else if self.can_wait() {
                     self.with_await(diagnostic, e, result)
                 } else if let Some(word) = self.computed_word(e) {
                     diagnostic.fix(
@@ -682,6 +689,20 @@ fn unit_of(unit: Unit) -> (TyId, f64) {
 pub(super) fn dimension(ty: &Ty) -> Option<Dim> {
     match ty {
         Ty::Dim(dim) => Some(*dim),
+        _ => None,
+    }
+}
+
+/// The name in `login(name)`.
+fn called_by_name(e: &ast::Expr) -> Option<ast::Ident> {
+    let ast::ExprKind::Call(call) = &e.kind else {
+        return None;
+    };
+    match call.callee.kind {
+        ast::ExprKind::Name(name) => Some(ast::Ident {
+            name,
+            span: call.callee.span,
+        }),
         _ => None,
     }
 }

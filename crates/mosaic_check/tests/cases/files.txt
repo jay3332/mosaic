@@ -137,3 +137,34 @@ export const b = 1
 >>   fix (certain): remove the import: 1:1 `import one…` -> ``
 >> warning import.unused 2:16 `b`: nothing in this module uses `b`
 >>   fix (certain): remove `b` from the import: 2:14 `, b` -> ``
+
+## a member hides a function that is imported
+// file: main.mos
+import requests.{login}
+import requests.{logout as leave, area}
+service session {
+  state token = ""
+  async func login(name: string) -> Result<void, string> {
+    let question = login(name)
+    token = question
+    return .ok()
+  }
+  func leave() { token = leave("abc") }
+}
+struct Room {
+  func area() -> int = area(2)
+}
+// file: requests.mos
+export func login(name: string) -> string = name
+export func logout(name: string) -> string = name
+export func area(size: int) -> int = size * size
+>> async.task_value 6:20 `login(name)`: a task can only be named, awaited or left alone, not used as a value
+>>   note: here, `login` is the function of `session`, which hides the one from `requests`
+>>   fix (likely): call `requests.login`, with `import requests`: 1:16 `.{login}` -> ``, 6:20 `login` -> `requests.login`
+>> type.void 10:26 `leave("abc")`: `leave` doesn't give a value
+>> call.arguments 10:32 `"abc"`: `leave` takes no arguments, and is given 1
+>>   note: here, `leave` is the function of `session`, which hides the one from `requests`
+>>   fix (likely): call `requests.logout`, with `import requests`: 2:1 `` -> `import requests\n`, 10:26 `leave` -> `requests.logout`
+>> call.arguments 13:29 `2`: `area` takes no arguments, and is given 1
+>>   note: here, `area` is the function of `Room`, which hides the one from `requests`
+>>   fix (likely): call `requests.area`, with `import requests`: 2:1 `` -> `import requests\n`, 13:24 `area` -> `requests.area`

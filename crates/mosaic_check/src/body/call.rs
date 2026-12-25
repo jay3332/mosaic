@@ -20,8 +20,13 @@ use crate::syms::sym;
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
     pub(super) fn call(&mut self, e: &'a ast::Expr, call: &'a ast::Call, want: Want) -> Expr {
+        let marks = self.c.diagnostics.len();
         let (target, given) = self.call_head(call, e.span, want);
-        self.call_target(target, given, want)
+        let value = self.call_target(target, given, want);
+        if self.c.diagnostics.len() > marks {
+            self.call_of_hidden(call, e.span, marks);
+        }
+        value
     }
 
     /// What a call calls, and with what.
