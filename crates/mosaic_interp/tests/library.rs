@@ -343,7 +343,22 @@ fn services() {
 }
 
 /// What a service says when the program is over, whether it is opened again or not.
-const TESTS: &str = "over after 2\nover after 1\nover after 1";
+const TESTS: &str = "\
+over after 2
+over after 1
+over after 102
+over after 1
+one ends with 3 lines
+3 steps are over
+one ends with 0 lines
+0 steps are over
+one ends with 1 lines
+one ends with 0 lines
+1 steps are over
+one ends with 1 lines
+one ends with 0 lines
+two ends with 0 lines
+1 steps are over";
 
 #[test]
 fn stand_ins_and_restarts() {
@@ -511,7 +526,7 @@ export component App {
   state kinds: List<PointerKind> = []
   Column {
     Box(role: .button, label: "Go", focusable: true, on click(p) => kinds.push(p.kind)) { Text("Go") }
-    Text(kinds.map(kind => "$kind").join(" "))
+    Text(kinds.map(kind => kind.name).join(" "))
   }
 }
 "#,
