@@ -59,9 +59,12 @@ pub(super) fn type_of(form: &Form) -> Option<Retained<NSString>> {
 pub(super) fn form_of(name: &NSString) -> Option<Form> {
     let own = name.to_string();
     match &*own {
-        TEXT | "public.utf16-plain-text" | "public.utf16-external-plain-text" => {
-            return Some(Form::Text);
-        }
+        TEXT => return Some(Form::Text),
+        // The system gives the same as UTF-8.
+        #[cfg(target_os = "macos")]
+        "public.utf16-plain-text" | "public.utf16-external-plain-text" => return Some(Form::Text),
+        #[cfg(target_os = "ios")]
+        "public.plain-text" | "public.text" => return Some(Form::Text),
         HTML => return Some(Form::Html),
         PNG => return Some(Form::Png),
         #[cfg(target_os = "macos")]

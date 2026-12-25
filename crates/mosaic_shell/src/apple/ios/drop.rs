@@ -119,7 +119,10 @@ pub(super) fn receive(
         } else if is_text {
             load_text(provider, text, index, &arriving);
         } else {
-            load_file(provider, index, &arriving);
+            let arriving = arriving.clone();
+            load_file(provider, move |file| {
+                arriving.bring(index, file.map(Part::File))
+            });
         }
     }
 }
@@ -153,17 +156,15 @@ fn load_text(provider: &NSItemProvider, class: &AnyClass, index: usize, to: &Arc
         unsafe { msg_send_id![provider, loadObjectOfClass: class, completionHandler: &*done] };
 }
 
-/// Asks for a file, in the first form that is offered, which is the best.
-fn load_file(provider: &NSItemProvider, index: usize, to: &Arc<Arriving>) {
+/// Asks for a file, in the first form that is offered, which is the best. The answer comes on another thread, or `done` is just freed.
+pub(super) fn load_file(provider: &NSItemProvider, done: impl Fn(Option<PathBuf>) + 'static) {
     // SAFETY: a plain query.
     let kinds = unsafe { provider.registeredTypeIdentifiers() };
     let Some(kind) = kinds.first() else { return };
-    let to = to.clone();
     let done = RcBlock::new(move |url: *mut NSURL, _: *mut NSError| {
         // SAFETY: null, or an address that is valid during this call.
         let path = unsafe { url.as_ref().and_then(|url| url.path()) };
-        let file = path.and_then(|p| keep(Path::new(&p.to_string())));
-        to.bring(index, file.map(Part::File));
+        done(path.and_then(|p| keep(Path::new(&p.to_string()))));
     });
     // SAFETY: as above.
     unsafe { provider.loadFileRepresentationForTypeIdentifier_completionHandler(kind, &done) };

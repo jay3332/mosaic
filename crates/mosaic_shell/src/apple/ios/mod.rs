@@ -5,6 +5,7 @@
 
 mod dialog;
 mod drop;
+mod forms;
 pub(super) mod link;
 mod text;
 mod view;
@@ -35,6 +36,7 @@ use objc2_ui_kit::{
 use super::language;
 use super::run_loop::{Timer, Wake};
 use crate::app::App;
+use crate::clipboard::{Form, Offer};
 use crate::event::{Appearance, Event, Key, Notice, RequestId, WindowState, text_scale};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
@@ -488,6 +490,18 @@ impl State {
 
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
+
+pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
+    forms::offer(offers);
+}
+
+pub(crate) fn clipboard_forms(_: &mut dyn Backend, request: RequestId) {
+    forms::list(request);
+}
+
+pub(crate) fn read_clipboard_as(_: &mut dyn Backend, request: RequestId, form: Form) {
+    forms::read(request, form);
+}
 
 /// What the program asks for. What isn't here doesn't exist on these systems: sizes, positions, and the like are up to the user.
 pub(crate) struct Native(Rc<State>);

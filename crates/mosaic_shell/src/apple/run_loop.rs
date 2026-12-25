@@ -80,20 +80,46 @@ unsafe extern "C" {
         context: *mut c_void,
         work: extern "C-unwind" fn(*mut c_void),
     );
+    #[cfg(target_os = "ios")]
+    fn dispatch_time(when: u64, nanoseconds: i64) -> u64;
+    #[cfg(target_os = "ios")]
+    fn dispatch_after_f(
+        when: u64,
+        queue: *const c_void,
+        context: *mut c_void,
+        work: extern "C-unwind" fn(*mut c_void),
+    );
 }
 
 type Work = Box<dyn FnOnce() + Send>;
 
+extern "C-unwind" fn run(context: *mut c_void) {
+    // SAFETY: made below, and used only once.
+    let work = unsafe { Box::from_raw(context.cast::<Work>()) };
+    work();
+}
+
 /// Does something on the main thread, when it is free.
 pub(super) fn on_main(work: impl FnOnce() + Send + 'static) {
-    extern "C-unwind" fn run(context: *mut c_void) {
-        // SAFETY: made below, and used only once.
-        let work = unsafe { Box::from_raw(context.cast::<Work>()) };
-        work();
-    }
     let work: Box<Work> = Box::new(Box::new(work));
     // SAFETY: the queue exists as long as the process, and the function takes what it gets.
     unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(work).cast(), run) };
+}
+
+/// The same, after so many seconds.
+#[cfg(target_os = "ios")]
+pub(super) fn on_main_after(seconds: u32, work: impl FnOnce() + Send + 'static) {
+    let work: Box<Work> = Box::new(Box::new(work));
+    // SAFETY: as above.
+    unsafe {
+        let when = dispatch_time(0, i64::from(seconds) * 1_000_000_000);
+        dispatch_after_f(
+            when,
+            &raw const _dispatch_main_q,
+            Box::into_raw(work).cast(),
+            run,
+        );
+    }
 }
 
 /// Reaches the main thread from others. There is one for the program.
