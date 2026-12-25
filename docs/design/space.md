@@ -475,7 +475,7 @@ By themselves, hands stop at a tilt of -89 and 89deg, and at a zoom of 0.25 and 
 - It has the limits of `pixel`, and at first reads no pictures of its own. If it reads `time`, it is painted in every frame.
 - Whether one sees through it, `lit`, `both_sides` and its shadow are those of `material:`, which a card has to know before. A press hits the shape, whatever the function says.
 
-**Light.** `.studio`, `.sky(sun: float3)` and `.even(color)` light from all sides, and **each brings a lamp with soft shadows**. An `Environment` has `strength: 1`, `lamp: 1`, and `visible: false`, or it is seen behind everything. A `Light` is a `.sun`, a `.point(reach:)` or a `.spot(angle:, reach:)`. `reach` is the distance at which a white thing is white. `.point(reach: 9, fades: false)` is as strong everywhere, which a drawing of the planets needs.
+**Light.** `.studio`, `.sky(sun: float3)` and `.even(color)` light from all sides, and **each brings a lamp with soft shadows**. An `Environment` has `strength: 1` and `lamp: 1`, and with `visible: true` it is seen behind everything. A `Light` is a `.sun`, a `.point(reach:)` or a `.spot(angle:, reach:)`. `reach` is the distance at which a white thing is white. `.point(reach: 9, fades: false)` is as strong everywhere, which a drawing of the planets needs.
 
 **Models.** `asset("chair.glb")` is a `ModelData`. It has `clips` (each with its length), `materials` and `parts` by their names in the file, `size: float3` and `triangles`. The checker reads the file, so a broken one, or a name that isn't in it, is an error of the build. `await ModelData.read(bytes)` is for files that people bring, and gives a `Result` whose error has a `message`.
 
@@ -488,7 +488,7 @@ By themselves, hands stop at a tilt of -89 and 89deg, and at a zoom of 0.25 and 
 - Of [`Motions`](motion.md#1-a-motion-for-each-part), `place` moves `at`, angles, `scale` and `poses`, and for a scene its camera; `size` the numbers of a shape, and those that a `surface` reads; `color` those of a material, `colors`, the color of a light, and `strength` and `lamp`. All else of an environment changes at once, and `clip` is faded.
 - The camera goes around the shorter way, to the nearest 360deg. What it becomes while `camera_change` is handled is shown at once.
 - In `enter`, `exit` and `loop`, `rotate` is `turn`. Offsets in px, `shared` and `collapse` are errors at a thing. Once `loop` is built, a shape of the fifth program has `loop: Loop(rotate: [0deg, 360deg], motion: linear(60s))`.
-- With less motion and in tests, everything is at its end at once, clips stand at their beginning, and `time` is 0s.
+- With less motion, and in tests without `motion: true`, everything is at its end at once, clips stand at their beginning, and `time` is 0s.
 
 ## Events
 
@@ -505,7 +505,7 @@ By themselves, hands stop at a tilt of -89 and 89deg, and at a zoom of 0.25 and 
 
 `d.phase` and `d.pointer`, a `Drag`, are what flat views get.
 
-- `hover`, `key`, `focus`, `blur`, `appear`, `disappear`, `increment` and `decrement` are as always. `wheel`, `resize`, `drop`, `pointer_down` and the like, and gestures are for the scene.
+- `hover`, `key`, `focus`, `blur`, `appear`, `disappear`, `increment` and `decrement` are as always. `wheel`, `resize`, `drop`, `pointer_down` and the like, and gestures are for the scene. `when hovered { set material = … }` works as in flat views.
 - The nearest thing has an event first, then what is around it, the scene, and the views around that. A press that becomes a drag turns the scene and is no click.
 - Each thing with `on click` is a stop for Tab. A `Group` with `focus_group: .both` makes one stop of many, whose arrows go by place in the picture. The one that has the focus has a ring around the box of its picture.
 
@@ -534,7 +534,7 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 
 - **A picture belongs together with its pins, boxes and hits.** All of them change when a new picture is shown, and not before. Tests, `tree` and `render` wait for it.
 - In this order: each part gets the value of its motion, then the camera its place, from its middle and its distance, then pins their points. A distance moves by its logarithm. When `follow` changes, only the way from one thing to the other is animated, so the camera doesn't run after them. Its turn is made from its two angles, so looking straight down is no special case.
-- The picture covers the scene inside of its border, and things are fitted into the content box.
+- A picture covers the scene inside of its border, also under `pad`.
 - On the processor, `LOW` with about 300,000 pixels while something moves, then `MEDIUM`, with at most half of the threads. What never ends gets 10 pictures a second. 960 by 600 px take 71 to 166 ms with four threads (README). In tests always `MEDIUM`.
 - On a card, all scenes of a device share one canvas, which grows in steps of 256 px. One for each size would take 7.9 GB while somebody resizes a window (computed). A picture is freed a second after it went out of sight, and equal environments are kept once.
 - A mesh is kept once for each shape. Boxes without round edges, balls, cylinders and rods are one mesh with three scales, and small ones have fewer corners. 1,728 atoms of a crystal with a mesh for each length of a rod are 9,506 calls and 147 MB, and with one mesh 2 calls and 3.3 MB (tried).
@@ -577,9 +577,9 @@ After each one everything works. `mosaic_` is left out of the names of crates.
 | 2 | What the renderer lacks for 3 and 4. It can be built beside the first | `3d` | Its own tests |
 | 3 | The rest of the library with all messages, lights and motion, painted beside the program | `std`, `check`, `lsp`, `layout`, `space`, `scene`, `paint`, `interp`, `preview`, `tools`, `prove` | The page |
 | 4 | Hits, pins, hands, focus, screen readers, tests | `std`, `space`, `scene`, `interp`, `tools`, `play` | The chart and the game |
-| 5 | Models, clips, poses and parts | `3d`, `check`, `space`, `interp` | The product and the preview |
+| 5 | Models, clips, poses and parts | `std`, `3d`, `check`, `space`, `scene`, `interp` | The product and the preview |
 | 6 | The card. It can be built beside the fifth | `gpu`, `paint`, `space`, `scene` | All of these in a window at full speed |
-| 7 | Lines, then land, then `surface` | `3d`, `shader`, `check`, `interp` | The map |
+| 7 | Lines, then land, then `surface` | `std`, `3d`, `space`, `shader`, `check`, `interp` | The map |
 | 8 | Native programs and terminals | `rt`, `tui` | What the generators need |
 
 **`mosaic_c` needs** the values above as structs, a hit and a drag for `mos_event`, a call at the start of programs with a scene, and for each `surface` a pointer to the function, its two texts and its numbers, as for `pixel`. Native programs have no `pixel` yet, so until then a `surface` is an error of the build there. **`mosaic_js` needs** the renderer as WebAssembly, loaded when the first scene comes into sight (size not measured), one WebGL context for all scenes, elements for pins, moved with `transform`, and hidden ones for things with a name.
