@@ -171,6 +171,43 @@ for (const name of browsers) {
       await close();
     });
 
+    test('a phone shows the heading at once, and what can be pressed is large enough for a finger', async () => {
+      for (const path of PAGES) {
+        const { page, close } = await open(path, { viewport: { width: 390, height: 800 } });
+        const top = await page.locator('h1').evaluate(h => h.getBoundingClientRect().top);
+        assert.ok(top <= 130, `${path}: the heading begins after ${top}px`);
+        const small = await page.locator('.go,.top a,.top button,.foot a,.pages a,summary').evaluateAll(list => list.filter(e => e.checkVisibility() && e.getBoundingClientRect().height < 44).map(e => e.outerHTML.slice(0, 100)));
+        assert.deepEqual(small, [], path);
+        await close();
+      }
+    });
+
+    test('programs of the guide fit on a phone', async () => {
+      const { page, close } = await open('guide/lists', { viewport: { width: 390, height: 800 } });
+      const wide = await page.locator('pre').evaluateAll(list => list.filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent.slice(0, 60)));
+      assert.deepEqual(wide, []);
+      await close();
+    });
+
+    test('the menu of a phone leads to every part', async () => {
+      const { page, close } = await open('', { viewport: { width: 390, height: 800 }, javaScriptEnabled: false });
+      const link = page.getByRole('navigation', { name: 'Mosaic' }).getByRole('link', { name: 'Reference' });
+      assert.equal(await link.isVisible(), false);
+      await page.getByRole('button', { name: 'Menu' }).click();
+      await link.click();
+      await page.waitForURL(/reference\/$/);
+      await close();
+    });
+
+    test('a group of the reference opens', async () => {
+      const { page, close } = await open('reference/', { viewport: { width: 390, height: 800 } });
+      const link = page.locator('.groups').getByRole('link', { name: /^IconButton/ });
+      assert.equal(await link.isVisible(), false);
+      await page.locator('.groups summary', { hasText: 'Buttons' }).click();
+      await link.waitFor();
+      await close();
+    });
+
     test('a key press leads past the bar', async t => {
       if (name === 'webkit') return t.skip('Safari reaches links with Option and Tab');
       const { page, close } = await open('guide/state');

@@ -47,7 +47,7 @@ test('left behind: tasks and timers', async () => {
 });
 test('left behind: sizes, scrolls, wheel and drop', () => cycles(b => {
   const el = b._n = div('<p></p>');
-  el.style.overflow = 'auto', m.watchSize(b, el, () => {}, 2), m.watchSize(b, el, () => {}, 1), m.onScroll(el, () => {}), m.stickToEnd(el), m.onWheel(el, () => {}), m.onDrop(el, () => {}), m.mayClaim(el);
+  el.style.overflow = 'auto', m.watchSize(b, el, () => {}), m.watchSize(b, el, () => {}, 1), m.onScroll(el, () => {}), m.stickToEnd(el), m.onWheel(el, () => {}), m.onDrop(el, () => {}), m.mayClaim(el);
 }, { times: 1500, frame: 50 }));
 test('left behind: layers, with the focus in them', async () => {
   listen();

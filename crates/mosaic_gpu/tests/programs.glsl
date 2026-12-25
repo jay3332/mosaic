@@ -422,7 +422,7 @@ vec4 mo_load(uint n, ivec2 p) {
 }
 float mo_number(uint n, ivec2 p) { return mo_load(n, ivec2(p.x >> 2, p.y))[p.x & 3]; }
 vec3 mo_around(float v, float size, bool is_smooth) {
-  if (!is_smooth) {
+  if (is_smooth == false) {
     float one = floor(clamp(v * size, 0.0, size - 1.0));
     return vec3(one, one, 0.0);
   }
@@ -479,8 +479,8 @@ S1_Size make_S1_Size(float width_0, float height_1) {
   return r;
 }
 uint f0_Pictured_pixel(S0_Point at_l0, S1_Size size_l1) {
-  float x_l2 = (((at_l0.x_0 / size_l1.width_0) * 1.2) - 0.1);
-  float y_l3 = (((at_l0.y_1 / size_l1.height_1) * 1.2) - 0.1);
+  float x_l2 = (((at_l0.x_0 / size_l1.width_0) * 1.17) - 0.11);
+  float y_l3 = (((at_l0.y_1 / size_l1.height_1) * 1.17) - 0.11);
   bool is_smooth_l4 = (at_l0.x_0 < (size_l1.width_0 / 2.0));
   if (at_l0.y_1 < 20.0) {
     uint t1 = mo_picture(run.heights_i0, x_l2, (y_l3 * 3.0), is_smooth_l4);

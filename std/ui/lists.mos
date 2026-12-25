@@ -807,9 +807,7 @@ export component ListRow {
               when disabled { set color = color.text_muted.faded(50%) },
             ) {
               if let end = children { end }
-              if leads {
-                Icon(.chevron_forward, size: control.icon)
-              }
+              if leads { Icon(.chevron_forward, size: control.icon) }
             }
           }
         }

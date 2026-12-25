@@ -112,7 +112,7 @@ const g: int = .dot
 >>   note: the one that isn't given yet is `radius`
 >> type.unknown_member 6:17 `triangle`: `Shape` has no member `triangle`
 >> type.unknown 7:12 `dot`: nothing here says which type `.dot` belongs to
->>   note: write the type before it: `Direction.dot`
+>>   note: write the type before it, as in `Shape.dot`, `IconData.dot`
 >> type.unknown_implied 8:17 `dot`: `int` has nothing named `.dot`
 >>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
 
@@ -486,7 +486,7 @@ func f(w: px, n: int, p: Point) -> px {
 >>   fix (certain): call the function `min`: 11:10 `` -> `min(`, 11:11 `.min(` -> `, `
 
 ## members of a number, on a length
-func f(w: px, t: Duration) -> float {
+func f(w: px, h: px, t: Duration) -> deg {
   let whole = w.sqrt()
   let beats = (t * 2).truncate()
   print("$whole $beats")
@@ -498,7 +498,9 @@ func f(w: px, t: Duration) -> float {
 >> type.unknown_member 3:23 `truncate`: `Duration` has no member `truncate`
 >>   note: `truncate` is a function of a `float`, which a `Duration` gives divided by `1ms`
 >>   fix (likely): take its number of `ms`: 3:15 `` -> `(`, 3:22 `` -> ` / 1ms)`
->> name.unknown 5:10 `h`: there is no name `h` here
+>> type.unknown_member 5:12 `atan2`: `px` has no member `atan2`
+>>   note: `atan2` is a function of a `float`, which a `px` gives divided by `1px`
+>>   fix (likely): take its number of `px`: 5:10 `` -> `(`, 5:11 `` -> ` / 1px)`
 
 ## whole numbers of a length
 func f(w: px, t: Duration, x: fr) {
@@ -527,3 +529,79 @@ func main() {
 >>   fix (certain): remove the entry: 5:3 `plain["a"] = none` -> `plain.remove("a")`
 >> assign.target 7:3 `text[0]`: a part of a text isn't a place, so nothing can be assigned to it
 >>   note: a new text can be made of the parts that `slice(a, b)` gives, and assigned to all of it
+
+## a function without its parentheses in front of a member
+func digits(text: string) -> bool = text.chars.all(c => c.is_digit())
+func lines(text: string) -> int = text.lines.count
+func wrong(text: string) -> int = text.lines.size
+struct Item { name: string; run: () -> string }
+func ran(item: Item) -> string = item.run.trim()
+func needs_more(items: List<int>) -> int = items.filter.count
+>> type.unknown_member 1:48 `all`: `chars` is a function, and only what it gives has a member `all`
+>>   1:37 `text.chars`: this gives a `List<char>` when it is called
+>>   fix (certain): call it: `chars()`: 1:47 `` -> `()`
+>> type.unknown_member 2:46 `count`: `lines` is a function, and only what it gives has a member `count`
+>>   2:35 `text.lines`: this gives a `List<string>` when it is called
+>>   fix (certain): call it: `lines()`: 2:45 `` -> `()`
+>> type.unknown_member 3:46 `size`: `() -> List<string>` has no member `size`
+>>   note: `() -> List<string>` has no members
+>> type.unknown_member 5:43 `trim`: `run` is a function, and only what it gives has a member `trim`
+>>   5:34 `item.run`: this gives a `string` when it is called
+>>   fix (certain): call it: `run()`: 5:42 `` -> `()`
+>> type.unknown_member 6:57 `count`: `((int) -> bool) -> List<int>` has no member `count`
+>>   note: `((int) -> bool) -> List<int>` has no members
+
+## a short name where nothing says the type
+struct Level { size: int }
+extend Level { const loud = Level(size: 11) }
+enum Volume { case silent; case loud }
+enum Signal { case on; case off; case warm }
+component Page {
+  state levels = [(.loud, "a")]
+  let signs = [(.warm, "a")]
+  Column {
+    for (icon, word) in [(.wifi, "Wifi")] key word { Icon(icon, label: word) }
+    for (icon, word) in [(.nothing_like_it, "Wifi")] key word { Icon(icon, label: word) }
+    "${levels.count} ${signs.count}"
+  }
+}
+>> type.unknown 6:21 `loud`: nothing here says which type `.loud` belongs to
+>>   note: write the type before it, as in `Level.loud`, `Volume.loud`
+>> type.unknown 7:18 `warm`: nothing here says which type `.warm` belongs to
+>>   fix (likely): write `Signal.warm`: 7:17 `` -> `Signal`
+>> type.unknown 9:28 `wifi`: nothing here says which type `.wifi` belongs to
+>>   fix (likely): write `IconData.wifi`: 9:27 `` -> `IconData`
+>> type.unknown 10:28 `nothing_like_it`: nothing here says which type `.nothing_like_it` belongs to
+>>   note: no type here has a `.nothing_like_it`
+
+## names of icons
+component Page {
+  Row {
+    Icon(.bike, label: "Bikes")
+    Icon(.bicycle, label: "Bikes")
+    Icon(.wify, label: "Wifi")
+    Icon(.zebra_crossing, label: "Street")
+  }
+}
+>> type.unknown_implied 3:11 `bike`: `IconData` has nothing named `.bike`
+>>   note: `.person_cycling` was called `bike` before
+>>   fix (likely): use `.person_cycling`: 3:11 `bike` -> `person_cycling`
+>> type.unknown_implied 4:11 `bicycle`: `IconData` has nothing named `.bicycle`
+>>   fix (likely): use `.person_cycling`, which shows it: 4:11 `bicycle` -> `person_cycling`
+>> type.unknown_implied 5:11 `wify`: `IconData` has nothing named `.wify`
+>>   fix (likely): use `.wifi`: 5:11 `wify` -> `wifi`
+>> type.unknown_implied 6:11 `zebra_crossing`: `IconData` has nothing named `.zebra_crossing`
+>>   note: `mosaic icons zebra crossing` looks for icons by what they show or mean
+
+## words for several icons
+component Page {
+  Row {
+    Icon(.garbage, label: "Remove")
+    Icon(.delete, label: "Remove")
+    Icon(.picture, label: "Picture")
+  }
+}
+>> type.unknown_implied 3:11 `garbage`: `IconData` has nothing named `.garbage`
+>>   note: `mosaic icons garbage` looks for icons by what they show or mean
+>> type.unknown_implied 5:11 `picture`: `IconData` has nothing named `.picture`
+>>   note: for this there is `.image`, `.images`, `.image_down` or `.image_minus`; `mosaic icons picture` shows them all

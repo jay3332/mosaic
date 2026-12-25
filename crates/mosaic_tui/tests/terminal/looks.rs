@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Align, Anchor, EventId, LineStyle, NodeKind, PropId, TextAlign};
+use mosaic_abi::{Align, Anchor, Blend, EventId, LineStyle, NodeKind, PropId, TextAlign};
 use mosaic_scene::{
     Cap, Font, ImageRef, Input, Join, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect,
     Size, Stroke, Value,
@@ -902,4 +902,31 @@ fn chosen_in_few_colors() {
             assert_ne!(pen(0), pen(1), "{depth:?}");
         }
     }
+}
+
+/// A color in front of words that is combined with them, as for a title in two colors: it is seen in the letters where the page is
+/// dark, and nothing of it is beside them.
+#[test]
+fn a_color_combined_with_words() {
+    let look = DARK;
+    let (white, red) = (0xffff_ffff, 0xc020_20ff);
+    let over = |blend: Blend| {
+        let cover = boxed().size(160.0, 16.0).fill(red);
+        let cover = cover.p(PropId::Blend, Value::Enum(blend as u8));
+        boxed().with([text("Title").color(white), cover])
+    };
+    let page = [over(Blend::Darken), over(Blend::Lighten), text("Title")];
+    let world = World::show(20, 4, &look.window().with(page));
+    let screen = &world.terminal;
+    let pen = |x, y| screen.cell(x, y).pen.clone();
+    for y in 0..2 {
+        assert_eq!(screen.line(y), "Title");
+    }
+    assert_eq!(pen(0, 0).fg, Color::Rgb(0xc0_2020));
+    let page = pen(19, 2).bg;
+    for x in 0..20 {
+        assert_eq!(pen(x, 0).bg, page, "{x}");
+    }
+    assert_eq!(pen(0, 1).fg, Color::Rgb(0xff_ffff));
+    assert_eq!(pen(19, 1).bg, Color::Rgb(0xc0_2020));
 }

@@ -25,13 +25,15 @@ pub(super) struct Lowered {
     pub ir: Pattern,
     /// For questions about what it covers.
     pub pat: Pat,
+    /// A mistake in it was reported.
+    pub is_wrong: bool,
 }
 
 /// Names that a pattern has bound so far.
 pub(super) struct Names {
     role: Role,
     /// It is fine if the pattern doesn't match.
-    can_fail: bool,
+    pub(super) can_fail: bool,
     /// The whole pattern.
     whole: Span,
     bound: Vec<Bound>,
@@ -119,6 +121,7 @@ impl<'a> Body<'_, 'a> {
             bound: Vec::new(),
             first: None,
         };
+        let reported = self.c.diagnostics.len();
         let (ir, kind) = if opens {
             self.opened(p, ty, &mut names)
         } else {
@@ -127,6 +130,7 @@ impl<'a> Body<'_, 'a> {
         Lowered {
             ir,
             pat: Pat::new(p.span, kind),
+            is_wrong: self.c.diagnostics[reported..].iter().any(|d| d.is_error()),
         }
     }
 
@@ -612,11 +616,11 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn must_always_match(
         &mut self,
         p: &'a ast::Pattern,
-        pat: &Pat,
+        Lowered { pat, is_wrong, .. }: &Lowered,
         ty: TyId,
         is_let: bool,
     ) {
-        if self.c.always_matches(ty, pat) {
+        if *is_wrong || self.c.always_matches(ty, pat) {
             return;
         }
         let arm = patterns::Arm {

@@ -1,13 +1,15 @@
 //! Expressions, except for those with a file of their own.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
 
+use super::control::last_value;
 use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::ops::is_test;
 use super::{Body, Part, Want};
 use crate::comps::CodeRole;
+use crate::decl::Def;
 use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
@@ -28,15 +30,48 @@ impl<'a> Body<'_, 'a> {
         };
         self.c.diagnostics.retain(|d| !follows(d));
         self.c.pending_unused.retain(|p| !follows(&p.diagnostic));
-        self.report(
-            Diagnostic::error(
-                "type.missing_else",
-                e.span,
-                "without `else`, this `if` has no value when its condition is false",
-            )
-            .note("add `else { … }` with the value for that case"),
+        let diagnostic = Diagnostic::error(
+            "type.missing_else",
+            e.span,
+            "without `else`, this `if` has no value when its condition is false",
         );
+        self.report(if self.may_show_nothing(e) {
+            let edits = vec![
+                Edit {
+                    span: e.span.at_start(),
+                    text: "run(() => { ".into(),
+                },
+                Edit {
+                    span: e.span.at_end(),
+                    text: " })".into(),
+                },
+            ];
+            diagnostic
+                .note("a function that shows views needs no `else`")
+                .fix_edits(FixStatus::Likely, "show nothing then", edits)
+        } else {
+            diagnostic.note("add `else { … }` with the value for that case")
+        });
         self.error(e.span)
+    }
+
+    /// Whether an `if` gives a component, so that it can show nothing.
+    fn may_show_nothing(&self, e: &ast::Expr) -> bool {
+        let ast::ExprKind::If(choice) = &e.kind else {
+            return false;
+        };
+        let Some(ast::ExprKind::Call(call)) = last_value(&choice.then).map(|e| &e.kind) else {
+            return false;
+        };
+        let ast::ExprKind::Name(name) = call.callee.kind else {
+            return false;
+        };
+        let own = self.c.modules[self.env.module].names.get(&name);
+        let found = own.or_else(|| self.c.prelude.get(&name));
+        found.is_some_and(|entry| match entry.def {
+            Def::Other(id) => self.c.others[id].is_view(),
+            _ => false,
+        })
     }
 
     /// Makes sure that something has a value.
@@ -70,7 +105,7 @@ impl<'a> Body<'_, 'a> {
                     diagnostic
                 } else if self.can_wait() {
                     self.with_await(diagnostic, e, result)
-                } else if let Some(word) = self.computed_word(e) {
+                } else if let Some(word) = self.computed_word(e.span) {
                     diagnostic.fix(
                         FixStatus::Likely,
                         "load it with `async computed`",
@@ -91,16 +126,18 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The place before the word `computed`, if an expression is all of a computed value without a type.
-    fn computed_word(&self, e: &ast::Expr) -> Option<Span> {
+    pub(super) fn computed_word(&self, value: Span) -> Option<Span> {
         if self.role != Some(CodeRole::Computed) || self.frames.len() > 1 {
             return None;
         }
-        let text = &self.c.project.sources.file(e.span.file).text;
-        let start = text[..e.span.start as usize].rfind("computed ")?;
-        let between = &text[start + "computed ".len()..e.span.start as usize];
+        let text = &self.c.project.sources.file(value.file).text;
+        let start = text[..value.start as usize].rfind("computed ")?;
+        let between = &text[start + "computed ".len()..value.start as usize];
         let name = between.trim_end().strip_suffix('=')?.trim();
         let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');
-        is_name.then(|| Span::new(e.span.file, start as u32, start as u32))
+        let after = text[value.end as usize..].trim_start_matches(' ');
+        let is_all = after.is_empty() || after.starts_with(['\n', '\r', ';', '}', '/']);
+        (is_name && is_all).then(|| Span::new(value.file, start as u32, start as u32))
     }
 
     /// The text of a place, if it is short.
@@ -184,7 +221,7 @@ impl<'a> Body<'_, 'a> {
             K::Color(c) => constant(Const::Color(*c), TypeTable::COLOR),
             K::None => self.none(span, want),
             K::Str(parts) => self.string(parts, span),
-            K::Raw(text) => {
+            K::Raw(text) if matches!(text.kind, K::Str(_)) => {
                 self.c.notes.raw(text);
                 self.expr(text, want)
             }
@@ -240,6 +277,11 @@ impl<'a> Body<'_, 'a> {
             }
             K::Quantifier(q) => self.quantifier(q, span),
             K::Render(render) => self.render(render, span),
+            K::Raw(inner) => {
+                self.c.notes.raw(inner);
+                self.raw_belongs(e, inner);
+                self.expr(inner, want)
+            }
         }
     }
 
@@ -469,15 +511,21 @@ impl<'a> Body<'_, 'a> {
                             || self.c.has_error(part.ty)
                             || self.is_there_twice(&a, &b);
                         if !is_known {
-                            let message =
-                                format!("this is a `{b}`, and the values before it are a `{a}`");
-                            self.report(
-                                    Diagnostic::error("type.no_join", part.span, message)
-                                        .label(first, format!("a `{a}`"))
-                                        .note(
-                                            "if both fit one type, write that type where the value goes",
-                                        ),
-                                );
+                            let diagnostic = Diagnostic::error(
+                                "type.no_join",
+                                part.span,
+                                format!("this is a `{b}`, and the values before it are a `{a}`"),
+                            )
+                            .label(first, format!("a `{a}`"));
+                            self.report(match self.limit_of_size(parts) {
+                                Some((call, side, new)) => {
+                                    let title = format!("write `{side}: {new}`");
+                                    diagnostic.fix(FixStatus::Likely, title, call, new)
+                                }
+                                None => diagnostic.note(
+                                    "if both fit one type, write that type where the value goes",
+                                ),
+                            });
                         }
                         return TypeTable::ERROR;
                     }
@@ -775,7 +823,7 @@ pub(super) fn lacks_else(e: &ast::Expr) -> bool {
 }
 
 /// The name in `login(name)`.
-fn called_by_name(e: &ast::Expr) -> Option<ast::Ident> {
+pub(super) fn called_by_name(e: &ast::Expr) -> Option<ast::Ident> {
     let ast::ExprKind::Call(call) = &e.kind else {
         return None;
     };

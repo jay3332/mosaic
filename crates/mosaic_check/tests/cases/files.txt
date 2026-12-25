@@ -138,6 +138,104 @@ export const b = 1
 >> warning import.unused 2:16 `b`: nothing in this module uses `b`
 >>   fix (certain): remove `b` from the import: 2:14 `, b` -> ``
 
+## a template of another module
+// file: main.mos
+component Page { Column { Text("a", use Loud); Button("b", on click => {}, use Quiet); Text("c", use Hidden) } }
+
+// file: looks.mos
+export template Loud for Text { set color = color.accent }
+export template Quiet for Button { set opacity = 50% }
+template Hidden for Text { set color = color.accent }
+>> template.unknown 1:41 `Loud`: there is no template `Loud` for `Text`
+>>   note: the module `looks` exports it
+>>   fix (certain): import it from `looks`: 1:1 `` -> `import looks.{Loud}\n\n`
+>> template.unknown 1:102 `Hidden`: there is no template `Hidden` for `Text`
+>>   looks.mos:3:10 `Hidden`: declared here
+>>   note: the module `looks` has it, but doesn't `export` it
+
+## a service that is implemented in another module
+// file: main.mos
+import rates.{rates}
+app Main { route "/" => Home() }
+component Home {
+  consume rates
+  Button("a", on click => print("${rates.now()}"))
+}
+
+// file: rates.mos
+export service rates { func now() -> float }
+
+// file: fixed.mos
+import rates.{rates}
+export service FixedRates for rates { func now() -> float = 1.0 }
+>> service.missing 2:5 `Main`: `Home` needs the service `rates`, and nothing provides it
+>>   4:11 `rates`: it is needed here
+>>   rates.mos:1:16 `rates`: it has functions without a body, so it needs an implementation
+>>   fix (likely): provide `FixedRates` in the app: 1:21 `` -> `\nimport fixed.{FixedRates}`, 2:11 `` -> `\n  provide rates = FixedRates()\n `
+
+## a service whose implementation keeps to its module
+// file: main.mos
+import rates.{rates}
+app Main { route "/" => Home() }
+component Home {
+  consume rates
+  Button("a", on click => print("${rates.now()}"))
+}
+
+// file: rates.mos
+export service rates { func now() -> float }
+service FixedRates for rates { func now() -> float = 1.0 }
+>> service.missing 2:5 `Main`: `Home` needs the service `rates`, and nothing provides it
+>>   4:11 `rates`: it is needed here
+>>   rates.mos:1:16 `rates`: it has functions without a body, so it needs an implementation
+>>   note: `FixedRates` implements it, which the app could `provide` if its module exported both
+
+## a service that the app provides wrongly
+service rates { func now() -> float }
+app Main {
+  provide rates = 3
+  route "/" => Home()
+}
+component Home {
+  consume rates
+  Button("a", on click => print("${rates.now()}"))
+}
+>> service.not_a_service 3:19 `3`: `provide rates = …` takes an implementation of the service
+>>   note: `service Name for rates { … }` declares one, and `Name()` makes it
+
+## tokens of a theme in another module
+// file: main.mos
+app Main { route "/" => Home() }
+component Home { Box(width: tide.height) { "a" } }
+
+// file: tide.mos
+export theme Tide { tide { height = 3px } }
+>> theme.missing_token 1:5 `Main`: the app has the theme `Base`, which has no value for `tide.height`
+>>   2:34 `height`: it is used here
+>>   note: the theme `Tide` has a value
+>>   fix (likely): use the theme `Tide` for the app: 1:1 `` -> `import tide.{Tide}\n\n`, 1:11 `` -> ` theme = Tide `
+
+## tokens of a theme that keeps to its module
+// file: main.mos
+app Main { route "/" => Home() }
+component Home { Box(width: tide.height) { "a" } }
+
+// file: tide.mos
+theme Tide { tide { height = 3px } }
+>> theme.missing_token 1:5 `Main`: the app has the theme `Base`, which has no value for `tide.height`
+>>   2:34 `height`: it is used here
+>>   note: the theme `Tide` has a value
+
+## a folder instead of a module
+// file: main.mos
+import cards
+const a = 1
+
+// file: cards/row.mos
+export const b = 1
+>> import.unknown_module 1:8 `cards`: there is no module `cards`
+>>   note: `cards` is a folder with the modules `cards.row`
+
 ## a member hides a function that is imported
 // file: main.mos
 import requests.{login}
@@ -158,11 +256,9 @@ struct Room {
 export func login(name: string) -> string = name
 export func logout(name: string) -> string = name
 export func area(size: int) -> int = size * size
->> warning import.unused 1:18 `login`: nothing in this module uses `login`
->>   fix (certain): remove the import: 1:1 `import requests.{login}…` -> ``
->> async.forgotten 6:20 `login(name)`: `login` is `async`, and nothing says whether to wait for it
->>   fix (likely): wait until it has ended: 6:20 `` -> `await `
->>   fix (likely): let it run on its own: 6:20 `` -> `spawn `
+>> async.task_value 6:20 `login(name)`: a task can only be named, awaited or left alone, not used as a value
+>>   note: here, `login` is the function of `session`, which hides the one from `requests`
+>>   fix (likely): call `requests.login`, with `import requests`: 1:16 `.{login}` -> ``, 6:20 `login` -> `requests.login`
 >> type.void 10:26 `leave("abc")`: `leave` doesn't give a value
 >> call.arguments 10:32 `"abc"`: `leave` takes no arguments, and is given 1
 >>   note: here, `leave` is the function of `session`, which hides the one from `requests`
@@ -400,3 +496,33 @@ struct Track { title: string  func shown() -> string = describe() + twice() }
 extend Track: Told { func describe() -> string = title + long() }
 extend Track { func long() -> string = twice() + shown() }
 extend int: Told { func describe() -> string = "$self" + twice() }
+
+## a file alone may have any name
+// file: 1.mos
+export const a = 1
+
+## a file with others needs a name for imports
+// file: 1.mos
+export const a = 1
+// file: other.mos
+export const b = 1
+>> module.name 1.mos:1:1 ``: `1.mos` can't be imported, because `1` can't be the name of a module
+>>   note: names of modules start with a lower-case letter and have only letters, digits and `_`
+
+## `assert` in a function, and the unused value that it isn't
+func half(n: int) -> int {
+  assert n > 1
+  return n / 2
+}
+test "half" {
+  assert half(4) == 2
+  assert(half(4) == 2)
+}
+>> syntax.keyword 2:3 `assert`: `assert` belongs in a `spec`, where it is proved for every size and value
+>>   note: `panic("…")` stops the program with a message, and in a `test`, `expect` checks a condition.
+>> syntax.keyword 6:3 `assert`: `assert` is written `expect`
+>>   fix (certain): write `expect`: 6:3 `assert` -> `expect`
+>> syntax.keyword 7:3 `assert`: `assert` is written `expect`
+>>   fix (certain): write `expect`: 7:3 `assert` -> `expect`
+>> warning syntax.parens 7:9 `(`: the value of `expect` needs no parentheses
+>>   fix (certain): remove them: 7:9 `(` -> ` `, 7:22 `)` -> ``

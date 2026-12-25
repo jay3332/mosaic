@@ -198,7 +198,7 @@ impl<'a> Body<'_, 'a> {
             diagnostic.fixes.push(fix);
             return diagnostic;
         }
-        if let Some(id) = self.vector(x) {
+        if let Some(id) = self.vector(x).or_else(|| self.vector(y)) {
             return self.about_vectors(diagnostic, op, id, [(x, a), (y, b)]);
         }
         let place = self.c.text(a.span);
@@ -215,12 +215,16 @@ impl<'a> Body<'_, 'a> {
                     _ => format!("\"${{{value}}}\""),
                 },
             ),
-            (Ty::List(_), Ty::List(_)) if op == Op::Add && x == y && twice => diagnostic.fix(
-                FixStatus::Likely,
-                "use `concat`",
-                span,
-                format!("{place} = {place}.concat({value})"),
-            ),
+            (Ty::List(_), Ty::List(_)) if op == Op::Add && x == y => match &b.kind {
+                ast::ExprKind::List(items) if let [one] = &items[..] => {
+                    let new = format!("{place}.push({})", self.c.text(one.span));
+                    diagnostic.fix(FixStatus::Certain, "use `push`", span, new)
+                }
+                _ => {
+                    let new = format!("{place}.append({value})");
+                    diagnostic.fix(FixStatus::Certain, "use `append`", span, new)
+                }
+            },
             (Ty::List(item), _) if op == Op::Add && self.fits(y, item) => diagnostic.fix(
                 FixStatus::Likely,
                 "use `push`",

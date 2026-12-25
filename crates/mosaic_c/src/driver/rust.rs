@@ -147,6 +147,24 @@ pub(super) fn build(build: &Build, cache: &Cache) -> Result<Crate, Error> {
             "--manifest-path",
         ])
         .arg(folder.join("Cargo.toml"));
+    let hidden: Vec<String> = [
+        (std::env::home_dir(), "~"),
+        (std::env::var_os("CARGO_HOME").map(Into::into), "cargo"),
+        (Some(folder.clone()), "mosaic_foreign"),
+    ]
+    .into_iter()
+    .filter_map(|(place, name)| {
+        let place = place.filter(|place| place.components().count() > 1)?;
+        Some(quoted(&format!(
+            "--remap-path-prefix={}={name}",
+            place.display()
+        )))
+    })
+    .collect();
+    // Messages about mistakes have paths, and where somebody builds is nobody's business. Unlike the variable, this leaves flags of others in place.
+    command
+        .arg("--config")
+        .arg(format!("target.{target}.rustflags=[{}]", hidden.join(", ")));
     command
         .arg("--target-dir")
         .arg(folder.join("target"))

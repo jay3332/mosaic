@@ -397,10 +397,10 @@ impl Parser<'_> {
         );
     }
 
-    /// At `?`: true for `a ?: b`, and not in brackets, where `[a?: b]` is a map.
+    /// At `?`: true for `a ?: b`, and not for the key of a map, where `[a()?: b]` is an entry.
     #[inline]
     pub(super) fn at_elvis(&self) -> bool {
-        self.second_touches(T::Colon) && !self.ctx.free
+        self.second_touches(T::Colon) && !self.ctx.key
     }
 
     /// `a ?: b`, from Kotlin and PHP.

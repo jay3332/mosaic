@@ -90,6 +90,25 @@ const FULL_GLSL: [&str; 2] = [
      void main() { result = texture(t0, uv * u[0].z) * u[0].w; }",
 ];
 
+/// White if the third number is negative, also if it is a zero.
+const SIGN: Shader = Shader {
+    glsl: [
+        FULL_GLSL[0],
+        "out vec4 result;
+         void main() { result = vec4(floatBitsToInt(u[0].z) < 0); }",
+    ],
+    metal: &[SIGN_METAL],
+};
+
+const SIGN_METAL: &str = "
+     struct Out { float4 position [[position]]; };
+     vertex Out vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {
+         return { n.place(float2(i & 1, i >> 1) * n.u[0].xy) };
+     }
+     fragment float4 fragment_main(Out in [[stage_in]], constant Numbers& n [[buffer(0)]]) {
+         return float4(as_type<int>(n.u[0].z) < 0);
+     }";
+
 fn bytes(numbers: &[f32]) -> Vec<u8> {
     numbers.iter().flat_map(|n| n.to_ne_bytes()).collect()
 }
@@ -308,7 +327,12 @@ fn textures() {
             d.copy(Target::Texture(large), ALL, Target::Texture(copy), (0, 0));
             cover(d, copy, Target::Texture(shown), [size, size, 1.0, 0.125]);
             let pixels = d.read(Target::Texture(shown), ALL);
-            assert!(pixels.iter().all(|&p| p == 0xff40_80ff || p == 0xff3f_7fff));
+            // 63.75 and 127.5, which cards round in their own ways.
+            for p in pixels {
+                let [r, g, b, a] = p.to_le_bytes();
+                let is_right = r == 255 && matches!(g, 127 | 128) && matches!(b, 63 | 64);
+                assert!(is_right && a == 255, "{p:08x}");
+            }
             d.free_texture(large);
             d.free_texture(copy);
         }
@@ -779,6 +803,94 @@ fn impossible_textures_are_refused() {
             assert!(d.check().is_some_and(|p| p.contains("texture")), "{info:?}");
             assert!(!d.is_lost());
         }
+    })
+    .unwrap();
+}
+
+/// What a shader sees must not depend on what was drawn before.
+#[test]
+fn numbers_are_told_again_if_a_bit_is_different() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let shown = d.texture(&info(Format::Rgba8, 1));
+        let pipeline = d
+            .pipeline(&PipelineInfo {
+                shader: SIGN,
+                layouts: &[],
+                primitive: Primitive::Strip,
+                mix: Mix::Replace,
+                depth: Depth::Ignore,
+                cull: Cull::None,
+                format: Some(Format::Rgba8),
+                samples: 1,
+            })
+            .unwrap();
+        d.begin(&Pass {
+            target: Some(Target::Texture(shown)),
+            depth: None,
+            resolve: None,
+            load: Load::Clear([0.0; 4]),
+            area: ALL,
+        });
+        let numbers = [0.0, -0.0, 0.0, -1.0, 1.0, -0.0, f32::NAN, 1.0];
+        for (i, number) in numbers.into_iter().enumerate() {
+            d.draw(&Draw {
+                pipeline,
+                uniforms: &[[SIZE as f32, SIZE as f32, number, 0.0]],
+                textures: &[],
+                buffers: &[],
+                indices: None,
+                clip: IRect::new(i as i32, 0, 1, 1),
+                count: 4,
+                instances: 1,
+            });
+        }
+        d.end();
+        let is = d.read(Target::Texture(shown), IRect::new(0, 0, 8, 1));
+        let right = numbers.map(|n| if n.is_sign_negative() { u32::MAX } else { 0 });
+        assert_eq!(is, right);
+        d.free_texture(shown);
+        d.free_pipeline(pipeline);
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+/// A texture that was freed is nothing. Above all it isn't the window.
+#[test]
+fn what_is_gone_is_left_out() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let there = Target::Texture(d.texture(&info(Format::Rgba8, 1)));
+        let gone = d.texture(&info(Format::Rgba8, 1));
+        d.free_texture(gone);
+        for (target, color) in [
+            (there, [0.0, 1.0, 0.0, 1.0]),
+            (Target::Texture(gone), [1.0; 4]),
+        ] {
+            d.begin(&Pass {
+                target: Some(target),
+                depth: None,
+                resolve: None,
+                load: Load::Clear(color),
+                area: ALL,
+            });
+            d.end();
+        }
+        d.copy(Target::Texture(gone), ALL, there, (0, 0));
+        d.copy(there, ALL, Target::Texture(gone), (0, 0));
+        assert_eq!(
+            d.read(Target::Texture(gone), ALL),
+            [0; (SIZE * SIZE) as usize]
+        );
+        assert_eq!(d.read(there, ALL), [0xff00_ff00; (SIZE * SIZE) as usize]);
+        assert_eq!(d.check(), None);
     })
     .unwrap();
 }

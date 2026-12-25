@@ -121,7 +121,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `.conic` | `conic-gradient(from <angle> at <x> <y>, …)` |
 | `.layers` | several backgrounds, the first in front. A color that isn't the last is `linear-gradient(<color> 0 0)` |
 | `.picture` | `url(…) center/cover`, with `pictureAddress(…)` in a program with `image.pixels` |
-| `border` | `border: 1px solid #abc`; edges `border-top`, `border-bottom`, `border-inline-start`, `border-inline-end`. Styles `solid`, `dashed`, `dotted` |
+| `border` | `border: 1px solid #abc`; edges `border-block-width: <top> <bottom>`, `border-inline-width: <start> <end>`, and the same for `-color` and `-style`. Styles `solid`, `dashed`, `dotted` |
 | `radius` | `border-radius`; corners of a program that can be mirrored `border-start-start-radius` and so on |
 | `shadow` | `box-shadow: [inset] <x> <y> <blur> <spread> <color>, …` |
 | `opacity`, `blur` | `opacity`, `filter: blur()` |
@@ -152,7 +152,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `value_now`, `value_min`, `value_max` | `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, none of them when the first is 0 and the others are equal: nothing was given then. `setRange(el, now, min, max)` if one of them can change |
 | `value_text` | `aria-valuetext`. `value_text` of something without a number (a `combobox`, a `button`, an `img`) is added to `aria-label` after a comma |
 | `level` | the heading's element, or `aria-level` |
-| `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button`. An `option` or a `treeitem` does it with `setChosen(el, is)`, which also gives the list around it `aria-multiselectable` when an entry says that it isn't chosen, or two are |
+| `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button`. An `option` or a `treeitem` does it with `setChosen(el, is)`, which also gives the list around it `aria-multiselectable` while an entry says that it isn't chosen, or two are. What an entry says with a constant only counts once another one changes |
 | `selected` | `aria-selected`; `aria-current=page` on a link; `aria-current=true` where a role has neither |
 | `expanded` | `aria-expanded`, and `aria-haspopup` with the role of a layer that is attached to it |
 | `disabled` | `disabled` on `<button>`, `<input>`, `<textarea>`, `<fieldset>`; otherwise `aria-disabled=true` |

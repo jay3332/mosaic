@@ -375,7 +375,12 @@ export component Pagination {
         when disabled { set opacity = 50% },
       ) { Text("$page of $count", overflow: .clip) }
     }
-    IconButton(icon: .chevron_forward, label: "Next page", disabled: page >= count, on click => change(page + 1))
+    IconButton(
+      icon: .chevron_forward,
+      label: "Next page",
+      disabled: page >= count,
+      on click => change(page + 1),
+    )
   }
 
   /// So many numbers, always with the first, the last and the current one. 0 stands for those that are left out. Their count is the same for
@@ -1074,7 +1079,12 @@ export component PhotoViewer {
               align_self: .center,
               opacity: 100% * (1.0 - away),
             ) {
-              TurnButton(icon: .chevron_back, label: "Previous photo", disabled: at == 0, on click => go(at - 1))
+              TurnButton(
+                icon: .chevron_back,
+                label: "Previous photo",
+                disabled: at == 0,
+                on click => go(at - 1),
+              )
               TurnButton(
                 icon: .chevron_forward,
                 label: "Next photo",

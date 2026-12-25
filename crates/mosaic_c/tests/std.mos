@@ -304,6 +304,17 @@ func named_back(n: Spelled, names: json.Names) -> bool = json.decode<Spelled>(js
 func pascal_back(n: Spelled) -> bool = json.decode<Spelled>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
 /// Names of another kind than expected: what is said about them, and where.
 func named_wrong(n: Spelled, a: json.Names, b: json.Names) -> string = match json.decode<Spelled>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}"  case error(e) => "${e.message} ${e.path}" }
+enum Piece {
+  case heading(words: string, number: string = "", at: List<int> = [1, 2])
+  case line(string, int = 3)
+  case more(next: Piece = .line("last"), far: int? = 4)
+}
+/// Parts that aren't there have their defaults.
+func pieces_back(s: string, n: int) -> string {
+  let word = json.encode(s)
+  let text = "[{\"heading\":{\"words\":$word}},{\"heading\":{\"words\":$word,\"at\":[$n]}},{\"line\":{\"0\":$word}},{\"more\":{}},{\"more\":{\"next\":{\"more\":{\"far\":$n}},\"far\":null}}]"
+  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}"  case error(e) => "wrong ${e.path}" }
+}
 /// Two fields with one name in the text.
 struct Dated {
   at: Instant

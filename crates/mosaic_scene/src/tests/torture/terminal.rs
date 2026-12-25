@@ -4,6 +4,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::fmt::Debug;
 use std::hash::{Hash, Hasher};
 
+use mosaic_abi::Blend;
 use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_text::{Cells, FontDb};
 
@@ -260,12 +261,13 @@ impl Marks<'_> {
 impl CellPainter for Marks<'_> {
     fn layer(&mut self, _: u32) {}
 
-    fn open(&mut self, area: IRect, opacity: f32) {
+    fn open(&mut self, area: IRect, opacity: f32, blend: Blend) {
         self.groups.push(area);
         let area = area.intersect(&self.area);
         for y in area.top..area.bottom {
             for x in area.left..area.right {
-                self.to.at(x, y).push(("open", opacity.to_bits().into()));
+                let how = u64::from(opacity.to_bits()) << 8 | blend as u64;
+                self.to.at(x, y).push(("open", how));
             }
         }
     }
