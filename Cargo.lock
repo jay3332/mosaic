@@ -817,6 +817,7 @@ dependencies = [
  "mosaic_bundle",
  "mosaic_c",
  "mosaic_check",
+ "mosaic_font",
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_js",

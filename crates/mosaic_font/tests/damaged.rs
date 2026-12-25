@@ -114,7 +114,9 @@ fn nothing_breaks() {
         slowest = slowest.max((start.elapsed(), n));
     }
     println!("{used} of {files} can be used, the slowest took {slowest:?}");
-    let panics = PANICS.lock().unwrap();
+    // From here on, the usual hook says what is wrong.
+    drop(std::panic::take_hook());
+    let panics = PANICS.lock().unwrap().clone();
     assert!(panics.is_empty(), "{panics:#?}");
     assert!(used > files / 8);
     // Nobody waits for minutes, also not on a slow computer.

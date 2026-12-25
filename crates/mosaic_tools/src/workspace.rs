@@ -460,6 +460,7 @@ impl Workspace {
             places.push(package.folder.join("mosaic.toml"));
             places.push(package.source.clone());
             places.push(package.folder.join(LANGUAGES));
+            places.push(package.folder.join(mosaic_font::FOLDER));
         }
         places
     }

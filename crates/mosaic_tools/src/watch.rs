@@ -56,12 +56,14 @@ impl Watcher {
         }
     }
 
-    /// For the sources of a program: files with code or translations, `mosaic.toml`, and whatever is named itself.
+    /// For the sources of a program: files with code, translations or fonts, `mosaic.toml`, and whatever is named itself.
     pub fn for_sources(places: Vec<PathBuf>) -> Self {
         Self::new(places, |place| {
             let folder = place.parent().and_then(Path::file_name);
             let is_translation = folder.is_some_and(|name| name == LANGUAGES);
-            is_code_at(place) || is_translation && place.extension().is_some_and(|e| e == "toml")
+            is_code_at(place)
+                || is_translation && place.extension().is_some_and(|e| e == "toml")
+                || mosaic_font::is_font(place)
         })
     }
 

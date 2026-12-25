@@ -381,3 +381,159 @@ fn squeeze(data: &[u8]) -> Vec<u8> {
     _ = brotli::BrotliCompress(&mut &data[..], &mut out, &how);
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use mosaic_text::assets::{INTER, JETBRAINS_MONO};
+
+    use super::*;
+
+    /// A file with two fonts that share all tables but the names, as those with several languages do.
+    fn collection() -> (Vec<u8>, Tables<'static>, Vec<u8>) {
+        let font = Tables::read(JETBRAINS_MONO, 0).unwrap();
+        let mut names = font.get(b"name").unwrap().to_vec();
+        let at = names
+            .windows(2)
+            .rposition(|pair| pair == [0, b'M'])
+            .unwrap();
+        names[at + 1] = b'N';
+        let (glyf, widths) = streams_of(&font).unwrap();
+        let widths = widths.expect("the left ends are those of the outlines");
+        let mut list = Vec::new();
+        let mut all = Vec::new();
+        let mut put = |tag: &Tag, data: &[u8], changed: Option<&[u8]>| {
+            let is_outline = matches!(tag, b"glyf" | b"loca");
+            list.push(63 | u8::from(!is_outline && changed.is_some()) << 6);
+            list.extend(tag);
+            put_long(data.len(), &mut list);
+            if let Some(changed) = changed {
+                put_long(changed.len(), &mut list);
+            }
+            all.extend_from_slice(changed.unwrap_or(data));
+        };
+        for (tag, data) in &font.list {
+            let changed: Option<&[u8]> = match tag {
+                b"glyf" => Some(&glyf),
+                b"loca" => Some(&[]),
+                b"hmtx" => Some(&widths),
+                _ => None,
+            };
+            put(tag, data, changed);
+        }
+        put(b"name", &names, None);
+        let count = font.list.len();
+        let name = font
+            .list
+            .iter()
+            .position(|(tag, _)| tag == b"name")
+            .unwrap();
+        list.extend([0, 1, 0, 0, 2]);
+        for other in [name, count] {
+            list.push(count as u8);
+            list.extend(TRUETYPE.to_be_bytes());
+            list.extend((0..count).map(|at| if at == name { other } else { at } as u8));
+        }
+        let packed = squeeze(&all);
+        let mut out = START.to_vec();
+        out.extend(COLLECTION.to_be_bytes());
+        out.extend([0; 4]);
+        out.extend((count as u16 + 1).to_be_bytes());
+        out.extend([0; 6]);
+        out.extend((packed.len() as u32).to_be_bytes());
+        out.extend([0; 24]);
+        out.extend(list);
+        out.extend(packed);
+        (out, font, names)
+    }
+
+    #[test]
+    fn files_with_several_fonts() {
+        let (file, font, names) = collection();
+        let plain = unpack(&file).unwrap();
+        assert!(plain.len() < JETBRAINS_MONO.len() + 10_000);
+        for (index, name) in [(0, font.get(b"name").unwrap()), (1, &names)] {
+            let one = Tables::read(&plain, index).unwrap();
+            assert_eq!(one.get(b"name"), Some(name));
+            assert_eq!(one.get(b"hmtx"), font.get(b"hmtx"));
+            assert_eq!(streams_of(&one), streams_of(&font));
+        }
+        let data = mosaic_text::FontData::from(plain);
+        assert_eq!(mosaic_text::faces(&data).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn long_numbers() {
+        for number in [0, 1, 127, 128, 16_383, 16_384, u32::MAX as usize] {
+            let mut out = Vec::new();
+            put_long(number, &mut out);
+            assert_eq!(long(&mut Reader(&out)), Some(number));
+        }
+        assert_eq!(long(&mut Reader(&[0x80, 1])), None);
+        assert_eq!(long(&mut Reader(&[0xFF; 5])), None);
+        assert_eq!(long(&mut Reader(&[0x90, 0x80, 0x80, 0x80, 0])), None);
+    }
+
+    /// What is compressed can't be damaged from outside, so this goes around the compression.
+    #[test]
+    fn damaged_outlines() {
+        let mut state = 1_u64;
+        let mut below = |limit: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % limit as u64) as usize
+        };
+        let font = Tables::read(JETBRAINS_MONO, 0).unwrap();
+        let (streams, widths) = streams_of(&font).unwrap();
+        let widths = widths.unwrap();
+        for _ in 0..400 {
+            let mut data = streams.clone();
+            for _ in 0..1 + below(8) {
+                let reach = [40, 3_000, data.len()][below(3)];
+                data[below(reach)] = below(256) as u8;
+            }
+            data.truncate(data.len() - below(3) * below(data.len()) / 2);
+            if let Some(made) = from_streams(&data) {
+                let mut widths = widths.clone();
+                widths[0] = below(4) as u8;
+                full_widths(&widths, below(1_000), &made.left);
+                let count = made.left.len();
+                assert!(to_streams(&made.glyf, &made.loca, made.is_long, count).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn little_that_says_that_it_is_much() {
+        let packed = squeeze(&vec![0; 30 << 20]);
+        assert!(packed.len() < 1_000);
+        let mut file = START.to_vec();
+        file.extend(TRUETYPE.to_be_bytes());
+        file.extend([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+        file.extend((packed.len() as u32).to_be_bytes());
+        file.extend([0; 24]);
+        file.push(0);
+        let with = |len: usize| {
+            let mut file = file.clone();
+            put_long(len, &mut file);
+            file.extend(&packed);
+            unpack(&file)
+        };
+        assert!(with(30 << 20).is_ok());
+        assert!(matches!(with(1_000), Err(Wrong::Damaged)));
+        assert!(matches!(with(100 << 20), Err(Wrong::Damaged)));
+        assert!(matches!(with(3 << 30), Err(Wrong::TooLarge)));
+    }
+
+    #[test]
+    fn a_file_from_elsewhere() {
+        let file = include_bytes!("../../../assets/fonts/Inter.woff2");
+        let ours = unpack(file).unwrap();
+        let (ours, font) = (
+            Tables::read(&ours, 0).unwrap(),
+            Tables::read(INTER, 0).unwrap(),
+        );
+        assert_eq!(streams_of(&ours), streams_of(&font));
+        assert_eq!(ours.get(b"hmtx"), font.get(b"hmtx"));
+    }
+}

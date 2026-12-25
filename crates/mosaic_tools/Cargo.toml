@@ -12,6 +12,7 @@ mosaic_base.workspace = true
 mosaic_syntax.workspace = true
 mosaic_ir.workspace = true
 mosaic_check.workspace = true
+mosaic_font = { path = "../mosaic_font" }
 mosaic_locale = { workspace = true, features = ["files"] }
 mosaic_package.workspace = true
 mosaic_abi.workspace = true
