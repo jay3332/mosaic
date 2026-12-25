@@ -256,7 +256,8 @@ export enum Tracks {
   case list(List<Extent>)
 }
 
-/// A vector icon: paths on a square canvas.
+/// A vector icon: paths on a square canvas. The library has over 2,000, such as `.star`, and `import std.icons.all.{icons}` is a list of all
+/// of them, for a program that lets people choose one.
 export struct IconData {
   /// Name for tools.
   name: string
