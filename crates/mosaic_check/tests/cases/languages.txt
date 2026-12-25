@@ -227,6 +227,14 @@ app A { window Main { Shown() } }
 >> warning language.unused de.toml:3:1 `"Cancell"`: this text isn't in the program
 >>   5:10 `"Cancel"`: this one is nearly the same, and has no translation
 
+## a text that only the tests of the library have
+# file: main.mos
+export component Shown { "Cancel" }
+# file: languages/de.toml
+"Save" = "Sichern"
+"Cancel" = "Abbrechen"
+>> warning language.unused de.toml:1:1 `"Save"`: this text isn't in the program
+
 ## nothing is unused while the program has a mistake
 # file: main.mos
 component Shown {
