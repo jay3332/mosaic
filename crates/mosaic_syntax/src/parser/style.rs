@@ -213,9 +213,21 @@ impl Parser<'_> {
 
     fn theme_entry(&mut self, open: usize, outer: bool, out: &mut Vec<ThemeEntry>) {
         let docs = self.docs();
+        let first = self.nth(1);
+        let mut modifiers = Modifiers::default();
+        // A token or a group can be called `static`.
+        if !matches!(first, T::Eq | T::Colon | T::LBrace) {
+            modifiers = self.modifiers(modifiers);
+        }
         let next = self.nth_token(1);
         let same_line = !next.newline_before;
-        if self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon) {
+        let is_token = self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon);
+        let is_group = self.tok.kind.is_name() && next.kind == T::LBrace && same_line;
+        let is_use = self.at(T::Use) && same_line && next.kind.is_name();
+        if modifiers.start.is_some() && (is_token || is_group || is_use) {
+            self.odd_modifiers(false);
+        }
+        if is_token {
             if outer {
                 let diagnostic = Diagnostic::error(
                     "syntax.misplaced",
@@ -227,7 +239,7 @@ impl Parser<'_> {
             out.push(ThemeEntry::Token(self.theme_token(docs, open)));
             return;
         }
-        if self.tok.kind.is_name() && next.kind == T::LBrace && same_line {
+        if is_group {
             if !outer {
                 self.report(Diagnostic::error(
                     "syntax.misplaced",
@@ -244,7 +256,14 @@ impl Parser<'_> {
             out.push(ThemeEntry::Group(name, entries));
             return;
         }
-        if self.at(T::Use) && same_line && next.kind.is_name() {
+        if is_use {
+            if !outer {
+                self.report(Diagnostic::error(
+                    "syntax.misplaced",
+                    self.tok.span,
+                    "the templates of a theme are chosen directly in it, not in a group",
+                ));
+            }
             self.bump();
             let template = self.use_rest();
             let target = if self.expect(T::For) {
@@ -256,7 +275,7 @@ impl Parser<'_> {
             return;
         }
         self.member_words();
-        let modifiers = self.modifiers(Modifiers::default());
+        let modifiers = self.modifiers(modifiers);
         self.foreign_func_word();
         if self.at(T::Func) {
             if !outer {

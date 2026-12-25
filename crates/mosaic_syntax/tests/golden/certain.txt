@@ -438,3 +438,37 @@ const c = 1e308em
 2:40 error syntax.escape at `\u{0000041}`: the number of a character has at most 6 digits
 3:16 error syntax.unit at `em`: `em` is not a unit
     note: Units are `px fr deg ms s min h % x kb mb`.
+
+=== a kernel without parentheses, and modifiers in a theme
+kernel k -> int { reference = 1 }
+theme A {
+  async color { a = #ffffff }
+  static use X for Y
+  a { use X for Y }
+  pure b { mutating c = 1px }
+  static { static = 1px }
+  pure func f() -> int { 1 }
+}
+---
+1:9 error syntax.expected at ``: a kernel has parentheses, even without parameters
+    fix (Certain): add `()`
+3:3 error syntax.modifier at `async`: only functions can be `async`
+    fix (Certain): remove `async`
+4:3 error syntax.modifier at `static`: only functions can be `static`
+    fix (Certain): remove `static`
+5:7 error syntax.misplaced at `use`: the templates of a theme are chosen directly in it, not in a group
+6:3 error syntax.modifier at `pure`: only functions can be `pure`
+    fix (Certain): remove `pure`
+6:12 error syntax.modifier at `mutating`: only functions can be `mutating`
+    fix (Certain): remove `mutating`
+---
+kernel k() -> int { reference = 1 }
+theme A {
+  color { a = #ffffff }
+  use X for Y
+  a { use X for Y }
+  b { c = 1px }
+  static { static = 1px }
+  pure func f() -> int { 1 }
+}
+5:7 error syntax.misplaced at `use`: the templates of a theme are chosen directly in it, not in a group
