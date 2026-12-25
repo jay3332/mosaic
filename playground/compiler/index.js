@@ -115,6 +115,51 @@ const INTERFACE = 1;
  * @property {string | null} component The path of the component that is shown: `cards.row.Row`. `null` if it is the `app`.
  * @property {string[]} components Those of the program that can be shown.
  * @property {{ name: string, why: string }[]} lost States that begin again, because the changed text has no place for them.
+ * @property {Choices} [choices] What can be chosen. This and the rest are only there with `stage`.
+ * @property {boolean} [has_app] Whether there is an app, too.
+ * @property {{ service: string, by: string | null }[]} [stand_ins] What is played, and by whom. Without `by` nobody answers.
+ * @property {string[]} [left_out] Files with errors, which the component doesn't need.
+ * @property {{ name: string, why: string }[]} [wrong] Properties that couldn't have the value that was chosen.
+ */
+/**
+ * What a program is shown with. Only `component`, `dark` and `language` are for every program; the rest is for a page that lets somebody choose, and says `stage`.
+ * @typedef {object} Showing
+ * @property {string | null} [component] One of them, in place of the `app`. Without one it is the `app`, or else the component from before, or the last one. `null` is the `app`.
+ * @property {boolean} [dark]
+ * @property {number} [width]
+ * @property {number} [height]
+ * @property {number} [scale]
+ * @property {boolean} [reduced_motion]
+ * @property {string} [language]
+ * @property {boolean} [stage] Stand-ins play what isn't there, such as the network, and the answer says which, and what can be chosen.
+ * @property {any} [packages] What the language server says about them.
+ * @property {string} [theme]
+ * @property {string} [locale]
+ * @property {number} [text_scale]
+ * @property {Record<string, any>} [props]
+ * @property {Record<string, string>} [with] What plays a service.
+ */
+/**
+ * A property that can have another value.
+ * @typedef {object} Prop
+ * @property {string} name
+ * @property {string} type As in the language: `string?`.
+ * @property {'bool' | 'number' | 'text' | 'case' | 'json'} kind What it is chosen with.
+ * @property {string[]} [options] For a `case`.
+ * @property {any} [value] What it has now. Not there if JSON can't say it, as for a function.
+ * @property {boolean} [is_given]
+ * @property {boolean} [is_made_up] Nobody has said a value, and the component has none of its own.
+ */
+/** @typedef {{ themes: string[], languages: string[], props: Prop[], services: { name: string, by: string[] }[] }} Choices */
+/**
+ * A view in the text of the program.
+ * @typedef {object} View
+ * @property {string} file
+ * @property {number} line
+ * @property {number} column
+ * @property {number} from
+ * @property {number} to
+ * @property {[number, number, number, number]} area Where it is, in px: from the left, from the top, how wide and how high.
  */
 /**
  * What the module is.
@@ -230,11 +275,20 @@ export class Compiler {
   /**
    * Runs a program, or goes on with its changed text. Only `show.wasm` can do this, and `stage.js` does the rest.
    * @param {Files} files
-   * @param {{ component?: string, width?: number, height?: number, scale?: number, dark?: boolean, reduced_motion?: boolean, language?: string }} [options]
+   * @param {Showing} [options]
    * @returns {Promise<Shown | Problems | NotYet | undefined>}
    */
   show(files, options = {}) {
     return this.#ask({ do: 'show', files: list(files), ...options }, 'show');
+  }
+
+  /**
+   * The view at a place of the program that runs, or without one the view with the focus. `file` isn't there if there is none.
+   * @param {number} [x] @param {number} [y]
+   * @returns {Promise<{ ok: true } & Partial<View> | undefined>}
+   */
+  at(x, y) {
+    return this.#ask({ do: 'at', x, y }, 'at');
   }
 
   /**
