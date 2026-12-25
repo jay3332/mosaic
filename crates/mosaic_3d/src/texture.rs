@@ -55,10 +55,10 @@ impl Picture {
     /// If the file can't be decoded, or has more than 2^26 pixels: 8192 by 8192.
     #[cfg(feature = "gltf")]
     pub fn decode(file: &[u8]) -> Result<Self, Error> {
-        Self::decode_up_to(file, u64::MAX)
+        Self::decode_up_to(file, u64::MAX).map(Self::small_enough)
     }
 
-    /// The same if it has at most so many pixels.
+    /// The same if it has at most so many pixels, but with all of them.
     #[cfg(feature = "gltf")]
     pub(crate) fn decode_up_to(file: &[u8], most: u64) -> Result<Self, Error> {
         let options = mosaic_image::Options {
@@ -72,15 +72,20 @@ impl Picture {
             }
             e => Error::Unsupported(format!("a picture: {e}")),
         })?;
-        let mut picture = Self {
+        Ok(Self {
             width: raw.width,
             height: raw.height,
             pixels: raw.data.as_chunks().0.to_vec(),
-        };
-        while picture.width.max(picture.height) > Self::LARGEST {
-            picture = picture.halved();
+        })
+    }
+
+    /// Halved until it isn't too large.
+    #[cfg(feature = "gltf")]
+    pub(crate) fn small_enough(mut self) -> Self {
+        while self.width.max(self.height) > Self::LARGEST {
+            self = self.halved();
         }
-        Ok(picture)
+        self
     }
 
     /// Half as wide and high, with averages.

@@ -12,6 +12,10 @@ pub(super) type Result<T> = std::result::Result<T, Error>;
 /// All that a file may make a program keep in memory. Small files can say that the same bytes are to be used many times.
 pub(super) const MOST: usize = 1 << 30;
 
+/// How much of that may be needed only for a while, all of it together. A small file can say that the same numbers are to be
+/// read again and again, and that hardly anything comes of them. No file needs this whose numbers are read a few times.
+const PASSING: u64 = 4 << 30;
+
 /// The most names that an object can have. Looking for one goes through all of them, so files with many would take forever.
 const NAMES: usize = 256;
 
@@ -223,6 +227,8 @@ pub(super) struct Data<'a> {
     unpacked: Vec<Option<Vec<u8>>>,
     /// How many bytes may still be used.
     pub left: usize,
+    /// How many may still be given back.
+    pub passing: u64,
 }
 
 /// Where numbers are.
@@ -305,6 +311,7 @@ impl<'a> Data<'a> {
             buffers: Vec::new(),
             unpacked: Vec::new(),
             left: MOST,
+            passing: PASSING,
         };
         data.spend(used, 1)?;
         for (i, buffer) in list(json, "buffers").iter().enumerate() {
@@ -368,6 +375,20 @@ impl<'a> Data<'a> {
             }
             None => Err(Error::TooLarge("a model")),
         }
+    }
+
+    /// Counts that everything is gone again that was counted since so many bytes were left.
+    pub fn give_back(&mut self, left: usize) -> Result<()> {
+        self.pass(left - self.left)?;
+        self.left = left;
+        Ok(())
+    }
+
+    /// Counts bytes that are needed only for a while.
+    pub fn pass(&mut self, bytes: usize) -> Result<()> {
+        let rest = self.passing.checked_sub(bytes as u64);
+        self.passing = rest.ok_or(Error::TooLarge("a model"))?;
+        Ok(())
     }
 
     /// A part of a buffer, and the distance between items if it has one.

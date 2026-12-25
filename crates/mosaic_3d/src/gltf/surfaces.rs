@@ -142,7 +142,9 @@ impl Surfaces {
             return Err(Error::Damaged("a picture isn't there"));
         };
         // While it is decoded, it is there twice.
-        let picture = Arc::new(Picture::decode_up_to(file, data.left as u64 / 8)?);
+        let picture = Picture::decode_up_to(file, data.left as u64 / 8)?;
+        data.pass(picture.pixels.len() * 8)?;
+        let picture = Arc::new(picture.small_enough());
         data.spend(picture.pixels.len(), 4)?;
         self.pictures.insert(index, picture.clone());
         Ok(picture)
@@ -469,5 +471,31 @@ fn numbers_of(j: &Json) -> Material {
         plain,
         casts_shadow: true,
         textures: Textures::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Wide pictures are halved after they were decoded, so that little is kept of them, but each took its time.
+    #[test]
+    fn many_wide_pictures() {
+        let wide = mosaic_image::encode_png(&mosaic_image::Pixels {
+            width: 8192,
+            height: 2,
+            data: vec![255; 8192 * 2 * 4],
+        });
+        let json = Json::parse("{}").unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        data.passing = 8192 * 2 * 8 * 2;
+        let mut surfaces = Surfaces::new(&json);
+        surfaces.files = vec![wide.unwrap(); 3];
+        let mut read = |i| surfaces.picture(i, &mut data).map(|p| (p.width, p.height));
+        assert_eq!(read(0), Ok((4096, 1)));
+        assert_eq!(read(1), Ok((4096, 1)));
+        assert_eq!(read(2), Err(Error::TooLarge("a model")));
+        // Those that are there already cost nothing.
+        assert_eq!(read(1), Ok((4096, 1)));
     }
 }

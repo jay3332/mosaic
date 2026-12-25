@@ -391,7 +391,7 @@ impl Loader<'_> {
             self.data.spend(count, each)?;
             let mesh = Mesh::new(parts)?;
             // The lists that it was made from are gone.
-            self.data.left = left;
+            self.data.give_back(left)?;
             let (count, each) = mesh.keeps();
             self.data.spend(count, each)?;
             self.data.spend(mesh.indices().len(), 16)?;
@@ -575,5 +575,34 @@ impl Loader<'_> {
             name: text(j, "name").into(),
             channels,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Numbers that are read again and again count each time, also if hardly anything is made of them.
+    #[test]
+    fn the_same_numbers_again() {
+        let primitives = [r#"{"attributes":{"POSITION":0},"indices":1}"#; 10].join(",");
+        let json = format!(
+            r#"{{"accessors":[{{"componentType":5126,"type":"VEC3","count":1000}},{{"componentType":5125,"type":"SCALAR","count":3}}],
+            "meshes":[{{"primitives":[{primitives}]}}]}}"#
+        );
+        let json = Json::parse(&json).unwrap();
+        let read = |passing| {
+            let mut data = Data::new(&json, None, &mut |_| None, 0)?;
+            data.passing = passing;
+            let mut loader = Loader {
+                data,
+                surfaces: Surfaces::new(&json),
+                meshes: vec![None],
+            };
+            loader.mesh(0)
+        };
+        // Each time 12 kB for the positions, and a bit for the triangle.
+        assert_eq!(read(60_000), Err(Error::TooLarge("a model")));
+        assert_eq!(read(200_000), Ok(()));
     }
 }
