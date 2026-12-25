@@ -419,7 +419,10 @@ mod tests {
 
     #[test]
     fn texts_keep_every_letter() {
-        let all: String = (0..0x80).map(char::from).chain("é😀\u{2028}".chars()).collect();
+        let all: String = (0..0x80)
+            .map(char::from)
+            .chain("é😀\u{2028}".chars())
+            .collect();
         let mut out = String::new();
         write_text(&mut out, &all);
         assert!(out.starts_with(r#""\u0000\u0001"#), "{out}");

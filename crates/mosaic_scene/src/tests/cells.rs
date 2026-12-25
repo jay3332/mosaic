@@ -432,7 +432,10 @@ fn a_button_in_one_line_is_large_enough() {
     world.frame();
     let found = world.scene.problems(Checks::default());
     for kind in [ProblemKind::Small, ProblemKind::FocusRing] {
-        assert!(found.iter().any(|problem| problem.kind == kind), "{found:?}");
+        assert!(
+            found.iter().any(|problem| problem.kind == kind),
+            "{found:?}"
+        );
     }
 }
 
