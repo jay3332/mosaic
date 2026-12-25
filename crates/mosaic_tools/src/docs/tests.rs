@@ -402,7 +402,7 @@ fn a_component_has_everything_about_it() {
     assert!(page.starts_with("component Button\n"), "{page}");
     for part in [
         "busy: bool = false",
-        "Shows a spinner and ignores presses.",
+        "Shows a spinner in place of the icon",
         "on click()",
         "use Primary",
         "The main action of a screen.",
@@ -687,7 +687,10 @@ fn a_package_comes_before_the_library() {
         page.starts_with("component Button in small\nOur own button.\n"),
         "{page}"
     );
-    assert!(page.contains("Does something when pressed."), "{page}");
+    assert!(
+        page.contains("Does something when pressed, or leads somewhere."),
+        "{page}"
+    );
     assert_eq!(names(&library, "whale")[0], "Whale");
     assert_eq!(names(&library, "size of a whale")[0], "Button");
     assert!(library.named("Hidden").is_empty());
