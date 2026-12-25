@@ -67,6 +67,8 @@ export component App {
 
 ![A wavy line from left to right](waves.png)
 
+`cap: .round` rounds the ends of a line, and `join: .round` its corners, which are pointed otherwise. `dash: [6px, 4px]` makes dashes and gaps. Let `dash_offset` grow, and the dashes move along the line.
+
 For numbers over time you need none of this: there are `Chart`, `Sparkline` and `Donut`.
 
 ## Follow a finger
@@ -81,7 +83,7 @@ draw Lines(lines: List<List<Point>>, tint: Color) {
       for (i, point) in line.enumerated() {
         if i == 0 { path.move_to(point) } else { path.line_to(point) }
       }
-      canvas.stroke_path(path, Stroke(4px, tint, cap: .round))
+      canvas.stroke_path(path, Stroke(4px, tint, cap: .round, join: .round))
     }
   }
 }

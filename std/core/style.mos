@@ -400,6 +400,10 @@ export enum Cursor {
   case resize_horizontal
   /// Arrows up and down, as over the line between two rows.
   case resize_vertical
+  /// Arrows to the bottom left and top right, as over these corners of something that can be made larger.
+  case resize_diagonal_up
+  /// Arrows to the top left and bottom right, as over these corners.
+  case resize_diagonal_down
   /// A crossed circle: this can't be used now.
   case not_allowed
   /// Nothing can be done until something is finished. Rarely right: a `Spinner` shows what is waited for.

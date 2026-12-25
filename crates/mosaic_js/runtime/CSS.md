@@ -60,7 +60,7 @@ The first line that fits decides. The classes of css-mapping.md are the same wha
 | everything else | `<div>` |
 
 The other roles are attributes: `.text` nothing, `.image` `img`, `.text_field` `textbox` (nothing on `<input>`), `.search_field` `searchbox` (or `type=search`), `.radio_group` `radiogroup`, `.stepper` `spinbutton`, `.progress` `progressbar`, `.list_box` `listbox`, `.tree_item` `treeitem`,
-`.table_row` `row`, `.column_header` `columnheader`, `.tab_list` `tablist`, `.tab_panel` `tabpanel`, `.menu_bar` `menubar`, `.menu_item` `menuitem`, `.alert_dialog` `alertdialog`, `.banner` `banner`, `.footer` `contentinfo`, and the rest by their name. `<header>` and `<footer>` aren't used: what they mean depends on where they are.
+`.table_row` `row`, `.column_header` `columnheader`, `.tab_list` `tablist`, `.tab_panel` `tabpanel`, `.menu_bar` `menubar`, `.menu_item` `menuitem`, or `menuitemcheckbox` while `checked` isn't `.unset`, `.alert_dialog` `alertdialog`, `.banner` `banner`, `.footer` `contentinfo`, and the rest by their name. `<header>` and `<footer>` aren't used: what they mean depends on where they are.
 
 A role that needs a certain element around it (`row`, `option`, `tab`, …) keeps `role` even if that isn't there.
 
@@ -70,7 +70,7 @@ A `Text` can do without an element of its own if it is the only child of a `Box`
 
 | Kind | |
 |---|---|
-| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none`. Without it a picture covers, and browsers don't begin with that, so the sheet has `img{object-fit:cover}`. In a program with `image.pixels`, `n0 = showPicture(n0, source, label)` instead, because pixels are shown on a `<canvas>`, which takes the place of the `<img>` with its class and style. If the image is two elements, all of these are on the `<img>`, with corners as the view has them inside of its border |
+| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none`. Without it a picture covers, and browsers don't begin with that, so the sheet has `img{object-fit:cover}`. `align` → `object-position`, by the same table as `transform-origin`. In a program with `image.pixels`, `n0 = showPicture(n0, source, label)` instead, because pixels are shown on a `<canvas>`, which takes the place of the `<img>` with its class and style. If the image is two elements, all of these are on the `<img>`, with corners as the view has them inside of its border |
 | `Icon` | `<path d>` in something of the class `icon` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, which an `<svg>` in the view inherits, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. Give each different size a class with `--icon`, `width` and `height` |
 | `Column` with `lazy` | `eachLazy` |
 | `Scroll` | `on scroll` → `onScroll(n, f)`, `stick_to_end` → `stickToEnd(n)`, where `n` is *what scrolls*, the element with `Sy` or `Sx`, and not the view if that is another one. `overflow-anchor: none` on it: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself |
@@ -127,7 +127,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `opacity`, `blur` | `opacity`, `filter: blur()` |
 | `backdrop_blur` | `backdrop-filter: blur()`, also with `-webkit-` |
 | `clip` | `overflow: clip`. Not `hidden`, which can be scrolled by the browser |
-| `cursor` | `.arrow` `default`, `.resize_horizontal` `ew-resize`, `.resize_vertical` `ns-resize`, `.hidden` `none`, others by their name with `-`. `.auto` says nothing, so that the one of the view around counts. Where a value that is computed has to say so, it is `var(--no)`, a custom property that nobody sets |
+| `cursor` | `.arrow` `default`, `.resize_horizontal` `ew-resize`, `.resize_vertical` `ns-resize`, `.resize_diagonal_up` `nesw-resize`, `.resize_diagonal_down` `nwse-resize`, `.hidden` `none`, others by their name with `-`. `.auto` says nothing, so that the one of the view around counts. Where a value that is computed has to say so, it is `var(--no)`, a custom property that nobody sets |
 | `blend` | `mix-blend-mode`, with `plus-lighter` for `.plus` |
 | `scale`, `rotate` | `scale`, `rotate: 45deg`: the properties of these names and not `transform`, which belongs to enter, exit and moving |
 | `transform_origin` | two words: `top left` for `.top_start`, or `top right` under `[dir=rtl]` |

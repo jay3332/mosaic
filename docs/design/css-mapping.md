@@ -338,7 +338,7 @@ One element is enough for `.ellipsis` where one character more or less doesn't m
 The field inherits the padding and so covers all of the view, and a click anywhere in it places the caret. Without padding there is no margin. The border belongs to the view. A `<textarea>` is as high as its text, and scrolls when the view is lower.
 Where there is little room, a view with `area` gets lower, down to one line: `--line: calc(1lh + 18px)` with the frame, and at most `max_height`.
 
-**Image** is an `<img>`. It says how the picture fits into its box with `object-fit`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
+**Image** is an `<img>`. It says how the picture fits into its box with `object-fit`, and which part stays or where it stands with `object-position`, out of its `align`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
 
 **Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes. Some are two elements, see below.
 
