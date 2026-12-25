@@ -115,6 +115,12 @@ fn can_be_left_out(kind: TokenKind) -> bool {
     )
 }
 
+/// Whether two comments are the same, but for the columns of their lines and how these end.
+fn is_moved(a: &str, b: &str) -> bool {
+    let lines = |text| str::lines(text).map(str::trim_start);
+    lines(a).eq(lines(b))
+}
+
 /// A token, a comment, or a whole string with the values in it.
 #[derive(Clone, Copy)]
 struct Piece {
@@ -231,7 +237,7 @@ impl<'a> Pieces<'a> {
             && match kind {
                 // The lines and the values in it can move. What it says is compared with the tree.
                 Some(TokenKind::Str | TokenKind::StrStart) => true,
-                None => a == b || a.replace("\r\n", "\n") == b.replace("\r\n", "\n"),
+                None => is_moved(a, b),
                 // `0xFF` is written as `0xff`, and `#FFF` as `#fff`.
                 Some(TokenKind::Number | TokenKind::Color) => a.eq_ignore_ascii_case(b),
                 Some(_) => a == b,
