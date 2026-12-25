@@ -231,7 +231,8 @@ Event       = "event" <same-line> name "?"? <same-line> Params
 State       = "state" <same-line> name TypeNote? "=" Expr
 Computed    = ("async" <same-line>)? "computed" <same-line> name TypeNote? "=" Expr
 Consume     = "consume" <same-line> name ("," name)*
-Watch       = "watch" <value-follows> <head> Expr Needs? Block
+Watch       = "watch" <value-follows> <head> Guard Needs?
+                (Arrow | Block)
 Mount       = "mount" Needs? Block
 Semantics   = "semantics" <same-line> Args
 
@@ -368,7 +369,7 @@ func check(x: int, strict: bool) -> Result<void, string> = if strict {
 
 #note[For the same reason, a statement that begins with `.` after anything but `if`, `match`, `for`, `while` or `provide` must be written differently, for example with `return`, or with the name of the type in front.]
 
-An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler or a match arm; the formatter writes the second.
+An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler, a match arm or `watch`; the formatter writes the second.
 A block after `=>` is never a children block or a map.
 
 #error-rule("syntax.assignment")[An assignment is used where a value is needed, as in `if a = b { … }` or `x = y = z`.]
@@ -512,7 +513,7 @@ Guard       = Quantifier | Coalesce
 `else` belongs to the nearest `if` before it that has none.
 Arms need nothing between them, because `case` can't continue one.
 
-A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard is `done`, and `=>` begins the value of the arm.
+A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard is `done`, and `=>` begins the value of the arm. What `watch` watches is one too, so in `watch size => twice = size * 2` the value is `size`.
 
 #error-rule("syntax.arm")[A match has something other than `case` arms, or an arm has neither `=>` nor a block.]
 
@@ -551,7 +552,7 @@ ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
 
-#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`.]
+#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]
 #error-rule("syntax.mode")[`raw` or `bind` stands inside a value, as in `if a { raw 1px } else { 2px }`. It goes directly after the name of the argument or the `=` of `set`: `pad: raw if a { 1px } else { 2px }`.]
 #error-rule("syntax.missing_comma")[Two arguments, parameters or elements have no comma between them.]
 

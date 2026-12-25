@@ -114,7 +114,7 @@ component RoomRow {
 
 test "opens a conversation" {
   let clock = TestClock()
-  let view = render Main() at (1040px, 760px) with { chats: DemoChats(), clock }
+  let view = render Main() with { chats: DemoChats(), clock } at (1040px, 760px)
   expect view.text.contains("Choose a conversation")
   clock.advance(1s)
   view.find(.button, "Porto in May").click()
@@ -124,7 +124,7 @@ test "opens a conversation" {
 
 test "shows one thing at a time on a phone" {
   let clock = TestClock()
-  let view = render Main() at (390px, 800px) with { chats: DemoChats(), clock }
+  let view = render Main() with { chats: DemoChats(), clock } at (390px, 800px)
   clock.advance(1s)
   view.find(.button, "Ben Okafor").click()
   expect !view.has(.navigation, "Conversations")

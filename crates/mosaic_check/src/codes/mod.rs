@@ -11,6 +11,7 @@ mod effects;
 mod expressions;
 mod foreign;
 mod items;
+mod languages;
 mod packages;
 mod statements;
 mod style;
@@ -48,6 +49,7 @@ const AREAS: &[&[Entry]] = &[
     expressions::ENTRIES,
     foreign::ENTRIES,
     items::ENTRIES,
+    languages::ENTRIES,
     packages::ENTRIES,
     statements::ENTRIES,
     style::ENTRIES,

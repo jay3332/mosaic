@@ -1,10 +1,10 @@
 //! A first look at a program: who can give values to what, how large functions are, and which ones call each other.
 
-use mosaic_base::Idx;
+use mosaic_base::{BitSet, Idx};
 
 use crate::{
     BinaryOp, CellId, CellKind, CompId, CompKind, Component, Expr, ExprKind, Func, FuncBody,
-    FuncId, Handler, HandlerEvent, JsonOp, Program, Spec, Ty, TyId,
+    FuncId, Handler, HandlerEvent, JsonOp, Pattern, PatternVar, Program, Spec, Ty, TyId,
     effects::components,
     visit::{Visitor, each_expr, read},
 };
@@ -62,6 +62,9 @@ pub(super) struct Scan<'p> {
     pub open_captures: Vec<bool>,
     /// Components whose instances aren't all made by code that is looked at.
     open_comps: Vec<bool>,
+    /// The component being looked at, and cells that are names in patterns of its views.
+    comp: CompId,
+    named: Vec<BitSet>,
     types: OpenTypes,
     seen_types: Vec<bool>,
     /// By function: how often it is mentioned, and how many of those are direct calls, or only for tools.
@@ -80,6 +83,8 @@ impl<'p> Scan<'p> {
             open_funcs: vec![false; funcs],
             open_captures: vec![false; funcs],
             open_comps: program.comps.iter().map(|c| c.exported).collect(),
+            comp: CompId(0),
+            named: vec![BitSet::new(); program.comps.len()],
             types: OpenTypes {
                 structs: vec![false; program.structs.len()],
                 enums: vec![false; program.enums.len()],
@@ -123,6 +128,7 @@ impl<'p> Scan<'p> {
         match decl.cells[cell].kind {
             CellKind::Prop => self.open_comps[comp.index()],
             CellKind::State(_) | CellKind::Computed(_) | CellKind::Let(_) => false,
+            CellKind::Item | CellKind::Bound => !self.named[comp.index()].contains(cell.index()),
             _ => true,
         }
     }
@@ -130,7 +136,10 @@ impl<'p> Scan<'p> {
     fn walk(&mut self) {
         let program = self.program;
         program.funcs.iter().for_each(|f| self.func(f));
-        program.comps.iter().for_each(|c| self.component(c));
+        for (id, comp) in program.comps.iter_enumerated() {
+            self.comp = id;
+            self.component(comp);
+        }
         for s in &program.structs {
             s.fields
                 .iter()
@@ -160,6 +169,7 @@ impl<'p> Scan<'p> {
         for k in &program.kernels {
             open.extend([k.func, k.reference]);
             open.extend(k.impls.iter().map(|(_, func)| func));
+            open.extend(k.keep);
         }
         for test in &program.tests {
             open.push(test.func);
@@ -345,6 +355,14 @@ impl Visitor for Scan<'_> {
             _ => {}
         }
         read::walk_expr(self, e);
+    }
+
+    fn pattern(&mut self, pattern: &Pattern) {
+        // Views are the only ones that have cells in patterns.
+        if let Pattern::Bind(PatternVar::Cell(cell)) = pattern {
+            self.named[self.comp.index()].insert(cell.index());
+        }
+        read::walk_pattern(self, pattern);
     }
 
     fn handler(&mut self, handler: &Handler) {

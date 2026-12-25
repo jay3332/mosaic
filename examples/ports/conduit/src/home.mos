@@ -1,0 +1,98 @@
+//! The first screen: lists of articles, and the tags that are used most.
+
+import api.{load, tags}
+import article_list.{ArticleList}
+import models.{Cred, Shelf, Source, Token, Username}
+import page.{Page, app_name}
+import session.{session}
+import waiting.{Loaded}
+
+const per_page = 10
+
+/// The lists that one can choose from. The one of a tag exists while it is shown.
+func sources(cred: Cred?, current: Source) -> List<Source> {
+  var out: List<Source> = if cred == none { [.global] } else { [.yours, .global] }
+  if current is .tag { out.push(current) }
+  return out
+}
+
+func source_name(source: Source) -> string = match source {
+  case yours => "Your Feed"
+  case tag(name) => "#$name"
+  case _ => "Global Feed"
+}
+
+func first_shelf(cred: Cred?) -> Shelf = Shelf(if cred == none { .global } else { .yours })
+
+export component Home {
+  consume http
+  consume session
+  state shelf = first_shelf(session.cred)
+  async computed names = load(tags())
+  // Signed in or out in another window
+  watch session.cred { shelf = first_shelf(session.cred) }
+
+  Page(title: "Home", widest: 1040px) {
+    Column(gap: space.xs, align: .center, text_align: .center, pad_y: space.xl) {
+      Heading(app_name, level: 1, font: if self.width < 360px { font.title } else { font.display })
+      Text("A place to share your knowledge.", font: font.lead.slanted, color: color.text_muted)
+    }
+    let narrow = self.width < 820px
+    let popular = PopularTags(
+      names.value,
+      failed: names is .failed,
+      on retry => names.reload(),
+      on choose(tag) => shelf = Shelf(.tag(tag)),
+    )
+    if narrow { popular }
+    Row(align: .start, gap: space.group) {
+      Box(fill: true, min_width: 0px) {
+        Tabs(
+          label: "Feeds",
+          options: sources(session.cred, shelf.source),
+          name: source_name,
+          value: shelf.source,
+          on change(source) => shelf = Shelf(source),
+        ) {
+          ArticleList(shelf, per_page: per_page, on turn(page) => shelf.page = page)
+        }
+      }
+      if !narrow {
+        Box(width: 220px, pad_top: space.sm) { popular }
+      }
+    }
+  }
+}
+
+component PopularTags {
+  property names: List<string>?
+  property failed: bool
+  event choose(tag: string)
+  event retry()
+
+  Column(gap: space.md) {
+    Heading("Popular Tags", level: 2, font: font.label)
+    Loaded<List<string>>(
+      names,
+      failed: failed,
+      what: "tags",
+      rows: 3,
+      on retry => retry(),
+      view: tags => Flow(gap: space.sm) {
+        for tag in tags key tag {
+          Button(use Small, label: "Articles about $tag", on click => choose(tag)) {
+            Text("#$tag", overflow: .ellipsis)
+          }
+        }
+      },
+    )
+  }
+}
+
+test "the tab of a tag is only there while it is shown" {
+  let cred = Cred(Username("ana"), token: Token("t"))
+  expect sources(none, current: .global) == [.global]
+  expect sources(cred, current: .global) == [.yours, .global]
+  expect sources(cred, current: .tag("sea")) == [.yours, .global, .tag("sea")]
+  expect sources(cred, current: .tag("sea")).map(source_name) == ["Your Feed", "Global Feed", "#sea"]
+}

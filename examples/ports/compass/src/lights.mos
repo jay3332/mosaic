@@ -1,0 +1,35 @@
+//! The colors of the pictures of places, by the time of the day that they show.
+
+/// The colors of a picture, from the back to the front.
+export struct Light {
+  top: Color
+  middle: Color
+  bottom: Color
+  /// The sun or the moon.
+  sun: Color
+  far: Color
+  near: Color
+  front: Color
+  stars: bool = false
+}
+
+export const dawn: Light =
+  Light(#44549c, middle: #eea3a4, bottom: #ffe0b8, sun: #fff4d6, far: #a48bb4, near: #665590, front: #2f2850)
+export const noon: Light =
+  Light(#2a86c8, middle: #86cbea, bottom: #e6f6f1, sun: #ffffff, far: #8dbccd, near: #3c828a, front: #17464c)
+export const dusk: Light =
+  Light(#35195a, middle: #b3427c, bottom: #ffb072, sun: #ffe6ad, far: #96437c, near: #5c2662, front: #29113a)
+export const night: Light = Light(
+  #0a0f2e,
+  middle: #1f2e69,
+  bottom: #5568b0,
+  sun: #f1f2ff,
+  far: #33438a,
+  near: #1d275b,
+  front: #0b1130,
+  stars: true,
+)
+export const jade: Light =
+  Light(#0d5760, middle: #55ad92, bottom: #f6e7b0, sun: #fff8d8, far: #64a58c, near: #266d5d, front: #0d3a35)
+export const ember: Light =
+  Light(#7d2f45, middle: #e27d4e, bottom: #ffdca3, sun: #fff3cf, far: #d0744f, near: #994332, front: #521d24)

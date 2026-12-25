@@ -235,7 +235,48 @@ component Page {
 }
 >> warning name.unused 4:17 `k`: nothing uses the parameter `k`
 >>   fix (certain): use `_` where a value isn't needed: 4:17 `k` -> `_`
->> async.no_wait 4:22 `await`: `await` can only stand in code that can wait, such as an `async` function
+>> async.no_wait 4:22 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   fix (likely): write `save()`, it goes on by itself: 4:22 `await ` -> ``
+
+## waiting in a handler for keys that answers
+component Page {
+  consume storage
+  state text = ""
+  async func save() { storage.set("text", text) }
+  async func allowed() -> bool = await later()
+  async func later() -> bool = text != ""
+  Column {
+    Box(on key(k) {
+      if k.shortcut("s") {
+        spawn save()
+        return true
+      }
+      return false
+    }) { "a" }
+    Box(on key(k) {
+      if k.shortcut("s") { await (save()); return true }
+    }) { "b" }
+    Box(on key(k) {
+      if k.is(.enter) { return await allowed() }
+    }) { "c" }
+    Box(on key(k) {
+      if k.is(.enter) { let task = spawn allowed(); return true }
+    }) { "d" }
+    Box(on key(k) {
+      if k.is(.enter) { run(() => { await save() }); return true }
+    }) { "e" }
+  }
+}
+>> async.no_wait 10:9 `spawn`: a `key` handler answers at once and waits for nothing, so it has no use for `spawn`
+>>   fix (certain): write `save()`, it goes on by itself: 10:9 `spawn ` -> ``
+>> async.no_wait 16:28 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   fix (likely): write `(save())`, it goes on by itself: 16:28 `await ` -> ``
+>> async.no_wait 19:32 `await`: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+>> async.no_wait 22:36 `spawn`: a `key` handler answers at once and waits for nothing, so it has no use for `spawn`
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+>> async.no_wait 25:37 `await`: `await` can only stand in an `async` lambda, and this one isn't `async`
+>>   note: only a function that takes an `async` one waits for it, as `map_async` does for the items of a list
 
 ## answers of handlers for keys that get lost
 enum Mode { case calm; case busy }

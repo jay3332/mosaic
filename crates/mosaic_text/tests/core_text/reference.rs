@@ -264,6 +264,23 @@ pub fn table(font: &CTFont, tag: &[u8; 4]) -> Vec<u8> {
         .unwrap_or_default()
 }
 
+/// In px.
+pub fn size(font: &CTFont) -> f32 {
+    // SAFETY: there is nothing to keep to.
+    unsafe { font.size() as f32 }
+}
+
+/// How wide the font itself says that a glyph is, in em.
+pub fn natural_width(font: &CTFont, glyph: u32) -> f32 {
+    let short = |table: &[u8], at: usize| {
+        let bytes = table.get(at..at + 2).unwrap_or(&[0; 2]);
+        f32::from(u16::from_be_bytes([bytes[0], bytes[1]]))
+    };
+    let count = short(&table(font, b"hhea"), 34) as usize;
+    let at = (glyph as usize).min(count.max(1) - 1) * 4;
+    short(&table(font, b"hmtx"), at) / short(&table(font, b"head"), 18)
+}
+
 /// Ascent, descent, gap, height of x and of capital letters.
 pub fn metrics(font: &CTFont) -> [f32; 5] {
     // SAFETY: there is nothing to keep to.

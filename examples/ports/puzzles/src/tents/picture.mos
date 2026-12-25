@@ -1,0 +1,107 @@
+//! How Tents is painted.
+
+import tents.errors.{Mistakes}
+import tents.squares.{Grid, Square}
+
+export draw Camp(
+  grid: Grid,
+  squares: List<Square>,
+  mistakes: Mistakes,
+  numbers: List<int>,
+  cursor: (int, int)?,
+  hides_things: bool,
+) {
+  func paint(canvas: Canvas, size: Size) {
+    let tile = size.width / (grid.w + 2)
+    let line = max(1px, tile / 40)
+    let area = Rect(x: tile / 2, y: tile / 2, width: tile * grid.w, height: tile * grid.h)
+    canvas.fill_rect(area.inset(-line), tents.line, radius: tile / 10)
+    for (at, square) in squares.enumerated() {
+      let x = tile / 2 + tile * (at % grid.w)
+      let y = tile / 2 + tile * (at / grid.w)
+      canvas.fill_rect(
+        Rect(x: x, y: y, width: tile, height: tile).inset(line / 2),
+        if square == .blank { tents.blank } else { tents.grass },
+        radius: tile / 14,
+      )
+      if hides_things { continue }
+      canvas.save()
+      canvas.translate(Point(x, y))
+      let is_wrong = mistakes.squares[at]
+      if square == .tree { tree(canvas, tile, is_wrong) }
+      if square == .tent { tent(canvas, tile, is_wrong) }
+      canvas.restore()
+    }
+    if let (x, y) = cursor {
+      let square = Rect(x: tile / 2 + tile * x, y: tile / 2 + tile * y, width: tile, height: tile)
+      canvas.stroke_rect(
+        square.inset(tile / 11),
+        Stroke(width: max(2px, tile / 14), color: color.focus),
+        radius: tile / 6,
+      )
+    }
+    for (x, y) in mistakes.touching {
+      warning(canvas, Point(tile / 2 * (x + 1), tile / 2 * (y + 1)), tile)
+    }
+    let font = font.heading.with(size: tile * 0.46, weight: 600)
+    for (i, number) in numbers.enumerated() {
+      let at = if i < grid.w {
+        Point(tile * (i + 1), tile * grid.h + tile * 1.14)
+      } else {
+        Point(tile * grid.w + tile, tile * (i - grid.w) + tile * 1.16)
+      }
+      let ink = if mistakes.numbers[i] { color.text_danger } else { color.text }
+      canvas.text("$number", at: at, font: font, color: ink, align: .center)
+    }
+  }
+
+  func tree(canvas: Canvas, tile: px, is_wrong: bool) {
+    let leaf = if is_wrong { color.danger } else { tents.leaf }
+    canvas.fill_rect(
+      Rect(x: tile * 0.44, y: tile * 0.5, width: tile * 0.12, height: tile * 0.38),
+      tents.trunk,
+      radius: tile * 0.03,
+    )
+    for (x, y, radius) in [
+      (0.5, 0.4, 0.25),
+      (0.7, 0.27, 0.14),
+      (0.3, 0.27, 0.14),
+      (0.74, 0.47, 0.13),
+      (0.26, 0.47, 0.13),
+    ] {
+      canvas.fill_circle(Point(tile * x, tile * y), tile * radius, leaf)
+    }
+  }
+
+  func tent(canvas: Canvas, tile: px, is_wrong: bool) {
+    let shape = (points: List<(float, float)>) => {
+      var path = Path()
+      for (i, p) in points.enumerated() {
+        let point = Point(tile * p.0, tile * p.1)
+        if i == 0 { path.move_to(point) } else { path.line_to(point) }
+      }
+      path.close()
+      return path
+    }
+    let cloth = if is_wrong { color.danger } else { tents.cloth }
+    canvas.fill_path(shape([(0.5, 0.17), (0.86, 0.83), (0.14, 0.83)]), cloth)
+    // The door.
+    canvas.fill_path(
+      shape([(0.5, 0.42), (0.65, 0.83), (0.35, 0.83)]),
+      if is_wrong { color.danger_soft } else { tents.shade },
+    )
+  }
+
+  /// A sign between two tents that touch.
+  func warning(canvas: Canvas, at: Point, tile: px) {
+    let radius = tile * 0.27
+    canvas.fill_circle(at, radius + tile * 0.03, color.surface)
+    canvas.fill_circle(at, radius, color.danger)
+    canvas.line(
+      Point(at.x, at.y - radius * 0.55),
+      Point(at.x, at.y + radius * 0.1),
+      Stroke(width: radius * 0.24, color: color.on_danger, cap: .round),
+    )
+    canvas.fill_circle(Point(at.x, at.y + radius * 0.52), radius * 0.15, color.on_danger)
+  }
+}

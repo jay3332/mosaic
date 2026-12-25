@@ -23,6 +23,8 @@ pub(super) struct State {
     wrong: Vec<(Ident, Case, &'static str)>,
     /// In `extern` blocks and for `intrinsic` types, names are given by others.
     pub(super) off: bool,
+    /// Tokens that were read as names, and the keywords that they are.
+    pub(super) keywords: Vec<(usize, T)>,
 }
 
 impl State {

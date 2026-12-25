@@ -34,7 +34,7 @@ impl Runtime {
                 .services
                 .borrow_mut()
                 .push((service, made.clone()));
-            made.inst().users.borrow_mut().push(Rc::downgrade(user));
+            made.inst().users.add(user);
             self.now.has_reader();
         }
         Ok(made)
@@ -186,7 +186,7 @@ impl Runtime {
                 .contexts
                 .borrow_mut()
                 .push((context, cell.clone()));
-            cell.users.borrow_mut().push(Rc::downgrade(user));
+            cell.users.add(user);
             self.now.has_reader();
         }
         Ok(cell)
@@ -200,7 +200,7 @@ impl Runtime {
         let old = cell.value.replace(value);
         drop(old);
         cell.changed.set(self.now.next());
-        for user in crate::instance::living(&cell.users) {
+        for user in cell.users.living() {
             if let Some(readers) = CompPlan::readers_of(&user.plan.context_readers, context) {
                 super::changes::mark(&user, readers);
             }

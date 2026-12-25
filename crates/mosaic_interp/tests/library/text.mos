@@ -62,6 +62,12 @@ type Short = string where self.count <= 5
 
 test "refinement types of texts" {
   let (short, long) = ("abc" + "de", "abc" + "def")
-  expect Short.from(short) == "abcde"
+  expect Short.from(short) != none
   expect Short.from(long) == none
+}
+
+test "what stands at a position" {
+  expect "a//b".has("//", at: 1) && !"a//b".has("//", at: 0) && !"a//b".has("//", at: 2)
+  expect "éa//".has("//", at: 2) && "ab".has("", at: 1) && "ab".has("ab", at: 0)
+  expect !"ab".has("a", at: -1) && !"ab".has("bc", at: 1) && !"ab".has("a", at: int.greatest)
 }

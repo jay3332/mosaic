@@ -10,7 +10,7 @@ use mosaic_abi::{
 use mosaic_paint::Pixmap;
 
 use super::{Spec, block, column, px, row, string, text, view};
-use crate::{Cond, Icon, ImageRef, Paint, Picture, Stop, Value};
+use crate::{Cond, FillRule, Icon, ImageRef, Paint, Picture, Stop, Value};
 
 /// The colors of a theme.
 #[derive(Clone, Copy)]
@@ -164,6 +164,7 @@ pub(super) fn icon(path: &str, side: f32, color: u32) -> Spec {
         size: 24.0,
         path: path.into(),
         stroke: 2.0,
+        fill_rule: FillRule::NonZero,
     };
     view(NodeKind::Icon)
         .size(side, side)

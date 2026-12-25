@@ -1,0 +1,239 @@
+//! Makes the rows from a file.
+
+import flatjson.{FlatJson, Range, Row, Value}
+import tokens.{Lexer, Token}
+
+/// Why a file isn't JSON.
+export struct ParseError {
+  message: string
+  /// Both count from 1. The column counts characters.
+  line: int
+  column: int
+}
+
+/// Reads JSON with two liberties: a comma may stand behind the last item, and several values may follow each other, as in logs with one
+/// value for each line.
+export func parse(json: string) -> Result<FlatJson, ParseError> {
+  var parser = Parser(Lexer(json.to_bytes()))
+  if let message = parser.run() {
+    let before = json.to_bytes().slice(0, parser.lexer.start)
+    let lines = (string.from_bytes(before) ?? "").split("\n")
+    return .error(ParseError(message, line: lines.count, column: lines[lines.count - 1].count + 1))
+  }
+  return .ok(FlatJson(parser.rows, pretty: parser.pretty, max_depth: parser.max_depth))
+}
+
+/// A container that isn't closed yet, or the file itself, which has no row.
+struct Unclosed {
+  row: int?
+  closing: Token
+  children: int = 0
+  last_child: int? = none
+}
+
+/// Goes through the tokens once. It keeps the open containers in a list, so files can be nested as deep as memory allows.
+struct Parser {
+  lexer: Lexer
+  rows: List<Row> = []
+  pretty: Bytes = []
+  max_depth: int = 0
+  open: List<Unclosed> = [Unclosed(row: none, closing: .end_of_file)]
+
+  /// Gives what is wrong, or nothing.
+  mutating func run() -> string? {
+    lexer.advance()
+    while true {
+      // Here starts a value.
+      var key: Range? = none
+      if open[open.count - 1].closing == .close_curly {
+        if lexer.token != .text { return unexpected() }
+        key = keep_token()
+        if lexer.token != .colon { return unexpected() }
+        lexer.advance()
+        write(": ")
+      }
+      max_depth = max(max_depth, open.count - 1)
+      match lexer.token {
+        case open_curly => open_container(.open(.object, close: 0), key, closing: .close_curly)
+        case open_square => open_container(.open(.array, close: 0), key, closing: .close_square)
+        case .null => add_primitive(.null, key)
+        case yes | no => add_primitive(.boolean, key)
+        case number => add_primitive(.number, key)
+        case text => add_primitive(.text, key)
+        case _ => return unexpected()
+      }
+
+      // Behind it, containers may end.
+      while true {
+        let around = open[open.count - 1]
+        let at_top = around.row == none
+        if around.children > 0 && !at_top {
+          if lexer.token == .comma {
+            lexer.advance()
+          } else if lexer.token != around.closing {
+            return unexpected()
+          }
+        }
+        if lexer.token != around.closing {
+          write(if at_top {
+            "\n"
+          } else if around.children > 0 {
+            ", "
+          } else if around.closing == .close_curly {
+            " "
+          } else {
+            ""
+          })
+          break
+        }
+        if at_top { return none }
+        close_container()
+      }
+    }
+  }
+
+  func unexpected() -> string = match lexer.token {
+    case end_of_file => "Unexpected end of the file"
+    case _ => "Unexpected ${string.from_bytes(lexer.source.slice(lexer.start, lexer.end)) ?? "character"}"
+  }
+
+  mutating func write(text: string) { pretty.append(text.to_bytes()) }
+
+  /// Writes the current token, goes to the next one, and says where the token is now.
+  mutating func keep_token() -> Range {
+    let start = pretty.count
+    pretty.append(lexer.source.slice(lexer.start, lexer.end))
+    lexer.advance()
+    return Range(start, pretty.count)
+  }
+
+  mutating func add_primitive(value: Value, key: Range?) {
+    let row = add_row(value, key)
+    rows[row].range = keep_token()
+  }
+
+  /// Adds a row as the last child of the container that is open. Its text has to be written afterwards.
+  mutating func add_row(value: Value, key: Range?) -> int {
+    let row = rows.count
+    let around = open[open.count - 1]
+    rows.push(Row(
+      parent: around.row,
+      prev_sibling: around.last_child,
+      depth: open.count - 1,
+      index_in_parent: around.children,
+      range: Range(pretty.count, pretty.count + 1),
+      key_range: key,
+      value: value,
+    ))
+    if let previous = around.last_child { rows[previous].next_sibling = row }
+    open[open.count - 1].last_child = row
+    open[open.count - 1].children += 1
+    return row
+  }
+
+  mutating func open_container(value: Value, key: Range?, closing: Token) {
+    let row = add_row(value, key)
+    keep_token()
+    open.push(Unclosed(row, closing))
+  }
+
+  mutating func close_container() {
+    let ended = open.pop() else { return }
+    let row = ended.row else { return }
+    let kind = rows[row].container else { return }
+    if let last_child = ended.last_child {
+      if kind == .object { write(" ") }
+      rows[row].value = .open(kind, close: rows.count)
+      rows.push(Row(
+        parent: rows[row].parent,
+        depth: open.count - 1,
+        range: Range(pretty.count, pretty.count + 1),
+        value: .close(kind, open: row, last_child: last_child),
+      ))
+    } else {
+      rows[row].value = if kind == .object { .empty_object } else { .empty_array }
+    }
+    keep_token()
+    rows[row].range = Range(rows[row].range.start, pretty.count)
+  }
+}
+
+/// True when the values and keys of a text are at these places.
+func has_ranges(json: string, places: List<(Range, Range?)>) -> bool =
+  parse(json).value?.rows.map(r => (r.range, r.key_range)) == places
+
+test "row ranges" {
+  // The numbers show where things begin:   0 2    7  10   15    21   26    32     39 42
+  expect has_ranges(
+    """{ "a": 1, "b": true, "c": null, "ddd": [] }""",
+    [
+      (Range(0, 43), none),
+      (Range(7, 8), Range(2, 5)),
+      (Range(15, 19), Range(10, 13)),
+      (Range(26, 30), Range(21, 24)),
+      (Range(39, 41), Range(32, 37)),
+      (Range(42, 43), none),
+    ],
+  )
+  //                         01   5        14     21 23
+  expect has_ranges(
+    """[14, "apple", false, {}]""",
+    [
+      (Range(0, 24), none),
+      (Range(1, 3), none),
+      (Range(5, 12), none),
+      (Range(14, 19), none),
+      (Range(21, 23), none),
+      (Range(23, 24), none),
+    ],
+  )
+
+  //                         01 3      10     17    23  27   32   37 40    46   51
+  expect has_ranges(
+    """[{ "abc": "str", "de": 14, "f": null }, true, false]""",
+    [
+      (Range(0, 52), none),
+      (Range(1, 38), none),
+      (Range(10, 15), Range(3, 8)),
+      (Range(23, 25), Range(17, 21)),
+      (Range(32, 36), Range(27, 30)),
+      (Range(37, 38), none),
+      (Range(40, 44), none),
+      (Range(46, 51), none),
+      (Range(51, 52), none),
+    ],
+  )
+}
+
+/// The text in one line, or what is wrong and where.
+func one_line(json: string) -> string = match parse(json) {
+  case ok(file) => string.from_bytes(file.pretty) ?? "?"
+  case error(e) => "${e.message} at ${e.line}:${e.column}"
+}
+
+test "the text in one line" {
+  expect one_line("""{"a":1,"b":[2,{},[ ]],}""") == """{ "a": 1, "b": [2, {}, []] }"""
+  expect one_line("[ 1 ,\n2, ]") == "[1, 2]"
+  expect one_line("1 true\n[] 2") == "1\ntrue\n[]\n2"
+  expect one_line("\"é\"\r\n") == "\"é\""
+}
+
+test "what isn't JSON" {
+  expect one_line("") == "Unexpected end of the file at 1:1"
+  expect one_line("[1, 2") == "Unexpected end of the file at 1:6"
+  expect one_line("[1 2]") == "Unexpected 2 at 1:4"
+  expect one_line("[,]") == "Unexpected , at 1:2"
+  expect one_line("[1,,2]") == "Unexpected , at 1:4"
+  expect one_line("{1: 2}") == "Unexpected 1 at 1:2"
+  expect one_line("""{"é" 2}""") == "Unexpected 2 at 1:6"
+  expect one_line("{\n  \"a\": x\n}") == "Unexpected x at 2:8"
+  expect one_line("[1}") == "Unexpected } at 1:3"
+  expect one_line("1 ]") == "Unexpected ] at 1:3"
+  expect one_line("1, 2") == "Unexpected , at 1:2"
+}
+
+test "deep files" {
+  let depth = 20000
+  let file = parse("[".repeated(depth) + "]".repeated(depth)).value else { panic("not JSON") }
+  expect file.rows.count == 2 * depth - 1 && file.max_depth == depth - 1
+}

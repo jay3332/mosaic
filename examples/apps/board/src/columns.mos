@@ -331,7 +331,7 @@ component TaskCard {
           if let day = task.due {
             Row(gap: space.xs, color: if late { color.text_danger } else { color.text_muted }) {
               Icon(.calendar, size: 14px)
-              Text(if late { "${day.short}, late" } else { day.short })
+              Text(if late { "${day.text(.day_short)}, late" } else { day.text(.day_short) })
             }
           }
           Spacer()

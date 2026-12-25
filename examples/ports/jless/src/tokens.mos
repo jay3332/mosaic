@@ -1,0 +1,176 @@
+//! From the bytes of a file to the tokens of JSON.
+
+/// What a piece of JSON is. Space is skipped, also line breaks: one value after the other needs no sign between them.
+export enum Token {
+  case open_curly
+  case close_curly
+  case open_square
+  case close_square
+  case colon
+  case comma
+  case null
+  case yes
+  case no
+  case number
+  case text
+  /// Something that no token starts with, or that breaks off.
+  case unknown
+  case end_of_file
+}
+
+/// Reads tokens one after the other. `token` is the current one, from `start` up to but not including `end`.
+export struct Lexer {
+  source: Bytes
+  token: Token = .unknown
+  start: int = 0
+  end: int = 0
+
+  /// The byte at `at`, or 0 behind the end. A 0 never belongs to a token.
+  func byte(at: int) -> uint8 = if at < source.count { source[at] } else { 0 }
+
+  /// Goes to the next token.
+  mutating func advance() {
+    var at = end
+    while is_space(byte(at)) { at += 1 }
+    start = at
+    if at >= source.count {
+      end = at
+      token = .end_of_file
+      return
+    }
+    // The end is known for all tokens but numbers and texts, which look for theirs.
+    end = at + 1
+    token = match char.from_code(int(source[at])) ?? ' ' {
+      case '{' => .open_curly
+      case '}' => .close_curly
+      case '[' => .open_square
+      case ']' => .close_square
+      case ':' => .colon
+      case ',' => .comma
+      case 'n' => word("null", .null)
+      case 't' => word("true", .yes)
+      case 'f' => word("false", .no)
+      case '-' | '0'..'9' => number()
+      case '"' => text()
+      case _ => .unknown
+    }
+  }
+
+  mutating func word(text: string, token: Token) -> Token {
+    let letters = text.to_bytes()
+    if source.slice(start, start + letters.count) != letters { return .unknown }
+    end = start + letters.count
+    return token
+  }
+
+  /// The longest number. `01` is two of them, and `1.` is one and a point.
+  mutating func number() -> Token {
+    var at = start
+    if byte(at) == minus { at += 1 }
+    if !is_digit(byte(at)) { return .unknown }
+    at = if byte(at) == zero { at + 1 } else { behind_digits(at) }
+    if byte(at) == point && is_digit(byte(at + 1)) { at = behind_digits(at + 1) }
+    if byte(at) == small_e || byte(at) == big_e {
+      let signed = byte(at + 1) == minus || byte(at + 1) == plus
+      let digits = if signed { at + 2 } else { at + 1 }
+      if is_digit(byte(digits)) { at = behind_digits(digits) }
+    }
+    end = at
+    return .number
+  }
+
+  func behind_digits(from: int) -> int {
+    var at = from
+    while is_digit(byte(at)) { at += 1 }
+    return at
+  }
+
+  /// A text with its quotes. Escapes stay as they are written, but wrong ones are found here.
+  mutating func text() -> Token {
+    var at = start + 1
+    while true {
+      let b = byte(at)
+      if b == quote {
+        end = at + 1
+        return .text
+      }
+      // Control characters have to be escaped, and the 0 behind the end is one.
+      if b < 0x20 { return .unknown }
+      if b == backslash {
+        let length = escape_length(at + 1)
+        if length == 0 { return .unknown }
+        at += length
+      }
+      at += 1
+    }
+  }
+
+  /// How many bytes an escape has behind its backslash, or 0 if there is no such escape.
+  func escape_length(at: int) -> int {
+    let b = byte(at)
+    if b == small_u {
+      return if (1..4).all(i => is_hex(byte(at + i))) { 5 } else { 0 }
+    }
+    return if simple_escapes.contains(b) { 1 } else { 0 }
+  }
+}
+
+const quote: uint8 = 0x22
+const backslash: uint8 = 0x5c
+const minus: uint8 = 0x2d
+const plus: uint8 = 0x2b
+const point: uint8 = 0x2e
+const zero: uint8 = 0x30
+const small_e: uint8 = 0x65
+const big_e: uint8 = 0x45
+const small_u: uint8 = 0x75
+const simple_escapes: Bytes = "\"\\/bfnrt".to_bytes()
+
+func is_space(b: uint8) -> bool = b == 0x20 || b == 0x0a || b == 0x09 || b == 0x0d
+func is_digit(b: uint8) -> bool = b >= 0x30 && b <= 0x39
+func is_hex(b: uint8) -> bool = is_digit(b) || b >= 0x61 && b <= 0x66 || b >= 0x41 && b <= 0x46
+
+/// True when the tokens of `text` are these, written like this.
+func reads(text: string, as_tokens: List<(Token, string)>) -> bool {
+  var lexer = Lexer(text.to_bytes())
+  for (token, part) in as_tokens {
+    lexer.advance()
+    if lexer.token != token || lexer.source.slice(lexer.start, lexer.end) != part.to_bytes() { return false }
+  }
+  lexer.advance()
+  return lexer.token == .end_of_file
+}
+
+test "signs and words" {
+  expect reads(
+    " { } [\t]\r\n",
+    [(.open_curly, "{"), (.close_curly, "}"), (.open_square, "["), (.close_square, "]")],
+  )
+  expect reads(":,null", [(.colon, ":"), (.comma, ","), (.null, "null")])
+  expect reads("true false", [(.yes, "true"), (.no, "false")])
+  expect reads("", []) && reads(" \n ", [])
+  expect reads("nul", [(.unknown, "n"), (.unknown, "u"), (.unknown, "l")])
+  expect reads("nullx", [(.null, "null"), (.unknown, "x")])
+}
+
+test "numbers take what fits" {
+  for number in ["0", "-0", "12", "-3.25", "1e9", "1E+9", "1.5e-10", "0.0"] {
+    expect reads(number, [(.number, number)])
+  }
+  expect reads("01", [(.number, "0"), (.number, "1")])
+  expect reads("1.", [(.number, "1"), (.unknown, ".")])
+  expect reads("1e+", [(.number, "1"), (.unknown, "e"), (.unknown, "+")])
+  expect reads("-", [(.unknown, "-")])
+  expect reads("+1", [(.unknown, "+"), (.number, "1")])
+}
+
+test "texts with escapes" {
+  for text in ["\"\"", "\"é 漢\"", "\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"", "\"\\u00e9\\uD83d\""] {
+    expect reads(text, [(.text, text)])
+  }
+  for text in ["\"open", "\"a\nb\"", "\"\\x\"", "\"\\u12g4\"", "\"\\u12", "\"\\"] {
+    var lexer = Lexer(text.to_bytes())
+    lexer.advance()
+    expect lexer.token == .unknown && lexer.end == 1
+  }
+}

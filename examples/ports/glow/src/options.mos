@@ -1,0 +1,276 @@
+//! What can be said on the command line of the original, and in its file with settings. A program in Mosaic can't read the
+//! arguments that it was started with, so here a line is typed into the program.
+
+import source.{Source, source_of}
+
+/// Which colors a document has.
+export enum Tones {
+  /// Those of the system.
+  case auto
+  case dark
+  case light
+}
+
+export struct Options {
+  tones: Tones = .auto
+  /// How wide the text can be, in cells. 0 leaves lines as long as they are.
+  width: int = 80
+  /// True to list hidden files, and what `.gitignore` leaves out.
+  shows_all: bool = false
+  shows_line_numbers: bool = false
+  keeps_line_breaks: bool = false
+}
+
+/// A line that was typed: what to open, if anything, and how.
+export struct Command {
+  options: Options
+  source: Source? = none
+  asks_for_help: bool = false
+
+  /// Takes one option. `shown` is how it was written, for messages.
+  mutating func set(name: string, shown: string, value: string?) -> Result<void, string> {
+    if name == "style" { return set_tones(value ?? "") }
+    if name == "width" {
+      let width = int.parse(value ?? "") ?? -1
+      if width < 0 {
+        return .error("invalid argument \"${value ?? ""}\" for $shown")
+      }
+      options.width = width
+      return .ok()
+    }
+    let is_on = value != "false" && value != "0"
+    match name {
+      case "all" => options.shows_all = is_on
+      case "line-numbers" => options.shows_line_numbers = is_on
+      case "preserve-new-lines" => options.keeps_line_breaks = is_on
+      case "help" => asks_for_help = is_on
+      case _ =>
+        if !always_so.contains(name) && missing[name] == none { return .error("unknown flag: $shown") }
+    }
+    return .ok()
+  }
+
+  mutating func set_tones(style: string) -> Result<void, string> {
+    options.tones = match style {
+      case "auto" => .auto
+      case "dark" => .dark
+      case "light" => .light
+      case _ => return .error(if other_styles.contains(style) {
+        "only the styles auto, dark and light are here"
+      } else {
+        "specified style does not exist: $style"
+      })
+    }
+    return .ok()
+  }
+}
+
+/// The widest text when nobody says a width.
+const widest = 120
+
+const other_styles = ["ascii", "dracula", "notty", "pink", "tokyo-night"]
+
+/// Options that can stand there and change nothing: this is always the interface, and the mouse always works.
+const always_so = ["tui", "mouse"]
+/// Those that need something that isn't here, with the reason.
+const missing: Map<string, string> = [
+  "pager": "another pager can't be started from here",
+  "images": "pictures can't be shown here",
+  "image-max-rows": "pictures can't be shown here",
+  "config": "only the file glow.yml in the current folder is read",
+]
+const long_names: Map<string, string> = [
+  "p": "pager",
+  "t": "tui",
+  "s": "style",
+  "w": "width",
+  "a": "all",
+  "l": "line-numbers",
+  "n": "preserve-new-lines",
+  "m": "mouse",
+  "h": "help",
+]
+
+/// Reads such a line. `options` are those of before, and the line changes what it names.
+export func command_of(line: string, options: Options) -> Result<Command, string> {
+  var words = words_of(line)
+  if words.first == "glow" { words = words.slice(1) }
+  var command = Command(options)
+  var given: List<string> = []
+  var sources: List<string> = []
+  var i = 0
+  while i < words.count {
+    let word = words[i]
+    i += 1
+    if word == "--" {
+      sources = sources.concat(words.slice(i))
+      break
+    }
+    if !word.starts_with("-") || word == "-" {
+      sources.push(word)
+      continue
+    }
+    for (name, shown, value) in parts_of(word)? {
+      var value = value
+      if value == none && ["width", "style"].contains(name) {
+        value = words.get(i)
+        if value == none { return .error("flag needs an argument: $shown") }
+        i += 1
+      }
+      given.push(name)
+      command.set(name, shown, value)?
+    }
+  }
+  if given.contains("pager") && given.contains("tui") { return .error("cannot use both pager and tui") }
+  if let name = given.find(name => missing[name] != none) { return .error("--$name: ${missing[name] ?? ""}") }
+  if sources.count > 1 {
+    return .error("accepts at most 1 arg(s), received ${sources.count}")
+  }
+  if let source = sources.first { command.source = source_of(source)? }
+  return .ok(command)
+}
+
+/// The options in one word: `-lw60` has two. Each is its long name, how it was written, and its value.
+func parts_of(word: string) -> Result<List<(string, string, string?)>, string> {
+  if word.starts_with("--") {
+    let name = word.slice(2).split("=")[0]
+    let value = if word.contains("=") { word.slice(name.count + 3) } else { none }
+    return .ok([(name, "--$name", value)])
+  }
+  var parts: List<(string, string, string?)> = []
+  let letters = word.slice(1)
+  for (i, letter) in letters.graphemes().enumerated() {
+    let name = long_names[letter] else { return .error("unknown shorthand flag: '$letter' in $word") }
+    let rest = letters.slice(i + 1)
+    if name == "width" || name == "style" || rest.starts_with("=") {
+      parts.push((name, "-$letter", if rest == "" { none } else { rest.trim_prefix("=") }))
+      break
+    }
+    parts.push((name, "-$letter", none))
+  }
+  return .ok(parts)
+}
+
+/// Words with spaces between them. Quotes keep spaces in a word.
+func words_of(line: string) -> List<string> {
+  var words: List<string> = []
+  var word: string? = none
+  var quote: char? = none
+  for c in line {
+    if c == quote {
+      quote = none
+    } else if quote == none && (c == '"' || c == '\'') {
+      quote = c
+      word = word ?? ""
+    } else if quote == none && c.is_space() {
+      if let done = word { words.push(done) }
+      word = none
+    } else {
+      word = (word ?? "") + "$c"
+    }
+  }
+  if let done = word { words.push(done) }
+  return words
+}
+
+/// Reads a file with settings: YAML with one name and one value in each line. What it doesn't know it leaves out.
+export func options_in_file(text: string) -> Options {
+  var command = Command(Options())
+  for line in text.lines() {
+    let line = line.split("#")[0]
+    let name = line.split(":")[0].trim()
+    let value = line
+      .slice(min(line.split(":")[0].count + 1, line.count))
+      .trim()
+      .replace("\"", with: "")
+      .replace("'", with: "")
+    let option = match name {
+      case "showLineNumbers" => "line-numbers"
+      case "preserveNewLines" => "preserve-new-lines"
+      case "style" | "width" | "all" => name
+      case _ => ""
+    }
+    if option == "" || value == "" { continue }
+    // A wrong value is like none: there is nobody yet to tell.
+    let _ = command.set(option, name, value)
+    // In the file, 0 stands for the width of the window, up to a limit. Only `-w 0` turns wrapping off.
+    if command.options.width == 0 { command.options.width = widest }
+  }
+  return command.options
+}
+
+func read(line: string) -> string = match command_of(line, Options()) {
+  case ok(command) {
+    let o = command.options
+    let names = [
+      (o.tones != .auto, o.tones.name),
+      (o.width != 80, "${o.width}"),
+      (o.shows_all, "all"),
+      (o.shows_line_numbers, "numbers"),
+      (o.keeps_line_breaks, "breaks"),
+      (command.asks_for_help, "help"),
+      (
+        command.source != none,
+        match command.source {
+          case file(path) => path
+          case _ => "web"
+        },
+      ),
+    ]
+    names.filter(n => n.0).map(n => n.1).join(" ")
+  }
+  case error(e) => e
+}
+
+test "glow flags" {
+  expect read("-s light") == "light"
+  expect read("-w 40") == "40"
+  expect read("-t -m") == ""
+}
+
+test "all ways to write a flag" {
+  expect read("") == ""
+  expect read("glow --width=60 --all -ln") == "60 all numbers breaks"
+  expect read("-lw60 a.md") == "60 numbers a.md"
+  expect read("-w=0 --style dark --help") == "dark 0 help"
+  expect read("--line-numbers=false -a") == "all"
+  expect read("'my notes.md' -l") == "numbers my notes.md"
+  expect read("-- -l") == "-l"
+}
+
+test "flags that are wrong" {
+  expect read("-x") == "unknown shorthand flag: 'x' in -x"
+  expect read("--foo=1") == "unknown flag: --foo"
+  expect read("-w") == "flag needs an argument: -w"
+  expect read("--width a") == "invalid argument \"a\" for --width"
+  expect read("-w -3") == "invalid argument \"-3\" for -w"
+  expect read("-s nice") == "specified style does not exist: nice"
+  expect read("-s pink") == "only the styles auto, dark and light are here"
+  expect read("a b") == "accepts at most 1 arg(s), received 2"
+  expect read("-p -t") == "cannot use both pager and tui"
+  expect read("-p") == "--pager: another pager can't be started from here"
+}
+
+test "options stay for the next line" {
+  let first = command_of("-l -w 60", Options()).value ?? Command(Options())
+  let second = command_of("-n", first.options).value ?? Command(Options())
+  expect second.options == Options(width: 60, shows_line_numbers: true, keeps_line_breaks: true)
+}
+
+test "a file with settings" {
+  let text = """
+    # style name or JSON path (default "auto")
+    style: "light"
+    mouse: false
+    width: 100   # cells
+    all: true
+    showLineNumbers: true
+    preserveNewLines: no way
+    other: 3
+    broken
+    """
+  expect options_in_file(text)
+    == Options(tones: .light, width: 100, shows_all: true, shows_line_numbers: true, keeps_line_breaks: true)
+  expect options_in_file("width: wide\nstyle:") == Options()
+  expect options_in_file("width: 0") == Options(width: 120)
+}

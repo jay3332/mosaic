@@ -93,10 +93,10 @@ struct MenuHost {
   /// The pointer has marked the one with the keyboard, which needs no ring then.
   is_by_pointer: bool = false
   close: () -> void = () => {}
-  enter: (MenuEntry) -> void = entry => {}
-  leave: (string) -> void = text => {}
+  enter: (MenuEntry) -> void = _ => {}
+  leave: (string) -> void = _ => {}
   /// Tells which one has the keyboard: its text, or nothing.
-  marked: (string) -> void = text => {}
+  marked: (string) -> void = _ => {}
   pointed: () -> void = () => {}
 }
 context menu: MenuHost = MenuHost()

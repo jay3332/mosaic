@@ -8,8 +8,8 @@ use std::time::Instant;
 use mosaic_paint::kernels::Kernels;
 use mosaic_paint::{
     Affine, Border, Color, FillRule, GlyphMask, GlyphRasterizer, Gradient, IRect, Image, Layer,
-    Painter, ParallelRenderer, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer, Shadow,
-    Stop, Stroke,
+    Order, Painter, ParallelRenderer, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer,
+    Shadow, Stop, Stroke, Target,
 };
 
 const LETTERS: [&str; 6] = [
@@ -135,6 +135,11 @@ fn main() {
     println!("app frame, the first:            {first:8.3} ms");
     let time = best(|| app.frame(&mut renderer.paint(&mut pixmap, area)));
     println!("app frame, 1920x1080:            {time:8.3} ms");
+    // The memory of a window: blue first, and rows that are longer than the picture is wide.
+    let mut memory = vec![0; 1984 * 1080];
+    let mut window = Target::new(&mut memory, 1920, 1080, 1984, Order::Bgra).expect("size");
+    let time = best(|| app.frame(&mut renderer.paint(window.reborrow(), area)));
+    println!("app frame, blue first:           {time:8.3} ms");
     if std::env::args().nth(2).is_some() {
         // Only this, over and over, for profilers.
         (0..1000).for_each(|_| app.frame(&mut renderer.paint(&mut pixmap, area)));
@@ -185,6 +190,16 @@ fn main() {
     let photo = Pixmap::from_pixels(960, 540, photo.collect()).expect("size");
     let photo = Image::new(photo);
     fill("image, twice as large:", &|p| p.image(&photo, all, 1.0));
+    let time = best(|| {
+        let mut canvas = renderer.paint(window.reborrow(), area);
+        canvas.image(&photo, all, 1.0);
+    });
+    let name = "the same, blue first:";
+    println!("{name:<32} {time:8.3} ms {:6.2} Gpx/s", gigapixels(time));
+    let mut fill = |name: &str, draw: &dyn Fn(&mut dyn Painter)| {
+        let time = best(|| draw(&mut renderer.paint(&mut pixmap, area)));
+        println!("{name:<32} {time:8.3} ms {:6.2} Gpx/s", gigapixels(time));
+    };
     fill("layer with opacity:", &|p| {
         p.push_layer(&Layer {
             opacity: 0.5,

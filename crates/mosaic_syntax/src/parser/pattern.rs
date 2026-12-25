@@ -101,7 +101,11 @@ impl Parser<'_> {
         if !(self.at(T::LParen) && self.same_line()) {
             return None;
         }
+        let open = self.pos;
         Some(self.list("a pattern", |p| {
+            if p.nothing_inside(open) {
+                return None;
+            }
             if p.nth(1) == T::Colon && p.tok.kind.is_word() {
                 p.labeled_pattern();
             }

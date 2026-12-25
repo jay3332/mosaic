@@ -1,0 +1,67 @@
+// Written for this translation of Jetsnack, instead of the photographs in `model/Snack.kt`.
+// Jetsnack: Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Shapes for the pictures. All places are whole numbers on a canvas of 200 by 200.
+
+/// A place on the canvas.
+export func at(x: int, y: int) -> Point = Point(1px * x, 1px * y)
+
+func middle(a: (int, int), b: (int, int)) -> Point = Point(0.5px * (a.0 + b.0), 0.5px * (a.1 + b.1))
+
+/// Straight lines from place to place, and back to the first.
+export func polygon(corners: List<(int, int)>) -> Path {
+  var path = Path()
+  for (i, (x, y)) in corners.enumerated() {
+    if i == 0 { path.move_to(at(x, y)) } else { path.line_to(at(x, y)) }
+  }
+  path.close()
+  return path
+}
+
+/// A closed curve without corners that these places pull toward themselves.
+export func blob(pulls: List<(int, int)>) -> Path {
+  var path = Path()
+  path.move_to(middle(pulls[pulls.count - 1], pulls[0]))
+  for (i, (x, y)) in pulls.enumerated() {
+    path.quad_to(at(x, y), middle((x, y), pulls[(i + 1) % pulls.count]))
+  }
+  path.close()
+  return path
+}
+
+/// An open curve through its first and its last place, which the others pull toward themselves.
+export func curve(pulls: List<(int, int)>) -> Path {
+  var path = Path()
+  path.move_to(at(pulls[0].0, pulls[0].1))
+  for i in 1..<pulls.count - 1 {
+    let ((x, y), next) = (pulls[i], pulls[i + 1])
+    path.quad_to(at(x, y), if i == pulls.count - 2 { at(next.0, next.1) } else { middle((x, y), next) })
+  }
+  return path
+}
+
+/// A circle that is pressed flat.
+export func oval(x: int, y: int, wide: int, high: int) -> Path {
+  // How far the handles of a curve reach, so that four of them look like a circle.
+  let reach = 0.5523
+  let (cx, cy, rx, ry) = (1px * x, 1px * y, 1px * wide, 1px * high)
+  var path = Path()
+  path.move_to(Point(cx + rx, cy))
+  path.cubic_to(Point(cx + rx, cy + ry * reach), Point(cx + rx * reach, cy + ry), Point(cx, cy + ry))
+  path.cubic_to(Point(cx - rx * reach, cy + ry), Point(cx - rx, cy + ry * reach), Point(cx - rx, cy))
+  path.cubic_to(Point(cx - rx, cy - ry * reach), Point(cx - rx * reach, cy - ry), Point(cx, cy - ry))
+  path.cubic_to(Point(cx + rx * reach, cy - ry), Point(cx + rx, cy - ry * reach), Point(cx + rx, cy))
+  path.close()
+  return path
+}
+
+/// A rectangle with round corners.
+export func block(x: int, y: int, wide: int, high: int) -> Rect =
+  Rect(1px * x, 1px * y, 1px * wide, 1px * high)
+
+/// Goes to a place, which is then `at(0, 0)`, and turns the canvas around it, until `canvas.restore()`.
+export func go(canvas: Canvas, x: int, y: int, turn: deg) {
+  canvas.save()
+  canvas.translate(at(x, y))
+  canvas.rotate(turn)
+}

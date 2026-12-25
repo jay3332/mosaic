@@ -246,6 +246,7 @@ MOS_INLINE uint32_t mos_color_from_channels(int32_t r, int32_t g, int32_t b, int
 uint32_t mos_write_i64(char *out, int64_t x);
 uint32_t mos_write_u64(char *out, uint64_t x);
 uint32_t mos_write_f64(char *out, double x);     // as JavaScript's `Number.prototype.toString`
+uint32_t mos_write_f32(char *out, float x);      // the same with the fewest digits for a `float32`
 uint32_t mos_write_percent(char *out, double x); // a `Ratio`: `7%` for 0.07
 
 // Numbers in text.

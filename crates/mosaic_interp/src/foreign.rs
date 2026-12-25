@@ -269,7 +269,9 @@ pub fn admits(cx: &mut Cx<'_>, ty: TyId, value: &Value) -> Result<bool, Trap> {
             }
         }
         (Ty::List(item), Value::List(list)) => {
-            if list.as_bytes().is_some() {
+            if list.is_empty() {
+                true
+            } else if list.as_bytes().is_some() {
                 matches!(cx.ty(item), Ty::Int(IntTy::U8))
             } else {
                 for value in list.iter() {

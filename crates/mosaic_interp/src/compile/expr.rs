@@ -595,7 +595,8 @@ impl<'p> Compiler<'p> {
                         Dim::Ratio => Text::Ratio,
                         Dim::Bytes => Text::Bytes,
                     },
-                    Ty::Float | Ty::Float32 => Text::Float,
+                    Ty::Float => Text::Float,
+                    Ty::Float32 => Text::Float32,
                     _ => {
                         self.put(a, d);
                         self.top = mark;

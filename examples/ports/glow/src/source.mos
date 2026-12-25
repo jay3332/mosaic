@@ -1,0 +1,96 @@
+//! Where a document comes from: a file, an address, or the README of a repository.
+
+import addresses.{folder_of, has_scheme, is_web}
+
+export enum Source {
+  /// A file or a folder.
+  case file(string)
+  case web(string)
+  /// `owner/name` at GitHub, and the address that was given for it, if it was one.
+  case github(name: string, address: string?)
+  case gitlab(name: string, address: string?)
+}
+
+/// Finds out what was meant. Repositories can be written with and without `https://`.
+export func source_of(text: string) -> Result<Source, string> {
+  if text == "-" { return .error("standard input can't be read here") }
+  if let scheme = ["github", "gitlab"].find(s => text.starts_with("$s://")) {
+    let name = text.slice(scheme.count + 3)
+    if name.split("/").count != 2 { return .error("$scheme is not a supported protocol") }
+    return .ok(if scheme == "github" { .github(name, address: none) } else { .gitlab(name, address: none) })
+  }
+  let address = if text.starts_with("https://") { text } else { none }
+  let path = text.trim_prefix("https://").split("?")[0].split("#")[0].trim_suffix("/")
+  let name = path.slice((path.index_of("/") ?? path.count - 1) + 1)
+  if name.contains("/") {
+    if path.starts_with("github.com/") { return .ok(.github(name, address)) }
+    if path.starts_with("gitlab.com/") { return .ok(.gitlab(name, address)) }
+  }
+  if is_web(text) { return .ok(.web(text)) }
+  if text.contains("://") && has_scheme(text) {
+    return .error("${text.split("://")[0]} is not a supported protocol")
+  }
+  return .ok(.file(text))
+}
+
+/// The address where the service says which file the README is.
+export func question_for(source: Source) -> string? = match source {
+  case github(name, _) => "https://api.github.com/repos/$name/readme"
+  case gitlab(name, _) => "https://gitlab.com/api/v4/projects/${name.replace("/", with: "%2F")}"
+  case _ => none
+}
+
+/// The address of the text of a file, where the answer has that of a page around it.
+export func raw_address(url: string) -> string = url.replace("/blob/", with: "/raw/")
+
+/// The address that links in a document begin at.
+export func base_of(url: string) -> string {
+  let path = url.split("?")[0].split("#")[0]
+  let folder = folder_of(path)
+  return if folder.ends_with("://") { "$path/" } else { folder }
+}
+
+func read(text: string) -> string = match source_of(text) {
+  case ok(.file(path)) => "file $path"
+  case ok(.web(url)) => "web $url"
+  case ok(.github(name, address)) => "github $name ${address ?? ""}"
+  case ok(.gitlab(name, address)) => "gitlab $name ${address ?? ""}"
+  case error(e) => e
+}
+
+test "URL parser" {
+  expect read("github.com/charmbracelet/glow") == "github charmbracelet/glow "
+  expect read("github://charmbracelet/glow") == "github charmbracelet/glow "
+  expect read("github://caarlos0/dotfiles.fish") == "github caarlos0/dotfiles.fish "
+  expect read("https://github.com/goreleaser/nfpm")
+    == "github goreleaser/nfpm https://github.com/goreleaser/nfpm"
+  expect read("gitlab.com/caarlos0/test") == "gitlab caarlos0/test "
+  expect read("gitlab://caarlos0/test") == "gitlab caarlos0/test "
+  expect read("https://gitlab.com/terrakok/gitlab-client/")
+    == "gitlab terrakok/gitlab-client https://gitlab.com/terrakok/gitlab-client/"
+}
+
+test "other sources" {
+  expect read("notes/a.md") == "file notes/a.md"
+  expect read(".") == "file ."
+  expect read("https://a.b/c.md?d") == "web https://a.b/c.md?d"
+  expect read("http://a.b") == "web http://a.b"
+  expect read("https://github.com/charmbracelet") == "web https://github.com/charmbracelet"
+  expect read("ftp://a.b/c") == "ftp is not a supported protocol"
+  expect read("github://a") == "github is not a supported protocol"
+  expect read("-") == "standard input can't be read here"
+}
+
+test "questions" {
+  expect question_for(.gitlab("a/b", address: none)) == "https://gitlab.com/api/v4/projects/a%2Fb"
+  expect question_for(.github("a/b", address: none)) == "https://api.github.com/repos/a/b/readme"
+  expect question_for(.file("a")) == none
+  expect raw_address("https://gitlab.com/a/b/-/blob/master/README.md")
+    == "https://gitlab.com/a/b/-/raw/master/README.md"
+}
+
+test "bases" {
+  expect base_of("https://a.b/c/d.md?e=f/g") == "https://a.b/c/"
+  expect base_of("https://a.b") == "https://a.b/"
+  expect base_of("https://a.b/") == "https://a.b/"
+}

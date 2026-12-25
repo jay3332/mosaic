@@ -65,7 +65,7 @@ export component SyncUpDetail {
       Section(title: "Sync-up Info") {
         Column(background: color.surface_raised, border: color.line, radius: radius.lg, clip: true) {
           ListRow(title: "Length", lead: Icon(.clock, color: color.text_muted)) {
-            Text(sync_up.duration.in_units, font: font.small, color: color.text_muted)
+            Text(sync_up.duration.text(units: 3), font: font.small, color: color.text_muted)
           }
           Divider()
           ListRow(title: "Theme", lead: Icon(.palette, color: color.text_muted)) {
@@ -152,8 +152,8 @@ component MeetingRow {
   /// How far the clocks here were from UTC on that day.
   state offset = clock.utc_offset(at: meeting.date)
 
-  computed day = Date.at(meeting.date, offset).in_words
-  computed time = Time.at(meeting.date, offset).text_12
+  computed day = Date.at(meeting.date, offset).text(.long)
+  computed time = Time.at(meeting.date, offset).text()
 
   Row(pad_end: space.sm) {
     ListRow(
@@ -178,7 +178,7 @@ export component MeetingView {
   state offset = clock.utc_offset(at: meeting.date)
 
   Screen(
-    title: Date.at(meeting.date, offset).in_words,
+    title: Date.at(meeting.date, offset).text(.long),
     parent: "/sync-ups/${sync_up.id.text}",
     parent_title: sync_up.shown_title,
   ) {

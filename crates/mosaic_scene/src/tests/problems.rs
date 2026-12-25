@@ -747,6 +747,21 @@ fn small_links() {
 }
 
 #[test]
+fn links_that_lead_nowhere() {
+    let link = |to: &str| {
+        text("Read on")
+            .font(12.0, 16.0, 400)
+            .p(PropId::Href, string(to))
+    };
+    let mut world = plain([link("#")]);
+    let found = problems(&mut world);
+    assert!(found[0].message.starts_with("\"#\" in Text"), "{found:?}");
+    expect("nowhere", &mut world, &[(Kind::Link, "Read on")]);
+    let mut world = plain([link("https://example.org")]);
+    expect("link", &mut world, &[]);
+}
+
+#[test]
 fn reached_by_keyboard() {
     let hot = |event| block(60.0, 30.0, LIGHT.soft).on(event);
     let focusable = |s: Spec| s.p(PropId::Focusable, Value::Bool(true));

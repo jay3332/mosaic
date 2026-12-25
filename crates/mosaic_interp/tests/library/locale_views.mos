@@ -1,0 +1,52 @@
+component Price {
+  property value: float
+  Text(value.money("EUR"))
+}
+
+/// Its own function, `computed` and lambda have the locale of the instance.
+component Day {
+  property day: Date
+  state shown = 0
+  computed long: string = day.text(.long)
+  func weekday() -> string = day.weekday.text()
+  Column {
+    Text(long)
+    Text(weekday())
+    for text in [1, 2].map(n => (n * 1000).text()) { Text(text) }
+    Button("Count $shown", on click => shown += 1)
+  }
+}
+
+component Both {
+  property tag: string
+  Column {
+    Price(value: 1234.5)
+    provide locale = Locale.of(tag) {
+      Price(value: 1234.5)
+      Text(Date.month_name(5))
+      provide locale = Locale.of("en-GB") { Text(Time(18, 5).text()) }
+    }
+    Text(Time(18, 5).text())
+  }
+}
+
+test "a component writes in the language of the program" {
+  let view = render Day(day: Date(2026, 12, 24))
+  expect view.text.contains("December 24, 2026") && view.text.contains("Thursday") && view.text.contains("2,000")
+}
+
+test "a part of the window can have another locale" {
+  let view = render Both(tag: "en-DE")
+  expect view.text.contains("€1,234.50") && view.text.contains("€1.234,50")
+  expect view.text.contains("18:05") && view.text.contains("6:05 PM")
+}
+
+test "what is rendered can have another locale" {
+  let view = render Day(day: Date(2026, 12, 24)) with { locale: Locale.of("en-GB") }
+  expect view.text.contains("24 December 2026")
+}
+
+test "a test can have one" with { locale: Locale.of("en-CH") } {
+  expect (1234.5).text() == "1’234.5"
+  expect render Price(value: 1234.5).text.contains("1’234.50")
+}

@@ -1,0 +1,23 @@
+//! `hittable.h`
+
+import interval.{Interval}
+import material.{Material}
+import ray.{Ray}
+import vec3.{Point3, Vec3}
+
+/// Where a ray hits something, and what it needs to know there to go on.
+export struct HitRecord {
+  t: float
+  p: Point3
+  /// Looks against the ray, whichever side it comes from.
+  normal: Vec3
+  /// Whether the ray comes from outside.
+  front_face: bool
+  material: Material
+}
+
+/// Something that rays can hit.
+export trait Hittable {
+  /// The first hit with a `t` in `within`.
+  func hit(ray: Ray, within: Interval) -> HitRecord?
+}

@@ -1,6 +1,6 @@
 //! What can't be hit, reached or named, and focus rings that can't be seen.
 
-use mosaic_abi::{Axis, EventId, Interaction, NodeKind, PropId, Role};
+use mosaic_abi::{Address, Axis, EventId, Interaction, NodeKind, PropId, Role};
 use mosaic_layout::Rect;
 use mosaic_paint::IRect;
 
@@ -120,6 +120,22 @@ pub(super) fn nameless(sight: &Sight<'_>, out: &mut Vec<Found>) {
         let is_named = !item.label.is_empty() || (is_called_by_texts && has_name_inside(sight, n));
         if !is_named {
             out.push(Found::new(ProblemKind::NoName, n, 0.0, 0.0));
+        }
+    }
+}
+
+/// Finds links whose address no target follows.
+pub(super) fn lost_links(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    for (n, seen) in sight.all.iter().enumerate() {
+        let spans = sight.scene.nodes.children(seen.ix).iter().copied();
+        let spans = spans.filter(|&ix| sight.scene.nodes[ix].kind == NodeKind::Span);
+        for ix in std::iter::once(seen.ix).chain(spans) {
+            let to = sight.scene.value(ix, PropId::Href);
+            if matches!(to, Value::Str(to) if !to.is_empty() && Address::read(&to).is_none()) {
+                let mut found = Found::new(ProblemKind::Link, n, 0.0, 0.0);
+                found.span = (ix != seen.ix).then_some(ix);
+                out.push(found);
+            }
         }
     }
 }

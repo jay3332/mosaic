@@ -11,7 +11,7 @@ mod load;
 #[cfg(test)]
 mod tests;
 
-pub use load::{Loaded, LoadedPackage, Loader, load};
+pub use load::{LANGUAGES, Loaded, LoadedPackage, Loader, load};
 pub use mosaic_package::{
     Dependency, Link, LinkSettings, Lock, LockedVersion, Manifest, Source, Version, read_manifest,
 };

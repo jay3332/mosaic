@@ -100,8 +100,8 @@ pub(super) fn stamp(file: &Path) -> String {
     }
 }
 
-/// Whether no file that an object was made from is newer. `needed` is what `-MF` writes: `x.o: a.h b.h \`, and so on.
-pub(super) fn is_current(object: &Path, needed: &Path) -> bool {
+/// Whether no file that an object was made from is newer. `needed` is what `-MF` writes: `x.o: x.c a.h b.h \`, and so on.
+pub(super) fn is_current(object: &Path, needed: &Path, source: &str) -> bool {
     let time = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
     let (Some(made), Ok(text)) = (time(object), std::fs::read_to_string(needed)) else {
         return false;
@@ -113,11 +113,13 @@ pub(super) fn is_current(object: &Path, needed: &Path) -> bool {
     let Some((_, files)) = text.split_once(": ") else {
         return false;
     };
-    // The source itself is gone: it is written for each run, and its text is a part of the name.
+    // The source itself is gone: it is written for each run, and its text is a part of the name. It isn't always the first:
+    // Clang of LLVM names a file of the SDK before it on macOS.
     files
         .split_whitespace()
-        .skip(1)
-        .all(|file| time(Path::new(&file.replace('\u{1}', " "))).is_some_and(|t| t <= made))
+        .map(|file| file.replace('\u{1}', " "))
+        .filter(|file| file != source)
+        .all(|file| time(Path::new(&file)).is_some_and(|t| t <= made))
 }
 
 #[cfg(test)]
@@ -130,18 +132,21 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let (object, needed, header) =
             (folder.join("x.o"), folder.join("x.d"), folder.join("a b.h"));
+        let settings = folder.join("SDKSettings.json");
         std::fs::write(&header, "").unwrap();
+        std::fs::write(&settings, "").unwrap();
         std::fs::write(
             &needed,
             format!(
-                "x.o: x.c \\\n {}\n",
+                "x.o: {} \\\n x.c \\\n {}\n",
+                settings.display(),
                 header.display().to_string().replace(' ', "\\ ")
             ),
         )
         .unwrap();
         std::fs::write(&object, "").unwrap();
         touch(&object);
-        assert!(is_current(&object, &needed));
+        assert!(is_current(&object, &needed, "x.c"));
         let later = SystemTime::now() + Duration::from_secs(5);
         std::fs::File::options()
             .append(true)
@@ -149,9 +154,9 @@ mod tests {
             .unwrap()
             .set_modified(later)
             .unwrap();
-        assert!(!is_current(&object, &needed));
+        assert!(!is_current(&object, &needed, "x.c"));
         std::fs::remove_file(&header).unwrap();
-        assert!(!is_current(&object, &needed));
+        assert!(!is_current(&object, &needed, "x.c"));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -1,7 +1,9 @@
 //! Expressions.
 
 use mosaic_base::{Idx, Span};
-use mosaic_ir::{Conversion, Expr, ExprKind, FuncBody, LocalId, Pattern, StmtKind, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    Conversion, Expr, ExprKind, FuncBody, LocalId, Pattern, StmtKind, Ty, TyId, TypeTable,
+};
 
 use super::make::object;
 use super::stmt::leaves;
@@ -174,18 +176,22 @@ impl<'p> Gen<'p> {
     /// The value of a condition that is always the same, if nobody would miss the condition.
     pub(super) fn decided(&self, e: &Expr) -> Option<bool> {
         if e.ty != TypeTable::BOOL
-            || !self.options.is_release()
-            || !matches!(e.kind, ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::And(..) | ExprKind::Or(..))
+            || !matches!(
+                e.kind,
+                ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::And(..) | ExprKind::Or(..)
+            )
         {
             return None;
         }
-        let value = self.facts.proofs.truth(e)?;
+        let value = self.facts.proofs.as_ref()?.truth(e)?;
         let mut does_nothing = true;
         mosaic_ir::visit::each_expr(e, &mut |e| {
-            does_nothing &= self.facts.proofs.is_safe(e)
+            does_nothing &= self.facts.is_safe(e)
                 && match &e.kind {
                     ExprKind::Call(id, ..) => match &self.program.funcs[*id].body {
-                        FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
+                        FuncBody::Intrinsic(name) => {
+                            mosaic_ir::intrinsics::info(name.as_str()).pure
+                        }
                         _ => false,
                     },
                     ExprKind::Const(_)
@@ -232,9 +238,9 @@ impl<'p> Gen<'p> {
                     op: *op,
                     left: a.ty,
                     right: b.ty,
-                    is_safe: self.facts.proofs.is_safe(e),
-                    a: self.facts.proofs.range(a),
-                    b: self.facts.proofs.range(b),
+                    is_safe: self.facts.is_safe(e),
+                    a: self.facts.range(a),
+                    b: self.facts.range(b),
                     at,
                 };
                 self.operate(&operation, left, right)

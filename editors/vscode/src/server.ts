@@ -123,7 +123,7 @@ export class Server implements vscode.Disposable {
             return { action: CloseAction.DoNotRestart, handled: true };
           },
         },
-        synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher('**/{*.mos,*.mosaic,mosaic.toml}') },
+        synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher('**/{*.mos,*.mosaic,mosaic.toml,languages/*.toml}') },
       },
     );
     this.#client = client;

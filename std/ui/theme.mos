@@ -53,7 +53,7 @@ export theme Base {
     /// Hairlines between things.
     line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
     /// Outlines that show where a control is.
-    line_strong: Color = if look.dark { neutral(0.53, 0.015) } else { neutral(0.655, 0.015) }
+    line_strong: Color = if look.dark { neutral(0.53, 0.015) } else { neutral(0.63, 0.015) }
     /// A quiet ground that shows on every surface, for tracks, wells and marks. It lets through what is behind it.
     fill: Color = color.text.faded(if look.dark { 10% } else { 6% })
     /// What is left of a track, behind the filled part of a `Progress` or a `Slider`.

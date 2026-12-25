@@ -267,7 +267,8 @@ pub enum Conversion {
     IntToFloat,
     /// Between `float32` and `float`.
     FloatToFloat,
-    /// A dimension stored as `f64` to `float`, or back. Same bits.
+    /// A dimension stored as `f64` to `float`, or back. Same bits. Also the result of `render` to the `TestView` of the
+    /// library, for the events of the component.
     Retag,
     /// `never` to anything.
     FromNever,

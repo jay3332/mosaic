@@ -24,23 +24,10 @@ export enum Format {
     if value.is_nan() || value.abs() == float.infinity { return "#NUM" }
     return match self {
       case plain => short(value)
-      case money => "${if value < 0.0 { "-" } else { "" }}€${grouped(value.abs())}"
+      case money => value.money("EUR")
       case percent => "${(value * 100.0).fixed(1)}%"
     }
   }
-}
-
-/// `1234567.5` as `1,234,567.50`. It goes by the digits, because an `int` ends at two billion, and
-/// people type any number.
-func grouped(value: float) -> string {
-  let parts = value.fixed(2).split(".")
-  var whole = parts[0]
-  var out = ".${parts[1]}"
-  while whole.count > 3 {
-    out = ",${whole.slice(whole.count - 3)}$out"
-    whole = whole.slice(0, whole.count - 3)
-  }
-  return "$whole$out"
 }
 
 /// Up to six decimals, without zeros at the end.

@@ -197,6 +197,23 @@ impl PxRect {
     pub fn contains(self, other: Self) -> bool {
         other.is_empty() || self.intersect(other) == other
     }
+
+    /// What is left without the pixels of `other`: the parts above, below, to the left and to the right. Some may be
+    /// empty.
+    pub(crate) fn without(self, other: Self) -> [Self; 4] {
+        let hole = self.intersect(other);
+        if hole.is_empty() {
+            let none = Self::default();
+            return [self, none, none, none];
+        }
+        let (right, bottom) = (hole.x + hole.width, hole.y + hole.height);
+        [
+            Self::new(self.x, self.y, self.width, hole.y - self.y),
+            Self::new(self.x, bottom, self.width, self.y + self.height - bottom),
+            Self::new(self.x, hole.y, hole.x - self.x, hole.height),
+            Self::new(right, hole.y, self.x + self.width - right, hole.height),
+        ]
+    }
 }
 
 /// The most areas a [`Damage`] keeps apart.
@@ -314,6 +331,29 @@ mod tests {
             .rects()
             .iter()
             .any(|r| r.contains(PxRect::new(x, y, 1, 1)))
+    }
+
+    #[test]
+    fn what_is_left_without_an_area() {
+        let all = PxRect::new(2, 3, 6, 5);
+        for hole in [
+            PxRect::new(4, 4, 2, 2),
+            PxRect::new(0, 0, 4, 5),
+            PxRect::new(5, 0, 1, 20),
+            PxRect::new(0, 0, 20, 20),
+            PxRect::new(8, 3, 5, 5),
+            PxRect::new(4, 4, 0, 2),
+        ] {
+            let parts = all.without(hole);
+            for y in 0..12 {
+                for x in 0..12 {
+                    let one = PxRect::new(x, y, 1, 1);
+                    let count = parts.iter().filter(|p| p.contains(one)).count();
+                    let is_left = all.contains(one) && !hole.contains(one);
+                    assert_eq!(count, usize::from(is_left), "{hole:?} {x} {y}");
+                }
+            }
+        }
     }
 
     #[test]

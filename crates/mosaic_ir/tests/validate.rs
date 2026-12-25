@@ -2,8 +2,9 @@
 
 mod common;
 
-use common::{ROOT, Sample, sample};
+use common::{ROOT, Sample, column, sample, text_node};
 use mosaic_abi::PropId;
+use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
     validate::{Stage, assert_valid, validate},
@@ -512,4 +513,36 @@ fn around_tests() {
     broken("mentions number 99", |s| {
         s.program.tests[0].contexts[0].0 = ContextId(99);
     });
+}
+
+#[test]
+fn views_go_through_ranges_of_every_integer_type() {
+    let shown = |start: Expr, end: Expr| {
+        let mut b = Builder::new();
+        let page = b.component("Page");
+        let each = b.block(page, ROOT);
+        let item = b.block_cell(page, each, "item", start.ty, CellKind::Item);
+        let text = convert(Conversion::ToString, cell(item, start.ty), T::STR);
+        b.view(
+            page,
+            each,
+            View::Node(Box::new(text_node(Code::constant(text)))),
+        );
+        let ends = b.code(|f| f.tuple(vec![start, end]));
+        let items = View::For {
+            iter: ends,
+            range: Some(true),
+            pattern: Pattern::Bind(PatternVar::Cell(item)),
+            key: None,
+            body: each,
+            span: Span::default(),
+        };
+        b.view(page, ROOT, View::Node(Box::new(column(vec![items]))));
+        validate(&b.finish(), Stage::Mono)
+    };
+    let number = |value, ty| make(ExprKind::Const(Const::Int(value)), ty);
+    for ty in [T::INT, T::INT64, T::UINT8] {
+        assert!(shown(number(1, ty), number(5, ty)).is_empty());
+    }
+    assert!(!shown(float(1.0), float(5.0)).is_empty());
 }

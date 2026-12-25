@@ -200,7 +200,11 @@ impl<'p> Printer<'p> {
 
     /// The pattern of an arm for something of a type. There, some cases have no dot.
     fn arm_pat(&mut self, pat: &'p Pat, on: &Type) {
-        let of = if let Type::Optional(inner) = on { inner } else { on };
+        let of = if let Type::Optional(inner) = on {
+            inner
+        } else {
+            on
+        };
         match pat {
             Pat::Or(all) => {
                 for (i, one) in all.iter().enumerate() {
