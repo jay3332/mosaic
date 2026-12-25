@@ -7,7 +7,7 @@ use std::{fs, thread};
 
 use super::stores::Folder;
 use crate::lock::LockedVersion;
-use crate::store::{Work, hold, move_to};
+use crate::store::{Room, Work, hold, move_to};
 use crate::{Files, Problem, Store, Version};
 
 impl Folder {
@@ -273,5 +273,25 @@ fn a_tag_that_has_moved() {
     // Without a network, or without the repository, what was there last is better than nothing.
     make_old(&tag);
     fs::rename(folder.at("charts"), folder.at("gone")).unwrap();
+    assert_eq!(folder.get("charts", "1"), Ok(second.clone()));
+    // A command that looks twice gets the same twice, also when the network comes back in between.
+    folder.write("gone/a.txt", "third");
+    folder.commit("gone", &["1.0.0"]);
+    fs::rename(folder.at("gone"), folder.at("charts")).unwrap();
     assert_eq!(folder.get("charts", "1"), Ok(second));
+}
+
+/// What is there already was counted before, and isn't counted again when nothing can be fetched.
+#[test]
+fn room_without_a_network() {
+    let (folder, first) = Folder::with_charts("room");
+    folder.commit("charts", &["1.1.0"]);
+    let second = folder.get("charts", "1.1").unwrap();
+    make_old(&first.folder.with_file_name("1.1.0"));
+    fs::rename(folder.at("charts"), folder.at("gone")).unwrap();
+    let needed = [0, 1].map(|minor| (Version::new(1, minor, 0), None));
+    let room = Room::new(2, 1 << 20);
+    let url = folder.url("charts");
+    let found = folder.store().get_within(&url, &needed, &room);
+    assert_eq!(found, [Ok(first), Ok(second)]);
 }

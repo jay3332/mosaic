@@ -180,11 +180,20 @@ impl Store {
                 offline: true,
                 ..self.clone()
             };
-            let last = offline.known(url, needed, room);
-            for (result, last) in results.iter_mut().zip(last) {
+            let place = self.place(url);
+            for (result, (version, locked)) in results.iter_mut().zip(needed) {
                 if result.is_none() {
+                    let last = offline.look(&place, *version, *locked, room);
                     *result = Some(match last {
-                        Some(Ok(files)) => Ok(files),
+                        Ok(Some(files)) => {
+                            // As if the tag still named it, so that a command that looks twice gets the same twice, and
+                            // waits only once for a server that says nothing.
+                            if locked.is_none() {
+                                let _ =
+                                    replace(&tag_note(&place, *version), files.commit.as_bytes());
+                            }
+                            Ok(files)
+                        }
                         _ => Err(problem.clone()),
                     });
                 }
