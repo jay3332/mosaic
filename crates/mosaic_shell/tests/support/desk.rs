@@ -191,6 +191,11 @@ impl Desk {
              [org/gnome/desktop/notifications]\nshow-banners=false\n\n";
         let settings = format!("{settings}{more}");
         std::fs::write(folder.join("config/glib-2.0/settings/keyfile"), settings).unwrap();
+        // As if the probe was installed. Before version 50, a click on a notification only lets the windows of such programs have the focus.
+        let programs = folder.join("data/applications");
+        std::fs::create_dir_all(&programs).unwrap();
+        let entry = "[Desktop Entry]\nType=Application\nName=Probe\nExec=true\n";
+        std::fs::write(programs.join("org.mosaic.Probe.desktop"), entry).unwrap();
         // Mutter knows a finger's place only as one in a recording of a display, and those go through PipeWire.
         running.push(start(&folder, &mut part_of("GNOME", "pipewire", &folder)));
         until("PipeWire starts", || folder.join("pipewire-0").exists());

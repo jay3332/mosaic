@@ -431,18 +431,11 @@ fn notifications_are_clicked_and_bring_the_window_to_the_front() {
     if !desk.show_notifications() {
         return;
     }
-    let mut c = desk.command("dbus-monitor"); c.arg("--session"); desk.run(&mut c);
     // GNOME has one of its own for users who are root, which mustn't come first.
     let settings = desk.folder.join("config/glib-2.0/settings/keyfile");
     let text = std::fs::read_to_string(&settings).unwrap();
     std::fs::write(settings, text.replace("banners=false", "banners=true")).unwrap();
-    // Before version 50, only an installed program gets what lets its window have the focus.
-    let programs = desk.folder.join("data/applications");
-    std::fs::create_dir_all(&programs).unwrap();
-    let entry = "[Desktop Entry]\nType=Application\nName=Probe\nExec=true\n";
-    std::fs::write(programs.join("org.mosaic.Probe.desktop"), entry).unwrap();
-    std::thread::sleep(Duration::from_millis(500));
-    let mut probe = desk.probe(&[("PROBE_TOLD", "1"),("WAYLAND_DEBUG","1")]);
+    let mut probe = desk.probe(&[("PROBE_TOLD", "1")]);
     probe.wait_for(&["Focus(true)"]);
     let mut other = desk.probe(&[("PROBE_SIZE", "300x200")]);
     other.wait_for(&["Focus(true)"]);
