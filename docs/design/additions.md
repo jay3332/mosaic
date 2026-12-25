@@ -948,7 +948,7 @@ Ten more screens and all pictures of the site, painted with the new library ([`l
 
 **In the library:** choosing several of many, a countdown, a viewer for photos and steps with numbers. The rules, so that others follow them:
 
-- `chosen: bind picked` is a `Set<string>` of keys, on `RowList`, `Table` and `TileList`. What is chosen is `checked`, and has a box. The one that is open stays `selected`, and both can be used at the same time.
+- `chosen: bind picked` is a `Set<string>` of keys, on `RowList`, `Table`, `TileList` and `Tree`, where an open folder and what is in it are chosen each for itself. What is chosen is `checked`, and has a box. The one that is open stays `selected`, and both can be used at the same time.
 - A press on the box changes one. Where a press on the row opens nothing, it changes the row too. Shift takes everything from the last one that was changed. Shift and an arrow key take one more, or give one back on the way back. Space changes one, Control or Command and A choose all, and Escape lets go of all.
 - The box at the head of a table chooses the rows that are shown. Keys of rows that are filtered away stay chosen, so a program that filters decides what happens with them.
 - `SelectionBar` takes the place of what stands above the list as long as something is chosen. It has the same height, so that nothing jumps.

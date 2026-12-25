@@ -3,9 +3,10 @@
 
 use std::rc::{Rc, Weak};
 
+use mosaic_scene::Str;
+
 use super::Runtime;
 use crate::instance::Scope;
-use crate::value::Str;
 use crate::views::scopes_in;
 use crate::{Trap, Value};
 
@@ -98,14 +99,6 @@ impl Runtime {
         }
         let app = self.program.app.as_ref();
         Ok(app.map(|app| app.title.clone()).unwrap_or_default())
-    }
-
-    /// What a window is called now.
-    pub(crate) fn title(&mut self, window: u32) -> Result<String, Trap> {
-        match &self.windows[window as usize].title {
-            Some(title) => Ok(title.text.to_string()),
-            None => self.own_title(window),
-        }
     }
 }
 

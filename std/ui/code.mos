@@ -25,6 +25,7 @@ export enum CodeKind {
   case text
   /// A number with its unit, and other fixed values: `12px`, `#ff8800`, `.center`. In a `diff`, a line that went.
   case number
+  /// A comment, up to the end of its line or of its block.
   case comment
   /// Brackets, commas and operators.
   case sign
@@ -48,9 +49,9 @@ export struct CodePart {
 export func parts(text: string, language: string) -> List<CodePart> =
   parts_of(text, language_called(language))
 
-/// The name of a language as people write it: `code.title("js")` is `"JavaScript"`. Of one that isn't known, it is the name itself, and of
+/// The name of a language as people write it: `code.language_name("js")` is `"JavaScript"`. Of one that isn't known, it is the name itself, and of
 /// `text`, which is none, it is empty.
-export func title(language: string) -> string = match short_name(language) {
+export func language_name(language: string) -> string = match short_name(language) {
   case "mosaic" => "Mosaic"
   case "sh" => "Shell"
   case "toml" => "TOML"
@@ -1505,164 +1506,164 @@ func is_value(word: string) -> bool = match word {
 }
 
 /// `word:let plain:x`, without spaces.
-func short(text: string, language: string) -> string =
+func in_short(text: string, language: string) -> string =
   parts(text, language).filter(p => p.text.trim() != "").map(p => "${p.kind.name}:${p.text.trim()}").join(" ")
 
 test "Mosaic" {
-  expect short("state open: float = 12.5px + #ff8800 // a", "mosaic")
+  expect in_short("state open: float = 12.5px + #ff8800 // a", "mosaic")
     == "word:state plain:open sign:: type:float sign:= number:12.5px sign:+ number:#ff8800 comment:// a"
-  expect short("open.state = 3 % 50%", "mosaic")
+  expect in_short("open.state = 3 % 50%", "mosaic")
     == "plain:open sign:. plain:state sign:= number:3 sign:% number:50%"
-  expect short(##""a $b ${c(1, "d")} e" 'f' #"\g "$h""#"##, "mosaic")
+  expect in_short(##""a $b ${c(1, "d")} e" 'f' #"\g "$h""#"##, "mosaic")
     == ##"text:"a sign:$ plain:b sign:${ name:c sign:( number:1 sign:, text:"d" sign:)} text:e" text:'f' text:#"\g "$h""#"##
-  expect short(#"Text("a", align: .center, width: raw 5px).count"#, "mosaic")
+  expect in_short(#"Text("a", align: .center, width: raw 5px).count"#, "mosaic")
     == #"type:Text sign:( text:"a" sign:, plain:align sign:: sign:. number:center sign:, plain:width sign:: word:raw number:5px sign:). plain:count"#
-  expect short("when hovered { set color = color.accent }", "mosaic")
+  expect in_short("when hovered { set color = color.accent }", "mosaic")
     == "word:when plain:hovered sign:{ word:set plain:color sign:= plain:color sign:. plain:accent sign:}"
-  expect short("/* a /* b */ c */ extern func f<T: Equatable>(x: T?) -> [string: int]", "mosaic")
+  expect in_short("/* a /* b */ c */ extern func f<T: Equatable>(x: T?) -> [string: int]", "mosaic")
     == "comment:/* a /* b */ c */ word:extern word:func name:f sign:< type:T sign:: type:Equatable sign:>( plain:x sign:: type:T sign:?) sign:-> sign:[ type:string sign:: type:int sign:]"
-  expect short("when !a && b != -1 { expect -c == d - 1 }", "mosaic")
+  expect in_short("when !a && b != -1 { expect -c == d - 1 }", "mosaic")
     == "word:when sign:! plain:a sign:&& plain:b sign:!= sign:- number:1 sign:{ word:expect sign:- plain:c sign:== plain:d sign:- number:1 sign:}"
-  expect short("a(\n  .b,\n  1..3 + .5,\n)\n  .c().0", "mosaic")
+  expect in_short("a(\n  .b,\n  1..3 + .5,\n)\n  .c().0", "mosaic")
     == "name:a sign:( sign:. number:b sign:, number:1 sign:.. number:3 sign:+ number:.5 sign:, sign:) sign:. name:c sign:(). number:0"
-  expect short("component Card { needs { \"\"\"\n  a\n  \"\"\" } }", "mosaic")
+  expect in_short("component Card { needs { \"\"\"\n  a\n  \"\"\" } }", "mosaic")
     == "word:component type:Card sign:{ word:needs sign:{ text:\"\"\"\n  a\n  \"\"\" sign:} sign:}"
 }
 
 test "Shell" {
-  expect short(#"FOO=1 sudo npm run build --watch -p 80 | tee "$HOME/a ${B:-c}" # d"#, "sh")
+  expect in_short(#"FOO=1 sudo npm run build --watch -p 80 | tee "$HOME/a ${B:-c}" # d"#, "sh")
     == #"plain:FOO sign:= number:1 name:sudo name:npm plain:run build number:--watch number:-p number:80 sign:| name:tee text:" type:$HOME text:/a type:${B:-c} text:" comment:# d"#
-  expect short(#"if [ -f a ]; then echo $(ls | wc -l); fi"#, "sh")
+  expect in_short(#"if [ -f a ]; then echo $(ls | wc -l); fi"#, "sh")
     == #"word:if sign:[ number:-f plain:a sign:]; word:then name:echo sign:$( name:ls sign:| name:wc number:-l sign:); word:fi"#
-  expect short(#"$ mosaic build --target web"#, "sh")
+  expect in_short(#"$ mosaic build --target web"#, "sh")
     == #"sign:$ name:mosaic plain:build number:--target plain:web"#
-  expect short("cat <<EOF > a\nx \$y\nEOF\nls 2>&1", "sh")
+  expect in_short("cat <<EOF > a\nx \$y\nEOF\nls 2>&1", "sh")
     == #"name:cat sign:<< text:EOF sign:> plain:a text:x type:$y text:EOF name:ls number:2 sign:>& number:1"#
-  expect short(#"a) ls ;; b | c) rm -rf "$(d "e")" ;;"#, "sh")
+  expect in_short(#"a) ls ;; b | c) rm -rf "$(d "e")" ;;"#, "sh")
     == #"plain:a sign:) name:ls sign:;; plain:b sign:| plain:c sign:) name:rm number:-rf text:" sign:$( name:d text:"e" sign:) text:" sign:;;"#
-  expect short("function f { ls; }", "sh") == "word:function name:f sign:{ name:ls sign:; sign:}"
-  expect short("x=\$((a << b)); y=(a\n b); z a#b '\$c'", "sh")
+  expect in_short("function f { ls; }", "sh") == "word:function name:f sign:{ name:ls sign:; sign:}"
+  expect in_short("x=\$((a << b)); y=(a\n b); z a#b '\$c'", "sh")
     == "plain:x sign:=\$(( plain:a sign:<< plain:b sign:)); plain:y sign:=( plain:a\n b sign:); name:z plain:a#b text:'\$c'"
 }
 
 test "TOML" {
-  expect short("[a.b]\nc = \"d\" # e\n\"f g\".h = 1979-05-27\ni = [true, 0xff]", "toml")
+  expect in_short("[a.b]\nc = \"d\" # e\n\"f g\".h = 1979-05-27\ni = [true, 0xff]", "toml")
     == #"type:[a.b] name:c sign:= text:"d" comment:# e name:"f g".h sign:= number:1979-05-27 name:i sign:= sign:[ word:true sign:, number:0xff sign:]"#
 }
 
 test "JSON" {
-  expect short(#"{"a": "b", "c": [1, -2.5e3, true, null]}"#, "json")
+  expect in_short(#"{"a": "b", "c": [1, -2.5e3, true, null]}"#, "json")
     == #"sign:{ name:"a" sign:: text:"b" sign:, name:"c" sign:: sign:[ number:1 sign:, sign:- number:2.5e3 sign:, word:true sign:, word:null sign:]}"#
 }
 
 test "YAML" {
-  expect short("- a-b: 'c' # d\n  e: |\n    f: g\n  h: 12", "yaml")
+  expect in_short("- a-b: 'c' # d\n  e: |\n    f: g\n  h: 12", "yaml")
     == "sign:- name:a-b sign:: text:'c' comment:# d name:e sign:: sign:| text:f: g name:h sign:: number:12"
-  expect short("a: {b: c, d: [1, true]}", "yaml")
+  expect in_short("a: {b: c, d: [1, true]}", "yaml")
     == "name:a sign:: sign:{ name:b sign:: text:c sign:, name:d sign:: sign:[ number:1 sign:, word:true sign:]}"
-  expect short("a: http://b.c:80/d#e", "yaml") == "name:a sign:: text:http://b.c:80/d#e"
-  expect short("a: |\n  b\ncd: e", "yaml") == "name:a sign:: sign:| text:b name:cd sign:: text:e"
-  expect short("a: &b !!str *c", "yaml") == "name:a sign:: type:&b type:!!str type:*c"
+  expect in_short("a: http://b.c:80/d#e", "yaml") == "name:a sign:: text:http://b.c:80/d#e"
+  expect in_short("a: |\n  b\ncd: e", "yaml") == "name:a sign:: sign:| text:b name:cd sign:: text:e"
+  expect in_short("a: &b !!str *c", "yaml") == "name:a sign:: type:&b type:!!str type:*c"
 }
 
 test "JavaScript" {
-  expect short(#"const a = /[/"]+/g.test(b) ? a / b / c : `d ${e + `f`} g`"#, "js")
+  expect in_short(#"const a = /[/"]+/g.test(b) ? a / b / c : `d ${e + `f`} g`"#, "js")
     == #"word:const plain:a sign:= text:/[/"]+/g sign:. name:test sign:( plain:b sign:) sign:? plain:a sign:/ plain:b sign:/ plain:c sign:: text:`d sign:${ plain:e sign:+ text:`f` sign:} text:g`"#
-  expect short("async function* f({ a = 1 }) { return a.default ?? null }", "js")
+  expect in_short("async function* f({ a = 1 }) { return a.default ?? null }", "js")
     == "word:async word:function sign:* name:f sign:({ plain:a sign:= number:1 sign:}) sign:{ word:return plain:a sign:. plain:default sign:?? word:null sign:}"
-  expect short("#!/usr/bin/env node\nf()", "js") == "comment:#!/usr/bin/env node name:f sign:()"
-  expect short("for (const x of xs) x.of = from; /* a", "js")
+  expect in_short("#!/usr/bin/env node\nf()", "js") == "comment:#!/usr/bin/env node name:f sign:()"
+  expect in_short("for (const x of xs) x.of = from; /* a", "js")
     == "word:for sign:( word:const plain:x word:of plain:xs sign:) plain:x sign:. plain:of sign:= plain:from sign:; comment:/* a"
 }
 
 test "TypeScript" {
-  expect short("type A<T> = { b?: string; readonly c: T[] } | 'd'", "ts")
+  expect in_short("type A<T> = { b?: string; readonly c: T[] } | 'd'", "ts")
     == "word:type type:A sign:< type:T sign:> sign:= sign:{ plain:b sign:?: type:string sign:; word:readonly plain:c sign:: type:T sign:[] sign:} sign:| text:'d'"
-  expect short("[K in A as `b`]", "ts") == "sign:[ type:K word:in type:A word:as text:`b` sign:]"
-  expect short("export interface A extends B<C> { type: number }", "ts")
+  expect in_short("[K in A as `b`]", "ts") == "sign:[ type:K word:in type:A word:as text:`b` sign:]"
+  expect in_short("export interface A extends B<C> { type: number }", "ts")
     == "word:export word:interface type:A word:extends type:B sign:< type:C sign:> sign:{ plain:type sign:: type:number sign:}"
 }
 
 test "Swift" {
-  expect short("@State private var a: Int? = nil", "swift")
+  expect in_short("@State private var a: Int? = nil", "swift")
     == "sign:@ type:State word:private word:var plain:a sign:: type:Int sign:? sign:= word:nil"
-  expect short("Text(\"a \\(b.c(1)) d\")\n  .font(.title)", "swift")
+  expect in_short("Text(\"a \\(b.c(1)) d\")\n  .font(.title)", "swift")
     == #"type:Text sign:( text:"a sign:\( plain:b sign:. name:c sign:( number:1 sign:)) text:d" sign:) sign:. name:font sign:(. number:title sign:)"#
-  expect short(##"let a = #"b\#(c) \d"#"##, "swift")
+  expect in_short(##"let a = #"b\#(c) \d"#"##, "swift")
     == ##"word:let plain:a sign:= text:#"b sign:\#( plain:c sign:) text:\d"#"##
 }
 
 test "Kotlin" {
-  expect short("val a: List<Int> = listOf(1, 2).map { it + 1 }", "kotlin")
+  expect in_short("val a: List<Int> = listOf(1, 2).map { it + 1 }", "kotlin")
     == "word:val plain:a sign:: type:List sign:< type:Int sign:> sign:= name:listOf sign:( number:1 sign:, number:2 sign:). name:map sign:{ plain:it sign:+ number:1 sign:}"
-  expect short("\"a \$b \${c.d()}\" 'e' \"\"\"f\n\$g\"\"\"", "kotlin")
+  expect in_short("\"a \$b \${c.d()}\" 'e' \"\"\"f\n\$g\"\"\"", "kotlin")
     == #"text:"a sign:$ plain:b sign:${ plain:c sign:. name:d sign:()} text:" text:'e' text:"""f sign:$ plain:g text:""""#
 }
 
 test "C" {
-  expect short("#include <a.h>\n# define B 1", "c")
+  expect in_short("#include <a.h>\n# define B 1", "c")
     == "word:#include text:<a.h> word:# define type:B number:1"
-  expect short("size_t n = sizeof(struct a) - 'b'; /* c", "c")
+  expect in_short("size_t n = sizeof(struct a) - 'b'; /* c", "c")
     == "type:size_t plain:n sign:= word:sizeof sign:( word:struct type:a sign:) sign:- text:'b' sign:; comment:/* c"
 }
 
 test "Rust" {
-  expect short("macro_rules! a { }", "rust") == "name:macro_rules sign:! plain:a sign:{ sign:}"
-  expect short(#"fn f<'a>(x: &'a str) -> Vec<u8> { println!("{}", 'b', '\''); }"#, "rust")
+  expect in_short("macro_rules! a { }", "rust") == "name:macro_rules sign:! plain:a sign:{ sign:}"
+  expect in_short(#"fn f<'a>(x: &'a str) -> Vec<u8> { println!("{}", 'b', '\''); }"#, "rust")
     == #"word:fn name:f sign:< type:'a sign:>( plain:x sign:: sign:& type:'a type:str sign:) sign:-> type:Vec sign:< type:u8 sign:> sign:{ name:println sign:!( text:"{}" sign:, text:'b' sign:, text:'\'' sign:); sign:}"#
-  expect short(##"r#"a "b" c"# b"d" #[derive(Debug)] x != y"##, "rust")
+  expect in_short(##"r#"a "b" c"# b"d" #[derive(Debug)] x != y"##, "rust")
     == ##"text:r#"a "b" c"# text:b"d" sign:#[ name:derive sign:( type:Debug sign:)] plain:x sign:!= plain:y"##
 }
 
 test "Go" {
-  expect short("func (s *A) B(c http.D) error { return s.E.F(nil) }", "go")
+  expect in_short("func (s *A) B(c http.D) error { return s.E.F(nil) }", "go")
     == "word:func sign:( plain:s sign:* type:A sign:) name:B sign:( plain:c http sign:. type:D sign:) type:error sign:{ word:return plain:s sign:. plain:E sign:. name:F sign:( word:nil sign:) sign:}"
-  expect short(#"x := map[string]A{"a": {B: 1}}"#, "go")
+  expect in_short(#"x := map[string]A{"a": {B: 1}}"#, "go")
     == #"plain:x sign::= word:map sign:[ type:string sign:] type:A sign:{ text:"a" sign:: sign:{ plain:B sign:: number:1 sign:}}"#
 }
 
 test "Python" {
-  expect short("@a.b\ndef c(d: int = 1) -> str: return f\"e {g!r} {{ }}\" # j", "python")
+  expect in_short("@a.b\ndef c(d: int = 1) -> str: return f\"e {g!r} {{ }}\" # j", "python")
     == #"sign:@ plain:a sign:. plain:b word:def name:c sign:( plain:d sign:: type:int sign:= number:1 sign:) sign:-> type:str sign:: word:return text:f"e sign:{ plain:g sign:! plain:r sign:} text:{{ }}" comment:# j"#
-  expect short("match a:\n  case {'b': c}: match = {}", "python")
+  expect in_short("match a:\n  case {'b': c}: match = {}", "python")
     == "word:match plain:a sign:: word:case sign:{ text:'b' sign:: plain:c sign:}: plain:match sign:= sign:{}"
-  expect short("print(rb'a\\'b', \"\"\"c\n\"d\" \"\"\", None)", "python")
+  expect in_short("print(rb'a\\'b', \"\"\"c\n\"d\" \"\"\", None)", "python")
     == "name:print sign:( text:rb'a\\'b' sign:, text:\"\"\"c\n\"d\" \"\"\" sign:, word:None sign:)"
 }
 
 test "HTML" {
-  expect short(#"<a href="b" c=d e>f &amp; g</a><!-- h --><br/>"#, "html")
+  expect in_short(#"<a href="b" c=d e>f &amp; g</a><!-- h --><br/>"#, "html")
     == #"sign:< word:a name:href sign:= text:"b" name:c sign:= text:d name:e sign:> plain:f number:&amp; plain:g sign:</ word:a sign:> comment:<!-- h --> sign:< word:br sign:/>"#
-  expect short("<style>a { b: 1px }</style><script>let x</script>", "html")
+  expect in_short("<style>a { b: 1px }</style><script>let x</script>", "html")
     == "sign:< word:style sign:> type:a sign:{ name:b sign:: number:1px sign:} sign:</ word:style sign:>< word:script sign:> word:let plain:x sign:</ word:script sign:>"
 }
 
 test "CSS" {
-  expect short("a:hover, .b > #c[d] { color: #fff; margin: -1.5em auto }", "css")
+  expect in_short("a:hover, .b > #c[d] { color: #fff; margin: -1.5em auto }", "css")
     == "type:a name::hover sign:, type:.b sign:> type:#c sign:[ name:d sign:] sign:{ name:color sign:: number:#fff sign:; name:margin sign:: number:-1.5em plain:auto sign:}"
-  expect short(#"@media (min-width: 1px) and (a) { b::before { content: "c" !important } }"#, "css")
+  expect in_short(#"@media (min-width: 1px) and (a) { b::before { content: "c" !important } }"#, "css")
     == #"word:@media sign:( name:min-width sign:: number:1px sign:) word:and sign:( plain:a sign:) sign:{ type:b name:::before sign:{ name:content sign:: text:"c" word:!important sign:} sign:}"#
 }
 
 test "SQL" {
-  expect short(#"SELECT "a", count(*) FROM b WHERE c = 'd''e' -- f"#, "sql")
+  expect in_short(#"SELECT "a", count(*) FROM b WHERE c = 'd''e' -- f"#, "sql")
     == #"word:SELECT name:"a" sign:, name:count sign:(*) word:FROM plain:b word:WHERE plain:c sign:= text:'d''e' comment:-- f"#
-  expect short("create table a (b varchar(20) not null)", "sql")
+  expect in_short("create table a (b varchar(20) not null)", "sql")
     == "word:create word:table plain:a sign:( plain:b type:varchar sign:( number:20 sign:) word:not word:null sign:)"
 }
 
 test "Diff" {
-  expect short("--- a\n+++ b\n@@ -1 +1 @@ c\n d\n-e\n+f\n--- g", "diff")
+  expect in_short("--- a\n+++ b\n@@ -1 +1 @@ c\n d\n-e\n+f\n--- g", "diff")
     == "comment:--- a comment:+++ b name:@@ -1 +1 @@ plain:c\n d number:-e text:+f number:--- g"
 }
 
 test "names of languages" {
-  expect title("js") == "JavaScript"
-    && title("kt") == "Kotlin"
-    && title("cobol") == "cobol"
-    && title("text") == ""
-  expect short("let a = 1", "") == "plain:let a = 1" && short("let a = 1", "fortran") == "plain:let a = 1"
-  expect short("if", "BASH") == "word:if" && parts("", "js").is_empty
+  expect language_name("js") == "JavaScript"
+    && language_name("kt") == "Kotlin"
+    && language_name("cobol") == "cobol"
+    && language_name("text") == ""
+  expect in_short("let a = 1", "") == "plain:let a = 1" && in_short("let a = 1", "fortran") == "plain:let a = 1"
+  expect in_short("if", "BASH") == "word:if" && parts("", "js").is_empty
 }
 
 test "the time grows with the length" {

@@ -13,7 +13,7 @@
 
 import ui.markdown_blocks.{draft}
 import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
-import ui.markdown_look.{Blocks, Note, Style}
+import ui.markdown_look.{Blocks, MarkdownStyle, Note}
 import ui.markdown_signs.{entity_name, slug, unescaped}
 
 /// Shows Markdown: headings, texts, lists, tables, pictures, quotes and code in colors.
@@ -41,7 +41,7 @@ export component Markdown {
   property color: Color? = none
   Blocks(
     parse(text),
-    style: Style(self.font, ink: self.color, link: link, show: show),
+    style: MarkdownStyle(self.font, ink: self.color, link: link, show: show),
     when self.color != none { set color = self.color ?? color.text },
   )
 }
@@ -74,15 +74,19 @@ func tone_of(note: string) -> Tone? = match note {
 export enum Block {
   /// `id` is the one that GitHub gives to it, for links such as `#cooking-the-rice`.
   case heading(level: int, id: string, text: List<Piece>)
+  /// A sentence, or several, without an empty line between them.
   case paragraph(text: List<Piece>)
   /// `first` is the number of the first item. It is `none` if the list has points and no numbers.
   case list(items: List<Item>, first: int?)
+  /// Blocks after `>`.
   case quote(blocks: List<Block>)
+  /// A program between fences, or one that is indented. `language` is the first word behind the fence, or empty.
   case code(language: string, text: string)
   /// Each row has as many cells as there are columns.
   case table(columns: List<Align>, head: List<List<Piece>>, rows: List<List<List<Piece>>>)
   /// A picture that stands alone. One in a sentence is only its label there.
   case picture(picture: image, label: string)
+  /// A line between two parts, `---`.
   case line
   /// `::name{a="1"}`, or `:::name{a="1"}` with blocks up to the next `:::`. A note of GitHub, `> [!TIP]`, is one, too.
   case tag(name: string, values: Map<string, string>, blocks: List<Block>)

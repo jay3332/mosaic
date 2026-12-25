@@ -1153,7 +1153,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 `Code(text, block: true, language: "mosaic")` has colors. Fenced code in Markdown uses it with the language that stands behind the fence.
 
 - `code.parts(text, language) -> List<CodePart>` in the module `code` is what it uses: `text`, and a `kind` out of `word`, `name`, `type`, `text`, `number`, `comment`, `sign` and `plain`. Together the parts are the text, letter for letter. The time grows with the length alone.
-- `code.title("js")` is "JavaScript". For `text` and `plain`, which name no language, it is empty.
+- `code.language_name("js")` is "JavaScript". For `text` and `plain`, which name no language, it is empty.
 - Languages: `mosaic`, `sh`, `toml`, `json`, `yaml`, `js`, `ts`, `swift`, `kotlin`, `c`, `rust`, `go`, `python`, `html`, `css`, `sql`, `diff`. Other names that stand behind fences lead to the same ones, such as `bash`, `py` and `tsx`. An unknown name shows the text without colors.
 - Fixed values are `number` too: `.center`, `#ff8800`, and the options of a command. Variables of a shell are `type`. In a `diff`, lines that came are `text` and lines that went are `number`; `Code` shows them in `color.text_success` and `color.text_danger`, so they are green and red whatever the accent is.
 - Rules for each language are a small table: words, how texts, numbers and comments begin and end. Mosaic's own are written there too, because a program that runs has no lexer. The port `glow` has such a table for many of them (`languages.mos`).

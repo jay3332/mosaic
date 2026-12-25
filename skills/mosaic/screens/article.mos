@@ -61,7 +61,7 @@ export component Article {
   consume focus, toasts
   state kept = false
 
-  Column(width: .fill, height: .fill) {
+  Column(width: .fill, height: 100%) {
     Bar(title: "The Coast Post", max_width: 600px) {
       IconButton(
         icon: .bookmark,

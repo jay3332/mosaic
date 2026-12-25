@@ -18,7 +18,7 @@ Answer in one line each:
 
 ## 2 Choose a look
 
-A theme is five lines, so don't ship the default hue without thinking. The look of a product belongs there and nowhere else: a screen that sets colors, radii and shadows of its own is a sign that a component of the library was overlooked.
+Each product gets a theme of its own, in a few lines. Its look belongs there and nowhere else: a screen that sets colors, radii and shadows is a sign that a component of the library was overlooked.
 
 | Feels like | `hue` | `accent_hue` | `vividness` | `tint` | `roundness` | `density` | `depth` | `title_font` |
 |---|---|---|---|---|---|---|---|---|
@@ -33,7 +33,7 @@ One accent color. It marks what can be done and what is chosen, and nothing else
 
 ## 3 Build in this order
 
-1. **Structure in gray.** Containers and words only, until the order and the groups are clear. The programs in [`screens/`](../mosaic/screens) of the skill `mosaic` are such structures, for eight kinds of screens. Begin with the nearest one.
+1. **Structure.** Containers and words only, until the order and the groups are clear. The programs in [`screens/`](../mosaic/screens) of the skill `mosaic` are such structures, for eight kinds of screens. Begin with the nearest one.
 2. **Space.** Inside a group `space.xs` to `space.md`, between groups `space.xl` to `space.group`. A title is closer to its text than to what is above it.
 3. **Type.** Two or three fonts per screen from the theme: `title`, `body` or `small`, `caption`. Parts have `heading`, and parts within them `subheading`. Make things less important with `color.text_muted` before making others bigger.
 4. **Surfaces.** Page on `surface`, things that can be picked up on `surface_raised` with a line or a shadow, not both strongly. No card inside a card: use space and lines.
@@ -43,11 +43,7 @@ One accent color. It marks what can be done and what is chosen, and nothing else
 
 ## 4 Look at it
 
-```bash
-mosaic render App --size 390x844,1280x800 --dark both -o /tmp/look.png
-```
-
-Look at the picture as a stranger would: is the first thing you see the one from step 1? Then go through this list, fix, and render again. Two or three rounds are normal.
+`mosaic tree src/main.mos --size 390x844,1280x800 --dark both` says where everything stands and lists problems. If the tool `render` of the server `mosaic` is there, look at its picture as a stranger would: is the first thing you see the one from step 1? Then go through this list, fix, and look again. Two or three rounds are normal.
 
 - [ ] One clear start. One primary action.
 - [ ] Left edges line up. More than three or four per column look messy.
@@ -55,16 +51,9 @@ Look at the picture as a stranger would: is the first thing you see the one from
 - [ ] Numbers in columns stand at the end, in `.numeric` fonts, with the same decimals.
 - [ ] No text touches an edge, a line or a picture. Padding is at least as large as the gaps inside.
 - [ ] Corners inside of corners share a center: the outer radius is the inner one and the distance between them.
-- [ ] Go through it with Tab: each ring is whole, and what is chosen stays recognizable under the pointer.
 - [ ] Real words. "Ana de Vries moved the launch to Friday", not "Lorem ipsum" or "Item 1".
-- [ ] It holds with long German words, 0 and 1,000 items, 390px and 1440px, and in dark.
-- [ ] `mosaic tree App` reports no problems.
-
-To compare ideas, render variants side by side:
-
-```bash
-mosaic explore App --vary theme.look.accent_hue=30,150,260 --vary theme.look.roundness=0,1,1.8
-```
+- [ ] It holds with long German words, 0 and 1,000 items, 390px and 1440px, and in dark: give them with `--props`, or in a component that shows this state.
+- [ ] `mosaic tree` reports no problems.
 
 ## Habits that make screens look generic
 
@@ -93,4 +82,4 @@ mosaic explore App --vary theme.look.accent_hue=30,150,260 --vary theme.look.rou
 - **Landing page**: the claim in a few words, the product itself, then proof. Wide and narrow parts alternate. `font.display` once.
 - **Mobile**: one column, actions near the bottom, targets of at least 44px, sheets instead of dialogs.
 
-The programs in [`screens/`](../mosaic/screens) show these in full. The repository of Mosaic has larger ones: `examples/mail`, `examples/album.mos`, and in `examples/apps` a board of cards that can be dragged (`board`), days and weeks (`calendar`), a player, a chat and notes.
+The repository of Mosaic has larger programs: `examples/mail`, and in `examples/apps` a board of cards that can be dragged, a calendar, a player, a chat and notes.
