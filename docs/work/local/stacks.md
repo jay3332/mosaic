@@ -1,6 +1,6 @@
 # Themes that lie on each other, the first steps
-Status: working
-Updated: 2026-12-25 11:35 UTC
+Status: ready
+Updated: 2026-12-25 12:20 UTC
 Paths: this report; for step 0 `std/ui/theme.mos` and `std/core/style.mos`; for steps 1, 2a and 2d a new file `crates/mosaic_ir/src/stacks.rs`, and where `mosaic_interp`, `mosaic_check` and `mosaic_prove` ask what a token is in a theme
 
 On [the third machine](machine-3.md), because nobody had begun it. Steps 0, 1, 2a and 2d of [`themes.md`](../../design/themes.md#16-in-which-order).
@@ -29,6 +29,7 @@ On [the third machine](machine-3.md), because nobody had begun it. Steps 0, 1, 2
 
 **Step 2d, the checker and the prover ask the pass**, for the tables of themes, for the comparison of colors, and for what a token can be in a window and in a part.
 
+- **The editor server** works out colors by itself, to show them beside the tokens. It knows `readable_on` now, and a test compares all its colors in four themes with those of the checker.
 - **The prover knows one case more**: if an app has the same theme for light and dark, a dark window has its dark form. It only looked at the light one.
 
 ## How it was tested
@@ -38,7 +39,23 @@ Linux with x86-64, 4 cores, while other tests ran.
 - `cargo test -p mosaic_check --test themes`: 4 pass. `every_accent_can_be_read` is new: 4,096 accents from all over the cube, light and dark. All pairs have enough contrast, and the words on `accent` and `accent_strong` are always the same color. It takes 9 seconds.
 - `cargo test -p mosaic_check --test stacks`: 9 pass. All are new.
 - `cargo test -p mosaic_interp --features check --test themes`: 4 pass. All are new. One of them compares an app with one theme for light and dark before and after the optimizer.
-- RESULTS
+
+From 11:28 to 12:22 on a common state of the shared branch of 11:25 (`6cefacd06`), `hunt`, `editing`, `stops`, `messages-5` and `stacks`, on Linux with x86-64 and 4 cores, while others of these tests ran:
+
+| Command | Result |
+| --- | --- |
+| `cargo test -p mosaic_check` | All pass except `every_name_is_there_once`, `certain_fixes_are_what_was_meant` and seven cases of `golden` |
+| `cargo test -p mosaic_interp --features check` | All pass, with all examples |
+| `cargo test -p mosaic_prove` | All pass except `problems_are_told_in_these_words`, whose 298 lines are the same as on the shared branch |
+| `cargo test -p mosaic_ir -p mosaic_syntax` | All pass |
+| `cargo test -p mosaic_tools --lib` | All pass except `an_example_is_of_the_thing_itself`, `one_check_is_enough_for_many` and `what_nobody_gives_is_made_up` |
+| `cargo test -p mosaic_lsp` | All pass except `a_refused_name_says_where_it_is_taken` |
+| `cargo test -p mosaic_cli` | All pass except `the_table_is_complete`, `thousands_of_fixes`, `commands_that_are_not_there_say_what_is` and `gallery::choices`. `every_example_runs` passes |
+| `cargo clippy … --all-targets --no-deps -- -D warnings` | For `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_interp`, `mosaic_scene`, `mosaic_rt`, `mosaic_play`, `mosaic_shell`, `mosaic_lsp` and `mosaic_cli`: only the closure in `mosaic_tools/src/bind.rs:121`, which another branch has corrected |
+
+The same tests fail on the shared branch alone, in its own `Whole` of 11:25. `local/join` has corrected the first two of `mosaic_check` and `gallery::choices`.
+
+`cargo test -p mosaic_js`, with a browser, on this branch: `library` passes. Seven tests fail: `results_are_taken_apart`, `a_ring_can_be_clear_in_one_theme_only`, the two of `seams` and `first_screens`, `scenarios` and `shows_the_same`. The first two and `first_screens` fail in `Whole` too. The others skip themselves there, because it has no browser, so I ran them here with the library, the checker and the interpreter of the shared branch: they fail in the same way.
 
 ## Questions
 
