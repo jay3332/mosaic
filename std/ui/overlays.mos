@@ -318,7 +318,16 @@ export component MenuItem {
     Text(text, overflow: .ellipsis)
     Spacer()
     if keys != "" {
-      Text(keys, pad_start: space.sm, font: font.caption, color: color.text_muted, hidden: true)
+      Text(
+        keys,
+        overflow: .ellipsis,
+        // Long words get shorter before a shortcut does.
+        min_width: min(space.sm + font.caption.measure(keys).width, 160px),
+        pad_start: space.sm,
+        font: font.caption,
+        color: color.text_muted,
+        hidden: true,
+      )
     }
     if menu.has_checks {
       Box(size: control.icon) {
@@ -375,6 +384,10 @@ export component MenuLine {
   Box(pad_y: space.xs, pad_x: space.sm) { Divider() }
 }
 
+/// How wide the longest word of a text is.
+func longest_word(text: string, font: Font) -> px =
+  text.split(" ").map(word => font.measure(word).width).max()
+
 /// A `Button` that opens a menu with its children. It takes the looks of a `Button`, but for `Danger`.
 ///
 /// `MenuButton(icon: .ellipsis, label: "More", hide_label: true) { MenuItem("Rename", on click => rename()) }`
@@ -397,6 +410,8 @@ export component MenuButton {
   property children: View
   state open = false
   state width = 0px
+  /// Neither lower than a line of its words nor too large for a narrow window.
+  computed high = height.clamp(control.small, 64px)
 
   func open_by_key(k: Key) -> bool {
     if open || !k.is(.down) { return false }
@@ -409,9 +424,9 @@ export component MenuButton {
       IconButton(
         icon: icon ?? .ellipsis,
         label: label,
-        size: height,
+        size: high,
         // One that is alone is a little larger than one beside words.
-        icon_size: if height < control.height { icon_size } else { icon_size + 2px },
+        icon_size: min(if height < control.height { icon_size } else { icon_size + 2px }, high),
         expanded: open,
         when open { set background = color.hover  set color = color.text },
         on click => open = !open,
@@ -424,7 +439,7 @@ export component MenuButton {
     Button(
       icon: icon,
       icon_end: .chevron_down,
-      height: height,
+      height: high,
       icon_size: icon_size,
       room: room,
       label: if shows == none { "" } else { label },
@@ -434,10 +449,17 @@ export component MenuButton {
       on key(k) => open_by_key(k),
       on resize(size) => width = size.width,
     ) {
-      if let view = shows { view } else { label }
+      if let view = shows {
+        view
+      } else {
+        // Only a word that is longer than this breaks.
+        Text(label, min_width: min(longest_word(label, font.label), 160px))
+      }
       if open {
         // What the menu keeps free at its end comes on top.
-        Menu(label: label, min_width: width + space.sm, on close => open = false) { children }
+        Menu(label: label, min_width: min(width + space.sm, window.width), on close => open = false) {
+          children
+        }
       }
     }
   }
@@ -776,7 +798,7 @@ component ToastCard {
       case _ {}
     }
     // An action that has no room behind the words goes below them.
-    Flow(fill: true, gap: space.md, line_gap: space.xs, justify: .between) {
+    Flow(fill: true, min_width: 0px, gap: space.md, line_gap: space.xs, justify: .between) {
       Text(toast.text, pad_y: (control.small - font.small.line) / 2, overflow: .ellipsis, max_lines: 3)
       if toast.action != "" {
         Button(
@@ -785,7 +807,7 @@ component ToastCard {
             toasts.close(toast.id)
             toast.run()
           },
-        ) { toast.action }
+        ) { Text(toast.action, overflow: .ellipsis) }
       }
     }
     if toast.stays {
