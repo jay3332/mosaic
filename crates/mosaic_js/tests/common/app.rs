@@ -78,8 +78,11 @@ pub fn build(path: &str, entry: &Entry, is_dev: bool) -> App {
 pub fn browser(script: &str, args: &[&str]) -> Vec<Json> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser");
     let printed = super::node(&folder, script, args);
-    let read = |line: &str| Json::parse(line).unwrap_or_else(|_| panic!("no JSON: {line}"));
     printed.lines().map(read).collect()
+}
+
+fn read(line: &str) -> Json {
+    Json::parse(line).unwrap_or_else(|_| panic!("no JSON: {line}"))
 }
 
 /// What a test did in the browser.
@@ -99,13 +102,26 @@ impl Outcome {
     }
 }
 
-/// Runs the tests of these programs, each in a page of its own.
+/// Runs the tests of these programs in Chromium, each in a page of its own.
 pub fn run_tests(apps: &[App]) -> Vec<Vec<Outcome>> {
-    let mut args = vec!["logs"];
-    args.extend(
-        apps.iter()
-            .map(|app| app.folder.to_str().expect("a path that is text")),
-    );
+    let args: Vec<&str> = std::iter::once("logs").chain(folders(apps)).collect();
+    outcomes(browser("run.mjs", &args))
+}
+
+/// Runs the tests of these programs in Node with the small DOM, each in a page of its own.
+pub fn run_tests_in_node(apps: &[App]) -> Vec<Vec<Outcome>> {
+    let args: Vec<&str> = folders(apps).collect();
+    let printed = super::node(&super::runtime().join("dom"), "run.mjs", &args);
+    outcomes(printed.lines().map(read).collect())
+}
+
+fn folders(apps: &[App]) -> impl Iterator<Item = &str> {
+    apps.iter()
+        .map(|app| app.folder.to_str().expect("a path that is text"))
+}
+
+/// What the lines of a runner say: a folder and its tests in each.
+fn outcomes(lines: Vec<Json>) -> Vec<Vec<Outcome>> {
     let outcome = |found: &Json| {
         let [name, error, printed] = found.as_arr().expect("a list") else {
             panic!("three things: {found:?}")
@@ -129,5 +145,5 @@ pub fn run_tests(apps: &[App]) -> Vec<Vec<Outcome>> {
             .map(outcome)
             .collect()
     };
-    browser("run.mjs", &args).into_iter().map(of_app).collect()
+    lines.into_iter().map(of_app).collect()
 }

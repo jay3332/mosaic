@@ -242,16 +242,15 @@ impl Card for Metal {
         })))
     }
 
-    fn write(&mut self, buffer: Buffer, words: &[u32]) {
-        let Some(memory) = self.buffers.get(buffer.0) else {
-            return;
-        };
+    fn write(&mut self, buffer: Buffer, words: &[u32]) -> Result<(), Trouble> {
+        let memory = self.buffers.get(buffer.0).ok_or_else(|| gone("a list"))?;
         let count = words.len().min(memory.size);
         // SAFETY: the buffer has room for so many words. It is new, so no commands use it.
         unsafe {
             let to = memory.buffer.contents().cast::<u32>().as_ptr();
             to.copy_from_nonoverlapping(words.as_ptr(), count);
         }
+        Ok(())
     }
 
     fn free(&mut self, buffer: Buffer) {

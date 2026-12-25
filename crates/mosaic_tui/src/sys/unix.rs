@@ -140,7 +140,12 @@ pub(crate) fn restore() {
     if !bytes.is_null() {
         // SAFETY: `set_cleanup` stored the pointer and length of a leaked slice, longer ones after the pointer to them.
         let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
-        let _ = write_in_time(fd, bytes);
+        let is_stuck = matches!(write_in_time(fd, bytes), Ok(false));
+        if is_stuck && cfg!(target_vendor = "apple") {
+            // The system wouldn't let the program end before the terminal has taken all that was written.
+            // SAFETY: it has no conditions.
+            unsafe { libc::tcflush(fd, libc::TCOFLUSH) };
+        }
     }
     let modes = MODES.load(Ordering::Acquire);
     if !modes.is_null() {
