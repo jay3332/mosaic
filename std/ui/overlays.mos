@@ -35,17 +35,31 @@ export component Tooltip {
   }
 }
 
+/// What a panel of this height keeps free around it in a window, because layers go up to its edges. Above and below only if it can get
+/// there: otherwise it belongs close to its button.
+func free_around(height: px, room: px) -> Insets {
+  let most = room - control.height - 2 * space.sm
+  return Insets(
+    top: if height > most { space.sm } else { 0px },
+    end: space.sm,
+    bottom: if height > room / 2 - control.height { space.sm } else { 0px },
+    start: 0px,
+  )
+}
+
 /// Anything attached to the view it is written in. Show it with `if`.
 export component Popover {
   property children: View
   event close()
+  /// Height of the panel.
+  state height = 0px
   Layer(
     role: .dialog,
     anchor: .below,
     gap: space.xs,
     width: .hug,
     max_width: min(400px, window.width - space.sm),
-    pad_end: space.sm,
+    pad: free_around(height, room: window.height),
     transform_origin: .top_start,
     enter: Transition(opacity: 0%, scale: 0.97),
     exit: .fade,
@@ -57,6 +71,7 @@ export component Popover {
       border: color.line,
       radius: radius.lg,
       shadow: shadow.lg,
+      on resize(size) => height = size.height,
     ) {
       // A layer takes over how texts look where it is written, such as in a `Primary` button.
       Column(
@@ -72,6 +87,21 @@ export component Popover {
       }
     }
   }
+}
+
+component HighPopover {
+  Box(pad_top: 100px) {
+    Popover(on close {}) {
+      for i in 1..100 { Box(height: 20px, role: .group, label: "Line $i") }
+    }
+  }
+}
+
+test "a popover that is as high as the window is in the middle of it" {
+  let view = render HighPopover()
+  view.resize(width: 800px, height: 600px)
+  // Behind the free space are a line and the padding.
+  expect view.find(.group, "Line 1").bounds.y == 8px + 1px + 16px
 }
 
 /// What a menu knows of one of its entries.
@@ -125,8 +155,6 @@ export component Menu {
   } else {
     room
   }
-  /// As high as it is.
-  computed shown = min(length + 2px, highest)
 
   /// Goes to the next entry that begins with what was typed.
   func seek(letter: string) {
@@ -151,11 +179,9 @@ export component Menu {
     anchor: .below,
     gap: space.xs,
     width: .hug,
-    // This and the padding are the distance to the edges of the window. A menu that has room on neither side of its button lies over it.
+    // A menu that has room on neither side of its button lies over it.
     max_width: min(400px, window.width - space.sm),
-    pad_end: space.sm,
-    pad_top: if shown > window.height - control.height - 2 * space.sm { space.sm } else { 0px },
-    pad_bottom: if shown > window.height / 2 - control.height { space.sm } else { 0px },
+    pad: free_around(min(length + 2px, highest), room: window.height),
     modal: true,
     focus_group: .vertical,
     transform_origin: .top_start,
