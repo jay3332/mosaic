@@ -251,9 +251,9 @@ const results = {
   date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
   system: `${mac ? `macOS ${ask('sw_vers', '-productVersion')}` : /PRETTY_NAME="(.*)"/.exec(existsSync('/etc/os-release') ? readFileSync('/etc/os-release', 'utf8') : '')?.[1] ?? 'Linux'}, ${release()}, ${arch()}`,
   processor: `${cpus().length} × ${cpus()[0].model.trim()}`,
-  memory: totalmem(), note: options.note ?? null, samples, versions, skipped,
+  memory: totalmem(), note: options.note ?? null, versions, skipped,
   // Without what doesn't change a number. The folder for the results also belongs to whoever measures.
-  command: ['node run.mjs', ...Object.entries(options).filter(([name]) => !['out', 'note', 'jobs'].includes(name)).map(([name, value]) => value === true ? `--${name}` : `--${name} ${value}`)].join(' '),
+  commands: [['node run.mjs', ...Object.entries(options).filter(([name]) => !['out', 'note', 'jobs'].includes(name)).map(([name, value]) => value === true ? `--${name}` : `--${name} ${value}`)].join(' ')],
 };
 function ask(name, ...args) {
   return spawnSync(name, args, { encoding: 'utf8' }).stdout?.trim();
@@ -345,6 +345,8 @@ if (earlier) {
     for (const session of all) for (const part in session) put(now, part, session[part]);
     for (const what of ['size', 'libraries', 'right']) now[what] ??= run[what];
   }
+  results.since = earlier.since ?? earlier.date;
+  results.commands = [...new Set([...earlier.commands, ...results.commands])];
   results.skipped = { ...earlier.skipped, ...results.skipped };
   // Rounds with another version count too, but the report has to say so.
   for (const [name, all] of Object.entries(earlier.versions)) versions[name] = together([...all.split(', '), ...(versions[name] ?? '').split(', ')]);
@@ -354,7 +356,9 @@ if (earlier) {
 }
 results.toolkits = Object.keys(toolkits).filter(name => results.programs.some(run => run.toolkit === name));
 results.problems = [...earlier?.problems ?? [], ...problems];
-results.samples = Math.max(0, ...results.programs.map(run => Math.max(run.sessions.length, Math.floor(run.starts.length / 3))));
+// Rounds that were added may have only some of the programs and parts, so not all of them are there equally often.
+const rounds = results.programs.flatMap(run => [Math.floor(run.starts.length / 3), ...['idle', 'scroll', 'type'].map(part => run.sessions.filter(session => session[part]).length)]).filter(Boolean);
+results.samples = rounds.length ? [Math.min(...rounds), Math.max(...rounds)] : [0, 0];
 writeFileSync(`${base}.json`, `${JSON.stringify(results, null, 1)}\n`);
 writeFileSync(`${base}.md`, report(results));
 console.log(`Wrote ${base}.md`);

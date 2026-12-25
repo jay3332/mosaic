@@ -15,6 +15,7 @@ node run.mjs --toolkits qt,slint --programs rows
 node run.mjs --samples 10                            # more certainty
 node run.mjs --only start,scroll --samples 1 --add   # one more round of these two, for a computer that can only be quiet for minutes
 node run.mjs --jobs 2                                # leaves cores for others while it builds
+node compare.mjs results/linux-x64.json              # Mosaic against Slint, number by number
 node run.mjs --help
 ```
 
@@ -125,6 +126,7 @@ build.mjs           makes dist/<toolkit>/<program>/, and knows what each toolkit
 check.mjs           uses programs and says whether they are right
 run.mjs             what you start
 report.mjs          writes the tables
+compare.mjs         writes one of Mosaic against Slint, where in each line the way counts that is best for Slint
 probe.mjs           starts programs, the virtual display and a session bus
 probe/x11.c         the probe for Linux
 probe/mac.swift     the probe for macOS

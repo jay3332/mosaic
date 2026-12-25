@@ -10,20 +10,39 @@ export function quantile(values, part) {
 export const median = values => quantile(values, 0.5);
 export const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
 
-const digits = (value, places) => value.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
+export const digits = (value, places) => value.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
 /** The median of all rounds, and behind it the lowest and the highest, so that everybody sees how far they are apart. */
-function spread(values, places = 0) {
+export function spread(values, places = 0) {
   const real = values.filter(value => value !== null && value !== undefined);
   if (!real.length) return '–';
   const [low, middle, high] = [0, 0.5, 1].map(part => digits(quantile(real, part), places));
   return low === high ? middle : `${middle} <sub>${low} – ${high}</sub>`;
 }
-const megabytes = bytes => bytes && bytes / 1e6;
+export const megabytes = bytes => bytes && bytes / 1e6;
 const size = bytes => digits(megabytes(bytes), bytes < 1e6 ? 2 : 1);
 
-function table(head, lines) {
+export function table(head, lines) {
   const row = cells => `| ${cells.join(' | ')} |`;
   return [row(head), row(head.map((_, i) => i ? '---:' : '---')), ...lines.map(row)].join('\n');
+}
+
+/** What is necessary to know about all the numbers: where, when and with what they were taken. */
+export function about(results) {
+  const [least, most] = results.samples;
+  const measured = results.programs.some(run => run.sessions.length || run.starts.length), warnings = [];
+  if (measured) {
+    if (/llvmpipe|softpipe|swiftshader|virgl/i.test(results.renderer ?? '')) warnings.push('the processor painted everything, because there is no graphics card');
+    if (/virtual/.test(results.display)) warnings.push('the display was a virtual one without a refresh rate');
+    if (results.others?.median > 5) warnings.push('other work ran on the computer at the same time');
+    if (least < 5) warnings.push(`${most > least ? 'some programs were' : 'every program was'} only measured ${least === 1 ? 'once' : `${least} times`}`);
+  }
+  return `${warnings.length ? `**These are not numbers to quote:** ${warnings.join('; ')}.\n\n` : ''}- When: ${results.since ? `${results.since} to ` : ''}${results.date}
+- System: ${results.system}
+- Computer: ${results.processor}, ${Math.round(results.memory / 2 ** 30)} GB of memory
+${measured ? `- Display: ${results.display}${results.scale ? `, ${results.scale} pixels per point` : ''}. Painted by: ${results.renderer ?? 'unknown'}
+- Other work on the computer, taken in the pauses between programs: ${digits(results.others.median, 0)} % of one core (highest: ${digits(results.others.highest, 0)} %)
+- Rounds: ${most > least ? `${least} to ${most}` : most}, in another order each time. Every number is the median, and the small ones are the lowest and the highest round
+` : ''}${results.note ? `- Note: ${results.note}\n` : ''}- Versions: ${results.toolkits.map(name => `${results.programs.find(run => run.toolkit === name).title}: ${results.versions[name]}`).join('; ')}\n- With: ${results.commands.map(command => `\`${command}\``).join(', ')}${Object.keys(results.skipped).length ? `\n- Skipped: ${Object.entries(results.skipped).map(([name, reason]) => `${name} (${reason})`).join(', ')}` : ''}${results.problems.length ? `\n- **Failed:** ${results.problems.join('; ')}` : ''}`;
 }
 
 export function report(results) {
@@ -35,24 +54,11 @@ export function report(results) {
   /** A line for each toolkit. A column takes a number out of every round with a program. */
   const lines = columns => names.map(([title, name]) => [title, ...columns.map(([program, read, places]) => spread((find(name, program)?.sessions ?? []).map(read), places))]);
 
-  const warnings = [];
-  if (measured) {
-    if (/llvmpipe|softpipe|swiftshader|virgl/i.test(results.renderer ?? '')) warnings.push('the processor painted everything, because there is no graphics card');
-    if (/virtual/.test(results.display)) warnings.push('the display was a virtual one without a refresh rate');
-    if (results.others?.median > 5) warnings.push('other work ran on the computer at the same time');
-    if (results.samples < 5) warnings.push(`every program was only measured ${results.samples === 1 ? 'once' : `${results.samples} times`}`);
-  }
   const parts = [`# Results on ${mac ? 'macOS' : 'Linux'}
 
 Made by \`run.mjs\`, not by hand. [The README](../README.md) says how each number is taken and what it means.
-${warnings.length ? `\n**These are not numbers to quote:** ${warnings.join('; ')}.\n` : ''}
-- When: ${results.date}
-- System: ${results.system}
-- Computer: ${results.processor}, ${Math.round(results.memory / 2 ** 30)} GB of memory
-${measured ? `- Display: ${results.display}${results.scale ? `, ${results.scale} pixels per point` : ''}. Painted by: ${results.renderer ?? 'unknown'}
-- Other work on the computer, taken in the pauses between programs: ${digits(results.others.median, 0)} % of one core (highest: ${digits(results.others.highest, 0)} %)
-- Rounds: ${results.samples}, in another order each time. Every number is the median, and the small ones are the lowest and the highest round
-` : ''}${results.note ? `- Note: ${results.note}\n` : ''}- Versions: ${names.map(([title, name]) => `${title}: ${results.versions[name]}`).join('; ')}${results.command ? `\n- Command: \`${results.command}\`` : ''}${Object.keys(results.skipped).length ? `\n- Skipped: ${Object.entries(results.skipped).map(([name, reason]) => `${name} (${reason})`).join(', ')}` : ''}${results.problems.length ? `\n- **Failed:** ${results.problems.join('; ')}` : ''}`];
+
+${about(results)}`];
 
   if (programs.some(run => run.size)) {
     const loads = !mac && programs.some(run => run.libraries);
