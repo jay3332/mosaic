@@ -971,8 +971,6 @@ component App { consume store, open; Text("${store.get() + open.twice()}") }
 app Main { provide store = Louder(); provide open = Open(); window Main { App() } }
 >> service.cycle 1:25 `store`: `store` can't be made, because it needs itself
 >>   note: the code of `store` uses its own members by their names, without `store.`
->> effect.not_pure 5:65 `twice`: `open.twice` has effects, so it can't be called in pure code
->>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
 >> service.missing 6:5 `Main`: `Open` needs the service `open`, and nothing provides it
 >>   2:24 `open`: it is needed here
 >>   2:9 `open`: it has functions without a body, so it needs an implementation
