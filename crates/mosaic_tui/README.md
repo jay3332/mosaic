@@ -55,7 +55,7 @@ One cell is 8 × 16 px. The scene lays out in whole cells; what would be in the 
 | Links | OSC 8, and only for addresses of the web, mail and phones. The same are opened when a program asks for it. |
 | Borders | `─` for 1 px, `━` for 2, `═` for 3, halves of cells from 4 px on, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. What fills a box also fills the cells of its border, so the line is half a cell inside of its edge. A frame around something in nearly the color of what is behind it, as a card, has no color of its own, because a band of it would be seen outside of the line; in a layer it has the color of the page. Nothing that is behind a frame is seen inside of it. Where a hairline is at some sides only, as between the days of a calendar, the color of the box ends before the line. |
 | One line high with a border | Filled with some of the color of the border if it would hardly differ from what is behind it: nearly all of a hairline, as for a button, and a little of a stronger one, as for a text field. `▏ ▕` at the sides where that says more: with the focus, with something wrong, and with 16 colors or fewer. One of 2 px over something, as around the chosen cell of a table, gives that a tint and hides no letter; so does one around two lines, which have no cell between the lines of a frame. |
-| Small boxes | Two or three cells with a border are `[ ]`, and `▐✓▌` when they are filled with its color. Round and one cell wide: `●`, two cells wide: `▐▌` in the middle of them, as the part of a slider or switch that moves; with a border, `○` and `◉`. |
+| Small boxes | Two or three cells with a border are `[ ]`, and `▐✓▌` when they are filled with its color, unless that would be the same one of 16 as around it. Round and one cell wide: `●`, two cells wide: `▐▌` in the middle of them, as the part of a slider or switch that moves; with a border, `○` and `◉`. |
 | Thin boxes, dividers | Lines, or eighths of a cell: `▁ ▏`. Parts of cells for boxes without content, such as bars of a chart. |
 | Gradients | A color per cell. |
 | Shadows, blurs | Not shown. What is behind a blurred box shows its colors, without letters. |
@@ -64,7 +64,7 @@ One cell is 8 × 16 px. The scene lays out in whole cells; what would be in the 
 | Chosen text | A tint. Where the few colors of a terminal make that the same as what is around it, as in a blue field, black on white or the other way round, and without colors the opposite of an inverse field. |
 | Focus | No ring, which would need cells of others. A frame changes its color; other boxes get `▌ ▐` inside, only the first if they are wide; if there is no room, a tint. |
 | Icons | A table of over 350 names and characters that fonts for terminals have (`src/draw/icons.rs`), one or two cells, turned arrows, moving spinners. `file-heart`, which isn't in it, is a `file`. Without a good character it is `▪`, never a wrong one. |
-| Pictures | With Kitty's protocol (also Ghostty), iTerm2's (also WezTerm) or sixel in their own pixels; otherwise two colors per cell with `▀`. |
+| Pictures | With Kitty's protocol (also Ghostty), iTerm2's (also WezTerm) or sixel in their own pixels; otherwise two colors per cell with `▀`; two of the same of 16 are no line. |
 | Canvas | Lines as braille, eight dots per cell, areas and thick lines as parts of cells, letters as letters. The edges of rectangles, and of paths that are one apart from their corners, are moved to where a part of a cell ends, so that bars are clean. With 16 colors a dot is in or out, as the soft edge of something would be another one of the 16, and what can be seen through is `░` or `▒`. |
 | Scroll bars | Over the last column while something scrolls or the mouse is there, as in windows. They end at half cells. |
 | Caret | The cursor of the terminal, so that input methods and screen readers find it. |
@@ -78,7 +78,8 @@ changes (mode 2031).
 
 People choose the 16 colors, so nobody knows how they look. The hue of a color decides which one it becomes, and letters get another one if they couldn't
 be read in front of what is behind them in one of nine common sets (`tests/terminal/contrast.rs`). What is filled with a color that has a hue which
-`color.surface` hasn't, such as a line that is chosen, stays different from the rest: light gray in front of white, inverse without colors.
+`color.surface` hasn't, such as a line that is chosen, stays different from the rest: light gray in front of white, inverse without colors. What
+is pale in a picture or a drawing becomes gray, as the only numbers with its hue are for what is stronger there.
 
 `TerminalTheme` in `std/ui/theme.mos` has the sizes that go with this: controls one line high, no shadows, light or dark as the terminal is.
 

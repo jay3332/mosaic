@@ -8,7 +8,7 @@ import { child, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, isMirrored, nearest } from './event.js';
+import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers } from './layer.js';
 import { surroundings } from './env.js';
@@ -586,9 +586,11 @@ export const pressKey = (view, key, held) => {
   using(view);
   strike(key, key === 3 ? ' ' : '', held);
 };
+/** Held for a shortcut, by the system of the browser. */
+export const shortcutKey = () => isApple() ? { $meta: true } : { $control: true };
 export const pressShortcut = (view, text) => {
   using(view);
-  strike(text === ' ' ? 3 : 0, text, { $control: true });
+  strike(text === ' ' ? 3 : 0, text, shortcutKey());
 };
 export const typeText = (view, text) => {
   using(view);
@@ -599,7 +601,7 @@ export const typeInto = (el, text) => {
   const fields = isField(viewOf(el)) ? [el] : [...el.querySelectorAll('input,textarea')];
   if (fields.length !== 1) stop('test.not_found', `typing needs a text field, but ${nameOf(el)} has ${fields.length}`);
   focusHere(fields[0]);
-  strike(0, 'a', { $control: true });
+  strike(0, 'a', shortcutKey());
   if (text) typeText(hands._view, text);
   else strike(5, '');
 };

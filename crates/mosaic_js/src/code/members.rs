@@ -281,8 +281,12 @@ impl<'p> Gen<'p> {
                     false => self.apart(|g| g.code(Some(comp), code, Want::Keep)),
                 };
                 self.declare_functions();
-                self.out.extend(stmts);
                 let var = self.changing_var(name);
+                let (stmts, value) = match self.lasting(comp, id) {
+                    Some(shape) => (Vec::new(), self.kept_state(name, &shape, var, stmts, value)),
+                    None => (stmts, value),
+                };
+                self.out.extend(stmts);
                 self.out.push(Stmt {
                     kind: Stmt::variable(var, Some(value)).kind,
                     at: cell.span,

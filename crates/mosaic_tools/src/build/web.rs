@@ -85,7 +85,10 @@ pub fn page(
             mosaic_js::Fidelity::Normal
         },
         ..if options.develop {
-            mosaic_js::Options::dev(Entry::App)
+            mosaic_js::Options {
+                keeps_state: options.keeps_state,
+                ..mosaic_js::Options::dev(Entry::App)
+            }
         } else {
             mosaic_js::Options::release(Entry::App)
         }
