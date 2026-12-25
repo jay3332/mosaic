@@ -424,6 +424,7 @@ impl Renderer {
         }
         // Something large may never be painted again.
         let needed = std::mem::take(&mut self.r.needed);
+        self.r.scratch.clear();
         shrink(&mut self.r.scratch, needed.max(1 << 17));
     }
 
@@ -1018,7 +1019,10 @@ impl Renderer {
                 Combine::Fixed(_) => Program::Over,
                 Combine::Behind(_) => Program::Behind,
             };
-            let Some(pipeline) = self.pipeline(program) else {
+            // Without the shader that blurs there is nothing to put in the place of what is behind.
+            let is_missing = matches!(batch.uses.extra, Extra::Behind(..))
+                && self.refused[Program::Blur as usize];
+            let Some(pipeline) = self.pipeline(program).filter(|_| !is_missing) else {
                 continue;
             };
             let textures = self
