@@ -26,7 +26,7 @@ func tiny(a: int8, b: int8) -> (int8, int8, int8) = (a + b, a / b, a % b)
 func words32(a: uint32, b: uint32) -> (uint32, uint32, uint32) = (a + b, a - b, a << 3)
 func narrow(a: int64) -> (int8?, uint8?, int16?, uint16?, uint32?, uint64?, int?) = (int8.from(a), uint8.from(a), int16.from(a), uint16.from(a), uint32.from(a), uint64.from(a), a.to_int())
 func compared(a: int, b: int) -> (bool, bool, bool, bool, bool, bool) = (a < b, a <= b, a > b, a >= b, a == b, a != b)
-func wrapped(a: int, b: int) -> (int, int, int, int, int) = (wrapping_add(a, b), wrapping_sub(a, b), wrapping_mul(a, b), saturating_add(a, b), saturating_sub(a, b))
+func wrapped(a: int, b: int) -> (int, int, int, int, int) = (a.wrapping_add(b), a.wrapping_sub(b), a.wrapping_mul(b), a.saturating_add(b), a.saturating_sub(b))
 func chain(a: int, b: int, c: int) -> int = (a + b) * c - a / (b * b + 1) + (c & 7) * 3
 
 // Other numbers.
@@ -292,18 +292,19 @@ enum SentBy {
   case text_message(phone_number: string, retry_after: int?)
   case by_hand(Row)
 }
-struct Named {
+struct Spelled {
   some_words: string
   line_2: Map<string, int>
   _own_id: int?
   sent_by: List<SentBy> = []
 }
-func named_json(n: Named, pretty: bool, names: json.Names) -> string = json.encode(n, pretty: pretty, names: names)
-func camel_json(n: Named) -> string = json.encode(n, names: .camel)
-func named_back(n: Named, names: json.Names) -> bool = json.decode<Named>(json.encode(n, names: names), names: names) == .ok(n)
-func pascal_back(n: Named) -> bool = json.decode<Named>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
+func named_json(n: Spelled, pretty: bool, names: json.Names) -> string = json.encode(n, pretty: pretty, names: names)
+func camel_json(n: Spelled) -> string = json.encode(n, names: .camel)
+func named_back(n: Spelled, names: json.Names) -> bool = json.decode<Spelled>(json.encode(n, names: names), names: names) == .ok(n)
+func pascal_back(n: Spelled) -> bool = json.decode<Spelled>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
 /// Names of another kind than expected: what is said about them, and where.
-func named_wrong(n: Named, a: json.Names, b: json.Names) -> string = match json.decode<Named>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}"  case error(e) => "${e.message} ${e.path}" }
+func named_wrong(n: Spelled, a: json.Names, b: json.Names) -> string = match json.decode<Spelled>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}"  case error(e) => "${e.message} ${e.path}" }
+/// Two fields with one name in the text.
 struct Dated {
   at: Instant
   day: Date
@@ -331,7 +332,7 @@ func nulls_back(n: int) -> string { let read = json.decode<Map<string, int?>>("{
 // Functions of a trait that change their value.
 trait Hand { mutating func press(n: int) -> int?  mutating func twice(n: int) { press(n); self.press(n) } }
 struct Finger { presses: int, names: List<string> }
-extend Finger: Hand { mutating func press(n: int) -> int? { presses = wrapping_add(presses, n); names.push("$n"); return if presses < 0 { none } else { presses } } }
+extend Finger: Hand { mutating func press(n: int) -> int? { presses = presses.wrapping_add(n); names.push("$n"); return if presses < 0 { none } else { presses } } }
 func pressed<U: Hand>(start: U, n: int) -> (U, int?) { var hands = [start, start]; hands[1].twice(n); let last = hands[1].press(n); return (hands[1], last) }
 func pressed_finger(f: Finger, n: int) -> (Finger, int?) = pressed(f, n)
 

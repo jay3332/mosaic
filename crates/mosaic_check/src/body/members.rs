@@ -17,7 +17,7 @@ use super::{Body, Want};
 use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::suggest::{Use, foreign, look_value};
 use crate::syms::sym;
 use crate::text::{is_inside, list_of_names, similar};
@@ -896,7 +896,7 @@ impl<'a> Body<'_, 'a> {
             name.span,
             format!("`{shown}` has nothing named `.{}`", name.name),
         );
-        let names = self.c.member_names(ty, false, &self.env);
+        let names = self.c.member_names(ty, false, Written::Dotted, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         // The list of all cases isn't one of them.
         if matches!(self.c.kind(ty), Ty::Enum(..)) {

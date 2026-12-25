@@ -9,7 +9,7 @@ export component Spacer {
 export component Divider {
   /// `.horizontal` separates what is above and below. Use `.vertical` in a `Row`.
   property axis: Axis = .horizontal
-  property label: string = ""
+  property label: Words = ""
   if axis is .vertical {
     Box(width: 1px, align_self: .stretch, background: color.line, role: .separator)
   } else if label != "" {
@@ -25,7 +25,7 @@ export component Divider {
 
 /// A title in the outline of the page. The level gives its size, unless `font` is set.
 export component Heading {
-  property text: string
+  property text: Words
   /// 1 for the page, 2 for its parts, 3 for parts of those.
   property level: int = 2
   property overflow: Overflow = .wrap
@@ -47,7 +47,7 @@ context link_color: Color? = none
 
 /// Text that leads somewhere: a route of the app such as `/settings`, or a web address. In the middle of a sentence, use a `Span` with `href`.
 export component Link {
-  property text: string
+  property text: Words
   property href: string
   property overflow: Overflow = .wrap
   /// Without it, `.ellipsis` shows one line, and everything else any number. 0 is always any number.
@@ -76,7 +76,7 @@ export component Link {
 
 /// A piece of code next to words in a `Row` or a `Flow`, or a block of it. Inside of a `Text`, use a `Span` with `font: font.code`.
 export component Code {
-  property text: string
+  property text: Words
   /// Shows it on its own background and keeps its lines, scrolling sideways when they are long.
   property block: bool = false
   if block {
@@ -99,7 +99,7 @@ export component Code {
 
 /// A key to press, as in `Keys("⌘K")`.
 export component Keys {
-  property text: string
+  property text: Words
   Text(
     text,
     width: .hug,
@@ -130,7 +130,7 @@ export enum Tone {
 /// A short status, such as "New" or "Overdue". What is behind it shines through, so on a picture it takes
 /// `background: color.surface_raised`.
 export component Badge {
-  property text: string
+  property text: Words
   property tone: Tone = .neutral
   property icon: IconData? = none
   Row(
@@ -297,7 +297,7 @@ export component CardButton {
 
 /// Turns while something without a known length is going on. Takes the text color.
 export component Spinner {
-  property label: string = "Loading"
+  property label: Words = "Loading"
   Icon(
     .loader_circle,
     label: label,
@@ -309,7 +309,7 @@ export component Spinner {
 
 /// How much of something is done.
 export component Progress {
-  property label: string
+  property label: Words
   /// From 0% to 100%.
   property value: Ratio
   computed done = value.clamp(0%, 100%)
@@ -378,8 +378,8 @@ component SkeletonBar {
 
 /// Says that there is nothing yet, and what to do about it.
 export component EmptyState {
-  property title: string
-  property text: string = ""
+  property title: Words
+  property text: Words = ""
   property icon: IconData? = none
   /// Usually one `Button(use Primary)`.
   property children: View
@@ -401,8 +401,8 @@ export component EmptyState {
 
 /// A message set apart from what is around it.
 export component Callout {
-  property text: string
-  property title: string = ""
+  property text: Words
+  property title: Words = ""
   property tone: Tone = .accent
   /// Buttons or links that help.
   property children: View
@@ -452,7 +452,7 @@ export component Callout {
 
 /// Says that something failed, and offers to try again.
 export component ErrorNote {
-  property message: string
+  property message: Words
   event retry?()
   /// Leave it off when trying again can't help.
   property can_retry: bool = true
@@ -467,14 +467,14 @@ export component ErrorNote {
 
 /// A number that matters, with its name and how it changed.
 export component Stat {
-  property label: string
-  property value: string
+  property label: Words
+  property value: Words
   /// Such as "+12%".
-  property change: string = ""
+  property change: Words = ""
   /// The color of the change. Whether more is good is up to you.
   property tone: Tone = .neutral
   /// What the number is compared with, or what it is for, such as "$5,279 the week before".
-  property note: string = ""
+  property note: Words = ""
   Column(gap: space.xxs, align: .start) {
     Text(label, font: font.small, color: color.text_muted)
     Flow(gap: space.sm, line_gap: 0px, align: .baseline) {

@@ -1,6 +1,6 @@
 # A third machine
 Status: ready
-Updated: 2026-12-24 19:41 UTC
+Updated: 2026-12-25 05:10 UTC
 Paths: docs/work/local/machine-3.md
 
 ## Done
@@ -24,6 +24,17 @@ Besides the cloud and the computer at home there is now a third machine, also a 
 | Node, Python, Java, Go | 22.24, 3.13, OpenJDK 21, installed |
 | Browsers | Chromium from Playwright |
 | Others | CMake, Ninja, lld, gdb, Docker's command. No Typst, Android SDK, MinGW or Flutter yet |
+
+### What it has done
+
+| Branch | State |
+| --- | --- |
+| `packages`, `packages-2`, `apps`, `first-steps`, `guide`, `guide-2`, `guide-3`, `media`, `media-2`, `messages`, `messages-2` | Merged |
+| [`messages-3`](messages-3.md) | Joined up to `11d9df4`. The rest is pushed |
+| [`messages-4`](messages-4.md) | Begun. Everything is pushed after each step |
+| [`hunt`](hunt.md) | Joined up to `b783ea3`. Since then the two answers and more corrections |
+
+Reports of branches that aren't merged have a section *To go on*. Nothing that matters lies only on this machine.
 
 ## How it was tested
 

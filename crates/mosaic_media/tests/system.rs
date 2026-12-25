@@ -171,6 +171,37 @@ fn errors_of_the_network_arrive() {
     }
 }
 
+/// Other systems may end there.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn what_comes_after_a_damaged_part_is_heard() {
+    /// Six seconds of 500 Hz with a rate of 12000, made with `afconvert -f m4af -d aac -b 16000 -s 0`.
+    const LONG: &[u8] = include_bytes!("files/tone-6s.m4a");
+    const SECOND: usize = 12000;
+    let read =
+        |bytes: Vec<u8>| all(&mut open(Arc::<[u8]>::from(bytes)).expect("its head is whole"));
+    let clean = read(LONG.to_vec());
+    assert_eq!(clean.len(), 6 * SECOND);
+    let start = LONG.windows(4).position(|part| part == b"mdat");
+    let start = start.expect("it is in the file") + 4;
+    let middle = start + (LONG.len() - start) * 2 / 5;
+    for byte in [0, 0xff] {
+        let mut bytes = LONG.to_vec();
+        bytes[middle..middle + 1500].fill(byte);
+        let heard = read(bytes);
+        assert_eq!(heard.len(), clean.len(), "{byte}");
+        for part in [SECOND..2 * SECOND, 4 * SECOND..6 * SECOND - 1000] {
+            let far = heard[part.clone()].iter().zip(&clean[part]);
+            let far = far.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(far < 0.01, "{far} with {byte}");
+        }
+        // Without its rest, it ends where it is cut.
+        let mut bytes = LONG.to_vec();
+        bytes[middle..].fill(byte);
+        assert!(read(bytes).len() < 3 * SECOND, "{byte}");
+    }
+}
+
 #[test]
 fn damage_ends_soon() {
     if open(TONE).is_none() {

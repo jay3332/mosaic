@@ -464,32 +464,33 @@ func f(w: px, n: int, p: Point) -> px {
   let a = n.wrapping_add(3)
   let b = (n + 1).max(a)
   let c = p.moved(by: 3)
-  let d = moved(p).half()
-  print("$a $b ${c.x} ${d.x}")
+  let d = p.moved()
+  let e = moved(p).half()
+  print("$a $b ${c.x} ${d.x} ${e.x}")
   return w.min(30px)
 }
->> type.unknown_member 5:13 `wrapping_add`: `int` has no member `wrapping_add`
->>   note: `wrapping_add` is a function, which takes the value
->>   fix (certain): call the function `wrapping_add`: 5:11 `` -> `wrapping_add(`, 5:12 `.wrapping_add(` -> `, `
 >> type.unknown_member 6:19 `max`: `int` has no member `max`
 >>   note: `max` is a function, which takes the value
 >>   fix (certain): call the function `max`: 6:11 `` -> `max(`, 6:18 `.max(` -> `, `
 >> type.unknown_member 7:13 `moved`: `Point` has no member `moved`
 >>   note: `moved` is a function, which takes the value
 >>   fix (certain): call the function `moved`: 7:11 `` -> `moved(`, 7:12 `.moved(` -> `, `
->> type.unknown_member 8:20 `half`: `Point` has no member `half`
+>> type.unknown_member 8:13 `moved`: `Point` has no member `moved`
+>>   note: `moved` is a function, which takes the value
+>>   fix (certain): call the function `moved`: 8:11 `` -> `moved(`, 8:12 `.moved(` -> ``
+>> type.unknown_member 9:20 `half`: `Point` has no member `half`
 >>   note: `half` is a function, which takes the value
->>   fix (certain): call the function `half`: 8:11 `` -> `half(`, 8:19 `.half(` -> ``
->> type.unknown_member 10:12 `min`: `px` has no member `min`
+>>   fix (certain): call the function `half`: 9:11 `` -> `half(`, 9:19 `.half(` -> ``
+>> type.unknown_member 11:12 `min`: `px` has no member `min`
 >>   note: `min` is a function, which takes the value
->>   fix (certain): call the function `min`: 10:10 `` -> `min(`, 10:11 `.min(` -> `, `
+>>   fix (certain): call the function `min`: 11:10 `` -> `min(`, 11:11 `.min(` -> `, `
 
 ## members of a number, on a length
 func f(w: px, h: px, t: Duration) -> deg {
   let whole = w.round()
   let beats = (t * 2).floor()
   print("$whole $beats")
-  return h.atan2(1.0)
+  return h.atan2(w / 1px)
 }
 >> type.unknown_member 2:17 `round`: `px` has no member `round`
 >>   note: `round` is a function of a `float`, which a `px` gives divided by `1px`

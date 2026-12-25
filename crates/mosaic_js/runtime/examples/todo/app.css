@@ -33,7 +33,7 @@
   .C > .fx { width: 100%; }
   .C > .fy { flex: var(--fy) 1 0%; }
   .R > .fl { flex: var(--fl) 1 0%; width: auto !important; }
-  .C > .s:not(.h, .ratio) { flex-shrink: 1; min-height: 0; }
+  .C > .s:not(.h, .ratio) { flex-shrink: 1; min-height: var(--line, 0px); }
   .pic { min-width: 0; max-width: 100%; }
   .pic.w { max-width: none; }
   .icon { contain: size; contain-intrinsic-size: var(--icon); }

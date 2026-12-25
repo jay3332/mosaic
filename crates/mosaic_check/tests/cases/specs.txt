@@ -261,6 +261,15 @@ component Bar {
 >>   note: it has `save`
 >> type.mismatch 25:67 `open`: `reaches` asks for a case of a state, such as `.paid`
 
+## a part of a case that is reached can be anything
+enum Step { case open  case paid(by: string, at: int) }
+
+component Pay {
+  state step: Step = .open
+  Box(on click => step = .paid(by: "me", at: 3), label: "Pay")
+  spec { assert forall s in self.states { s.reaches(.paid(_, at: 3)) || s.reaches(.paid(_, _)) } }
+}
+
 ## which state is meant
 
 enum Step { case start  case done }

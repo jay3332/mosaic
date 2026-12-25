@@ -2,10 +2,11 @@
 //! `app` that no other package depends on. In others, it is about what a module keeps for itself.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::ServiceId;
 use mosaic_syntax::ast::{Ident, Item, ItemKind, MemberKind, ThemeEntry};
 
 use crate::checker::Checker;
-use crate::decl::ModuleId;
+use crate::decl::{ModuleId, Needed};
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
 use crate::project::PackageId;
@@ -15,6 +16,8 @@ struct Uses {
     /// The definitions by the places of their names.
     names: Map<Span, DefinitionId>,
     places: Map<DefinitionId, Vec<Span>>,
+    /// The services that something consumes or needs.
+    services: Set<ServiceId>,
 }
 
 impl Uses {
@@ -111,7 +114,18 @@ impl Checker<'_> {
                 places.entry(*def).or_default().push(*at);
             }
         }
-        Uses { names, places }
+        let consumed = self.comps.iter().flat_map(|c| &c.consumed);
+        let needed = self.funcs.iter().flat_map(|f| f.needs.iter().flatten());
+        let asked = consumed.map(|c| c.what).chain(needed.map(|n| n.what));
+        let services = asked.filter_map(|what| match what {
+            Needed::Service(id) => Some(id),
+            Needed::Context(_) | Needed::Error => None,
+        });
+        Uses {
+            names,
+            places,
+            services: services.collect(),
+        }
     }
 
     /// Something of a library that isn't exported, and that nothing in its module uses.
@@ -144,8 +158,17 @@ impl Checker<'_> {
         let is_inside = |at: &Span| {
             at.file == item.span.file && item.span.start <= at.start && at.end <= item.span.end
         };
+        // Another implementation of a service that the program asks for: one line in `app` puts it in the place of the first one.
+        let can_be_another = match &item.kind {
+            ItemKind::Service(service) => service.implements.is_some(),
+            ItemKind::Component(_) => item.exported,
+            _ => false,
+        };
+        let is_another =
+            |(at, service): &(Span, ServiceId)| is_inside(at) && uses.services.contains(service);
         if let Some((name, what)) = named(&item.kind)
             && uses.of(name).iter().all(is_inside)
+            && !(can_be_another && self.implemented.iter().any(is_another))
         {
             let line = self.whole_line(self.with_docs(item.span));
             found.push(
@@ -159,7 +182,8 @@ impl Checker<'_> {
             return;
         }
         match &item.kind {
-            ItemKind::Component(component) => {
+            // One with `export` is written for more than one place, so it may offer more than this program gives.
+            ItemKind::Component(component) if !item.exported => {
                 for member in &component.members {
                     let MemberKind::Property(property) = &member.kind else {
                         continue;

@@ -1952,6 +1952,16 @@ component A { Box(color: if dark { raw #000000 } else { raw #ffffff }) }
 1:57 error syntax.mode at `raw`: `raw` goes right after the name of an argument
     note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.
 
+=== raw without a text after it
+const a = 1 + raw 2
+const b = [raw
+  "c"]
+---
+1:15 error syntax.mode at `raw`: `raw` goes right after the name of an argument
+    note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.
+3:3 error syntax.missing_comma at `"c"`: a comma is missing before `"c"`
+    fix (Certain): add the comma
+
 === labeled pattern
 func f() { match x { case circle(radius: r) => g(r) } }
 ---
@@ -3895,3 +3905,30 @@ component A {
     Frame(side: run(() => { save(); return Text("a") })) { "c" }
   }
 }
+
+=== values in a trait
+trait Named {
+  computed label: string
+  title: string
+  func shown() -> string
+}
+---
+2:3 error syntax.misplaced at `computed`: a trait lists functions only
+    note: Ask for a value with `func label() -> T`.
+
+=== private in a theme and an extern block
+theme T { color { private accent = #00aaff } private use Plain for Card }
+extern c "a.h" { private func f() -> int }
+---
+1:19 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+1:46 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+2:18 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+---
+theme T { color { accent = #00aaff } use Plain for Card }
+extern c "a.h" { func f() -> int }

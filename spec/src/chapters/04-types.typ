@@ -148,10 +148,8 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`n.to_int()` `n.to_float()`], [`int?` `float`], [for an `int64`: $n$ if it is in the range of `int`, and the nearest `float`],
   [`n.to_int64()`], [`int64?`], [for a `uint64`: $n$ if it is in the range of `int64`],
   [`uint8.clamped(n)`], [`uint8`], [for an `int`: 0 below 0, 255 above 255, otherwise $n$],
-  [`wrapping_add(a, b)` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
-  [`saturating_add(a, b)` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
-  [`a.wrapping_add(b)` `_sub` `_mul`], [`I`], [for every other integer type `I`: the number of `I` that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
-  [`a.saturating_add(b)` `_sub`], [`I`], [for every other integer type `I`: the exact result, or the nearest end of `I`],
+  [`a.wrapping_add(b)` `_sub` `_mul`], [`I`], [for every integer type `I`: the number of `I` that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
+  [`a.saturating_add(b)` `_sub`], [`I`], [for every integer type `I`: the exact result, or the nearest end of `I`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
   [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$ from 2 to 36, whose letters may be upper or lower case],
   [`n.text(base: b)`], [`string`], [for an `int`: the shortest text that `parse` reads as $n$ with this base, with lower case letters and without `+`],
@@ -271,6 +269,18 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
 For a `char` $c$, `c.code` is its number, `char.from_code(n)` is the character with a number or `none`, `c.is_letter()` tells whether it has the Unicode property Alphabetic, and `c.is_space()` whether it has White_Space.
 
 #choice[The Unicode version for these functions is the one used for names (#sec("lexical")).]
+
+=== Texts for people <types-words>
+
+`Words` is another name for `string`, and the same type everywhere. As the type that is expected of an expression (#sec("types-generics")), it also says that a literal is read by people. A #term[text for people] is a literal of which `Words` is expected, directly or in a part of a type such as `List<Words>`, and in which at least one letter stands outside of its holes.
+
+A `Text` that has several children is one text for people. In it, each `Span` or `Link` is a #term[mark] with a number, counted from 1.
+
+`raw "…"` (#nt("RawText")) is never a text for people.
+
+`s.by(c)` is `s`. If `s` is a text for people, its translations can choose by $c$, whose type is `bool` or an enum without payloads.
+
+#error-rule("language.by")[`by` stands after something else than a string in quotes, or its argument has another type.]
 
 === Colors <types-colors>
 
@@ -509,6 +519,8 @@ Type arguments that are written are used. Otherwise they are inferred from the c
 
 *Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
 
+*What follows from a trait.* Let $X$ be a type parameter with the bound $B#code("<")Q_1, …, Q_k#code(">")$, where $X$ is known. If the type of $X$ has the trait $B$ with exactly one list of type arguments $A_1, …, A_k$, then $Q_1 tilde.equiv A_1, …, Q_k tilde.equiv A_k$. What an unknown gets in this way replaces what arguments or $E$ said about it, because no other type has the bound, and the arguments for it are checked against the new type. Only a written type argument stays. This is repeated until nothing changes, at most once for each type parameter.
+
 #algorithm("Infer a call", takes: [a function with the type parameters $X_1 … X_n$, arguments, and perhaps an expected type $E$], gives: [types for $X_1 … X_n$ and the result type])[
   + Match the arguments to the parameters (#sec("expressions-calls")).
   + If $E$ is known, take away its `?` if the result type isn't an optional, and take the base of a refinement type. If the result type isn't just one of the $X_i$, and has the same head as $E$, unify the two. If that fails, forget what it found.
@@ -516,10 +528,10 @@ Type arguments that are written are used. Otherwise they are inferred from the c
     + If $P$ has no unknowns, check $e arrow.l.double P$.
     + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$. Float literals wait until all others are noted, and are flexible if those are `float32`s (#sec("types-join")).
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
-  + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")).
+  + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")). Find what follows from traits.
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.
-  + Go through the flexible arguments in the same way as in step 3. An unknown $X$ gets the type that the argument has by itself, if it has one: `int` for a literal.
-  + Go through the lambdas from first to last. Every type of a parameter must be known by now, or written in the lambda. If the result type in $P$ is known, check the body against it. Otherwise find the type of the body (#sec("expressions-lambdas")) and unify.
+  + Go through the flexible arguments in the same way as in step 3. An unknown $X$ gets the type that the argument has by itself, if it has one: `int` for a literal. Find what follows from traits.
+  + Go through the lambdas from first to last. Every type of a parameter must be known by now, or written in the lambda. If the result type in $P$ is known, check the body against it. Otherwise find the type of the body (#sec("expressions-lambdas")) and unify. At the end, find what follows from traits.
   + If an unknown is left, or a check failed, the call is an error. Check the bounds.
   + The result is the result type with everything put in. It is converted to $E$ like any other type.
 ]
@@ -536,7 +548,20 @@ const d = [3, 1].fold([0], (sum, x) => sum.concat([x]))
 const e = [3, 1].fold([], (sum, x) => sum.concat([x]))       // error type.unknown
 ```]
 
-The type arguments of a generic struct, enum or component are found in the same way, with the fields, the payload or the properties as parameters.
+#example[
+```mosaic
+trait Puzzle<P> { func size() -> P }
+struct Net { width: int }
+extend Net: Puzzle<int> { func size() -> int = width }
+
+func shown<P, S: Puzzle<P>>(of: S, text: (P) -> string) -> string = text(of.size())
+func net() -> string = shown(Net(width: 5), n => "$n columns")
+```
+The argument gives `S` = `Net`. `Puzzle<int>` is the only `Puzzle` that `Net` has, so `P` is `int`, and the lambda takes an `int`.
+]
+
+The type arguments of a generic struct, enum or component are found in the same way, with the fields, the payload or the properties as parameters, and so are those of a generic function that is used as a value, from the expected type.
+A type that is written, as in `let g: Game<int, Net>`, lists all its type arguments.
 For a function of a value, the type parameters of its type are known from the value before the dot.
 
 === Joining types <types-join>
@@ -574,6 +599,7 @@ extend Square: Shape { func area() -> float = side * side }
 - `Self` is the type that has the trait. A function with a body is a default, for types that don't write their own.
 - `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels and result, and nothing else.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
+- A trait has no types of its own. What differs between its implementations is a type parameter of the trait: `trait Puzzle<P>`.
 - A trait isn't a type. It can stand only after `:` in a bound or an `extend`.
 - The functions of a trait are used like others: `square.area()`, and on types and type parameters `T.zero()` for a `static` one.
 
@@ -620,7 +646,9 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
   [`T?`], [`null`, or the value. A present `none` in a `T??` is `null` as well, so it is read as `none`],
   [tuples, lists, sets], [an array],
   [maps], [an object with the keys as strings, in order],
-  [structs], [an object with the fields in the order of their declarations; those that are `none` are left out],
+  [`Instant`, `Date`, `Time`], [a string: `"2026-12-25T09:30:00.250Z"`, `"2026-12-25"` and `"09:30:00"`, as `iso` gives them. `decode` takes every text that `parse` takes, see below],
+  [`json.Json`], [the value that it stands for: `null` for `.null`, a number for `.number`, and so on],
+  [structs], [an object with the fields in the order of their declarations; those that are `none` are left out, but not a `.null` in a `Json?`],
   [an enum without payloads], [the name of the case, as a string],
   [another enum], [the name of the case as a string if it has no payload. Otherwise an object with one entry: its key is the name of the case; its value is the part, if there is one without a name, and otherwise an object with the names of the parts, or their positions `"0"`, `"1"`, … ],
 )
@@ -628,9 +656,32 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
 Without `pretty` there is no white space outside of strings. With `pretty`, each entry stands on a line of its own, indented by two spaces for each level, with one space after `:`; empty arrays and objects are `[]` and `{}`.
 In strings, `"`, `\` and the characters below U+0020 are escaped: as `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00xx` for the others. Everything else is written as it is.
 
+*Names in JSON.* `encode` and `decode` have a parameter `names`, which says how the names of fields, cases and parts of cases are written. `.same` is the default. The keys of maps are values and stay as they are, and so do the names in `path`, which are those of the text.
+
+A `_` of a name counts if the character before it is there and is no `_`, and the one after it is a letter from `a` to `z`, in upper or lower case, or a digit.
+
+- `.camel`: a `_` that counts is left out, and the letter after it is written in upper case. `tag_list` is `tagList`, `line_2` is `line2`, and `_id` stays `_id`.
+- `.pascal`: the same, and the first character of the name is in upper case too if it is a letter from `a` to `z`: `TagList`.
+- `.kebab`: a `_` that counts is written as `-`: `tag-list`.
+
+Two fields of a struct, two cases of an enum or two parts of a case can have the same name afterwards, as `line_2` and `line2` have with `.camel`. A call of `encode` or `decode` with such a type in its value is an error (`json.same_name`), and if `names` isn't written as one of the four, with any of them.
+
+#choice[In a generic function, where the type isn't known, `encode` writes both, and which of them `decode` gives to which field is open.]
+
+A type of one's own has no other text in JSON than this. Where one is needed, a function turns the value into a `Json`, and another one reads it from there.
+
+*Moments in JSON.* `Instant.parse` takes a day, then `T`, `t` or a space, a time of day, and the distance to UTC. All have the digits that are shown here, with nothing before, between or after them, and a value that no calendar or clock has is `none`:
+
+- A day is `2026-12-25`. For years before 0 and after 9999, the year has a sign and six digits, `+012026-12-25`. `-000000` isn't a year.
+- A time of day is `09:30` or `09:30:00`, and the seconds may be followed by `.` and any number of digits, of which the first three count. An `Instant` may have the second `60`, which is the same as the next one.
+- The distance is `Z`, `z`, or a sign and `02:00`, `0200` or `02`. A text without one isn't an `Instant`, because nobody could say which moment it is.
+
+An `Instant` is written in UTC with three decimals. Parts of a millisecond are left out, downwards. `Date.parse` takes a day from the year -9999 to 9999, and `Time.parse` a time of day, whose decimals don't count.
+
 `decode` accepts any text that is JSON by RFC 8259, with these rules:
 - An entry that the struct doesn't have is ignored. Of several entries with the same key only the last one counts. The values of the others can be anything that is JSON. The keys of a map are the same if the values read from them are (#sec("types-collections")).
 - A missing entry gives the default of the field, or `none` for an optional without one. Otherwise it is an error.
+- `null` for a `Json?` is `.null`, and only a missing entry is `none`. For every other optional both are `none`.
 - A number for an integer type must be whole and in range, however it is written: `1e3` and `5.0` are read.
 - A string with an unpaired surrogate, a value of another kind, a case that doesn't exist, a value outside of a refinement type, and text after the end are errors.
 

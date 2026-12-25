@@ -19,6 +19,7 @@ gesture.claim: call it in a lambda
 import.unknown_item: import it from `…`
 import.unused: remove `…` from the import
 import.unused: remove the import
+language.unused: call `…` `…`
 layout.function: call `…` so
 layout.function: put them in this order
 load.call: leave out the word
@@ -31,6 +32,7 @@ name.not_a_value: use the member with this name: `…`
 name.unknown: import `…`
 name.unknown: import it from `…`
 name.unknown: use `…`
+name.unknown: write `…`
 name.unused: only test whether there is a value
 name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`

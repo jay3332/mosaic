@@ -30,7 +30,6 @@ impl Body<'_, '_> {
             let text = self.c.text(test.value.span).to_owned();
             let after = Span::new(test.whole.file, test.whole.end, i.then.span.end);
             let fix = simple_name(test.value)
-                .filter(|_| !self.is_changed(&text, after))
                 .and_then(|name| self.as_let(test.whole, format!("let {name} = {name}")));
             let name = last_word(&text);
             let better = format!("`if let {name} = {text} {{ … }}` gives the value itself a name");
@@ -70,9 +69,7 @@ impl Body<'_, '_> {
             let text = self.c.text(test.value.span).to_owned();
             let name = last_word(&text);
             let is_new = |name: Symbol| !self.names[self.block..].iter().any(|(n, _)| *n == name);
-            let after = Span::new(stmt.span.file, stmt.span.end, end);
-            let fix = simple_name(test.value)
-                .filter(|name| is_new(*name) && !self.is_changed(&text, after));
+            let fix = simple_name(test.value).filter(|name| is_new(*name));
             let fix = fix.map(|name| {
                 let head = Span::new(stmt.span.file, stmt.span.start, i.then.span.start);
                 (head, format!("let {name} = {name} else "))
@@ -80,22 +77,9 @@ impl Body<'_, '_> {
             let better = format!(
                 "`let {name} = {text} else {{ … }}` leaves if there is none, and gives the value itself a name"
             );
+            let after = Span::new(stmt.span.file, stmt.span.end, end);
             self.explain(from, after, &test, &better, fix);
         }
-    }
-
-    /// Whether something gets a new value in `after`. A name for what is inside would hide it from there.
-    fn is_changed(&self, name: &str, after: Span) -> bool {
-        let text = self.c.text(after);
-        text.match_indices(name).any(|(at, _)| {
-            let (before, rest) = (&text[..at], text[at + name.len()..].trim_start());
-            let is_other = before.ends_with(|c: char| c.is_alphanumeric() || "_.".contains(c));
-            let operator = rest.trim_start_matches(['+', '-', '*', '/', '%', '?']);
-            let is_assigned = operator.starts_with('=')
-                && !operator.starts_with("==")
-                && !operator.starts_with("=>");
-            !is_other && (is_assigned || before.trim_end().ends_with("bind"))
-        })
     }
 
     /// Adds to what was reported about the tested value in `after`.
@@ -109,6 +93,9 @@ impl Body<'_, '_> {
     ) {
         let text = self.c.text(test.value.span).to_owned();
         let file = &self.c.project.sources.file(after.file).text;
+        // The new name would stand for the value, which can't be assigned.
+        let fix =
+            fix.filter(|_| !is_assigned(&file[after.start as usize..after.end as usize], &text));
         let is_it = |span: Span| {
             crate::text::is_inside(span, after)
                 && (file[span.start as usize..span.end as usize] == text
@@ -158,6 +145,22 @@ impl Body<'_, '_> {
         }
         Some((whole, new))
     }
+}
+
+/// Whether `code` gives `name` another value.
+fn is_assigned(code: &str, name: &str) -> bool {
+    code.match_indices(name).any(|(at, _)| {
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let after = &code[at + name.len()..];
+        let after_sign = after
+            .trim_start()
+            .trim_start_matches(['+', '-', '*', '/', '%', '&', '|', '^', '<', '>', '?']);
+        !code[..at].ends_with(|c| is_part(c) || c == '.')
+            && !after.starts_with(is_part)
+            && after_sign.starts_with('=')
+            && !after_sign.starts_with("==")
+            && !after_sign.starts_with("=>")
+    })
 }
 
 /// Whether it may say that a value can be `none`.

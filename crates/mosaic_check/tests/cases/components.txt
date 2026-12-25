@@ -821,7 +821,6 @@ export component Row { property item: string; Text(item) }
 >>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`
 
 ## a view without the value that it shows and changes
-component Flag { property name: string = "a"; property value: bool; event change(value: bool); Switch(name, value: value, on change(v) => change(v)) }
 
 component Page {
   state on = false
@@ -833,38 +832,34 @@ component Page {
     Switch("On", value: on)
     TextField(bind name, on change(text) => name = text.trim())
     TextField()
-    Slider(label: "Part", checked: bind part)
+    Slider("Part", checked: bind part)
     Switch(label: "On", bind on)
-    Flag(bind on)
     "$name $part"
   }
 }
->> component.missing_property 8:5 `Switch`: `Switch` also needs `value: bool`
+>> component.missing_property 7:5 `Switch`: `Switch` also needs `value: bool`
 >>   fields.mos `value`: declared here
 >>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
->> bind.property 9:27 `bind`: `Switch` never says that `checked` has changed, so there is nothing to bind
+>> bind.property 8:27 `bind`: `Switch` never says that `checked` has changed, so there is nothing to bind
 >>   note: what it changes is its `value`
->>   fix (likely): bind `value`: 9:18 `checked` -> `value`
->> event.unhandled 10:5 `Switch`: nothing here handles the event `change` of `Switch`
+>>   fix (likely): bind `value`: 8:18 `checked` -> `value`
+>> event.unhandled 9:5 `Switch`: nothing here handles the event `change` of `Switch`
 >>   fields.mos `change`: declared here
 >>   note: `change` brings the new value, and nothing stores it
->>   fix (likely): let it change `on`: 10:25 `` -> `bind `
->> component.missing_property 11:5 `TextField`: `TextField` also needs `value: string`
+>>   fix (likely): let it change `on`: 9:25 `` -> `bind `
+>> component.missing_property 10:5 `TextField`: `TextField` also needs `value: string`
 >>   fields.mos `value`: declared here
->> bind.property 11:15 `bind`: `TextField` never says that `label` has changed, so there is nothing to bind
+>> bind.property 10:15 `bind`: `TextField` never says that `label` has changed, so there is nothing to bind
 >>   note: a property can be bound if there is an event `label_change(label: …)`, or `change(label: …)`
->>   fix (likely): only pass the value: 11:15 `bind ` -> ``
->> component.missing_property 12:5 `TextField`: `TextField` also needs `label: string` and `value: string`
+>>   fix (likely): only pass the value: 10:15 `bind ` -> ``
+>> component.missing_property 11:5 `TextField`: `TextField` also needs `label: string` and `value: string`
 >>   fields.mos `label`: declared here
 >>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
->> bind.property 13:36 `bind`: `Slider` never says that `checked` has changed, so there is nothing to bind
+>> bind.property 12:29 `bind`: `Slider` never says that `checked` has changed, so there is nothing to bind
 >>   note: what it changes is its `value`
->>   fix (likely): bind `value`: 13:27 `checked` -> `value`
->> call.order 14:25 `bind on`: an argument without a name can only be the first one
->>   fix (likely): name it `value`: 14:25 `` -> `value: `
->> bind.property 15:10 `bind`: `Flag` never says that `name` has changed, so there is nothing to bind
->>   note: what it changes is its `value`
->>   fix (likely): bind `value`: 15:10 `` -> `value: `
+>>   fix (likely): bind `value`: 12:20 `checked` -> `value`
+>> call.order 13:25 `bind on`: an argument without a name can only be the first one
+>>   fix (likely): name it `value`: 13:25 `` -> `value: `
 
 ## a component that is written as in React
 

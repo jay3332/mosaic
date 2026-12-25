@@ -38,15 +38,16 @@ fn ends_line(c: char) -> bool {
 impl Lexer<'_> {
     /// Looks for such characters once the tokens are known.
     pub(super) fn find_hidden(&mut self) {
+        if self.text.is_ascii() {
+            // Only carriage returns are ASCII, and those are known.
+            return;
+        }
         let mut from = if self.text.starts_with('\u{feff}') {
             3
         } else {
             0
         };
         let mut next = self.next_hidden(from);
-        if next.is_none() {
-            return;
-        }
         while let Some(at) = next {
             let ends_after = |span: Span| span.end as usize > at;
             let comments = &self.out.comments;
@@ -77,7 +78,7 @@ impl Lexer<'_> {
 
     /// Where the next character is that this is about, at `from` or after it.
     fn next_hidden(&self, from: usize) -> Option<usize> {
-        const SIZE: usize = 512;
+        const SIZE: usize = 64;
         // Whether bytes are ASCII can be seen for many of them at once.
         let chunks = self.bytes[from..].chunks(SIZE).enumerate();
         let mut others = chunks.filter(|(_, chunk)| !chunk.is_ascii());

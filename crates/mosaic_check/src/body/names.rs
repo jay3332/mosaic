@@ -13,7 +13,7 @@ use crate::comps::Change;
 use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
 use crate::decl::{Def, DefaultOf, Entry, ModuleId, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::types::Wanted;
 
 /// What was found for a name.
@@ -215,7 +215,7 @@ impl<'a> Body<'_, 'a> {
             && self.default_of.is_none()
         {
             let ty = self.vars[var].ty;
-            let found = self.c.value_members(ty, name, &self.env);
+            let found = self.c.members_alone(ty, name, &self.env);
             if !found.is_empty() {
                 return Some(Named::Member(var, found));
             }
@@ -749,7 +749,7 @@ impl<'a> Body<'_, 'a> {
                     return true;
                 }
                 match sig.this {
-                    Some(this) => !self.c.value_members(this, name, &self.env).is_empty(),
+                    Some(this) => !self.c.members_alone(this, name, &self.env).is_empty(),
                     None => false,
                 }
             }
@@ -841,10 +841,13 @@ impl<'a> Body<'_, 'a> {
         if self.not_bound.contains(&name.name) {
             return;
         }
+        if self.needs_self(name) {
+            return;
+        }
         let mut known: Vec<Symbol> = self.names.iter().map(|(n, _)| *n).collect();
         if let Some(var) = self.self_var {
             let ty = self.vars[var].ty;
-            known.extend(self.c.member_names(ty, true, &self.env));
+            known.extend(self.c.member_names(ty, true, Written::Alone, &self.env));
         }
         if let Some(comp) = self.comp() {
             let info = &self.c.comps[comp];
@@ -859,6 +862,36 @@ impl<'a> Body<'_, 'a> {
         self.c
             .unknown_name(name, self.env.module, Wanted::Value, &known);
         self.has_ended(name);
+    }
+
+    /// Reports a name that is a member of `self` from an `extend` that the module doesn't see.
+    fn needs_self(&mut self, name: Ident) -> bool {
+        let Some(var) = self.self_var.filter(|_| self.default_of.is_none()) else {
+            return false;
+        };
+        let ty = self.vars[var].ty;
+        let found = self.c.value_members(ty, name.name, &self.env);
+        let place = match found.first() {
+            Some(Candidate::Member { id, .. }) => Some(self.c.members[*id].span),
+            Some(Candidate::Trait { .. }) => None,
+            _ => return false,
+        };
+        let word = name.name;
+        let mut diagnostic = Diagnostic::error(
+            "name.unknown",
+            name.span,
+            format!("`{word}` comes from an `extend` of another module, so it needs `self.`"),
+        );
+        if let Some(place) = place {
+            diagnostic = diagnostic.label(place, "it is here");
+        }
+        self.report(diagnostic.fix(
+            FixStatus::Certain,
+            format!("write `self.{word}`"),
+            name.span.at_start(),
+            "self.",
+        ));
+        true
     }
 
     /// Says where a name was known that is used after its block.
