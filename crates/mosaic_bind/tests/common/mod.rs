@@ -22,7 +22,7 @@ pub fn path(name: &str) -> PathBuf {
 }
 
 /// A project with real packages: the one that `MOSAIC_BIND_PROJECT` names, or else `tests/packages` after `npm ci`.
-pub fn project() -> Option<PathBuf> {
+pub fn real_packages() -> Option<PathBuf> {
     let named = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from);
     let project = named.unwrap_or_else(|| path("packages"));
     let is_there = project.join("node_modules").is_dir();
