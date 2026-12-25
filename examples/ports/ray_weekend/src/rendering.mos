@@ -1,0 +1,148 @@
+//! The loops of `camera::render`, as a value that can stop after every pixel and go on later.
+
+import bvh.{Bvh}
+import camera.{Camera, Viewport}
+import color.{to_byte}
+import hittable.{Hittable}
+import material.{Rgb}
+import png.{crc32}
+import ppm.{ppm}
+import rtweekend.{Random}
+import scenes.{Scene}
+import vec3.{Vec3}
+
+/// A picture, and what is needed to make it better.
+///
+/// The original takes all samples of a pixel before it goes to the next one. Here each pixel gets one, and then each gets another. So there
+/// is a whole picture after the first round, and every round takes away some of its noise.
+export struct Rendering {
+  camera: Camera
+  viewport: Viewport
+  random: Random
+  /// The light of all samples of each pixel, from left to right and from top to bottom.
+  sums: List<Rgb>
+  /// Red, green and blue of each pixel. A pixel without a sample is black.
+  bytes: Bytes
+  /// How many samples every pixel has.
+  samples: int = 0
+  /// The pixel whose turn it is. Those in front of it already have one sample more.
+  next: int = 0
+
+  static func of(camera: Camera, random: Random = Random()) -> Rendering {
+    let pixels = camera.image_width * camera.image_height
+    return Rendering(
+      camera: camera,
+      viewport: camera.viewport(),
+      random: random,
+      sums: List.filled(pixels, Vec3.zero),
+      bytes: List.filled(pixels * 3, 0),
+    )
+  }
+
+  /// How much of the round is done.
+  computed part: float = float(next) / float(sums.count)
+
+  /// Takes one sample for each of the next `pixels`, but no more than there are in this round.
+  mutating func go_on<W: Hittable>(world: W, pixels: int) {
+    let end = min(next + pixels, sums.count)
+    while next < end {
+      let ray = random.ray(viewport, next % camera.image_width, next / camera.image_width)
+      sums[next] = sums[next].plus(random.ray_color(ray, camera.max_depth, world))
+      develop(next)
+      next += 1
+    }
+    if next == sums.count {
+      next = 0
+      samples += 1
+    }
+  }
+
+  /// Makes bytes of the sum of a pixel that just got its sample.
+  mutating func develop(pixel: int) {
+    let color = sums[pixel].scaled(1.0 / float(samples + 1))
+    bytes[pixel * 3] = to_byte(color.x)
+    bytes[pixel * 3 + 1] = to_byte(color.y)
+    bytes[pixel * 3 + 2] = to_byte(color.z)
+  }
+}
+
+/// The loops of `camera::render`: all samples of a pixel, and then the next one.
+func render_at_once<W: Hittable>(camera: Camera, samples_per_pixel: int, world: W, random: Random) -> string {
+  var dice = random
+  let viewport = camera.viewport()
+  var bytes: Bytes = []
+  for j in 0..<camera.image_height {
+    for i in 0..<camera.image_width {
+      var sum = Vec3.zero
+      for _ in 0..<samples_per_pixel {
+        let ray = dice.ray(viewport, i, j)
+        sum = sum.plus(dice.ray_color(ray, camera.max_depth, world))
+      }
+      let color = sum.scaled(1.0 / float(samples_per_pixel))
+      bytes.append([to_byte(color.x), to_byte(color.y), to_byte(color.z)])
+    }
+  }
+  return ppm(camera.image_width, camera.image_height, bytes)
+}
+
+/// Where `std::rand` is when `main.cc` has made the scene.
+const after_the_scene: Random = Random(seed: -1466504871)
+
+test "main.cc writes this for a picture that is 4 pixels wide" {
+  let camera = Scene.final.camera().with(image_width: 4)
+  let text = render_at_once(camera, 10, Scene.final.world(), after_the_scene)
+  let pixels = [
+    "182 202 226", "166 181 199", "149 155 162", "174 187 202", "126 140 162", "120 127 137", "103 110 126",
+    "92 120 146",
+  ]
+  expect text == "P3\n4 2\n255\n${pixels.join("\n")}\n"
+}
+
+test "main.cc writes the same file for a picture that is 32 pixels wide" {
+  let camera = Scene.final.camera().with(image_width: 32)
+  let text = render_at_once(camera, 10, Bvh.of(Scene.final.world()), after_the_scene)
+  expect text.count == 6557
+  expect crc32(text.to_bytes()) == -339330382
+}
+
+test "one round is the picture with one sample per pixel" {
+  let camera = Scene.glass.camera().with(image_width: 24)
+  let world = Scene.glass.world()
+  var rendering = Rendering.of(camera)
+  rendering.go_on(world, 1000000)
+  expect (rendering.samples, rendering.next) == (1, 0)
+  expect ppm(24, 13, rendering.bytes) == render_at_once(camera, 1, world, Random())
+}
+
+test "all scenes after two rounds" {
+  // Checksums of what the original would write, if it went through the pixels twice.
+  let sums = [-103202235, 1929253471, 1249245901, -1225009200, 644962083]
+  for (scene, sum) in Scene.cases.zip(sums) {
+    let world = Bvh.of(scene.world())
+    var rendering = Rendering.of(scene.camera().with(image_width: 40))
+    rendering.go_on(world, 1000000)
+    rendering.go_on(world, 1000000)
+    expect crc32(ppm(40, 22, rendering.bytes).to_bytes()) == sum
+  }
+}
+
+test "it makes no difference where one stops" {
+  let camera = Scene.lens.camera().with(image_width: 16)
+  let world = Scene.lens.world()
+  var at_once = Rendering.of(camera)
+  for _ in 0..<3 { at_once.go_on(world, 144) }
+  var in_parts = Rendering.of(camera)
+  while in_parts.samples < 3 { in_parts.go_on(world, 7) }
+  expect in_parts == at_once
+}
+
+test "pixels that wait for their turn keep their color" {
+  let world = Scene.two_balls.world()
+  var rendering = Rendering.of(Scene.two_balls.camera().with(image_width: 16))
+  rendering.go_on(world, 1000)
+  let before = rendering.bytes
+  rendering.go_on(world, 72)
+  expect (rendering.samples, rendering.next, rendering.part) == (1, 72, 0.5)
+  expect rendering.bytes.drop(72 * 3) == before.drop(72 * 3)
+  expect rendering.bytes != before
+}

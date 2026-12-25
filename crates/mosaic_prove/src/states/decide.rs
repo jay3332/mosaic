@@ -244,7 +244,8 @@ impl<'a, 'p> Decider<'a, 'p> {
                     };
                     inner.set(LocalId(index as u32), value);
                 }
-                self.names.push(func.locals.iter().map(|local| local.name).collect());
+                self.names
+                    .push(func.locals.iter().map(|local| local.name).collect());
                 let truth = self.truth(body, &mut inner, depth + 1);
                 self.names.pop();
                 truth
@@ -345,7 +346,10 @@ impl<'a, 'p> Decider<'a, 'p> {
                 holds: &holds,
                 outside: &outside,
                 known: &known,
-                name: self.names.last().and_then(|names| names.get(name.0 as usize).copied()),
+                name: self
+                    .names
+                    .last()
+                    .and_then(|names| names.get(name.0 as usize).copied()),
                 span: e.span,
                 body: q.body.span,
             };
@@ -407,7 +411,11 @@ impl<'a, 'p> Decider<'a, 'p> {
                 if matches!(answer, Outcome::Sat(_)) && is_sure {
                     let mut known = facts;
                     known.extend(unknown.iter().map(|(atom, good)| {
-                        if *good == Some(true) { atom.clone() } else { !atom }
+                        if *good == Some(true) {
+                            atom.clone()
+                        } else {
+                            !atom
+                        }
                     }));
                     let mut spot = about.at(class, !holds, known, result);
                     spot.next = about.next(next.unwrap_or(class));
@@ -451,7 +459,10 @@ impl<'a, 'p> Decider<'a, 'p> {
             let result = outcome.map(|edge| self.explored.edges[edge].outcome);
             let mut place = self.place(class, turn, result);
             place.extend(facts.clone());
-            if self.explored.always(place.clone(), &!(holds.clone() | outside)) {
+            if self
+                .explored
+                .always(place.clone(), &!(holds.clone() | outside))
+            {
                 continue;
             }
             let surely = holds.clone() & !outside;
@@ -630,10 +641,7 @@ impl<'a, 'p> Decider<'a, 'p> {
         if !possible {
             return (false, false);
         }
-        (
-            self.explored.surely_leads(class, &Goal::Next(turns)),
-            true,
-        )
+        (self.explored.surely_leads(class, &Goal::Next(turns)), true)
     }
 }
 

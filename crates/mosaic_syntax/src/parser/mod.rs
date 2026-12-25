@@ -26,6 +26,7 @@ mod types;
 
 use mosaic_base::{Diagnostic, FileId, Severity, Span, Symbol};
 
+pub use self::args::handler_like_property;
 use crate::ast::{Block, Expr, ExprKind, Ident, Module, Type, TypeKind};
 use crate::lexer::{BraceInString, Lexed, lex};
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
@@ -171,6 +172,7 @@ impl<'a> Parser<'a> {
     fn finish(mut self, module: Module) -> Parsed {
         self.report_strays();
         self.report_names();
+        self.restore_keywords();
         self.report_braces_in_strings();
         self.report_late_module_docs();
         self.restore_split_tokens();

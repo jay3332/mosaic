@@ -428,8 +428,8 @@ impl<'p> Fun<'_, 'p> {
             return;
         }
         let layout = self.cx.layouts.get(ty);
-        let borrows =
-            self.uses.local(id).borrows && !is_changed && !self.choices.no_borrow.contains(&id);
+        let can_point = !self.choices.no_borrow.contains(&id);
+        let borrows = self.uses.local(id).borrows && !is_changed && can_point;
         let is_static = val.own == Own::Static && !is_changed;
         if borrows
             && matches!(val.own, Own::Lent | Own::Plain | Own::Static)
@@ -452,7 +452,7 @@ impl<'p> Fun<'_, 'p> {
         let points = layout.is_aggregate()
             && val.is_place
             && val.own != Own::Given
-            && (borrows || (is_static && layout.size > 16));
+            && (borrows || is_static && can_point && layout.size > 16);
         if points {
             let (place, head) = self.declare(&name, key, &format!("const {c_type} *"));
             self.stmt(&format!("{head}{place} = {}", address(&val.text)), val.fx);

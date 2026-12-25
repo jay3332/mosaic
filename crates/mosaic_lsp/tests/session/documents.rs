@@ -203,6 +203,22 @@ fn mistakes_in_the_manifest_are_shown_there() {
 }
 
 #[test]
+fn mistakes_in_translations_are_shown_there() {
+    let folder = Folder::package(&[("main.mos", "func f() {}")]);
+    let german = folder.uri("languages/de.toml");
+    folder.write("languages/de.toml", "\"Hello $name\" = \"Hallo $nmae\"\n");
+    let mut client = Client::new(&[&folder]);
+    client.until("the mistake", |client| {
+        shown(client, &german) == ["language.hole"]
+    });
+    folder.write("languages/de.toml", "\"Hello $name\" = \"Hallo $name\"\n");
+    let changes = vec![obj! { "uri" => german.as_str(), "type" => 2 }];
+    let params = obj! { "changes" => Json::Arr(changes) };
+    client.notify("workspace/didChangeWatchedFiles", params);
+    client.until("its end", |client| shown(client, &german).is_empty());
+}
+
+#[test]
 fn packages_are_apart() {
     let one = Folder::package(&[("main.mos", "func f() -> int = \"a\"")]);
     let two = Folder::package(&[("main.mos", "func f() -> int = 1")]);

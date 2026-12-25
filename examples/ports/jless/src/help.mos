@@ -1,0 +1,190 @@
+//! The page with all commands, in the words of the original where they still hold.
+
+export struct HelpEntry {
+  keys: string
+  text: string
+  /// A number before it repeats it, or means something else that the text explains.
+  takes_number: bool = false
+}
+
+export struct HelpSection {
+  title: string
+  intro: List<string> = []
+  entries: List<HelpEntry> = []
+  notes: List<string> = []
+}
+
+export const help: List<HelpSection> = [
+  HelpSection(
+    title: "Summary of commands",
+    intro: [
+      "Commands marked with * may be preceded by a number, N, which will repeatedly perform a command the given number of times. A key preceded by a caret indicates the Ctrl key; thus ^E is ctrl-E.",
+      "Commands requiring multiple key-presses may be cancelled with the Escape key.",
+    ],
+    entries: [
+      HelpEntry("q  ^c  :q[uit]", "Exit."),
+      HelpEntry("F1  :h[elp]", "Show this help screen."),
+      HelpEntry("^z", "Suspend, in a terminal."),
+    ],
+  ),
+  HelpSection(
+    title: "Moving",
+    entries: [
+      HelpEntry("j  Down  ^n  Enter", "Move focus down one line (or N lines).", takes_number: true),
+      HelpEntry("k  Up  ^p  Backspace", "Move focus up one line (or N lines).", takes_number: true),
+      HelpEntry("h  Left", "When focused on an expanded object or array, collapse the object or array. Otherwise, move focus to the parent of the focused node."),
+      HelpEntry("H", "Focus the parent of the focused node, even if it is an expanded object or array."),
+      HelpEntry("l  Right", "When focused on a collapsed object or array, expand the object or array. When focused on an expanded object or array, move focus to the first child. When focused on non-container values, does nothing."),
+      HelpEntry("J", "Move to the focused node's next sibling 1 or N times.", takes_number: true),
+      HelpEntry("K", "Move to the focused node's previous sibling 1 or N times.", takes_number: true),
+      HelpEntry("w", "Move forward until the next change in depth."),
+      HelpEntry("b", "Move backwards until the next change in depth."),
+      HelpEntry("PageDown  ^f", "Move down by one window (or N windows).", takes_number: true),
+      HelpEntry("PageUp  ^b", "Move up by one window (or N windows).", takes_number: true),
+      HelpEntry("0  ^", "Move to the first sibling of the focused node's parent."),
+      HelpEntry("$", "Move to the last sibling of the focused node's parent."),
+      HelpEntry("Home", "Focus the first line in the input."),
+      HelpEntry("End", "Focus the last line in the input."),
+      HelpEntry(
+        "g",
+        "Focus the first line in the input if no count is given. If a count is given, focus that line number. If the line isn't visible, focus the last visible line before it.",
+        takes_number: true,
+      ),
+      HelpEntry(
+        "G",
+        "Focus the last line in the input if no count is given. If a count is given, focus that line number, expanding any of its parent nodes if necessary.",
+        takes_number: true,
+      ),
+      HelpEntry("c", "Shallow collapse the focused node and all its siblings."),
+      HelpEntry("C", "Deeply collapse the focused node and all its siblings."),
+      HelpEntry("e", "Shallow expand the focused node and all its siblings."),
+      HelpEntry("E", "Deeply expand the focused node and all its siblings."),
+      HelpEntry("Space", "Toggle the collapsed state of the currently focused node."),
+      HelpEntry("Click", "Focus a line. On an object or array, also toggle its collapsed state. The wheel scrolls."),
+    ],
+  ),
+  HelpSection(
+    title: "Scrolling",
+    entries: [
+      HelpEntry("^e", "Scroll down one line (or N lines).", takes_number: true),
+      HelpEntry("^y", "Scroll up one line (or N lines).", takes_number: true),
+      HelpEntry("^d", "Scroll down by half the height of the screen (or by N lines).", takes_number: true),
+      HelpEntry(
+        "^u",
+        "Scroll up by half the height of the screen (or by N lines). For this command and ^d, focus is also moved by the specified number of lines. If no count is specified, the number of lines to scroll by is recalled from previous executions.",
+        takes_number: true,
+      ),
+      HelpEntry("zz", "Move the focused node to the center of the screen."),
+      HelpEntry("zt", "Move the focused node to the top of the screen."),
+      HelpEntry("zb", "Move the focused node to the bottom of the screen."),
+      HelpEntry(".", "Scroll a truncated value one char to the right (or N chars).", takes_number: true),
+      HelpEntry(",", "Scroll a truncated value one char to the left (or N chars).", takes_number: true),
+      HelpEntry(";", "Scroll a truncated value all the way to the end, or, if already at the end, back to the start."),
+      HelpEntry("<", "Decrease the indentation of every line by one."),
+      HelpEntry(">", "Increase the indentation of every line by one."),
+    ],
+  ),
+  HelpSection(
+    title: "Copying and showing",
+    intro: [
+      "You can copy various parts of the JSON file to your clipboard using any one of a set of commands starting with 'y'.",
+      "Alternatively, you can show values on a page of their own using 'p'. This is useful for viewing long string values all at once, or for selecting a part of a value.",
+    ],
+    entries: [
+      HelpEntry("yy  pp", "Copy/show the currently focused value, pretty printed. When focused on the key/value pair of an object, this will not include the key."),
+      HelpEntry("yv  pv", "Copy/show the currently focused value, like yy/pp, but \"nicely\" printed on one line with spaces instead of pretty printed."),
+      HelpEntry("ys  ps", "When the currently focused value is a string, copy/show the contents of the string, with all escape sequences, except control characters, unescaped."),
+      HelpEntry("yk  pk", "Copy/show the object key on the currently focused line. When in data mode this will not include quotes around the key if the key is a valid JavaScript identifier."),
+      HelpEntry("yp  pP", "Copy/show the path from the top level JSON root to the currently focused value. Object keys will be accessed using \".key\" unless they are not valid JavaScript identifiers."),
+      HelpEntry("yb  pb", "Same as yp, but use square brackets for all object key accesses. Useful if getting the path for use in an environment that doesn't support the \".key\" syntax, e.g. Python."),
+      HelpEntry("yq  pq", "Copy/show a path that can be used by jq to filter the input JSON and return the currently focused value."),
+    ],
+  ),
+  HelpSection(
+    title: "Writing",
+    entries: [
+      HelpEntry(":w[rite] <name>", "Write the input JSON to a file."),
+      HelpEntry(":w[rite]! <name>", "Write the input JSON to a file, even if the file already exists."),
+    ],
+  ),
+  HelpSection(
+    title: "Search",
+    intro: ["There is full-text search over the input JSON."],
+    entries: [
+      HelpEntry(
+        "/pattern",
+        "Search forward for the given pattern (or its Nth occurrence).",
+        takes_number: true,
+      ),
+      HelpEntry(
+        "?pattern",
+        "Search backwards for the given pattern (or its Nth occurrence).",
+        takes_number: true,
+      ),
+      HelpEntry(
+        "*",
+        "Move to the next occurrence of the object key on the focused line (or move forward N occurrences).",
+        takes_number: true,
+      ),
+      HelpEntry(
+        "#",
+        "Move to the previous occurrence of the object key on the focused line (or move backwards N occurrences).",
+        takes_number: true,
+      ),
+      HelpEntry(
+        "n",
+        "Move in the search direction to the next match (or forward N matches).",
+        takes_number: true,
+      ),
+      HelpEntry(
+        "N",
+        "Move in the opposite of the search direction to the previous match (or previous N matches).",
+        takes_number: true,
+      ),
+    ],
+    notes: [
+      "Searching uses \"smart case\" by default. If the input pattern doesn't contain any capital letters, a case insensitive search will be performed. If there are any capital letters, it will be case sensitive. You can force a case-sensitive search by appending '/s' to your query.",
+      "A trailing slash will be removed from a pattern; to search for a pattern ending in '/' (or '/s'), just add another '/' to the end.",
+      "Search patterns are interpreted as mostly standard regular expressions, with one exception. Because JSON data contains many square and curly brackets (\"[]{}\"), these characters do not take on their usual meanings (specifying characters classes and repetition counts respectively) and are instead interpreted literally. To use character classes or repetition counts, escape these characters with a backslash.",
+    ],
+  ),
+  HelpSection(
+    title: "Some patterns",
+    entries: [
+      HelpEntry("/[1, 2, 3]", "matches an array: [1, 2, 3]"),
+      HelpEntry("/\\[bch\\]at", "matches \"bat\", \"cat\" or \"hat\""),
+      HelpEntry("/{}", "matches an empty object"),
+      HelpEntry("/(ha)\\{2,3\\}", "matches \"haha\" or \"hahaha\""),
+    ],
+  ),
+  HelpSection(
+    title: "Search input",
+    intro: [
+      "The search is not performed over the original input, but over a single-line \"nicely\" formatted version of the input JSON, such as:",
+      "{ \"a\": 1, \"b\": true, \"c\": [null, {}, [], \"hello\"] }",
+      "So patterns can include multiple elements without worrying about newlines or the exact input format. When the input is newline-delimited JSON, an actual newline will separate each top-level JSON element.",
+    ],
+  ),
+  HelpSection(
+    title: "Data mode vs line mode",
+    intro: [
+      "A file is first shown in \"data\" mode, which displays the JSON data in a more streamlined fashion: no closing delimiters for objects or arrays, no trailing commas, no quotes around object keys that are valid identifiers in JavaScript. It also shows single-line previews of objects and arrays, and array indexes before array elements. Note that when using full-text search, object keys will still be surrounded by quotes.",
+      "By pressing 'm', you can switch to \"line\" mode, which displays the input as pretty-printed JSON. There you can press '%' when focused on an open or close delimiter of an object or array to jump to its matching pair.",
+    ],
+  ),
+  HelpSection(
+    title: "Line numbers",
+    intro: [
+      "The line numbers do not reflect the position of a node in the original input, but rather what line the node would appear on if the original input were pretty printed.",
+      "Relative line numbers indicate how many lines away each line is from the currently focused line. This makes it easier to use the j and k commands with specified counts. With both kinds, the focused line shows its absolute number.",
+    ],
+    entries: [
+      HelpEntry(":set number", "Show absolute line numbers."),
+      HelpEntry(":set nonumber", "Don't show absolute line numbers."),
+      HelpEntry(":set number!", "Toggle whether showing absolute line numbers."),
+      HelpEntry(":set relativenumber", "Show relative line numbers."),
+      HelpEntry(":set norelativenumber", "Don't show relative line numbers."),
+      HelpEntry(":set relativenumber!", "Toggle whether showing relative line numbers."),
+    ],
+  ),
+]

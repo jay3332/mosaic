@@ -1,6 +1,6 @@
 //! Which expressions can leave the code around them, or wait.
 
-use std::collections::HashMap;
+use crate::maps::HashMap;
 
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read};

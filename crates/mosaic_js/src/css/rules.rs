@@ -78,10 +78,10 @@ classes! {
     M = "m", ROW = "R", COLUMN = "C", CELLS = "B", FLOW = "flow", BOX = "box", GRID = "grid", SPAN = "sp", FIT = "fit", LIMIT = "limit",
     CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
     AS = "as", AM = "am", AB = "ab", W = "w", FX = "fx", HX = "hx", FL = "fl", H = "h", FY = "fy", HY = "hy", P = "p", ST = "st", S = "s",
-    PIC = "pic", RATIO = "ratio", COVER = "cover", ICON = "icon", REL = "rel", OVER = "over", WR = "wr", L = "L", LX = "lx", LY = "ly",
+    PIC = "pic", RATIO = "ratio", COVER = "cover", ICON = "icon", BY = "by", REL = "rel", OVER = "over", WR = "wr", L = "L", LX = "lx", LY = "ly",
     KT = "kt", KB = "kb", KS = "ks", KE = "ke", AL = "al", STR = "str", BL = "bl",
     // Elements.
-    CANVAS = "canvas", INPUT = "input", TEXTAREA = "textarea",
+    IMG = "img", CANVAS = "canvas", INPUT = "input", TEXTAREA = "textarea",
 }
 
 /// A set of classes of an element. The names of a few elements are in it too.
@@ -99,7 +99,7 @@ impl Classes {
     };
 
     const ELEMENTS: Self = Self {
-        bits: Self::CANVAS.bits | Self::INPUT.bits | Self::TEXTAREA.bits,
+        bits: Self::IMG.bits | Self::CANVAS.bits | Self::INPUT.bits | Self::TEXTAREA.bits,
         columns: 0,
     };
 
@@ -275,7 +275,7 @@ type Weighted = (String, String, bool);
 struct LayoutRule {
     rule: Rule,
     selectors: Vec<Selector>,
-    /// With shorthands taken apart. The last part says whether it is `!important`.
+    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element.
     decls: Vec<Weighted>,
 }
 
@@ -285,7 +285,11 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     let rules = rules.filter(|r| !matches!(r.selector.as_str(), ".c2>.m" | ".c3>.m" | ".c4>.m"));
     rules
         .map(|rule| {
-            let selectors = split_list(&rule.selector).map(|text| {
+            let texts: Vec<&str> = split_list(&rule.selector).collect();
+            let is_before = texts.iter().any(|text| text.ends_with("::before"));
+            let each = texts.iter().flat_map(|text| alternatives(text));
+            let selectors = each.map(|text| {
+                let text = text.trim_end_matches("::before");
                 let mut parts = text.rsplit('>').map(Compound::new);
                 Selector {
                     this: parts.next().unwrap_or_default(),
@@ -294,7 +298,7 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
                 }
             });
             let mut decls = Vec::new();
-            for (name, value) in &rule.decls {
+            for (name, value) in rule.decls.iter().filter(|_| !is_before) {
                 let (value, important) = match value.strip_suffix("!important") {
                     Some(value) => (value, true),
                     None => (value.as_str(), false),
@@ -311,6 +315,19 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
         })
         .collect()
 });
+
+/// A selector for each of the parts of its `:is()`. In the layout style sheet they all count the same.
+fn alternatives(selector: &str) -> Vec<String> {
+    let found = selector
+        .split_once(":is(")
+        .and_then(|(before, rest)| Some((before, rest.split_once(')')?)));
+    let Some((before, (list, after))) = found else {
+        return vec![selector.to_string()];
+    };
+    list.split(',')
+        .flat_map(|part| alternatives(&format!("{before}{part}{after}")))
+        .collect()
+}
 
 /// The parts of a list, without cutting inside of parentheses.
 pub(crate) fn split_list(text: &str) -> impl Iterator<Item = &str> {
@@ -565,6 +582,31 @@ mod tests {
             sheet == Some(LAYOUT),
             "copy the style sheet of css-mapping.md to layout.css"
         );
+    }
+
+    #[test]
+    fn selectors_with_choices_and_pseudo_elements() {
+        type C = Classes;
+        assert_eq!(
+            alternatives(".a>:is(b,c):is(.d,.e)"),
+            [".a>b.d", ".a>b.e", ".a>c.d", ".a>c.e"]
+        );
+        let grid = C::CELLS.with(C::GRID);
+        let filled = C::M.with(C::PIC).with(C::FY);
+        let height = |this| get(this, grid, "height");
+        assert_eq!(height(filled.with(C::IMG)).as_deref(), Some("auto"));
+        assert_eq!(height(filled.with(C::REL)).as_deref(), Some("100%"));
+        // The padding is that of `::before`, and not of the icon.
+        let icon = C::M.with(C::PIC).with(C::ICON).with(C::HY).with(C::REL);
+        let icon = icon.with(C::BY);
+        assert_eq!(get(icon, grid, "padding-block-start").as_deref(), Some("0"));
+        let mut used = Used::default();
+        used.add(icon, Place::default());
+        let is_used = |used: &Used| used.rules().iter().any(|r| r.selector == ".by::before");
+        assert!(is_used(&used));
+        let mut used = Used::default();
+        used.add(icon.without(C::BY), Place::default());
+        assert!(!is_used(&used));
     }
 
     fn get(this: Classes, parent: Classes, name: &str) -> Option<String> {

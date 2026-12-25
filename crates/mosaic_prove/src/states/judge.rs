@@ -150,7 +150,12 @@ impl Judge {
     }
 
     /// Evaluates something as if a name stood for the state before any turn.
-    fn as_before<T>(&self, m: &mut Machine<'_>, state: u32, f: impl FnOnce(&mut Machine<'_>) -> T) -> T {
+    fn as_before<T>(
+        &self,
+        m: &mut Machine<'_>,
+        state: u32,
+        f: impl FnOnce(&mut Machine<'_>) -> T,
+    ) -> T {
         let own = Some(Moment::default());
         let old = std::mem::replace(&mut self.now.borrow_mut().states[state as usize], own);
         let result = m.at_moment(&Moment::default(), f);
@@ -335,9 +340,7 @@ impl MoreFacts for Judge {
         let Time::State(state) = state else {
             return None;
         };
-        let goal = self.as_before(m, state, |m| {
-            m.on_side(None, |m| m.condition(later, frame))
-        });
+        let goal = self.as_before(m, state, |m| m.on_side(None, |m| m.condition(later, frame)));
         Some(self.atom(m, state, AtomKind::Reaches(goal)))
     }
 
@@ -354,7 +357,9 @@ impl MoreFacts for Judge {
         if domain != Time::Transitions {
             return None;
         }
-        let from = [BEFORE, AFTER].into_iter().find(|state| is_tied(q, name, frame, *state))?;
+        let from = [BEFORE, AFTER]
+            .into_iter()
+            .find(|state| is_tied(q, name, frame, *state))?;
         let side = m.side();
         let mut found = Vec::new();
         let (states, turns, outer) = {
@@ -399,7 +404,10 @@ impl MoreFacts for Judge {
             let mut now = self.now.borrow_mut();
             (now.states, now.turns, now.is_inside) = (states, turns, outer);
         }
-        if m.issues[issues..].iter().any(|issue| matches!(issue.kind, IssueKind::Stop(_))) {
+        if m.issues[issues..]
+            .iter()
+            .any(|issue| matches!(issue.kind, IssueKind::Stop(_)))
+        {
             // Its code could stop, but only for turns that are possible.
             m.issues.truncate(issues);
             return None;

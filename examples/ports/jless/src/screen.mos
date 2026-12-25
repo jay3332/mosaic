@@ -1,0 +1,104 @@
+//! What the window shows: its lines, and the two lines at the bottom.
+
+import cells.{clusters}
+import line.{Line, LineNumber, Printed}
+import session.{Session}
+import truncated.{Part}
+
+export struct ShownLine {
+  /// `none` below the last row.
+  row: int?
+  printed: Printed = Printed()
+  is_focused: bool = false
+  /// How deep it is, from 1.
+  level: int = 1
+  /// Only containers are open or closed.
+  is_open: bool? = none
+}
+
+/// The first of the two lines at the bottom.
+export struct Status {
+  /// `input`, which stands for the whole file.
+  base: string
+  path: string
+  file: string
+}
+
+export extend Session {
+  func lines() -> List<ShownLine> {
+    var out: List<ShownLine> = []
+    var next: int? = viewer.top_row
+    for i in 0..<viewer.height {
+      if let row = next {
+        let line = line(row, distance: (i - viewer.focused_line).abs())
+        let is_open = if line.place.is_container { line.place.is_expanded } else { none }
+        out.push(ShownLine(
+          row,
+          line.printed(),
+          line.is_focused,
+          level: line.place.depth + 1,
+          is_open: is_open,
+        ))
+        next = viewer.next(row)
+      } else {
+        out.push(ShownLine(row: none))
+      }
+    }
+    return out
+  }
+
+  func line(row: int, distance: int = 0) -> Line {
+    let place = json.rows[row]
+    let whole = json.rows[json.opening(row)]
+    let is_open = place.is_opening && place.is_expanded
+    return Line(
+      json,
+      row,
+      viewer.mode,
+      number: LineNumber(
+        absolute: if has_numbers { row + 1 } else { none },
+        relative: if has_relative_numbers { distance } else { none },
+        width: max("${json.rows.count + 1}".count, 2),
+      ),
+      width: width,
+      indentation: 2 * max(place.depth - less_indentation, 0),
+      is_focused: row == focused_row,
+      is_pair_focused: place.pair == focused_row,
+      has_comma: viewer.mode == .line && whole.parent != none && whole.next_sibling != none && !is_open,
+      found: search.found,
+      moved: moved[row],
+    )
+  }
+
+  /// Where the focus is. If there isn't enough room, the name of the file goes first, then `input` from its left, then the path.
+  func status(file: string) -> Status {
+    let path = json.path(.numbered, focused_row) ?? ""
+    let base = "input"
+    let path_cells = cells_of(path)
+    let name = Part.beginning(file, width - base.count - path_cells - 3)
+    // A `…` alone says nothing.
+    let shown_name = if let name = name, !name.is_only_dots { name.shown } else { "" }
+    if path_cells == width {
+      // Nothing of `input` fits, and something must say so.
+      return Status("", "…${path.graphemes().drop(1).join()}", shown_name)
+    }
+    return Status(
+      base: Part.last(clusters(base), width - path_cells)?.shown ?? "",
+      path: Part.last(clusters(path), width)?.shown ?? "",
+      file: shown_name,
+    )
+  }
+
+  /// `W [3/12]`: which match is the current one, and whether the last jump went around the end.
+  computed tracker: string = if let .at(index, _, has_wrapped) = search.progress {
+    "${if has_wrapped { "W" } else { " " }} [${index + 1}/${search.matches.count}]"
+  } else {
+    ""
+  }
+
+  /// The search in the last line, as long as its matches are marked.
+  computed shown_search: string? =
+    if search.progress is .hidden { none } else { "${search.direction.sign}${search.term}" }
+}
+
+func cells_of(text: string) -> int = clusters(text).fold(0, (n, c) => n + c.cells)

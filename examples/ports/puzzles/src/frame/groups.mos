@@ -1,0 +1,98 @@
+//! Two helpers that several games need: groups that grow together, and loops in a graph.
+
+/// Items that belong together, as trees whose roots stand for the groups.
+export struct Groups {
+  parents: List<int>
+  sizes: List<int>
+
+  static func of(count: int) -> Groups =
+    Groups(parents: (0..<count).map(i => i), sizes: List.filled(count, 1))
+
+  /// The item that stands for the group.
+  func root(of: int) -> int {
+    var at = of
+    while parents[at] != at { at = parents[at] }
+    return at
+  }
+
+  func are_joined(a: int, b: int) -> bool = root(a) == root(b)
+
+  /// The larger group takes the smaller one, so the trees stay flat.
+  mutating func join(a: int, b: int) {
+    let one = root(a)
+    let two = root(b)
+    if one == two { return }
+    let (keeps, goes) = if sizes[one] > sizes[two] { (one, two) } else { (two, one) }
+    parents[goes] = keeps
+    sizes[keeps] += sizes[goes]
+  }
+}
+
+/// Which lines of a graph are part of a loop. Those are the ones that are no bridge: without a
+/// bridge, a part of the graph is cut off.
+export struct Loops {
+  parents: List<int>
+  depths: List<int>
+  /// The smallest depth that can be reached from below a node, without the line to its parent.
+  reach: List<int>
+
+  func has(a: int, b: int) -> bool =
+    !(parents[a] == b && reach[a] >= depths[a]) && !(parents[b] == a && reach[b] >= depths[b])
+}
+
+/// Finds the bridges as Tarjan does, with one walk down and up.
+export func loops_in(neighbors: List<List<int>>) -> Loops {
+  let count = neighbors.count
+  var parents = List.filled(count, -1)
+  var depths = List.filled(count, -1)
+  var reach = List.filled(count, count)
+  var next = List.filled(count, 0)
+  for start in 0..<count {
+    if depths[start] >= 0 { continue }
+    depths[start] = 0
+    var at = start
+    while at >= 0 {
+      if next[at] < neighbors[at].count {
+        let to = neighbors[at][next[at]]
+        next[at] += 1
+        if to == parents[at] { continue }
+        if depths[to] < 0 {
+          parents[to] = at
+          depths[to] = depths[at] + 1
+          at = to
+        } else {
+          reach[at] = min(reach[at], depths[to])
+        }
+      } else {
+        let up = parents[at]
+        if up >= 0 { reach[up] = min(reach[up], reach[at]) }
+        at = up
+      }
+    }
+  }
+  return Loops(parents: parents, depths: depths, reach: reach)
+}
+
+test "groups grow together" {
+  var groups = Groups.of(5)
+  groups.join(0, 1)
+  groups.join(3, 4)
+  expect groups.are_joined(0, 1)
+  expect !groups.are_joined(1, 3)
+  groups.join(4, 0)
+  expect groups.are_joined(1, 3)
+  expect groups.sizes[groups.root(3)] == 4
+  expect !groups.are_joined(2, 3)
+}
+
+test "a triangle with a tail has three lines in a loop" {
+  let found = loops_in([[1, 2], [0, 2], [0, 1, 3], [2, 4], [3], []])
+  expect found.has(0, 1) && found.has(1, 2) && found.has(2, 0)
+  expect !found.has(2, 3) && !found.has(4, 3)
+}
+
+test "two loops with a bridge between them" {
+  let found = loops_in([[1, 2], [0, 2], [1, 0, 3], [2, 4, 5], [3, 5], [3, 4]])
+  expect !found.has(2, 3)
+  expect found.has(4, 5) && found.has(3, 4) && found.has(0, 1)
+}

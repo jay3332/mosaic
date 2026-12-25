@@ -1,0 +1,180 @@
+//! Pairs: every item on the left with an item on the right that it may have, for as many as
+//! possible. This is the way of Hopcroft and Karp, which finds many longer chains in one pass.
+
+import frame.random.{Random}
+
+export struct Matching {
+  /// The partner of each item on the left and on the right, or -1.
+  rights: List<int>
+  lefts: List<int>
+  count: int
+  /// Given back, because it was used.
+  random: Random
+}
+
+/// `may` lists for each item on the left the partners that it can have. One of all the best
+/// answers comes out by chance.
+export func matched(may: List<List<int>>, right_count: int, random: Random) -> Matching {
+  var pairs = Pairs(
+    may: may,
+    rights: List.filled(may.count, -1),
+    lefts: List.filled(right_count, -1),
+    left_layers: [],
+    right_layers: [],
+    random: random,
+  )
+  while let last = pairs.set_layers() { pairs.lengthen(last) }
+  return Matching(
+    rights: pairs.rights,
+    lefts: pairs.lefts,
+    count: pairs.rights.count_where(r => r >= 0),
+    random: pairs.random,
+  )
+}
+
+struct Pairs {
+  may: List<List<int>>
+  rights: List<int>
+  lefts: List<int>
+  /// How many steps an item is away from the nearest one without a partner, or -1.
+  left_layers: List<int>
+  right_layers: List<int>
+  random: Random
+
+  func lonely() -> List<int> = rights.indices.filter(l => rights[l] < 0)
+  func reaches_lonely(met: List<int>) -> bool = met.any(r => lefts[r] < 0)
+
+  /// Walks from all lonely items on the left at once, to the right over new pairs and back over
+  /// existing ones. Gives the layer in which a lonely item on the right was met.
+  mutating func set_layers() -> int? {
+    left_layers = rights.map(r => if r < 0 { 0 } else { -1 })
+    right_layers = List.filled(lefts.count, -1)
+    var from = lonely()
+    var layer = 0
+    while !from.is_empty {
+      layer += 1
+      var met: List<int> = []
+      for l in from {
+        for r in may[l] {
+          if r != rights[l] && right_layers[r] < 0 {
+            right_layers[r] = layer
+            met.push(r)
+          }
+        }
+      }
+      if reaches_lonely(met) {
+        // The others of this layer can't end a chain.
+        for r in met {
+          if lefts[r] >= 0 { right_layers[r] = -1 }
+        }
+        return layer
+      }
+      layer += 1
+      from = []
+      for r in met {
+        let l = lefts[r]
+        if left_layers[l] < 0 {
+          left_layers[l] = layer
+          from.push(l)
+        }
+      }
+    }
+    return none
+  }
+
+  /// Looks for chains that go through one layer after the other and end at a lonely item. Changing
+  /// the pairs along a chain gives one pair more.
+  mutating func lengthen(last: int) {
+    for start in random.shuffled(rights.indices) {
+      if left_layers[start] != 0 { continue }
+      left_layers[start] = -1
+      var chain = [start]
+      var tried = [0]
+      while let l = chain.last {
+        let step = tried[tried.count - 1]
+        if step == may[l].count {
+          chain.pop()
+          tried.pop()
+          // The item on the right that led here.
+          chain.pop()
+          continue
+        }
+        tried[tried.count - 1] += 1
+        let r = choose(l, step)
+        let layer = chain.count
+        if right_layers[r] != layer { continue }
+        right_layers[r] = -1
+        chain.push(r)
+        if layer == last {
+          for i in (0..<chain.count).filter(i => i % 2 == 0) {
+            rights[chain[i]] = chain[i + 1]
+            lefts[chain[i + 1]] = chain[i]
+          }
+          break
+        }
+        let next = lefts[r]
+        if left_layers[next] != layer + 1 {
+          chain.pop()
+          continue
+        }
+        left_layers[next] = -1
+        chain.push(next)
+        tried.push(0)
+      }
+    }
+  }
+
+  /// The partner to try next. By chance it's one of those that weren't tried yet.
+  mutating func choose(l: int, step: int) -> int {
+    let left = may[l].count - step
+    if left > 1 {
+      let other = step + random.upto(left)
+      let r = may[l][other]
+      may[l][other] = may[l][step]
+      may[l][step] = r
+    }
+    return may[l][step]
+  }
+}
+
+test "everybody gets a partner when that's possible" {
+  let found = matched([[0, 1], [0], [1, 2]], 3, Random.from("a"))
+  expect found.count == 3
+  expect found.rights == [1, 0, 2]
+  expect found.lefts == [1, 0, 2]
+}
+
+test "two that want the same one" {
+  let found = matched([[0], [0], [0, 1]], 3, Random.from("a"))
+  expect found.count == 2
+  expect found.rights.filter(r => r < 0).count == 1
+}
+
+/// The best count, found by trying everything.
+func best(may: List<List<int>>, used: List<int>, from: int) -> int {
+  if from == may.count { return 0 }
+  var most = best(may, used, from + 1)
+  for r in may[from] {
+    if !used.contains(r) { most = max(most, 1 + best(may, used.concat([r]), from + 1)) }
+  }
+  return most
+}
+
+test "never fewer pairs than possible" {
+  var random = Random.from("pairs")
+  for _ in 0..<200 {
+    let lefts = 1 + random.upto(5)
+    let rights = 1 + random.upto(5)
+    var may: List<List<int>> = []
+    for _ in 0..<lefts {
+      var own: List<int> = []
+      for r in 0..<rights {
+        if random.upto(3) == 0 { own.push(r) }
+      }
+      may.push(own)
+    }
+    let found = matched(may, rights, random)
+    expect found.count == best(may, [], 0)
+    for (l, r) in found.rights.enumerated() { expect r < 0 || (may[l].contains(r) && found.lefts[r] == l) }
+  }
+}

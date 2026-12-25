@@ -1,0 +1,209 @@
+//! What a row is called, and what it looks like in a file: the texts that can be copied.
+
+import flatjson.{FlatJson}
+import parser.{parse}
+
+/// How the place of a value is written.
+export enum PathKind {
+  /// `.users[2].name`
+  case dot
+  /// `["users"][2]["name"]`
+  case bracket
+  /// `.users[].name`, for `jq`: every item of the list.
+  case query
+  /// Like `dot`, with the number of the value at the top if there are several. For the status line.
+  case numbered
+}
+
+/// True for names that JavaScript allows behind a dot.
+export func is_identifier(key: string) -> bool {
+  let chars = key.chars()
+  let first = chars.first else { return false }
+  return !first.is_digit()
+    && chars.all(c => c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c.is_digit() || c == '_' || c == '$')
+}
+
+export extend FlatJson {
+  /// The way from the top to a row. A value at the top has no path that leads to it, except for `jq`.
+  func path(kind: PathKind, row: int) -> string? {
+    if rows[row].parent == none && kind != .numbered {
+      return if kind == .query { "." } else { none }
+    }
+    var steps: List<string> = []
+    var at: int? = row
+    while let next = at {
+      steps.push(step(kind, next))
+      at = rows[next].parent
+    }
+    return steps.reversed().join()
+  }
+
+  func step(kind: PathKind, end: int) -> string {
+    // A closing bracket is called like its opening one.
+    let place = rows[opening(end)]
+    // `jq` wants a dot in front of the first bracket.
+    let dot = if kind == .query && place.depth == 1 { "." } else { "" }
+    if let range = place.key_range {
+      let key = text(range)
+      let name = key.slice(1, key.count - 1)
+      return if kind != .bracket && is_identifier(name) { ".$name" } else { "$dot[$key]" }
+    }
+    if place.parent == none {
+      let is_only_one = place.index_in_parent == 0 && place.next_sibling == none
+      return if kind == .numbered && !is_only_one { "[${place.index_in_parent}]" } else { "" }
+    }
+    return if kind == .query { "$dot[]" } else { "[${place.index_in_parent}]" }
+  }
+
+  /// A value as it would stand in a file, with a line for each row in it. Only containers end with a line break.
+  func pretty_printed(row: int) -> string {
+    let pair = rows[row].pair else { return text(rows[row].range) }
+    let first = min(row, pair)
+    let last = max(row, pair)
+    var out: List<string> = []
+    for i in first..last {
+      let place = rows[i]
+      out.push("  ".repeated(place.depth - rows[first].depth))
+      if let key = place.key_range, i != first { out.push("${text(key)}: ") }
+      out.push(if let container = place.container {
+        if place.is_opening { container.open } else { container.close }
+      } else {
+        text(place.range)
+      })
+      let whole = rows[opening(i)]
+      let needs_comma = !place.is_opening && whole.next_sibling != none && i != last
+      out.push(if needs_comma { ",\n" } else { "\n" })
+    }
+    return out.join()
+  }
+
+  /// The whole file, with a line for each row.
+  func whole_pretty_printed() -> string {
+    var out: List<string> = []
+    var next: int? = 0
+    while let row = next {
+      out.push(pretty_printed(row))
+      if rows[row].is_primitive { out.push("\n") }
+      next = rows[row].next_sibling
+    }
+    return out.join()
+  }
+}
+
+test "identifiers" {
+  for key in ["a", "_a1", "$", "abC"] { expect is_identifier(key) }
+  for key in ["", "1a", "a b", "a-b", "é", "a.b"] { expect !is_identifier(key) }
+}
+
+func file(json: string) -> FlatJson = parse(json).value ?? panic("not JSON: $json")
+
+/// The four ways to write the path to a row.
+func has_paths(json: string, row: int, paths: List<string?>) -> bool =
+  PathKind.cases.map(kind => file(json).path(kind, row)) == paths
+
+test "root object build path to node" {
+  let json = """{ "non js key": 1, "plain_key": [ {}, { "nested": 5, }, ], }"""
+  expect has_paths(json, 0, [none, none, ".", ""])
+  let key = """["non js key"]"""
+  expect has_paths(json, 1, [key, key, ".$key", key])
+  expect has_paths(
+    json,
+    5,
+    [".plain_key[1].nested", """["plain_key"][1]["nested"]""", ".plain_key[].nested", ".plain_key[1].nested"],
+  )
+  // The closing bracket of the inner object.
+  expect has_paths(json, 6, [".plain_key[1]", """["plain_key"][1]""", ".plain_key[]", ".plain_key[1]"])
+}
+
+test "root array build path to node" {
+  let json = """[ 1, { "nested": { "more nested": 4, }, }, ]"""
+  expect has_paths(json, 0, [none, none, ".", ""])
+  expect has_paths(json, 1, ["[0]", "[0]", ".[]", "[0]"])
+  expect has_paths(
+    json,
+    4,
+    [
+      """[1].nested["more nested"]""",
+      """[1]["nested"]["more nested"]""",
+      """.[].nested["more nested"]""",
+      """[1].nested["more nested"]""",
+    ],
+  )
+}
+
+test "multi top level build path to node" {
+  let json = """[ { "nested": [ 3, ], }, ] { "plain_key": [ { "nested": 10, }, ], }"""
+  expect has_paths(json, 0, [none, none, ".", "[0]"])
+  expect has_paths(json, 7, [none, none, ".", "[1]"])
+  expect has_paths(json, 3, ["[0].nested[0]", """[0]["nested"][0]""", ".[].nested[]", "[0][0].nested[0]"])
+  expect has_paths(
+    json,
+    10,
+    [
+      ".plain_key[0].nested",
+      """["plain_key"][0]["nested"]""",
+      ".plain_key[].nested",
+      "[1].plain_key[0].nested",
+    ],
+  )
+}
+
+/// Two values, each with everything that a file can have.
+const several: string = """{"a":1,"b":[2,{},[],false],"c":null}
+  [ "d"   , [1,{      "e" :   7 }]   ]"""
+
+const several_printed: string = """
+  {
+    "a": 1,
+    "b": [
+      2,
+      {},
+      [],
+      false
+    ],
+    "c": null
+  }
+  [
+    "d",
+    [
+      1,
+      {
+        "e": 7
+      }
+    ]
+  ]
+  """
+
+test "pretty print" {
+  let json = file(several)
+  let second = json.rows[0].next_sibling ?? 0
+  expect "${json.pretty_printed(0)}${json.pretty_printed(second)}" == several_printed
+}
+
+const object_printed: string = """
+  {
+    "3": 3,
+    "4": [
+      5,
+      6,
+      {
+        "8": false
+      }
+    ]
+  }
+  """
+
+test "pretty printed value" {
+  let json = file("""[[{"3":3,"4":[5, 6, {"8": false}]}]]""")
+  expect json.pretty_printed(2) == object_printed
+  expect json.pretty_printed(json.rows[2].pair ?? 0) == object_printed
+  expect json.pretty_printed(3) == "3"
+  expect json.pretty_printed(4) == "[\n  5,\n  6,\n  {\n    \"8\": false\n  }\n]\n"
+  expect json.pretty_printed(6) == "6"
+  expect json.pretty_printed(7) == "{\n  \"8\": false\n}\n"
+}
+
+test "the whole file" {
+  let json = """{ "a": [1, {}] }\n2 [true]"""
+  expect file(json).whole_pretty_printed() == "{\n  \"a\": [\n    1,\n    {}\n  ]\n}\n2\n[\n  true\n]\n"
+}

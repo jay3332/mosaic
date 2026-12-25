@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
+use mosaic_check::LOOK_STACK;
 use mosaic_check::package::Loader;
 
 use crate::analysis::{Background, Done, Job};
@@ -17,7 +18,7 @@ use crate::completion::Offered;
 use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
 use crate::library::Library;
-use crate::packages::Packages;
+use crate::packages::{Package, Packages};
 use crate::protocol::{Client, Problem, uri as uri_of};
 use crate::tokens::Colored;
 use crate::{capabilities, requests, transport, uri};
@@ -69,7 +70,19 @@ impl Waiting {
 }
 
 /// Runs a server until the client ends it. Gives whether it ended as it should, after a `shutdown`.
-pub fn serve(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result<bool> {
+pub fn serve(input: impl BufRead + Send + 'static, output: impl Write + Send) -> io::Result<bool> {
+    // It checks code, which needs a large stack.
+    thread::scope(|scope| {
+        thread::Builder::new()
+            .name("answering".into())
+            .stack_size(LOOK_STACK)
+            .spawn_scoped(scope, || start(input, output))?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result<bool> {
     let (events, incoming) = channel();
     let waiting = Arc::new(Waiting::default());
     let listener = (events.clone(), waiting.clone());
@@ -167,6 +180,7 @@ impl<W: Write> Server<W> {
                 Some(event) => event,
                 None => {
                     self.start_checks();
+                    self.packages.iter_mut().for_each(Package::clean);
                     match self.next_check() {
                         None => match incoming.recv() {
                             Ok(event) => event,
@@ -441,8 +455,9 @@ impl<W: Write> Server<W> {
         if !self.client.watches_files {
             return Ok(());
         }
+        let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
         let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => "**/{*.mos,*.mosaic,mosaic.toml}" }],
+            "watchers" => vec![obj! { "globPattern" => files }],
         };
         let registration = obj! {
             "id" => "mosaic-files",
@@ -525,7 +540,9 @@ impl<W: Write> Server<W> {
         let Some(analysis) = done.analysis else {
             return Ok(());
         };
-        package.set_full(done.changes, analysis);
+        if let Some(old) = package.set_full(done.changes, analysis) {
+            self.background.free(old);
+        }
         let is_current = package.full().is_some();
         // An editor asks about a document again when that has changed, but not when another one has.
         let is_other = is_current && std::mem::take(&mut package.is_other);

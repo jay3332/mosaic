@@ -1,5 +1,6 @@
 //! Relations between types that several passes need.
 
+use crate::visit::{Visitor, read};
 use crate::{BinaryOp, Conversion, Dim, Program, Ty, TyId, TypeTable};
 
 /// What type parameters stand for at a use of something generic, as seen from the code that uses it.
@@ -44,6 +45,21 @@ impl<'a> Env<'a> {
             self_ty: None,
         })
     }
+}
+
+/// Whether a type says something about type parameters.
+pub(crate) fn is_generic(types: &TypeTable, ty: TyId) -> bool {
+    struct Generic<'a>(&'a TypeTable, bool);
+    impl Visitor for Generic<'_> {
+        fn ty(&mut self, ty: &TyId) {
+            let ty = self.0.get(*ty);
+            self.1 |= matches!(ty, Ty::Param(..) | Ty::SelfTy | Ty::Infer(_));
+            read::walk_ty(self, ty);
+        }
+    }
+    let mut generic = Generic(types, false);
+    generic.ty(&ty);
+    generic.1
 }
 
 /// Whether `actual` is the type that `pattern` is in `env`.
@@ -175,7 +191,15 @@ pub(crate) fn converts(program: &Program, c: Conversion, from: TyId, to: TyId) -
         Conversion::FloatToFloat => {
             matches!((a, b), (Ty::Float, Ty::Float32) | (Ty::Float32, Ty::Float))
         }
-        Conversion::Retag => (plain_dim(a) && *b == Ty::Float) || (*a == Ty::Float && plain_dim(b)),
+        Conversion::Retag => {
+            let is_view = |ty: &Ty| {
+                matches!(ty, Ty::Opaque(id)
+                    if program.opaques[*id].name.as_str().starts_with("TestView<"))
+            };
+            (plain_dim(a) && *b == Ty::Float)
+                || (*a == Ty::Float && plain_dim(b))
+                || (matches!(a, Ty::Rendered(_)) && is_view(b))
+        }
         Conversion::FromNever => *a == Ty::Never,
         Conversion::Refine => {
             matches!(a, Ty::Refined(id) if program.refined[*id].base == to)

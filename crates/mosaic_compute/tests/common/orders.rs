@@ -130,13 +130,6 @@ impl<'a> Tasks<'a> {
                 Outcome::Stopped(_, code, true) => task.made.stop(*code),
                 Outcome::Stopped(..) => None,
             };
-            if order.stops.is_none() {
-                // The interpreter has no limit for loops.
-                let is_too_long = stop.is_some_and(|s| s.reason == mosaic_shader::Stop::TooLong);
-                if is_too_long && name.starts_with("too_many") {
-                    continue;
-                }
-            }
             judge.stops += 1;
             let is_right = order
                 .stops

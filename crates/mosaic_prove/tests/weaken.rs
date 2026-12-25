@@ -5,7 +5,8 @@
 mod small;
 
 use mosaic_base::{SourceMap, render};
-use mosaic_ir::{FuncBody, Kernel, Verify, builder::Builder};
+use mosaic_ir::builder::{Builder, binary, make};
+use mosaic_ir::{BinaryOp, ExprKind, FuncBody, Kernel, Verify};
 use mosaic_prove::weaken::{Approvals, How, Weakened, weakened};
 
 /// A component with this spec, and what else is in the file.
@@ -208,8 +209,17 @@ fn each_spec_has_its_own_conditions() {
     assert_eq!(lost[0].how, How::Assumed);
 }
 
+/// With `keep if self.speedup >= …`.
 fn kernel(verify: Verify, keep: Option<f64>) -> mosaic_ir::Program {
     let mut b = Builder::new();
+    let (ratio, bool) = (mosaic_ir::TypeTable::RATIO, mosaic_ir::TypeTable::BOOL);
+    let keep = keep.map(|least| {
+        b.func("blur.keep", &[("speedup", ratio)], bool, |f| {
+            let least = mosaic_ir::Const::Float(least);
+            let least = make(ExprKind::Const(least), ratio);
+            binary(BinaryOp::Ge, f.param(0), least)
+        })
+    });
     let int = mosaic_ir::TypeTable::INT;
     let reference = b.func("blur.reference", &[("a", int)], int, |f| f.param(0));
     let func = b.func("blur", &[("a", int)], int, |f| f.param(0));
@@ -244,6 +254,9 @@ fn kernels_are_checked_as_strictly() {
         how(solver(), kernel(Verify::Solver, Some(1.5))),
         [How::Kept]
     );
+    assert_eq!(how(solver(), kernel(Verify::Solver, None)), [How::Kept]);
+    assert_eq!(how(solver(), kernel(Verify::Solver, Some(2.5))), []);
+    assert_eq!(how(kernel(Verify::Solver, None), solver()), []);
 }
 
 /// An approval is about one text, however it is written.

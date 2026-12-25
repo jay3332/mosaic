@@ -22,7 +22,8 @@ const DEEPEST: usize = 32;
 /// Reads the code of one version of a component.
 pub(super) struct Reader<'p> {
     program: &'p Program,
-    comp: CompId,
+    /// Where the cells in the code are from.
+    comp: Option<CompId>,
     /// Tells the parts that aren't understood in the two versions apart.
     side: &'static str,
     unknown: usize,
@@ -136,8 +137,16 @@ impl Val {
 impl<'p> Reader<'p> {
     pub fn new(program: &'p Program, comp: CompId, side: &'static str) -> Self {
         Self {
+            comp: Some(comp),
+            ..Self::outside(program, side)
+        }
+    }
+
+    /// For functions that belong to no component.
+    pub fn outside(program: &'p Program, side: &'static str) -> Self {
+        Self {
             program,
-            comp,
+            comp: None,
             side,
             unknown: 0,
             failed: 0,
@@ -161,7 +170,7 @@ impl<'p> Reader<'p> {
 
     /// The condition of a property's type, if it has one.
     pub fn type_condition(&mut self, cell: CellId) -> Option<Norm> {
-        let ty = self.program.comps[self.comp].cells[cell].ty;
+        let ty = self.cell_of(cell).ty;
         let Ty::Refined(id) = self.program.types.get(ty) else {
             return None;
         };
@@ -171,12 +180,24 @@ impl<'p> Reader<'p> {
         Some(holds.truth())
     }
 
+    /// Which speedups are enough for a version of a kernel.
+    pub fn enough(&mut self, keep: FuncId) -> Norm {
+        let speedup = self.named("speedup".into(), mosaic_ir::TypeTable::RATIO);
+        self.call(keep, vec![speedup], mosaic_ir::TypeTable::BOOL)
+            .truth()
+    }
+
     /// Different from everything else. `what` tells one such part from another where an approval is about them.
     fn not_understood(&mut self, what: &str) -> Val {
         self.unknown += 1;
         self.failed += 1;
         let hash = key::hash(&[what]);
         Val::Other(format!("?{}{} {hash:x}", self.side, self.unknown))
+    }
+
+    fn cell_of(&self, id: CellId) -> &'p mosaic_ir::Cell {
+        let comp = self.comp.expect("only code of a component has cells");
+        &self.program.comps[comp].cells[id]
     }
 
     fn base(&self, ty: TyId) -> &'p Ty {
@@ -219,7 +240,7 @@ impl<'p> Reader<'p> {
     }
 
     fn cell(&mut self, id: CellId) -> Val {
-        let cell = &self.program.comps[self.comp].cells[id];
+        let cell = self.cell_of(id);
         let definition = match &cell.kind {
             CellKind::Computed(code) | CellKind::Let(code) => Some(code),
             _ => None,
@@ -393,7 +414,7 @@ impl<'p> Reader<'p> {
                 Val::Truth(Norm::Fact(format!("{text} is {pattern}")))
             }
             ExprKind::SpecStateIs(of, cell, pattern) => {
-                let cell = &program.comps[self.comp].cells[*cell];
+                let cell = self.cell_of(*cell);
                 let of = self.value(of, names).text();
                 let pattern = self.pattern(pattern, cell.ty, names);
                 Val::Truth(Norm::Fact(format!("{of}.{} is {pattern}", cell.name)))

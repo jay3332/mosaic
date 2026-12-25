@@ -392,6 +392,54 @@ export func pick<T>(
     [  punctuation.section.brackets.begin
     0  constant.numeric.decimal
     ]  punctuation.section.brackets.end
+    case file(name, data) if name.contains(".txt") => data
+    case  keyword.control.conditional
+    file  variable.other.enummember
+    (  punctuation.section.parens.begin
+    name  variable.other.readwrite
+    ,  punctuation.separator
+    data  variable.other.readwrite
+    )  punctuation.section.parens.end
+    if  keyword.control.conditional
+    name  variable.other.readwrite
+    .  punctuation.accessor
+    contains  entity.name.function.member
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    .txt  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+    =>  storage.type.function.arrow
+    data  variable.other.readwrite
+    case (.get, "tags", named("Ana")) => items
+    case  keyword.control.conditional
+    (  punctuation.section.parens.begin
+    .  variable.other.enummember
+    get  variable.other.enummember
+    ,  punctuation.separator
+    "  string.quoted.double punctuation.definition.string.begin
+    tags  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    ,  punctuation.separator
+    named  entity.name.function
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    Ana  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+    )  punctuation.section.parens.end
+    =>  storage.type.function.arrow
+    items  variable.other.readwrite
+    case letter('+') => items
+    case  keyword.control.conditional
+    letter  variable.other.enummember
+    (  punctuation.section.parens.begin
+    '  string.quoted.single punctuation.definition.string.begin
+    +  string.quoted.single
+    '  string.quoted.single punctuation.definition.string.end
+    )  punctuation.section.parens.end
+    =>  storage.type.function.arrow
+    items  variable.other.readwrite
     case 1..9 { spawn work() }
     case  keyword.control.conditional
     1  constant.numeric.decimal

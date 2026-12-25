@@ -93,3 +93,21 @@ func c(n: int) -> int {
 >>   fix (likely): use this value in place of `none`: 3:18 ` else { 5 }` -> ` ?? 5`
 >> match.always 15:7 `x`: this matches every `int`, so the block after `else` never runs
 >>   fix (certain): remove the `else`: 15:12 ` else { return 0 }` -> ``
+
+## results without a value, as in Rust
+func check(age: int) -> Result<void, string> {
+  if age < 0 { return .error("too small") }
+  return .ok(())
+}
+>> syntax.unexpected 3:14 `()`: `()` is not a value, so nothing stands between the parentheses
+>>   fix (certain): write `.ok()`: 3:14 `()` -> ``
+
+## leaving after `??`, as in Kotlin
+func third(names: List<string>) -> string {
+  let name = names.get(3) ?? return "none"
+  return "$name ${names.get(2) ?? return "b"}"
+}
+>> syntax.expected 2:30 `return`: `??` needs another value, and `return` gives none
+>>   fix (certain): write `else { return "none" }`: 2:27 `?? ` -> `else { `, 2:43 `` -> ` }`
+>> syntax.expected 3:35 `return`: `??` needs another value, and `return` gives none
+>>   note: `return` can stand in the `else` of a `let`: `let x = … else { return }`

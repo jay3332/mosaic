@@ -1,0 +1,253 @@
+//! What the highlighter knows about languages. It is words and signs only, so a new language is a few lines.
+
+import pieces.{Ink}
+
+export enum Shape {
+  /// Words, signs, numbers and texts in quotes.
+  case program
+  /// Tags with attributes.
+  case markup
+  /// A name in front of each value, as in YAML, TOML and INI.
+  case settings
+  /// Lines that came and lines that went.
+  case changes
+}
+
+export struct Language {
+  /// How it is called behind the three backticks, and the endings of its files.
+  names: string
+  shape: Shape = .program
+  line_comments: List<string> = ["//"]
+  block_comment: (string, string)? = ("/*", "*/")
+  /// Signs around texts. In those that are `raw`, a backslash means nothing.
+  quotes: string = "\"'"
+  raw_quotes: string = ""
+  /// Texts over several lines.
+  long_quotes: List<string> = []
+  keywords: string = ""
+  /// Words that bring in other files.
+  imports: string = ""
+  types: string = ""
+  builtins: string = ""
+  /// The word behind one of these is the name of a type.
+  class_words: string = ""
+  /// The sign in front of names with a meaning of their own, as in `@override` and `#include`, and what they are.
+  mark: string = ""
+  mark_ink: Ink = .name_decorator
+  /// Signs that are parts of words, as in the paths and options of a shell.
+  signs_in_words: string = ""
+  /// True when `SELECT` and `select` are the same.
+  ignores_case: bool = false
+
+  /// All words that have a color, with it.
+  func inks() -> Map<string, Ink> {
+    var inks: Map<string, Ink> = [:]
+    let groups: List<(string, Ink)> =
+      [(builtins, .name_builtin), (types, .keyword_type), (keywords, .keyword), (imports, .keyword_import)]
+    for (words, ink) in groups {
+      for word in words.words() { inks[word] = ink }
+    }
+    return inks
+  }
+}
+
+/// The language with this name, or nothing.
+export func language_named(name: string) -> Language? {
+  let name = name.lower().trim_prefix(".").trim_prefix("{").split(",")[0]
+  return if name == "" { none } else { languages.find(l => l.names.words().contains(name)) }
+}
+
+const languages: List<Language> = [
+  Language(
+    names: "go golang",
+    raw_quotes: "`",
+    keywords: """
+      break case chan const continue default defer else fallthrough for func goto if interface map range return
+      select struct switch type var true false iota nil
+      """,
+    imports: "package import",
+    types: """
+      any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string
+      uint uint8 uint16 uint32 uint64 uintptr
+      """,
+    builtins: "append cap clear close complex copy delete imag len make max min new panic print println real recover",
+  ),
+  Language(
+    names: "rust rs",
+    quotes: "\"",
+    keywords: """
+      as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod
+      move mut pub ref return self Self static struct super trait true type union unsafe where while
+      """,
+    imports: "use",
+    types: "bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 u64 u128 usize",
+    builtins: """
+      Box Err None Ok Option Result Some String ToString Vec Clone Copy Debug Default Drop Eq From Into Iterator
+      PartialEq Send Sync
+      """,
+    class_words: "struct enum trait union",
+  ),
+  Language(
+    names: "mosaic mos",
+    keywords: """
+      app async await break case component computed const consume continue else enum event extend false for func
+      if in is let match mount none property provide render return self service spec state struct switch test
+      theme trait true var watch when while with window
+      """,
+    imports: "import export",
+    types: "bool char Bytes Color Duration float int int64 List Map px Ratio Result Set string void",
+    builtins: "expect max min panic print",
+    class_words: "component struct enum trait service theme",
+  ),
+  Language(
+    names: "python py python3 py3",
+    line_comments: ["#"],
+    block_comment: none,
+    long_quotes: ["\"\"\"", "'''"],
+    keywords: """
+      and as assert async await break class continue def del elif else except finally for global if in is lambda
+      match case nonlocal not or pass raise return try while with yield True False None
+      """,
+    imports: "import from",
+    builtins: """
+      abs all any bool bytes dict dir enumerate filter float format getattr hasattr id input int isinstance iter
+      len list map max min next object open ord print property range repr reversed round self set setattr slice
+      sorted str sum super tuple type zip
+      """,
+    class_words: "class",
+    mark: "@",
+  ),
+  Language(
+    names: "javascript js jsx mjs cjs typescript ts tsx",
+    raw_quotes: "",
+    quotes: "\"'`",
+    keywords: """
+      abstract as async await break case catch class const continue debugger declare default delete do else enum
+      extends finally for from function get if implements in instanceof interface keyof let new of private
+      protected public readonly return set static super switch this throw try type typeof var void while yield
+      true false null undefined NaN Infinity
+      """,
+    imports: "import export",
+    types: "any bigint boolean never number string symbol unknown",
+    builtins: "Array Boolean Date Error JSON Map Math Number Object Promise RegExp Set String console document window",
+    class_words: "class interface enum",
+    mark: "@",
+  ),
+  Language(
+    names: "c h cpp c++ cc hpp cxx",
+    keywords: """
+      alignas auto break case catch class const constexpr continue default delete do else enum explicit extern
+      false for friend goto if inline namespace new noexcept nullptr operator override private protected public
+      register return sizeof static struct switch template this throw true try typedef typename union using
+      virtual volatile while NULL
+      """,
+    types: """
+      bool char double float int int8_t int16_t int32_t int64_t long short signed size_t uint8_t uint16_t
+      uint32_t uint64_t unsigned void wchar_t
+      """,
+    class_words: "class struct",
+    mark: "#",
+    mark_ink: .directive,
+  ),
+  Language(
+    names: "java kotlin kt swift csharp cs c# scala dart",
+    long_quotes: ["\"\"\""],
+    keywords: """
+      abstract as async await break case catch class companion const continue data default defer do else enum
+      extends extension false final finally for foreach fun func guard if implements in init inner instanceof
+      interface internal is lateinit let namespace new nil null object open operator override private protected
+      protocol public readonly record return sealed self static struct super suspend switch synchronized this
+      throw throws true try val var virtual when where while yield
+      """,
+    imports: "import package using",
+    types: """
+      Boolean Byte Char Double Float Int Integer List Long Map Object Set Short String bool boolean byte char
+      decimal double float int long short string void
+      """,
+    builtins: "print println",
+    class_words: "class interface enum struct protocol record object",
+    mark: "@",
+  ),
+  Language(
+    names: "bash sh shell zsh fish console shell-session dockerfile docker makefile make",
+    signs_in_words: "/.-+:@~%,*?!^",
+    line_comments: ["#"],
+    block_comment: none,
+    raw_quotes: "'",
+    quotes: "\"",
+    keywords: "case do done elif else end esac fi for function if in select then until while return",
+    builtins: """
+      alias bg break cd command continue echo eval exec exit export false fg getopts hash jobs kill let local
+      printf pwd read readonly set shift source test time trap true type ulimit umask unalias unset wait ADD ARG
+      CMD COPY ENTRYPOINT ENV EXPOSE FROM HEALTHCHECK LABEL RUN SHELL USER VOLUME WORKDIR
+      """,
+  ),
+  Language(
+    names: "ruby rb",
+    line_comments: ["#"],
+    block_comment: ("=begin", "=end"),
+    keywords: """
+      alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not
+      or redo rescue retry return self super then true undef unless until when while yield
+      """,
+    builtins: """
+      attr_accessor attr_reader attr_writer extend format include lambda loop p print proc puts raise require
+      require_relative
+      """,
+    class_words: "class module",
+  ),
+  Language(
+    names: "lua",
+    line_comments: ["--"],
+    block_comment: ("--[[", "]]"),
+    keywords: "and break do else elseif end false for function goto if in local nil not or repeat return then true until while",
+    builtins: "assert error ipairs next pairs pcall print require select setmetatable tonumber tostring type unpack",
+  ),
+  Language(
+    names: "haskell hs",
+    line_comments: ["--"],
+    block_comment: ("{-", "-}"),
+    quotes: "\"",
+    keywords: "case class data deriving do else if in infix infixl infixr instance let newtype of then type where",
+    imports: "import module qualified as hiding",
+    types: "Bool Char Double Either Float IO Int Integer Maybe String",
+  ),
+  Language(
+    names: "sql sqlite postgres postgresql mysql",
+    line_comments: ["--"],
+    keywords: """
+      add all alter and as asc begin between by case check column commit constraint create cross default delete
+      desc distinct drop else end exists foreign from full group having if in index inner insert into is join
+      key left like limit not null offset on or order outer primary references returning right rollback select
+      set table then union unique update using values view when where with
+      """,
+    types: """
+      bigint bool boolean char date decimal double float int integer json numeric real serial smallint text
+      timestamp uuid varchar
+      """,
+    ignores_case: true,
+  ),
+  Language(names: "css scss less", quotes: "\"'", line_comments: [], mark: "@", mark_ink: .keyword),
+  Language(names: "json jsonc json5", quotes: "\"", keywords: "true false null"),
+  Language(
+    names: "html xml svg vue svelte xhtml plist",
+    shape: .markup,
+    line_comments: [],
+    block_comment: ("<!--", "-->"),
+  ),
+  Language(
+    names: "yaml yml",
+    shape: .settings,
+    line_comments: ["#"],
+    block_comment: none,
+    keywords: "true false null yes no",
+  ),
+  Language(
+    names: "toml ini cfg conf properties env desktop editorconfig gitconfig",
+    shape: .settings,
+    line_comments: ["#", ";"],
+    block_comment: none,
+    keywords: "true false",
+  ),
+  Language(names: "diff patch", shape: .changes),
+]

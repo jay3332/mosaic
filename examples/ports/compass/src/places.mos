@@ -1,0 +1,92 @@
+//! The screens and their addresses.
+
+export enum Place {
+  case login
+  case home
+  case search
+  case results
+  case activities
+  /// Books what is in the itinerary, and goes on to the new booking.
+  case book
+  case booking(id: int)
+  /// An address that nobody knows.
+  case nowhere
+
+  computed path: string = match self {
+    case login => "/login"
+    case home | nowhere => "/"
+    case search => "/search"
+    case results => "/results"
+    case activities => "/activities"
+    case book => "/booking"
+    case booking(id) => "/booking/$id"
+  }
+
+  static func of(path: string) -> Place {
+    if path.starts_with("/booking/"), let id = int.parse(path.slice(9)) { return .booking(id) }
+    return match path {
+      case "/login" => .login
+      case "/" => .home
+      case "/search" => .search
+      case "/results" => .results
+      case "/activities" => .activities
+      case "/booking" => .book
+      case _ => .nowhere
+    }
+  }
+}
+
+/// Where somebody is sent instead. Nobody sees anything but the login screen before signing in, or the login screen after it.
+export func detour(place: Place, signed_in: bool) -> Place? = if !signed_in {
+  if place is .login { none } else { .login }
+} else if place is .login {
+  .home
+} else {
+  none
+}
+
+export func go(to: Place) needs { router } { router.push(to.path) }
+
+/// Goes up to a screen from one that it led to. That isn't always one step back: from a new booking to the first screen there are four.
+/// So "back" never leads to a screen that is finished.
+export func go_up(to: Place) needs { router } {
+  if let steps = steps_back(router.history, to.path) {
+    for _ in 0..<steps { router.back() }
+  } else {
+    router.replace(to.path)
+  }
+}
+
+/// How far back an address is, if somebody has been there.
+func steps_back(history: List<string>, path: string) -> int? {
+  let steps = history.count - 1
+  return history.indices.filter(i => history[i] == path).last.map(i => steps - i)
+}
+
+test "every place has an address" {
+  let places: List<Place> = [.login, .home, .search, .results, .activities, .book, .booking(3)]
+  for place in places { expect Place.of(place.path) == place }
+}
+
+test "an address that nobody knows is no booking" {
+  for path in ["/booking/abc", "/booking/", "/booking/1/2", "/foobar", ""] {
+    expect Place.of(path) is .nowhere
+  }
+}
+
+test "only those who are signed in come in" {
+  expect detour(.home, signed_in: false) is .login
+  expect detour(.booking(0), signed_in: false) is .login
+  expect detour(.login, signed_in: false) == none
+  expect detour(.login, signed_in: true) is .home
+  expect detour(.search, signed_in: true) == none
+}
+
+test "going up skips what lies between" {
+  let booked = ["/", "/search", "/results", "/activities", "/booking/1"]
+  expect steps_back(booked, "/") == 4
+  expect steps_back(booked, "/results") == 2
+  // Somebody who comes from outside has no way back
+  expect steps_back(["/booking/1"], "/") == none
+  expect steps_back(["/", "/search", "/", "/search"], "/") == 1
+}

@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, Pattern, RefinedId, ServiceId,
-    StructId, TraitId, Ty, TyId, TypeTable,
+    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, KernelId, Pattern, RefinedId,
+    ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -16,6 +16,7 @@ use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
+use crate::suggest::{Use, foreign};
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
@@ -35,6 +36,9 @@ pub(super) enum Target<'a> {
     Several {
         funcs: Vec<(FuncId, Vec<Option<TyId>>)>,
         this: Option<Box<Expr>>,
+        /// What it is called on, and which of the functions change that.
+        object: Option<Object<'a>>,
+        mutating: Vec<FuncId>,
     },
     Mutating {
         func: FuncId,
@@ -66,6 +70,8 @@ pub(super) enum Target<'a> {
     Service(ServiceId, u32),
     /// `x.reload` of an `async computed`.
     Reload(CellId),
+    /// `f.over` of a kernel, with `f` as a value.
+    Over(KernelId, Box<Expr>),
     /// Something of components, views or tests.
     Other(OtherId),
     NotAValue(Def),
@@ -104,6 +110,12 @@ impl<'a> Body<'_, 'a> {
             }
             self.fact_elsewhere(whole);
             return Target::Error;
+        }
+        if let Some(target) = self.route_value(object, name) {
+            return target;
+        }
+        if let Some(target) = self.speedup(object, name) {
+            return target;
         }
         match self.prefix(object) {
             Some(Prefix::Module(module)) => {
@@ -156,6 +168,10 @@ impl<'a> Body<'_, 'a> {
             None => {}
         }
         let value = self.object(object);
+        let is_mode = matches!(name.name.as_str(), "dark" | "light");
+        if is_mode && let Some(form) = self.c.theme_turned(&value, name.name == "dark", name.span) {
+            return Target::Value(form);
+        }
         self.value_member(value, object, name)
     }
 
@@ -166,10 +182,6 @@ impl<'a> Body<'_, 'a> {
         {
             let ty = TypeOrName::Name(crate::decl::TypeDef::Enum(events));
             return Target::Type(ty);
-        }
-        if matches!(self.c.others[id].item.kind, ast::ItemKind::Kernel(_)) {
-            self.later(name.span);
-            return Target::Error;
         }
         if name.name != Symbol::EMPTY {
             let what = self.c.what(Def::Other(id));
@@ -302,6 +314,9 @@ impl<'a> Body<'_, 'a> {
         {
             return target;
         }
+        if let Some(target) = self.over_of(&value, name) {
+            return target;
+        }
         if value.ty == TypeTable::ERROR || name.name == Symbol::EMPTY {
             return Target::Error;
         }
@@ -310,6 +325,9 @@ impl<'a> Body<'_, 'a> {
         }
         if name.name.as_str().starts_with(|c: char| c.is_ascii_digit()) {
             return self.tuple_part(value, name);
+        }
+        if let Ty::Service(_, comp) = *self.c.kind(value.ty) {
+            return self.member_of_service(value, comp, name);
         }
         let found = self.c.value_members(value.ty, name.name, &self.env);
         if found.is_empty() {
@@ -322,6 +340,10 @@ impl<'a> Body<'_, 'a> {
                 self.change_in_entry(value.span, name.span);
                 return Target::Error;
             }
+            if let Some(loaded) = self.loaded_type(value.ty) {
+                self.member_of_loaded(loaded, value.ty, object.span, name);
+                return Target::Error;
+            }
             let needs_value =
                 self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
             self.c
@@ -329,6 +351,30 @@ impl<'a> Body<'_, 'a> {
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)
+    }
+
+    /// `names.count`, where `names` is still loading or has failed.
+    fn member_of_loaded(&mut self, loaded: TyId, ty: TyId, object: Span, name: Ident) {
+        let (whole, part) = (self.show(ty), self.show(loaded));
+        let is_there = !self
+            .c
+            .value_members(loaded, name.name, &self.env)
+            .is_empty();
+        let message = if is_there {
+            format!(
+                "a `{whole}` has no `{}`, only the `{part}` in it has one",
+                name.name
+            )
+        } else {
+            format!("`{whole}` has no member `{}`", name.name)
+        };
+        let mut diagnostic = Diagnostic::error("type.unknown_member", name.span, message)
+            .note(self.how_to_read(object));
+        if is_there && let Some(new) = self.loaded_or_empty(loaded, object) {
+            let title = "use what is loaded, and something empty before that";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, object, format!("({new})"));
+        }
+        self.report(diagnostic);
     }
 
     fn tuple_part(&mut self, value: Expr, name: Ident) -> Target<'a> {
@@ -397,7 +443,7 @@ impl<'a> Body<'_, 'a> {
         name: Ident,
     ) -> Target<'a> {
         if found.len() > 1 {
-            return self.several(Some(value), &found, name);
+            return self.several(Some((value, object)), &found, name);
         }
         let Some(one) = found.into_iter().next() else {
             return Target::Error;
@@ -484,7 +530,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Several functions with the same name.
-    fn several(&mut self, value: Option<Expr>, found: &[Candidate], name: Ident) -> Target<'a> {
+    fn several(
+        &mut self,
+        value: Option<(Expr, Object<'a>)>,
+        found: &[Candidate],
+        name: Ident,
+    ) -> Target<'a> {
         let is_function = |candidate: &Candidate| match candidate {
             Candidate::Member { id, .. } => matches!(
                 self.c.members[*id].kind,
@@ -497,12 +548,17 @@ impl<'a> Body<'_, 'a> {
             return Target::Error;
         }
         let mut funcs = Vec::new();
+        let mut mutating = Vec::new();
         let mut on = None;
         let mut traits = Vec::new();
         for candidate in found {
             match candidate {
                 Candidate::Member { id, args, on: ty } => {
-                    if let Some(func) = self.c.members[*id].kind.func() {
+                    let kind = self.c.members[*id].kind;
+                    if let MemberKind::Mutating(func) = kind {
+                        mutating.push(func);
+                    }
+                    if let Some(func) = kind.func() {
                         funcs.push((func, args.clone()));
                         on = Some(*ty);
                     }
@@ -528,11 +584,17 @@ impl<'a> Body<'_, 'a> {
             );
             return Target::Error;
         }
+        let (value, object) = value.unzip();
         let this = match (value, on) {
             (Some(value), Some(on)) => Some(Box::new(self.up_to(value, on))),
             (value, _) => value.map(Box::new),
         };
-        Target::Several { funcs, this }
+        Target::Several {
+            funcs,
+            this,
+            object,
+            mutating,
+        }
     }
 
     /// `Type.name`
@@ -694,7 +756,11 @@ impl<'a> Body<'_, 'a> {
         );
         let names = self.c.member_names(ty, false, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
+        let text = name.name.as_str();
+        let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());
+        if let Some(corner) = corner {
+            diagnostic = diagnostic.note(corner.hint);
+        } else if let Some(better) = similar(text, names.iter().copied()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `.{better}`"),

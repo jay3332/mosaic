@@ -91,6 +91,37 @@ fn values_move() {
 }
 
 #[test]
+fn results_are_taken_apart() {
+    let ok = "{ _tag: 0, _0: g(a) }";
+    let error = "{ _tag: 1, _0: `${a}` }";
+    let check = |rest: &str, wanted: &str| {
+        let text = format!("a => {{ const r = h(a) ? {ok} : {error}; {rest} }}");
+        assert_eq!(small(&text), wanted, "{text}");
+    };
+    // `h(a)?`
+    check(
+        "if (r._tag === 1) return r; const x = r._0; return x * x",
+        "a=>{if(!h(a))return{_tag:1,_0:`${a}`};let r=g(a);return r*r}",
+    );
+    check(
+        "if (r._tag === 1) return { _tag: 1, _0: r._0 }; return r._0",
+        "a=>h(a)?g(a):{_tag:1,_0:`${a}`}",
+    );
+    // What isn't looked at is made anyway if that does something.
+    check("if (r._tag !== 0) return 2; return 1", "a=>h(a)?(g(a),1):2");
+    check("return r._tag === 0 ? r._0 : ''", "a=>h(a)?g(a):\"\"");
+    check(
+        "if (r._tag === 1) k(r._0, r); else k(r._0); return 1",
+        "a=>{if(h(a))k(g(a));else{let r={_tag:1,_0:`${a}`};k(r._0,r)}return 1}",
+    );
+    // Both cases go on to somebody who asks again.
+    let twice =
+        format!("a => {{ const r = h(a) ? {ok} : {error}; if (r._tag === 1) k(); return r }}");
+    let wanted = "a=>{let r=h(a)?{_tag:0,_0:g(a)}:{_tag:1,_0:`${a}`};return r._tag===1&&k(),r}";
+    assert_eq!(small(&twice), wanted);
+}
+
+#[test]
 fn statements_join() {
     check(&[
         ("a => { g(); if (a) h(); return 1 }", "a=>(g(),a&&h(),1)"),

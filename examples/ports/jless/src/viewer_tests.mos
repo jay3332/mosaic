@@ -1,0 +1,250 @@
+//! Tests for moving and collapsing. The numbers are rows of the file.
+
+import parser.{parse}
+import viewer.{Action, Mode, Viewer}
+
+/// The rows 0 to 12, with containers at 0 to 12, 2 to 5 and 6 to 10.
+const object: string = """{ "1": 1, "2": [ 3, "4" ], "6": { "7": null, "8": true, "9": 9 }, "11": 11 }"""
+
+/// The rows 0 to 15, with containers at 0 to 15, 1 to 3, 4 to 11, 5 to 7, 8 to 10 and 12 to 14.
+const containers: string = """{ "1": { "2": 2 }, "4": [ { "6": 6 }, { "9": 9 } ], "12": { "13": 13 } }"""
+
+export func open(json: string, mode: Mode, height: int = 24) -> Viewer =
+  Viewer(parse(json).value ?? panic("not JSON"), mode, height: height)
+
+/// Does one action after the other. Stops the test when the focus isn't at the row that stands next to the action.
+func after(viewer: Viewer, steps: List<(Action, int)>) -> Viewer {
+  var out = viewer
+  for i in steps.indices {
+    out.perform(steps[i].0)
+    if out.focused_row != steps[i].1 {
+      panic("step $i: at row ${out.focused_row}, not ${steps[i].1}")
+    }
+  }
+  return out
+}
+
+/// True when all these containers are collapsed, or none of them.
+func all(viewer: Viewer, rows: List<int>, collapsed: bool) -> bool =
+  rows.all(row => viewer.json.rows[row].is_collapsed == collapsed)
+
+test "move up down line mode" {
+  var viewer = after(open(object, .line), [(.down(1), 1), (.down(2), 3)])
+  viewer.json.collapse(6)
+  viewer.focused_row = 6
+  viewer = after(viewer, [(.down(1), 11), (.down(1), 12), (.down(1), 12)])
+  viewer = after(viewer, [(.up(2), 6), (.up(1), 5), (.up(5), 0), (.up(2), 0)])
+  viewer.json.collapse(0)
+  viewer = after(viewer, [(.up(1), 0), (.down(1), 0)])
+}
+
+test "move up down data mode" {
+  var viewer = after(open(object, .data), [(.down(1), 1), (.down(3), 4), (.down(1), 6)])
+  viewer.json.collapse(6)
+  viewer = after(viewer, [(.down(1), 11), (.down(1), 11)])
+  viewer = after(viewer, [(.up(1), 6), (.up(3), 2), (.up(1), 1), (.up(1), 0), (.up(1), 0)])
+}
+
+test "move left right line mode" {
+  var viewer =
+    after(open(object, .line), [(.right, 1), (.right, 1), (.down(1), 2), (.right, 3), (.left, 2), (.left, 2)])
+  expect all(viewer, [2], collapsed: true)
+
+  viewer.focused_row = 10
+  // Right on a closing bracket goes to the line above, and collapsing there goes to the opening one.
+  viewer = after(viewer, [(.right, 9), (.left, 6), (.down(4), 10), (.left, 6)])
+  expect all(viewer, [6], collapsed: true)
+
+  viewer = after(viewer, [(.left, 0), (.left, 0), (.down(1), 0)])
+  expect all(viewer, [0], collapsed: true)
+  viewer = after(viewer, [(.right, 0)])
+  expect all(viewer, [0], collapsed: false)
+  viewer = after(viewer, [(.right, 1)])
+}
+
+test "move left right data mode" {
+  var viewer = after(open(object, .data), [(.right, 1), (.right, 1), (.down(5), 7), (.left, 6), (.left, 6)])
+  expect all(viewer, [6], collapsed: true)
+  viewer = after(viewer, [(.left, 0), (.right, 1), (.left, 0), (.left, 0)])
+  expect all(viewer, [0], collapsed: true)
+  viewer = after(viewer, [(.down(1), 0), (.right, 0)])
+  expect all(viewer, [0], collapsed: false)
+  viewer = after(viewer, [(.left, 0)])
+}
+
+test "move up down until depth change" {
+  let forward = Action.down_until_depth_changes
+  let back = Action.up_until_depth_changes
+  let line = open(object, .line)
+  let end = after(line, [1, 2, 3, 5, 6, 7, 10, 12, 12].map(row => (forward, row)))
+  after(end, [10, 7, 6, 5, 3, 2, 1, 0, 0].map(row => (back, row)))
+  let data = after(open(object, .data), [1, 2, 3, 6, 7, 11, 11].map(row => (forward, row)))
+  after(data, [7, 6, 3, 2, 1, 0, 0].map(row => (back, row)))
+}
+
+test "focus prev next sibling line mode" {
+  let next = Action.next_sibling(1)
+  let previous = Action.previous_sibling(1)
+  var viewer = after(open(object, .line), [(next, 12), (next, 12), (previous, 0), (previous, 0)])
+  viewer.json.collapse(0)
+  viewer = after(viewer, [(next, 0), (previous, 0)])
+  viewer.json.expand(0)
+
+  viewer.focused_row = 0
+  viewer.desired_depth = 1
+  // All the way down, and back up.
+  viewer = after(
+    viewer,
+    [(next, 1), (.next_sibling(2), 5), (next, 6), (next, 10), (.next_sibling(2), 12), (next, 12)],
+  )
+  viewer = after(viewer, [(.previous_sibling(3), 6), (.previous_sibling(4), 0), (previous, 0)])
+
+  viewer.focused_row = 2
+  viewer.json.collapse(2)
+  viewer = after(viewer, [(next, 6), (next, 10), (previous, 6), (previous, 2)])
+}
+
+test "focus prev next sibling data mode" {
+  let next = Action.next_sibling(1)
+  let previous = Action.previous_sibling(1)
+  var viewer = after(open(object, .data), [(next, 0), (previous, 0)])
+  viewer.json.collapse(0)
+  viewer = after(viewer, [(next, 0), (previous, 0)])
+  viewer.json.expand(0)
+
+  viewer.focused_row = 0
+  viewer.desired_depth = 1
+  viewer = after(viewer, [(.next_sibling(3), 6), (next, 11), (next, 11)])
+  viewer = after(viewer, [(previous, 6), (.previous_sibling(3), 0), (previous, 0)])
+
+  viewer.focused_row = 2
+  viewer.json.collapse(2)
+  viewer = after(viewer, [(next, 6), (next, 11), (previous, 6), (previous, 2)])
+}
+
+test "focus first last sibling" {
+  var viewer = after(open(object, .line), [(.first_sibling, 0), (.last_sibling, 0), (.first_sibling, 0)])
+  viewer.focused_row = 2
+  viewer = after(viewer, [(.first_sibling, 1), (.last_sibling, 11), (.first_sibling, 1)])
+  viewer.focused_row = 2
+  viewer = after(viewer, [(.last_sibling, 11)])
+  viewer.focused_row = 8
+  viewer = after(viewer, [(.last_sibling, 9), (.first_sibling, 7)])
+}
+
+test "focus matching pair" {
+  let pair = Action.matching_bracket
+  var viewer = after(open(object, .line), [(pair, 12), (pair, 0)])
+  viewer.focused_row = 5
+  viewer = after(viewer, [(pair, 2), (pair, 5)])
+  // A collapsed container has no closing bracket to go to.
+  viewer.json.collapse(6)
+  viewer.focused_row = 6
+  viewer = after(viewer, [(pair, 6)])
+}
+
+test "jump to line line mode" {
+  let there = (row: int) => Action.jump_to(row, make_visible: false)
+  let into = (row: int) => Action.jump_to(row, make_visible: true)
+  var viewer = after(open(containers, .line), [(there(10000), 15), (there(6), 6)])
+  // To the container that hides the row, or that ends there.
+  viewer.json.collapse(5)
+  viewer = after(viewer, [(there(6), 5), (there(7), 5)])
+  expect all(viewer, [5], collapsed: true)
+  viewer.json.expand(5)
+  viewer.json.collapse(4)
+  viewer = after(viewer, [(there(6), 4), (there(7), 4), (into(7), 7)])
+  expect all(viewer, [4, 5], collapsed: false)
+
+  for row in [0, 4, 5] { viewer.json.collapse(row) }
+  viewer = after(viewer, [(into(6), 6)])
+  expect all(viewer, [0, 4, 5], collapsed: false)
+  viewer.json.collapse(5)
+  viewer = after(viewer, [(into(7), 7)])
+  expect all(viewer, [5], collapsed: false)
+}
+
+test "jump to line data mode" {
+  let there = (row: int) => Action.jump_to(row, make_visible: false)
+  // There are no closing brackets, so it is the row before.
+  var viewer = after(open(containers, .data), [(there(10000), 13), (there(7), 6)])
+  viewer.json.collapse(5)
+  viewer = after(viewer, [(there(7), 5)])
+  viewer.json.expand(5)
+  viewer.json.collapse(4)
+  viewer = after(viewer, [(there(7), 4)])
+  for row in [0, 4, 5] { viewer.json.collapse(row) }
+  viewer = after(viewer, [(.jump_to(7, make_visible: true), 6)])
+  expect all(viewer, [0, 4, 5], collapsed: false)
+}
+
+test "collapse and expand node and siblings" {
+  var viewer = open(containers, .line, height: 8)
+  viewer.scrolloff_setting = 1
+  viewer.focused_row = 8
+  viewer.json.collapse(8)
+  viewer.perform(.expand_siblings)
+  expect all(viewer, [5, 8], collapsed: false)
+
+  // The focus stays on the third line, also when it goes to the opening bracket.
+  viewer.top_row = 8
+  viewer.focused_row = 10
+  viewer.perform(.collapse_siblings)
+  expect viewer.top_row == 4 && viewer.focused_row == 8
+  expect all(viewer, [5, 8], collapsed: true)
+
+  viewer.json.collapse(12)
+  viewer.json.expand(8)
+  viewer.top_row = 10
+  viewer.focused_row = 12
+  viewer.perform(.collapse_siblings)
+  expect viewer.top_row == 1
+  expect all(viewer, [1, 4, 12], collapsed: true) && all(viewer, [8], collapsed: false)
+
+  viewer.json.collapse(8)
+  viewer.perform(.expand_siblings)
+  expect all(viewer, [1, 4, 12], collapsed: false) && all(viewer, [8], collapsed: true)
+
+  viewer.top_row = 0
+  viewer.focused_row = 0
+  viewer.perform(.expand_siblings)
+  expect all(viewer, [0], collapsed: false)
+  viewer.perform(.collapse_siblings)
+  expect all(viewer, [0], collapsed: true)
+}
+
+test "deep collapse and expand node and siblings" {
+  var viewer = open("""$containers { "17": [ 18, ], }""", .line, height: 8)
+  viewer.scrolloff_setting = 1
+  viewer.focused_row = 4
+  viewer.json.collapse(4)
+  viewer.json.collapse(8)
+  viewer.perform(.deep_expand_siblings)
+  expect all(viewer, [1, 4, 5, 8, 12], collapsed: false)
+
+  viewer.top_row = 10
+  viewer.focused_row = 11
+  viewer.perform(.deep_collapse_siblings)
+  expect viewer.top_row == 1 && viewer.focused_row == 4
+  // What is in the other value at the top is no sibling.
+  expect all(viewer, [1, 4, 5, 8, 12], collapsed: true) && all(viewer, [17], collapsed: false)
+
+  viewer.json.collapse(16)
+  viewer.json.collapse(17)
+  viewer.top_row = 12
+  viewer.focused_row = 15
+  viewer.perform(.deep_expand_siblings)
+  expect viewer.top_row == 14 && viewer.focused_row == 15
+  expect all(viewer, [0, 1, 4, 5, 8, 12, 16, 17], collapsed: false)
+
+  viewer.perform(.deep_collapse_siblings)
+  expect viewer.top_row == 0 && viewer.focused_row == 0
+  expect all(viewer, [0, 1, 4, 5, 8, 12, 16, 17], collapsed: true)
+}
+
+test "a million steps end at the end" {
+  let most = 999999999
+  after(open(containers, .data), [(.next_sibling(most), 0), (.down(most), 13), (.previous_sibling(most), 0)])
+  let viewer = after(open(containers, .line), [(.page_down(most), 15), (.page_up(most), 15)])
+  expect viewer.top_row == 0
+}

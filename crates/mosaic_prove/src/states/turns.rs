@@ -144,7 +144,9 @@ impl<'p> Turns<'p> {
             let mut due = self.due();
             // They were evaluated before, and the program didn't stop.
             let issues = std::mem::take(&mut self.m().issues);
-            let stops = issues.iter().filter(|i| matches!(i.kind, IssueKind::Stop(_)));
+            let stops = issues
+                .iter()
+                .filter(|i| matches!(i.kind, IssueKind::Stop(_)));
             self.given = !Formula::or(stops.map(|issue| issue.when.clone()));
             f(self);
             self.settle(&mut due);
@@ -158,7 +160,9 @@ impl<'p> Turns<'p> {
             .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
         let is_free = match cause {
             Cause::Start | Cause::Mount => true,
-            Cause::Event(_, event) => matches!(event, EventId::Click | EventId::Change | EventId::Submit),
+            Cause::Event(_, event) => {
+                matches!(event, EventId::Click | EventId::Change | EventId::Submit)
+            }
             Cause::GoOn(point) => {
                 let log = self.log();
                 let point = &log.points[point];
@@ -168,7 +172,10 @@ impl<'p> Turns<'p> {
         };
         let (acts, inputs) = {
             let mut log = self.follow.0.borrow_mut();
-            (std::mem::take(&mut log.acts), std::mem::take(&mut log.inputs))
+            (
+                std::mem::take(&mut log.acts),
+                std::mem::take(&mut log.inputs),
+            )
         };
         self.all.push(Turn {
             cause,
@@ -201,7 +208,8 @@ impl<'p> Turns<'p> {
                 let value = match &cell.kind {
                     CellKind::State(code) => {
                         if t.needs_size(&code.expr) {
-                            let what = "a `state` whose first value needs the size of the component";
+                            let what =
+                                "a `state` whose first value needs the size of the component";
                             t.outside_if(Formula::TRUE, what);
                         }
                         t.m().code(code, Some(&scope))

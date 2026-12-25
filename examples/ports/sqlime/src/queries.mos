@@ -1,0 +1,46 @@
+//! What the playground asks a database for its tables, and how names and texts are written in a query.
+
+export const tables_query =
+  "select name as \"table\" from sqlite_schema where type = 'table' and name not like 'sqlite_%'"
+
+/// The columns of a table, one in each row.
+export func columns_query(table: string) -> string = """
+  select iif(pk = 1, '✓', '') as pk, name, type, iif("notnull" = 0, '✓', '') as "null?"
+  from pragma_table_info(${in_quotes(table)})
+  """
+
+/// The first rows of a table. People see this query, so the name has quotes only if it needs them.
+export func contents_query(table: string) -> string {
+  let is_plain =
+    table != ""
+    && !table.chars()[0].is_digit()
+    && table.chars().all(c => c.is_letter() || c.is_digit() || c == '_')
+    && !reserved.contains(table.lower())
+  return "select * from ${if is_plain { table } else { as_name(table) }} limit 10"
+}
+
+/// Words that SQLite doesn't take for the name of a table.
+const reserved = """
+  add all alter and as autoincrement between case check collate commit constraint create default
+  deferrable delete distinct drop else escape except exists foreign from group having in index insert
+  intersect into is isnull join limit not nothing notnull null on or order primary references returning
+  select set table then to transaction union unique update using values when where
+  """.words()
+
+export func in_quotes(text: string) -> string = "'${text.replace("'", with: "''")}'"
+
+export func as_name(name: string) -> string = "\"${name.replace("\"", with: "\"\"")}\""
+
+test "a name has quotes where SQLite needs them" {
+  for name in ["employees", "größe", "t_1", "row", "date"] {
+    expect contents_query(name) == "select * from $name limit 10"
+  }
+  for name in ["order", "Group", "in", "2024", "my table", "a-b", ""] {
+    expect contents_query(name) == "select * from \"$name\" limit 10"
+  }
+  expect contents_query("a\"b") == "select * from \"a\"\"b\" limit 10"
+}
+
+test "a table is asked for its columns, whatever its name is" {
+  expect columns_query("it's").contains("pragma_table_info('it''s')")
+}

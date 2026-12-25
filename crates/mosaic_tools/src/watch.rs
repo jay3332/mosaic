@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use mosaic_base::source::is_code_at;
+use mosaic_check::package::LANGUAGES;
 
 /// The shortest pause between two looks.
 const PAUSE: Duration = Duration::from_millis(60);
@@ -52,9 +53,13 @@ impl Watcher {
         }
     }
 
-    /// For the sources of a program: files with code, `mosaic.toml`, and whatever is named itself.
+    /// For the sources of a program: files with code or translations, `mosaic.toml`, and whatever is named itself.
     pub fn for_sources(places: Vec<PathBuf>) -> Self {
-        Self::new(places, is_code_at)
+        Self::new(places, |place| {
+            let folder = place.parent().and_then(Path::file_name);
+            let is_translation = folder.is_some_and(|name| name == LANGUAGES);
+            is_code_at(place) || is_translation && place.extension().is_some_and(|e| e == "toml")
+        })
     }
 
     /// Looks at other files from now on. What has changed in those that were there before is still noticed.

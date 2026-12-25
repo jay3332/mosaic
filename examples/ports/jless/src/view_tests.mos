@@ -1,0 +1,162 @@
+//! The program as a person uses it. These render, and a fake disk stands in for the real one.
+
+import main.{Main}
+import parser.{parse}
+import view.{JsonView}
+
+const small: string = "{ \"a\": [1, 2, { \"b\": null }], \"text\": \"x\\ty\" }"
+
+service FakeFiles for files {
+  state texts: Map<string, string> = ["data.json": small, "bad.json": "{ \"a\": [1, 2 3] }"]
+  property is_locked: bool = false
+
+  async func read(path: string) -> Result<string, FileError> =
+    if let text = texts[path] { .ok(text) } else { .error(.not_found) }
+
+  async func read_bytes(path: string) -> Result<Bytes, FileError> =
+    if let text = texts[path] { .ok(text.to_bytes()) } else { .error(.not_found) }
+
+  async func write(path: string, text: string) -> Result<void, FileError> {
+    if is_locked { return .error(.denied) }
+    texts[path] = text
+    return .ok
+  }
+
+  async func choose(types: List<string> = [], many: bool = false) -> List<DropItem> =
+    [.file(name: "chosen.json", data: "[1]".to_bytes())]
+}
+
+service FakeClipboard for clipboard {
+  state text = ""
+  func write_text(text: string) { self.text = text }
+}
+
+service FakeWindow for window {
+  state title = ""
+  state is_open = true
+  func set_title(title: string) { self.title = title }
+  func close() { is_open = false }
+}
+
+test "asks for a file and shows it" {
+  let window = FakeWindow()
+  let view = render Main() at (640px, 384px) with { files: FakeFiles(), window }
+  view.find(.text_field, "File").type("data.json")
+  view.find(.button, "Open").click()
+  expect window.title == "data.json - jless"
+  expect view.find_all(.tree_item).map(line => line.label)
+    == [
+      "(2) {a: […], text: \"x\\ty\"}",
+      "a: (3) [1, 2, {…}]",
+      "[0]: 1",
+      "[1]: 2",
+      "[2]: (1) {b: null}",
+      "b: null",
+      "text: \"x\\ty\"",
+    ]
+  view.type("q")
+  expect !window.is_open
+}
+
+test "says why a file can't be shown" {
+  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  view.find(.text_field, "File").type("none.json")
+  view.press(.enter)
+  expect view.text.contains("Unable to get input: No such file or directory")
+  view.find(.text_field, "File").type("bad.json")
+  view.press(.enter)
+  expect view.text.contains("in line 1, column 13 of bad.json")
+  view.find(.button, "Choose a file…").click()
+  expect view.has(.tree, "JSON of chosen.json")
+}
+
+test "moves with keys, clicks and the wheel" {
+  let view = render JsonView(file: "a", json: parse(small).value ?? panic("no JSON")) at (640px, 384px)
+  view.type("jj")
+  expect view.find(.tree_item, "[0]: 1").selected && view.text.contains(".a[0]")
+  view.find(.tree_item, "a: (3) [1, 2, {…}]").click()
+  expect view.find_all(.tree_item).count == 3
+  view.press(.space)
+  expect view.find_all(.tree_item).count == 7
+  // Below the lines there is nothing to click, and the keys go on to work.
+  view.find(.status).click()
+  view.type("k")
+  expect view.find(.tree, "JSON of a").focused
+  // Lines for four rows, and the two at the bottom.
+  view.resize(640px, 96px)
+  view.type("g")
+  view.find(.tree, "JSON of a").scroll(Point(0px, 48px))
+  expect !view.has(.tree_item, "[0]: 1") && view.has(.tree_item, "[1]: 2")
+}
+
+test "searches" {
+  let view = render JsonView(file: "a", json: parse(small).value ?? panic("no JSON"))
+  view.type("/")
+  view.type("text")
+  view.press(.enter)
+  expect view.find(.tree_item, "text: \"x\\ty\"").selected && view.text.contains("[1/1]")
+  view.type("n")
+  expect view.text.contains("W [1/1]")
+  // Without an answer nothing happens, and the keys go to the lines again.
+  view.type("?")
+  view.type("2")
+  view.press(.escape)
+  view.type("k")
+  expect view.find(.tree_item, "b: null").selected
+}
+
+test "copies, and shows a value alone" {
+  let clipboard = FakeClipboard()
+  let view = render JsonView(file: "a", json: parse(small).value ?? panic("no JSON")) with { clipboard }
+  view.type("Gys")
+  expect clipboard.text == "x\ty" && view.text.contains("Copied string contents to clipboard")
+  view.type("ps")
+  expect view.text.contains("x\ty") && !view.has(.tree, "JSON of a")
+  view.press(.enter)
+  expect view.find(.tree, "JSON of a").focused
+}
+
+test "a long value scrolls, and the line below it stays" {
+  let json = parse("[${"1, ".repeated(100)}]").value ?? panic("no JSON")
+  let view = render JsonView(file: "a", json: json) at (640px, 320px)
+  view.type("pp")
+  let hint = view.find(.button, "Value Press any key to continue.")
+  expect hint.bounds.y == 304px
+  view.press(.page_down)
+  expect hint.bounds.y == 304px && !view.has(.tree, "JSON of a")
+  hint.click()
+  expect view.has(.tree, "JSON of a")
+}
+
+test "writes a file, and keeps one that is there" {
+  let files = FakeFiles()
+  let view = render JsonView(file: "a", json: parse("[1]").value ?? panic("no JSON")) with { files }
+  view.type(":")
+  view.type("w data.json")
+  view.press(.enter)
+  expect view.text.contains("data.json already exists (add ! to overwrite)")
+  expect files.texts["data.json"] == small
+  view.type(":")
+  view.type("w! data.json")
+  view.press(.enter)
+  expect view.text.contains("data.json written") && files.texts["data.json"] == "[\n  1\n]\n"
+}
+
+test "a file that can't be written" {
+  let files = FakeFiles(is_locked: true)
+  let view = render JsonView(file: "a", json: parse("[1]").value ?? panic("no JSON")) with { files }
+  view.type(":")
+  view.type("w new.json")
+  view.press(.enter)
+  expect view.text.contains("Error writing file: Permission denied")
+}
+
+test "the help" {
+  let view = render JsonView(file: "a", json: parse("[1]").value ?? panic("no JSON")) at (640px, 320px)
+  view.press(.f1)
+  expect view.has(.heading, "Moving")
+  view.press(.down)
+  expect view.has(.heading, "Moving")
+  view.press(.escape)
+  expect !view.has(.heading, "Moving")
+}

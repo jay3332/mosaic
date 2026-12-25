@@ -1,0 +1,257 @@
+//! Reads Markdown: the blocks of a text. What is inside of a paragraph is read in `inline.mos`.
+
+import block_starts.{
+  Fence, Marker, definition_of, done_of, fence_of, goes_on, heading_of, html_end, indent, is_blank,
+  is_description, is_quote, is_rule, joined, marker_of, outdented, row_of, sides_of, starts_block,
+  underline_level, without_tabs,
+}
+
+export enum Block {
+  case heading(level: int, text: string)
+  case paragraph(text: string)
+  case quote(blocks: List<Block>)
+  /// `first` is the number of the first item, and nothing in a list without numbers.
+  case items(items: List<Item>, first: int?)
+  case code(text: string, language: string)
+  case table(Table)
+  case definitions(terms: List<string>, descriptions: List<List<Block>>)
+  case html(text: string)
+  case rule
+}
+
+export struct Item {
+  blocks: List<Block>
+  /// For a task, whether it is done.
+  is_done: bool? = none
+}
+
+export enum Side {
+  case start
+  case middle
+  case end
+}
+
+export struct Table {
+  sides: List<Side>
+  head: List<string>
+  rows: List<List<string>>
+}
+
+/// Where a link leads.
+export struct Target {
+  url: string
+  title: string = ""
+}
+
+export struct Markdown {
+  blocks: List<Block>
+  /// Links that are defined in one place and used in others, by their names.
+  references: Map<string, Target>
+}
+
+/// Reads a whole text.
+export func parse(text: string) -> Markdown {
+  var reader = Reader()
+  let blocks = reader.read(text.lines().map(without_tabs), depth: 0)
+  return Markdown(blocks, reader.references)
+}
+
+/// Names of references are the same in upper and lower case, and with any number of spaces.
+export func reference_name(label: string) -> string = label.words().join(" ").lower()
+
+/// More quotes and lists in each other than this are plain text. Nobody writes them, and each takes room on the stack.
+const most_depth = 40
+
+struct Reader {
+  references: Map<string, Target> = [:]
+  lines: List<string> = []
+  at: int = 0
+  depth: int = 0
+
+  mutating func read(lines: List<string>, depth: int) -> List<Block> {
+    let outer = (self.lines, self.at, self.depth)
+    self.lines = lines
+    self.depth = depth
+    at = 0
+    var blocks: List<Block> = []
+    while at < self.lines.count {
+      if let block = next() { blocks.push(block) }
+    }
+    self.lines = outer.0
+    at = outer.1
+    self.depth = outer.2
+    return blocks
+  }
+
+  /// The block at `at`, which goes on behind it. Nothing for an empty line and for a definition of a reference.
+  mutating func next() -> Block? {
+    let line = lines[at]
+    if is_blank(line) {
+      at += 1
+      return none
+    }
+    if indent(line) >= 4 { return indented_code() }
+    if let fence = fence_of(line) { return fenced_code(fence) }
+    if let block = heading_of(line) {
+      at += 1
+      return block
+    }
+    if depth < most_depth && is_quote(line) { return quote() }
+    if is_rule(line) {
+      at += 1
+      return .rule
+    }
+    if depth < most_depth {
+      if let marker = marker_of(line) { return items(marker) }
+    }
+    if let end = html_end(line, in_paragraph: false) { return html(end) }
+    if let block = table() { return block }
+    return paragraph()
+  }
+
+  mutating func indented_code() -> Block {
+    var code: List<string> = []
+    while at < lines.count && (is_blank(lines[at]) || indent(lines[at]) >= 4) {
+      code.push(lines[at].slice(4))
+      at += 1
+    }
+    while is_blank(code.last ?? "x") { code.pop() }
+    return .code(code.join("\n"), language: "")
+  }
+
+  mutating func fenced_code(fence: Fence) -> Block {
+    at += 1
+    var code: List<string> = []
+    while at < lines.count {
+      let line = lines[at]
+      at += 1
+      if fence.is_closed_by(line) { break }
+      code.push(line.slice(min(indent(line), fence.margin)))
+    }
+    return .code(code.join("\n"), language: fence.language)
+  }
+
+  mutating func quote() -> Block {
+    var inner: List<string> = []
+    while at < lines.count {
+      let line = lines[at]
+      if is_quote(line) {
+        inner.push(outdented(line).slice(1).trim_prefix(" "))
+      } else if !goes_on(inner, line) {
+        break
+      } else {
+        inner.push(line)
+      }
+      at += 1
+    }
+    return .quote(read(inner, depth: depth + 1))
+  }
+
+  mutating func items(first: Marker) -> Block {
+    var items: List<Item> = []
+    var marker = first
+    while true {
+      items.push(item(marker))
+      if at >= lines.count || is_rule(lines[at]) { break }
+      let next = marker_of(lines[at]) else { break }
+      if next.sign != first.sign { break }
+      marker = next
+    }
+    return .items(items, first: first.number)
+  }
+
+  mutating func item(marker: Marker) -> Item {
+    var inner = [lines[at].slice(marker.width)]
+    at += 1
+    // An item may start with one empty line, and not with two.
+    let is_empty = is_blank(inner[0]) && is_blank(lines.get(at) ?? "")
+    while !is_empty && at < lines.count {
+      let line = lines[at]
+      if is_blank(line) {
+        // It belongs to the item only if something of the item comes after it.
+        let rest = lines.slice(at).find(l => !is_blank(l)) ?? ""
+        if indent(rest) < marker.width { break }
+        inner.push("")
+      } else if indent(line) >= marker.width {
+        inner.push(line.slice(marker.width))
+      } else if goes_on(inner, line) {
+        inner.push(outdented(line))
+      } else {
+        break
+      }
+      at += 1
+    }
+    while at < lines.count && is_blank(lines[at]) { at += 1 }
+    let is_done = done_of(inner[0])
+    if is_done != none { inner[0] = inner[0].trim().slice(4) }
+    return Item(read(inner, depth: depth + 1), is_done: is_done)
+  }
+
+  mutating func html(end: string) -> Block {
+    var text: List<string> = []
+    while at < lines.count {
+      let line = lines[at]
+      if end == "" && is_blank(line) { break }
+      text.push(line)
+      at += 1
+      if end != "" && line.lower().contains(end) { break }
+    }
+    return .html(text.join("\n"))
+  }
+
+  mutating func table() -> Block? {
+    let head = lines[at]
+    if !head.contains("|") { return none }
+    let sides = sides_of(lines.get(at + 1) ?? "") else { return none }
+    let names = row_of(head)
+    if names.count != sides.count { return none }
+    at += 2
+    var rows: List<List<string>> = []
+    while at < lines.count && !is_blank(lines[at]) && !starts_block(lines[at]) {
+      let row = row_of(lines[at])
+      rows.push((0..<sides.count).map(i => row.get(i) ?? ""))
+      at += 1
+    }
+    return .table(Table(sides, head: names, rows: rows))
+  }
+
+  mutating func paragraph() -> Block? {
+    while at < lines.count {
+      let definition = definition_of(lines.slice(at, at + 3)) else { break }
+      at += definition.lines
+      // The first one wins.
+      if !references.contains(definition.name) { references[definition.name] = definition.target }
+    }
+    var text: List<string> = []
+    while at < lines.count {
+      let line = lines[at]
+      if is_blank(line) { break }
+      if !text.is_empty {
+        if let level = underline_level(line) {
+          at += 1
+          return .heading(level: level, text: joined(text))
+        }
+        if is_description(line) { return definitions(text) }
+        if starts_block(line) { break }
+      }
+      text.push(outdented(line))
+      at += 1
+    }
+    return if text.is_empty { none } else { .paragraph(joined(text)) }
+  }
+
+  mutating func definitions(terms: List<string>) -> Block {
+    var descriptions: List<List<Block>> = []
+    while at < lines.count && is_description(lines[at]) {
+      var inner = [outdented(lines[at]).slice(1).trim()]
+      at += 1
+      while at < lines.count && !is_description(lines[at]) {
+        if indent(lines[at]) < 2 && !goes_on(inner, lines[at]) { break }
+        inner.push(outdented(lines[at]))
+        at += 1
+      }
+      descriptions.push(read(inner, depth: depth + 1))
+    }
+    return .definitions(terms.map(t => t.trim()), descriptions: descriptions)
+  }
+}

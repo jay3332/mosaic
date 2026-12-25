@@ -164,6 +164,7 @@ A name is looked up in this order: a parameter, `let` or bound name, then a prop
 *What rules can set.* A rule whose condition uses a name from the table can only set properties of the root view, because the component's own code can't depend on the pointer. Other rules can also set properties of the component.
 
 #error-rule("style.condition")[A name of the table is used outside a condition, compared, or passed on.]
+#error-rule("style.own_name", severity: "warning")[`hovered`, `pressed` or `focused` in the condition of a rule is a parameter, a bound name or a member of the component, and not the name of the table.]
 #error-rule("style.rule_property")[A rule that depends on `hovered` or the like sets a property that isn't a universal argument or a property of a built-in view.]
 
 #example[`self.width` is the width of `Toolbar`, not that of the `Row`.

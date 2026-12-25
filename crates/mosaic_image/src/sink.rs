@@ -36,6 +36,22 @@ enum Stage {
 impl Sink {
     /// For a decoder that delivers `width` × `height` pixels.
     pub fn new(width: u32, height: u32, options: &Options, meta: Meta) -> Result<Sink, Error> {
+        let whole = |size: u32| u64::from(size) * 8;
+        Self::partly(
+            (width, height),
+            (whole(width), whole(height)),
+            options,
+            meta,
+        )
+    }
+
+    /// For one whose last column and row can be only partly inside the picture, which has the size `inside` in eighths.
+    pub fn partly(
+        (width, height): (u32, u32),
+        inside: (u64, u64),
+        options: &Options,
+        meta: Meta,
+    ) -> Result<Sink, Error> {
         let meta = if options.raw {
             Meta {
                 orientation: Orientation::default(),
@@ -55,7 +71,7 @@ impl Sink {
                 data: reserved(len)?,
             }
         } else {
-            Stage::Shrink(Box::new(Shrink::new((width, height), (w, h))?))
+            Stage::Shrink(Box::new(Shrink::new(width, inside, (w, h), 0..h)?))
         };
         Ok(Sink { meta, stage })
     }

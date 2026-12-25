@@ -81,6 +81,8 @@ component Charlie { consume alpha; "$alpha" }
 component Bravo { provide alpha = ‹2¦"b"› { Charlie() } }
 === watch.type
 component Alpha { state a = 1; state f: List<() -> int> = [() => 1]; watch «‹a¦f›» { print("a") }; "$a ${f.count}" }
+=== watch.never_starts warning
+component Alpha { state n = 0; Button("$n", on click => n = 0); watch «n ‹>¦<› 5» { while n ‹>¦<› 5 { n += 1 } } }
 === watch.stops_itself warning
 component Alpha { consume clock; state a = 1; state b = 1; watch a { «‹b¦a› += 1»; await clock.sleep(1s) }; "$a $b" }
 === component.semantics
@@ -140,6 +142,8 @@ template «‹Bravo¦Alpha›» for Row { set gap = space.sm }
 Row(when ‹hovered¦hovered == true› { set opacity = 50% }) { "alpha" }
 === style.condition view
 Row(opacity: ‹50%¦if hovered { 50% } else { 100% }›) { "alpha" }
+=== style.own_name warning
+component Alpha { state ‹alpha¦hovered› = false; Row(when «hovered» { set opacity = 50% }, on click => ‹alpha¦hovered› = true) { "alpha" } }
 === style.rule_property
 component Alpha { property a: int = 1; "$a" }
 component Bravo { Alpha(when hovered { set ‹opacity = 50%¦a = 2› }) }

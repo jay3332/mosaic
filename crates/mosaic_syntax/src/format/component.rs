@@ -74,8 +74,7 @@ impl<'a> Walker<'a> {
                 if self.next() == T::Needs {
                     self.needs(needs);
                 }
-                self.space();
-                self.block(body);
+                self.arrow_or_block(body, body.is_bare());
             }
             MemberKind::Mount { needs, body } => {
                 self.tok(T::Mount);

@@ -1,0 +1,142 @@
+//! What there is to do at the chosen destination.
+
+import activity_picture.{ActivityPicture}
+import itinerary.{itinerary}
+import languages.{texts}
+import models.{Activity, Trouble}
+import pieces.{BackButton, Loaded, Margins, Page, TopLine}
+import places.{go}
+import trips.{trips}
+
+export component Activities {
+  consume itinerary, router, texts, trips
+  async computed activities = load(itinerary.plan.destination)
+  /// In the order in which they were chosen.
+  state chosen = itinerary.plan.activities
+
+  func confirm() {
+    itinerary.choose(chosen)
+    go(.book)
+  }
+
+  Page(
+    bar: Box(width: .fill) {
+      // Nothing can be confirmed before there is something to choose from, not even what was chosen earlier
+      if activities.value != none { BottomBar(chosen.count, on confirm => confirm()) }
+    },
+  ) {
+    Margins {
+      TopLine {
+        BackButton(to: .results)
+        Heading(texts.activities, level: 1, font: font.title, fill: true)
+      }
+      Loaded(
+        activities.value,
+        failed: activities is .failed,
+        trouble: texts.error_loading_activities,
+        way_out: texts.try_again,
+        on leave => activities.reload(),
+        view: all => Column(width: .fill, gap: space.xxl) {
+          for (title, daytime) in [(texts.daytime, true), (texts.evening, false)] key daytime {
+            let part = all.filter(a => a.time_of_day.is_daytime == daytime)
+            if !part.is_empty {
+              Part(title, activities: part, chosen: chosen, on toggle(ref) => chosen = toggled(chosen, ref))
+            }
+          }
+        },
+      )
+    }
+  }
+}
+
+/// Without a destination there is nothing to load, for example after a reload of the page.
+async func load(destination: string?) -> Result<List<Activity>, Trouble> needs { trips } {
+  let ref = destination else { return .error(Trouble("Destination not found")) }
+  return await trips.activities(ref)
+}
+
+/// Adds a ref at the end, or takes it out.
+func toggled(chosen: List<string>, ref: string) -> List<string> =
+  if ref in chosen { chosen.filter(r => r != ref) } else { chosen.concat([ref]) }
+
+component Part {
+  property title: string
+  property activities: List<Activity>
+  property chosen: List<string>
+  event toggle(ref: string)
+
+  Column(role: .group, label: title, gap: space.md) {
+    Heading(title, level: 2)
+    Grid(columns: .fit(min: 340px), gap: space.sm) {
+      for activity in activities key activity.ref {
+        Entry(activity, chosen: activity.ref in chosen, on toggle => toggle(activity.ref))
+      }
+    }
+  }
+}
+
+component Entry {
+  property activity: Activity
+  property chosen: bool
+  event toggle()
+  consume texts
+
+  Row(
+    role: .checkbox,
+    label: "${activity.name}, ${texts.time_of_day(activity.time_of_day)}",
+    checked: chosen,
+    gap: space.lg,
+    pad: space.sm,
+    pad_end: space.lg,
+    radius: radius.xl,
+    cursor: .pointer,
+    animate: motion.quick,
+    when hovered { set background = color.hover },
+    on click => toggle(),
+  ) {
+    ActivityPicture(activity.name)
+    Column(fill: true, gap: space.xxs) {
+      Text(texts.time_of_day(activity.time_of_day).upper(), font: font.above, color: color.text_muted)
+      Text(activity.name, max_lines: 2, overflow: .ellipsis)
+    }
+    CheckMark(chosen)
+  }
+}
+
+/// Round, unlike the checkbox of the library. What it says to screen readers is said by the entry around it.
+component CheckMark {
+  property on_it: bool
+  Box(
+    size: 24px,
+    radius: radius.full,
+    align: .center,
+    hidden: true,
+    border: if on_it { color.accent } else { color.line_strong },
+    background: if on_it { color.accent } else { .clear },
+    color: color.on_accent,
+    animate: motion.quick,
+  ) {
+    if on_it { Icon(.check, size: 16px, enter: Transition(scale: 0.4)) }
+  }
+}
+
+component BottomBar {
+  property count: int
+  event confirm()
+  consume texts
+
+  Column(width: .fill, align: .center, border_top: color.line, background: color.surface_raised) {
+    Margins(pad_y: space.lg) {
+      Row {
+        Text(texts.selected(count), fill: true, live: .polite)
+        Button(use Primary, use Large, disabled: count == 0, on click => confirm()) { texts.confirm }
+      }
+    }
+  }
+}
+
+test "a second press takes an activity out again" {
+  let chosen = toggled(toggled([], "b"), "a")
+  expect chosen == ["b", "a"]
+  expect toggled(chosen, "b") == ["a"]
+}

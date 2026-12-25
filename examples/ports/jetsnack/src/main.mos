@@ -1,0 +1,17 @@
+// Translated from Jetsnack, `ui/{MainActivity,JetsnackApp}.kt`, and changed.
+// Copyright 2020-2025 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Nibble, a shop for snacks.
+
+import home.{Shell}
+import theme.{Nibble}
+
+app NibbleShop {
+  id = "com.example.nibble"
+  title = "Nibble"
+  theme = Nibble
+
+  route "/*rest" => Shell()
+
+  window Main(width: 420px, height: 860px, min_width: 320px) { Router() }
+}

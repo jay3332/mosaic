@@ -84,7 +84,7 @@ fn definitions() {
         "repeated",
         K::Func,
         "func repeated(times: int) -> string",
-        "text.mos:49",
+        "text.mos:54",
     );
     is("[Track(", "Track", K::Struct, "struct Track", "model.mos:1");
     is(

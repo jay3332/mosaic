@@ -8,6 +8,7 @@ use super::call::unit_word;
 use super::infer::Given;
 use super::{Body, Want};
 use crate::decl::Def;
+use crate::text::in_text;
 
 impl<'a> Body<'_, 'a> {
     pub(super) fn call_type_name(
@@ -87,14 +88,7 @@ impl<'a> Body<'_, 'a> {
                 if let [arg] = given.args
                     && let Some(parens) = given.parens
                 {
-                    let value = self.c.text(arg.span).to_string();
-                    let plain = value.chars().all(|c| c.is_alphanumeric() || c == '_')
-                        && value.starts_with(|c: char| c.is_lowercase());
-                    let new = if plain {
-                        format!("\"${value}\"")
-                    } else {
-                        format!("\"${{{value}}}\"")
-                    };
+                    let new = in_text(self.c.text(arg.span));
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
                         "use an interpolation",
@@ -257,13 +251,11 @@ impl<'a> Body<'_, 'a> {
                         format!("{object}.round()"),
                     );
             }
-            (Ty::Int(_), Ty::Float) => {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    "take the nearest `float`",
-                    whole,
-                    format!("{object}.to_float()"),
-                );
+            (Ty::Int(_) | Ty::Float, Ty::Float | Ty::Float32) => {
+                if let Some(new) = self.as_float(value.ty, ty, arg.span) {
+                    let title = format!("take the nearest `{to}`");
+                    diagnostic = diagnostic.fix(FixStatus::Likely, title, whole, new);
+                }
             }
             (Ty::Float | Ty::Float32 | Ty::Int(_), Ty::Int(_)) => {
                 if let Some(new) = self.fallible(value.ty, ty, arg.span) {
@@ -273,7 +265,7 @@ impl<'a> Body<'_, 'a> {
                     diagnostic = or_zero(diagnostic, new, whole, needs_value);
                 }
             }
-            (Ty::Dim(_), Ty::Float | Ty::Int(_)) => {
+            (Ty::Dim(_), Ty::Float | Ty::Float32 | Ty::Int(_)) => {
                 let unit = unit_word(value.ty);
                 diagnostic = Diagnostic::error(
                     "type.conversion",
@@ -287,7 +279,10 @@ impl<'a> Body<'_, 'a> {
                         unit.trim_start_matches('1')
                     ),
                     whole,
-                    format!("{object} / {unit}"),
+                    match ty {
+                        TypeTable::FLOAT32 => format!("({object} / {unit}).to_float32()"),
+                        _ => format!("{object} / {unit}"),
+                    },
                 );
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => {

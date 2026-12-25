@@ -1,0 +1,160 @@
+//! Addresses of files and of pages on the web.
+
+/// `https:`, `mailto:` and the like at the start.
+export func has_scheme(url: string) -> bool {
+  let end = url.index_of(":") ?? 0
+  return end >= 2
+    && end <= 32
+    && url.chars()[0].is_letter()
+    && url
+      .slice(0, end)
+      .chars()
+      .all(c => c < '\u{80}' && (c.is_letter() || c.is_digit()) || "+.-".contains("$c"))
+}
+
+export func is_web(url: string) -> bool = url.starts_with("https://") || url.starts_with("http://")
+
+/// Where a link in a document leads. `base` is the folder of the document, or its address up to the last `/`.
+export func resolved_address(url: string, base: string) -> string {
+  if has_scheme(url) || base == "" && !url.starts_with(".") { return url }
+  let host = host_of(base)
+  if url.starts_with("//") && host != "" { return base.slice(0, (base.index_of(":") ?? 0) + 1) + url }
+  if url.starts_with("/") { return host + url }
+  var folders = base.slice(host.count).split("/").filter(f => f != "")
+  let parts = url.split("/")
+  for (i, part) in parts.enumerated() {
+    if part == ".." {
+      if folders.is_empty { return url }
+      folders.pop()
+    } else if part != "." && (part != "" || i == parts.count - 1) {
+      folders.push(part)
+    }
+  }
+  let is_absolute = host != "" || base.starts_with("/")
+  return "$host${if is_absolute { "/" } else { "" }}${folders.join("/")}"
+}
+
+/// `my notes.md` for `my%20notes.md`: links are written like this, and files are not. A `%` without two digits stays.
+export func without_percent(path: string) -> string {
+  if !path.contains("%") { return path }
+  let digit = (c: char?) => "0123456789abcdef".index_of("${c ?? ' '}".lower())
+  let chars = path.chars()
+  var bytes: Bytes = []
+  var at = 0
+  while at < chars.count {
+    if chars[at] == '%', let high = digit(chars.get(at + 1)), let low = digit(chars.get(at + 2)) {
+      bytes.push(uint8.clamped(high * 16 + low))
+      at += 3
+    } else {
+      bytes = bytes.concat("${chars[at]}".to_bytes())
+      at += 1
+    }
+  }
+  return string.from_bytes(bytes) ?? path
+}
+
+/// `https://example.com` of a whole address, and nothing for a file.
+export func host_of(url: string) -> string {
+  if !is_web(url) { return "" }
+  let start = (url.index_of("//") ?? 0) + 2
+  return url.slice(0, url.index_of("/", from: start) ?? url.count)
+}
+
+/// What stands for a whole address where there is little room: `owner/name#12` for something on GitHub, or the host.
+export func short_address(url: string) -> string {
+  let host = host_of(url)
+  let rest = url.slice(host.count + 1).split("#")
+  let parts = rest[0].split("/")
+  let mark = rest.get(1) ?? ""
+  if host.ends_with("://github.com") && parts.count >= 4 && rest.count <= 2 {
+    let name = "${parts[0]}/${parts[1]}"
+    let is_pull = parts[2] == "pull" || parts[2] == "pulls"
+    if parts.count == 4
+        && ["issue", "issues", "pull", "pulls", "discussion", "discussions"].contains(parts[2]) {
+      let note = if mark.starts_with("pullrequestreview-") {
+        " (review)"
+      } else if mark != "" {
+        " (comment)"
+      } else {
+        ""
+      }
+      if int.parse(parts[3]) != none { return "$name#${parts[3]}$note" }
+    }
+    let commit = if parts[2] == "commit" {
+      parts[3]
+    } else if is_pull && parts.get(4) == "commits" {
+      parts.get(5) ?? ""
+    } else {
+      ""
+    }
+    if commit.count >= 7 { return "$name@${commit.slice(0, 7)}" }
+  }
+  return host.slice((host.index_of("//") ?? -2) + 2).split(":")[0]
+}
+
+/// Everything up to the last `/`, with it.
+export func folder_of(path: string) -> string = path.slice(0, path.count - name_of(path).count)
+
+export func name_of(path: string) -> string = path.split("/").last ?? ""
+
+/// `.md` for `notes/a.md`. Nothing for a name without a dot, and all of it for `.env`.
+export func extension_of(path: string) -> string {
+  let name = name_of(path)
+  let parts = name.split(".")
+  return if parts.count < 2 { "" } else { ".${parts[parts.count - 1]}" }
+}
+
+test "where a link leads" {
+  let from = (base: string) => (url: string) => resolved_address(url, base: base)
+  let web = from("https://a.b/c/d/")
+  expect web("https://x.y/z") == "https://x.y/z"
+  expect web("mailto:a@b.c") == "mailto:a@b.c"
+  expect web("e/f.md") == "https://a.b/c/d/e/f.md"
+  expect web("../e") == "https://a.b/c/e"
+  expect web("./e/") == "https://a.b/c/d/e/"
+  expect web("/e") == "https://a.b/e"
+  expect web("//x.y") == "https://x.y"
+  let file = from("docs/")
+  expect file("a.md") == "docs/a.md"
+  expect file("../a.md") == "a.md"
+  expect file("../../a.md") == "../../a.md"
+  expect file("/a.md") == "/a.md"
+  expect from("/home/")("a.md") == "/home/a.md"
+  expect from("")("./a.md") == "a.md"
+  expect from("")("a.md#b") == "a.md#b"
+}
+
+test "links to files with spaces and other letters" {
+  expect without_percent("my%20notes.md") == "my notes.md"
+  expect without_percent("%C3%9Cbersicht %e6%bc%a2.md") == "Übersicht 漢.md"
+  expect without_percent("50%.md") == "50%.md" && without_percent("%zz%4") == "%zz%4"
+  // These bytes are no text.
+  expect without_percent("%ff.md") == "%ff.md"
+}
+
+test "parts of a path" {
+  expect folder_of("a/b/c.md") == "a/b/"
+  expect folder_of("c.md") == ""
+  expect name_of("a/b/c.md") == "c.md"
+  expect extension_of("a.b/c") == ""
+  expect extension_of("a/c.tar.gz") == ".gz"
+  expect extension_of(".env") == ".env"
+  expect host_of("https://a.b/c") == "https://a.b"
+  expect host_of("a/b") == ""
+}
+
+test "short addresses" {
+  let start = "https://github.com/owner/repo"
+  for kind in ["issue", "issues", "pull", "pulls", "discussions"] {
+    expect short_address("$start/$kind/123") == "owner/repo#123"
+  }
+  expect short_address("$start/issues/123#issuecomment-456") == "owner/repo#123 (comment)"
+  expect short_address("$start/pull/123#discussion_r456") == "owner/repo#123 (comment)"
+  expect short_address("$start/pull/123#pullrequestreview-456") == "owner/repo#123 (review)"
+  expect short_address("$start/discussions/123#discussioncomment-456") == "owner/repo#123 (comment)"
+  expect short_address("$start/commit/abcdefghijk#files") == "owner/repo@abcdefg"
+  expect short_address("$start/pull/123/commits/abcdefghijk") == "owner/repo@abcdefg"
+  expect short_address("$start/issues/new") == "github.com"
+  expect short_address("https://a.b:80/c") == "a.b"
+  expect short_address("a/b") == ""
+}

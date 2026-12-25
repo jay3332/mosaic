@@ -13,6 +13,9 @@ export extend string {
   /// What people see as single characters: `"👩‍👩‍👧é".graphemes()` has two items.
   intrinsic func graphemes() -> List<string>
   /// Characters from `start` up to but not including `end`. Positions outside the text are moved to its ends.
+  ///
+  /// It copies them, and has to count from the beginning when there is a character outside of ASCII. To go through a long
+  /// text, take its `chars()` once. To look for something at one place, use `has`.
   intrinsic func slice(start: int, end: int = 2147483647) -> string
   /// Position of the first `part`, at or after `from`.
   intrinsic func index_of(part: string, from: int = 0) -> int?
@@ -33,8 +36,10 @@ export extend string {
 
   /// True when `part` appears in it.
   func contains(part: string) -> bool = index_of(part) != none
+  /// True when `part` stands at the position `at`: `"a//b".has("//", at: 1)`.
+  func has(part: string, at: int) -> bool = at >= 0 && slice(at, saturating_add(at, part.count)) == part
   /// True when it begins with `part`.
-  func starts_with(part: string) -> bool = slice(0, part.count) == part
+  func starts_with(part: string) -> bool = has(part, at: 0)
   /// True when it ends with `part`.
   func ends_with(part: string) -> bool = count >= part.count && slice(count - part.count) == part
   /// Without `part` at the start, when it is there.

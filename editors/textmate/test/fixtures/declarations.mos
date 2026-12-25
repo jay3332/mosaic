@@ -41,6 +41,9 @@ export func pick<T>(
   match load {
     case .idle | .failed(_) => none
     case Load.ready(items) if items.count > 3 => items[0]
+    case file(name, data) if name.contains(".txt") => data
+    case (.get, "tags", named("Ana")) => items
+    case letter('+') => items
     case 1..9 { spawn work() }
   }
   defer close(count)

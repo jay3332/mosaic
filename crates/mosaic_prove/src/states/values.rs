@@ -78,7 +78,20 @@ impl Machine<'_> {
             let parts = parts.map(|(part, ty)| m.fixed_to(model, part, *ty, depth - 1));
             parts.collect::<Vec<_>>()
         };
-        match self.settle(value) {
+        let value = self.settle(value);
+        // The solver has nothing to say about what something asked for only now.
+        let is_known = match &value {
+            Value::Bool(holds) => model.knows_all_of(holds),
+            Value::Num(term) => model.knows(term),
+            Value::Cases(cases) => cases.iter().all(|case| model.knows_all_of(&case.when)),
+            Value::List(List::Unknown(list)) => model.knows(&list.count),
+            Value::Either(both) => model.knows_all_of(&both.when),
+            _ => true,
+        };
+        if !is_known {
+            return least(program, ty, depth);
+        }
+        match value {
             Value::Void => Fixed::Void,
             Value::Bool(holds) => Fixed::Truth(model.holds(&holds)),
             Value::Num(term) => Fixed::Number(model.eval(&term)),
@@ -102,7 +115,10 @@ impl Machine<'_> {
                 let count = model.eval(&list.count).to_i64().unwrap_or(0);
                 let known: Vec<(Rational, Value)> = {
                     let items = list.items.borrow();
-                    let known = items.iter().map(|(at, item)| (model.eval(at), item.clone()));
+                    let known = items
+                        .iter()
+                        .filter(|(at, _)| model.knows(at))
+                        .map(|(at, item)| (model.eval(at), item.clone()));
                     known.collect()
                 };
                 let items = (0..count.min(LONGEST)).map(|index| {
@@ -179,7 +195,12 @@ pub(super) fn least(program: &Program, ty: TyId, depth: usize) -> Fixed {
     if depth == 0 {
         return Fixed::Other;
     }
-    let all = |types: Vec<TyId>| types.iter().map(|ty| least(program, *ty, depth - 1)).collect();
+    let all = |types: Vec<TyId>| {
+        types
+            .iter()
+            .map(|ty| least(program, *ty, depth - 1))
+            .collect()
+    };
     let base = base_of(program, ty);
     match base {
         Ty::Void | Ty::Never => Fixed::Void,
@@ -204,7 +225,9 @@ impl Fixed {
         let base = base_of(program, ty);
         let all = |parts: &[Self], types: Vec<TyId>| -> Option<Vec<V>> {
             let parts = parts.iter().zip(types);
-            parts.map(|(part, ty)| part.to_interp(program, ty)).collect()
+            parts
+                .map(|(part, ty)| part.to_interp(program, ty))
+                .collect()
         };
         Some(match (self, base) {
             (Self::Void, _) => V::Void,
@@ -256,7 +279,9 @@ impl Fixed {
         let base = base_of(program, ty);
         let all = |parts: &[V], types: Vec<TyId>| -> Vec<Self> {
             let parts = parts.iter().zip(types);
-            parts.map(|(part, ty)| Self::from_interp(program, ty, part)).collect()
+            parts
+                .map(|(part, ty)| Self::from_interp(program, ty, part))
+                .collect()
         };
         if let Ty::Optional(item) = base {
             return match value.clone().into_option() {
@@ -276,17 +301,25 @@ impl Fixed {
             V::Char(value) => Self::Number(i64::from(*value as u32).into()),
             V::Color(value) => Self::Number(i64::from(*value).into()),
             V::Str(text) => Self::Text(text.to_string()),
-            V::Enum(tag, parts) => {
-                Self::Case(*tag, all(parts, types_of_case(program, base, *tag)))
-            }
+            V::Enum(tag, parts) => Self::Case(*tag, all(parts, types_of_case(program, base, *tag))),
             V::Struct(parts) => Self::Parts(all(parts, types_of_parts(program, base))),
             V::List(items) => {
                 let item = item_of(base).unwrap_or(ty);
-                Self::List(items.iter().map(|v| Self::from_interp(program, item, &v)).collect())
+                Self::List(
+                    items
+                        .iter()
+                        .map(|v| Self::from_interp(program, item, &v))
+                        .collect(),
+                )
             }
             V::Set(items) => {
                 let item = item_of(base).unwrap_or(ty);
-                Self::List(items.iter().map(|v| Self::from_interp(program, item, v)).collect())
+                Self::List(
+                    items
+                        .iter()
+                        .map(|v| Self::from_interp(program, item, v))
+                        .collect(),
+                )
             }
             V::Map(entries) => {
                 let Ty::Map(key, item) = base else {
@@ -356,9 +389,9 @@ impl Fixed {
             (Self::Number(value), _) => Shown::Number(value.to_f64(), None),
             (Self::Text(text), _) => Shown::Text(text.clone()),
             (Self::Case(0, _), Ty::Optional(_)) => Shown::Case("none".into(), Vec::new()),
-            (Self::Case(_, parts), Ty::Optional(item)) => {
-                parts.first().map_or(Shown::Nothing, |part| part.shown(program, *item))
-            }
+            (Self::Case(_, parts), Ty::Optional(item)) => parts
+                .first()
+                .map_or(Shown::Nothing, |part| part.shown(program, *item)),
             (Self::Case(tag, parts), Ty::Enum(id, _)) => {
                 let name = program.enums[*id].cases[*tag as usize].name.to_string();
                 Shown::Case(name, all(parts, types_of_case(program, base, *tag)))

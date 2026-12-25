@@ -156,7 +156,6 @@ impl Client {
         let (server_in, to) = pipe().expect("a pipe");
         let (from, server_out) = pipe().expect("a pipe");
         let server = thread::Builder::new()
-            .stack_size(64 << 20)
             .spawn(move || mosaic_lsp::serve(BufReader::new(server_in), server_out))
             .expect("a thread");
         let (send, receive) = channel();
@@ -291,13 +290,6 @@ impl Client {
             "text" => text,
         };
         self.notify("textDocument/didOpen", obj! { "textDocument" => document });
-    }
-
-    /// Opens a text with a cursor in it. Gives the text without it, and where it is.
-    pub fn open_at(&mut self, uri: &str, text: &str) -> (String, Json) {
-        let (text, at) = cursor(text);
-        self.open(uri, &text);
-        (text, at)
     }
 
     /// Tells about changes: `None` for everything, or a range.

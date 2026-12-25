@@ -1,9 +1,10 @@
 //! What is known about functions before any of them is written: which can call themselves, which can stop the program, how each takes its
 //! parameters, and which are used as values.
 
-use std::collections::HashMap;
+use crate::maps::HashMap;
 
 use crate::known::Known;
+use crate::parallel::for_each;
 use mosaic_base::{BitSet, Idx, IndexVec};
 use mosaic_ir::uses::{Body, Calls, Uses};
 use mosaic_ir::visit::{Visitor, read};
@@ -183,24 +184,21 @@ impl Analysis {
             }
             scan.sites
         };
-        let funcs: IndexVec<FuncId, Sites> = program
-            .funcs
-            .iter()
-            .map(|f| {
-                scan(if let FuncBody::Expr(e) = &f.body {
-                    Some(e)
-                } else {
-                    None
-                })
+        let funcs: IndexVec<FuncId, Sites> = for_each(program.funcs.len(), 512, |i| {
+            scan(match &program.funcs[FuncId::new(i)].body {
+                FuncBody::Expr(e) => Some(e),
+                _ => None,
             })
-            .collect();
+        })
+        .into_iter()
+        .collect();
         let globals: IndexVec<GlobalId, Sites> = program
             .globals
             .iter()
             .map(|g| scan(Some(&g.value.expr)))
             .collect();
 
-        let mut values = HashMap::new();
+        let mut values = HashMap::default();
         let mut called: IndexVec<FuncId, bool> = program.funcs.iter().map(|_| false).collect();
         let mut others = Sites::default();
         let mut rest = Scan {
@@ -313,7 +311,7 @@ fn edges(
     globals: &IndexVec<GlobalId, Sites>,
     values: &HashMap<FuncId, TyId>,
 ) -> Vec<Vec<usize>> {
-    let mut of_type: HashMap<TyId, Vec<usize>> = HashMap::new();
+    let mut of_type: HashMap<TyId, Vec<usize>> = HashMap::default();
     for (func, ty) in values {
         of_type
             .entry(layouts.base(*ty))

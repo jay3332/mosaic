@@ -1,0 +1,71 @@
+//! Signing in.
+
+import api.{Login}
+import languages.{texts}
+import pieces.{Margins}
+import scenery.{Picture, Scene, scene_of_continent}
+import session.{session}
+
+export component LoginScreen {
+  consume session, texts, toasts
+  // The original fills the form in as well, because there is only one account.
+  state email = "email@example.com"
+  state password = "password"
+  state busy = false
+
+  /// The gate leads on to the first screen as soon as somebody is signed in.
+  async func login() {
+    if busy { return }
+    busy = true
+    let result = await session.login(Login(email, password: password))
+    busy = false
+    if result is .error {
+      toasts.show(texts.error_login, tone: .danger, action: texts.try_again, run: () => login())
+    }
+  }
+
+  let fields = Column(width: .fill, max_width: 380px, gap: space.lg, role: .form, label: texts.login) {
+    TextField(label: texts.email, value: bind email, input: .email, on submit => login())
+    TextField(label: texts.password, value: bind password, input: .password, on submit => login())
+    Button(use Primary, use Large, busy: busy, on click => login()) { texts.login }
+  }
+
+  Row(width: .fill, height: .fill) {
+    if self.width >= 840px {
+      Box(fill: true, height: .fill, align: .center, clip: true, background: evening) { TiltedCards() }
+      Box(fill: true, align: .center) {
+        Box(pad: space.xxl, width: .fill, align: .center) { fields }
+      }
+    } else {
+      Scroll(width: .fill, height: .fill) {
+        Column(gap: space.xxl, pad_bottom: space.xxl) {
+          Box(align: .center, pad_y: space.xxl, clip: true, background: evening) { TiltedCards() }
+          Margins { fields }
+        }
+      }
+    }
+  }
+}
+
+/// Behind the cards, in light and in dark.
+const evening = gradient([#1b1033, #4b2470], angle: 160deg)
+
+/// Three places like photographs on a table. The one in the middle has the name of the app.
+component TiltedCards {
+  Box(role: .image, label: "Fernweh", width: 340px, height: 260px, align: .center) {
+    Photo(scene_of_continent("Asia"), rotate: -8deg, offset_x: -96px)
+    Photo(scene_of_continent("Africa"), rotate: 8deg, offset_x: 96px)
+    Photo(scene_of_continent("North America"), scale: 1.08)
+    Column(align: .center, gap: space.xs, color: raw #ffffff, offset_y: 52px) {
+      Icon(.compass, size: 36px)
+      Text("Fernweh", font: font.title.with(size: 26px, line: 32px))
+    }
+  }
+}
+
+component Photo {
+  property scene: Scene
+  Box(width: 150px, height: 220px, radius: radius.xl, clip: true, shadow: shadow.lg) {
+    Picture(scene, width: .fill, height: .fill)
+  }
+}
