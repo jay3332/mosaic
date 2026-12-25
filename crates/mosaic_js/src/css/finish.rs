@@ -644,7 +644,11 @@ impl Page<'_, '_, '_> {
             }
         }
         out.rule("body", &named(&defaults.body));
-        if self.css.options.can_mirror && has(DIRECTION) {
+        let in_tokens = names.others().into_iter().any(|(_, number)| {
+            matches!(self.symbols.get(number), Symbol::Token(texts, _)
+                if texts.iter().any(|text| text.contains(DIRECTION)))
+        });
+        if self.css.options.can_mirror && (in_tokens || has(DIRECTION)) {
             out.rule("[dir=rtl]", &[("--dir".into(), "-1".into())]);
             out.rule("[dir=rtl] [dir=ltr]", &[("--dir".into(), "1".into())]);
         }

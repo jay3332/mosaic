@@ -149,10 +149,12 @@ pub(crate) fn most_columns(e: &Expr) -> Option<i64> {
     Some(int(e)).filter(|n| (1..NO_LIMIT).contains(n))
 }
 
-/// The rows of a grid as `grid-template-rows`. `None` if there are none.
-pub(crate) fn rows(e: &Expr) -> Option<String> {
-    let list = listed(e)?;
-    (!list.is_empty()).then(|| list_of(list))
+/// The rows of a grid as `grid-template-rows`.
+pub(crate) fn rows(e: &Expr) -> String {
+    match listed(e) {
+        None | Some([]) => "none".into(),
+        Some(list) => list_of(list),
+    }
 }
 
 /// The sizes of columns or rows.
@@ -651,8 +653,8 @@ pub(super) mod tests {
         ]);
         let text = "200px max-content minmax(0,2fr)";
         assert_eq!(columns(&sizes), (text.into(), 3));
-        assert_eq!(rows(&sizes).as_deref(), Some(text));
-        assert_eq!(rows(&of(vec![])), None);
+        assert_eq!(rows(&sizes), text);
+        assert_eq!(rows(&of(vec![])), "none");
         assert!(rows_fill(&sizes) && !rows_fill(&of(vec![variant(1, vec![])])));
     }
 }
