@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::const_intrinsics::{
-    parse_color, parse_date, parse_instant, parse_int, parse_time, parse_whole,
+    parse_color, parse_date, parse_float, parse_instant, parse_int, parse_time, parse_whole,
 };
 use mosaic_ir::json::{JsonCase, JsonForm, JsonForms};
 use mosaic_ir::{
@@ -155,11 +155,18 @@ impl Reader<'_, '_, '_, '_> {
     fn expected<T>(&mut self, wanted: &str, data: &Data<'_>, subject: Subject<'_>) -> Read<T> {
         let found = match (&data.kind, self.format) {
             (Kind::Object(_), Format::Toml) => "a table",
+            (Kind::Object(_), Format::Head) => "a group of names",
+            (Kind::Null, Format::Head) => {
+                let message = format!("{subject} has to be {wanted}, and nothing stands here");
+                return self.wrong(data.span, message);
+            }
             (kind, _) => kind.name(),
         };
         let wanted = match (wanted, self.format) {
             ("an object", Format::Toml) => "a table",
+            ("an object", Format::Head) => "a group of names",
             ("a text or an object", Format::Toml) => "a text or a table",
+            ("a text or an object", Format::Head) => "a text or a group of names",
             _ => wanted,
         };
         self.wrong(
@@ -192,6 +199,9 @@ impl Reader<'_, '_, '_, '_> {
         match self.kind(ty) {
             Ty::Bool => match data.kind {
                 Kind::Bool(value) => Ok(self.constant(Const::Bool(value), ty)),
+                Kind::Plain(ref word) if matches!(&**word, "true" | "false") => {
+                    Ok(self.constant(Const::Bool(word == "true"), ty))
+                }
                 _ => self.expected("`true` or `false`", data, subject),
             },
             Ty::Int(int) => self.int(data, int, ty, subject),
@@ -267,7 +277,7 @@ impl Reader<'_, '_, '_, '_> {
             }
             Kind::Bool(_) => JsonCase::Bool,
             Kind::Number(_) => JsonCase::Number,
-            Kind::Text(_) | Kind::HalfText => JsonCase::Text,
+            Kind::Text(_) | Kind::HalfText | Kind::Plain(_) => JsonCase::Text,
             Kind::List(_) => JsonCase::List,
             Kind::Object(_) => JsonCase::Object,
         } as u32;
@@ -302,8 +312,10 @@ impl Reader<'_, '_, '_, '_> {
     }
 
     fn int(&mut self, data: &Data<'_>, int: IntTy, ty: TyId, subject: Subject<'_>) -> Read {
-        let Kind::Number(written) = &data.kind else {
-            return self.expected("a number", data, subject);
+        let written = match &data.kind {
+            Kind::Number(written) => written,
+            Kind::Plain(written) if parse_float(written).is_some() => written,
+            _ => return self.expected("a number", data, subject),
         };
         let (least, greatest) = int.range();
         match parse_whole(written).filter(|value| (least..=greatest).contains(value)) {
@@ -319,7 +331,11 @@ impl Reader<'_, '_, '_, '_> {
     fn float(&mut self, data: &Data<'_>, subject: Subject<'_>) -> Read<f64> {
         match &data.kind {
             Kind::Number(number) => Ok(number.parse().unwrap_or(f64::NAN)),
-            Kind::Null => Ok(f64::NAN),
+            Kind::Null if self.format != Format::Head => Ok(f64::NAN),
+            Kind::Plain(number) => match parse_float(number) {
+                Some(number) => Ok(number),
+                None => self.expected("a number", data, subject),
+            },
             _ => self.expected("a number", data, subject),
         }
     }
@@ -327,7 +343,7 @@ impl Reader<'_, '_, '_, '_> {
     /// The characters of a text.
     fn string<'d>(&mut self, data: &'d Data<'_>, subject: Subject<'_>) -> Read<&'d str> {
         match &data.kind {
-            Kind::Text(text) => Ok(text),
+            Kind::Text(text) | Kind::Plain(text) => Ok(text),
             Kind::HalfText => self.wrong(data.span, "the text has half of a character in it"),
             _ => self.expected("a text", data, subject),
         }
@@ -562,17 +578,26 @@ impl Reader<'_, '_, '_, '_> {
         let mut values = Vec::with_capacity(fields.len());
         let mut missing: Vec<&str> = Vec::new();
         for (at, (name, ty)) in fields.iter().enumerate() {
+            // Nothing behind a name in the head of a text is as good as no name.
+            let is_empty = |data: &Data<'_>| self.format == Format::Head && data.kind == Kind::Null;
+            let read = |reader: &mut Self, data| {
+                let value = reader.value(data, *ty, Subject::Named(name), depth + 1);
+                value.ok()
+            };
             let value = match found[at] {
-                Some(data) => self.value(data, *ty, Subject::Named(name), depth + 1).ok(),
-                None => match default(self, at, *ty) {
+                Some(data) if !is_empty(data) => read(self, data),
+                empty => match default(self, at, *ty) {
                     Some(value) => Some(value),
                     None if matches!(self.body.c.kind(*ty), Ty::Optional(_)) => {
                         Some(self.make(ExprKind::None, *ty))
                     }
-                    None => {
-                        missing.push(name);
-                        None
-                    }
+                    None => empty.map_or_else(
+                        || {
+                            missing.push(name);
+                            None
+                        },
+                        |data| read(self, data),
+                    ),
                 },
             };
             is_right &= value.is_some();
@@ -621,7 +646,7 @@ impl Reader<'_, '_, '_, '_> {
     fn written_name(&self, name: &str) -> String {
         match self.format {
             Format::Json => format!("{name:?}"),
-            Format::Toml => name.to_owned(),
+            Format::Toml | Format::Head => name.to_owned(),
         }
     }
 
@@ -642,7 +667,10 @@ impl Reader<'_, '_, '_, '_> {
                 FixStatus::Likely,
                 format!("write `{better}`"),
                 span,
-                format!("{better:?}"),
+                match self.format {
+                    Format::Head => better.to_owned(),
+                    Format::Json | Format::Toml => format!("{better:?}"),
+                },
             ),
             None => problem.note(format!(
                 "the cases are {}",
@@ -663,7 +691,7 @@ impl Reader<'_, '_, '_, '_> {
         depth: usize,
     ) -> Read {
         let entries = match &data.kind {
-            Kind::Text(name) => {
+            Kind::Text(name) | Kind::Plain(name) => {
                 let case = self.case(id, name, data.span)?;
                 if !self.payload(id, case, args).is_empty() {
                     let message = format!("`{name}` needs values");

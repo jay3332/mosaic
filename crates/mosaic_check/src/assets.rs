@@ -2,6 +2,7 @@
 //! while compiling.
 
 pub(crate) mod data;
+pub(crate) mod head;
 mod reading;
 #[cfg(test)]
 mod tests;
