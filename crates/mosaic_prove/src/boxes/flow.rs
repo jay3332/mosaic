@@ -15,7 +15,7 @@ use super::{
     tolerance,
     wants::{Place, Tall},
 };
-use crate::math::{Range, is_false};
+use crate::math::{Range, is_false, is_true};
 
 /// The most views that are followed one by one.
 const MOST: usize = 12;
@@ -111,8 +111,31 @@ impl Geometry {
         }
         if !parts {
             self.keep_order(id, &slots);
+            self.limit_lines(id, &height);
         }
         Lines { slots, height }
+    }
+
+    /// The lines are as high as one below the other at most, and as the highest view where all are on one line. Lined up baselines can need
+    /// more than that.
+    fn limit_lines(&mut self, id: NodeId, height: &Term) {
+        let mut baseline = Formula::FALSE;
+        for child in self.nodes_inside(id) {
+            baseline = baseline | self.place_y(child).is(|p| *p == Place::Baseline);
+        }
+        if is_true(&baseline) {
+            return;
+        }
+        let children = self.inside(id);
+        let style = self.style(id);
+        let line_gap = style.line_gap.or(&mut self.cx, style.gap.clone());
+        let all = self.sum_of(&children, What::OwnHeight) + self.gaps(&children, &line_gap);
+        self.cx.fact(&baseline | height.le(all));
+        let one = self.sum_of(&children, What::Held(true)) + self.gaps(&children, &style.gap);
+        let space = self.room_x(id);
+        let fits = self.cx.le(&one, &space);
+        let most = self.most_of(&children, What::OwnHeight);
+        self.cx.fact(baseline | !fits | height.le(most));
     }
 
     /// Of two views, the second one is further along the same line or on a later one.

@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::common::{Folder, MOSAIC};
 use super::emulator::Emulator;
 use super::picture::{self, DARK, LIGHT};
-use super::session::Session;
+use super::session::{PROMPT, Session};
 
 /// How a terminal looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,10 +75,18 @@ impl Play {
         let program = program.to_str().expect("the path is text");
         // Another one is good for looking at things while this one is changed.
         let mosaic = std::env::var("MOSAIC").unwrap_or(MOSAIC.to_owned());
-        let session = Session::start_with(&mosaic, &["run", program], size, true, |command| {
+        Self::start(&mosaic, &["run", program], kind, size, data)
+    }
+
+    /// Any program for a terminal, such as a compiled one.
+    pub fn start(command: &str, args: &[&str], kind: Kind, size: (u16, u16), data: Folder) -> Self {
+        let session = Session::start_with(command, args, size, true, |command| {
             let colors = if kind.bits == 24 { "truecolor" } else { "" };
             command.env("COLORTERM", colors);
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");
+            command.env("MOSAIC_RUN", "terminal");
+            // This is for the test, and a compiled program would do it by itself.
+            command.env_remove("MOSAIC_SCRIPT");
             if kind.bits == 4 {
                 command.env("TERM", "xterm-16color");
             }
@@ -203,6 +211,8 @@ impl Play {
     }
 
     pub fn resize(&mut self, size: (u16, u16)) {
+        // What the program has written before it knows of it can be for more room, for as long as the machine is busy.
+        self.session.terminal.is_changing = true;
         self.session.resize(size.0, size.1);
         self.rest(300);
     }
@@ -219,7 +229,7 @@ impl Play {
         picture::save(&name, self.screen(), &palette);
     }
 
-    /// Ends the program as people do, and looks whether the terminal is as it was. Gives what the program wrote after that.
+    /// Ends the program as people do, and looks whether the terminal is as it was. Gives what there is below the prompt then.
     #[track_caller]
     pub fn quit(self) -> String {
         self.finish().0
@@ -241,10 +251,12 @@ impl Play {
         let status = self.session.end();
         let text = self.screen().text();
         assert!(status.success(), "{status:?}\n{text}");
+        let after = text.strip_prefix(PROMPT);
+        let after = after.unwrap_or_else(|| panic!("what was there before is gone:\n{text}"));
         self.session.has_system_modes();
         let screen = self.screen();
         assert!(!screen.is_on_other_page() && screen.title == "sh");
-        (text, self.data)
+        (after.trim_start_matches('\n').to_owned(), self.data)
     }
 }
 

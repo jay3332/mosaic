@@ -9,6 +9,7 @@ use super::value::{Fx, Own, Val};
 use crate::analysis::target;
 use crate::context::Param;
 use crate::items::Item;
+use crate::services::is_test_service;
 use crate::types::layout::Repr;
 use crate::types::owners::address;
 
@@ -23,8 +24,16 @@ pub(crate) const fn want(param: Param) -> Want {
 impl<'p> Fun<'_, 'p> {
     /// `f(a, b)`
     pub(crate) fn call(&mut self, func: FuncId, args: &'p [Expr], e: &'p Expr) -> Val {
+        if args.len() > self.cx.program.funcs[func].params as usize {
+            return match self.call_of_value(func, args, None) {
+                Some((text, fx)) => self.called(text, e.ty, fx),
+                None => Val::constant("0", Own::Plain),
+            };
+        }
         match &self.cx.program.funcs[func].body {
-            FuncBody::Intrinsic(name) => return self.intrinsic(name.as_str(), args, e),
+            FuncBody::Intrinsic(name) if !is_test_service(name.as_str()) => {
+                return self.intrinsic(name.as_str(), args, e);
+            }
             FuncBody::Extern(library, index) => return self.call_extern(*library, *index, args, e),
             _ => {}
         }

@@ -111,20 +111,39 @@ impl<'a> Body<'_, 'a> {
     /// `value: bind done`. With the change that puts it there.
     fn meant_to_bind(&self, call: &Use<'a>, of: &Value<'a>, own: bool) -> Option<(Symbol, Edit)> {
         let meant = call.unbound()?.name;
+        let first: String = self.needed_texts(call, of, meant).collect();
         let word = self.bind_word(of.value.span);
         let text = &self.c.project.sources.file(word.file).text;
         let edit = match name_before(text, word, of.name) {
             Some(span) if !own => Edit {
                 span,
-                text: meant.as_str().into(),
+                text: format!("{first}{meant}"),
             },
             None if own => Edit {
                 span: word.at_start(),
-                text: format!("{meant}: "),
+                text: format!("{first}{meant}: "),
             },
             _ => return None,
         };
         Some((meant, edit))
+    }
+
+    /// `label: "…", ` for each text that a component needs, and that isn't given either when `of` is for `meant`.
+    fn needed_texts(
+        &self,
+        call: &Use<'a>,
+        of: &Value<'a>,
+        meant: Symbol,
+    ) -> impl Iterator<Item = String> {
+        let is_given = |name: Symbol| {
+            let mut given = call.own.iter();
+            given.any(|v| v.name == name && v.value.span != of.value.span)
+        };
+        let params = call.sig.sig.params.iter();
+        let needed = params.filter(move |p| {
+            !p.has_default && p.name != meant && p.ty == TypeTable::STR && !is_given(p.name)
+        });
+        needed.map(|p| format!("{}: \"…\", ", p.name))
     }
 
     /// Whether a `bind` was reported together with the property that it is for.
@@ -394,19 +413,30 @@ impl<'a> Body<'_, 'a> {
         );
     }
 
+    /// Converts what an event has brought to the type that is needed. Any value can come, so there is nothing to show that it
+    /// fits a condition.
+    fn fitting(&mut self, value: Expr, needs: TyId, name: Symbol, at: Span) -> Option<Expr> {
+        let reported = self.c.diagnostics.len();
+        let has = value.ty;
+        match self.try_convert(value, needs) {
+            Ok(value) if self.c.diagnostics.len() == reported => Some(value),
+            _ => {
+                self.c.diagnostics.truncate(reported);
+                self.wrong_bind(at, has, name, needs);
+                None
+            }
+        }
+    }
+
     /// Stores what an event has brought.
     pub(super) fn store(&mut self, bound: &Bound<'a>, ty: TyId, out: &mut Vec<Stmt>) {
         let span = bound.target.span;
         let value = self.brought(ty, span);
         if let Goal::Event(event, wanted) = bound.into {
-            let value = match self.try_convert(value, wanted) {
-                Ok(value) => value,
-                Err(value) => {
-                    let (comp, _) = self.here();
-                    let name = self.c.program.comps[comp].events[event as usize].params[0].0;
-                    self.wrong_bind(span, value.ty, name, wanted);
-                    return;
-                }
+            let (comp, _) = self.here();
+            let name = self.c.program.comps[comp].events[event as usize].params[0].0;
+            let Some(value) = self.fitting(value, wanted, name, span) else {
+                return;
             };
             let (comp, _) = self.here();
             let name = self.c.program.comps[comp].events[event as usize].name;
@@ -426,13 +456,9 @@ impl<'a> Body<'_, 'a> {
         else {
             return;
         };
-        let value = match self.try_convert(value, place.ty) {
-            Ok(value) => value,
-            Err(value) => {
-                let name = Symbol::new(self.c.text(span));
-                self.wrong_bind(span, value.ty, name, place.ty);
-                return;
-            }
+        let name = Symbol::new(self.c.text(span));
+        let Some(value) = self.fitting(value, place.ty, name, span) else {
+            return;
         };
         self.wrote(&place, span);
         self.assigned(&place, None);

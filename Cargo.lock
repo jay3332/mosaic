@@ -412,6 +412,8 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_locale",
+ "mosaic_paint",
+ "mosaic_scene",
 ]
 
 [[package]]
@@ -533,6 +535,7 @@ dependencies = [
  "mosaic_ir",
  "mosaic_layout",
  "mosaic_locale",
+ "mosaic_scene",
  "mosaic_syntax",
 ]
 
