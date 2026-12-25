@@ -191,7 +191,8 @@ impl Hidden {
                     Wish::Title(..) | Wish::Close(_) | Wish::Open(_) => {}
                     Wish::Copy(text) => self.clipboard = Some(Str::new(&text)),
                     Wish::Paste(id) => {
-                        self.shown.answer(id, Answer::Text(self.clipboard.clone()), now);
+                        self.shown
+                            .answer(id, Answer::Text(self.clipboard.clone()), now);
                     }
                     Wish::Ask(id, request) => {
                         if let Request::Share { text, url, .. } = &request {

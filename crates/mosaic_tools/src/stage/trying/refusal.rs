@@ -67,11 +67,8 @@ pub(super) fn covered(refused: &Refused, view: Option<u64>, seen: &Seen) -> Opti
     let view = view?;
     let items = items(&seen.moment.views);
     let one = items.iter().find(|one| one.view == view)?;
-    let line = refused
-        .hit
-        .iter()
-        .find_map(|hit| seen.tree.line_of(*hit))?;
-    if line.view.node.to_u64() == view {
+    let line = refused.hit.iter().find_map(|hit| seen.tree.line_of(*hit))?;
+    if line.number == view {
         return None;
     }
     let source = line.source.as_ref().map(|place| format!(" at {place}"));
@@ -284,9 +281,7 @@ fn several(target: &Target, found: &[u64], items: &[Named<'_>], tree: &Tree) -> 
 /// What tells a view from others with the same name: the words beside it, or its place.
 fn where_is(view: u64, tree: &Tree) -> Option<String> {
     let lines = &tree.lines;
-    let at = lines
-        .iter()
-        .position(|line| line.view.node.to_u64() == view)?;
+    let at = lines.iter().position(|line| line.number == view)?;
     let own = [&lines[at].view.label, &lines[at].view.text];
     let mut around = at;
     // Out to the first view with other words in it, but not to one that has all of them.

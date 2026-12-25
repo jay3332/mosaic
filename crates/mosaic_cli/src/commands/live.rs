@@ -16,7 +16,8 @@ pub fn state(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let words = call.names();
     let what = words.first().map(String::as_str);
     let rest = words.get(1..).unwrap_or_default();
-    let (sets, names): (Vec<&String>, Vec<&String>) = rest.iter().partition(|word| word.contains('='));
+    let (sets, names): (Vec<&String>, Vec<&String>) =
+        rest.iter().partition(|word| word.contains('='));
     let name = match names[..] {
         [] => None,
         [name] => Some(name.as_str()),

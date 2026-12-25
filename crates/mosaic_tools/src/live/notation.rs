@@ -2,7 +2,9 @@
 
 use mosaic_base::FileId;
 use mosaic_base::json::Json;
-use mosaic_syntax::ast::{ArgKind, Call, Expr, ExprKind, Number, NumberValue, StrPart, UnaryOp, Unit};
+use mosaic_syntax::ast::{
+    ArgKind, Call, Expr, ExprKind, Number, NumberValue, StrPart, UnaryOp, Unit,
+};
 use mosaic_syntax::parse_expr;
 
 /// Reads `.mine`, `50%`, `"Milk"` or `Item(name: "Milk", done: true)`, and JSON as it is. The type isn't known here, so whether it fits is
@@ -51,7 +53,9 @@ fn json(value: &Expr) -> Result<Json, String> {
         }
         ExprKind::Call(call) => made(call)?,
         ExprKind::Name(name) => {
-            return Err(format!("`{name}` isn't a value. A text needs quotes: `\"{name}\"`"));
+            return Err(format!(
+                "`{name}` isn't a value. A text needs quotes: `\"{name}\"`"
+            ));
         }
         _ => return Err("this isn't a value but has to be computed".to_owned()),
     })
@@ -112,7 +116,9 @@ fn made(call: &Call) -> Result<Json, String> {
         ExprKind::Name(name) => {
             let fields = parts.into_iter().map(|(field, value)| match field {
                 Some(field) => Ok((field.to_string(), value)),
-                None => Err(format!("each field of `{name}` needs its name: `{name}(field: …)`")),
+                None => Err(format!(
+                    "each field of `{name}` needs its name: `{name}(field: …)`"
+                )),
             });
             return Ok(Json::Obj(fields.collect::<Result<_, _>>()?));
         }

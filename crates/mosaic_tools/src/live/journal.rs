@@ -50,7 +50,11 @@ impl Journal {
 
     /// Forgets everything up to an entry, because nobody asks for it any more.
     pub fn forget(&mut self, until: u64) {
-        while self.entries.front().is_some_and(|entry| entry.number <= until) {
+        while self
+            .entries
+            .front()
+            .is_some_and(|entry| entry.number <= until)
+        {
             self.entries.pop_front();
         }
     }

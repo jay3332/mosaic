@@ -6,8 +6,8 @@ use mosaic_abi::Role;
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
-    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction, PointerKind, Size,
-    Str,
+    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction,
+    PointerKind, Size, Str,
 };
 
 use super::action::{Action, Keys, Target};
@@ -272,7 +272,7 @@ fn read_target(json: &Json) -> Option<Target> {
         ("nth", [target, nth]) => {
             Target::Nth(Box::new(read_target(target)?), read_count(nth)? as usize)
         }
-        ("view", [node]) => Target::View(NodeId::from_u64(node.as_str()?.parse().ok()?)),
+        ("view", [node]) => Target::View(NodeId::from_u64(node.as_str()?.parse().ok()?)?),
         _ => return None,
     })
 }

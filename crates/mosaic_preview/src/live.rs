@@ -177,7 +177,11 @@ impl Live {
         let mut at = 0;
         while let Some(waiting) = self.waiting.get(at) {
             let has_time = waiting.end > now;
-            if has_time && program.as_deref_mut().is_some_and(|p| self.is_open(waiting, p)) {
+            if has_time
+                && program
+                    .as_deref_mut()
+                    .is_some_and(|p| self.is_open(waiting, p))
+            {
                 at += 1;
                 continue;
             }

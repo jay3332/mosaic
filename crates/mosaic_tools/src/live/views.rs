@@ -56,8 +56,8 @@ impl<'a> Views<'a> {
         needed: impl Iterator<Item = NodeId>,
     ) -> (Vec<View>, u32) {
         if let Some(inside) = look.inside {
-            let inside = NodeId::from_u64(inside);
-            let at = self.lines.iter().position(|line| line.node == inside);
+            let mut lines = self.lines.iter();
+            let at = lines.position(|line| line.node.to_u64() == inside);
             let at = at.unwrap_or(self.lines.len());
             self.lines.drain(..at);
             let depth = self.lines.first().map_or(0, |line| line.depth);

@@ -436,6 +436,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "mosaic_base",
+ "mosaic_live",
  "mosaic_lsp",
  "mosaic_mcp",
  "mosaic_paint",
@@ -643,6 +644,7 @@ dependencies = [
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_live",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shell",

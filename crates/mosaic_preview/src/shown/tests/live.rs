@@ -22,7 +22,10 @@ struct Open {
 impl Open {
     fn new(folder: &Folder) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let doors = Folder::new(&format!("door-{}", NEXT.fetch_add(1, Ordering::Relaxed)), "");
+        let doors = Folder::new(
+            &format!("door-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+            "",
+        );
         let places = Places::only(doors.0.join("live")).patient(LONG);
         let screen = Screen::open(&folder.0, &folder.0, Some(&places));
         let (sender, wakes) = channel();
@@ -212,7 +215,8 @@ fn states_are_read_and_set() {
     });
     assert!(states.contains("App.count: 0 -> 5\n"), "{states}");
     assert!(open.screen.has("It is 5"));
-    let states = open.with_tool(|mut program| text(&States::of(&mut program, "").expect("it answers")));
+    let states =
+        open.with_tool(|mut program| text(&States::of(&mut program, "").expect("it answers")));
     assert_eq!(states, "App\nApp\n  count = 5\n  name = \"\"\n");
 }
 
@@ -224,7 +228,10 @@ fn a_changed_program_has_the_same_door() {
     folder.write(&NAMES.replace("It is", "Now it is"));
     open.screen.read();
     let tree = open.tree();
-    assert!(tree.contains("Now it is 1") && !tree.contains("have mistakes"), "{tree}");
+    assert!(
+        tree.contains("Now it is 1") && !tree.contains("have mistakes"),
+        "{tree}"
+    );
     folder.write(&NAMES.replace("$count", "$cuont"));
     open.screen.read();
     // The one before goes on under what is wrong.
@@ -238,7 +245,10 @@ fn a_program_with_mistakes_answers_too() {
     let folder = Folder::new("wrong", &NAMES.replace("$count", "$cuont"));
     let mut open = Open::new(&folder);
     let lost = open.with_tool(|mut program| program.ask(&Question::default()));
-    assert!(matches!(&lost, Err(Lost::Mistakes(why)) if why.contains("cuont")), "{lost:?}");
+    assert!(
+        matches!(&lost, Err(Lost::Mistakes(why)) if why.contains("cuont")),
+        "{lost:?}"
+    );
 }
 
 #[test]
@@ -252,7 +262,10 @@ fn a_program_that_stops_says_why() {
     // It begins anew with the corrected files.
     folder.write(NAMES);
     open.screen.read();
-    assert!(open.tried("click button \"Add\"").contains("App.count: 0 -> 1"));
+    assert!(
+        open.tried("click button \"Add\"")
+            .contains("App.count: 0 -> 1")
+    );
 }
 
 /// How long a tool waits for its answers from a window with about 1,000 views:
@@ -286,7 +299,12 @@ fn how_long_answers_take() {
     let mut measure = |name: &str, question: &(dyn Fn(u64) -> Question + Sync)| {
         let (times, count) = open.with_eager_tool(|mut program| {
             let find = vec![Named::Role(Role::Button, "Add".to_owned())];
-            let first = program.ask(&Question { find, ..look(false) }).unwrap();
+            let first = program
+                .ask(&Question {
+                    find,
+                    ..look(false)
+                })
+                .unwrap();
             let button = first.found[0][0];
             let ask = |_| {
                 let start = Instant::now();
@@ -300,9 +318,13 @@ fn how_long_answers_take() {
         views = count;
         println!("{name}: {:.2} ms, at most {:.2} ms", times[100], times[199]);
     };
-    measure("nothing but the state of the window", &|_| Question::default());
+    measure("nothing but the state of the window", &|_| {
+        Question::default()
+    });
     measure("all views, as `try` asks for them", &|_| look(false));
-    measure("all views with problems, as `tree` asks for them", &|_| look(true));
+    measure("all views with problems, as `tree` asks for them", &|_| {
+        look(true)
+    });
     measure("a click, and all views after it", &|view| Question {
         act: Some(Act::Click { view, times: 1 }),
         ..look(false)

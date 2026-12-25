@@ -90,9 +90,7 @@ impl Shown {
                     Some(program) => program.load(*loaded, now)?,
                     None => self.begin(*loaded, now)?,
                 }
-                if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
-                    live.anew(program);
-                }
+                self.is_another();
                 self.is_new = true;
                 self.has_turned = true;
                 self.look_for_stop(now);
@@ -203,6 +201,7 @@ impl Shown {
                     if let Some(last) = self.last.clone() {
                         // It has started before with the same.
                         let _ = self.begin(last, now);
+                        self.is_another();
                     }
                     self.is_new = true;
                 }
@@ -312,6 +311,13 @@ impl Shown {
         if self.program.is_some() || self.trouble.is_some() {
             live.serve(self.program.as_mut(), self.trouble.as_ref(), now);
             self.look_for_stop(now);
+        }
+    }
+
+    /// The program is another one than before, also if it is only a new version. Tools have to know that.
+    fn is_another(&mut self) {
+        if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
+            live.anew(program);
         }
     }
 
