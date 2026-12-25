@@ -166,14 +166,14 @@ impl Card for Fake {
         for (i, x) in items.zip(x) {
             if let Some((_, why)) = self.fate.unfit.get().filter(|(value, _)| *value == x) {
                 answer.stopped = Some(i);
-                answer.words = vec![why];
+                answer.words = Rc::new([why]);
                 break;
             }
             match step(x, run.numbers[4]) {
                 Some(y) => out[i] = y,
                 None => {
                     answer.stopped = Some(i);
-                    answer.words = vec![99];
+                    answer.words = Rc::new([99]);
                     break;
                 }
             }
@@ -207,7 +207,7 @@ impl Card for Fake {
                 let words = self.buffers.get(buffer.0).unwrap().clone();
                 self.fate.read.set(self.fate.read.get() + words.len());
                 Answer {
-                    words,
+                    words: words.into(),
                     ..Answer::default()
                 }
             }
