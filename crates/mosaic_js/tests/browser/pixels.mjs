@@ -10,6 +10,9 @@ if (gl === 'webgl') {
   await page.addInitScript(() => {
     const { getContext } = HTMLCanvasElement.prototype;
     HTMLCanvasElement.prototype.getContext = function (kind, options) { return getContext.call(this, kind, { ...options, failIfMajorPerformanceCaveat: false }) };
+    // So that the page doesn't hear that there is none.
+    const { getExtension } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.getExtension = function (name) { return name === 'WEBGL_debug_renderer_info' ? null : getExtension.call(this, name) };
   });
 }
 const read = async () => JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('canvas')].map(el => {
