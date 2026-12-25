@@ -532,7 +532,7 @@ impl<'a> Body<'_, 'a> {
         let is_double = matches!(self.c.kind(inner), Ty::Optional(_));
         // Only all branches together say whether an `if` or `match` is an optional itself.
         let is_choice = !self.is_flexible(b) && has_branches(b);
-        let first = if is_choice || super::expr::can_be_none(b) && !is_double {
+        let first = if (is_choice || super::expr::can_be_none(b)) && !is_double {
             left.ty
         } else {
             inner
