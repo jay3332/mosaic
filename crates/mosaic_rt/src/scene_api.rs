@@ -469,9 +469,7 @@ lent_values! {
     /// A shadow.
     mos_set_shadow(abi::Shadow) = |shadow| Value::Shadow(unsafe { convert::shadow(shadow) });
     /// How changes move.
-    mos_set_motion(abi::Motion) = |motion| {
-        convert::motion(motion).map_or(Value::Unset, |motion| Value::Motion(motion.into()))
-    };
+    mos_set_motion(abi::Motion) = |motion| Value::Motion(convert::motion(motion).into());
     /// The columns of a grid.
     mos_set_tracks(abi::Tracks) = |tracks| Value::Tracks(unsafe { convert::tracks(tracks) }.into());
     /// An icon.
@@ -491,7 +489,7 @@ pub unsafe extern "C" fn mos_set_transition(
     // SAFETY: the caller promises it.
     let value = unsafe { &*value };
     let made = convert::transition(value, mosaic_scene::Motion::default);
-    if convert::motion(&value.motion).is_some() {
+    if value.motion.has {
         set(node, slot, Value::Transition(made.into()));
     } else {
         set_themed(node, slot, |prop| {
