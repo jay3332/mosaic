@@ -482,3 +482,21 @@ test "a view for each number of a range of int64" {
   view.find(.button).click()
   print(view.text)
 }
+
+component Unsteady {
+  Column {
+    Box(id: "top", width: 100px, height: 40px, when hovered { set height = 60px })
+    for n in 1..4 key n {
+      Checkbox(label: "Row $n", value: false, on change(is_on) => print("$n $is_on"))
+    }
+  }
+}
+
+test "the mouse goes after a view that moves while the mouse is on its way" {
+  let view = render Unsteady()
+  view.by_id("top").hover()
+  view.find(.checkbox, "Row 2").click()
+  view.by_id("top").hover()
+  view.find(.checkbox, "Row 3").hover()
+  view.find(.checkbox, "Row 3").click()
+}
