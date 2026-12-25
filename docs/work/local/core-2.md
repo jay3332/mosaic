@@ -1,16 +1,47 @@
-# the second part of small things for the library
+# The library of additions 18
+
 Status: working
-Updated: 2026-12-25 01:04 UTC
-Paths: this report, `std/core`, and what its functions need in `mosaic_ir`, `mosaic_interp`, `mosaic_c` and `mosaic_js`
+Updated: 2026-12-25 04:22 UTC
+Paths: `std/core`, and what its functions need in `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_rt` and `mosaic_text`; the chapters 4, 15, 19 and 20; `language.md`, the guide and the skills; this report
 
 ## Done
-Begun.
+
+Everything of *The library* but `Regex`, pictures and fonts, and what belongs to `std/ui` (94, 96, 49, 133, 136).
+
+- **JSON**: `names: .camel`, `.kebab` and `.pascal` (89). `json.Json` for any value; a `Json?` tells a `null` from a missing name (92). `Instant`, `Date` and `Time` are texts as in RFC 3339, with `parse` and `iso` (91). They are read as JavaScript, Go, Python, PostgreSQL, .NET, Java, Ruby and GitHub write them.
+- **Files and storage**: `files.write(…, overwrite: false)` with `already_exists`, which holds when two programs try at once (100). `files.changed(path)` and `storage.changed(key)` (134, 97). They compare with what the program has read or written last, so its own changes don't count, and nothing is lost between two calls. Natively one thread looks at everything four times a second; in a browser the pages of a site tell each other.
+- **`share.send`** gives `.shared`, `.copied` or `.cancelled` (138). The sheets of macOS and iOS report what became of them.
+- **`router.back(to:)`** (137), and `router.push` of the current place does nothing (95).
+- **Numbers**: `wrapping_…` and `saturating_…` for all whole numbers, `sqrt`, `abs`, `clamp` and others for `float32`, float literals beside a `float32` as in `min(x, 0.5)` (129, 139). `sin`, `cos` and `tan` are exact for the usual angles (139).
+- **Texts and lists**: `trim_start`, `trim_end` (139), `text.cells` (45), `list.swap` (100).
+- **Tests**: `found.find(…)` and `found.find_all(…)` look inside of a view (98). The message lists what is in it.
+
+`MOS_INTERFACE` is 5 here: this branch and the shared one had both made it 4. `local/join` has 5 for something else, so it has to become 6 there.
 
 ## How it was tested
-Not yet.
+
+After joining the shared branch at `c4bad279`:
+
+- `mosaic_interp`: unit tests 113, library 22, programs, using. `mosaic_rt` with `test-host`: unit tests 32, core 7, layout 2, and the program `services`, in which another program changes a file. The other seven programs passed before the join and were not run again.
+- `mosaic_js`: every function of the library with random values against the interpreter, tests, and the browser's `platform` 28 of 28, also small. A second page changes files and values there, as another page does.
+- `mosaic_c`: every function of the library against the interpreter, with sanitizers; tasks; the tests of the runtime.
+- `mosaic_rt` compiles for macOS, iOS (simulator), Windows and wasm without a warning.
+- Clippy has nothing about lines of this branch. The specification is set, and its grammar and codes are checked.
+
+**Fails, and does so on `c4bad279` alone as well:** `covers_the_standard_library` in `mosaic_ir` (`Layer.at` isn't classified); `a_shader_is_painted_without_a_graphics_card` in `mosaic_interp`; `small_programs` in `mosaic_c` (`List_Point_2`); `survives_reading_and_writing` in `mosaic_js` (looks for `addresses.txt` in `target`); every program of the guide and the skills, because of warnings about `ChartPlot` in the library, which `local/join` has corrected.
+
+**Never seen:** the sheets for sharing on a screen; Android's code isn't compiled here; `storage.changed` of the wasm build is compiled and hasn't run in a page.
 
 ## Questions
-None.
+
+1. Should `int` have the members `a.wrapping_add(b)` too, like all other whole numbers, and lose the free functions? I have left both as they are.
+2. Two fields such as `line_2` and `line2` have the same name with `.camel`. `encode` writes both, and `decode` differs: JavaScript gives both fields the last value, the others give them out in order. The specification leaves it open now. I would have the checker refuse such a struct in `json.encode` and `decode` with `names`. Yes?
+3. 91 also wished that a type of one's own can choose its text in JSON. That needs a trait for it. Is it wanted?
 
 ## For others
-Nothing.
+
+- **The owner wants hot reload and a live preview in editors for certain** (25 December). Both are in the design and on the board. `mosaic-preview` (`local/preview`) reloads on each save already, and `mosaic/preview` of the language server is still unanswered while the editors have a command for it.
+- Commits outside of my paths, each by itself: float literals beside a `float32` (`mosaic_check`); comparisons in C and JavaScript leave out functions that need a component; `tests/json.mjs` asks a fresh process when V8 misreads keys; the routers in the ports `compass` and `conduit` have `back(to:)`, and the stand-ins of `files` and `share` in the examples the new parameters; `fill_rule` in the icons of the C examples, which an earlier commit of mine in `core` had broken.
+- `platform.page.js` failed on every computer west of Greenwich: `-0` instead of `0`. Corrected.
+- For `corrections`: `mosaic-fuzz run pure` still makes programs with `-` before a `uint64`, which the checker refuses (seed 700112).
+- For `languages`: `ago_text` with an absurd month such as 2147483647 differs between JavaScript and the interpreter.
