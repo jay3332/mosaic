@@ -68,6 +68,8 @@ pub(super) struct Style<'a> {
     /// Only drawn behind the whole picture.
     pub background: [u8; 4],
     pub is_overflow_visible: bool,
+    /// Whether strokes are as wide as if nothing was scaled.
+    pub keeps_width: bool,
     pub stop_color: Paint<'a>,
     pub stop_opacity: f32,
 }
@@ -99,6 +101,7 @@ impl Default for Style<'_> {
             origin: None,
             background: [0; 4],
             is_overflow_visible: false,
+            keeps_width: false,
             stop_color: Paint::Color(BLACK),
             stop_opacity: 1.0,
         }
@@ -126,6 +129,7 @@ impl<'a> Style<'a> {
             origin: new.origin,
             background: new.background,
             is_overflow_visible: new.is_overflow_visible,
+            keeps_width: new.keeps_width,
             stop_color: new.stop_color,
             stop_opacity: new.stop_opacity,
             ..*self
@@ -181,7 +185,15 @@ impl<'a> Style<'a> {
 
     /// Changes a property. Ignores what is unknown or wrong.
     fn set(&mut self, name: &str, value: &'a str, parent: &Style<'a>) {
-        let value = value.trim_ascii();
+        let mut value = value.trim_ascii();
+        // No variable has a value.
+        while let Some(rest) = value.strip_prefix("var(") {
+            let fallback = rest.rsplit_once(')').and_then(|(v, _)| v.split_once(','));
+            let Some((_, fallback)) = fallback else {
+                return;
+            };
+            value = fallback.trim_ascii();
+        }
         /// Reads the value, or takes over the one of the parent.
         fn put<'a, T>(
             property: &mut T,
@@ -245,6 +257,7 @@ impl<'a> Style<'a> {
                 v,
                 "visible" | "auto"
             ))),
+            "vector-effect" => put!(keeps_width, |v| Some(v == "non-scaling-stroke")),
             "stop-color" => put!(stop_color, Paint::read),
             "stop-opacity" => put!(stop_opacity, fraction),
             _ => {}

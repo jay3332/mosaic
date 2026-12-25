@@ -33,9 +33,29 @@ impl Lines {
         self.parts.push((self.points.len(), true));
     }
 
+    /// How long all subpaths are together.
+    pub fn length(&self) -> f32 {
+        let lengths = self.parts().map(|(points, is_closed)| {
+            let first = points.first().filter(|_| is_closed);
+            let ends = points.iter().skip(1).chain(first);
+            let lines = points.iter().zip(ends);
+            lines
+                .map(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]))
+                .sum::<f32>()
+        });
+        lengths.sum()
+    }
+
     /// How much memory this takes, in points.
     pub fn size(&self) -> usize {
         self.points.len() + 2 * self.parts.len()
+    }
+
+    pub fn transformed(&self, transform: &Transform) -> Lines {
+        Lines {
+            points: self.points.iter().map(|&p| transform.apply(p)).collect(),
+            parts: self.parts.clone(),
+        }
     }
 
     /// The smallest and the largest coordinates after a transform.

@@ -94,6 +94,7 @@ fn paint(bytes: &[u8], options: &Options) -> Result<(Pixels, Vec<&'static str>),
         rules: &rules,
         width: width as usize,
         height: height as usize,
+        whole: Transform::scale(width as f32 / size[0], height as f32 / size[1]),
         budget: Budget::new(pixels, bytes.len(), options),
         spare: Vec::new(),
         cells: Vec::new(),
@@ -102,7 +103,7 @@ fn paint(bytes: &[u8], options: &Options) -> Result<(Pixels, Vec<&'static str>),
     let mut canvas = Canvas::new(width as usize, height as usize)?;
     let style = painter.style(0, &Style::default())?;
     let place = Place {
-        transform: Transform::scale(width as f32 / size[0], height as f32 / size[1]),
+        transform: painter.whole,
         viewport: size,
         clip: None,
         depth: 0,
@@ -227,6 +228,8 @@ struct Painter<'a> {
     rules: &'a [Rule<'a>],
     width: usize,
     height: usize,
+    /// From units of the picture to pixels.
+    whole: Transform,
     budget: Budget,
     /// Empty canvases that are not in use.
     spare: Vec<Canvas>,
@@ -450,12 +453,13 @@ impl<'a> Painter<'a> {
                 }
             }
             _ => {
-                let lines = self.outline(
-                    element,
-                    style.stroke_width.of(diagonal(place.viewport)),
-                    place,
-                )?;
-                self.draw_shape(&lines, style, opacity, place, canvas)
+                let mut width = style.stroke_width.of(diagonal(place.viewport));
+                if style.keeps_width {
+                    width *= self.whole.size() / place.transform.size();
+                }
+                let lines = self.outline(element, width, place)?;
+                let length = self.length(element, "pathLength", 0.0);
+                self.draw_shape(&lines, length, style, opacity, place, canvas)
             }
         }
     }
@@ -602,9 +606,11 @@ impl<'a> Painter<'a> {
         Ok(lines)
     }
 
+    /// `length` is how long the lines are in the units of dashes, if that isn't their own length.
     fn draw_shape(
         &mut self,
         lines: &Lines,
+        length: Option<f32>,
         style: &Style<'a>,
         opacity: f32,
         place: Place<'_>,
@@ -624,7 +630,17 @@ impl<'a> Painter<'a> {
         if width > 0.0
             && let Some(source) = self.source(style.stroke, stroke_opacity, style, bounds, place)?
         {
-            self.draw_stroke(lines, style, &source, place, canvas)?;
+            let changed;
+            let (mut lines, mut place) = (lines, place);
+            if style.keeps_width
+                && let Some(back) = self.whole.inverse()
+            {
+                self.budget.spend(4 * lines.points.len() as u64)?;
+                changed = lines.transformed(&back.after(place.transform));
+                lines = &changed;
+                place.transform = self.whole;
+            }
+            self.draw_stroke(lines, length, style, &source, place, canvas)?;
         }
         Ok(())
     }
@@ -632,6 +648,7 @@ impl<'a> Painter<'a> {
     fn draw_stroke(
         &mut self,
         lines: &Lines,
+        length: Option<f32>,
         style: &Style<'a>,
         source: &Source,
         place: Place<'_>,
@@ -639,8 +656,16 @@ impl<'a> Painter<'a> {
     ) -> Result<(), Error> {
         let whole = diagonal(place.viewport);
         self.budget.spend(10 * style.dashes.len() as u64)?;
-        let pattern: Vec<f32> = read_lengths(style.dashes).map(|v| v.of(whole)).collect();
-        let dashed = dash(lines, &pattern, style.dash_offset.of(whole));
+        let mut pattern: Vec<f32> = read_lengths(style.dashes).map(|v| v.of(whole)).collect();
+        let mut offset = style.dash_offset.of(whole);
+        if let Some(length) = length.filter(|v| *v >= 0.0 && !pattern.is_empty()) {
+            self.budget.spend(5 * lines.points.len() as u64)?;
+            // With a length of 0, the first dash has no end.
+            let scale = lines.length() / length;
+            pattern.iter_mut().for_each(|v| *v *= scale);
+            offset *= scale;
+        }
+        let dashed = dash(lines, &pattern, offset);
         let lines = dashed.as_ref().unwrap_or(lines);
         self.budget.spend(10 * lines.size() as u64)?;
         let pen = Pen {

@@ -479,3 +479,59 @@ fn bounds_are_those_of_what_is_drawn() {
         check(&svg(100, &format!("{start}{content}</g>")), &half);
     }
 }
+
+#[test]
+fn strokes_can_have_their_own_units() {
+    let line = "<path stroke='red' d='M0 50h100'";
+    check(
+        &svg(
+            100,
+            &format!(
+                "{line} stroke-width='20' pathLength='4' stroke-dasharray='1' stroke-dashoffset='1'/>"
+            ),
+        ),
+        &[
+            ((10, 50), NONE),
+            ((40, 50), RED),
+            ((60, 50), NONE),
+            ((90, 50), RED),
+        ],
+    );
+    // A path without a length has a dash without an end.
+    check(
+        &svg(
+            100,
+            &format!("{line} stroke-width='20' pathLength='0' stroke-dasharray='5'/>"),
+        ),
+        &[((7, 50), RED), ((50, 50), RED)],
+    );
+    let file = "<svg width='100' height='100' viewBox='0 0 1 1'>\
+                <path vector-effect='non-scaling-stroke' stroke='red' stroke-width='20' stroke-dasharray='50' d='M0 .5h1'/></svg>";
+    let places = [((25, 42), RED), ((25, 38), NONE), ((75, 50), NONE)];
+    check(file, &places);
+    // Larger pictures of it look the same.
+    let options = Options {
+        target: Some((200, 200)),
+        ..Options::default()
+    };
+    let large = decode(file.as_bytes(), options).unwrap();
+    for ((x, y), color) in places {
+        assert_eq!(large.data.as_chunks().0[2 * y * 200 + 2 * x], color);
+    }
+}
+
+#[test]
+fn paints_have_fallbacks() {
+    let gradient = "<linearGradient id='g'><stop stop-color='blue'/></linearGradient>";
+    check(
+        &svg(
+            100,
+            &format!(
+                "{gradient}<path stroke='url(#g) red' stroke-width='20' d='M0 20h100'/>\
+                 <path stroke='url(#g)' stroke-width='20' d='M0 50h100'/>\
+                 <path fill='var(--a, var(--b , rgb(255, 0, 0)))' d='M0 70h100v30H0z'/>"
+            ),
+        ),
+        &[((50, 20), RED), ((50, 50), NONE), ((50, 80), RED)],
+    );
+}

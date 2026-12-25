@@ -17,22 +17,22 @@ impl<'a> Painter<'a> {
         bounds: [f32; 4],
         place: Place<'_>,
     ) -> Result<Option<Source>, Error> {
+        let color = style.solid(paint, opacity).filter(|color| color[3] > 0);
         if let Paint::Server(id, _) = paint
             && let Some(element) = self.find(id)
             && matches!(self.name(element), "linearGradient" | "radialGradient")
         {
-            return self.gradient(element, opacity, bounds, place);
+            return self.gradient(element, opacity, color, bounds, place);
         }
-        Ok(style
-            .solid(paint, opacity)
-            .filter(|color| color[3] > 0)
-            .map(solid))
+        Ok(color.map(solid))
     }
 
+    /// The `fallback` is for shapes without a width or height, if the gradient depends on those.
     fn gradient(
         &mut self,
         element: usize,
         opacity: f32,
+        fallback: Option<[u8; 4]>,
         bounds: [f32; 4],
         place: Place<'_>,
     ) -> Result<Option<Source>, Error> {
@@ -47,7 +47,7 @@ impl<'a> Painter<'a> {
             return Ok(None);
         };
         self.budget.spend(10_000)?;
-        Ok(self.place_gradient(&chain, &stops, bounds, place))
+        Ok(self.place_gradient(&chain, &stops, fallback, bounds, place))
     }
 
     /// Places and colors of the first gradient that has any.
@@ -87,6 +87,7 @@ impl<'a> Painter<'a> {
         &self,
         chain: &[usize],
         stops: &[Stop],
+        fallback: Option<[u8; 4]>,
         bounds: [f32; 4],
         place: Place<'_>,
     ) -> Option<Source> {
@@ -97,7 +98,10 @@ impl<'a> Painter<'a> {
         let mut transform = place.transform;
         let is_user_space = get("gradientUnits") == Some("userSpaceOnUse");
         if !is_user_space {
-            transform = transform.after(box_transform(bounds)?);
+            let Some(from_box) = box_transform(bounds) else {
+                return fallback.map(solid);
+            };
+            transform = transform.after(from_box);
         }
         if let Some(text) = get("gradientTransform") {
             transform = transform.after(Transform::read(text));

@@ -1,6 +1,7 @@
 //! Numbers, lengths, colors, and transforms in attributes.
 
 use std::cmp::Ordering;
+use std::f32::consts::PI;
 
 pub(super) type Point = [f32; 2];
 
@@ -69,11 +70,17 @@ impl Transform {
             let mut v = [0.0; 6];
             let mut count = 0;
             while let Some(number) = scanner.number() {
+                // Angles are in degrees, all lengths in pixels.
+                let factor = match scanner.skip_unit() {
+                    b"turn" => 360.0,
+                    b"rad" => 180.0 / PI,
+                    b"grad" => 0.9,
+                    _ => 1.0,
+                };
                 if let Some(v) = v.get_mut(count) {
-                    *v = number;
+                    *v = number * factor;
                 }
                 count += 1;
-                scanner.skip_unit();
             }
             let name = name.trim_matches(|c: char| c.is_ascii_whitespace() || c == ',');
             let next = match (name, count) {
@@ -432,6 +439,10 @@ mod tests {
         let t = Transform::read("translate(10) scale(2,3) , rotate(90 1 1)");
         let [x, y] = t.apply([1.0, 0.0]);
         assert!((x - 14.0).abs() < 1e-5 && (y - 3.0).abs() < 1e-5, "{x} {y}");
+        for angle in ["90deg", ".25turn", "1.5707963rad", "100grad"] {
+            let [x, y] = Transform::read(&format!("rotate({angle})")).apply([1.0, 0.0]);
+            assert!(x.abs() < 1e-5 && (y - 1.0).abs() < 1e-5, "{angle}");
+        }
         let back = t.inverse().unwrap().apply([x, y]);
         assert!((back[0] - 1.0).abs() < 1e-5 && back[1].abs() < 1e-5);
         assert_eq!(
