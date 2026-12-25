@@ -43,7 +43,7 @@ service Way for router {
   computed can_go_back: bool = history.count > 1
   func push(path: string) { history.push(path) }
   func replace(path: string) { history = history.take(history.count - 1).concat([path]) }
-  func back() { let _ = history.pop() }
+  func back(to: string? = none) { history = if let place = to { [place] } else { history.take(history.count - 1) } }
 }
 
 test "strangers see all articles and no hearts" {
