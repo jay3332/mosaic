@@ -1,11 +1,13 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 09:05 UTC
+Updated: 2026-12-25 09:30 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
 - **One design out of two** is [chapter 5 of `gpu.md`](../../design/gpu.md#5-vulkan): the decisions, why, what was rejected, and five steps.
-- **Step 1 is written, but hasn't run yet**: `mosaic_vulkan` compiles, and its 55 structures have the sizes and places of the C headers. So do `mosaic_spirv` and `mosaic_compute` with `src/vulkan.rs`. Their tests were never compiled.
+- **Kernels run with Vulkan** (step 1), on the card and on lavapipe, compared with the interpreter: all 152 functions of `cases.mos`, lists, whole lists, stops, losses. `Compute::new()` finds the card without a window if the crate has the feature `vulkan`. `mosaic_vulkan` has the loader, cards, a device, memory, submissions and errors, and `mosaic_spirv` makes the modules.
+- **What the first runs found**: a tangent ends the compiler of the driver like a division when rounding to even is asked for; `naga` 27 asks for atomic operations in a way that isn't allowed; a large buffer that went away took the piece of memory with it that should stay. All three are corrected, but the corrections haven't been compiled yet.
+- **Mesa's software before version 25 ends loops too early**: after 65,535 rounds of eight items together (`LP_MAX_TGSI_LOOP_ITERATIONS`), and says nothing. `too_many_rounds` gives something else there, with Vulkan and with OpenGL. The test leaves it out for these versions.
 - **The two designs didn't contradict each other.** One said that Vulkan needs 215 to 300 ms to open, the other 130 to 160. Run in turns, their programs need the same, and the second one's takes 145 ms in a quiet moment and 252 in a busy one. For memory, one gave what a program has in proportion (PSS), the other what is resident and what is its own. Both are right.
 - **Rounding to even can't be asked for everywhere**, as was planned: `RoundingModeRTE` and a division in one kernel end the compiler of the driver 580.159.04 with SIGILL.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
@@ -40,6 +42,15 @@ void main() { a[gl_GlobalInvocationID.x] = a[gl_GlobalInvocationID.x] / 2.0; }
 From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR_dynamic_rendering` 79.85 % on Windows and 97.48 % on Linux, `VK_KHR_push_descriptor` 89.74 % and 97.25 %). What Mesa's drivers promise is in `docs/features.txt` of its version 27.0.0-devel (`VK_KHR_unified_image_layouts`, `VK_KHR_push_descriptor`), and the 4,096 allocations in `src/nouveau/vulkan/nvk_physical_device.c`. That 27 % of Android's devices have Vulkan 1.3 comes from Google's numbers of November 2025, as one of the designs quotes them. The numbers of lines are estimates.
 
 **Nobody has tried yet:** any window; Windows, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
+
+**Tested so far, without the validation layer** (`cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute`, 09:20 UTC):
+
+| What | What came out |
+| --- | --- |
+| `mosaic_compute`, unit tests, `lists`, `whole` | Pass on the card and on lavapipe |
+| `functions`, all 152 functions | Pass on lavapipe but `too_many_rounds`. On the card each in a process of its own: only `small_near_tan` ends with SIGILL |
+| `functions`, random ones, seeds 1 to 10 on the card | 1 to 5, 7 and 9 pass. 6 (`small_random4`, `small_random40`), 8 (`small_random5`, `small_random59`) and 10 (`small_random5`) end the process with SIGILL, in the compiler of the driver |
+| `cargo check -p mosaic_vulkan -p mosaic_compute --features mosaic_compute/vulkan --target x86_64-pc-windows-gnu`, and `mosaic_compute` for `wasm32-unknown-unknown` | No error and no warning |
 
 ## How to go on
 **Step 1, kernels.** `mosaic_spirv` from `Kernel::wgsl`, then `mosaic_vulkan`, then `mosaic_compute/src/vulkan.rs`.

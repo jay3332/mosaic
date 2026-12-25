@@ -44,7 +44,7 @@ pub const DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT: u32 = 0x100;
 pub const DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT: u32 = 0x1000;
 pub const DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT: u32 = 2;
 pub const DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT: u32 = 4;
-pub const LAYER_SETTING_TYPE_BOOL32_EXT: i32 = 0;
+pub const VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT: i32 = 4;
 
 handles! {
     Instance(usize);
@@ -256,8 +256,10 @@ structures! {
     struct PhysicalDeviceMaintenance3Properties = 1000168000 {
         s_type: i32, p_next: *mut c_void, max_per_set_descriptors: u32, max_memory_allocation_size: u64,
     }
-    struct LayerSettingEXT { p_layer_name: *const c_char, p_setting_name: *const c_char, ty: i32, value_count: u32, p_values: *const c_void }
-    struct LayerSettingsCreateInfoEXT = 1000496000 { s_type: i32, p_next: *const c_void, setting_count: u32, p_settings: *const LayerSettingEXT }
+    struct ValidationFeaturesEXT = 1000247000 {
+        s_type: i32, p_next: *const c_void, enabled_validation_feature_count: u32, p_enabled_validation_features: *const i32,
+        disabled_validation_feature_count: u32, p_disabled_validation_features: *const i32,
+    }
 }
 
 tables! {

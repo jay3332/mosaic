@@ -39,7 +39,7 @@ TABLES = {
 }
 # Structures that no function names, because they go behind others.
 STRUCTURES = """
-    VkPhysicalDeviceDriverProperties VkPhysicalDeviceFloatControlsProperties VkPhysicalDeviceMaintenance3Properties VkLayerSettingsCreateInfoEXT
+    VkPhysicalDeviceDriverProperties VkPhysicalDeviceFloatControlsProperties VkPhysicalDeviceMaintenance3Properties VkValidationFeaturesEXT
 """
 CONSTANTS = """
     VK_SUCCESS VK_TIMEOUT VK_INCOMPLETE
@@ -57,7 +57,7 @@ CONSTANTS = """
     VK_QUERY_TYPE_TIMESTAMP VK_QUERY_RESULT_64_BIT VK_QUERY_RESULT_WAIT_BIT
     VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
     VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT
-    VK_LAYER_SETTING_TYPE_BOOL32_EXT
+    VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
 """
 
 RUST = {

@@ -54,7 +54,7 @@ pub struct Tasks<'a> {
 }
 
 impl<'a> Tasks<'a> {
-    pub fn new(program: &Program, cases: &'a [Case]) -> Self {
+    pub fn new(program: &Program, cases: impl IntoIterator<Item = &'a Case>) -> Self {
         let mut all = Self {
             tasks: Vec::new(),
             orders: Vec::new(),
@@ -166,7 +166,12 @@ impl<'a> Tasks<'a> {
 }
 
 /// Runs every function as a kernel on a card, and compares results and stops with those of the interpreter.
-pub fn compare(compute: &mut Compute, judge: &mut Judge, program: &Program, cases: &[Case]) {
+pub fn compare<'a>(
+    compute: &mut Compute,
+    judge: &mut Judge,
+    program: &Program,
+    cases: impl IntoIterator<Item = &'a Case>,
+) {
     let tasks = Tasks::new(program, cases);
     let mut outcomes = Vec::new();
     super::block_on(async {
@@ -185,6 +190,8 @@ pub struct Way {
     /// Whether its arithmetic follows the standard, and whether its other functions are nearly exact: see [`Judge`].
     pub strict: bool,
     pub near: bool,
+    /// Whether it ends the loops of several items after 65,535 rounds together, and says nothing. Mesa's software did that before version 25.
+    pub ends_loops: bool,
     pub compute: Compute,
 }
 
@@ -205,6 +212,7 @@ pub fn cards() -> Vec<Way> {
         is_card: true,
         strict: true,
         near: is_apple,
+        ends_loops: false,
         compute: Compute::new(),
     }];
     if !is_apple {
@@ -213,6 +221,7 @@ pub fn cards() -> Vec<Way> {
             is_card: false,
             strict: true,
             near: false,
+            ends_loops: false,
             compute: Compute::with_vulkan(|card| card.is_software),
         });
     }
@@ -221,6 +230,7 @@ pub fn cards() -> Vec<Way> {
         is_card: false,
         strict: false,
         near: false,
+        ends_loops: false,
         compute,
     };
     // The context that paints.
@@ -246,10 +256,14 @@ pub fn cards() -> Vec<Way> {
     all.retain_mut(|way| {
         super::block_on(super::look(&mut way.compute));
         let card = way.compute.card_name();
+        let name = card.as_deref().unwrap_or_default();
         // The Macs of GitHub are virtual, and so is what they have as a card.
-        way.is_card &= !card
-            .as_ref()
-            .is_some_and(|card| card.contains("Paravirtual"));
+        way.is_card &= !name.contains("Paravirtual");
+        let mesa = name
+            .split_once("Mesa ")
+            .and_then(|(_, it)| it.split_once('.'));
+        let is_old = mesa.is_some_and(|(it, _)| it.parse::<u32>().is_ok_and(|it| it < 25));
+        way.ends_loops = is_old && name.contains("llvmpipe");
         println!("{}: {card:?} {:?}", way.name, way.compute.reports());
         card.is_some()
     });

@@ -1,6 +1,7 @@
 //! Kernels of every function that the tests of `mosaic_shader` have, and of random ones.
 //!
-//! `spirv-val` of the SDK of Vulkan reads the result, if it is there. `SPIRV_VAL` says where, if it isn't in the usual places.
+//! `spirv-val` of the SDK of Vulkan reads the result, if it is there. `SPIRV_VAL` says where, if it isn't in the usual places. `MOSAIC_WRITE` is a folder
+//! for all modules.
 
 #[path = "../../mosaic_shader/tests/common/mod.rs"]
 #[allow(dead_code)]
@@ -32,6 +33,9 @@ const DECORATE: u16 = 71;
 const EXACT: [u16; 3] = [129, 131, 133];
 /// Quotients and two kinds of remainders.
 const DIVISIONS: [u16; 3] = [136, 140, 141];
+/// Functions of the extension with mathematics, and the last of those with angles, powers and roots, which begin with number 11.
+const EXTENDED: u16 = 12;
+const LAST_ROOT: u32 = 34;
 
 /// What a module asks for: to keep NaN and the sign of zero, and to round to the nearest.
 fn abilities(words: &[u32]) -> (bool, bool) {
@@ -51,10 +55,15 @@ fn abilities(words: &[u32]) -> (bool, bool) {
 fn validate(name: &str, words: &[u32]) {
     let all = instructions(words);
     let has = |ops: &[u16]| all.iter().any(|(op, _)| ops.contains(op));
-    // Both together end the program that gives them to the driver of NVIDIA.
-    let divides = has(&DIVISIONS);
     let floats = has(&[FLOAT_TYPE]);
-    assert_eq!(abilities(words), (floats, floats && !divides), "{name}");
+    let (keeps, rounds) = abilities(words);
+    assert_eq!(keeps, floats, "{name}");
+    // A division and this together end the program that gives them to the driver of NVIDIA. Tangents have one.
+    let is_angle = |(op, i): &(u16, &[u32])| *op == EXTENDED && (11..=LAST_ROOT).contains(&i[4]);
+    assert!(
+        !rounds || !has(&DIVISIONS) && !all.iter().any(is_angle),
+        "{name}"
+    );
     let marked: Vec<u32> = all
         .iter()
         .filter(|(op, i)| *op == DECORATE && i[2] == 42)
@@ -65,6 +74,10 @@ fn validate(name: &str, words: &[u32]) {
             assert!(marked.contains(&i[2]), "{name}");
         }
     }
+    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    if let Ok(to) = std::env::var("MOSAIC_WRITE") {
+        std::fs::write(format!("{to}/{name}.spv"), &bytes).expect("a folder");
+    }
     let tool = std::env::var_os("SPIRV_VAL").unwrap_or("spirv-val".into());
     let tool = Command::new(tool)
         .args(["--target-env", "vulkan1.1", "-"])
@@ -73,9 +86,10 @@ fn validate(name: &str, words: &[u32]) {
         .stderr(Stdio::piped())
         .spawn();
     let Ok(mut tool) = tool else {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| eprintln!("not everything is tested: spirv-val isn't there"));
         return;
     };
-    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
     tool.stdin.take().unwrap().write_all(&bytes).unwrap();
     let result = tool.wait_with_output().unwrap();
     assert!(result.status.success(), "{name}: {result:?}");
@@ -133,8 +147,12 @@ fn what_modules_ask_for() {
         abilities(&kernel("export func f(x: int) -> int = x / 3")),
         (false, false)
     );
-    assert_eq!(float("x * 2 + 1"), (true, true));
-    assert_eq!(float("x / 3"), (true, false));
+    for exact in ["x * 2 + 1", "x.abs()", "x.floor()", "max(x, 3)"] {
+        assert_eq!(float(exact), (true, true), "{exact}");
+    }
+    for other in ["x / 3", "x % 3", "x.sqrt()", "x.sin()", "x.tan()"] {
+        assert_eq!(float(other), (true, false), "{other}");
+    }
 }
 
 #[test]

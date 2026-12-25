@@ -172,7 +172,7 @@ impl Memory {
         let wishes = match place {
             Place::Card => [vk::MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0],
             Place::ToCard => [reachable; 2],
-            // Without a cache, reading takes ten times as long and more.
+            // Without a cache, reading takes 50 times as long.
             Place::FromCard => [reachable | vk::MEMORY_PROPERTY_HOST_CACHED_BIT, reachable],
         };
         let kinds = &self.kinds.memory_types[..self.kinds.memory_type_count as usize];
@@ -278,8 +278,9 @@ impl Memory {
             let block = &self.blocks[at];
             (block.kind, block.memory, block.size <= LARGEST)
         };
+        // Something large only had this for itself. Otherwise this is the one that stays.
         self.trim(vk, device, |block| {
-            block.kind == kind && (block.memory != memory || !is_usual)
+            block.kind == kind && (block.memory == memory) != is_usual
         });
     }
 

@@ -54,6 +54,9 @@ unsafe extern "system" fn note(
 }
 
 /// Makes an instance with the layer, or without it if it isn't installed.
+///
+/// # Panics
+/// If only the layer doesn't work. Tests would then look as if everything were right.
 pub(crate) fn create(
     global: &vk::Global,
     find: unsafe extern "system" fn(vk::Instance, *const c_char) -> *const c_void,
@@ -69,7 +72,6 @@ pub(crate) fn create(
         eprintln!("without the validation layer");
         return Instance::create(global, &[], &[], null());
     }
-    IS_ON.store(true, Ordering::Relaxed);
     let listener = vk::DebugUtilsMessengerCreateInfoEXT {
         message_severity: vk::DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
             | vk::DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
@@ -78,19 +80,13 @@ pub(crate) fn create(
         pfn_user_callback: Some(note),
         ..Default::default()
     };
-    // Whether the right things wait for each other is only looked at if somebody asks for it.
-    let on = 1u32;
-    let setting = vk::LayerSettingEXT {
-        p_layer_name: LAYER.as_ptr(),
-        p_setting_name: c"validate_sync".as_ptr(),
-        ty: vk::LAYER_SETTING_TYPE_BOOL32_EXT,
-        value_count: 1,
-        p_values: (&raw const on).cast(),
-    };
-    let settings = vk::LayerSettingsCreateInfoEXT {
+    // Whether the right things wait for each other is only looked at if somebody asks for it. There is a newer way to do that, which older loaders of
+    // Vulkan refuse.
+    let wanted = [vk::VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT];
+    let features = vk::ValidationFeaturesEXT {
         p_next: (&raw const listener).cast(),
-        setting_count: 1,
-        p_settings: &raw const setting,
+        enabled_validation_feature_count: 1,
+        p_enabled_validation_features: wanted.as_ptr(),
         ..Default::default()
     };
     let instance = Instance::create(
@@ -98,10 +94,16 @@ pub(crate) fn create(
         &[LAYER.as_ptr()],
         &[
             c"VK_EXT_debug_utils".as_ptr(),
-            c"VK_EXT_layer_settings".as_ptr(),
+            c"VK_EXT_validation_features".as_ptr(),
         ],
-        (&raw const settings).cast(),
-    )?;
+        (&raw const features).cast(),
+    );
+    let instance = instance.or_else(|why| {
+        let without = Instance::create(global, &[], &[], null());
+        assert!(without.is_err(), "the validation layer doesn't work: {why}");
+        without
+    })?;
+    IS_ON.store(true, Ordering::Relaxed);
     let mut messenger = vk::DebugUtilsMessengerEXT::NULL;
     // SAFETY: the instance has this extension, and stays.
     unsafe {
