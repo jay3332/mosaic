@@ -265,20 +265,6 @@ impl Parser<'_> {
         self.bump();
     }
 
-    /// Whether the file declares or imports functions called `range` and `enumerate`.
-    fn python_names(&mut self) -> [bool; 2] {
-        if let Some(known) = self.recovery.python_names {
-            return known;
-        }
-        let known = ["range", "enumerate"].map(|name| {
-            self.tokens.windows(2).any(|w| {
-                matches!(w[0].kind, T::Func | T::LBrace | T::Comma) && self.slice(w[1].span) == name
-            })
-        });
-        self.recovery.python_names = Some(known);
-        known
-    }
-
     /// `range(n)` and `enumerate(xs)` after `in`, from Python.
     pub(in super::super) fn foreign_range(&mut self, iter: Expr) -> Expr {
         let ExprKind::Call(call) = &iter.kind else {
@@ -304,12 +290,11 @@ impl Parser<'_> {
         if values.len() != args.len() {
             return iter;
         }
-        if !matches!(name.as_str(), "range" | "enumerate") {
+        if !matches!(name.as_str(), "range" | "enumerate") || self.is_own(name.as_str()) {
             return iter;
         }
-        let [range_known, enumerate_known] = self.python_names();
         let (text, message, kind) = match (name.as_str(), values.as_slice()) {
-            ("range", [_] | [_, _]) if !range_known => {
+            ("range", [_] | [_, _]) => {
                 let zero = Expr {
                     span: call.callee.span.at_start(),
                     kind: ExprKind::Number(crate::ast::Number {
@@ -336,7 +321,7 @@ impl Parser<'_> {
                     },
                 )
             }
-            ("enumerate", [list]) if !enumerate_known => {
+            ("enumerate", [list]) => {
                 let list = (*list).clone();
                 (
                     format!("{}.enumerated()", self.slice(list.span)),

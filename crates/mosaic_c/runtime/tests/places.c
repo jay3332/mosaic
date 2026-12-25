@@ -15,7 +15,7 @@ static void Mark_update(mos_frame *f, uint32_t dirty) {
 }
 static void Mark_drop(mos_frame *f) { mos_around_leave(&((Mark *)f)->around, &((Mark *)f)->link); }
 static const mos_kind Mark_kind = {.name = "Mark", .size = sizeof(Mark), .update = Mark_update, .drop = Mark_drop};
-static const mos_follow Mark_around[] = {{1, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {4, 0}};
+static const mos_follow Mark_around[] = {{1, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {4, 0}, {0, 0}};
 static Mark *Mark_new(mos_frame *up, uint32_t pos, uint32_t number) {
   Mark *self = mos_frame_new(&Mark_kind, MOS_FRAME_INST, up, pos, 0);
   self->number = number;
@@ -66,7 +66,7 @@ static void themes(void) {
   static const mos_window windows[] = {{.name = "App", .open = App_open}};
   static const mos_theme all[] = {{"Day", false, NULL}, {"Night", true, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1, .themes = all, .theme_count = 2};
-  mos_surroundings around = {800, 600, false, false, false, 0};
+  mos_surroundings around = {800, 600, false, false, false, 0, true};
   mos_start(&app);
   App *main = (App *)mos_window_open(0, fake_window(), &around);
   mos_settle();
@@ -75,7 +75,7 @@ static void themes(void) {
   change(main, MOS_NO_THEME, 1);
   change(main, MOS_NO_THEME, MOS_NO_THEME);
   printf("the window is narrow and dark\n");
-  around = (mos_surroundings){400, 600, true, false, false, 1};
+  around = (mos_surroundings){400, 600, true, false, false, 1, true};
   mos_surroundings_set(&main->inst.frame, &around), mos_settle();
   change(main, 1, MOS_NO_THEME); // the same theme again
   change(main, 0, MOS_NO_THEME);
