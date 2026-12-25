@@ -27,6 +27,7 @@ func demo() -> string {
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 
 Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`.
+`px`, `deg` and `Duration` round to a step: `width.floor()` to whole pixels, `y.rounded(to: 8px)` to a grid, `time.ceil(to: 5min)`.
 
 ### Texts for people
 

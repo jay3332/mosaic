@@ -215,6 +215,20 @@ A share of two whole numbers needs a `float` first, `float(done) / float(count) 
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
 
+*Rounding.* `px`, `deg` and `Duration` have three functions that go to a multiple of a step $s$ of the same type, which is `1px`, `1deg` or `1s` if it isn't given. In this table $t$ is $|s|$, and $q$ is $d \/ t$, rounded like any quotient.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Function][Value],
+  [`d.floor(to: s)`], [$t dot.c floor(q)$],
+  [`d.ceil(to: s)`], [$t dot.c ceil(q)$],
+  [`d.rounded(to: s)`], [$t$ times the whole number nearest to $q$; a half goes away from zero],
+)
+
+If that is no finite number, as with a step of 0, the result is $d$.
+
+#example[`50min.rounded(to: 15min)` is `45min`, and `(-1.5s).rounded()` is `-2s`. `clock_text()` drops what is left of a second, so a countdown shows `left.ceil().clock_text()`.]
+
 *Angles.* `sin`, `cos` and `tan` are functions of a `deg`, and `asin`, `acos`, `atan` and `atan2` of a `float` give one: `1.0.atan2(-1.0)` is `135deg`.
 `a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
 Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
