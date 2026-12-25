@@ -101,7 +101,8 @@ impl Writer<'_> {
             }
             (Ty::Struct(id, _), Value::Parts(parts)) => {
                 let fields = program.structs[*id].fields.iter().zip(parts.iter());
-                let fields = fields.filter(|(_, value)| !matches!(value, Value::None));
+                let fields = fields
+                    .filter(|(field, value)| field.none_is_null || !matches!(value, Value::None));
                 self.entries('{', '}', fields, |this, (field, value)| {
                     this.key(field.name.as_str());
                     this.value(field.ty, value)

@@ -3,7 +3,7 @@
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::const_intrinsics::{JsonNames, json_name};
 use mosaic_ir::json::JsonForm;
-use mosaic_ir::{Dim, IntTy, Ty, TyId};
+use mosaic_ir::{Dim, Field, IntTy, Ty, TyId};
 
 use super::{Gen, Helper, Want};
 use crate::js::tree::{Binary, Binding, Let, StmtKind as Js, Unary};
@@ -288,13 +288,17 @@ impl<'p> Gen<'p> {
             }
             Ty::Struct(id, _) => {
                 let fields = &self.program.structs[*id].fields;
-                let is_optional = |g: &Self, ty: TyId| matches!(g.types.get(ty), Ty::Optional(_));
-                let has_optional = fields.iter().any(|field| is_optional(self, field.ty));
+                let is_left_out = |g: &Self, field: &Field| {
+                    !field.none_is_null && matches!(g.types.get(field.ty), Ty::Optional(_))
+                };
+                let has_optional = fields.iter().any(|field| is_left_out(self, field));
                 let mut written = Vec::with_capacity(fields.len());
                 for (i, field) in fields.iter().enumerate() {
                     let value = self.part(x.clone(), ty, i as u32);
                     let name = quoted(&self.named(field.name.as_str()));
-                    if let Ty::Optional(inner) = self.types.get(field.ty) {
+                    if let Ty::Optional(inner) = self.types.get(field.ty)
+                        && !field.none_is_null
+                    {
                         let is_there =
                             js::Expr::binary(Binary::Ne, value.clone(), js::Expr::Undefined);
                         let inside = self.inside(value, field.ty);

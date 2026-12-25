@@ -286,6 +286,9 @@ pub struct Field {
     pub ty: TyId,
     /// Used when a construction leaves it out. Constructions in the IR always have every field.
     pub default: Option<Code>,
+    /// Its default is something else than `none`, so JSON has `null` for `none`: whoever reads it would take the default for a field that is
+    /// left out. Set by [`crate::mono`], also for programs that only write.
+    pub none_is_null: bool,
     /// Only the module of the struct can see it, so a value that is shown to people leaves it out.
     pub is_private: bool,
 }

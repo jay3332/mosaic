@@ -12,6 +12,7 @@ Read, three times each: `corrections-2`, `language-2`, `same-release`, `effects`
 
 Corrected, one commit each, with a test:
 
+- **A cleared optional with a default came back.** `struct Settings { name: string? = "Ana" }` with `name: none` was written as `{}` and read as `"Ana"`. Now it is `{"name":null}`, as the board says: in the interpreter, the optimizer, on the web and in C, and in chapter 4. `json.mos` tests all of them. Files that were written before are read as before. A field `Json?` with a default is read as `.null` afterwards, because `null` is a value there. Seen running.
 - `mosaic check` stopped with "mosaic itself is broken" when a `draw` or a `layout` used `self.width` or `self.height`. Seen running.
 - Many strings such as `#"""b"""` that don't end made reading a file quadratic: 6.8 s for 16,000 lines, and 0.4 s for as many of `#"b"`. So did 64,000 times `#"b", ` on one line: 54 s. Seen running.
 - Sizes such as `9007199254740.993kb` were only exact up to 2⁵³ bytes. Seen running.
@@ -25,19 +26,7 @@ Tried without finding anything: changes through type parameters, `null` in maps,
 
 ## Questions
 
-1. **A cleared optional with a default comes back.** Chapter 4 says that `none` is left out, and that a field which isn't there gets its default. With both, this shows `Ana`:
-
-   ```mosaic
-   struct Settings { name: string? = "Ana" }
-   component Page {
-     Text(json.decode<Settings>(json.encode(Settings(name: none))).value?.name ?? "nobody")
-   }
-   ```
-
-   Whoever stores settings with `json` can't clear such a field: at the next start it is filled again.
-
-   My answer: write `null` for a field that is `none` if its default is something else. Reading takes `null` for `none` already. Files that are written today stay readable, and nothing changes for fields without a default or with `= none`. Only a field of the type `Json?` can't be told apart that way, because `null` is a value of `Json`. Places: `04-types.typ:649`, `mosaic_interp` `json/write.rs:112`, `mosaic_js` `code/json.rs:298`, `mosaic_c` `types/json.rs:245`.
-2. **What is `self.width` in a `draw`, a `layout` and a `gesture`?** The specification only speaks of components. The checker takes it everywhere. In C it is the width of the view in all three, in the interpreter in the first two, and on the web always that of the window. The shortest program:
+1. **What is `self.width` in a `draw`, a `layout` and a `gesture`?** The specification only speaks of components. The checker takes it everywhere. In C it is the width of the view in all three, in the interpreter in the first two, and on the web always that of the window. The shortest program:
 
    ```mosaic
    draw Dot { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, self.width / 4, #ff0000) } }

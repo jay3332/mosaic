@@ -640,7 +640,9 @@ impl<'a> Mono<'a> {
                 let mut fields = decl.fields.clone();
                 for field in &mut fields {
                     field.ty = self.ty(field.ty, &args, span);
-                    field.default = None;
+                    let default = field.default.take();
+                    field.none_is_null = default
+                        .is_some_and(|code| !matches!(code.expr.kind, crate::ExprKind::None));
                 }
                 self.new.structs[new].fields = fields;
                 self.defaults.push((old, new, args));
