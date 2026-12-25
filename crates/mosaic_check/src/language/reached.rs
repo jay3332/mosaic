@@ -1,6 +1,6 @@
 //! What an app uses. What only tests, explorations and nobody use isn't for people.
 
-use mosaic_base::{BitSet, Idx};
+use mosaic_base::{BitSet, Idx, IndexVec, Span};
 use mosaic_ir::visit::Visitor;
 use mosaic_ir::{CompId, ContextId, FuncId, GlobalId, Program, ServiceId, Spec, TraitId, TyId};
 
@@ -17,8 +17,6 @@ pub(super) struct Reached {
     traits: BitSet,
     /// Found, but not looked at yet.
     todo: Vec<Todo>,
-    /// There is no app: other packages can use everything.
-    is_all: bool,
 }
 
 enum Todo {
@@ -31,24 +29,36 @@ enum Todo {
 }
 
 impl Reached {
-    pub fn new(program: &Program, notes: &Notes) -> Reached {
+    pub fn new(program: &Program, notes: &Notes, is_library: impl Fn(Span) -> bool) -> Reached {
         let mut reached = Reached::default();
-        let Some(app) = &program.app else {
-            reached.is_all = true;
-            return reached;
-        };
-        for window in &app.windows {
-            reached.comp_id(&window.comp, None);
-        }
-        for (_, comp) in &app.routes {
-            reached.comp_id(comp, None);
-        }
-        for (service, provided) in &app.provides {
-            reached.service_id(service);
-            reached.provided(provided);
-        }
-        if let Some(func) = &app.on_stop {
-            reached.func_id(func, None);
+        if let Some(app) = &program.app {
+            for window in &app.windows {
+                reached.comp_id(&window.comp, None);
+            }
+            for (_, comp) in &app.routes {
+                reached.comp_id(comp, None);
+            }
+            for (service, provided) in &app.provides {
+                reached.service_id(service);
+                reached.provided(provided);
+            }
+            if let Some(func) = &app.on_stop {
+                reached.func_id(func, None);
+            }
+        } else {
+            // Other packages can use everything of this one, and of the library what this one uses.
+            for id in own(&program.funcs, |func| is_library(func.span)) {
+                reached.func_id(&id, None);
+            }
+            for id in own(&program.comps, |comp| is_library(comp.span)) {
+                reached.comp_id(&id, None);
+            }
+            for id in own(&program.globals, |global| is_library(global.span)) {
+                reached.global_id(&id);
+            }
+            for id in own(&program.contexts, |context| is_library(context.span)) {
+                reached.context_id(&id);
+            }
         }
         for title in &notes.titles {
             reached.code(&title.code);
@@ -77,20 +87,26 @@ impl Reached {
     }
 
     pub fn has_func(&self, id: FuncId) -> bool {
-        self.is_all || self.funcs.contains(id.index())
+        self.funcs.contains(id.index())
     }
 
     pub fn has_comp(&self, id: CompId) -> bool {
-        self.is_all || self.comps.contains(id.index())
+        self.comps.contains(id.index())
     }
 
     pub fn has_global(&self, id: GlobalId) -> bool {
-        self.is_all || self.globals.contains(id.index())
+        self.globals.contains(id.index())
     }
 
     pub fn has_context(&self, id: ContextId) -> bool {
-        self.is_all || self.contexts.contains(id.index())
+        self.contexts.contains(id.index())
     }
+}
+
+/// The numbers of what isn't from the library.
+fn own<I: Idx, T>(all: &IndexVec<I, T>, is_library: impl Fn(&T) -> bool) -> Vec<I> {
+    let own = all.iter_enumerated().filter(|(_, one)| !is_library(one));
+    own.map(|(id, _)| id).collect()
 }
 
 impl Visitor for Reached {
