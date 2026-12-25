@@ -341,7 +341,7 @@ component Breadcrumbs {
   spec {
     given self.width in 320px..7680px
     given items.count <= 4
-    assert fits(self)  // refuted
+    assert fits(self)  // proved
     assert forall t in self.texts { t.left >= 0px && t.height >= 20px }  // proved
   }
 }

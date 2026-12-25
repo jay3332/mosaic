@@ -2,6 +2,7 @@
 
 use mosaic_abi::{Align, Extent, NodeKind};
 
+use crate::heights::above_line;
 use crate::{
     LayoutStyle, NodeCache, Tree, UNLIMITED, Widths,
     tree::{Flags, at_least, at_most, length},
@@ -305,6 +306,13 @@ impl<'a, T: Tree> Child<'a, T> {
         self.flags.any(Flags::IMAGE.and(Flags::ICON))
     }
 
+    /// Whether it is never wider than the line it is in, unless its style says so. A picture is made smaller, which matters where a flow breaks
+    /// its lines, and a `Text` breaks a word that is longer than that.
+    #[inline]
+    pub fn keeps_to_its_line(&self) -> bool {
+        self.has(Flags::IMAGE) || self.tree.kind(self.id) == NodeKind::Text
+    }
+
     /// Width that goes with a height, for a node with a ratio.
     pub fn width_for(&self, height: f32) -> f32 {
         let ratio = self.cache.ratio.get();
@@ -510,7 +518,7 @@ impl<'a, T: Tree> Child<'a, T> {
         let baseline = self.cache.baseline.get();
         if self.has(Flags::LEAF) && !baseline.is_nan() && self.tree.one_line(self.id).is_none() {
             self.cache.set(Flags::BASELINE_USED);
-            Some(baseline)
+            Some(baseline + above_line(self.tree, self.id, || self.own_height()))
         } else {
             None
         }

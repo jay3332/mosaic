@@ -85,7 +85,7 @@ impl<'a> Wanted<'a> {
             look: Look {
                 dark: flag("dark")?,
                 reduced_motion: flag("reduced_motion")?,
-                rtl: flag("rtl")?,
+                rtl: optional(request, "rtl", Json::as_bool, "true or false")?,
             },
             language: optional(request, "language", Json::as_str, "a string")?.unwrap_or("en"),
             seed: number("seed", 1.0)?.to_bits(),
