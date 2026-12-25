@@ -184,7 +184,9 @@ impl Driver {
         // SAFETY: the context belongs to the window's pixel format. Only in it can the function for others be found.
         let create = unsafe {
             (f.wglMakeCurrent)(hidden.name, old);
-            known((f.wglGetProcAddress)(c"wglCreateContextAttribsARB".as_ptr()))
+            known((f.wglGetProcAddress)(
+                c"wglCreateContextAttribsARB".as_ptr(),
+            ))
         };
         // SAFETY: a function with this name has this type, and null is `None`.
         let create = unsafe {
