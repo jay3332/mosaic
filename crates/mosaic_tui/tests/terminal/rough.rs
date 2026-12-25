@@ -193,7 +193,9 @@ fn ignored_signals() {
         session.end();
         let text = session.terminal.text();
         let (_, mask) = text.split_once("SigIgn:").expect("what is ignored");
-        u64::from_str_radix(mask.trim(), 16).expect("a number")
+        // An answer of this terminal that comes too late can stand behind it.
+        let mask = mask.split_whitespace().next().unwrap_or_default();
+        u64::from_str_radix(mask, 16).expect("a number")
     };
     let all = bits(&[libc::SIGHUP, libc::SIGINT, libc::SIGTSTP, libc::SIGTERM]);
     assert_eq!(
