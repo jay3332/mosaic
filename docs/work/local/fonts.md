@@ -1,14 +1,14 @@
 # `fonts`: a package brings its own fonts
 
 Status: working
-Updated: 2026-12-25 17:27 UTC
+Updated: 2026-12-25 18:22 UTC
 Paths: `crates/mosaic_font` (new), `mosaic_tools/src/fonts.rs`, `src/stage/fonts.rs` and `src/build/fonts.rs`, `Project::fonts` in `mosaic_check/src/assets.rs`, `faces` and the order of equal fonts in `mosaic_text/src/font`, and this
 
 The families in the folder `fonts` beside `mosaic.toml` are there everywhere. `fonts-mac` has brought the files to every kind of program, and that is joined. This branch has the shared one of 17:05 (`749328904`), and adds what was missing there: the foundation is done, and three parts are left, **a**, **b** and **c** below.
 
 ## Done
 - **`crates/mosaic_font`**, only for tools: reads `.ttf`, `.otf`, `.ttc` and `.woff2`, writes WOFF2, and makes a font smaller to given letters.
-- **A `.woff2` alone works in `mosaic run`, `test`, `render` and `tree`**, under its real name. Before, only pages knew it, by the name of the file.
+- **A `.woff2` alone is there in `mosaic run`, `test`, `render` and `tree`**, under its real name. Before, only pages knew it, by the name of the file. The test asks `OwnFonts`, which all four use, and not each of them.
 - **Fonts in folders inside of `fonts` are found**, four deep, because fonts from the web are packed like that. They were left out without a word.
 - **A program's own Inter is used, and not the one of Mosaic.** Of fonts that fit equally well, those of Mosaic come last now. Before, `test` and `render` showed Mosaic's Inter, and the window that of the program. If the program has only one weight of it, the others still come from Mosaic's in `test` and `render`.
 - **What can't be used has a message** with the file and what to do: `.woff` and other kinds, empty, damaged, larger than 160 MB. Nothing shows these yet, see a and c.
@@ -53,7 +53,7 @@ The same walk says which families are used: those in a constant, or all if one i
 | **b** | WOFF2 and fewer letters on pages, names with a hash, `preload`, licenses there, the two fonts of the site, `letters.rs` | `mosaic_tools/src/build/{fonts,web}.rs`, `src/run/page`, `src/fonts/letters.rs`, `mosaic_js`, `site/` |
 | **c** | WOFF2 and fewer letters in native programs, licenses there, problems in `mosaic build`, `--explain-size` with families | `mosaic_tools/src/build/{native,library,parts,about}.rs`, `native_files` in a file of its own first, `mosaic_rt/src/notices`, `mosaic_bundle` |
 
-- **a.** The checker doesn't depend on `mosaic_font`, which would bring Brotli into everything. `package::Loader` gets a field `families: Option<fn(&Path) -> Option<Vec<String>>>` that `mosaic_tools` sets. The rule asks only if a constant in `Font(family: …)` of a theme is none of the four names, and once for each file. Is there a file that can't be read, it says nothing, because the family could be in it. A page unpacks WOFF2 with 200 kB of Brotli in the playground, so better the host hands over plain data.
+- **a.** The checker doesn't depend on `mosaic_font`, which would bring Brotli into everything. `package::Loader` gets a field `families: Option<fn(&Path) -> Option<Vec<String>>>` that `mosaic_tools` sets. The rule asks only if a constant in `Font(family: …)` of a theme is none of the four names, and once for each file. If a file can't be read, it says nothing, because the family could be in it. To unpack WOFF2 in the playground would add about 200 kB for Brotli to what everybody loads, so it is better if the host hands over plain data.
 - **b.** `for_page` and `packed` go, and `FontFace` of `mosaic_text` with them (`FaceInfo` has more). A `.woff2` of the package goes along as it is if nothing is left out. **Packing the whole Inter takes seconds**, and `mosaic run --target web` does it after every change, so the result has to be kept by the hash of the font and the letters. Measure whether parts with `unicode-range` are worth it if the letters aren't known, and whether browsers on Windows need `hints: true`.
 - **c.** `native_files` writes the unpacked and smaller font into the folder for built parts and lists it in `fonts/all.txt`, so `mosaic_rt` and `mosaic.h` don't change. One file for a `.ttf` and a `.woff2` with the same fonts.
 - A font whose `rights.embed` is false: a note while building, because the license beside it may allow it. Rights that forbid leaving out letters: the whole font.
@@ -63,7 +63,7 @@ The same walk says which families are used: those in a constant, or all if one i
 - **WOFF2:** every font of the repository is packed and unpacked without a difference, and within 1 % of the size of what fontTools makes. fontTools reads ours, and has the same outlines for the letters that were left in, in eight fonts.
 - **Damaged files:** 10,000 in the test, and 150,000 more once with other numbers: none panics or runs on, and the slowest took 0.6 s. 60 % of them can still be used. They are made from the fonts under 100 kB, so Inter as `.ttf` isn't among them. Sums that run over in other crates aren't counted, because finished programs don't check them.
 - **The tests notice** when kerning from `kern`, ligatures, Arabic forms, the parts of letters or their compositions are left out: each was taken out once, and a test failed. **Not noticed:** the sign that makes half letters in Indic scripts (`VIRAMAS`), which no font of the repository needs where it isn't in the text.
-- `cargo test`: `mosaic_font` 26 of 26, `mosaic_text` 124 of 124, `mosaic_tools` 226 of 226 (`--lib`). **`mosaic_check`: 99 of 100. `golden` fails** in 10 cases, which are about the texts of messages, see *For others*. `cargo clippy -D warnings` is clean for `mosaic_font`, `mosaic_text` and `mosaic_tools`, and not for `mosaic_check`, see *For others*.
+- `cargo test`: `mosaic_font` 26 of 26, `mosaic_text` 124 of 124, `mosaic_tools` 226 of 226 (`--lib`). **`mosaic_check`: 99 of 100. `golden` fails** in 10 cases, which are about messages and proposed fixes, see *For others*. `cargo clippy -D warnings` is clean for `mosaic_font`, `mosaic_text` and `mosaic_tools`, and not for `mosaic_check`, see *For others*.
 - **Not tried:** a real program with a `.woff2` in a window, on a page or on another system; the playground with `mosaic_font` in it (the crate itself compiles for the browser); collections as WOFF2 from anybody else.
 
 | Inter, 592 kB | Font | WOFF2 |
