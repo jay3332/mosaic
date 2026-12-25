@@ -997,17 +997,26 @@ public final class Tests extends Instrumentation {
         // The same number, again.
         tell("renotify+" + number + "+Third%7Ctext");
         waitFor("notice Notification(RequestId(" + number + "), Shown)");
-        openShade("third", "Third");
-        check(anywhere("Others") == null, "the one with the button is there");
-        Rect place = place(anywhere("Third"));
-        int y = place.centerY();
-        shell("input swipe " + place.left + " " + y + " " + (screen().x - 10) + " " + y + " 300");
-        SystemClock.sleep(1500);
-        if (anywhere("Third") != null) {
-            // Android 15 on a slow machine takes that for a touch.
-            tapOnFirst("Clear all");
+        boolean closed = false;
+        // Android 7 sometimes shuts the list again while it opens, and then the finger is on the program.
+        for (int i = 0; i < 4 && !closed; i++) {
+            openShade("third", "Third");
+            check(anywhere("Others") == null, "the one with the button is there");
+            AccessibilityNodeInfo third = anywhere("Third");
+            if (third == null) {
+                continue;
+            }
+            Rect place = place(third);
+            int y = place.centerY();
+            shell("input swipe " + place.left + " " + y + " " + (screen().x - 10) + " " + y + " 300");
+            SystemClock.sleep(1500);
+            if (anywhere("Third") != null) {
+                // Android 15 on a slow machine takes that for a touch.
+                tapOnFirst("Clear all");
+            }
+            closed = find(2000, "notice Notification(RequestId(" + number + "), Closed)") != null;
         }
-        waitFor("notice Notification(RequestId(" + number + "), Closed)");
+        check(closed, "the program hears that the user has closed it");
         // The list may have gone by itself, so the key for that could be for the program.
         shell("cmd statusbar collapse");
         tell("renotify+" + number + "+Gone%7Ctext");
