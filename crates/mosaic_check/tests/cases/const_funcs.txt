@@ -169,6 +169,8 @@ const f: int = count(1_000_000_000)
 >>   note: `count` is a `const` function: with constant arguments, up to 2 million calls and rounds of loops are tried at every check. If it is only for the running program, leave out `const`
 >> warning const.too_much 10:19 `other(1_000_000_000)`: this is too much work to compute before the program runs, so it is called when the program gets here
 >>   note: `other` is a `const` function: with constant arguments, up to 2 million calls and rounds of loops are tried at every check. If it is only for the running program, leave out `const`
+>> warning const.too_much 12:16 `count(1_000_000_000)`: the constant `f` is too much work to compute before the program runs, so it is computed when it is first used
+>>   note: up to 2 million calls and rounds of loops are tried at every check
 
 ## too much work with type parameters and functions of traits
 trait Sized { func size() -> int }
@@ -183,6 +185,38 @@ func b() -> int = rounds(1_000_000_000)
 func c() -> int = rounds(2_000_000_000)
 >> warning const.too_much 9:19 `rounds(1_000_000_000)`: this is too much work to compute before the program runs, so it is called when the program gets here
 >>   note: `rounds` is a `const` function: with constant arguments, up to 2 million calls and rounds of loops are tried at every check. If it is only for the running program, leave out `const`
+
+## constants that are too much work each have a warning
+trait Sized { func size() -> int }
+extend int: Sized { func size() -> int = self }
+func rounds(to: int) -> int {
+  var n = 0
+  while n < to { n += 1 }
+  return n
+}
+func sized<T: Sized>(value: T) -> int = rounds(value.size())
+const a = rounds(1_000_000_000)
+const b = rounds(1_000_000_000) + 1
+const c = a + 1
+const d = rounds(5)
+func e() -> int = a + a + c + d
+>> warning const.too_much 9:11 `rounds(1_000_000_000)`: the constant `a` is too much work to compute before the program runs, so it is computed when it is first used
+>>   note: up to 2 million calls and rounds of loops are tried at every check
+>> warning const.too_much 10:11 `rounds(1_000_000_000) + 1`: the constant `b` is too much work to compute before the program runs, so it is computed when it is first used
+>>   note: up to 2 million calls and rounds of loops are tried at every check
+
+## the same with functions of traits
+trait Sized { func size() -> int }
+extend int: Sized { func size() -> int = self }
+func rounds<T: Sized>(value: T) -> int {
+  var n = 0
+  while n < value.size() { n += 1 }
+  return n
+}
+const a = rounds(1_000_000_000)
+const b = rounds(5)
+>> warning const.too_much 8:11 `rounds(1_000_000_000)`: the constant `a` is too much work to compute before the program runs, so it is computed when it is first used
+>>   note: up to 2 million calls and rounds of loops are tried at every check
 
 ## as much work as there may be
 const func rounds(to: int) -> int {
