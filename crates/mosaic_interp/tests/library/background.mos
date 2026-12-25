@@ -142,13 +142,13 @@ test "without a time for works they are done with the action" {
 
 type Even = int where self % 2 == 0
 
-func half(n: Even) -> int => n / 2
+func half(n: Even) -> int = n / 2
 
 component Near {
   state points = [3, 8, 11]
   state limit = 5
   state found = "none yet"
-  async computed near: int? = in_background(() => points.find((p) => p > limit))
+  async computed near = in_background(() => points.find((p) => p > limit))
   async func search() {
     let first: int? = await in_background(() => points.find((p) => p > 100))
     let even: Even = await in_background(() => 2 * 6)

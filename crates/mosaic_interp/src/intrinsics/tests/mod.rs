@@ -88,8 +88,10 @@ fn everything_in_the_library_is_there() {
         .collect();
     assert!(missing.is_empty(), "without an implementation: {missing:?}");
 
-    // `list.at`, `map.get`, `kernel.over` and `router.view` are made by the checker; `json.…` are other names.
+    // `list.at`, `map.get`, `kernel.over` and `router.view` are made by the checker, and `func.once` for the handlers of a view;
+    // `json.…` are other names.
     let extra = [
+        "func.once",
         "list.at",
         "map.get",
         "kernel.over",
