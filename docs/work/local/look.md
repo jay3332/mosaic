@@ -26,8 +26,8 @@ What a program can write differently after this. Everything old stays right, unl
 
 **Going somewhere**
 
-- `Button(to: "/pricing")` is a link that looks like a button (ports 94, site 23). `click` is optional for it. See question 1.
-- `ListRow(to: "/language")` is a link with an arrow at its end.
+- `Button(href: "/pricing")` is a link that looks like a button (ports 94, site 23), and so is `CardButton(href: …)`. With an `href`, nobody has to handle `click`: a rule of the checker, so that `Button { "Save" }` without a handler is still a mistake.
+- `ListRow(href: "/language")` is a link with an arrow at its end.
 - `Page` has `back: () => router.push("/albums")`, an arrow before the title, and `max_width`, 960px without it.
 
 **Lists**
@@ -83,6 +83,6 @@ What a program can write differently after this. Everything old stays right, unl
 
 ## Questions
 
-1. `Button(to: …)` or `Button(href: …)`, as the additions say? `Link`, `NavItem` and `ListRow` have `to`, so I gave `Button` the same name: one word for one thing. `Button(href: "/x")` works too, because every view takes `href`, but then it is a button and not a link for screen readers. If you want `href`, I rename it in all four.
+1. `Link` and `NavItem` say `to`, and `Button`, `CardButton`, `ListRow` and every view say `href`. I kept it: what always leads somewhere has `to`, and what may be a link has `href`. One word for both would be easier to remember. Should `to` go?
 
 ## For others
