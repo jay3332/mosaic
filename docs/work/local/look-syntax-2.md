@@ -1,6 +1,6 @@
 # Corrections of the second look at the syntax
 Status: working
-Updated: 2026-12-25 18:39 UTC
+Updated: 2026-12-25 18:46 UTC
 Paths: `crates/mosaic_lsp/src/formatting.rs` and `closed.rs`, `crates/mosaic_check/src/traits.rs`, `crates/mosaic_base/src/render.rs`, and for the board's answers `crates/mosaic_syntax`, `crates/mosaic_fuzz/src/grammar`, `crates/mosaic_check/src/codes/syntax.rs`, chapters 2 and 3 of `spec`, `spec/check_grammar.py`, `spec/diagnostics.py`, `crates/mosaic_bind/src/write.rs`, `docs/design/language.md` and `docs/guide/02-views.md`, their tests, and this report.
 
 What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and what the board has answered. B1, B3 and C4 are the places in the lists there. Then somebody else tried to break it, and found three more mistakes: they are marked with **second look**.
@@ -98,11 +98,12 @@ The answers to the six questions of [`look-syntax.md`](look-syntax.md), each in 
 - `cargo test -p mosaic_syntax`: all 70 pass. Clippy with `-D warnings` for `mosaic_syntax` and `mosaic_bind`: clean.
 - `spec/check_grammar.py` (635 of 635 files, no problems), `spec/build.py --check`, `spec/diagnostics.py --check`: clean.
 - `cargo test -p mosaic_check --lib --test spec`: all pass, 91 and 1.
-- `cargo test -p mosaic_tools --lib` and the test of `mosaic_bind` for its strings are running.
+- `cargo test -p mosaic_tools --lib`: all 223 pass, among them those that show messages. `cargo test -p mosaic_bind --lib write`: all 4 pass.
+- `CASES=names,strings,numbers,habits,views cargo test -p mosaic_check --test golden`: **four cases of `habits` fail**, `borders`, `fonts`, `percentages as text` and `tokens as texts`, word for word as on the shared branch without this branch.
 
 Before the rule for names was in, and not again: `MUTATIONS=200000` for `--test mutations`; `FORMAT_ROUNDS=15` for `--test format disturbed`, 60,000 programs; the 5 `grammar` tests of `mosaic_fuzz`; 35,000 programs of `turned.py`, where the parser and `check_grammar.py` differ only in what C15 of `look-syntax.md` names; `composed()` against `unicodedata2` 18.0.0 with 1,811,933 texts; 180 texts read by hand, each formatted twice. All of that was right.
 
-**Not run**: `--test golden` and `--test certain` of `mosaic_check` on this state. In GitHub's run of the shared branch at `ac64bed16`, `certain` passes and `golden` fails in ten cases, all without this branch: `components, arguments of the wrong type`, `effects, what a service gives from another file`, `extern, calls are checked like others`, `files, a mistake in another file is reported there, once`, `follow, Other arguments are for the type that follows`, `style, looks that are written as in CSS`, and `borders`, `fonts`, `percentages as text` and `tokens as texts` of `habits`. No case of `golden` has a message about such characters. Nobody measured `mosaic.wasm` again: it was 9.3 kB larger with brotli (1,495,143 bytes, and 1,485,888 without the composed form) before the check and `LIKE_LATIN`, and the board's limit is 10. If it is above that now, the warning for the composed form goes: `compose.rs`, `compose.bin`, and what uses them in `letters.rs`. Nobody tried the messages in an editor or on the playground's page.
+**Not run**: `--test certain` of `mosaic_check` and the other files of `golden`. In GitHub's run of the shared branch at `ac64bed16`, without this branch, `certain` passes and `golden` fails in ten cases: `components, arguments of the wrong type`, `effects, what a service gives from another file`, `extern, calls are checked like others`, `files, a mistake in another file is reported there, once`, `follow, Other arguments are for the type that follows`, `style, looks that are written as in CSS`, and `borders`, `fonts`, `percentages as text` and `tokens as texts` of `habits`. No case of `golden` has a message about such characters. Nobody measured `mosaic.wasm` again: it was 9.3 kB larger with brotli (1,495,143 bytes, and 1,485,888 without the composed form) before the check and `LIKE_LATIN`, and the board's limit is 10. If it is above that now, the warning for the composed form goes: `compose.rs`, `compose.bin`, and what uses them in `letters.rs`. Nobody tried the messages in an editor or on the playground's page.
 
 **What stands nowhere else**
 
@@ -111,4 +112,4 @@ Before the rule for names was in, and not again: `MUTATIONS=200000` for `--test 
 - **If `spec/src/generated/codes.typ` conflicts** with the shared branch, take either side and run `python3 spec/diagnostics.py`, which writes it anew.
 - [`look-syntax-2/`](look-syntax-2) has the programs of the check: `try.rs` with the 180 texts, `turned.py`, `names.py` (puts accents into the names of a package and takes the certain fixes) and `like_latin.py`. Each says at its top how it is used.
 
-**Next**: the size of `mosaic.wasm` (`node playground/build.mjs`); `cargo test -p mosaic_check --test golden --test certain`; the answer to the question about stars, in `comment` of `format/print.rs`.
+**Next**: the size of `mosaic.wasm` (`node playground/build.mjs`); `cargo test -p mosaic_check --test certain`; the answer to the question about stars, in `comment` of `format/print.rs`.
