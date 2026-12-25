@@ -492,10 +492,12 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for need in self.funcs[*func].needs.clone().unwrap_or_default() {
+                let own = self.funcs[id].needs.as_mut();
                 if need.what == Needed::Error {
+                    // It may be any of them.
+                    own.into_iter().flatten().for_each(|own| own.used = true);
                     continue;
                 }
-                let own = self.funcs[id].needs.as_mut();
                 let own = own.and_then(|n| n.iter_mut().find(|o| o.what == need.what));
                 if let Some(own) = own {
                     own.used = true;

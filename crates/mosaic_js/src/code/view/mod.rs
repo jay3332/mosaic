@@ -34,6 +34,8 @@ use crate::js::{self, Item, Name, Stmt, Var};
 use crate::runtime::Part;
 use html::Hole;
 use plan::Plan;
+#[cfg(test)]
+pub(crate) use special::INPUT_KINDS;
 pub(super) use surroundings::Size;
 
 /// What the generator knows about views while it works.

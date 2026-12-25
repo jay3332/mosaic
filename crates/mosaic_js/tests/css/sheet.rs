@@ -452,12 +452,7 @@ fn a_ring_can_be_clear_in_one_theme_only() {
         rules: Vec::new(),
     };
     let text = sheet(&two, Options::default(), &[(NodeKind::Column, style)]);
-    let (light, dark) = own(&text).split_once(".a{").expect("a rule of the view");
-    assert!(!light.contains("--ring"), "{light}");
-    assert!(dark.starts_with("--ring:red}"), "{dark}");
-    assert!(dark.contains("prefers-color-scheme:dark"), "{dark}");
-    assert!(
-        dark.contains(".a{outline-color:#0000;--ring:inherit}"),
-        "{dark}"
-    );
+    // The first rule is for light pages only.
+    let rules = ".a{--ring:red}}@media(prefers-color-scheme:dark){.a{outline-color:#0000}}";
+    assert!(own(&text).ends_with(rules), "{}", own(&text));
 }

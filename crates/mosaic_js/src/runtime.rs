@@ -346,6 +346,33 @@ mod tests {
         assert_eq!(there, here);
     }
 
+    /// The texts in single quotes of `export const NAME = […];` in a module.
+    fn words_of(module: &str, name: &str) -> Vec<&'static str> {
+        let (_, text) = MODULES
+            .iter()
+            .find(|(of, _)| *of == module)
+            .expect("a module");
+        let (_, list) = text
+            .split_once(&format!("export const {name} = ["))
+            .expect("a list");
+        let (list, _) = list.split_once("];").expect("its end");
+        list.split('\'').skip(1).step_by(2).collect()
+    }
+
+    #[test]
+    fn lists_are_those_of_the_generator() {
+        let roles: Vec<&str> = mosaic_abi::Role::ALL
+            .iter()
+            .map(|role| role.name())
+            .collect();
+        assert_eq!(words_of("hands", "ROLES"), roles);
+        let kinds = crate::code::view::INPUT_KINDS.map(|(mode, fill)| match fill {
+            "" => mode.to_owned(),
+            _ => format!("{mode},{fill}"),
+        });
+        assert_eq!(words_of("field", "INPUT_KINDS"), kinds);
+    }
+
     #[test]
     fn needs_exist() {
         let mut runtime = Runtime::default();

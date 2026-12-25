@@ -40,6 +40,10 @@ component Page {
     Divider()
   }
 }
+>> export.private_type 5:24 `Item`: this is exported, but the type `Item` in it isn't, so others couldn't name it
+>>   1:8 `Item`: `Item` is declared here
+>>   10:21 `Item`: the same here
+>>   fix (likely): export `Item` too: 1:1 `` -> `export `
 
 ## unknown members and names
 component A {
@@ -845,3 +849,16 @@ export draw Dot(kind: Kind) {
     if kind == .a { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.accent) }
   }
 }
+>> export.private_type 4:27 `Named`: this is exported, but the trait `Named` in it isn't, so others couldn't name it
+>>   3:7 `Named`: `Named` is declared here
+>>   fix (likely): export `Named` too: 3:1 `` -> `export `
+>> export.private_type 5:23 `Row2`: this is exported, but the type `Row2` in it isn't, so others couldn't name it
+>>   1:8 `Row2`: `Row2` is declared here
+>>   8:23 `Row2`: the same here
+>>   9:19 `Row2`: the same here
+>>   fix (likely): export `Row2` too: 1:1 `` -> `export `
+>> export.private_type 6:18 `Kind`: this is exported, but the type `Kind` in it isn't, so others couldn't name it
+>>   2:6 `Kind`: `Kind` is declared here
+>>   16:26 `Kind`: the same here
+>>   19:23 `Kind`: the same here
+>>   fix (likely): export `Kind` too: 2:1 `` -> `export `

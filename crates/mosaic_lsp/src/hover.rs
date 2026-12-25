@@ -56,7 +56,7 @@ fn word_at(question: &Question, offset: u32) -> Option<(Span, String)> {
     let first = parsed.tokens.partition_point(|t| t.span.end < offset);
     let mut near = parsed.tokens[first..].iter().enumerate().take(2);
     let (i, token) = near.find(|(_, t)| t.kind.is_word() && t.span.touches(offset))?;
-    let text = |span: Span| question.source().slice(span);
+    let text = |span: Span| &question.text()[span.start as usize..span.end as usize];
     let name = text(token.span);
     if let Some(path) = path_to(&parsed.module, token.span) {
         return Some((token.span, name_in(&path, name)?));

@@ -462,3 +462,42 @@ enum Step2 {
   computed before: int = next - 1
 }
 struct Pair2<T> { a: T; computed b: T = c; computed c: T = b }
+>> computed.cycle 3:25 `height`: `width` needs its own value
+>>   note: `width` uses `height`, which uses `double`, which uses `width`
+>> computed.cycle 5:24 `area`: `area` needs its own value
+>> computed.cycle 7:49 `all`: `all` needs its own value
+>> computed.cycle 20:67 `before`: `next` needs its own value
+>>   note: `next` uses `before`, which uses `next`
+>> computed.cycle 23:41 `c`: `b` needs its own value
+>>   note: `b` uses `c`, which uses `b`
+
+## a type that does not fit the value, and uses that are right
+struct Note { text: string, weight: float = "heavy" }
+const limit: string = 10
+func title(done: bool) -> int {
+  if done { return "Done" }
+  return "Open"
+}
+component Timer {
+  property step: bool = 1
+  state left: float = 25min
+  computed shown: List<int> = ["a", "b"]
+  watch left { left = left - 1s }
+  Column {
+    Text(left.clock_text())
+    Text(title(left <= 0ms))
+    Text(shown.join(", "))
+    if limit > 3 { Timer(step: 2) }
+  }
+}
+func weigh(note: Note) -> float {
+  let factor: string = 1.5
+  return note.weight + factor
+}
+
+## a wrong value that nothing else follows from
+component Timer {
+  state left: Duration = "25min"
+  computed twice: Duration = left * 2.0
+  Text(if left > 3 { left } else { twice.clock_text() })
+}

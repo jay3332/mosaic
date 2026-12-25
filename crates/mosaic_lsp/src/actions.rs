@@ -459,7 +459,8 @@ fn removed(file: &SourceFile, edit: &Edit) -> Span {
     let span = edit.span;
     let before = &file.text[..span.start as usize];
     let start = before.trim_end_matches([' ', '\t']).len();
-    let is_whole = file.slice(span).ends_with('\n') && !before[..start].ends_with(|c| c != '\n');
+    let is_line = file.text[..span.end as usize].ends_with('\n') && !span.is_empty();
+    let is_whole = is_line && !before[..start].ends_with(|c| c != '\n');
     match edit.text.is_empty() && is_whole {
         true => Span::new(span.file, start as u32, span.end),
         false => span,

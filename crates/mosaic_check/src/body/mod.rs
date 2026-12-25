@@ -71,6 +71,7 @@ pub(crate) use call::unit_word;
 pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
+pub(crate) use spec::is_fact;
 pub(crate) use view::{AllSized, Styling};
 
 use crate::checker::{Checker, Mention};

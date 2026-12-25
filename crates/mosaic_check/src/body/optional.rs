@@ -265,6 +265,43 @@ impl<'a> Body<'_, 'a> {
         });
     }
 
+    /// The name of the function for a call of `min()` or `max()` of a list, which has no value for an empty list.
+    fn stops_when_empty(&self, value: &Expr) -> Option<&'static str> {
+        let ExprKind::Call(func, _, args) = &value.kind else {
+            return None;
+        };
+        let [Expr { ty, .. }] = args[..] else {
+            return None;
+        };
+        let func = &self.c.program.funcs[*func];
+        if !matches!(self.c.kind(ty), Ty::List(_)) || !self.c.project.is_std(func.span.file) {
+            return None;
+        }
+        let name = func.name.as_str();
+        let name = name.rsplit('.').next().unwrap_or(name);
+        ["min", "max"].into_iter().find(|n| *n == name)
+    }
+
+    /// `prices.max() ?? 0`: whoever writes this thinks of an empty list, so leaving out the `?? 0` would be the wrong help.
+    fn none_when_empty(&mut self, call: &ast::Expr, name: &str, shown: &str) {
+        let from = self.c.text(call.span).rfind(&format!("{name}("));
+        let diagnostic = Diagnostic::error(
+            "type.not_optional",
+            call.span,
+            format!("`{name}()` gives a `{shown}`, and stops the program when the list is empty, so `??` has nothing to replace"),
+        );
+        let with_key = format!("{name}_by(x => x)");
+        self.report(match from {
+            Some(from) => diagnostic.fix(
+                FixStatus::Likely,
+                format!("use `{with_key}`, which gives `none` then"),
+                Span::new(call.span.file, call.span.start + from as u32, call.span.end),
+                with_key,
+            ),
+            None => diagnostic.note(format!("`{with_key}` gives `none` then")),
+        });
+    }
+
     /// For `a?.b ?? c` where `a` is never `none`: what was reported for the `?.` says it all, if its fix removes the `??` too.
     fn without_other_value(&mut self, chain: Span, whole: Span) -> bool {
         let last = self.c.diagnostics.iter_mut().rev().find(|d| {
@@ -382,7 +419,9 @@ impl<'a> Body<'_, 'a> {
                 self.none_while_loading(a.span, &shown);
                 return self.error(span);
             }
-            if !is_never && !self.without_other_value(a.span, span) {
+            if let Some(name) = self.stops_when_empty(&left) {
+                self.none_when_empty(a, name, &shown);
+            } else if !is_never && !self.without_other_value(a.span, span) {
                 let text = self.c.text(a.span).to_string();
                 self.report(
                     Diagnostic::error(

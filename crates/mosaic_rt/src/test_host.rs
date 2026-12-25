@@ -379,6 +379,9 @@ unsafe extern "C" fn fake_send_all(node: Number, event: u32, data: *const c_void
     }
 }
 
+/// How long after the call of `clock.frame()` the next frame comes, in ms.
+const FRAME_TIME: f64 = 16.0;
+
 /// Lets time pass.
 #[unsafe(no_mangle)]
 extern "C" fn fake_wait(ms: f64) {
@@ -394,12 +397,23 @@ extern "C" fn fake_wait(ms: f64) {
             services::refuse(&wish);
         }
         turns::arrivals();
-        let frames = with(|rt| std::mem::take(&mut rt.ops.frames));
-        for wait in frames {
-            ops::finish(wait.ticket, &Answer::Frame(16.0));
+        // SAFETY: only one thread.
+        let now = unsafe { fake_time };
+        let due = with(|rt| {
+            let waits = std::mem::take(&mut rt.ops.frames).into_iter();
+            let (due, rest) = waits.partition::<Vec<_>, _>(|wait| wait.since + FRAME_TIME <= now);
+            rt.ops.frames = rest;
+            due
+        });
+        for wait in due {
+            ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
         }
+        let frames = with(|rt| {
+            let times = rt.ops.frames.iter().map(|wait| wait.since + FRAME_TIME);
+            times.fold(f64::INFINITY, f64::min)
+        });
         // SAFETY: only looks.
-        let next = unsafe { mos_wake_at() };
+        let next = unsafe { mos_wake_at() }.min(frames);
         if next > until || next.is_nan() {
             break;
         }

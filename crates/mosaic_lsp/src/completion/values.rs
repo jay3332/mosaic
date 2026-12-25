@@ -252,7 +252,7 @@ impl List<'_> {
                 let params = event.definition.and_then(|id| event_params(analysis, id));
                 params.is_some_and(|params| params.contains(&name))
             }
-            event => event.strip_suffix("_change") == Some(&name),
+            event => event.strip_suffix("_change") == Some(name.as_str()),
         }))
     }
 

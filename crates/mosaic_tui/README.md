@@ -146,6 +146,9 @@ With one codegen unit, fat LTO and `opt-level = "s"`, but the usual `std`, it is
 tables for unwinding, 40 kB more relocations. Without them, a panic is a crash like any other, after which the terminal is as it was. In the plain release
 profile it is 1.98 MB.
 
+**Compiled programs** for terminals (`mosaic_c` with `--front terminal --optimize size`, the library of `mosaic_rt` with only the feature `terminal`): `hello` is
+865 kB, `todo` 975 kB, a gallery of all of `std/ui` 1.26 MB, and the largest of the ported programs, `conduit`, 1.42 MB.
+
 ## What was tried
 
 | | |
@@ -154,6 +157,7 @@ profile it is 1.98 MB.
 | Keys and answers | The examples of Kitty's document and of xterm's `ctlseqs`, cut at every byte, with garbage between, late, and never (`protocols.rs`, `input.rs`, `rough.rs`). |
 | Hostile text | Control characters, sequences, marks without letters, links that aren't: nothing of it reaches the terminal (`attacks.rs`). |
 | Sizes | 1 × 1 to 1,000 × 300 cells, and things cut by edges, by others in front, and by scrolling (`extremes.rs`). |
+| Programs in Mosaic | Every example, port and component of `std/ui`, with keys and the mouse, run by the interpreter and compiled, in four looks: true color and 16 colors, dark and light. Of 250 pictures all are the same both ways, except where a program rolls dice, shows the time or moves. `crates/mosaic_cli/tests/terminal` keeps a part of it. |
 | tmux 3.4 | 600 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
 | tmux 3.7c on macOS 26.3 | 600 random programs. `tasks` and `ask` with keys, the mouse, new sizes, Ctrl+Z, `SIGSTOP`, signals and crashes, from zsh, bash and fish. |
 | xterm 390 | 200 random programs (`MOSAIC_REAL=xterm`). `tasks` and programs in Mosaic with most of `std/ui` by hand, dark and light, with pictures. |

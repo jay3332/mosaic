@@ -326,7 +326,7 @@ impl<'a> Checker<'a> {
         if self.has_error(ty)
             || name.name == Symbol::EMPTY
             || self.homeless.contains(&name.name)
-            || self.may_have_more(ty)
+            || self.may_have_more(ty, env)
         {
             return;
         }
@@ -487,6 +487,10 @@ impl<'a> Checker<'a> {
                     format!(
                         "nothing is known about `{p}`, except what a bound says: `{p}: Comparable`"
                     )
+                }
+                // `func wide(v: View) -> bool = v.width >= 44px`
+                _ if shown == "View" && crate::body::is_fact(name.name) => {
+                    "a function that says something about a finished view has a parameter of the type `ViewFacts`, and a `spec` calls it".to_owned()
                 }
                 _ if shown == "View" => {
                     "a view is only shown; in a `test`, `render` makes one that can be looked at"

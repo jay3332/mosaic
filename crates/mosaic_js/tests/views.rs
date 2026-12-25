@@ -211,13 +211,15 @@ impl Item {
             && top + height <= y + h + 3.0
     }
 
+    /// `other` is what the interpreter shows.
     fn is_at(&self, other: &Self) -> bool {
         // Glyphs are a little wider in one of them.
         let is_text = matches!(self.role.as_str(), "text" | "heading");
         let near = |i: usize| {
             (self.at[i] - other.at[i]).abs() <= if i == 2 && is_text { 12.0 } else { 6.0 }
         };
-        (0..4).all(near) || self.role == "text" && near(0)
+        // The interpreter gives the whole view for a text, and the browser only its letters.
+        (0..4).all(near) || self.role == "text" && (near(0) || other.has_inside(self))
     }
 }
 
@@ -322,7 +324,11 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
-    ("examples/apps/stack", [900, 700], ""),
+    (
+        "examples/settings.mos",
+        [900, 700],
+        r#"click switch "Weekly summary"; click radio "Dark"; press tab; press tab"#,
+    ),
 ];
 
 /// Assistive technology hears the same from Chromium as from the interpreter, and everything is at the same place, at first and after real clicks and keys.

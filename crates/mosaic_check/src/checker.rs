@@ -222,8 +222,10 @@ pub(crate) struct Checker<'a> {
     pub homeless: Set<Symbol>,
     /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
     pub without_trait: Vec<(TyId, usize)>,
-    /// Names of type parameters with a bound that doesn't exist.
-    pub unbound: Set<Symbol>,
+    /// Names of type parameters with a bound that doesn't exist, in the modules where they are.
+    pub unbound: Set<(ModuleId, Symbol)>,
+    /// Names of a `let` or `var` with a written type, and their values.
+    pub typed_lets: Vec<(Span, &'a ast::Expr)>,
     flags: Vec<Flags>,
 }
 
@@ -321,6 +323,7 @@ impl<'a> Checker<'a> {
             homeless: Set::default(),
             without_trait: Vec::new(),
             unbound: Set::default(),
+            typed_lets: Vec::new(),
             flags: Vec::new(),
         }
     }
@@ -369,6 +372,7 @@ impl<'a> Checker<'a> {
         }
         self.check_literals();
         self.index.finish();
+        self.leave_out_uses_of_misfits();
         self.finish_diagnostics();
         let checked = Checked {
             program: self.program,

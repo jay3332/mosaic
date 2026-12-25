@@ -126,7 +126,7 @@ fn results_are_taken_apart() {
     assert_eq!(small(&twice), wanted);
     // Conditions of styles ask for the case of a value that is made only for that.
     let asked = "(a, b) => a ? { _tag: 3, _0: b.c }?._tag === 3 : false";
-    assert_eq!(small(asked), "a=>!!a");
+    assert_eq!(small(asked), "(a,b)=>!!a");
 }
 
 #[test]

@@ -6,7 +6,12 @@ func shown(name: string, p: ScrollPosition) {
 component App {
   state text = "words"
   Column(width: 300px, height: 500px) {
-    Column(focusable: true, id: "around", on key(k) if k.is(.insert) => print("insert")) {
+    Column(focusable: true, id: "around", on key(k) {
+      if k.is(.insert) {
+        print("insert")
+        return true
+      }
+    }) {
       Scroll(height: 100px, on scroll(p) => shown("first", p)) { Box(height: 300px) }
       Scroll(height: 100px, on scroll(p) => shown("second", p)) {
         Box(id: "inside", focusable: true, height: 500px)

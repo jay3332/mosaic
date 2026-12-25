@@ -437,3 +437,13 @@ component Card {
 >> type.not_optional 6:22 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
 >>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
 >>   fix (likely): take what was loaded last, or `none`: 6:27 `` -> `.value`
+
+## the largest item of a list that may be empty
+struct Line2 { id: int  price: float }
+func next(lines: List<Line2>) -> int = (lines.map(l => l.id).max() ?? 0) + 1
+func cheapest(prices: List<float>) -> float = prices.min() ?? 0.0
+func right(prices: List<float>) -> float = prices.min_by(p => p) ?? prices.max()
+>> type.not_optional 2:41 `lines.map(l => l.id).max()`: `max()` gives an `int`, and stops the program when the list is empty, so `??` has nothing to replace
+>>   fix (likely): use `max_by(x => x)`, which gives `none` then: 2:62 `max()` -> `max_by(x => x)`
+>> type.not_optional 3:47 `prices.min()`: `min()` gives a `float`, and stops the program when the list is empty, so `??` has nothing to replace
+>>   fix (likely): use `min_by(x => x)`, which gives `none` then: 3:54 `min()` -> `min_by(x => x)`

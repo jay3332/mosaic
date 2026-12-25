@@ -108,6 +108,9 @@ impl<'a> Body<'_, 'a> {
                 or_else,
             } => {
                 let kind = if *mutable { VarKind::Var } else { VarKind::Let };
+                if ty.is_some() {
+                    self.c.typed_lets.push((pattern.span, value));
+                }
                 let ty = ty.as_ref().map(|t| {
                     let written = self.written(t);
                     if matches!(written, TypeTable::VOID | TypeTable::NEVER) {
