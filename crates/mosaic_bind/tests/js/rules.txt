@@ -207,13 +207,13 @@ export declare function omit(size: Omit<Size, "height">): Required<Partial<Size>
   struct XSize {
     width: float? = none
     height: float? = none
-  struct Names {
+  struct XNames {
     onA: float
     onB: float
   struct OmitSize {
     width: float
   func resize(to: XSize) -> string
-  func names(all: Names) -> string
+  func names(all: XNames) -> string
   func omit(size: OmitSize) -> float
 
 # Constants.
@@ -410,19 +410,25 @@ export interface Player { play(): void; pause?(): boolean; readonly length: numb
 export declare function player(): Player;
 =>
   type Player = "Player"
+  type PlayerOnendFunction = "Function"
   func player() -> Player
   // `Player`
   func player_play(player: Player) = "(player) => player.play()"
   func player_pause(player: Player) -> bool? = "(player) => player.pause?.()"
   func player_length(player: Player) -> float = "(player) => player.length"
-  func player_onend(player: Player) -> (() -> void)? = "(player) => player.onend"
+  func player_onend(player: Player) -> PlayerOnendFunction? = "(player) => player.onend"
+  func player_onend_function_call(it: PlayerOnendFunction) = "(it) => it()"
 
 # Functions that a function gives.
 export declare function debounce(run: () => void, wait?: number): () => void;
 export declare function scale(): { (value: number): number; domain(): number[]; domain(to: number[]): void };
 =>
-  func debounce(run: () -> void, wait: float? = none) -> () -> void
-  func scale() -> (float) -> float
+  type DebounceFunction = "Function"
+  type ScaleFunction = "Function"
+  func debounce(run: () -> void, wait: float? = none) -> DebounceFunction
+  func debounce_function_call(it: DebounceFunction) = "(it) => it()"
+  func scale() -> ScaleFunction
+  func scale_function_call(it: ScaleFunction, value: float) -> float = "(it, value) => it(value)"
 
 # What is given back changed.
 export interface Vector { x: number; y: number }
@@ -452,6 +458,7 @@ export declare function current(): Settings;
     extra: Map<string, JsValue>? = none
   /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
   type JsValue = "any"
+  type SettingsReplaceFunction = "Function"
   func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
   func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
   const settings: Settings
@@ -461,7 +468,9 @@ export declare function current(): Settings;
   // `Settings`
   func settings_depth(settings: Settings) -> float = "(settings) => settings.depth"
   func settings_format(settings: Settings) -> string? = "(settings) => settings.format"
-  func settings_replace(settings: Settings) -> ((string) -> string)? = "(settings) => settings.replace"
+  func settings_replace(settings: Settings) -> SettingsReplaceFunction? = "(settings) => settings.replace"
+  func settings_replace_function_call(it: SettingsReplaceFunction, value: string) -> string =
+    "(it, value) => it(value)"
   func settings_extra(settings: Settings) -> Map<string, JsValue>? =
     "(settings) => settings.extra && new Map(Object.entries(settings.extra))"
 // - keeps a function that gives a result, which can only be called during the call it is given to:
