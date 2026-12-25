@@ -1,35 +1,32 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 16:40 UTC
+Updated: 2026-12-25 18:45 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means what is in the join. The task itself goes on.
 
 ## Now
 
-- **`local/join` is the shared branch `f71a7a58` of 15:51 with what is [below](#localjoin).**
+- **`local/join` is the shared branch `88340004` of 18:20 with what is [below](#localjoin).**
 - **Who corrects what:** what `Whole` finds on the shared branch is the cloud's. I do what it can't see: a real browser, windows, terminals, and what lies between two joined parts.
-- **`Whole` had no browser.** Its job `Web` left out all of `views` and the parts of `css` that ask Chromium, and said "ok". `Try` has one. In the join, `Whole` has one too.
-- **In work here at this moment:** all examples again, as pages, windows and in terminals.
+- **In work here at this moment:** the corrections of the eighth machine for chapters 18 to 20 (joined, being tested), then those for chapters 14 and 15.
 
 ## What fails
 
-On `f71a7a58`, from `Whole` 51810695491. `Prover`, `Interpreter`, `Editor server` and `Terminal` are green, and `Web` as far as it looked. `Web`, `Command`, `Tools`, `Previews` and `mosaic_shell` I also ran here.
+On `60309659`, from `Whole` 51823602025, and here with all parts that need a browser, a window or a terminal.
 
 | Where | What it says | Since | Whose part | State |
 | --- | --- | --- | --- | --- |
-| **Web** `states_look_as_if_written_down`, page 30, with a browser | **a real mistake**: where a token is a side, as in `text_align: if look.dark { .end } else { .center }`, a page from right to left had no `--end`, so the text stood on the wrong side | before `dd972407` | `mosaic_js/src/css/finish.rs` | **corrected in the join** |
-| **Web** `shows_the_same`, `from_the_right`, with a browser | a colored program is one text in the interpreter, and a piece for each color in what Chromium tells | `f71a7a58`: `Code` has colors | the test: it reads pieces of one text as one now | **corrected in the join** |
-| **Command** `gallery::rows` | a press on a tile does nothing. The program of the test forgot `selectable: true`, see *For others* | `42beeabb` | the test | **corrected in the join** |
-| **Programs** `fmt --check` | one line of `site/src/document.mos` | my last join | mine | **corrected in the join** |
-| **Tools** `what_is_offered_is_proved` | the prover no longer offers to "let long words of `note` break with `min_width: 0px`" | `de9f80a0` | `mosaic_prove/src/fix` | cloud |
-| **Checker** `components_with_two_ways_to_the_next` | `layout.cyclic` for 40 components in a chain that use their width | `dd972407` | `mosaic_check` | cloud |
-| **Checker** `golden`, `certain_fixes_are_what_was_meant` | `name.not_a_value: write …` is new in the second | `de9f80a0` | `mosaic_check` | cloud |
-| **Random programs** `codes_are_covered` | no program and no reason for `type.too_large` | `f71a7a58` | `mosaic_fuzz` | cloud |
-| **Previews** `types_of_the_library` | `RegexPlain` is missing in the list of `mosaic_bind` | `f71a7a58` | `mosaic_bind/src/names.rs` | cloud |
-| **Native** `blocks_of_the_library` | `in_background` isn't supported in compiled programs yet | `f71a7a58` | `background-3` | on its way |
+| **Checker** `golden` | **a real mistake**: nobody said any more that an implementation of a service changes a state in a function that promises to have no effects, if another function of the same service was replaced | `c5d34535` | `mosaic_check/src/comps/rules/purity.rs` | **corrected in the join** |
+| | The other new texts are better answers, but one: `opacity: "50%"` had a certain fix, and got a likely one | `604de1c9` | `mosaic_check/src/body/css.rs` | **corrected in the join** |
+| **Site** | `mosaic_play` doesn't compile: `on_stop` is missing | `60309659` | the cloud | corrected by the cloud, and `CI` checks it from now on |
+| **Native**, **Previews** | only their last step: a test left something out that wasn't in the list yet | `60309659` | mine | **corrected in the join** |
+| **Command** `gallery::marked_things` | no thumb on the slider | `c5d34535`, unfinished work | cloud | cloud |
+| **Web** `rules_between_the_parts` | `Icon(stroke_width: …)` with a `float?` | `c5d34535`, unfinished work | cloud | corrected there |
+| **Terminal** `pictures_in_few_colors`, `squares_in_a_marked_row` | `Number(7) at 0, 5` | `604de1c9`, unfinished work | cloud | green in `Whole` since `60309659` |
+| **Prover** `problems_are_told_in_these_words` | `Text` in place of `` `Text` in `Button` ``, and other fixes | `604de1c9` | cloud | cloud |
 | **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | on its way |
-| **CI**, `mosaic_compute` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `nvidia-negations` | on its way |
+| `mosaic_shader`, `browser`, both tests | SwiftShader rounds some functions in another way | before `dd972407` | `mosaic_shader` | only with a browser without a card, so not on GitHub |
 
 ## The examples, everywhere
 
@@ -124,13 +121,14 @@ What the pictures and the use of the programs showed, all **corrected in the joi
 
 ## `local/join`
 
-On top of `f71a7a58`:
+On top of `88340004`:
 
-- The corrections from the table above, and Chromium for `Whole`.
-- **`mosaic_js`, `library`: 17 seconds instead of four to ten minutes** for `examples`. Each of the 14 examples compared all functions of the library again, 21,000 values each time. Now each compares what the library doesn't have alone, with new types of generic functions too.
-- **`mosaic docs`** finds something for `stopwatch` and `game loop`, `files.list` says how to tell a folder from a file, and the skill says at the top that nothing scrolls by itself.
-
-**How it was tested**: here, `mosaic_js` with Chromium 159, `mosaic_shell` with windows on X11 and Wayland, `mosaic_cli`, `mosaic_tools`, `mosaic_mcp`, `mosaic_preview` and `mosaic_play`. And `effects-5` in a real window on Linux, which its report hadn't tried: an SVG of 16 px is sharp at 200 px, and a place whose picture of 4 million pixels changes every 0.4 s was never empty in 24 pictures of the window.
+- **Every test that leaves something out says so**, in one line `left out: <test>: <reason>`, with `left_out(…)` from [`ci/left_out.rs`](../../../ci/left_out.rs). [`ci/left_out.txt`](../../../ci/left_out.txt) lists what may be missing. Anything else makes `ci/whole.py` and the job in `Whole` fail. `MOSAIC_ALL_TESTS=1` makes the test itself fail.
+  - What it found at once: 13 tests of `mosaic_bind` with real headers, real packages and the compilers of other systems had never run on GitHub, nor had those of the shells `zsh` and `fish`, those with `z3`, and six of `mosaic_media` that decode AAC.
+- **`mosaic_bind` with real packages**: 18 programs, and TypeScript's own reader for 5214 files. One mistake: an enum in which two names have the same text gave `node is there twice`, and nothing was written for `typescript`.
+- **`ci/whole.py`** tests the playground too, and says a result when it is there.
+- The corrections of the table.
+- **Chapters 18 to 20** ([`attack-18-20-fixes`](attack-18-20-fixes.md)): `expanded` is a `bool?`, `router.push` takes relative places as a link does, only steps end a test, and what the specification says about these.
 
 ## Questions
 
