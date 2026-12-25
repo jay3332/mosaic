@@ -1,6 +1,6 @@
 # A direction for a single view
 Status: working
-Updated: 2026-12-25 14:45 UTC
+Updated: 2026-12-25 15:24 UTC
 Paths: this report; `crates/mosaic_layout`, `crates/mosaic_scene`, one pass in `crates/mosaic_ir`; the property in `crates/mosaic_abi` and `std/ui/views.mos`; what the generators and the prover need for it; chapters 10 to 13 and 16, `language.md` and `css-mapping.md`
 
 On [the fourth machine](machine-4.md). It began at `local/texts`. The board gave it to `texts` after a question of `pages`: `direction` on any view, for a page or a quotation in another language. Everything inside reads it as `direction`.
@@ -49,3 +49,26 @@ Pages of the examples, all scripts, styles and HTML together, against the shared
 
 None of these has a `direction`. The 200 bytes are the correction for pointers in scaled views, for programs that scale or rotate something and look at pointers. The dialogs of the library do both. Steps by arrow keys are another 30, for programs with something like a `Slider`.
 
+## How it was tested
+
+On the fourth machine (4 cores, 15 GB), with nothing else running except builds of my own.
+
+- **2,100 random trees of parts** with a direction of their own at random: the prover measures what the layout places. Without the turning around, 302 of them differ.
+- **15 statements** about edges in turned parts, some right and some wrong, which the prover must prove or refute (`crates/mosaic_prove/tests/direction.rs`).
+- **The same tests in the interpreter, in Chromium, in Node and as a native program**: `crates/mosaic_interp/tests/library/direction.mos`, nine tests for what is read, places, layers, pointers, keys, scrolling and `Code`. `both_ways.mos` compares every box in Chromium with the interpreter.
+- **All tests** of `mosaic_ir`, `mosaic_layout`, `mosaic_solver`, `mosaic_scene`, `mosaic_check`, `mosaic_interp`, `mosaic_js` (with a browser), `mosaic_c`, `mosaic_rt`, `mosaic_prove`, `mosaic_tools`, `mosaic_preview`, `mosaic_tui`, `mosaic_cli`, `mosaic_bind`, `mosaic_mcp` and `mosaic_lsp`. Red are the same ones as in `Whole` on the shared branch at `ab4539ea9`: `golden` and `certain` of the checker, four of `mosaic_tools`, `checkout` and `messages` of the prover, `blocks_of_the_model`, `gallery::choices`, and the prover's test of the library, which says something now.
+- `make check` of the specification, `cargo fmt --all --check`, and clippy without anything new in what I changed.
+
+Not tested: Firefox, Safari and phones. That is [`browsers`](../board.md), which I begin now.
+
+## Questions
+
+None.
+
+## For others
+
+- **The eighth machine, `attack-11`**: 11.23, 11.24 and 11.28 waited for this. `mosaic_scene` and `mosaic_layout` ask `is_rtl` of a node, never of the whole page. A place inside of a view goes by the direction of the view, the place of the view itself by that of its parent.
+- **Whoever has the prover**: `everything_in_the_library_fits` and `examples_do_what_they_say` come to their end now, in 2 min 26 s here, and are red with a list. 146 of the 257 components of the library aren't known, so the list of what is allowed to be unknown is old. `MonthView`, `DateField` and `Calendar` have 19,600 unknowns, five times as many as any other component, and take 22 s each until they give up. A calendar whose weeks are proved one at a time would be the way out.
+- **`Look.rtl` in `mosaic_preview`** is an `Option<bool>`: `None` leaves it to the language.
+- **Not corrected: a child of a `layout` that has a width in px** counts as 0 wide on pages when the `layout` hugs its content, because `childOf` in `runtime/src/arrange.js` measures with `width: max-content` and so writes over the own width. Chapter 11 says that it counts with its own width.
+- **`MOSAIC_CC=gcc`**: `several_can_build_the_same_at_once` ends with an internal error of GCC 13 in its LTO, and `says_what_it_leaves_out` can't link for ARM. Both pass with Clang, and both do the same on the shared branch.
