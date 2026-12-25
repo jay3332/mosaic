@@ -800,6 +800,9 @@ impl Device for Gl {
 
     fn free_buffer(&mut self, buffer: Buffer) {
         if let Some(b) = self.buffers.take(buffer.0) {
+            // The vertex array of a pipeline would keep its memory until something else is drawn with it.
+            let target = self.use_buffer(b.kind, b.name);
+            gl!(self.glBufferData(target, 0, null(), c::STATIC_DRAW));
             gl!(self.glDeleteBuffers(1, &raw const b.name));
             // Another buffer may get the same name.
             for p in self.pipelines.all.iter_mut().flatten() {
@@ -925,12 +928,19 @@ impl Device for Gl {
             }
         }
         if t.info.format == Format::Depth {
-            // Framebuffers that aren't in use keep it alive. They must not take another one with the same name for it.
-            for other in self.textures.all.iter_mut().flatten() {
-                if other.depth == t.name {
-                    other.depth = Name::MAX;
+            // Framebuffers would keep its memory, and take another one with the same name for it.
+            let before = self.state.target;
+            for i in 0..self.textures.all.len() as u32 {
+                let other = Texture(NonZeroU32::MIN.saturating_add(i));
+                if let Some(o) = self.textures.get(other.0)
+                    && o.depth == t.name
+                {
+                    let framebuffer = o.framebuffer;
+                    self.use_framebuffer(framebuffer);
+                    self.attach_depth(other, None);
                 }
             }
+            self.use_framebuffer(before);
         }
     }
 

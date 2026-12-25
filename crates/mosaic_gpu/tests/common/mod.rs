@@ -55,6 +55,15 @@ pub fn compare(right: &Pixmap, other: &Pixmap) -> Difference {
     out
 }
 
+/// Memory of this process, in kilobytes, where that is known.
+#[allow(dead_code)]
+pub fn resident() -> usize {
+    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let line = text.lines().find_map(|l| l.strip_prefix("VmRSS:"));
+    let number = line.and_then(|l| l.split_whitespace().next()?.parse().ok());
+    number.unwrap_or_default()
+}
+
 /// The driver to test, which may be one that is only software.
 pub fn gpu() -> Option<mosaic_gpu::Gpu> {
     mosaic_gpu::Gpu::offscreen()

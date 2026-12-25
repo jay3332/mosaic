@@ -894,3 +894,109 @@ fn what_is_gone_is_left_out() {
     })
     .unwrap();
 }
+
+/// A mesh or a shadow that is gone takes no memory, although the pipelines and pictures that used it last are still there.
+#[test]
+fn memory_is_given_back_at_once() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    if !gpu.info().software || common::resident() == 0 {
+        return eprintln!("skipped: only software has everything in the memory of the process");
+    }
+    const PART: u32 = 1 << 20;
+    const PARTS: u32 = 160;
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let color = d.texture(&info(Format::Rgba8, 1));
+        let pipelines = [0, 1].map(|_| {
+            d.pipeline(&PipelineInfo {
+                shader: SPACE,
+                layouts: &[Layout {
+                    stride: 36,
+                    instances: false,
+                    attributes: &[
+                        (Attribute::Float(3), 0),
+                        (Attribute::Float(4), 12),
+                        (Attribute::Float(2), 28),
+                    ],
+                }],
+                primitive: Primitive::Triangles,
+                mix: Mix::Replace,
+                depth: Depth::Ignore,
+                cull: Cull::None,
+                format: Some(Format::Rgba8),
+                samples: 1,
+            })
+            .unwrap()
+        });
+        let part = vec![0; PART as usize];
+        let [large, small] = [PARTS, 1].map(|n| {
+            let buffer = d.buffer(BufferKind::Vertices, n * PART);
+            for i in 0..n {
+                d.write_buffer(buffer, i * PART, &part);
+            }
+            buffer
+        });
+        let draw = |d: &mut dyn Device, i: usize, buffer| {
+            d.begin(&pass(color, Load::Clear(RED), ALL));
+            d.draw(&Draw {
+                pipeline: pipelines[i],
+                uniforms: &[[1.0; 4]],
+                textures: &[],
+                buffers: &[(buffer, 0)],
+                indices: None,
+                clip: ALL,
+                count: 3,
+                instances: 1,
+            });
+            d.end();
+            d.read(Target::Texture(color), CORNER);
+        };
+        let is_free = |before: usize| {
+            let now = common::resident();
+            println!("{before} kB, then {now}");
+            now + 100_000 < before
+        };
+        draw(d, 0, large);
+        draw(d, 1, small);
+        let before = common::resident();
+        d.free_buffer(large);
+        draw(d, 1, small);
+        assert!(is_free(before), "vertices");
+
+        // 144 MB each.
+        let far = d.texture(&TextureInfo::new(6000, 6000, Format::Depth));
+        let picture = d.texture(&TextureInfo::new(6000, 6000, Format::Rgba8));
+        let all = IRect::new(0, 0, 6000, 6000);
+        d.begin(&Pass {
+            depth: Some(far),
+            ..pass(picture, Load::Clear(RED), all)
+        });
+        d.end();
+        d.read(Target::Texture(picture), CORNER);
+        draw(d, 1, small);
+        let before = common::resident();
+        d.free_texture(far);
+        draw(d, 1, small);
+        assert!(is_free(before), "distances");
+        // The picture can still be used, with other distances and without.
+        let other = d.texture(&TextureInfo::new(6000, 6000, Format::Depth));
+        for depth in [None, Some(other), None] {
+            d.begin(&Pass {
+                depth,
+                ..pass(picture, Load::Clear(GREEN), all)
+            });
+            d.end();
+            let pixels = d.read(Target::Texture(picture), CORNER);
+            assert!(pixels.iter().all(|p| *p == 0xff00_ff00));
+        }
+        for texture in [color, picture, other] {
+            d.free_texture(texture);
+        }
+        d.free_buffer(small);
+        pipelines.map(|p| d.free_pipeline(p));
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}

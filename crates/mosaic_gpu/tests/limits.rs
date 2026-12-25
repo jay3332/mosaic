@@ -874,15 +874,6 @@ fn the_context_goes_away_at_any_time() {
     }
 }
 
-/// Memory of this process, in kilobytes.
-#[cfg(target_os = "linux")]
-fn resident() -> usize {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let line = text.lines().find_map(|l| l.strip_prefix("VmRSS:"));
-    let number = line.and_then(|l| l.split_whitespace().next()?.parse().ok());
-    number.unwrap_or_default()
-}
-
 #[test]
 fn nothing_is_left_after_thousands_of_frames() {
     let Some((gpu, seen)) = checked(16384) else {
@@ -914,15 +905,11 @@ fn nothing_is_left_after_thousands_of_frames() {
         .unwrap();
         if i > 1000 && i % 100 == 99 {
             let seen = seen.borrow();
-            #[cfg(target_os = "linux")]
-            let memory = resident();
-            #[cfg(not(target_os = "linux"))]
-            let memory = 0;
             marks.push((
                 seen.textures.len(),
                 seen.buffers.len(),
                 seen.bytes(),
-                memory,
+                common::resident(),
             ));
         }
     }
