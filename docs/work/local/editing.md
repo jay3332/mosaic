@@ -1,5 +1,5 @@
 # Typing, its first steps
-Status: ready
+Status: working
 Updated: 2026-12-25 12:20 UTC
 Paths: this report, `std/core/editing.mos`, `std/core/commands.mos`, `examples` (what uses a history), the tests of the library; `mosaic_shell`, `mosaic_rt`, `mosaic_scene`, `mosaic_play` and the codec of `mosaic_interp` (step 3); chapters 12 and 13; for step 2a what shows keys in `std/ui`, `mosaic_check/src/body/shortcuts.rs`, and every `keys: "…"` in `examples`, `site` and the galleries of `mosaic_cli` and `mosaic_tools`
 
