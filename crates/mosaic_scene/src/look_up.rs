@@ -55,4 +55,9 @@ impl Scene {
     pub fn is_rtl(&self) -> bool {
         self.rtl
     }
+
+    /// Whether what is in a view runs from right to left. A view can have a direction of its own.
+    pub fn is_rtl_in(&self, node: NodeId) -> bool {
+        (self.nodes.find(node)).map_or(self.rtl, |ix| self.nodes[ix].is_rtl())
+    }
 }

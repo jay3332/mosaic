@@ -169,3 +169,65 @@ test "the nearest direction counts, for what is read and for what is laid out" {
     expect start == if side == "left" { 80px } else { 0px }
   }
 }
+
+/// Each child begins where the last one ended.
+layout Chain {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    for child in children {
+      child.place(x: x, y: 0px)
+      x += child.width
+    }
+    return Size(x, 20px)
+  }
+}
+
+/// Things that go by where a line begins: the pointer, arrow keys, scrolling and places that a program gives.
+component Hands {
+  property way: TextDirection?
+  state at = 0px
+  state moved = 0px
+  state steps = 0
+  Column(direction: way, width: 200px) {
+    Box(id: "pad", width: 200px, height: 20px, on pointer_down(p) => at = p.position.x, on drag(d) => moved = d.offset.x)
+    Row(id: "dial", focusable: true, on increment => steps += 1, on decrement => steps -= 1) { Text("dial") }
+    Row(focus_group: .horizontal) {
+      Button(id: "first", on click => {}) { "a" }
+      Button(id: "second", on click => {}) { "b" }
+    }
+    Scroll(id: "strip", axis: .horizontal, width: 100px) { Box(id: "long", width: 300px, height: 20px) }
+    Chain(id: "chain", width: 200px) {
+      Row(id: "one") { Box(width: 30px, height: 20px) }
+      Row(id: "two", direction: .left_to_right) { Box(width: 50px, height: 20px) }
+      Row(id: "three", direction: .right_to_left) { Box(width: 20px, height: 20px) }
+    }
+    Text("at $at, moved $moved, steps $steps", id: "all")
+  }
+}
+
+test "the pointer, keys, scrolling and places go by the direction of the view" {
+  for way in [TextDirection.left_to_right, .right_to_left] {
+    for around in [TextDirection.left_to_right, .right_to_left] {
+      let view = render Hands(way) with { direction: around }
+      let is_right = way is .right_to_left
+      view.by_id("pad").drag(by: Point(30px, 0px))
+      view.by_id("dial").focus()
+      view.press(.right)
+      expect view.by_id("all").text == "at 100px, moved 30px, steps ${if is_right { -1 } else { 1 }}"
+      view.by_id("first").focus()
+      view.press(if is_right { .left } else { .right })
+      expect view.by_id("second").focused
+      let strip = view.by_id("strip").bounds
+      view.by_id("strip").scroll(by: Point(40px, 0px))
+      let long = view.by_id("long").bounds
+      expect if is_right { long.x + long.width - strip.x - strip.width } else { strip.x - long.x } == 40px
+      let chain = view.by_id("chain").bounds
+      let from = (id: string) => if is_right {
+        chain.x + chain.width - view.by_id(id).bounds.x - view.by_id(id).bounds.width
+      } else {
+        view.by_id(id).bounds.x - chain.x
+      }
+      expect from("one") == 0px && from("two") == 30px && from("three") == 80px
+    }
+  }
+}
