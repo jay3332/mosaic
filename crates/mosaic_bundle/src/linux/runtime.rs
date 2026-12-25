@@ -2,12 +2,11 @@
 
 use crate::Error;
 use crate::hash::sha256;
-use crate::program::Elf;
+use crate::out::{clean, part};
 use crate::tool::run;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// A fixed version, so that packages don't change by themselves.
 const FROM: &str = "https://github.com/AppImage/type2-runtime/releases/download/20251108";
@@ -37,21 +36,21 @@ pub(super) const NOTICES: &str = include_str!("runtime-notices.txt");
 
 /// Reads it from this folder, where it is put first when it is missing.
 pub(super) fn read(folder: &Path, arch: &str) -> Result<Vec<u8>, Error> {
+    if folder.as_os_str().is_empty() {
+        return Err(crate::no_folder("the start of an AppImage"));
+    }
     let name = format!("runtime-{arch}");
     let path = folder.join(&name);
-    let mut data = match std::fs::read(&path) {
-        Ok(data) if is_known(&data, arch) => data,
+    match std::fs::read(&path) {
+        // It ends where its own header says, which is where it looks for the files.
+        Ok(data) if is_known(&data, arch) => Ok(data),
         Ok(_) => {
             let why = "isn't the start of an AppImage that Mosaic knows. Without that file, Mosaic gets the right one";
-            return Err(Error::program(&path, why));
+            Err(Error::program(&path, why))
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => get(folder, &name, arch)?,
-        Err(e) => return Err(Error::file(&path, e)),
-    };
-    // It looks for the files where its own header says that it ends.
-    let end = Elf::new(&data).map_or(0, |e| e.size as usize);
-    data.resize(end.max(data.len()), 0);
-    Ok(data)
+        Err(e) if e.kind() == ErrorKind::NotFound => get(folder, &name, arch),
+        Err(e) => Err(Error::file(&path, e)),
+    }
 }
 
 fn is_known(data: &[u8], arch: &str) -> bool {
@@ -64,9 +63,8 @@ fn get(folder: &Path, name: &str, arch: &str) -> Result<Vec<u8>, Error> {
     let path = folder.join(name);
     let from = format!("{FROM}/{name}");
     // It gets its name when it is complete and right, also when two of these run at once.
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let part = folder.join(format!("{name}.{}-{number}.part", std::process::id()));
+    clean(folder);
+    let part = part(folder)?;
     eprintln!("Gets the start of an AppImage from {from}");
     let mut curl = Command::new("curl");
     curl.args(["-fsSL", "--proto", "=https", "--connect-timeout", "20"]);

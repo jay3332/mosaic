@@ -1,0 +1,47 @@
+//! The seven tasks of 7GUIs side by side, or one below the other where there is less room.
+
+import cells.{Cells}
+import circle_drawer.{CircleDrawer}
+import counter.{Counter}
+import crud.{Crud}
+import flight_booker.{FlightBooker}
+import temperature.{Temperature}
+import timer.{Timer}
+
+app SevenGuis {
+  id = "com.example.seven_guis"
+  title = "7GUIs"
+  window Main(width: 1280px, height: 900px, min_width: 320px) { Main() }
+}
+
+export component Main {
+  Scroll(width: .fill, height: .fill) {
+    Grid(
+      columns: .fit(min: 340px),
+      width: 100%,
+      max_width: 1280px,
+      align_self: .center,
+      pad: space.xl,
+      gap: space.lg,
+      when self.width < 600px { set pad = space.lg },
+    ) {
+      Heading("7GUIs", level: 1, column_span: 2)
+      Task("Counter") { Counter() }
+      Task("Temperature Converter") { Temperature() }
+      Task("Flight Booker") { FlightBooker() }
+      Task("Timer") { Timer() }
+      Task("CRUD") { Crud(height: 320px) }
+      Task("Circle Drawer") { CircleDrawer() }
+      Task("Cells", column_span: 2) { Cells(height: 440px) }
+    }
+  }
+}
+
+component Task {
+  property title: string
+  property children: View
+  Card {
+    Heading(title)
+    children
+  }
+}

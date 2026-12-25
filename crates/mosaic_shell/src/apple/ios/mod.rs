@@ -5,6 +5,7 @@
 
 mod dialog;
 mod drop;
+pub(super) mod link;
 mod text;
 mod view;
 mod window;

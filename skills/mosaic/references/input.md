@@ -46,8 +46,9 @@ component TaskCard {
 
 - The innermost view with `on click` gets the click. The ones around it don't.
 - A `drag` goes from `.started`, which comes with the press, to `.ended`, also when it was only a click. No click follows once a mouse has moved 3px, or a finger 10px. `d.x_ratio` is what a slider needs.
+- A drag that ends isn't yet one that was meant: ask for more than 10px before you act on it, or a click with an unsteady hand does both.
 - A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
-- `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere. Shortcuts of the whole app belong on its outermost view.
+- `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there, so a shortcut that has to work in both is handled in both.
 - Whatever can be done with a pointer must also work with the keyboard. `mosaic tree` reports what can't.
 
 ## Focus
@@ -55,7 +56,7 @@ component TaskCard {
 - Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside.
 - `autofocus: true` is for the first field of a dialog or a search page.
 - `focus.to("name")` with `consume focus` moves it to the view with `id: "name"` in this component, such as the first field with a mistake.
-- Dialogs, sheets and menus take the focus and give it back.
+- Dialogs and sheets take the focus and give it back.
 
 ## Words
 

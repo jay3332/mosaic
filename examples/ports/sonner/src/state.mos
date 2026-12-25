@@ -1,0 +1,113 @@
+//! The service `toast`: what a program calls to show a toast, from anywhere.
+
+import store.{Entry, Store}
+import toast.{Kind, Toast}
+
+/// How something has ended, and what its toast says then.
+export struct Ending {
+  kind: Kind
+  title: string
+  change: (Toast) -> Toast = t => t
+}
+
+/// Why a toast goes.
+export enum Reason {
+  /// The user closed it, or the program did.
+  case dismissed
+  /// Its time was over.
+  case expired
+  /// Somebody pressed one of its buttons, which has its own function to call.
+  case answered
+}
+
+/// Shows toasts. Each function gives the id of its toast. With the `id` of a toast that is still there, they change it
+/// in place, and it keeps everything that isn't mentioned:
+///
+/// ```mosaic
+/// let id = toast.loading("Sending", t => t.with(description: "3 files"))
+/// toast.success("Sent", id: id)
+/// ```
+export service toast {
+  state store = Store()
+  consume clock
+
+  /// What is on the screen, the newest first.
+  computed entries: List<Entry> = store.shown
+  /// Toasts that nobody has dismissed, the oldest first.
+  computed active: List<Toast> = store.active
+  /// The last toasts with those that are gone, the oldest first.
+  computed history: List<Toast> = store.entries.map(e => e.toast)
+
+  func show(title: string, change: (Toast) -> Toast = t => t, id: string? = none) -> string =
+    say(.normal, title, change, id)
+  func success(title: string, change: (Toast) -> Toast = t => t, id: string? = none) -> string =
+    say(.success, title, change, id)
+  func info(title: string, change: (Toast) -> Toast = t => t, id: string? = none) -> string =
+    say(.info, title, change, id)
+  func warning(title: string, change: (Toast) -> Toast = t => t, id: string? = none) -> string =
+    say(.warning, title, change, id)
+  func error(title: string, change: (Toast) -> Toast = t => t, id: string? = none) -> string =
+    say(.error, title, change, id)
+  /// Stays until it is changed or dismissed.
+  func loading(title: string, change: (Toast) -> Toast = t => t, id: string? = none) -> string =
+    say(.loading, title, change, id)
+  /// A toast that you paint yourself. `body` gets its id. A toast stays custom when it is changed later.
+  func custom(body: (string) -> View, change: (Toast) -> Toast = t => t, id: string? = none) -> string =
+    say(.normal, "", t => change(t.with(body: body)), id)
+
+  /// Starts `work`, and shows in one toast that it goes on and how it has ended. If it ends with `none`, the toast
+  /// goes. The work belongs to this service, so it isn't stopped when the component that started it is gone.
+  ///
+  /// Without `loading` nothing is shown before the end, and `change` isn't used. Gives the id of the toast that it
+  /// begins with.
+  func promise(
+    work: async () -> Ending?,
+    loading: string? = none,
+    change: (Toast) -> Toast = t => t,
+    id: string? = none,
+  ) -> string? {
+    var shown: string? = none
+    if let title = loading {
+      shown = say(.loading, title, t => change(t.with(follows: true)), id)
+    }
+    follow(work, shown)
+    return shown
+  }
+
+  /// Takes a toast away at the next frame. If it is shown again before that, it stays, and nobody notices.
+  func dismiss(id: string) {
+    if store.start_closing(id) { close_at_next_frame(id) }
+  }
+  /// Takes all toasts away.
+  func dismiss_all() {
+    for toast in store.active { remove(toast.id, .dismissed) }
+  }
+
+  /// Takes a toast away at once. For the `Toaster`, which knows why it goes.
+  func remove(id: string, why: Reason) {
+    // It is gone before the program hears of it, which may show another one with the same id then.
+    let toast = store.remove(id) else { return }
+    match why {
+      case dismissed => toast.dismissed(toast)
+      case expired => toast.expired(toast)
+      case answered {}
+    }
+  }
+
+  func say(kind: Kind, title: string, change: (Toast) -> Toast, id: string?) -> string =
+    store.put(id, t => change(t.with(kind: kind, title: title)))
+
+  async func follow(work: async () -> Ending?, shown: string?) {
+    if let ending = await work() {
+      say(ending.kind, ending.title, ending.change, shown)
+    } else if let id = shown {
+      // Nobody has a word for this end, and it would go on loading for ever.
+      dismiss(id)
+    }
+  }
+
+  async func close_at_next_frame(id: string) {
+    await clock.frame()
+    if store.is_closing(id) { remove(id, .dismissed) }
+  }
+}

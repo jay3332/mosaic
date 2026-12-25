@@ -1,0 +1,202 @@
+//! Task 7: a sheet whose cells add up numbers and other cells, as in `A1 + 3 - B2`.
+
+const columns = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".graphemes()
+
+/// The parts of a sum, each with its sign: `A1 - 3` is `(1, "A1")` and `(-1, "3")`.
+func terms(formula: string) -> List<(float, string)> =
+  formula.trim().replace("-", with: "+-").trim_prefix("+").split("+").map(signed)
+
+func signed(part: string) -> (float, string) =
+  if part.starts_with("-") { (-1.0, part.slice(1).trim()) } else { (1.0, part.trim()) }
+
+/// `B4` for `b4`, or `none` for what isn't the name of a cell.
+func cell_name(text: string) -> string? {
+  let column = text.slice(0, 1).upper()
+  return if columns.contains(column) { "$column${int.parse(text.slice(1))?}" } else { none }
+}
+
+struct Sheet {
+  formulas: Map<string, string> = [:]
+  /// What the formulas come to. Words, and cells that need themselves, have no value.
+  values: Map<string, float> = [:]
+
+  /// Changes a cell, and works out again what depends on it, but nothing else.
+  mutating func write(cell: string, formula: string) {
+    formulas.remove(cell)
+    if formula.trim() != "" { formulas[cell] = formula }
+    forget(cell)
+    for other in formulas.keys { value(other) }
+  }
+
+  mutating func forget(cell: string) {
+    values.remove(cell)
+    for (other, formula) in formulas {
+      if values.contains(other) && terms(formula).any(t => cell_name(t.1) == cell) { forget(other) }
+    }
+  }
+
+  /// The value of a cell. `above` are the cells that wait for it.
+  mutating func value(cell: string, above: List<string> = []) -> float? {
+    let formula = formulas[cell] else { return 0.0 }
+    if values.contains(cell) || above.contains(cell) { return values[cell] }
+    var sum = 0.0
+    for (sign, term) in terms(formula) {
+      sum += sign * (float.parse(term) ?? value(cell_name(term)?, above.concat([cell]))?)
+    }
+    values[cell] = sum
+    return sum
+  }
+
+  /// The value with at most 6 decimals, or what was typed where there is none.
+  func shown(cell: string) -> string =
+    if let value = values[cell] { "${float.parse(value.fixed(6)) ?? value}" } else { formulas[cell] ?? "" }
+}
+
+export component Cells {
+  state sheet = Sheet()
+
+  Scroll(axis: .both, font: font.small.numeric, background: color.surface_raised, border: color.line) {
+    Column(lazy: true, align: .start) {
+      Row(sticky: .top, z: 1, background: color.surface_sunken) {
+        Head("", sticky: .start, z: 1)
+        for column in columns { Head(column, width: 100px) }
+      }
+      for row in 0..99 {
+        Row(border_top: color.line) {
+          Head("$row", sticky: .start, z: 1)
+          for column in columns key column {
+            let cell = "$column$row"
+            CellField(
+              name: cell,
+              formula: sheet.formulas[cell] ?? "",
+              shown: sheet.shown(cell),
+              on write(formula) => sheet.write(cell, formula),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+component Head {
+  property text: string
+  Text(
+    text,
+    width: 40px,
+    pad: space.xs,
+    text_align: .center,
+    color: color.text_muted,
+    background: color.surface_sunken,
+  )
+}
+
+/// Shows the value, and the formula while one types there.
+component CellField {
+  property name: string
+  property formula: string
+  property shown: string
+  event write(formula: string)
+  consume focus
+  state draft: string? = none
+
+  TextInput(
+    label: name,
+    value: draft ?? shown,
+    width: 100px,
+    pad: space.xs,
+    border_start: color.line,
+    when focused { set background = color.selection },
+    on focus => draft = formula,
+    on change(text) => draft = text,
+    on submit => focus.clear(),
+    on blur {
+      write(draft ?? formula)
+      draft = none
+    },
+  )
+}
+
+func sheet_of(formulas: Map<string, string>) -> Sheet {
+  var sheet = Sheet()
+  for (cell, formula) in formulas { sheet.write(cell, formula) }
+  return sheet
+}
+
+test "parse_formula" {
+  expect terms("42") == [(1.0, "42")]
+  expect terms(" 49.5 ") == [(1.0, "49.5")]
+  expect terms("8 + C6") == [(1.0, "8"), (1.0, "C6")]
+  expect terms(" a9-b2 ") == [(1.0, "a9"), (-1.0, "b2")]
+  expect terms("D22+B12+85.5") == [(1.0, "D22"), (1.0, "B12"), (1.0, "85.5")]
+  expect terms("- 5 - 3") == [(-1.0, "5"), (-1.0, "3")]
+  expect cell_name("B4") == "B4"
+  expect cell_name("b04") == "B4"
+  expect ["B 4", "B4.2", "AB5", "4B", "B", "", "Ä1"].all(text => cell_name(text) == none)
+}
+
+test "what isn't a formula shows itself" {
+  let sheet = sheet_of(["A0": "a100 + 1", "A1": "+5", "A2": "- A0 - A1", "A3": "1e3", "A4": " "])
+  expect ["A0", "A1", "A2", "A3", "A4"].map(sheet.shown) == ["1", "5", "-6", "1000", ""]
+  expect ["5 +", "5 -- 3", "5 3", ".5", "5.", "1,5", "=A0", "A0 * 2", "Ä0"].all(
+    text => sheet_of(["B0": text]).shown("B0") == text,
+  )
+}
+
+test "adds up from left to right" {
+  let sheet = sheet_of(["A0": "10 - 3 - 2", "A1": "0.1 + 0.2", "A2": "a0 + A1 - 1.5", "A3": "Z99 - 4"])
+  expect ["A0", "A1", "A2", "A3", "A4"].map(sheet.shown) == ["5", "0.3", "3.8", "-4", ""]
+}
+
+test "a change reaches all cells that need it" {
+  var sheet = sheet_of(["A2": "A1 + B1", "B1": "A1 + 1", "A1": "3", "C1": "7"])
+  expect sheet.shown("A2") == "7"
+  sheet.write("A1", "10")
+  expect sheet.shown("A2") == "21"
+  sheet.write("A1", "")
+  expect sheet.shown("A2") == "1"
+  sheet.write("B1", "C1")
+  sheet.write("A1", "5")
+  expect sheet.shown("A2") == "12"
+}
+
+test "only cells that depend on a change are worked out again" {
+  var sheet = sheet_of(["A0": "1", "A1": "A0 + 1", "B0": "2", "B1": "B0 + 1"])
+  // These are wrong, and stay so until somebody works them out again.
+  sheet.values["A1"] = 70.0
+  sheet.values["B1"] = 80.0
+  sheet.write("A0", "5")
+  expect ["A1", "B1"].map(sheet.shown) == ["6", "80"]
+}
+
+test "words and circles show what was typed, until they are gone" {
+  var sheet =
+    sheet_of(["A0": "Total", "A1": "A0 + 1", "B0": "B1 + 1", "B1": "B2", "B2": "B0", "C0": "C0", "D0": "B1"])
+  expect ["A0", "A1", "B0", "B1", "B2", "C0", "D0"].map(sheet.shown)
+    == ["Total", "A0 + 1", "B1 + 1", "B2", "B0", "C0", "B1"]
+  sheet.write("A0", "8")
+  sheet.write("B2", "1")
+  expect ["A0", "A1", "B0", "B1", "B2", "C0", "D0"].map(sheet.shown) == ["8", "9", "2", "1", "1", "C0", "1"]
+}
+
+test "every number of a long chain is worked out once" {
+  // Each cell needs the two before it. If they were worked out each time, this would never end.
+  var sheet = Sheet()
+  for i in (2..60).reversed() { sheet.write("F$i", "F${i - 1} + F${i - 2}") }
+  sheet.write("F1", "1")
+  expect sheet.shown("F60") == "1548008755920"
+}
+
+test "shows the formula while one types" {
+  let view = render Cells() at (900px, 400px)
+  view.find(.text_field, "A0").type("20")
+  view.find(.text_field, "B0").type("A0 + 1")
+  view.press(.enter)
+  expect view.find(.text_field, "B0").value == "21"
+  view.find(.text_field, "A0").type("30")
+  expect view.find(.text_field, "B0").value == "21"
+  view.find(.text_field, "B0").focus()
+  expect view.find(.text_field, "B0").value == "A0 + 1"
+  view.press(.enter)
+  expect view.find(.text_field, "B0").value == "31"
+}

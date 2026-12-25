@@ -1,0 +1,181 @@
+//! Task 6: circles that can be drawn, resized and taken back.
+
+struct Circle {
+  center: Point
+  diameter: float = 30.0
+  computed radius: px = 0.5px * diameter
+  computed name: string = "circle at (${(center.x / 1px).round()}, ${(center.y / 1px).round()})"
+}
+
+/// The circle that a point is in. If it is in several, the one with the nearest center.
+func circle_at(point: Point?, circles: List<Circle>) -> int? {
+  let p = point?
+  let around = circles.indices.filter(i => circles[i].center.distance(p) < circles[i].radius)
+  return around.min_by(i => circles[i].center.distance(p))
+}
+
+/// What is drawn, and all steps since the empty page.
+struct Drawing {
+  circles: List<Circle> = []
+  steps: List<List<Circle>> = [[]]
+  at: int = 0
+
+  /// Makes what is drawn now the last step, unless nothing has changed.
+  mutating func keep() {
+    if circles == steps[at] { return }
+    steps = steps.take(at + 1).concat([circles])
+    at += 1
+  }
+
+  mutating func go_to(step: int) {
+    circles = steps[step]
+    at = step
+  }
+}
+
+export component CircleDrawer {
+  state drawing = Drawing()
+  state pointer: Point? = none
+  state menu: int? = none
+  state adjusting: int? = none
+  computed chosen = adjusting ?? menu ?? circle_at(pointer, drawing.circles)
+
+  Column(gap: space.md) {
+    Row(gap: space.sm, justify: .center) {
+      Button(disabled: drawing.at == 0, on click => drawing.go_to(drawing.at - 1)) { "Undo" }
+      Button(disabled: drawing.at == drawing.steps.count - 1, on click => drawing.go_to(drawing.at + 1)) {
+        "Redo"
+      }
+    }
+    Box(
+      role: .group,
+      label: "Drawing",
+      fill: true,
+      min_height: 240px,
+      clip: true,
+      background: color.surface_sunken,
+      radius: radius.md,
+      on pointer_move(p) => pointer = p.position,
+      on hover(inside) => if !inside { pointer = none },
+      on click(p) {
+        drawing.circles.push(Circle(p.position))
+        drawing.keep()
+      },
+    ) {
+      for (i, circle) in drawing.circles.enumerated() key i {
+        Box(
+          label: circle.name,
+          align_self: .top_start,
+          size: circle.radius * 2,
+          offset_x: circle.center.x - circle.radius,
+          offset_y: circle.center.y - circle.radius,
+          // What is gray is in front, so that a press goes to it.
+          z: if i == chosen { 1 } else { 0 },
+          radius: radius.full,
+          border: color.text,
+          background: if i == chosen { color.line_strong } else { .clear },
+          on click => adjusting = i,
+          on context_menu => menu = i,
+        ) {
+          if menu == i {
+            // The press that closes a menu goes on to what is behind. The modal layer keeps it from drawing.
+            Layer(modal: true, anchor: .below) {
+              // Directly in the layer, the menu would stay: a press on what it is attached to doesn't close it.
+              Box {
+                Menu(on close => menu = none) { MenuItem("Adjust diameter…", on click => adjusting = i) }
+              }
+            }
+          }
+        }
+      }
+      if let i = adjusting {
+        Layer(
+          role: .dialog,
+          label: "Adjust diameter",
+          anchor: .below,
+          gap: space.sm,
+          width: 100%,
+          modal: true,
+          on dismiss {
+            adjusting = none
+            drawing.keep()
+          },
+        ) {
+          Card {
+            Text("Adjust diameter of ${drawing.circles[i].name}.", font: font.small)
+            Slider(label: "Diameter", low: 4.0, value: bind drawing.circles[i].diameter)
+          }
+        }
+      }
+    }
+  }
+}
+
+test "a circle has the pointer when no other center is nearer" {
+  let circles =
+    [Circle(Point(20px, 20px)), Circle(Point(40px, 20px)), Circle(Point(20px, 20px), diameter: 4.0)]
+  expect circle_at(none, circles) == none
+  expect circle_at(Point(6px, 20px), circles) == 0
+  expect circle_at(Point(5px, 20px), circles) == none
+  expect circle_at(Point(29px, 20px), circles) == 0
+  expect circle_at(Point(31px, 20px), circles) == 1
+  // The corner of the box around a circle isn't in the circle.
+  expect circle_at(Point(8px, 8px), circles) == none
+}
+
+test "goes back and forward, and forgets what was taken back after something new" {
+  var drawing = Drawing()
+  drawing.circles.push(Circle(Point(10px, 10px)))
+  drawing.keep()
+  let one = drawing.circles
+  drawing.circles[0].diameter = 40.0
+  drawing.circles[0].diameter = 50.0
+  drawing.keep()
+  expect drawing.at == 2
+  drawing.go_to(1)
+  expect drawing.circles == one
+  drawing.go_to(2)
+  expect drawing.circles[0].diameter == 50.0
+  drawing.go_to(0)
+  expect drawing.circles.is_empty
+  drawing.circles.push(Circle(Point(90px, 90px)))
+  drawing.keep()
+  expect drawing.steps.count == 2 && drawing.at == 1
+}
+
+test "a step without a change isn't one" {
+  var drawing = Drawing()
+  drawing.keep()
+  expect drawing.at == 0 && drawing.steps.count == 1
+}
+
+test "nothing behind the menu can be pressed while it is open" {
+  let view = render CircleDrawer()
+  view.find(.group, "Drawing").click()
+  view.find_all(.button)[2].focus()
+  view.press(.menu)
+  expect !view.has(.button, "Undo")
+  view.press(.escape)
+  expect !view.has(.menu_item) && view.find_all(.button).count == 3
+}
+
+test "one time in the dialog is one step" {
+  let view = render CircleDrawer()
+  view.find(.group, "Drawing").click()
+  let circle = view.find_all(.button)[2]
+  let before = circle.bounds.width
+  circle.focus()
+  view.press(.menu)
+  view.find(.menu_item, "Adjust diameter…").click()
+  view.press(.right)
+  view.press(.right)
+  expect circle.bounds.width == before + 2px
+  view.press(.escape)
+  view.find(.button, "Undo").click()
+  expect circle.bounds.width == before
+  view.find(.button, "Undo").click()
+  expect view.find_all(.button).count == 2
+  view.find(.button, "Redo").click()
+  view.find(.button, "Redo").click()
+  expect view.find_all(.button)[2].bounds.width == before + 2px
+}

@@ -1,0 +1,241 @@
+//! What each part of a row is: a comment, a word of the language, a number, a text in quotes.
+
+/// Decides the color of a character.
+export enum Kind {
+  case plain
+  case comment
+  case keyword
+  case type_name
+  case quoted
+  case number
+  /// What the search has found.
+  case found
+  /// A control character, which has no picture of its own.
+  case unprintable
+}
+
+export struct Syntax {
+  /// Ends of file names if they start with a point, such as `.c`. Others can stand anywhere in the name, such as `Makefile`.
+  files: List<string>
+  keywords: Set<string>
+  types: Set<string>
+  line_comment: string
+  comment_start: string
+  comment_end: string
+
+  func is_for(file: string) -> bool =
+    files.any(f => if f.starts_with(".") { file.ends_with(f) } else { file.contains(f) })
+}
+
+/// To add a language, add an entry.
+const languages: List<Syntax> = [
+  Syntax(
+    files: [".c", ".h", ".cpp", ".hpp", ".cc"],
+    keywords: Set.from(
+      """
+      auto break case continue default do else enum extern for goto if register return sizeof static struct
+      switch typedef union volatile while NULL
+      alignas alignof and and_eq asm bitand bitor class compl constexpr const_cast decltype delete dynamic_cast
+      explicit export false friend inline mutable namespace new noexcept not not_eq nullptr operator or or_eq
+      private protected public reinterpret_cast static_assert static_cast template this thread_local throw true
+      try typeid typename virtual xor xor_eq
+      """.words(),
+    ),
+    types: ["int", "long", "double", "float", "char", "unsigned", "signed", "void", "short", "const", "bool"],
+    line_comment: "//",
+    comment_start: "/*",
+    comment_end: "*/",
+  ),
+]
+
+export func syntax_for(file: string) -> Syntax? = languages.find(s => s.is_for(file))
+
+export struct Highlight {
+  /// One for each character.
+  kinds: List<Kind>
+  /// A comment goes on in the next row.
+  open: bool
+}
+
+func is_separator(c: char) -> bool = c.is_space() || ",.()+-/*=~%[];".contains("$c")
+
+func stands_at(mark: List<char>, at: int, chars: List<char>) -> bool {
+  for i in 0..<mark.count {
+    if chars.get(at + i) != mark[i] { return false }
+  }
+  return true
+}
+
+/// Walks over a row once. `open` says whether it starts inside of a comment.
+export func highlight(text: string, open: bool, syntax: Syntax?) -> Highlight {
+  let chars = text.chars()
+  var kinds = List.filled(chars.count, Kind.plain)
+  let syntax = syntax else { return Highlight(kinds, open: false) }
+  let line_comment = syntax.line_comment.chars()
+  let comment_start = syntax.comment_start.chars()
+  let comment_end = syntax.comment_end.chars()
+
+  var in_comment = open
+  var quote: char? = none
+  // Words, numbers and line comments start only behind a separator.
+  var is_start = true
+  var i = 0
+  while i < chars.count {
+    let c = chars[i]
+    var kind = Kind.plain
+    var length = 1
+    var starts_next = false
+    if in_comment {
+      kind = .comment
+      if stands_at(comment_end, i, chars) {
+        length = comment_end.count
+        in_comment = false
+        starts_next = true
+      }
+    } else if let end = quote {
+      kind = .quoted
+      if c == '\\' {
+        length = 2
+      } else if c == end {
+        quote = none
+      }
+    } else if is_start && stands_at(line_comment, i, chars) {
+      kind = .comment
+      length = chars.count - i
+    } else if stands_at(comment_start, i, chars) {
+      kind = .comment
+      length = comment_start.count
+      in_comment = true
+    } else if c == '"' || c == '\'' {
+      kind = .quoted
+      quote = c
+    } else if c.is_digit() && is_start || (c.is_digit() || c == '.') && i > 0 && kinds[i - 1] == .number {
+      kind = .number
+    } else if is_separator(c) {
+      starts_next = true
+    } else if is_start {
+      var end = i
+      while end < chars.count && !is_separator(chars[end]) { end += 1 }
+      let word = string.from_chars(chars.slice(i, end))
+      if syntax.keywords.contains(word) {
+        kind = .keyword
+        length = end - i
+      } else if syntax.types.contains(word) {
+        kind = .type_name
+        length = end - i
+      }
+    }
+    for j in i..<min(i + length, chars.count) { kinds[j] = kind }
+    i += length
+    is_start = starts_next
+  }
+  return Highlight(kinds, open: in_comment)
+}
+
+/// Whether a comment goes on after a row. Most rows have no mark of a comment, so there is no need to walk over them.
+export func is_open_after(text: string, open: bool, syntax: Syntax) -> bool {
+  if !text.contains(if open { syntax.comment_end } else { syntax.comment_start }) { return open }
+  return highlight(text, open, syntax).open
+}
+
+/// The same with the place that the search has found.
+export func with_found(kinds: List<Kind>, from: int, count: int) -> List<Kind> {
+  var out = kinds
+  for i in from..<min(from + count, kinds.count) { out[i] = .found }
+  return out
+}
+
+// One letter for each character: the first one of its kind, and a point where it is plain.
+test "colors of a row" {
+  let syntax = syntax_for("kilo.c")
+  for (text, letters, open) in [
+    ("", "", false),
+    ("int main(void) {", "ttt......tttt...", false),
+    ("return 0;", "kkkkkk.n.", false),
+    ("integer", ".......", false),
+    ("print(int)", "......ttt.", false),
+    ("int*", "ttt.", false),
+    ("x=int", "..ttt", false),
+    ("x>int", ".....", false),
+    ("auto x;", "kkkk...", false),
+    ("NULL,", "kkkk.", false),
+    ("if(a)else", "kk...kkkk", false),
+    ("unsigned long n = 10;", "tttttttt.tttt.....nn.", false),
+    ("0x1F", "n...", false),
+    ("1e5", "n..", false),
+    ("3.14", "nnnn", false),
+    ("3.", "nn", false),
+    (".5", ".n", false),
+    ("a1", "..", false),
+    ("-12", ".nn", false),
+    ("x=1;", "..n.", false),
+    ("1a 2", "n..n", false),
+    ("1..2", "nnnn", false),
+    ("'a' \"b\"", "qqq.qqq", false),
+    ("\"a\\\"b\" c", "qqqqqq..", false),
+    ("\"open", "qqqqq", false),
+    ("\"it's\"", "qqqqqq", false),
+    ("\"// no\"", "qqqqqqq", false),
+    ("\"/* no */\" x", "qqqqqqqqqq..", false),
+    ("'\\\\' 1", "qqqq.n", false),
+    ("\"end\\", "qqqqq", false),
+    ("// all of it", "cccccccccccc", false),
+    ("x // rest", "..ccccccc", false),
+    ("x; // rest", "...ccccccc", false),
+    ("a//b", "....", false),
+    ("a //b", "..ccc", false),
+    ("}//c", "....", false),
+    (")//c", ".ccc", false),
+    ("http://x", "........", false),
+    ("/* a */ int", "ccccccc.ttt", false),
+    ("/* a", "cccc", true),
+    ("a/*b*/int", ".cccccttt", false),
+    ("/*/ x", "ccccc", true),
+    ("/*/", "ccc", true),
+    ("/**/1", "ccccn", false),
+    ("/* a */// b", "ccccccccccc", false),
+    ("*/ int", "...ttt", false),
+    ("\tint x;", ".ttt...", false),
+    ("int\r", "ttt.", false),
+    ("inté int", ".....ttt", false),
+    ("é1 é", "....", false),
+  ] {
+    let got = highlight(text, false, syntax)
+    expect got.kinds.map(k => if k is .plain { "." } else { k.name.slice(0, 1) }).join() == letters
+    expect got.open == open
+    if let some = syntax { expect is_open_after(text, false, some) == open }
+  }
+}
+
+test "a row that starts in a comment" {
+  let syntax = syntax_for("kilo.c")
+  for (text, letters, open) in [
+    ("", "", true),
+    ("  int x", "ccccccc", true),
+    ("// x", "cccc", true),
+    ("\"*/ int", "ccc.ttt", false),
+    ("a */1 /* b", "ccccn.cccc", true),
+  ] {
+    let got = highlight(text, true, syntax)
+    expect got.kinds.map(k => if k is .plain { "." } else { k.name.slice(0, 1) }).join() == letters
+    expect got.open == open
+  }
+}
+
+test "the syntax goes by the name of the file" {
+  for name in ["kilo.c", "a.h", "a.c.c", "/usr/include/x.hpp", "a.cc", ".c"] {
+    expect syntax_for(name) != none
+  }
+  for name in ["", "c", "a.c.txt", "a.C", "a.cs", "Makefile"] { expect syntax_for(name) == none }
+}
+
+test "text without a syntax is plain" {
+  let got = highlight("int x; /* 1", false, none)
+  expect got == Highlight(List.filled(11, .plain), open: false)
+}
+
+test "what was found covers the other colors" {
+  expect with_found([.keyword, .plain, .number], from: 1, count: 2) == [.keyword, .found, .found]
+  expect with_found([.keyword], from: 0, count: 5) == [.found]
+  expect with_found([.keyword], from: 1, count: 0) == [.keyword]
+}

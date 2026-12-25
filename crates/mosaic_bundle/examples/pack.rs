@@ -31,12 +31,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 extensions: vec!["hello".into()],
                 mime: "application/x-mosaic-hello".into(),
                 is_own: true,
+                identifier: String::new(),
             },
             FileType {
                 name: "Text".into(),
                 extensions: vec!["txt".into()],
                 mime: "text/plain".into(),
                 is_own: false,
+                identifier: String::new(),
             },
         ],
         url_schemes: vec!["mosaic-hello".into()],
@@ -66,10 +68,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Result<_, _>>()?;
     let mut failed = false;
     for kind in Kind::ALL {
+        let mut app = app.clone();
+        if kind == Kind::Exe {
+            // Only an installer has files.
+            app.files.clear();
+        }
         match bundle(&app, &programs, kind, &options, Path::new(out)) {
             Ok(made) => {
                 for package in made {
                     println!("{:>10}  {}", package.size, package.path.display());
+                    if let Some((major, minor)) = package.glibc {
+                        let libraries = package.libraries.join(" ");
+                        println!("            needs glibc {major}.{minor} {libraries}");
+                    }
+                    for warning in &package.warnings {
+                        println!("            {warning}");
+                    }
                     for part in package.parts.iter().take(4) {
                         println!("{:>22}  {}", part.size, part.name);
                     }

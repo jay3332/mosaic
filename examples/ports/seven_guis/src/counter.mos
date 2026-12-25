@@ -1,0 +1,18 @@
+//! Task 1: a number, and a button that adds one to it.
+
+export component Counter {
+  state count = 0
+
+  Row(gap: space.md) {
+    Text("$count", font: font.heading.numeric, live: .polite, fill: true)
+    Button(on click => count += 1) { "Count" }
+  }
+}
+
+test "every click adds one" {
+  let view = render Counter()
+  expect view.text.contains("0")
+  view.find(.button, "Count").click()
+  view.find(.button, "Count").click()
+  expect view.text.contains("2")
+}

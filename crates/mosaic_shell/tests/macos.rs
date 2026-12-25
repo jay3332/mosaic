@@ -130,9 +130,9 @@ fn animation_follows_the_display() {
         ("PROBE_SECONDS", "3"),
     ]);
     let lines = probe.finish();
-    // Displays have 60 to 120 pictures a second. Virtual machines may be slower.
+    // Displays have 60 to 240 pictures a second. Virtual machines may be slower.
     let rate = rate(&lines);
-    assert!((20.0..125.0).contains(&rate), "{rate} frames per second");
+    assert!((20.0..250.0).contains(&rate), "{rate} frames per second");
     let last = lines.iter().rfind(|l| l.starts_with("frame 1 ")).unwrap();
     assert!(!last.contains("age=0"), "{last}");
 }
