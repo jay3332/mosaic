@@ -11,10 +11,10 @@ A seed gives the same program on every machine and in every build.
 | `pure` | Types, statements, expressions and the library, in one function that the component `App` calls | Every line that it prints and how it ends, from an evaluator that was written from the specification (`src/eval`) |
 | `ui` | Components, services, contexts, tasks and a script of clicks, text, time and sizes in a `test` | The same, from a model of turns after `spec/model/turns.py` (`src/machine`). About a third has layout, themes, layers, focus, gestures or lazy lists that the model doesn't cover: these are only compared between backends |
 | `mistakes` | A right program with one change that breaks one rule | The code of the diagnostic and the place where it must be reported, and that nothing else is reported |
-| `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs | That both do the same |
+| `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs, expressions that read nothing as constants | That both do the same |
 | `grammar` | Texts from the productions of the chapters, also damaged | What the grammar says, as `spec/check_grammar.py` does |
 
-Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither, and another if the checker doesn't find a change of the tables where it should. Changes with the word `open` behind their code are those that it doesn't find yet: `mosaic-fuzz rules` tries them all, and names those that it finds by now.
+Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). One of the latter is a constant that stops only if an expression of the program is evaluated right while compiling. `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither, and another if the checker doesn't find a change of the tables where it should. Changes with the word `open` behind their code are those that it doesn't find yet: `mosaic-fuzz rules` tries them all, and names those that it finds by now.
 
 ## Command
 
@@ -28,6 +28,34 @@ Without arguments it lists everything. `run` ends with 0 if nothing was found; o
 
 `shrink` works on the tree of the program and finds out anew what each smaller one must print, so the result is a right program with a right expectation. `reduce file command` does it for any text and any command.
 
+## Parts
+
+`--parts a,b` says what programs are compared with. Without it, these five are used:
+
+| Part | What it does |
+|---|---|
+| `syntax` | Parses the text and formats it; both must keep its meaning |
+| `check` | The checker accepts it without a warning, and the IR is valid |
+| `interp` | The interpreter runs the test, as the program is |
+| `opt` | The same for the optimizer in every level. `opt-dev`, `opt-speed` and `opt-size` are one level alone |
+| `window` | The component runs in a window that gets clicks, keys and time as a shell gives them, as it is and in every level (`window-opt-dev`, …). Trees must be the same too |
+
+These need the features `js` and `c` of the crate, and run only when they are named, because compilers take their time:
+
+| Part | What it does |
+|---|---|
+| `js`, `js-dev` | JavaScript of a release and for development, in Node |
+| `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
+| `c-gcc`, `c-dev` | C of a release by GCC, and C for development by clang |
+
+They run programs without an interface: the generators can say so for more, and what they can't run yet is left out and not a finding.
+
+```sh
+cargo run --release -p mosaic_fuzz --features js,c -- run pure --count 10000 --parts interp,js,c
+```
+
+Releases may still differ from a program that isn't optimized where chapters 14 and 15 decide by its text: what waits for a size, and the inputs of an `async computed`. Programs with `self.width`, `self.height` or `async computed` are therefore only compared with the level for development (`compare::levels::may_differ`).
+
 ## Adding a backend
 
 A backend is one function: a program with its script in, printed lines and trees out.
@@ -38,6 +66,8 @@ pub trait Backend {
     fn run(&mut self, job: &Job) -> Outcome;
 }
 ```
+
+A backend that needs the checked program, or starts a compiler that is better started once for many, returns `true` from `wants_checked` and has `run_checked`, which gets up to 32 programs that were checked together: `Accepted::program` is the IR of all of them, `Accepted::levels` has it optimized, and `Accepted::file` says which functions are whose. It gives `None` for a program that it can't run yet. `compare/js.rs` and `compare/c.rs` do this with `compare/batch.rs`, which builds one program of all functions, looks for the one that breaks a build, and goes on after one that ends the process.
 
 - `Job::source` is the only file of the program. Its last item is a `test` that shows the component `Job::app`, does the steps and prints what matters. `Job::script` has the same steps as data, for a backend that can't run tests. `Job::main` is the function that does everything in a `pure` program, for a backend that can't show components.
 - `Outcome::lines` are the texts given to `print`, in order.
@@ -74,8 +104,8 @@ The last line is `ends`, `stops with` and a code, `takes too long`, or `breaks "
 
 ## Corpus
 
-`corpus/` has programs that once showed a mistake, with what is right in comments at the end; a test runs them all. `corpus/open/` has those that still do, each with the rule of the specification. `mosaic-fuzz corpus crates/mosaic_fuzz/corpus/open` shows which are right by now: these move to `corpus/`.
+`corpus/` has programs that once showed a mistake, with what is right in comments at the end; a test runs them all. `corpus/open/` has those that still do, each with the rule of the specification. `mosaic-fuzz corpus crates/mosaic_fuzz/corpus/open` shows which are right by now: these move to `corpus/`. With `--parts` a program runs in other parts too.
 
 ## Features of the crate
 
-`syntax`, `check` and `interp` each bring in a part of Mosaic to compare, and all are on by default. Writing programs, predicting them and running commands with `--backend` needs none of them.
+`syntax`, `check` and `interp` each bring in a part of Mosaic to compare, and all are on by default. `js` and `c` add the generators; the tests of the crate then compare those too, and need Node, clang and GCC. Writing programs, predicting them and running commands with `--backend` needs none of them.

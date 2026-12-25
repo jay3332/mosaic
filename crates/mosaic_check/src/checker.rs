@@ -203,6 +203,8 @@ pub(crate) struct Checker<'a> {
     pub does: Vec<crate::effects::Does>,
     /// Values whose fit is decided by evaluating them, when all functions are there.
     pub pending_proofs: Vec<crate::consts::PendingProof>,
+    /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
+    pub unclear_with: Set<Span>,
     /// Unknown names that were reported, so that one missing import is one error.
     pub reported: Set<(ModuleId, Symbol)>,
     /// Type parameters that nothing declares, each with the item in which it was reported.
@@ -308,6 +310,7 @@ impl<'a> Checker<'a> {
             passed: Vec::new(),
             does: Vec::new(),
             pending_proofs: Vec::new(),
+            unclear_with: Set::default(),
             reported: Set::default(),
             undeclared: Set::default(),
             follow_facts: false,

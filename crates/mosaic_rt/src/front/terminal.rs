@@ -5,7 +5,7 @@ use mosaic_tui::{App, Event, Notice, Options, RequestId, Shell, Target};
 
 use super::with;
 use crate::abi;
-use crate::ops::{self, Answer};
+use crate::ops::{self, Answer, Sharing};
 use crate::runtime::at_work;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance, Turns};
@@ -85,7 +85,7 @@ impl Program {
                 ticket, text, url, ..
             } => {
                 cx.write_clipboard(&services::shared_text(&text, &url));
-                ops::finish(ticket, &Answer::Done(true));
+                ops::finish(ticket, &Answer::Shared(Sharing::Copied));
             }
             // Nobody can be asked for a file here.
             wish @ (Wish::Choose { .. } | Wish::SaveAs { .. }) => services::refuse(&wish),

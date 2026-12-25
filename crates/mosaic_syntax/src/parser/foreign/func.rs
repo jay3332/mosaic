@@ -1,10 +1,10 @@
 //! Functions and parameters from other languages.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::super::Parser;
 use super::super::naming::to_snake;
-use crate::ast::{Field, Func, Ident, Param, Path, Type, TypeKind};
+use crate::ast::{Field, Func, Generic, Ident, Param, Path, Type, TypeKind};
 use crate::token::TokenKind as T;
 
 /// Words that start a function elsewhere.
@@ -69,6 +69,96 @@ impl Parser<'_> {
             )
             .fix(FixStatus::Certain, "add `()`", at, "()")
         });
+    }
+
+    /// `func f() async`, from Swift, where `func` is at `word`.
+    #[cold]
+    pub(in super::super) fn async_after(&mut self, word: Span) {
+        let span = self.tok.span;
+        let edits = vec![
+            self.edit(word.start, word.start, "async "),
+            self.edit(self.prev.span.end, span.end, ""),
+        ];
+        self.bump();
+        self.report(
+            Diagnostic::error("syntax.modifier", span, "`async` stands in front of `func`")
+                .fix_edits(FixStatus::Certain, "move it", edits),
+        );
+    }
+
+    /// `where T: A`, from Swift and Rust, after the head of a function.
+    #[cold]
+    pub(in super::super) fn bounds_after(&mut self, generics: &mut [Generic]) {
+        let (word, before) = (self.tok.span, self.prev.span.end);
+        self.bump();
+        let mut edits = Vec::new();
+        let mut all = true;
+        while self.tok.kind.is_name() && self.nth(1) == T::Colon {
+            let name = self.ident();
+            self.bump();
+            let first = self.tok.span.start;
+            let mut bounds = vec![self.beside(|p| p.ty_after("`:`"))];
+            while self.eat(T::Plus) {
+                bounds.push(self.beside(|p| p.ty_after("`+`")));
+            }
+            // Nobody writes more, and each of them is looked up.
+            let mut generics = generics.iter_mut().take(64);
+            match generics.find(|g| g.name.name == name.name) {
+                Some(generic) if generic.bounds.is_empty() => {
+                    let text = &self.text[first as usize..self.prev.span.end as usize];
+                    let at = generic.name.span.end;
+                    edits.push(self.edit(at, at, format!(": {text}")));
+                    generic.bounds = bounds;
+                }
+                _ => all = false,
+            }
+            if !self.eat(T::Comma) {
+                break;
+            }
+        }
+        let mut diagnostic = Diagnostic::error(
+            "syntax.type",
+            word,
+            "what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`",
+        );
+        if all && !edits.is_empty() {
+            edits.push(self.edit(before, self.prev.span.end, ""));
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "move it", edits);
+        }
+        self.report(diagnostic);
+    }
+
+    /// `needs { a } -> T`, after the type.
+    #[cold]
+    pub(in super::super) fn needs_before_result(&mut self, needs: Span) {
+        let end = self.prev.span.end;
+        let arrow = self.text[needs.end as usize..].find("->").unwrap_or(0) as u32;
+        let text = format!(" {}", self.slice(needs));
+        let edits = vec![
+            self.edit(needs.start, needs.end + arrow, ""),
+            self.edit(end, end, text),
+        ];
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                needs,
+                "`needs` follows the type of the result",
+            )
+            .fix_edits(FixStatus::Certain, "change the order", edits),
+        );
+    }
+
+    /// `needs { a } needs { b }`
+    #[cold]
+    pub(in super::super) fn second_needs(&mut self, first: Span, span: Span) {
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                span,
+                "a function has one list after `needs`",
+            )
+            .label(first, "it is here, and takes the others, too"),
+        );
     }
 
     /// `throws`, from Swift and Java.

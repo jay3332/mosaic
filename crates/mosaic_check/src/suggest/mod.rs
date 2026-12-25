@@ -16,10 +16,12 @@
 
 use mosaic_base::FixStatus;
 
+mod looks;
 mod types;
 mod values;
 mod views;
 
+pub use looks::{look_token, look_value};
 pub(crate) use views::SHOWN;
 
 #[cfg(test)]

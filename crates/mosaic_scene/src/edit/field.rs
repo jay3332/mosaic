@@ -10,7 +10,7 @@ use mosaic_text::{Cursor, Rect};
 use crate::look::whole;
 use crate::node::{Content, Flags, Node, dirty};
 use crate::text::Block;
-use crate::{Point, Scene, Str, Value, access};
+use crate::{Point, Scene, Str, Value, access, motion};
 
 use super::history::{History, in_common};
 use super::moves::Selection;
@@ -451,9 +451,19 @@ pub(super) fn scroll_by(scene: &mut Scene, ix: u32, by: Point) -> bool {
     true
 }
 
+/// Where a field is scrolled to, and the least and the most that is possible.
+pub(super) fn places(scene: &Scene, ix: u32) -> Option<(Point, Point, Point)> {
+    let input = field(scene, ix)?;
+    let Rect { width, height, .. } = content_box(scene, ix);
+    let (least, most) = input.limits(width, height);
+    Some((input.offset(width, height), least, most))
+}
+
 /// Scrolls so that the caret can be seen, in the field and in what is around it.
 pub(super) fn reveal(scene: &mut Scene, ix: u32) {
     prepare(scene, ix);
+    // What a finger has started would go away from it again.
+    motion::hold(scene, ix);
     let inner = content_box(scene, ix);
     let Some(input) = field_mut(scene, ix) else {
         return;

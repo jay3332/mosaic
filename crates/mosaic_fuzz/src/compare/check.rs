@@ -4,14 +4,14 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FileId, Severity};
 use mosaic_check::{Checked, Project, check};
+use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::validate::{Stage, validate};
-use mosaic_ir::{Optimize, Program};
 use mosaic_syntax::lex;
 use mosaic_syntax::token::TokenKind;
 
 use super::Finding;
+use super::levels::{Level, Levels};
 use crate::change::is_added;
 
 /// The path of the only file.
@@ -32,6 +32,8 @@ pub struct Accepted {
     pub program: Rc<Program>,
     /// The same after all passes that make it faster.
     pub fast: Rc<Program>,
+    /// The same in all levels of the optimizer.
+    pub levels: Rc<Levels>,
     /// The file that this one was in.
     pub file: FileId,
 }
@@ -128,9 +130,10 @@ impl Checker {
             return (self.files.iter().zip(results))
                 .map(|(file, result)| match (result, &ready) {
                     (Some(finding), _) => Err(finding),
-                    (None, Ok((program, fast))) => Ok(Accepted {
-                        program: Rc::clone(program),
+                    (None, Ok((levels, fast))) => Ok(Accepted {
+                        program: Rc::clone(levels.plain()),
                         fast: Rc::clone(fast),
+                        levels: Rc::clone(levels),
                         file: *file,
                     }),
                     (None, Err(finding)) => Err(finding.clone()),
@@ -148,7 +151,7 @@ impl Checker {
     }
 
     /// The program as backends get it, without and with the passes that make it faster.
-    fn prepared(program: Program) -> Result<(Rc<Program>, Rc<Program>), Finding> {
+    fn prepared(program: Program) -> Result<(Rc<Levels>, Rc<Program>), Finding> {
         let valid = |program: &Program, stage, name: &str| match validate(program, stage).first() {
             Some(first) => Err(Finding::new(
                 format!("{name}: invalid IR"),
@@ -165,13 +168,9 @@ impl Checker {
         let program = mono_with(program, &options)
             .map_err(|d| Finding::new(format!("mono: {}", d.code), d.message.clone()))?;
         valid(&program, Stage::Mono, "mono")?;
-        let options = OptOptions {
-            keep_unused: options.keep_all,
-            ..OptOptions::release(Optimize::Balanced)
-        };
-        let fast = opt(program.clone(), &options);
-        valid(&fast, Stage::Mono, "opt")?;
-        Ok((Rc::new(program), Rc::new(fast)))
+        let levels = Levels::new(Rc::new(program), options.keep_all);
+        let fast = levels.get(Level::Balanced)?;
+        Ok((Rc::new(levels), fast))
     }
 
     /// What the checker says about a file, errors first, because a warning can follow from one.
@@ -199,11 +198,13 @@ pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
     let named = &source[d.span.start as usize..d.span.end as usize];
     match d.code {
         // Whether children fit is a question for the prover, and the generator doesn't know the
-        // answer. Nor does it know whether something reads a variable after its last change, or
-        // whether a `watch` still waits after it has changed what it watches, and it drops results.
+        // answer. Nor does it know whether something reads a variable after its last change, whether
+        // the condition of a `watch` can become true, or whether a `watch` still waits after it has
+        // changed what it watches, and it drops results.
         "layout.overflow"
         | "statement.lost_change"
         | "statement.lost_error"
+        | "watch.never_starts"
         | "watch.stops_itself" => true,
         "statement.unreachable" => is_added(named),
         // Many programs have names that nothing uses, and names are different everywhere in a

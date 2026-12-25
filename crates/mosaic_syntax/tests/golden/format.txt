@@ -967,6 +967,27 @@ component A {
 }
 const b = match c { case #"\d"# => d }
 
+=== signs that need their space
+const a = 100 .0
+const b = f(100
+  .0, c.0.1)
+func f() -> Map<int, int> {
+  let ids = [
+    item.parent?
+      .id ?? 0: item.name, // the parent
+  ]
+  return [xs?[0]: 1]
+}
+---
+const a = 100 .0
+const b = f(100 .0, c.0.1)
+func f() -> Map<int, int> {
+  let ids = [
+    item.parent? .id ?? 0: item.name, // the parent
+  ]
+  return [xs?[0]: 1]
+}
+
 === private members
 struct A { private  a:int=1
  /// Doc.
@@ -993,25 +1014,4 @@ service s {
   private async computed c = d()
   /// Doc.
   private func e()
-}
-
-=== signs that need their space
-const a = 100 .0
-const b = f(100
-  .0, c.0.1)
-func f() -> Map<int, int> {
-  let ids = [
-    item.parent?
-      .id ?? 0: item.name, // the parent
-  ]
-  return [xs?[0]: 1]
-}
----
-const a = 100 .0
-const b = f(100 .0, c.0.1)
-func f() -> Map<int, int> {
-  let ids = [
-    item.parent? .id ?? 0: item.name, // the parent
-  ]
-  return [xs?[0]: 1]
 }

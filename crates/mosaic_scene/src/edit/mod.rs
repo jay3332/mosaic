@@ -203,6 +203,11 @@ pub(crate) fn scroll_by(scene: &mut Scene, ix: u32, by: Point) -> bool {
     field::scroll_by(scene, ix, by)
 }
 
+/// Where a `TextInput` is scrolled to, and the least and the most that is possible. Nothing for other nodes.
+pub(crate) fn places(scene: &Scene, ix: u32) -> Option<(Point, Point, Point)> {
+    field::places(scene, ix)
+}
+
 /// A key that no handler has used. `ix` is the `TextInput` with the focus, or nothing if something else has it: then
 /// only the selection of a `Text` can want the key, as for copying. True if it did something. Enter runs `submit`.
 ///

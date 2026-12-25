@@ -395,3 +395,92 @@ fn two_apps() {
         assert_eq!(codes, wrong, "{path}");
     }
 }
+
+#[test]
+fn facts_that_a_spec_can_ask_for() {
+    let of = |clause: &str| {
+        let text = format!(
+            "enum Step {{ case open  case paid(by: string) }}\n\
+             component Pay {{\n  property note: string = \"\"\n  state step: Step = .open\n  \
+             Text(note)\n  spec {{\n    {clause}\n  }}\n}}"
+        );
+        own(&at(&text))
+    };
+    let views = "children fact List<ViewFacts>";
+    let whole = of("assert self.«x» > 1px");
+    assert_eq!(whole[0], "states fact List<state of Pay>", "{whole:?}");
+    for one in [
+        views,
+        "left fact px",
+        "role fact Role?",
+        "handles fact",
+        "step state Step",
+    ] {
+        assert!(whole.iter().any(|f| f == one), "no {one} in {whole:?}");
+    }
+    let view = of("assert forall v in self.children { v.«x» }");
+    assert_eq!(view[0], views);
+    assert!(
+        view.iter().all(|fact| !fact.starts_with("states ")),
+        "{view:?}"
+    );
+    let state = of("assert forall s in self.states { s.«x» }");
+    assert_eq!(
+        state,
+        [
+            "note fact string",
+            "step fact Step",
+            "reaches fact",
+            "handles fact"
+        ]
+    );
+    let turn = of("assert forall t in self.transitions { t.«x» }");
+    let start = &turn[..3];
+    assert_eq!(
+        start,
+        [
+            "from fact state of Pay",
+            "to fact state of Pay",
+            "event fact string"
+        ]
+    );
+
+    // From outside comes only the size.
+    let given = of("given self.«x» > 1px");
+    let facts: Vec<&String> = given.iter().filter(|f| f.contains(" fact ")).collect();
+    assert_eq!(facts, ["width fact px", "height fact px"]);
+    for clause in ["budget self.«x»", "budget self.«x» <= 2ms"] {
+        let measures = of(clause);
+        assert_eq!(measures, ["update_time fact", "memory fact"]);
+    }
+
+    let cases = [
+        "open case { payload: false } Step",
+        "paid case { payload: true } Step",
+    ];
+    assert_eq!(of("assert forall s in self.states { s is «x» }"), cases);
+    assert_eq!(of("assert forall s in self.states { s is .«x» }"), cases);
+    assert_eq!(
+        of("assert forall s in self.states { s.reaches(.«x») }"),
+        cases
+    );
+    let events = of("assert forall v in self.children { v.handles(«x») }");
+    assert!(events.contains(&"click fact".to_string()), "{events:?}");
+}
+
+#[test]
+fn events_that_a_phase_can_handle() {
+    let looked = at(
+        "gesture Hold {\n  when idle {\n    on pointer_down => go held\n    on «x»\n  }\n  \
+                     when held { on pointer_up => go idle }\n}",
+    );
+    let call = looked.here.call.as_ref().expect("the phase");
+    let events = call.events.iter();
+    let events: Vec<(&str, bool)> = events.map(|e| (e.name.as_str(), e.is_given)).collect();
+    assert_eq!(events.len(), 7, "{events:?}");
+    assert!(events.contains(&("pointer_down", true)), "{events:?}");
+    assert!(events.contains(&("pointer_up", false)), "{events:?}");
+    let has_own = |e: &mosaic_check::Parameter| e.definition.is_some();
+    assert!(call.events.iter().all(has_own));
+    assert!(call.params.is_empty());
+}

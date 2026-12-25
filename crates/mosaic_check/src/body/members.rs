@@ -17,7 +17,7 @@ use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
-use crate::suggest::{Use, foreign};
+use crate::suggest::{Use, foreign, look_value};
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
@@ -220,6 +220,14 @@ impl<'a> Body<'_, 'a> {
         let Some(comp) = self.comp() else {
             return;
         };
+        let before = Span::new(
+            name.span.file,
+            name.span.start.saturating_sub("self.".len() as u32),
+            name.span.start,
+        );
+        if self.c.text(before) == "self." && self.report_interaction(name, Some(before)) {
+            return;
+        }
         let instance = &self.c.comps[comp];
         let mut diagnostic = Diagnostic::error(
             "type.unknown_member",
@@ -293,13 +301,30 @@ impl<'a> Body<'_, 'a> {
                     name.span,
                     format!("the service `{service}` has no member `{}`", name.name),
                 );
-                if let Some(better) = similar(name.name.as_str(), names) {
+                let word = name.name.as_str();
+                let elsewhere = match (service.as_str(), word) {
+                    ("router", "go" | "goto" | "go_to" | "navigate" | "open" | "to") => {
+                        Some("push")
+                    }
+                    ("router", "pop" | "go_back" | "goBack") => Some("back"),
+                    ("focus", "set" | "request" | "focus") => Some("to"),
+                    ("clock", "wait" | "delay") => Some("sleep"),
+                    ("files", "load" | "open") => Some("read"),
+                    ("files", "save") => Some("write"),
+                    ("random", "next" | "random") => Some("float"),
+                    _ => None,
+                };
+                let better = elsewhere.filter(|better| names.contains(better));
+                if let Some(better) = better.or_else(|| similar(word, names.iter().copied())) {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
                         format!("use `{better}`"),
                         name.span,
                         better,
                     );
+                } else if !names.is_empty() {
+                    let list = crate::text::list_of_names(names.iter());
+                    diagnostic = diagnostic.note(format!("it has {list}"));
                 }
                 self.report(diagnostic);
                 Target::Error
@@ -326,7 +351,9 @@ impl<'a> Body<'_, 'a> {
                 span,
                 format!("`{text}` is only known in components"),
             )
-            .note(if self.is_constant {
+            .note(if self.is_constant && text == "dark" {
+                "constants are evaluated while compiling; an `app` has a `theme`, and a `dark_theme` for a system that is dark"
+            } else if self.is_constant {
                 "constants are evaluated while compiling"
             } else {
                 "a function gets it as an argument, from the component that calls it"
@@ -871,11 +898,17 @@ impl<'a> Body<'_, 'a> {
         );
         let names = self.c.member_names(ty, false, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+        // The list of all cases isn't one of them.
+        if matches!(self.c.kind(ty), Ty::Enum(..)) {
+            names.retain(|name| *name != "cases");
+        }
         let text = name.name.as_str();
         let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());
         if let Some(corner) = corner {
             diagnostic = diagnostic.note(corner.hint);
-        } else if let Some(better) = similar(text, names.iter().copied()) {
+        } else if let Some(better) = look_value(text, |meant| names.contains(&meant))
+            .or_else(|| similar(text, names.iter().copied()))
+        {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `.{better}`"),

@@ -1,0 +1,36 @@
+//! paint 354 420
+//! wide 800 420
+//! window
+
+struct Boat {
+  name: string
+  place: string
+  left: string
+}
+
+const boats = [
+  Boat("Marguerite", "Berth 12", "Sails, two oars"),
+  Boat("Petrel", "Berth 14", "Engine, one oar"),
+  Boat("Sea Urchin", "On land", "Nothing"),
+]
+
+export component Preview {
+  state open = "Petrel"
+  let boat = boats.find(b => b.name == open)
+  DetailLayout(title: open, open: boat != none, details: about(boat ?? boats[0]), on close => open = "") {
+    Page(title: "Harbor") {
+      RowList(
+        items: boats,
+        key: b => b.name,
+        row: b => ListRow(title: b.name, text: b.place),
+        selectable: true,
+        selected: open,
+        on select(b) => open = b.name,
+      )
+    }
+  }
+  func about(boat: Boat) -> View = RowGroup {
+    ListRow(title: "Place") { boat.place }
+    ListRow(title: "On board") { boat.left }
+  }
+}

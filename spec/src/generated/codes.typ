@@ -102,7 +102,7 @@
   ("router.can_go_back", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("router.history", false, [Only in the design, in #raw("additions.md"), #raw("websites.md"), for something that this text doesn't cover.]),
   ("router.path", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
-  ("router.push", false, [Only in the design, in #raw("additions.md"), #raw("websites.md"), for something that this text doesn't cover.]),
+  ("router.push", false, [Only in the design, in #raw("additions.md"), #raw("language.md"), #raw("websites.md"), for something that this text doesn't cover.]),
   ("router.view", false, []),
   ("run.rs", false, [Only in the design, in #raw("typing.md"), for something that this text doesn't cover.]),
   ("runtime.interface", false, []),

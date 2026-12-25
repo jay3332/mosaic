@@ -42,7 +42,7 @@ impl Tracer<'_> {
             return self.lanes(name, func, &args);
         }
         if let [Value::Num(a), ..] = args.as_slice()
-            && let Some(result) = self.number(&name, *a, &args[1..])?
+            && let Some(result) = self.number(&name, func, *a, &args[1..])?
         {
             return Ok(result);
         }
@@ -53,7 +53,7 @@ impl Tracer<'_> {
     }
 
     /// Functions of numbers.
-    fn number(&mut self, name: &str, a: Id, rest: &[Value]) -> Result<Option<Value>> {
+    fn number(&mut self, name: &str, func: &Func, a: Id, rest: &[Value]) -> Result<Option<Value>> {
         let nums: Option<Vec<Id>> = rest
             .iter()
             .map(|v| match v {
@@ -64,7 +64,11 @@ impl Tracer<'_> {
         let Some(rest) = nums else {
             return Ok(None);
         };
-        let int = Bits::of(IntTy::I32);
+        // For functions that every type of whole numbers has.
+        let int = Bits::of(match self.program.types.get(func.ret) {
+            Ty::Int(ty) => *ty,
+            _ => IntTy::I32,
+        });
         let from = |ty| Some(ty);
         let narrowed = match name {
             "int8.from" => from(IntTy::I8),

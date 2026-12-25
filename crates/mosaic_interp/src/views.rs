@@ -306,12 +306,15 @@ pub(crate) fn nodes_of(items: &[Item], f: &mut impl FnMut(NodeId)) {
 /// Instances and block instances directly in something, in the order of the tree.
 pub(crate) fn scopes_in(scope: &Scope) -> Vec<Rc<Scope>> {
     let mut found = Vec::new();
-    scope
-        .contents
-        .borrow()
-        .iter()
-        .for_each(|item| item.scopes(&mut |inner| found.push(inner.clone())));
+    add_scopes_in(scope, &mut found);
     found
+}
+
+/// The same, behind others.
+pub(crate) fn add_scopes_in(scope: &Scope, found: &mut Vec<Rc<Scope>>) {
+    let mut add = |inner: &Rc<Scope>| found.push(inner.clone());
+    let items = scope.contents.borrow();
+    items.iter().for_each(|item| item.scopes(&mut add));
 }
 
 impl Place {

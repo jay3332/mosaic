@@ -138,17 +138,17 @@ export extend float {
 }
 
 export extend deg {
-  /// Sine. Exact for multiples of 90deg.
+  /// Sine. As exact as a `float` can be for multiples of 30deg and 45deg: `30deg.sin()` is `0.5`.
   func sin() -> float {
-    let (quadrant, radians) = quarter_degrees(self / 1deg)
-    return sin_of_quadrant(quadrant, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(self / 1deg)
+    return sin_of_degrees(quadrant, rest)
   }
-  /// Cosine. Exact for multiples of 90deg.
+  /// Cosine. As exact as a `float` can be for multiples of 30deg and 45deg.
   func cos() -> float {
-    let (quadrant, radians) = quarter_degrees(self / 1deg)
-    return sin_of_quadrant(quadrant + 1, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(self / 1deg)
+    return sin_of_degrees(quadrant + 1, rest)
   }
-  /// Tangent.
+  /// Tangent. Exact for multiples of 45deg.
   func tan() -> float = self.sin() / self.cos()
   /// The number of radians: `180deg.radians()` is `float.pi`.
   func radians() -> float = self / 1deg * 0.017453292519943295
@@ -269,12 +269,23 @@ func quarter_turns(x: float) -> (int, float, float) {
   }
   return (quadrant, high, low)
 }
-/// Like `quarter_turns` for degrees, with what is left in radians.
+/// Like `quarter_turns`, for degrees.
 func quarter_degrees(degrees: float) -> (int, float) {
   if !(degrees.abs() < float.infinity) { return (0, degrees - degrees) }
   let turn = degrees % 360.0
   let count = (turn / 90.0 + 0.5).floored()
-  return (count.truncate().modulo(4), (turn - 90.0 * count) * 0.017453292519943295)
+  return (count.truncate().modulo(4), turn - 90.0 * count)
+}
+/// Sine of `quadrant` quarter turns plus `rest` degrees, which are between -45 and 45.
+func sin_of_degrees(quadrant: int, rest: float) -> float {
+  let size = rest.abs()
+  if size != 30.0 && size != 45.0 {
+    return sin_of_quadrant(quadrant, rest * 0.017453292519943295, 0.0)
+  }
+  let q = quadrant % 4
+  let value = if size == 45.0 { 0.7071067811865476 } else if q % 2 == 0 { 0.5 } else { 0.8660254037844386 }
+  // The cosine is the same on both sides.
+  return if (q >= 2) != (q % 2 == 0 && rest < 0.0) { -value } else { value }
 }
 /// Sine of `quadrant` quarter turns plus `a + b`.
 func sin_of_quadrant(quadrant: int, a: float, b: float) -> float {

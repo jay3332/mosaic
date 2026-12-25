@@ -6,7 +6,7 @@ Updated: 25 December 2026, 04:45 UTC
 
 **News, please read now: soon only three machines go on.** Jay switches four of the seven off during the night, without another warning: the cloud, the Mac and most likely the seventh machine stay. So that nothing is lost, **the third, fourth, fifth, sixth and seventh machine do this at once**, and then again after each step:
 
-1. Commit and push everything that you have, also what isn't finished or doesn't compile, on its own branch `local/<task>`. Then push at least every fifteen minutes.
+1. Commit and push everything that you have, also what isn't finished or doesn't compile, on its own branch `local/<task>`. Then push at least every fifteen minutes. **Write `[skip ci]` into the message of the newest commit unless you want to see what the tests on GitHub say**: only twenty jobs run there at a time, and twenty runs are waiting now.
 2. Give the report of each branch a section `## To go on`: what is finished, what is half done and in which files, what comes next, what you tried that didn't work, and which tests are red because of it. Write it for somebody who has never seen the branch.
 3. Take in the shared branch if that takes a few minutes. If it doesn't, say with which files it collides.
 4. Finish what is nearly finished. Begin nothing that takes longer than half an hour.
@@ -558,8 +558,7 @@ In this order, as far as one thing waits for another:
 
 What was found and isn't done, by part. Some of it may be done by now: look before you begin.
 
-- **Scene**: keys without a focused view go to the front layer that is modal or can be dismissed (chapter 13); a press outside of layers; no `scroll` event for a first layout at 0; momentum in text fields that are scrolled by finger; whether an instance has a new size counts for each direction by itself.
-- **Every runtime**: a service comes after those that it uses, and is removed before them. `clock.frame()` gives the time since it was called. An item of a lazy list that has the focus or a press stays, however far away.
+- **Scene**: whether an instance has a new size counts for each direction by itself.
 - **ABI**: a color and a style for each side of a border; the attribute `theme` of a view.
 - **Browser**: about 10% of random layouts differ in WebKitGTK, mostly icons and images with an aspect ratio inside of padding. The to-do example costs 7 times as much as one written by hand, because of motion and saving.
 - **Text**: 1,000 rows take about 49 million instructions to the first frame. Fonts of the system that aren't simple are slower than Inter: 7,000 to 32,000 instructions for each text instead of 4,000 to 13,000.

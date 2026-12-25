@@ -48,9 +48,7 @@ mod load;
 mod run;
 mod source;
 mod steps;
-mod templates;
 mod terminal;
-mod themes;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

@@ -1,11 +1,12 @@
 //! Which diagnostics are shown in the end, and in which order.
 
 use mosaic_base::diagnostic::Edit;
-use mosaic_base::{Diagnostic, FileId, Span};
+use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_syntax::ast;
 
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
+use crate::text::is_inside;
 
 /// Files with mistakes in how they are written, and what is known about those places.
 #[derive(Default)]
@@ -18,13 +19,29 @@ pub(crate) struct Broken {
     imports: Set<FileId>,
     /// The first line of `extend` items. After a mistake there, nobody knows what they extend.
     heads: Vec<Span>,
+    /// Where a name stands that is declared in one of these files, after the place of the declaration.
+    uses: Vec<(Span, Span)>,
+    /// Mistakes whose meaning is clear, with the texts that their fixes change.
+    understood: Vec<Span>,
+}
+
+/// Whether the parser knew what was meant, so that the tree has everything that is written.
+fn is_understood(mistake: &Diagnostic) -> bool {
+    let mut status = mistake.fixes.iter().map(|fix| fix.status);
+    status.any(|status| status == FixStatus::Certain)
 }
 
 impl Broken {
     /// Remembers mistakes that the parser found.
     pub fn note(&mut self, file: FileId, diagnostics: &[Diagnostic]) {
         let errors = diagnostics.iter().filter(|d| d.is_error());
-        let places: Vec<Span> = errors.map(|d| d.span).collect();
+        let (understood, errors): (Vec<_>, Vec<_>) = errors.partition(|d| is_understood(d));
+        for mistake in understood {
+            let edits = mistake.fixes.iter().flat_map(|fix| &fix.edits);
+            self.understood.push(mistake.span);
+            self.understood.extend(edits.map(|edit| edit.span));
+        }
+        let places: Vec<Span> = errors.into_iter().map(|d| d.span).collect();
         if !places.is_empty() {
             self.places.insert(file, places);
         }
@@ -35,6 +52,21 @@ impl Broken {
         if !self.places.is_empty() && self.places.contains_key(&span.file) {
             self.units.push(span);
         }
+    }
+
+    /// Remembers a call. If what it calls is confused, nobody knows what is wrong with the call.
+    pub fn used(&mut self, declared: Span, at: Span) {
+        if !self.places.is_empty() && self.places.contains_key(&declared.file) {
+            self.uses.push((declared, at));
+        }
+    }
+
+    /// Whether the parser found a mistake in a piece of code.
+    pub fn is_inside(&self, code: Span) -> bool {
+        let places = self.places.get(&code.file).into_iter().flatten();
+        places
+            .into_iter()
+            .any(|p| code.start <= p.start && p.end <= code.end)
     }
 
     fn import(&mut self, span: Span) {
@@ -70,7 +102,12 @@ impl Broken {
             });
             units.min_by_key(|unit| unit.len()).copied()
         });
-        around.collect()
+        let mut confused: Vec<Span> = around.collect();
+        let is_in = |declared: Span| confused.iter().any(|unit| is_inside(declared, *unit));
+        let calls = self.uses.iter().filter(|(declared, _)| is_in(*declared));
+        let calls: Vec<Span> = calls.map(|(_, at)| *at).collect();
+        confused.extend(calls);
+        confused
     }
 }
 
@@ -165,6 +202,13 @@ impl<'a> Checker<'a> {
             let follows = confused
                 .iter()
                 .any(|c| c.file == at.file && c.start <= at.start && at.end <= c.end);
+            // The text next to a fix is read in another way when the fix is there.
+            let follows = follows
+                || self
+                    .broken
+                    .understood
+                    .iter()
+                    .any(|of| of.file == at.file && of.start <= at.end && at.start <= of.end);
             let in_broken = self.broken.places.contains_key(&at.file);
             let may_be_lost = matches!(
                 d.code,

@@ -38,7 +38,7 @@ test "dates" {
 
 test "times and moments" {
   let time = Time(18, 5, 9)
-  expect time.text() == "6:05 PM" && time.text(seconds: true) == "6:05:09 PM" && time.iso == "18:05"
+  expect time.text() == "6:05 PM" && time.text(seconds: true) == "6:05:09 PM" && time.iso == "18:05:09"
   expect Time(9).text_to(Time(11, 30)) == "9:00\u{2009}–\u{2009}11:30 AM"
   let moment = Date(2026, 12, 24).start().plus(18h + 5min)
   expect moment.text() == "Dec 24, 2026, 6:05 PM" && moment.text(.long, offset: 1h) == "December 24, 2026 at 7:05 PM"

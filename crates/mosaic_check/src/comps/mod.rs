@@ -371,6 +371,11 @@ impl<'a> Checker<'a> {
             "dark" | "reduced_motion" => {
                 (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL)
             }
+            "direction" => {
+                let ty = self.enum_called("TextDirection");
+                let kind = CellKind::Environment(Symbol::new(name));
+                (kind, ty.unwrap_or(TypeTable::ERROR))
+            }
             _ => (CellKind::Environment(Symbol::new(name)), TypeTable::PX),
         };
         let module = self.comps[comp].module;
