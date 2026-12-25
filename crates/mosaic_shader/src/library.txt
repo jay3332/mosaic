@@ -418,6 +418,16 @@ float mo_hypot(float a, float b) {
   return most * native_sqrt(1.0 + (part * part));
 }
 
+// A `float` has more digits on the processor anyway, so this may round twice.
+float mo_multiply_add(float a, float b, float c) {
+  return (a * b) + c;
+}
+
+// The same where there is one instruction for it.
+float mo_multiply_add_once(float a, float b, float c) {
+  return native_fma(a, b, c);
+}
+
 // 64 bits.
 struct mo_Long { uint h; uint l; };
 
@@ -443,13 +453,13 @@ mo_Long mo_cut(uint h, uint l, uint n) {
   return r;
 }
 
-// `a * b + c`, rounded once. In GLSL, WGSL and HLSL `fma` may round twice, so this computes with whole numbers. A graphics card needs about 60
-// times as long for it as for `a * b + c`.
+// `a * b + c` for `float32`, rounded once. In GLSL, WGSL and HLSL `fma` may round twice, so this computes with whole numbers. A graphics card
+// needs about 60 times as long for it as for `a * b + c`.
 // - Numbers below 1.2e-38 have no first bit. Those of the product get one from being a `float` for a moment.
 // - `p` is the product and `q` is `c`, both with 62 bits, where the last one is worth 2^(e - 150). The smaller one is cut to that.
 // - `first` is the place of the first bit of the sum. Without the bits that follow another one, no `float` is rounded up to a power of two.
 // - `away` is how many bits are too many. Below 1.2e-38 there are more. Two of them stay, to round with.
-float mo_multiply_add(float a, float b, float c) {
+float mo_multiply_add_float32(float a, float b, float c) {
   uint x = native_as_uint(a);
   uint y = native_as_uint(b);
   uint z = native_as_uint(c);
@@ -539,8 +549,8 @@ float mo_multiply_add(float a, float b, float c) {
   return mo_float(negative | bits);
 }
 
-// The same where the language promises that.
-float mo_multiply_add_once(float a, float b, float c) {
+// The same where the language promises that its instruction rounds once.
+float mo_multiply_add_float32_once(float a, float b, float c) {
   return native_fma(a, b, c);
 }
 

@@ -24,7 +24,7 @@ const NATIVE: &[(&str, &str)] = &[
     ("float32.sin", "mo_sin"),
     ("float32.exp", "mo_exp"),
     ("float32.pow", "mo_pow"),
-    ("float32.multiply_add", "mo_multiply_add"),
+    ("float32.multiply_add", "mo_multiply_add_float32"),
 ];
 
 /// What CUDA has instead: functions of `float32` that are exact, and more of the card's own, which are faster and closer than what the library

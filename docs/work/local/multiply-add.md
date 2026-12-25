@@ -10,7 +10,8 @@ Paths: `std/core/math.mos`, `crates/mosaic_ir/src/intrinsics.rs` and `opt/intrin
   with parts above 1e290 or products below 1e-270 are brought near 1 first, and results below 2.2e-308 are rounded where these numbers stop.
 - Programs in C call `fma` and `fmaf`: `intrinsics::leave_to_machine` takes the bodies away before the optimizer runs. Not with MinGW, whose `fma` rounds
   twice (its bug 848, which Rust's tests name), and not for WebAssembly, which has no instruction for it. Kernels in the interpreter use `mul_add` of Rust, as they do for `sin`.
-- Metal and CUDA have an instruction that rounds once. GLSL, WGSL and HLSL leave open how often theirs does, so `library.txt` computes it with whole numbers there.
+- Metal and CUDA have an instruction that rounds once. GLSL, WGSL and HLSL leave open how often theirs does, so `library.txt` computes that of `float32` with whole
+  numbers there. For a `float` it is `a * b + c` in these three: it has 32 bits in shaders and other digits than on the processor anyway.
 - `is_exact_with_cuda` knows `float32.multiply_add`. Chapter 4 and `docs/design/gpu.md` say what it is.
 
 ## How it was tested
@@ -34,17 +35,13 @@ What it costs, the smallest of five times under limits, for one `multiply_add`:
 | Where | `a * b + c` | `multiply_add` |
 | --- | --- | --- |
 | CUDA, a polynomial of `float32` | 21,000 billion a second | 40,000 billion a second, with `fmaf` |
-| The same card with whole numbers, as in GLSL, WGSL and HLSL (measured with CUDA) | 21,000 billion a second | 360 billion a second |
+| The same card with whole numbers, as for `float32` in GLSL, WGSL and HLSL (measured with CUDA) | 21,000 billion a second | 360 billion a second |
 | JavaScript (node 20), `float` | 3 ns | 50 ns; 400 ns for parts above 1e290 or products below 1e-270 |
 | JavaScript, `float32` | 10 ns | 19 ns |
 
 Both functions add 1.6 kB to a page that uses them.
 
 Not yet: a build of the crates, C, and OpenGL, Vulkan and Metal.
-
-## Questions
-- In GLSL, WGSL and HLSL it takes 60 times as long as `a * b + c` there. That is the price of the same bits: none of them promises that its `fma` rounds once. Is that
-  right, or should shaders of `pixel` use `fma`, where the last digit isn't seen? The report assumes the first, because the decision says "rounded once everywhere".
 
 ## What comes next
 - `Lanes<float32>` has no `multiply_add` yet.

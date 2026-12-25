@@ -499,13 +499,7 @@ export func long(a: float, b: float) -> float = a.multiply_add(b, 0.5)
     let funcs = ["short", "long"].map(|name| find(&program, name));
     let mut for_c = program.clone();
     intrinsics::leave_to_machine(&mut for_c);
-    for (language, instruction) in [
-        (Language::Glsl, None),
-        (Language::Wgsl, None),
-        (Language::Hlsl, None),
-        (Language::Metal, Some("return fma(a, b, c);")),
-        (Language::Cuda, Some("return fmaf(a, b, c);")),
-    ] {
+    for language in Language::ALL {
         let text = |program| {
             translate(program, &funcs, language)
                 .expect("both can be")
@@ -513,10 +507,18 @@ export func long(a: float, b: float) -> float = a.multiply_add(b, 0.5)
         };
         let found = text(&program);
         assert_eq!(found, text(&for_c));
-        assert_eq!(found.matches("mo_multiply_add(").count(), 3, "{found}");
-        match instruction {
-            Some(call) => assert!(found.contains(call), "{found}"),
-            None => assert!(!found.contains("fma"), "{found}"),
-        }
+        // Each is defined once and called once.
+        assert_eq!(found.matches(" mo_multiply_add(").count(), 2, "{found}");
+        let exact = " mo_multiply_add_float32(";
+        assert_eq!(found.matches(exact).count(), 2, "{found}");
+        let instruction = match language {
+            Language::Metal => "return fma(a, b, c);",
+            Language::Cuda => "return fmaf(a, b, c);",
+            Language::Glsl | Language::Wgsl | Language::Hlsl => {
+                assert!(!found.contains("fma"), "{found}");
+                continue;
+            }
+        };
+        assert_eq!(found.matches(instruction).count(), 2, "{found}");
     }
 }
