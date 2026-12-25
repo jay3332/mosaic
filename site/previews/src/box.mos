@@ -1,0 +1,28 @@
+//! paint 354 fit
+
+export component Preview {
+  state playing = false
+  Box(
+    height: 200px,
+    pad: space.lg,
+    radius: radius.lg,
+    clip: true,
+    background: color.accent_soft,
+    color: color.on_accent_soft,
+  ) {
+    Icon(.anchor, size: 200px, opacity: 20%, align_self: .bottom_end, offset_x: 48px, offset_y: 64px)
+    Column(align_self: .top_start) {
+      Text("The old harbor", font: font.title)
+      Text("Audio walk along the water", font: font.small)
+    }
+    Badge("38 min", icon: .headphones, align_self: .top_end)
+    Button(
+      use Primary,
+      icon: if playing { .pause } else { .play },
+      align_self: .bottom_start,
+      on click => playing = !playing,
+    ) {
+      if playing { "Pause" } else { "Listen" }
+    }
+  }
+}

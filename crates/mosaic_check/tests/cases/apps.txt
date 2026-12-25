@@ -35,7 +35,7 @@ app Small { window Main { Home() } }
 
 ## the router in a component
 component Home { "Home" }
-component Shell { Column { Link("Home", to: "/"); Router() } }
+component Shell { Column { Link("Home", href: "/"); Router() } }
 app Small {
   route "/" => Home()
   window Main { Shell() }

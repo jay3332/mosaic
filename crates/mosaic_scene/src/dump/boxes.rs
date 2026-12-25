@@ -164,6 +164,14 @@ pub(super) fn outside(sight: &Sight<'_>, out: &mut Vec<Found>) {
             if is_cut {
                 continue;
             }
+            // A layout that puts something out by the same on both sides means it: rows that reach to the edges of a card.
+            let beyond = -r.x;
+            if node.kind == NodeKind::Custom
+                && beyond > 0.0
+                && (r.right() - own.width - beyond).abs() <= SLACK
+            {
+                continue;
+            }
             // Its box has to be outside, and what can be seen of it. A box is only as large as it is told to be, and
             // letters may reach a little out of theirs.
             let sides = [

@@ -37,26 +37,35 @@ fn judged(all: &[Mistake]) -> Vec<Option<Finding>> {
         .unwrap_or_else(|_| all.iter().map(one).collect())
 }
 
-/// Tries the texts of all rules without anything around them.
+/// Tries the texts of all rules without anything around them. Those that are open are only counted,
+/// and named if they are kept by now.
 pub(super) fn rules_alone(o: &Options) -> bool {
     let start = Instant::now();
     let code = o.words.get(1).map_or("", String::as_str);
-    let all: Vec<Mistake> = rules()
-        .iter()
+    let (open, kept): (Vec<Rule>, Vec<Rule>) = (rules().into_iter())
         .filter(|r| r.finder == Finder::Checker && r.code.starts_with(code))
-        .map(Rule::alone)
-        .collect();
+        .partition(|r| r.is_open);
+    let found = |rules: &[Rule]| -> Vec<Option<Finding>> {
+        let all: Vec<Mistake> = rules.iter().map(Rule::alone).collect();
+        all.chunks(TOGETHER).flat_map(judged).collect()
+    };
     let mut tally = Tally::default();
     quietly(|| {
-        for (i, group) in all.chunks(TOGETHER).enumerate() {
-            for (j, finding) in judged(group).into_iter().enumerate() {
-                if let Some(finding) = finding {
-                    tally.add((i * TOGETHER + j) as u64, finding);
-                }
+        for (i, finding) in found(&kept).into_iter().enumerate() {
+            finding.into_iter().for_each(|f| tally.add(i as u64, f));
+        }
+        for (rule, finding) in open.iter().zip(found(&open)) {
+            if finding.is_none() {
+                println!("{} is open, but the checker keeps it by now", rule.code);
             }
         }
     });
-    println!("{} rules in {:.1?}", all.len(), start.elapsed());
+    println!(
+        "{} rules in {:.1?}, and {} are open",
+        kept.len(),
+        start.elapsed(),
+        open.len()
+    );
     tally.show(o, |_, _| ());
     tally.is_empty()
 }

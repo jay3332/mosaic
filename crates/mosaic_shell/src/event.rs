@@ -40,7 +40,7 @@ pub enum Event {
 /// How a window is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowState {
-    /// As large as the desktop allows, or tiled to an edge.
+    /// As large as the desktop allows. A window that fills only a part of the screen, such as a half, isn't.
     pub maximized: bool,
     /// Without anything else on the screen.
     pub fullscreen: bool,

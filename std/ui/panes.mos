@@ -1,13 +1,15 @@
 //! Dividing space, going through things, and taking files.
 
-/// Two parts with a line between them that can be dragged.
+/// Two parts with a line between them that can be dragged. What is too large for a part is cut off at its edge, so put a `Scroll` into it.
+/// A phone has no room for two parts side by side: show one of them there, or use `.vertical`.
 export component SplitPane {
   property first: View
   property second: View
   /// `.horizontal` puts them side by side.
   property axis: Axis = .horizontal
-  /// Size of the first part.
+  /// Size of the first part. A double click on the line goes back to it.
   property size: px = 280px
+  /// The first part is never smaller, and never leaves less than this to the second.
   property least: px = 120px
   property greatest: px = 720px
   /// The person let go of the line.
@@ -15,39 +17,57 @@ export component SplitPane {
   state now = size
   state before = size
   computed across = axis is .horizontal
+  computed limit = max(least, min(greatest, if across { self.width } else { self.height } - least - 1px))
 
-  func resize(to: px) { now = to.clamp(least, greatest) }
+  func resize(to: px) { now = to.rounded().clamp(least, limit) }
 
-  if across {
-    Row(width: .fill, height: .fill, align: .stretch) {
-      Box(width: now) { first }
-      PaneLine(
-        axis: axis,
-        value: now,
-        least: least,
-        greatest: greatest,
-        on start => before = now,
-        on move(by) => resize(before + by),
-        on step(by) => resize(now + by),
-        on done => change(now),
-      )
-      Box(fill: true) { second }
+  PaneParts(size: now.clamp(least, limit), across: across, width: .fill, height: .fill) {
+    Box(clip: true) { first }
+    PaneLine(
+      axis: axis,
+      value: now.clamp(least, limit),
+      least: least,
+      greatest: limit,
+      on start => before = now.clamp(least, limit),
+      on move(by) => resize(before + by),
+      on step(by) => resize(now.clamp(least, limit) + by),
+      on again => resize(size),
+      on done => change(now),
+    )
+    Box(clip: true) { second }
+  }
+}
+
+/// The line takes 1px, and lies in the middle of a wider part that can be grabbed.
+layout PaneParts(size: px, across: bool) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (first, second) = (children[0], children[2])
+    let grip = 11px
+    // Without a limit, such as in a `Scroll`, it is as large as what is in it.
+    let width = if limits.width != px.unlimited {
+      limits.width
+    } else if across {
+      size + 1px + second.natural_width
+    } else {
+      max(first.natural_width, second.natural_width)
     }
-  } else {
-    Column(width: .fill, height: .fill) {
-      Box(height: now) { first }
-      PaneLine(
-        axis: axis,
-        value: now,
-        least: least,
-        greatest: greatest,
-        on start => before = now,
-        on move(by) => resize(before + by),
-        on step(by) => resize(now + by),
-        on done => change(now),
-      )
-      Box(fill: true) { second }
+    let height = if limits.height != px.unlimited {
+      limits.height
+    } else if across {
+      max(first.measure(width: size).height, second.measure(width: max(width - size - 1px, 0px)).height)
+    } else {
+      size + 1px + second.measure(width: width).height
     }
+    if across {
+      first.place(x: 0px, y: 0px, width: size, height: height)
+      children[1].place(x: size - (grip - 1px) / 2, y: 0px, width: grip, height: height)
+      second.place(x: size + 1px, y: 0px, width: max(width - size - 1px, 0px), height: height)
+    } else {
+      first.place(x: 0px, y: 0px, width: width, height: size)
+      children[1].place(x: 0px, y: size - (grip - 1px) / 2, width: width, height: grip)
+      second.place(x: 0px, y: size + 1px, width: width, height: max(height - size - 1px, 0px))
+    }
+    return Size(width, height)
   }
 }
 
@@ -59,43 +79,70 @@ component PaneLine {
   event start()
   event move(by: px)
   event step(by: px)
+  event again()
   event done()
+  state over = false
+  state dragged = false
   computed across = axis is .horizontal
+  computed thickness = if over || dragged { 3px } else { 1px }
+
   Box(
     role: .separator,
     label: "Resize",
     focusable: true,
+    z: 1,
     align: .center,
+    radius: radius.xs,
     value_now: value / 1px,
     value_min: least / 1px,
     value_max: greatest / 1px,
-    width: if across { 9px } else { .fill },
-    height: if across { .fill } else { 9px },
     cursor: if across { .resize_horizontal } else { .resize_vertical },
+    // It touches the edges, which would cut off a ring.
+    focus_ring: color.focus_edge,
+    when focus_visible { set shadow = shadow.focus },
+    on hover(inside) => over = inside,
     on drag(d) => match d.phase {
-      case started => start()
+      case started {
+        dragged = true
+        start()
+      }
       case moved => move(if across { d.offset.x } else { d.offset.y })
-      case ended | cancelled => done()
+      case ended | cancelled {
+        dragged = false
+        done()
+      }
+    },
+    on double_click {
+      again()
+      done()
     },
     on key(k) {
-      let by = if k.is(.left) || k.is(.up) {
-        -16px
+      if k.is(.left) || k.is(.up) {
+        step(-16px)
       } else if k.is(.right) || k.is(.down) {
-        16px
+        step(16px)
+      } else if k.is(.home) {
+        step(least - value)
+      } else if k.is(.end) {
+        step(greatest - value)
       } else {
         return false
       }
-      step(by)
       done()
       return true
     },
   ) {
     Box(
-      width: if across { 1px } else { 100% },
-      height: if across { 100% } else { 1px },
-      background: color.line,
+      width: if across { thickness } else { 100% },
+      height: if across { 100% } else { thickness },
+      background: if dragged {
+        color.accent
+      } else if over {
+        color.line_strong.faded(60%)
+      } else {
+        color.line
+      },
       animate: motion.quick,
-      when hovered { set background = color.accent },
     )
   }
 }
@@ -108,7 +155,15 @@ export struct TreeItem {
   children: List<TreeItem> = []
 }
 
-/// Things inside things, such as folders and files.
+/// An item that is visible in a tree, and where it stands.
+struct TreeRow {
+  item: TreeItem
+  /// Of the item it is in. The outermost have none.
+  parent: string
+  level: int
+}
+
+/// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
 export component Tree {
   property label: string
   property items: List<TreeItem>
@@ -116,124 +171,140 @@ export component Tree {
   /// Ids of the items that are open at first.
   property open: Set<string> = []
   event select(id: string)
+  consume focus
   state opened = open
+  /// The one with the keyboard focus.
+  state at = ""
+  computed rows: List<TreeRow> = visible(items, "", level: 1)
+  /// Without anything to open, titles begin at the edge.
+  computed has_folders = items.any(i => !i.children.is_empty)
+
+  func visible(items: List<TreeItem>, parent: string, level: int) -> List<TreeRow> = items.flat_map(item => {
+    var out = [TreeRow(item, parent: parent, level: level)]
+    if opened.contains(item.id) {
+      out.append(visible(item.children, item.id, level: level + 1))
+    }
+    return out
+  })
 
   Column(role: .tree, label: label, focus_group: .vertical, font: font.small) {
-    for item in items key item.id {
-      TreeNode(
-        item: item,
-        level: 1,
-        selected: selected,
-        opened: opened,
-        on select(id) => select(id),
-        on toggle(id) => opened.toggle(id),
-      )
-    }
-  }
-}
-
-component TreeNode {
-  property item: TreeItem
-  property level: int
-  property selected: string
-  property opened: Set<string>
-  event select(id: string)
-  event toggle(id: string)
-  computed is_open = opened.contains(item.id)
-  computed is_folder = !item.children.is_empty
-
-  Column {
-    Row(
-      role: .tree_item,
-      label: item.title,
-      level: level,
-      selected: selected == item.id,
-      expanded: if is_folder { is_open } else { .unset },
-      height: control.entry - 2px,
-      pad_start: space.sm + 16px * (level - 1),
-      pad_end: space.sm,
-      gap: space.xs,
-      radius: radius.sm,
-      cursor: .pointer,
-      background: if selected == item.id { color.accent_soft } else { .clear },
-      color: if selected == item.id { color.on_accent_soft } else { color.text },
-      when hovered && selected != item.id { set background = color.hover },
-      on click {
-        select(item.id)
-        if is_folder { toggle(item.id) }
-      },
-      on key(k) {
-        if is_folder && ((k.is(.right) && !is_open) || (k.is(.left) && is_open)) {
-          toggle(item.id)
+    for row in rows key row.item.id {
+      let item = row.item
+      let chosen = selected == item.id
+      let is_folder = !item.children.is_empty
+      let is_open = opened.contains(item.id)
+      Row(
+        id: item.id,
+        role: .tree_item,
+        label: item.title,
+        level: row.level,
+        selected: chosen,
+        expanded: if is_folder { is_open } else { .unset },
+        height: control.entry,
+        pad_x: space.sm,
+        radius: radius.md,
+        cursor: .pointer,
+        background: if chosen { color.accent_soft } else { .clear },
+        color: if chosen { color.on_accent_soft } else { color.text },
+        when hovered && !disabled {
+          set background = if chosen { color.accent_soft.covered(color.hover) } else { color.hover }
+        },
+        when pressed && !disabled {
+          set background = if chosen { color.accent_soft.covered(color.press) } else { color.press }
+        },
+        // Rows touch each other, which leaves no room for a ring.
+        focus_ring: color.focus_edge,
+        when focus_visible { set shadow = shadow.focus },
+        when disabled { set opacity = 50%  set cursor = .not_allowed },
+        on focus => at = item.id,
+        on blur => at = "",
+        on click {
+          select(item.id)
+          if is_folder { opened.toggle(item.id) }
+        },
+        on key(k) {
+          if k.is(.right) && is_folder {
+            if is_open { focus.to(item.children[0].id) } else { opened.toggle(item.id) }
+          } else if k.is(.left) && is_open && is_folder {
+            opened.toggle(item.id)
+          } else if k.is(.left) && row.parent != "" {
+            focus.to(row.parent)
+          } else {
+            return false
+          }
           return true
+        },
+      ) {
+        if has_folders {
+          // Below the middle of each arrow that it belongs to, but not across the ground of a chosen one.
+          for _ in 1..<row.level {
+            Box(width: 16px, height: .fill, align: .center) {
+              Box(
+                width: 1px,
+                height: .fill,
+                background: if chosen || at == item.id { .clear } else { color.line },
+              )
+            }
+          }
+          Box(width: 16px, height: .fill, align: .center) {
+            if is_folder {
+              Box(
+                size: control.target,
+                align: .center,
+                radius: radius.xs,
+                color: if chosen { color.on_accent_soft } else { color.text_muted },
+                // The arrow keys do the same in the row.
+                tab_index: -1,
+                hidden: true,
+                when hovered && !disabled { set background = color.hover },
+                on click => opened.toggle(item.id),
+              ) {
+                Icon(
+                  .chevron_right,
+                  size: 14px,
+                  rotate: if is_open { 90deg } else { 0deg },
+                  animate: motion.quick,
+                )
+              }
+            }
+          }
         }
-      },
-    ) {
-      if is_folder {
-        Icon(.chevron_right, size: 14px, rotate: if is_open { 90deg } else { 0deg }, animate: motion.quick)
-      } else {
-        Box(width: 14px)
-      }
-      if let mark = item.icon { Icon(mark, size: control.icon) }
-      Text(item.title, fill: true, overflow: .ellipsis)
-    }
-    if is_folder && is_open {
-      for child in item.children key child.id {
-        TreeNode(
-          item: child,
-          level: level + 1,
-          selected: selected,
-          opened: opened,
-          on select(id) => select(id),
-          on toggle(id) => toggle(id),
-        )
+        Row(fill: true, gap: space.sm, pad_start: if has_folders { space.xs } else { 0px }) {
+          if let mark = item.icon {
+            Icon(
+              mark,
+              size: control.icon,
+              color: if chosen { color.on_accent_soft } else { color.text_muted },
+            )
+          }
+          Text(item.title, fill: true, overflow: .ellipsis)
+        }
       }
     }
   }
 }
 
-/// Goes through numbered pages.
+/// Goes through numbered pages. Where there is no room for the numbers, it says "160 of 1240".
 export component Pagination {
   /// The page shown, from 1.
   property page: int
   property count: int
   event change(page: int)
-  /// The first, the last, and those around the current one. 0 stands for a gap.
-  computed shown: List<int> = run(() => {
-    var out: List<int> = []
-    for n in 1..count {
-      if n == 1 || n == count || (n - page).abs() <= 1 {
-        out.push(n)
-      } else if out.last != 0 {
-        out.push(0)
-      }
-    }
-    return out
-  })
 
-  Row(role: .navigation, label: "Pages", gap: space.xxs) {
+  PageRow(gap: space.xxs, role: .navigation, label: "Pages") {
     IconButton(icon: .chevron_left, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
-    for n in shown {
-      if n == 0 {
-        Text("…", width: control.height, text_align: .center, color: color.text_muted)
-      } else {
-        Box(
-          role: .button,
-          label: "Page $n",
-          selected: n == page,
-          min_width: control.height,
-          height: control.height,
-          pad_x: space.sm,
-          align: .center,
-          radius: radius.md,
-          cursor: .pointer,
-          font: font.small.numeric,
-          background: if n == page { color.accent } else { .clear },
-          color: if n == page { color.on_accent } else { color.text },
-          when hovered && n != page { set background = color.hover },
-          on click => change(n),
-        ) { Text("$n") }
-      }
+    PageNumbers(page: page, shown: places(7), on change(n) => change(n))
+    if count > 5 {
+      PageNumbers(page: page, shown: places(5), on change(n) => change(n))
+    }
+    if count > 5 {
+      Box(
+        height: control.height,
+        pad_x: space.sm,
+        align: .center,
+        font: font.small.numeric,
+        when disabled { set opacity = 50% },
+      ) { Text("$page of $count", overflow: .clip) }
     }
     IconButton(
       icon: .chevron_right,
@@ -242,92 +313,285 @@ export component Pagination {
       on click => change(page + 1),
     )
   }
+
+  /// So many numbers, always with the first, the last and the current one. 0 stands for those that are left out. Their count is the same for
+  /// each page, so that the arrows stay where they are.
+  func places(room: int) -> List<int> {
+    if count <= room { return numbers(1, count) }
+    let around = (room - 5) / 2
+    if page <= 3 + around { return numbers(1, room - 2).concat([0, count]) }
+    if page >= count - 2 - around { return [1, 0].concat(numbers(count - room + 3, count)) }
+    return [1, 0].concat(numbers(page - around, page + around)).concat([0, count])
+  }
 }
 
-/// Where someone is in a task of several steps.
+func numbers(from: int, to: int) -> List<int> = (from..to).map(n => n)
+
+/// The first form of the numbers that has enough room, between two arrows.
+layout PageRow(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (back, next) = (children[0], children[children.count - 1])
+    let arrows = back.natural_width + next.natural_width + gap * 2
+    for i in 1..<(children.count - 1) {
+      let numbers = children[i]
+      if numbers.natural_width + arrows <= limits.width || i == children.count - 2 {
+        let width = min(numbers.natural_width, limits.width - arrows)
+        back.place(x: 0px, y: 0px)
+        numbers.place(x: back.width + gap, y: 0px, width: width)
+        next.place(x: back.width + gap * 2 + width, y: 0px)
+        return Size(width + arrows, max(back.height, numbers.height))
+      }
+    }
+    return .zero
+  }
+}
+
+component PageNumbers {
+  property page: int
+  property shown: List<int>
+  event change(page: int)
+  EqualCells(gap: space.xxs, count: shown.count, when disabled { set opacity = 50% }) {
+    for (i, n) in shown.enumerated() key if n == 0 { -i } else { n } {
+      let here = n == page
+      if n == 0 {
+        Box(height: control.height, align: .center, color: color.text_muted, hidden: true) {
+          Icon(.ellipsis, size: 14px)
+        }
+      } else {
+        Box(
+          role: .button,
+          label: "Page $n",
+          selected: here,
+          min_width: control.height,
+          height: control.height,
+          pad_x: space.sm,
+          align: .center,
+          radius: radius.md,
+          cursor: .pointer,
+          animate: motion.quick,
+          font: if here { font.label.numeric } else { font.small.numeric },
+          background: if here { color.accent_soft } else { .clear },
+          color: if here { color.on_accent_soft } else { color.text },
+          when hovered && !disabled {
+            set background = if here { color.accent_soft.covered(color.hover) } else { color.hover }
+          },
+          when pressed && !disabled {
+            set background = if here { color.accent_soft.covered(color.press) } else { color.press }
+          },
+          when disabled { set cursor = .not_allowed },
+          on click => change(n),
+        ) { Text("$n", overflow: .clip) }
+      }
+    }
+  }
+}
+
+/// Side by side, all as wide as the widest.
+layout EqualCells(gap: px, count: int) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = children.map(c => c.natural_width).fold(0px, (a, b) => max(a, b))
+    var high = 0px
+    for (i, child) in children.enumerated() {
+      child.place(x: (width + gap) * i, y: 0px, width: width)
+      high = max(high, child.height)
+    }
+    return Size(width * count + gap * (count - 1), high)
+  }
+}
+
+/// Where someone is in a task of several steps. Where there is no room for all titles, only the one of the current step is shown.
 export component Steps {
   property titles: List<string>
   /// The step being done, from 0. The ones before it are finished.
   property current: int
-  Row(role: .list, label: "Steps", gap: space.sm, align: .start) {
-    for (i, title) in titles.enumerated() {
-      Column(role: .list_item, label: "Step ${i + 1}: $title", fill: true, gap: space.sm) {
+
+  Column(gap: space.sm) {
+    Row(role: .list, label: "Steps", gap: space.xs) {
+      for (i, title) in titles.enumerated() {
         Box(
+          role: .list_item,
+          label: "Step ${i + 1} of ${titles.count}: $title",
+          value_text: if i < current { "Done" } else if i == current { "Current step" } else { "To do" },
+          fill: true,
           height: 4px,
-          radius: radius.full,
-          background: if i <= current { color.accent } else { color.line },
+          radius: radius.xl,
+          background: if i <= current { color.accent } else { color.track },
           animate: motion.settle,
-        )
-        Text(
-          title,
-          font: font.caption.medium,
-          color: if i == current { color.text } else { color.text_muted },
-          overflow: .ellipsis,
         )
       }
     }
+    StepTitles(gap: space.xs, hidden: true) {
+      for (i, title) in titles.enumerated() {
+        Row(gap: space.xs, color: if i == current { color.text } else { color.text_muted }) {
+          if i < current { Icon(.check, size: 14px) }
+          Text(title, font: if i == current { font.label } else { font.small }, overflow: .clip)
+        }
+      }
+      Row(gap: space.sm) {
+        Text(titles.get(current) ?? "All done", fill: true, font: font.label, overflow: .ellipsis)
+        Text(
+          "${min(current + 1, titles.count)} of ${titles.count}",
+          font: font.small.numeric,
+          color: color.text_muted,
+        )
+      }
+    }
+  }
+}
+
+/// All titles below their steps if each has enough room, and otherwise the last child alone.
+layout StepTitles(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let count = children.count - 1
+    let short = children[count]
+    let width = (limits.width - gap * (count - 1)) / max(count, 1)
+    if children.enumerated().all(c => c.0 == count || c.1.natural_width <= width - 8px) {
+      for (i, child) in children.enumerated() {
+        if i < count { child.place(x: (width + gap) * i, y: 0px) }
+      }
+      return Size(limits.width, if count > 0 { children[0].height } else { 0px })
+    }
+    short.place(x: 0px, y: 0px, width: limits.width)
+    return Size(limits.width, short.height)
   }
 }
 
 /// Stars from 1 to `high`.
 export component Rating {
   property label: string = "Rating"
-  property value: int
+  property value: int = 0
+  /// What all people gave together, such as 4.3. It is shown with parts of stars, and can only be read.
+  property average: float? = none
   property high: int = 5
   property read_only: bool = false
   event change?(value: int)
-  Row(role: .radio_group, label: "$label: $value of $high", gap: space.xxs, focus_group: .horizontal) {
-    for n in 1..high {
-      let filled = n <= value
-      Box(
-        role: .radio,
-        label: "$n",
-        checked: n == value,
-        disabled: read_only,
-        size: control.target,
-        align: .center,
-        cursor: if read_only { .auto } else { .pointer },
-        radius: radius.xs,
-        on click => change(n),
-      ) {
-        Icon(
-          if filled { IconData.star.with(stroke: 0.0) } else { .star },
-          size: 20px,
-          color: if filled { color.warning } else { color.line_strong },
-        )
+  consume focus
+
+  func give(stars: int) {
+    change(stars)
+    focus.to("star-$stars")
+  }
+
+  if read_only || average != none {
+    let stars = average ?? float(value)
+    Row(role: .image, label: "$label: ${if average == none { "$value" } else { stars.fixed(1) }} of $high") {
+      // As large as those that can be pressed, so that both stand in line below each other.
+      for n in 1..high {
+        Box(size: control.target, align: .center, color: color.line_strong) {
+          RatingStar(part: (stars - float(n - 1)).clamp(0.0, 1.0))
+        }
+      }
+    }
+  } else {
+    Row(
+      role: .radio_group,
+      label: "$label: $value of $high",
+      focus_group: .horizontal,
+      when disabled { set opacity = 50% },
+      on key(k) {
+        if k.is(.up) && value < high {
+          give(value + 1)
+        } else if k.is(.down) && value > 1 {
+          give(value - 1)
+        } else {
+          return false
+        }
+        return true
+      },
+    ) {
+      for n in 1..high {
+        Box(
+          id: "star-$n",
+          role: .radio,
+          label: "$n",
+          checked: n == value,
+          size: control.target,
+          align: .center,
+          cursor: .pointer,
+          radius: radius.xs,
+          color: color.line_strong,
+          animate: motion.quick,
+          when hovered && !disabled { set scale = 1.15  set color = color.warning },
+          when pressed && !disabled { set scale = 0.95 },
+          when disabled { set cursor = .not_allowed },
+          on click => change(n),
+        ) {
+          RatingStar(part: if n <= value { 1.0 } else { 0.0 })
+        }
       }
     }
   }
 }
 
-/// Takes files that are dropped on it.
+/// A star that is filled from its start. Empty, it has the color around it.
+component RatingStar {
+  property part: float
+  Box(size: 20px, align: .top_start) {
+    if part < 1.0 { Icon(.star, size: 20px) }
+    if part > 0.0 {
+      Box(width: 20px * part, height: 20px, clip: true, align: .top_start, color: color.warning) {
+        // Both together are as large as an empty one.
+        Icon(IconData.star.with(stroke: 0.0), size: 20px)
+        Icon(.star, size: 20px)
+      }
+    }
+  }
+}
+
+/// Takes files that are dropped on it, or chosen with its button.
 export component DropZone {
   property title: string = "Drop files here"
   property text: string = ""
-  /// Shown below, such as a button that opens the file dialog.
-  property children: View
+  /// Below the words. Without it there is a button that opens the dialog for files, so that it works without a mouse too.
+  property children: View? = none
   event files(items: List<DropItem>)
-  state over = false
+  /// The pointer is over it without files. Nothing happens then, but the view is `hovered`.
+  state idle = false
   Column(
     role: .region,
     label: title,
     align: .center,
-    gap: space.sm,
-    pad: space.xxl,
+    gap: space.xs,
+    pad: space.xl,
     radius: radius.lg,
     animate: motion.quick,
-    background: if over { color.accent_soft } else { color.surface_sunken },
-    border: Border(if over { color.accent } else { color.line_strong }, 1px, style: .dashed),
-    color: if over { color.on_accent_soft } else { color.text },
-    on hover(inside) => over = inside,
-    on drop(items) {
-      over = false
-      files(items)
+    border: Border(color.line_strong, 1px, style: .dashed),
+    when hovered && !idle && !disabled {
+      set background = color.accent_soft
+      set border = Border(color.accent, 1px, style: .dashed)
     },
+    when disabled {
+      set border = Border(color.line_strong.faded(50%), 1px, style: .dashed)
+      set cursor = .not_allowed
+    },
+    on hover(inside) => idle = inside,
+    on drop(items) => files(items),
   ) {
-    Icon(.upload, size: 24px)
-    Text(title, font: font.label)
-    if text != "" { Text(text, font: font.small, text_align: .center) }
-    children
+    // The button below fades by itself.
+    Column(align: .center, gap: space.xs, when disabled { set opacity = 50% }) {
+      Box(pad_bottom: space.xs) { Icon(.upload, size: 20px, color: color.text_muted) }
+      Text(title, font: font.label, text_align: .center)
+      if text != "" {
+        Text(text, font: font.small, color: color.text_muted, text_align: .center)
+      }
+    }
+    Box(pad_top: space.sm) {
+      if let own = children {
+        own
+      } else {
+        ChooseFiles(on chosen(items) => files(items))
+      }
+    }
   }
+}
+
+component ChooseFiles {
+  event chosen(items: List<DropItem>)
+  consume files
+  Button(
+    on click {
+      let items = await files.choose(many: true)
+      if !items.is_empty { chosen(items) }
+    },
+  ) { "Choose files" }
 }

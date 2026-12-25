@@ -40,7 +40,7 @@ component Greeting {
   if let name = name {
     Text("${if late { "Good evening" } else { "Hello" }}, $name")
   } else {
-    Link("Sign in", to: "/sign-in")
+    Link("Sign in", href: "/sign-in")
   }
 }
 ```

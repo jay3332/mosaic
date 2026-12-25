@@ -325,7 +325,7 @@ def baseline(v):
     if v.kind == "Flow": first = v.lines[0]
     if v.kind == "Grid": first = [c for c in v.children if c.row == 0]
     c = v.children[0]
-    if v.kind in ("Row", "Flow", "Grid"):
+    if v.kind in ("Row", "Flow", "Grid") or (v.kind == "Scroll" and v.axis == "h"):
         c = next((c for c in first if upright(c, v) == "baseline"), c)
     b = c.box[1] + baseline(c)
     if v.kind == "Scroll": b = max(min(b, bottom), v.border_top)
@@ -547,12 +547,13 @@ def check(line):
     root.kind = "Column"
     give_width(root, d["window"][0])
     arrange(root, d["window"][1], True)
+    def inside(v): return [v] + [x for c in v.children for x in inside(c)]
     def walk(v, W):
         x, y, w, h = v.box
         if d["rtl"] and not v.hidden: x = W - x - w
         r = v.d["rect"]
         if v.hidden != v.d["hidden"]: return [(v, "hidden")]
-        if v.hidden: return []
+        if v.hidden: return [(c, (0, 0, 0, 0), c.d["rect"]) for c in inside(v) if any(c.d["rect"])]
         bad = [(v, (x, y, w, h), r)] if any(abs(a - b) > 0.02 for a, b in zip((x, y, w, h), r)) else []
         for c in v.children: bad += walk(c, w)
         return bad

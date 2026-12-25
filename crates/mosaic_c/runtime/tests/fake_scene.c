@@ -220,12 +220,14 @@ typedef struct {
 typedef struct {
   bool alive;
   bool sized; // was told of a second size in this frame
+  bool uses_width, uses_height; // of what `watcher` is
   uint8_t kind, layers, listeners;
   uint32_t parent, first, last, before, after;
   mos_style *styles[LAYERS];
   value *slots[LAYERS];
   listener *listens;
   mos_size told; // the size that the program knows, or 0
+  bool news;     // of it for `watcher`
   void *watcher, *painter, *arranger, *lister;
   void (*items)(void *cx, uint32_t from, uint32_t to);
   uint32_t total, from, to; // items
@@ -400,7 +402,10 @@ void mos_node_on(mos_node n, const mos_handler *handlers, uint32_t count, void *
     printf("\n");
   }
 }
-void mos_node_watch_size(mos_node n, void *cx) { at(n)->watcher = cx; }
+void mos_node_watch_size(mos_node n, void *cx, bool width, bool height) {
+  node *x = at(n);
+  x->watcher = cx, x->uses_width |= width, x->uses_height |= height;
+}
 void mos_node_claim(mos_node n, const void *gesture) {
   at(n), MOS_UNUSED(gesture);
   printf("  %u: claims the press\n", n);
@@ -877,12 +882,14 @@ static uint32_t found_count, found_room;
 static bool found_later; // some have another size once more, which is for the next frame
 static void find_resized(mos_node n) {
   node *x = &nodes[n];
-  bool listens = x->watcher;
+  bool listens = false;
   for (uint32_t i = 0; i < x->listeners; i++)
     for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == MOS_ON_RESIZE;
-  if (listens) {
+  if (listens || x->watcher) {
     mos_size size = {length_of(n, MOS_P_WIDTH), length_of(n, MOS_P_HEIGHT)};
-    bool other = size.width != x->told.width || size.height != x->told.height;
+    bool width = size.width != x->told.width, height = size.height != x->told.height;
+    x->news = x->watcher && (x->told.width == 0 || (x->uses_width && width) || (x->uses_height && height));
+    bool other = x->news || (listens && (width || height));
     if (other && x->sized) found_later = true;
     if (other && !x->sized) {
       x->sized = x->told.width != 0;
@@ -921,7 +928,7 @@ static void draw_frame(void) {
       if (nodes[i].alive && !nodes[i].parent) find_resized(i);
     if (found_count) {
       for (uint32_t i = 0; i < found_count; i++)
-        if (nodes[found[i]].watcher) mos_resized(nodes[found[i]].watcher, nodes[found[i]].told);
+        if (nodes[found[i]].news) mos_resized(nodes[found[i]].watcher, nodes[found[i]].told);
       for (uint32_t i = 0; i < found_count; i++) {
         mos_size size = nodes[found[i]].told;
         call_all(found[i], MOS_ON_RESIZE, &size);

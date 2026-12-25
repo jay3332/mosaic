@@ -1,0 +1,12 @@
+//! paint 354 fit
+
+export component Preview {
+  state at = 1
+  Column(gap: space.lg) {
+    Steps(titles: ["Dates", "Bike", "Payment"], current: at)
+    Row(gap: space.sm, justify: .end) {
+      Button(disabled: at == 0, on click => at -= 1) { "Back" }
+      Button(use Primary, disabled: at == 2, on click => at += 1) { "Continue" }
+    }
+  }
+}

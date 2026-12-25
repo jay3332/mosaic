@@ -27,6 +27,8 @@ pub struct Layout<I> {
     pub(crate) moved: Vec<I>,
     /// Nodes that were given a box while trying something out, and the box they had before unless they are new.
     pub(crate) tried: Vec<(I, Option<Rect>)>,
+    /// Children that a `layout` hides, if something in them may have a box.
+    pub(crate) hidden: Vec<I>,
     /// Above 0 while boxes may not be the last ones of this update.
     pub(crate) trying: u32,
     window: Size,
@@ -59,6 +61,7 @@ impl<I> Default for Layout<I> {
             found: Vec::new(),
             moved: Vec::new(),
             tried: Vec::new(),
+            hidden: Vec::new(),
             trying: 0,
             window: Size::default(),
             rtl: false,
@@ -181,10 +184,13 @@ impl<I: Copy + Eq> Layout<I> {
                 // Inside something that a `layout` hides.
                 continue;
             }
-            if !cache.has(Flags::ARRANGED) && !cache.is_hidden() {
+            if cache.is_hidden() {
+                self.hidden.push(id);
+            } else if !cache.has(Flags::ARRANGED) {
                 self.arrange(tree, id);
             }
         }
+        self.empty_hidden(tree);
 
         for &id in roots {
             tree.cache(id).clear(Flags::ROOT);
@@ -200,6 +206,36 @@ impl<I: Copy + Eq> Layout<I> {
             }
         }
         &self.moved
+    }
+
+    /// Takes the boxes away from everything inside of hidden children, whatever they were before.
+    fn empty_hidden<T: Tree<Id = I>>(&mut self, tree: &T) {
+        while let Some(top) = self.hidden.pop() {
+            let cache = tree.cache(top);
+            if !cache.is_hidden() {
+                continue;
+            }
+            cache.clear(Flags::ARRANGED);
+            self.order.push((top, false));
+            while let Some((id, _)) = self.order.pop() {
+                for &child in tree.children(id) {
+                    let cache = tree.cache(child);
+                    // It has a box of its own.
+                    if cache.has(Flags::LAYER) {
+                        continue;
+                    }
+                    cache.clear(Flags::ARRANGED);
+                    let old = cache.rect.replace(Rect::default());
+                    if old != Rect::default()
+                        && cache.has(Flags::PLACED)
+                        && !cache.has(Flags::MOVED)
+                    {
+                        self.moved.push(child);
+                    }
+                    self.order.push((child, false));
+                }
+            }
+        }
     }
 
     /// Makes every node divide its width and place its children again.

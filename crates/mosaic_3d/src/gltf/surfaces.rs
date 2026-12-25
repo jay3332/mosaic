@@ -52,6 +52,18 @@ fn same(a: Option<Use>, b: Option<Use>) -> bool {
 /// Which pictures a texture is made of, what they are for, and how they are looked at.
 type Key = (Option<usize>, Option<usize>, u8, Look);
 
+/// The same for something that light goes through, with how much of it does and what its opacity means.
+type GlassKey = (Option<usize>, Option<usize>, u32, (u8, u32), Look);
+
+/// Counts a texture that is about to be made of these, with its smaller versions.
+fn room(pictures: [&Option<Arc<Picture>>; 2], data: &mut Data) -> Result<()> {
+    let size = |of: fn(&Picture) -> u32| {
+        let sizes = pictures.into_iter().flatten().map(|p| of(p) as usize);
+        sizes.max().unwrap_or(0)
+    };
+    data.spend(size(|p| p.width) * size(|p| p.height), 6)
+}
+
 /// What a texture is for: its function in `texture`, and a number for the key.
 type Pack = (
     fn(
@@ -69,7 +81,10 @@ pub(super) struct Surfaces {
     /// The files of all pictures, as they are, until one is needed.
     files: Vec<Vec<u8>>,
     pictures: HashMap<usize, Arc<Picture>>,
+    /// The averages of pictures. Every material could ask for them.
+    means: HashMap<usize, [f32; 4]>,
     textures: HashMap<Key, Arc<Texture>>,
+    glasses: HashMap<GlassKey, Arc<Texture>>,
     /// Those that were made already. The last one is for meshes without a material.
     made: Vec<Option<Made>>,
 }
@@ -79,7 +94,9 @@ impl Surfaces {
         Self {
             files: Vec::new(),
             pictures: HashMap::new(),
+            means: HashMap::new(),
             textures: HashMap::new(),
+            glasses: HashMap::new(),
             made: vec![None; list(json, "materials").len() + 1],
         }
     }
@@ -102,10 +119,16 @@ impl Surfaces {
         for (j, needed) in list(json, "images").iter().zip(needed) {
             let bytes = match whole(j, "bufferView")? {
                 _ if !needed => Vec::new(),
-                Some(view) => data.view(view)?.0.to_vec(),
-                None => fetch(text(j, "uri"), file)?,
+                Some(view) => {
+                    data.spend(data.view(view)?.0.len(), 1)?;
+                    data.view(view)?.0.to_vec()
+                }
+                None => {
+                    let bytes = fetch(text(j, "uri"), file)?;
+                    data.spend(bytes.len(), 1)?;
+                    bytes
+                }
             };
-            data.spend(bytes.len(), 1)?;
             self.files.push(bytes);
         }
         Ok(())
@@ -118,10 +141,21 @@ impl Surfaces {
         let Some(file) = self.files.get(index) else {
             return Err(Error::Damaged("a picture isn't there"));
         };
-        let picture = Arc::new(Picture::decode(file)?);
+        // While it is decoded, it is there twice.
+        let picture = Arc::new(Picture::decode_up_to(file, data.left as u64 / 8)?);
         data.spend(picture.pixels.len(), 4)?;
         self.pictures.insert(index, picture.clone());
         Ok(picture)
+    }
+
+    /// The averages of the four numbers of a picture.
+    fn mean(&mut self, index: usize, data: &mut Data) -> Result<[f32; 4]> {
+        if let Some(&mean) = self.means.get(&index) {
+            return Ok(mean);
+        }
+        let mean = self.picture(index, data)?.mean();
+        self.means.insert(index, mean);
+        Ok(mean)
     }
 
     /// Makes a texture of one or two pictures that lie in the same way.
@@ -142,10 +176,9 @@ impl Surfaces {
         } else {
             let mut get = |index: Option<usize>| index.map(|i| self.picture(i, data)).transpose();
             let (a, b) = (get(a)?, get(b)?);
+            room([&a, &b], data)?;
             let texture = pack.0(a.as_deref(), b.as_deref(), lie.look)?;
             let texture = texture.expect("there is a picture");
-            let (w, h) = texture.size();
-            data.spend(w as usize * h as usize, 6)?;
             self.textures.insert(key, texture.clone());
             texture
         };
@@ -174,7 +207,7 @@ impl Surfaces {
         if let (Some(_), Some(other)) = (color, through)
             && !same(color, through)
         {
-            factor *= self.picture(other.picture, data)?.mean()[0];
+            factor *= self.mean(other.picture, data)?[0];
             through = None;
         }
         let [r, g, b, a] = *number;
@@ -189,18 +222,26 @@ impl Surfaces {
             let [r, g, b, _] = texture::as_glass(screen, factor);
             *number = [to_linear(r), to_linear(g), to_linear(b), a];
         }
-        let mut get = |u: Option<Use>| u.map(|u| self.picture(u.picture, data)).transpose();
-        let (color, through) = (get(color)?, get(through)?);
-        let texture = texture::glass(
-            color.as_deref(),
-            through.as_deref(),
-            factor,
-            cover,
-            lie.look,
-        )?;
-        let mut laid = Laid::new(texture.expect("there is a picture"));
-        let (w, h) = laid.texture.size();
-        data.spend(w as usize * h as usize, 6)?;
+        // What the opacity means, as a number: whether it has holes, and up to which opacity.
+        let holes = match cover {
+            Cover::Whole => (0, 0),
+            Cover::Cut(least) => (1, least.to_bits()),
+            _ => (2, 0),
+        };
+        let [a, b] = [color, through].map(|u| u.map(|u| u.picture));
+        let key = (a, b, factor.to_bits(), holes, lie.look);
+        let texture = if let Some(t) = self.glasses.get(&key) {
+            t.clone()
+        } else {
+            let mut get = |index: Option<usize>| index.map(|i| self.picture(i, data)).transpose();
+            let (a, b) = (get(a)?, get(b)?);
+            room([&a, &b], data)?;
+            let texture = texture::glass(a.as_deref(), b.as_deref(), factor, cover, lie.look)?;
+            let texture = texture.expect("there is a picture");
+            self.glasses.insert(key, texture.clone());
+            texture
+        };
+        let mut laid = Laid::new(texture);
         laid.rows = lie.rows;
         Ok(Some(laid))
     }
@@ -240,7 +281,7 @@ impl Surfaces {
         // A normal and the roughness that lie differently don't fit into one texture. Then the mean roughness has to do.
         let rough_metal = match rough_metal {
             Some(other) if normal.is_some() && !same(normal, rough_metal) => {
-                let mean = self.picture(other.picture, data)?.mean();
+                let mean = self.mean(other.picture, data)?;
                 m.roughness *= mean[1];
                 m.metal *= mean[2];
                 None
@@ -263,7 +304,7 @@ impl Surfaces {
             (&mut m.coat_roughness, coat_roughness, 1),
         ] {
             if let Some(other) = other {
-                *number *= self.picture(other.picture, data)?.mean()[channel];
+                *number *= self.mean(other.picture, data)?[channel];
             }
         }
         // Occlusion goes where there is room: next to the light, or in the place of an opacity that doesn't count, or
@@ -410,6 +451,9 @@ fn numbers_of(j: &Json) -> Material {
         1.0,
     );
     let glow = numbers(j, "emissiveFactor", [0.0; 3]).map(|v| v * glow);
+    // What isn't lit has its color and nothing else. The light is for those who don't know the extension.
+    let plain = extension(j, "KHR_materials_unlit").is_some();
+    let glow = if plain { [0.0; 3] } else { glow };
     Material {
         color: numbers(pbr, "baseColorFactor", [1.0; 4]),
         roughness: number(pbr, "roughnessFactor", 1.0),
@@ -422,7 +466,7 @@ fn numbers_of(j: &Json) -> Material {
         occlusion: number(object(j, "occlusionTexture"), "strength", 1.0),
         cover,
         both_sides: flag(j, "doubleSided"),
-        plain: extension(j, "KHR_materials_unlit").is_some(),
+        plain,
         casts_shadow: true,
         textures: Textures::default(),
     }

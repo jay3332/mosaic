@@ -308,7 +308,7 @@ component TrackList {
 | Member | Meaning |
 |---|---|
 | `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required |
-| `event name(p: T)` | Output to the parent, called like a function. Leaving it unhandled is an error at the use site |
+| `event name(p: T)` | Output to the parent, called like a function. Leaving it unhandled is an error at the use site. Only `click()` needs no handler where `href` is given |
 | `event name?(p: T)` | Optional event; calling it with no handler does nothing |
 | `state name[: T] = e` | A slot owned by this instance. `e` runs once, when the instance is created |
 | `computed name[: T] = e` | Pure and cached; always up to date when read |
@@ -436,7 +436,7 @@ component SaveBar {
 ```
 
 - **Tokens.** A theme holds groups of typed tokens, used as `color.accent`. Themes extend another theme, or the standard `Base` theme, so every
-  standard token always has a value. A token an app adds must have a value in every theme the app uses.
+  standard token always has a value. A theme that adds a token gives its value for every theme of another package. Among the themes of one package, each that the app uses must have a value for it, and an `app` without a `theme` can't use such a token.
 - `use StudioButton for Button` in a theme gives every button that template. Tokens stand in groups, and groups don't nest.
 - **Tokens from tokens.** A token's value may use other tokens, in any order but not in circles, and the theme's own `func`s, which are private to it and to themes that extend it. Replacing a token changes everything made from
   it, including inherited tokens: `theme Orchard { look { hue = 140.0 } }` recolors the whole of `Base`. The first theme to declare a token gives its type (`hue: float = 260.0`, or from the value).
@@ -641,6 +641,8 @@ component CartButton {
 ```
 
 - A service may have properties, `state`, `computed`, `consume`, `watch`, `mount` (runs in the first frame after the instance was made) and functions, but no views and events.
+- What a service has no body or value for, each implementation has to have: `func logout()`, `state token: string?`, `computed signed_in: bool`. Values can be left open like this only in a service that has a function without a body, too.
+  A `state` of the service is a `state` in the implementation, because the service's functions can change it. A `computed` can be either.
 - Service state is read by anyone who declares the service and written only by the service's own functions. Views that read it update when it changes.
 - Declare use with `consume x` (whole component) or `needs { x }` (one function, `watch` or `mount`). A function that calls a function with `needs` must declare them too. `needs` flows into a component from its members.
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be

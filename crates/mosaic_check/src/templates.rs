@@ -425,7 +425,8 @@ impl<'a> Checker<'a> {
     pub fn template_bodies(&mut self) {
         for id in self.templates.infos.indices() {
             let module = self.templates.infos[id].module;
-            if self.is_looked_at(module) && !self.is_stopped() {
+            let waits = self.is_known_right(module);
+            if self.is_looked_at(module) && !waits && !self.is_stopped() {
                 self.template_says(id, None);
             }
         }

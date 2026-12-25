@@ -45,7 +45,11 @@ func day_name(day: Date, today: Date) -> string = match today.days_since(day) {
 
 export component RoomView {
   property room: Room
+  /// Whether the list of rooms is out of sight, so that a button has to lead back to it.
+  property alone: bool = true
   event back?()
+  /// The server has a new message of mine.
+  event said?(text: string)
   consume chats
   consume clock
   consume toasts
@@ -88,6 +92,7 @@ export component RoomView {
       case ok(message) {
         outgoing.remove_where(o => o.id == item.id)
         messages.push(message)
+        said(message.text)
       }
       case error(e) => mark(item.id, e.message)
     }
@@ -119,7 +124,9 @@ export component RoomView {
 
   Column(width: .fill, height: .fill, role: .main) {
     Row(height: control.bar, pad_x: space.lg, gap: space.md, border_bottom: color.line) {
-      IconButton(icon: .arrow_left, label: "All conversations", on click => back())
+      if alone {
+        IconButton(icon: .arrow_left, label: "All conversations", on click => back())
+      }
       Column(fill: true) {
         Heading(room.title, level: 1, font: font.heading)
         Text(
@@ -182,7 +189,6 @@ component MessageRow {
 
   computed message = entry.message
   computed mine = message.from == me
-  computed liked = message.hearts.contains(me)
   computed time = Time.at(message.at, offset: offset).text()
 
   Column(role: .list_item, gap: space.xs, pad_top: if entry.named { space.md } else { 0px }) {
@@ -203,6 +209,7 @@ component MessageRow {
       }
     }
     Row(gap: space.sm, justify: if mine { .end } else { .start }) {
+      if mine { HeartButton(message: message, on click => heart()) }
       Text(
         message.text,
         max_width: 480px,
@@ -218,21 +225,30 @@ component MessageRow {
         color: if mine { color.on_accent } else { color.text },
         border: if mine { .off } else { color.line },
       )
-      Button(
-        use Quiet,
-        use Small,
-        icon: .heart,
-        label: if liked {
-          "Take back the heart, ${message.hearts.count}"
-        } else {
-          "Heart, ${message.hearts.count}"
-        },
-        color: if liked { color.text_danger } else { color.text_muted },
-        on click => heart(),
-      ) {
-        if message.hearts.is_empty { "" } else { "${message.hearts.count}" }
-      }
+      if !mine { HeartButton(message: message, on click => heart()) }
     }
+  }
+}
+
+component HeartButton {
+  property message: Message
+  event click()
+
+  computed liked = message.hearts.contains(me)
+
+  Button(
+    use Quiet,
+    use Small,
+    icon: .heart,
+    label: if liked {
+      "Take back the heart, ${message.hearts.count}"
+    } else {
+      "Heart, ${message.hearts.count}"
+    },
+    color: if liked { color.text_danger } else { color.text_muted },
+    on click => click(),
+  ) {
+    if message.hearts.is_empty { "" } else { "${message.hearts.count}" }
   }
 }
 
@@ -281,15 +297,10 @@ component Composer {
       hide_label: true,
       placeholder: "Message to $name",
       rows: 1,
+      enter_submits: true,
       value: bind draft,
       fill: true,
-      on key(k) {
-        if k.is(.enter) && !k.modifiers.shift {
-          finish()
-          return true
-        }
-        return false
-      },
+      on submit => finish(),
     )
     Button(use Primary, icon: .send, disabled: !ready, on click => finish()) { "Send" }
   }

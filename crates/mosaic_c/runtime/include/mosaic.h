@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 3 // changes whenever something here changes
+#define MOS_INTERFACE 4 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -236,8 +236,9 @@ typedef struct mos_handler {
 typedef struct mos_drop_items_data *mos_drop_items; // MOS_LIST(mos_drop_items, mos_drop_item, …)
 void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, void *cx); // can be called several times
 
-// The node is the root of a component that asks for its size: after a layout that changed it, mos_resized is called.
-void mos_node_watch_size(mos_node node, void *cx);
+// The node is the root of a component that uses its width, its height or both: after a layout that changed one that it uses, mos_resized
+// is called.
+void mos_node_watch_size(mos_node node, void *cx, bool width, bool height);
 
 // `claim()` in a gesture that the node has, given as the `cx` of its handlers: from now on what is pressed on the node belongs to it alone.
 void mos_node_claim(mos_node node, const void *gesture);

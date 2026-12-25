@@ -107,7 +107,7 @@ component A {
 >>   note: there are `color.line`, `color.line_strong`, `color.accent`, `color.accent_strong`, `color.accent_soft` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 7:44 `` -> `raw `
 >> warning style.literal 8:74 `Shadow.soft(1px, 2px, #00000022)`: this shadow is written out, so no theme can change it
->>   note: there are `shadow.sm`, `shadow.md` and `shadow.lg`
+>>   note: there are `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >>   fix (likely): say that it is meant to be the same in every theme: 8:74 `` -> `raw `
 >> warning style.literal 11:25 `3px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.xxs`, which is `2px`

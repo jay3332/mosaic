@@ -44,10 +44,11 @@ In words: under the theme $T$, a token has the value of its nearest definition, 
 - Values may use other tokens in any order, constants, pure functions and the theme's functions. They can't use members, contexts or services.
 - The `func`s of a theme can be called only in that theme and in themes that extend it. A theme that declares a function with the same name and type replaces it.
 - A replaced token keeps its type: the new value must fit.
-- A token that is not in `Base` must have a value in every theme that the program uses. These are the light and the dark one of the app, every theme whose name stands in an expression, and the `dark` and `light` forms of all these if the program uses them.
+- A token that is not in `Base` has a value in every theme: where neither the theme $T$ nor one that it extends defines it, that of the theme that adds the token, evaluated under $T$. So libraries can have tokens. In two cases that is most likely a mistake, and an error, if the project itself adds the token: when a theme of the project has no value for it, and when the `app` sets no `theme`.
+- The themes that the program uses are the light and the dark one of the app, every theme whose name stands in an expression, and the `dark` and `light` forms of all these if the program uses them.
 
 #error-rule("theme.cycle")[A token needs its own value, in a theme that the program uses.]
-#error-rule("theme.missing_token")[A theme that the program uses has no value for a token that code uses.]
+#error-rule("theme.missing_token")[Code uses a token that a theme of the project adds, and a theme of the project that the program uses has no value for it, or the `app` sets no `theme`.]
 #error-rule("theme.duplicate_token")[A theme gives a token a value twice.]
 
 #example[

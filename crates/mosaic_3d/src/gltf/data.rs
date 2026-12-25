@@ -10,7 +10,10 @@ use crate::Error;
 pub(super) type Result<T> = std::result::Result<T, Error>;
 
 /// All that a file may make a program keep in memory. Small files can say that the same bytes are to be used many times.
-const MOST: usize = 1 << 30;
+pub(super) const MOST: usize = 1 << 30;
+
+/// The most names that an object can have. Looking for one goes through all of them, so files with many would take forever.
+const NAMES: usize = 256;
 
 const fn damaged<T>(what: &'static str) -> Result<T> {
     Err(Error::Damaged(what))
@@ -102,6 +105,55 @@ pub(super) fn split(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>)> {
     Ok((text, chunk(next, 0x004e_4942)))
 }
 
+/// How much memory the parts of a text take at most, or a little more. An empty list takes 32 bytes, but has only two.
+pub(super) fn weight(text: &str) -> usize {
+    let (mut sum, mut quoted, mut escaped) = (0_usize, false, false);
+    for b in text.bytes() {
+        if quoted {
+            (quoted, escaped) = (escaped || b != b'"', !escaped && b == b'\\');
+            continue;
+        }
+        sum = sum.saturating_add(match b {
+            b'"' => {
+                quoted = true;
+                0
+            }
+            // Lists have room for four items from the beginning, and twice as much as they need later.
+            b'{' => 4 * size_of::<(String, Json)>(),
+            b'[' => 4 * size_of::<Json>(),
+            b',' => 2 * size_of::<Json>(),
+            _ => 0,
+        });
+    }
+    sum.saturating_add(text.len())
+}
+
+/// Refuses objects with so many names that looking for one takes long. What nobody looks at can have any number.
+pub(super) fn check(json: &Json, known: &[&str]) -> Result<()> {
+    let mut open = vec![(json, false)];
+    while let Some((j, extensions)) = open.pop() {
+        match j {
+            Json::Obj(fields) if fields.len() > NAMES => {
+                return damaged("an object has too many names");
+            }
+            Json::Obj(fields) => {
+                let looked_at = fields.iter().filter(|(name, _)| {
+                    name != "extras" && (!extensions || known.contains(&name.as_str()))
+                });
+                open.extend(looked_at.map(|(name, j)| (j, name == "extensions")));
+            }
+            Json::Arr(items) => {
+                let inner = items
+                    .iter()
+                    .filter(|j| matches!(j, Json::Obj(_) | Json::Arr(_)));
+                open.extend(inner.map(|j| (j, false)));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The value of a digit in base 64.
 fn digit(b: u8) -> Option<u32> {
     let v = match b {
@@ -139,6 +191,8 @@ fn unescape(name: &str) -> String {
     let mut i = 0;
     while let Some(&b) = bytes.get(i) {
         let digits = name.get(i + 1..i + 3).filter(|_| b == b'%');
+        // A sign before a digit would count as a part of the number.
+        let digits = digits.filter(|d| d.bytes().all(|d| d.is_ascii_hexdigit()));
         let escaped = digits.and_then(|d| u8::from_str_radix(d, 16).ok());
         out.push(escaped.unwrap_or(b));
         i += if escaped.is_some() { 3 } else { 1 };
@@ -244,6 +298,7 @@ impl<'a> Data<'a> {
         json: &'a Json,
         own: Option<&'a [u8]>,
         file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+        used: usize,
     ) -> Result<Self> {
         let mut data = Self {
             json,
@@ -251,6 +306,7 @@ impl<'a> Data<'a> {
             unpacked: Vec::new(),
             left: MOST,
         };
+        data.spend(used, 1)?;
         for (i, buffer) in list(json, "buffers").iter().enumerate() {
             let is_needed = !packing(buffer).is_some_and(|j| flag(j, "fallback"));
             let uri = buffer.get("uri").and_then(Json::as_str);
@@ -453,5 +509,6 @@ mod tests {
         assert!(base64("SGVsb").is_none() && base64("SG!s").is_none());
         assert_eq!(unescape("a%20b%C3%A9%"), "a bé%");
         assert_eq!(unescape("%zz%é"), "%zz%é");
+        assert_eq!(unescape("a%+5b"), "a%+5b");
     }
 }

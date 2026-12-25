@@ -360,6 +360,7 @@ pub struct XIMPreeditCaretCallbackStruct {
 
 pub type XErrorHandler = unsafe extern "C" fn(*mut Display, *mut XErrorEvent) -> c_int;
 pub type XIDProc = unsafe extern "C" fn(*mut Display, *mut c_char, *mut c_char);
+pub type XIOErrorHandler = unsafe extern "C" fn(*mut Display) -> c_int;
 pub type XIOErrorExitHandler = unsafe extern "C" fn(*mut Display, *mut c_void);
 
 #[repr(C)]
@@ -464,6 +465,7 @@ library! {
     /// Since libX11 1.7: be told that the server is gone instead of ending the process.
     IoErrors [c"libX11.so.6", c"libX11.so"] {
         fn XSetIOErrorExitHandler(*mut Display, XIOErrorExitHandler, *mut c_void);
+        fn XSetIOErrorHandler(XIOErrorHandler) -> Option<XIOErrorHandler>;
     }
 }
 

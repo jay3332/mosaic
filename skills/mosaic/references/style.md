@@ -4,13 +4,13 @@ Look comes from the theme through tokens. `mosaic docs tokens` lists them all.
 
 | Group | Tokens |
 |---|---|
-| `color` | `surface surface_raised surface_sunken`, `text text_muted text_accent text_danger`, `line line_strong`, `accent on_accent accent_strong accent_soft on_accent_soft`, the same for `danger`, `success` and `warning`, `hover press focus selection scrim`, `data_1` … `data_6` |
-| `space` | `xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · group 48 · section 96` |
-| `font` | `caption small body label lead heading title display code`, each with `.bold .semibold .medium .numeric` |
+| `color` | `surface surface_raised surface_sunken`, `text text_muted text_accent text_danger text_success text_warning`, `line line_strong fill track`, `accent on_accent accent_strong accent_soft on_accent_soft`, the same for `danger`, and without `_strong` for `success` and `warning`, `chosen on_chosen`, `hover press focus focus_edge selection scrim`, `data_1` … `data_6` |
+| `space` | `xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · group 48 · section 96`, and `row 12` above and below what is in a row |
+| `font` | `caption small body label lead subheading heading title display code`, each with `.bold .semibold .medium .numeric` |
 | `radius` | `xs sm md lg xl full` |
-| `shadow` | `sm md lg` |
+| `shadow` | `sm md lg`, and `focus`, a ring drawn inside |
 | `motion` | `quick settle enter exit page` |
-| `control` | `small height large icon` |
+| `control` | `small 28 · height 36 · large 44 · icon 16 · target 24 · track 24 · entry 32 · line 40 · bar 56` |
 
 `font.code` shows every character as itself. Other fonts may draw `!=` or `->` as one sign: `font.with(ligatures: false)` stops that.
 
@@ -65,6 +65,10 @@ component Filter {
 - The call wins over templates, and templates win over the component itself.
 - A look used twice is a template. A structure used twice is a component.
 - Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
+- Under the pointer, something neutral gets `color.hover` over its own ground, and something filled gets `…_strong`. Pressed is `color.press`.
+- `color.fill` is the ground of marks, tracks and wells. It shows on every surface, and `surface_sunken` doesn't.
+- The chosen one of a few things in such a well has `color.chosen` and `color.on_chosen`.
+- What touches the edge of a `Scroll` or a card draws its ring inside: `when focus_visible { set focus_ring = color.focus_edge  set shadow = shadow.focus }`.
 - `raw` in front of a color or spacing literal says "on purpose". Look for a token first.
 
 ## Motion

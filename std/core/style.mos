@@ -380,6 +380,8 @@ export enum Role {
 export enum Tristate { case unset  case off  case on  case mixed }
 /// abi
 export enum Live { case off  case polite  case assertive }
+/// What is typed into a field. It chooses the keyboard on phones and what the system offers to fill in. `.password` is for signing in, and
+/// `.new_password` for choosing one: both hide what is typed, and `TextField` has a button that shows it.
 /// abi
 export enum InputKind {
   case text
