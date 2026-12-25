@@ -5,7 +5,7 @@ Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`
 
 ## Done
 
-The compiler for the page, how the page asks it, the page, and **a second module in which programs run and become web pages**. **The page doesn't use the second one yet**, and that is all that is missing: see [*To go on*](#to-go-on).
+The compiler for the page, how the page asks it, the page, and **a second module in which programs run and become web pages**, which the page loads when somebody looks at the preview for the first time.
 
 ### The compiler
 
@@ -35,8 +35,7 @@ What doesn't become a page, or not one that works:
 | Program | What happens | Whose |
 |---|---|---|
 | `ports/compass`, `drawing_board`, `jetsnack` | `canvas.clip_rect` isn't there for the web yet, and the page says so | `mosaic_js` |
-| `ports/puzzles`, release | Stops in `mosaic_ir/src/uses/last.rs:111`, "the len is 0 but the index is 2" | `mosaic_ir` |
-| `dashboard`, `ports/fluid`, `puzzles` and `uptime` with `dev`, `ports/glow` in release | Not ready after 60 s, and `uptime` in release after 23 to 27. `dashboard` in release takes 2 to 4 s | `mosaic_ir` or `mosaic_js` |
+| `ports/glow` | Not ready after 45 s | `mosaic_js` |
 | `ports/sqlime` | Needs a library in C | Nobody |
 | `checkout`, `invite_row`, `small/10_promises`, `kernels` | Their components need a value, or there is none. The page gets a sentence that says it | Nobody |
 
@@ -51,7 +50,7 @@ What doesn't become a page, or not one that works:
 - **Speed**, processor time in Chromium: the first program 300 to 355 ms, a changed one 80 to 90 ms, a step of scrolling 0.4 ms. Four times slower: 2 s, 445 ms and 8.5 ms. Painting all 1600 × 1200 pixels again takes 4 to 5 ms in Node.
 - **Memory:** 57 MB after 80 changes, and the same after 200. In the night it was 40.3, and 40.7 after 1000.
 
-**My recommendation** stays: `show` for the preview, and `compile` for *Output*, where somebody wants to see HTML, CSS and JavaScript. Both are useful: pages are real and have an accessibility tree, but the generator needs seconds for a large program, still stops at some, and doesn't survive a loop that never ends. The interpreter answers in 0.1 s and survives everything. A button *As a web page* could open what `compile` gives in the frame that is there.
+**So the page has** `show` in the preview, and `compile` in *Output*, where somebody wants to see HTML, CSS and JavaScript. Both are useful: pages are real and have an accessibility tree, but the generator needs seconds for a large program, still stops at some, and doesn't survive a loop that never ends. The interpreter answers in 0.1 s and survives everything. A button *As a web page* could open what `compile` gives in a new tab.
 
 **What it can't do:** assistive technology sees one field and not the program. Pictures with an address aren't loaded. Phones may not open their keyboard for it, which nobody has tried. Only the first window of an app is shown. Others can be asked for by their names, such as `main.Mail.Settings` for the window `Settings` of the app `Mail`.
 
@@ -63,7 +62,9 @@ Plain HTML, CSS and JavaScript in `playground/`, without packages. [`playground/
 
 - **Editor**: a text field over a colored copy, with line numbers, the current line, brackets, indentation, comments, moving lines, and an undo of its own that also takes back fixes and formatting. Escape and then Tab leaves it.
 - **Problems** are underlined and listed with place, message, code and what the code means. Each fix shows what it changes before it is made. All certain ones can be made at once. F8 goes from one to the next.
-- **Right side**: preview, outline, formatted text, and HTML, CSS and JavaScript with their sizes. Without a generator the preview says so in one line, and the last three aren't there. All of it is ready and tested with programs that were written by hand in the form of the generator.
+- **Right side**: preview, outline, formatted text, and HTML, CSS and JavaScript with their sizes. Without `show.wasm` the first and the last aren't there.
+- **The preview** is a `Stage`: the program runs in the interpreter on a thread of its own and is painted into a canvas. It goes on where it was after each change, is light or dark with the page, and stays as it was while there are errors. One component can be shown in place of the app. What it prints and why it stops are in a console, with a button to the line. There is no frame any more, and a loop that never ends stops the page in no browser.
+- ***Output*** shows the code with names and lines for people, and the size of what browsers get.
 - **Programs**: eleven small ones for one idea each, and twelve of `examples/`. Colors, icons, examples and logo are taken from their folders by `page.mjs`, so there is no copy in the repository.
 - **Light and dark**, a phone, the keyboard alone, letters twice as large, colors that the system forces, and less movement.
 
@@ -75,12 +76,11 @@ Plain HTML, CSS and JavaScript in `playground/`, without packages. [`playground/
 
 For whoever takes over. What is said under *Done* is on the branch, and was tested as it says.
 
-**What comes next, in this order.** The first two are in the page, which my colleague made and which nobody works on now:
+**What comes next, in this order:**
 
-1. **`Stage` into the page**, in place of the frame in `preview.js`, with a line that says once how much is loaded. [`playground/README.md`](../../../playground/README.md#programs-that-run) says how a page uses it, and `playground/test/stage.test.mjs` has small examples of everything.
-2. **The page asks `Stage` for `compile`** in *Output*. It still asks `mosaic.wasm`, which says that this part isn't loaded: `mosaic.compile` in `playground/page/main.js`, and `web` in `made/about.js` has to be asked of `show.wasm` (`playground/page.mjs`).
-3. **The page at `/mosaic/play/`.** It works from any folder. `node playground/page.mjs --out <folder>` copies what a server needs, and takes `show.wasm` along if it is there.
-4. `mosaic_tools::stage`, which `seeing` has made, in place of the choice of component, size and theme in `crates/mosaic_play/src/show.rs`.
+1. **The page at `/mosaic/play/`.** It works from any folder. `node playground/page.mjs --out <folder>` copies what a server needs, with both modules.
+2. **What assistive technology gets of a program**: the engine knows the tree of what is shown, with roles and names, and `Stage` could keep an invisible copy of it beside the canvas.
+3. `mosaic_tools::stage`, which `seeing` has made, in place of the choice of component, size and theme in `crates/mosaic_play/src/show.rs`.
 
 **What one has to know:**
 
@@ -181,9 +181,8 @@ One of them took longer than 20 s: it shows 200,000 buttons, where a random chan
 
 - The times for keys were taken while other tasks used five times as much as the machine has, and are too long for that reason. The editor alone was measured earlier, with a load between 2 and 6: median 10 ms with 200 lines and 12 ms with 2,000, and 18 and 23 for Enter. The whole page has to be measured again on a machine that does nothing else.
 - Two failures under this load were mistakes of the tests or the page and are corrected: a new program was missing from the menu for 0.3 s, and one test waited for a fixed time.
-- The tests for the frame were also run without its rules, and with `allow-same-origin`. They fail then, as they should.
 
-**A loop that never ends** in the program: with a process for the frame, as in Chromium on a desktop, the page goes on, and takes the program away after 4 s. In the small Chromium without that, **the page stops too**. What was written is still there afterwards, and nothing starts by itself.
+**A loop that never ends** in the program: the page goes on, and after 4 s without an answer the program is ended. A test types meanwhile.
 
 **Deep programs.** 29 ways of nesting, each as deep as the parser accepts (84 to 300 levels), with `check`, `format`, `outline` and `fix`:
 
@@ -199,16 +198,19 @@ One of them took longer than 20 s: it shows 200,000 buttons, where a random chan
 2. *Answered:* programs of strangers wait for *Run*, as they do.
 3. *Answered:* the address is `/mosaic/play/`. The page works from any folder.
 4. *Answered:* the page may load 2.5 MB more when somebody runs a program, with a line that says once how much.
-5. Who puts `Stage` into the page? Everything behind it is there and tested, and the README says how. In the page it takes the place of the frame in `preview.js`. As the page is my colleague's, I didn't touch it.
+5. *Answered by doing it:* `Stage` is in the page.
 
 ## For others
+
+- **`mosaic_js`**, from me: **some programs took minutes or never ended**, such as `dashboard`, `uptime` and `fluid` with `dev`. The conditions of styles were written out as products, up to 256 of them inside each other. `css/when.rs` now looks for one way in which conditions can hold together instead of writing down all of them. `dashboard` needs 2 s here in place of more than a minute, and the sheets of the other programs are the same.
+- **`mosaic_js`**: `ports/puzzles` stopped in `mosaic_ir/src/uses/last.rs:111`, because a view that is a value needed variables of the code around it. Corrected in `code/view/values.rs`.
+- **Whoever builds `mosaic dev` for the web: use `OptLevel::Release` for it**, with `Options::dev` for names and lines. With `OptLevel::Dev`, `dashboard` gets 1.67 MB of CSS in place of 23 kB, and needs seven times as long. The playground does it like this.
+- **`mosaic_ir` or `mosaic_interp`**: a program without an `app` is never dark, because `opt` writes the values of the light theme into it (`split_dark` in `opt/constants.rs` needs an app). `mosaic_tools::stage` and `mosaic_play` both give it an app for that, with 30 lines each. One of the two crates could do it for all.
 
 - **`mosaic_js`**, from me, all found by making pages of every example and pressing what is in them: a function that gives views and is used in two places showed the first in the second, or stopped (`again.mos` in its tests). Values of styles were read as code of others, so release builds didn't find their fields: icons were filled where they have lines, and parts of an enum never matched. And two tests, for links in an app that never mentions the router, and for the names of fields in a release build.
 - **`mosaic_js` and `mosaic_ir`**: the table in [*Web pages*](#web-pages). `node playground/build.mjs --show` and `compile` are a quick way to try a program, because nothing has to be built for each.
 - **`mosaic_js`**: `runtime/src/service.js` should say that there is no storage where `navigator.storage` is missing, as in a frame. `examples/apps/commander` shows "Cannot read properties of undefined (reading 'getDirectory')" there.
 - **Everybody who merges**: `cargo check -p mosaic_play --features show,web --target wasm32-unknown-unknown` should run on GitHub, see *What one has to know*.
-- **`mosaic_js`**: with `dev`, a loop should look at the clock every few thousand rounds and stop with `stop('loop.endless', …)` and its place. Nothing else helps in browsers in which page and program share a thread.
-- **`mosaic_js`**: the preview makes a link out of `main.mos:3:5` in the message of an error. It would be good if messages in `dev` had it.
 - **`docs/guide`**: chapters could link to the page with `#name` for examples, or with an address that *Copy link* makes.
 - **`mosaic_tools`**, from me: the terminal (`mosaic_tui` and the module `run`) isn't built for WebAssembly, because it can't be.
 - **`mosaic_check`**, from me: `Checked` derives `Default`, so that who makes one doesn't have to change with each new field.
