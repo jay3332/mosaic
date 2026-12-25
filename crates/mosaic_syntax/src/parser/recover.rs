@@ -1015,7 +1015,10 @@ fn keep_apart(fix: &mut Fix, text: &str, tokens: &[Token]) {
         // To take away a space or something that nobody sees is meant to join.
         let old = &text[span.start as usize..end as usize];
         let joins = new == "_" || new.is_empty() && !old.contains(|c: char| c.is_ascii_graphic());
-        if next != Some(end) && !joins && is_word(last) && is_word(after(end)) && !is_inside(end) {
+        let is_one = is_word(last) && is_word(after(end)) && !is_inside(end);
+        // `f()?` and `??` after it.
+        let is_sign = new.ends_with('?') && after(end) == Some('?');
+        if next != Some(end) && !joins && (is_one || is_sign) {
             new.push(' ');
             last = Some(' ');
         }
