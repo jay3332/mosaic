@@ -1,12 +1,13 @@
 // The card that says what something is: what is wrong there, its type and its documentation. It comes when the pointer rests on a name, or with the keys.
 import { make, say, withCode } from './dom.js';
+import { iconIn, withoutDrawing } from './drawings.js';
 import { putNear } from './near.js';
 import { textIn, written } from './words.js';
 
 /** @typedef {import('./editor.js').Editor} Editor */
 /** @typedef {{ message: string, severity: string, from: number, to: number }} Problem */
 /** Where something is declared. `where` says it for people. @typedef {{ uri: string, range: { start: { line: number, character: number }, end: { line: number, character: number } }, where: string }} Target */
-/** What is known about a place. @typedef {{ from: number, to: number, text: string, target?: Target }} Known */
+/** What is known about a place. @typedef {{ from: number, to: number, text: string, icon?: string, picture?: SVGElement, target?: Target }} Known */
 
 /** So long the pointer rests before the card comes, and before it goes or becomes another one. */
 const REST = 300, LEAVE = 150;
@@ -98,6 +99,7 @@ export class Hover {
   #show(editor, at, problems, known) {
     const { from = at, to = at } = known ?? problems[0] ?? {}, card = this.#card, target = known?.target, blocks = known ? written(known.text) : [], [code] = blocks;
     if (code?.localName === 'pre') code.className = 'declaration';
+    if (known?.picture) blocks.splice(1, 0, make('p', {}, known.picture));
     card.replaceChildren(...[
       problems.length ? make('div.wrong', {}, problems.map(({ message, severity }) => make('p', {}, severity ? make(`span.severity.${severity}`) : '', make('span', {}, withCode(message))))) : '',
       blocks.length ? make('div.words', {}, blocks) : '',
@@ -163,7 +165,7 @@ export const knownFrom = (editor, hover, definition, own, where) => {
   const from = editor.placeOf(range.start), to = editor.placeOf(range.end), target = targetFrom(definition, where);
   // Whoever is at the declaration doesn't have to go there.
   const isHere = target?.uri === own && editor.placeOf(target.range.start) === from;
-  return { from, to, text, target: isHere ? undefined : target };
+  return { from, to, text: withoutDrawing(text), icon: iconIn(text), target: isHere ? undefined : target };
 };
 /** @param {any} definition @param {(uri: string, line: number) => string} where @returns {Target | undefined} */
 export const targetFrom = (definition, where) => {

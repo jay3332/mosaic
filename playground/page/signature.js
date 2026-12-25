@@ -96,9 +96,9 @@ export class Signature {
   /** @param {KeyboardEvent} event */
   key({ key, ctrlKey, metaKey, shiftKey, altKey }) {
     if (key === ' ' && shiftKey && (ctrlKey || metaKey) && !altKey) return this.open(true), true;
-    if (key !== 'Escape' || !this.isShown) return false;
-    this.close();
-    return true;
+    // It comes by itself, so Escape means what it always does in the editor, too: Tab leaves it next.
+    if (key === 'Escape') this.close();
+    return false;
   }
 
   close() {

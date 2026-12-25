@@ -120,13 +120,16 @@ export class Editor {
    */
   change(changes, selection) {
     if (!changes.length) return;
-    const { from } = changes[0], { to } = changes[changes.length - 1], { start, end } = this.selection;
-    let text = '', at = from;
+    const { from } = changes[0], { to } = changes[changes.length - 1], { start, end } = this.selection, line = this.lineAt(start), { scrollTop } = this.#frame;
+    let text = '', at = from, more = 0;
     for (const change of changes) {
       text += this.#text.slice(at, change.from) + change.text;
       at = change.to;
+      if (this.lineAt(at) < line || at === this.#starts[line]) more += change.text.split('\n').length - 1 - this.lineAt(at) + this.lineAt(change.from);
     }
     this.#edit({ from, to, text, ...selection ?? { start: movePlace(start, changes), end: movePlace(end, changes) } }, 'change');
+    // Lines that come above, such as an import, don't push away what somebody is looking at.
+    if (more) this.#frame.scrollTop = scrollTop + more * this.#room;
   }
 
   /** Shows these for a while, in place of those before. They move with the text too. @param {Mark[]} hints */
@@ -196,8 +199,9 @@ export class Editor {
 
   /** The place in the text at a point of the screen, if there is a letter. @param {number} x @param {number} y */
   placeAt(x, y) {
-    const line = Math.floor((y - this.#sheet.getBoundingClientRect().top) / this.#room), row = this.#rows[line - this.#top];
-    if (!row || line >= this.#lines.length) return;
+    // The first line isn't at the edge of the sheet.
+    const line = this.#top + Math.floor((y - (this.#rows[0]?.getBoundingClientRect().top ?? y)) / this.#room), row = this.#rows[line - this.#top];
+    if (!row) return;
     const start = this.#starts[line], letters = this.#lines[line].length;
     if (x < row.getBoundingClientRect().left) return;
     let low = 0, high = letters;
@@ -272,7 +276,11 @@ export class Editor {
       event.preventDefault();
       return;
     }
-    if (this.#isOnlyRead) return;
+    if (this.#isOnlyRead) {
+      // The browser would undo something in another text field of the page, which is the program.
+      if (command && (key === 'z' || key === 'y')) event.preventDefault();
+      return;
+    }
     const isLeaving = this.#isLeaving;
     if (key !== 'Shift') this.#isLeaving = key === 'Escape';
     const { start, end } = this.selection, text = this.#text;
