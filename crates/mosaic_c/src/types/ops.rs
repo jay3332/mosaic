@@ -264,11 +264,7 @@ impl Cx<'_> {
             Op::Same => self.has_func(ty),
             _ => false,
         };
-        let known = if is_unlike_itself {
-            "false"
-        } else {
-            "a == b"
-        };
+        let known = if is_unlike_itself { "false" } else { "a == b" };
         match (&layout.repr, op) {
             (Repr::List(of), Op::Hash) => {
                 format!("MOS_LIST_HASH({name}, {})\n", self.op_at(needs, op, *of))

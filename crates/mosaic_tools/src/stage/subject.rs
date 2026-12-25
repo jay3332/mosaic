@@ -299,7 +299,10 @@ impl Subject {
             failure = failure.hint(format!("The library has `{near}`."));
         }
         if !own.is_empty() {
-            failure = failure.hint(there_are(own.len(), &list(&own, false)));
+            failure = failure.hint(there_are(
+                own.len(),
+                &list(&own.iter().collect::<Vec<_>>(), false),
+            ));
         }
         Err(failure)
     }
