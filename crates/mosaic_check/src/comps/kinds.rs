@@ -205,11 +205,15 @@ impl<'a> Checker<'a> {
             span: *things,
             text: self.inside_of(&scene, *things),
         });
-        let mut edits: Vec<Edit> = wrapped.collect();
-        if !self.modules[module].names.contains_key(&Symbol::new(SCENE)) {
-            edits.push(self.add_import(module, "scene3d", SCENE));
-        }
-        diagnostic.fix_edits(FixStatus::Likely, "show it in a `Scene3D`", edits)
+        let edits = wrapped.chain(self.import_for_space(module, SCENE));
+        diagnostic.fix_edits(FixStatus::Likely, "show it in a `Scene3D`", edits.collect())
+    }
+
+    /// The edit that makes a name of `scene3d` known in a module, if it isn't yet.
+    pub fn import_for_space(&self, module: ModuleId, name: &str) -> Option<Edit> {
+        let names = &self.modules[module].names;
+        let is_known = names.contains_key(&Symbol::new(name));
+        (!is_known).then(|| self.add_import(module, "scene3d", name))
     }
 
     /// Whether there is nothing but space from the end of one part of the source to the next.

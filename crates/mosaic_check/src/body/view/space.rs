@@ -253,12 +253,8 @@ impl<'a> Body<'_, 'a> {
             span: name,
             text: to.name().to_owned(),
         }];
-        let module = self.env.module;
-        let is_known = self.c.modules[module]
-            .names
-            .contains_key(&Symbol::new(to.name()));
-        if to != ViewKind::Flat && !is_known {
-            edits.push(self.c.add_import(module, "scene3d", to.name()));
+        if to == ViewKind::Thing {
+            edits.extend(self.c.import_for_space(self.env.module, to.name()));
         }
         let title = format!("declare it as `{}`", to.name());
         diagnostic.fix_edits(FixStatus::Likely, title, edits)

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, View, ViewKind,
 };
@@ -302,13 +302,15 @@ impl<'a> Body<'_, 'a> {
 
     /// Offers to put views into a container.
     fn in_column(&self, diagnostic: Diagnostic, views: Span, container: &str) -> Diagnostic {
-        let new = self.c.inside_of(container, views);
-        diagnostic.fix(
-            FixStatus::Likely,
-            format!("put it all into a `{container}`"),
-            views,
-            new,
-        )
+        let mut edits = vec![Edit {
+            span: views,
+            text: self.c.inside_of(container, views),
+        }];
+        if container == "Group" {
+            edits.extend(self.c.import_for_space(self.env.module, container));
+        }
+        let title = format!("put it all into a `{container}`");
+        diagnostic.fix_edits(FixStatus::Likely, title, edits)
     }
 
     // Marking

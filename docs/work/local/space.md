@@ -36,10 +36,10 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 | A picture has at most 16 million pixels, and is stretched above that | A window of 8K has 33 million, which take seconds without a card |
 
 ## Done
-The design, [`space.md`](../../design/space.md), is corrected after two reviews and the answers on the board. One reviewer wrote four programs with it, the other one read it as somebody who has to build it. **Nothing of it is built.** Beside it are:
+The design, [`space.md`](../../design/space.md), is corrected after two reviews and the answers on the board. One reviewer wrote four programs with it, the other one read it as somebody who has to build it. Beside it are:
 
 - [`space-scene3d.mos`](space-scene3d.mos), the library as `std/ui/scene3d.mos` should become. The hands of the camera, its distance and what a drag computes are finished code, with tests.
-- [`space-spec.patch`](space-spec.patch), the sentences for the specification: a new chapter 21, and 24 changes in the chapters 7 to 11, 13, 14 and 19, appendix B and `language.md`. `git apply docs/work/local/space-spec.patch` puts them in place.
+- [`space-spec.patch`](space-spec.patch), the sentences for the specification that the later steps need: the rest of chapter 21, and changes in the chapters 9, 10, 11, 13 and 19, appendix B and `language.md`. What step 1 needs stands in the chapters already. `git apply docs/work/local/space-spec.patch` puts all of the rest in place, so each step takes its part.
 - [Where to build what](#to-go-on), step by step with files and lines, and [what the renderer lacks](#what-the-renderer-lacks).
 
 The answers on the board are in all of it: the names are imported from `scene3d`, `ScenePart` is made so that `TextPart` only adds a kind, chapter 3 of `gpu.md` is a link, and `additions.md` 15 says `ModelData`.
