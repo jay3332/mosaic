@@ -326,7 +326,6 @@ component Page {
 >>   fix (certain): return it: 19:65 `` -> `return `, 19:94 `` -> `return `
 >> function.missing_return 20:12 `key`: this never says whether it has used the key, so the key also goes to the views around
 >>   note: write `return true` where the key is used, and `return false` where it isn't
->> statement.return 21:32 `return`: a handler gives a `bool`, so `return` needs a value
 
 ## the arguments of an event
 component Field {
@@ -462,7 +461,7 @@ component Page {
 >>   fix (likely): only pass the value: 26:24 `bind ` -> ``
 >> type.mismatch 26:29 `count`: this is an `int`, and a `Ratio` is expected
 >>   note: if it counts percent, write `count * 1%`, and a share is `float(part) / float(all) * 1x`
->> view.key 27:5 `for n in [name]`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>> view.key 27:5 `for n in [name]`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `n` to tell the items apart: 27:20 `` -> ` key n`
 >> bind.target 27:57 `n`: `n` is a copy of the item, so changes would be lost
 >>   note: go through the list instead: `for i in 0..<items.count { … bind items[i].name … }`

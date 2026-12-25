@@ -3,6 +3,8 @@
 import agenda.{Event, Kind, Placed, agenda, arranged, time_of}
 
 const hour = 48px
+/// Left of the days, for "12:00 PM".
+const gutter = 72px
 /// Nothing is drawn lower than this many minutes would be, so that a title fits.
 const least = 25
 
@@ -62,7 +64,7 @@ export component WeekView {
   }
 
   Column(width: .fill, height: .fill) {
-    Row(pad_start: raw 56px, border_bottom: color.line) {
+    Row(pad_start: gutter, border_bottom: color.line) {
       for day in days key day {
         Column(
           role: .button,
@@ -97,7 +99,7 @@ export component WeekView {
           }
         }
         Row(align: .start) {
-          Column(width: 56px, hidden: true) {
+          Column(width: gutter, hidden: true) {
             for h in first..<24 {
               Text(
                 Time(h).text(),
