@@ -170,21 +170,9 @@ impl Parser<'_> {
 
     fn name_pattern(&mut self) -> Pattern {
         let start = self.tok.span.start;
-        if self.at(T::Ident) {
-            match self.word() {
-                "None" | "nil" | "null" | "undefined" if self.nth(1) != T::Dot => {
-                    self.foreign_none();
-                    return Pattern {
-                        span: self.span_from(start),
-                        kind: PatternKind::Literal(Box::new(Expr {
-                            span: self.span_from(start),
-                            kind: ExprKind::None,
-                        })),
-                    };
-                }
-                "Some" if self.nth(1) == T::LParen => return self.some_pattern(),
-                _ => {}
-            }
+        // `null` and the like can be cases of an enum, which the checker knows.
+        if self.at(T::Ident) && self.word() == "Some" && self.nth(1) == T::LParen {
+            return self.some_pattern();
         }
         let mut parts = vec![self.ident()];
         while self.at(T::Dot) {

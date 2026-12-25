@@ -114,6 +114,28 @@ func pair(a: Size, b: Size) -> Size = match (a, b) {
 >> warning match.unreachable 24:8 `_`: no value gets here, because the arms before match all of them
 >>   22:8 `(s, m)`: this matches them
 
+## cases that are called like nothing in another language
+enum Token { case null; case number(x: int); case part(of: Token2) }
+enum Token2 { case nil; case end }
+func f(t: Token) -> int = match t { case null => 1; case number(x) => x; case .part(.nil) => 2; case .part(_) => 3 }
+func g(t: Token) -> bool = t is null || t is .null
+
+## nothing in another language
+func f(x: int?, y: (int?, int)) -> int {
+  match x { case null => { return 1 }; case nil => { }; case _ => { } }
+  match y { case (undefined, 1) => { return 1 }; case (_, None) => { }; case _ => { } }
+  return if x is None { 1 } else { 2 }
+}
+>> syntax.none 2:18 `null`: `null` is written `none`
+>>   fix (certain): write `none`: 2:18 `null` -> `none`
+>> syntax.none 2:45 `nil`: `nil` is written `none`
+>>   fix (certain): write `none`: 2:45 `nil` -> `none`
+>> syntax.none 3:19 `undefined`: `undefined` is written `none`
+>>   fix (certain): write `none`: 3:19 `undefined` -> `none`
+>> match.pattern_type 3:59 `None`: `None` is written `none`, and an `int` is never `none`
+>> syntax.none 4:18 `None`: `None` is written `none`
+>>   fix (certain): write `none`: 4:18 `None` -> `none`
+
 ## a case without its dot
 enum Size { case s  case m  case l }
 enum Load { case ready(Size)  case failed(why: string) }

@@ -222,10 +222,8 @@ func f() { match x { case Some(v) => g(v)  case None => h() } }
 ---
 1:27 error syntax.none at `Some`: an optional holds its value directly, without `Some`
     fix (Certain): remove `Some`
-1:49 error syntax.none at `None`: `None` is written `none`
-    fix (Certain): write `none`
 ---
-func f() { match x { case v => g(v)  case none => h() } }
+func f() { match x { case v => g(v)  case None => h() } }
 
 === single quotes
 const a: string = 'hello there'
