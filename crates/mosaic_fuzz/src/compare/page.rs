@@ -127,7 +127,22 @@ impl Batch for Page {
         let script = output
             .text("app.js")
             .ok_or("there is no script".to_owned())?;
-        Ok(self.folder.write("app.js", script)?)
+        self.folder.write("app.js", script)?;
+        // One program whose script isn't JavaScript breaks the page of all.
+        let mut node = Command::new("node");
+        node.current_dir(self.folder.path())
+            .args(["--check", "app.js"]);
+        let ran = process::run(&mut node, Duration::from_secs(60))?;
+        if ran.status.is_some_and(|status| status.success()) {
+            return Ok(());
+        }
+        let why = ran.errors.lines().find(|line| line.contains("Error"));
+        Err(format!(
+            "the script can't be read: {}\n{}",
+            why.unwrap_or_default(),
+            ran.errors.chars().take(2000).collect::<String>()
+        )
+        .into())
     }
 
     fn start(&mut self, from: usize, count: usize) -> Result<process::Ran, String> {
