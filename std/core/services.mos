@@ -2,9 +2,12 @@
 
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC.
 export struct Instant {
+  /// The number of milliseconds, less than 0 before 1970.
   ms: float
 
+  /// The moment `time` later, or earlier if that is less than `0s`.
   func plus(time: Duration) -> Instant = Instant(ms + time / 1ms)
+  /// The time from `earlier` until this moment.
   func since(earlier: Instant) -> Duration = 1ms * (ms - earlier.ms)
 }
 
@@ -38,9 +41,11 @@ export service random {
 export enum HttpError {
   /// No connection.
   case offline
+  /// The answer wasn't complete within the `timeout` of the request.
   case timeout
   /// The server answered with a status outside 200 to 299.
   case status(code: int, body: string)
+  /// Anything else, such as an address that isn't one.
   case failed(message: string)
 
   /// For people.
@@ -52,22 +57,43 @@ export enum HttpError {
   }
 }
 
-/// abi
-export enum Method { case get  case post  case put  case patch  case delete  case head }
+/// What a request asks a server to do. (abi)
+export enum Method {
+  /// Gives what is at the address, and changes nothing. The default.
+  case get
+  /// Takes the body as something new, such as an order.
+  case post
+  /// Keeps the body as what is at the address from then on.
+  case put
+  /// Changes a part of what is at the address.
+  case patch
+  /// Removes what is at the address.
+  case delete
+  /// Like `.get`, but the answer has no body: only the status and the headers.
+  case head
+}
 
 /// A request.
 export struct Request {
+  /// The whole address, with `https://` or `http://` in front.
   url: string
+  /// What the server is asked to do.
   method: Method = .get
+  /// More about the request, such as `["Accept": "application/json"]`.
   headers: Map<string, string> = [:]
+  /// What is sent with it, as `json.encode(…)` gives it. Not for `.get` and `.head`.
   body: string = ""
+  /// How long the whole answer may take. After that it is `HttpError.timeout`.
   timeout: Duration = 30s
 }
 
 /// An answer.
 export struct Response {
+  /// From 200 to 299, because everything else is an `HttpError.status`.
   status: int
+  /// More about the answer, by names in lower case, such as `"content-type"`.
   headers: Map<string, string>
+  /// What the server has sent, as text. `json.decode` reads it if it is JSON.
   body: string
 }
 
@@ -75,8 +101,10 @@ export struct Response {
 export service http {
   /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
   async intrinsic func send(request: Request) -> Result<Response, HttpError>
+  /// Reads what is at an address.
   async func get(url: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
     await send(Request(url, headers: headers))
+  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`.
   async func post(
     url: string,
     body: string,
@@ -86,15 +114,21 @@ export service http {
 
 /// Small values kept between runs.
 export service storage {
+  /// The text that was kept under this key, or `none`.
   intrinsic func get(key: string) -> string?
+  /// Keeps a text under a key, in place of the one before. It is still there when the app is opened again.
   intrinsic func set(key: string, value: string)
+  /// Forgets what was kept under a key.
   intrinsic func remove(key: string)
 }
 
 /// Why a file operation failed.
 export enum FileError {
+  /// There is nothing with this path.
   case not_found
+  /// The app isn't allowed to read or change it.
   case denied
+  /// Anything else, such as a disk that is full.
   case failed(message: string)
 
   /// For people.
@@ -106,12 +140,19 @@ export enum FileError {
 }
 
 /// Files. On the web these live in the browser's private storage for the site.
+/// A path such as `notes/today.txt` starts in the folder of the app.
 export service files {
+  /// All of a file as text. Bytes that aren't UTF-8 are an error: those are for `read_bytes`.
   async intrinsic func read(path: string) -> Result<string, FileError>
+  /// All of a file, whatever is in it.
   async intrinsic func read_bytes(path: string) -> Result<Bytes, FileError>
+  /// Writes a whole file, in place of the one that is there. It makes the folders on the way.
   async intrinsic func write(path: string, text: string) -> Result<void, FileError>
+  /// Like `write`, for what isn't text, such as a picture.
   async intrinsic func write_bytes(path: string, data: Bytes) -> Result<void, FileError>
+  /// Removes a file.
   async intrinsic func remove(path: string) -> Result<void, FileError>
+  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app.
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
   /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't.
   async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<DropItem>
@@ -133,7 +174,9 @@ export service share {
 
 /// Copy and paste.
 export service clipboard {
+  /// The text that was copied last. `none` if there is none, or if the person doesn't allow it.
   async intrinsic func read_text() -> string?
+  /// Copies a text, so that it can be pasted here and in other apps.
   intrinsic func write_text(text: string)
 }
 
@@ -159,7 +202,9 @@ export service router {
 
 /// The app's window.
 export service window {
+  /// Changes what is written on the window, or on its tab in a browser.
   intrinsic func set_title(title: string)
+  /// Closes the window. A browser may ignore it for a page that the person has opened.
   intrinsic func close()
   /// Opens a web address in the browser.
   intrinsic func open_url(url: string)
@@ -183,6 +228,8 @@ export service system {
 
 /// Diagnostic output.
 export service log {
+  /// Writes a line for developers, about something that is as it should be.
   func info(message: string) { print(message) }
+  /// Writes a line for developers, about something that went wrong. It begins with `error: `.
   func error(message: string) { print("error: $message") }
 }

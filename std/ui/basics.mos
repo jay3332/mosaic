@@ -9,6 +9,7 @@ export component Spacer {
 export component Divider {
   /// `.horizontal` separates what is above and below. Use `.vertical` in a `Row`.
   property axis: Axis = .horizontal
+  /// A word in the middle of the line, such as "or".
   property label: string = ""
   if axis is .vertical {
     Box(width: 1px, align_self: .stretch, background: color.line, role: .separator)
@@ -25,9 +26,11 @@ export component Divider {
 
 /// A title in the outline of the page. The level gives its size, unless `font` is set.
 export component Heading {
+  /// The title.
   property text: string
   /// 1 for the page, 2 for its parts, 3 for parts of those.
   property level: int = 2
+  /// What happens if there isn't enough room, as in a `Text`.
   property overflow: Overflow = .wrap
   /// 0 is unlimited, except that `.ellipsis` alone means 1.
   property max_lines: int = 0
@@ -47,11 +50,15 @@ context link_color: Color? = none
 
 /// Text that leads somewhere: a route of the app such as `/settings`, or a web address. In the middle of a sentence, use a `Span` with `href`.
 export component Link {
+  /// The words to press. They say where it leads, also when they are read alone.
   property text: string
+  /// A route of the app such as `/settings`, or an address with `https:`, `mailto:` or `tel:`.
   property href: string
+  /// What happens if there isn't enough room, as in a `Text`.
   property overflow: Overflow = .wrap
   /// 0 is unlimited, except that `.ellipsis` alone means 1.
   property max_lines: int = 0
+  /// It was pressed. This runs before it leads anywhere.
   event click?()
   consume link_color
   Text(
@@ -76,6 +83,7 @@ export component Link {
 
 /// A piece of code next to words in a `Row` or a `Flow`, or a block of it. Inside of a `Text`, use a `Span` with `font: font.code`.
 export component Code {
+  /// The piece of code.
   property text: string
   /// Shows it on its own background and keeps its lines, scrolling sideways when they are long.
   property block: bool = false
@@ -99,6 +107,7 @@ export component Code {
 
 /// A key to press, as in `Keys("⌘K")`.
 export component Keys {
+  /// What is written on the key, or on several.
   property text: string
   Text(
     text,
@@ -120,17 +129,25 @@ export component Keys {
 
 /// What something means, which decides its colors.
 export enum Tone {
+  /// Nothing special, in gray.
   case neutral
+  /// Worth a look, but neither good nor bad.
   case accent
+  /// Something went well.
   case success
+  /// Something needs a look before it goes wrong.
   case warning
+  /// Something is wrong. `Callout` and messages of `toasts` are said at once then.
   case danger
 }
 
 /// A short status, such as "New" or "Overdue".
 export component Badge {
+  /// One or two words, or a number.
   property text: string
+  /// What it means. The words have to say it, too.
   property tone: Tone = .neutral
+  /// A small one before the words.
   property icon: IconData? = none
   Row(
     width: .hug,
@@ -168,6 +185,7 @@ export component Badge {
 
 /// A small dot with a meaning, always next to words that say the same.
 export component Dot {
+  /// What it means.
   property tone: Tone = .neutral
   Box(
     size: 8px,
@@ -186,8 +204,11 @@ export component Dot {
 /// A person or thing: a photo, or initials on a color of their own. Below 24px there is room for one letter. It is round for people. For an
 /// album or a company, say `radius: radius.md`.
 export component Avatar {
+  /// Its initials stand in for a missing photo, and screen readers say it.
   property name: string
+  /// It fills the shape. Without one there are initials.
   property photo: image? = none
+  /// How large it is.
   property diameter: px = 36px
   /// The same name always has the same color. Between amber and lime, every quiet color looks like mud, so there is none.
   computed hue = float((120 + name.chars().fold(7, (h, c) => (h * 31 + c.code) % 315)) % 360)
@@ -237,9 +258,11 @@ export context card_pad: px? = none
 /// A surface that holds things that belong together. A `RowList`, a `RowGroup` and a `Table` in it use this surface, not one of their own.
 /// For a picture up to the edges, use `Card(pad: 0px, gap: 0px, clip: true)` and give what is below it a `pad` of its own.
 export component Card {
+  /// Between the edges and what is in it.
   property pad: px = space.lg
   /// Between the children: less for a title and its line, 0px below a picture that goes up to the edges.
   property gap: px = space.md
+  /// What stands in it, from top to bottom.
   property children: View
   Column(
     pad: pad,
@@ -261,7 +284,9 @@ export component CardButton {
   property href: string = ""
   /// For one that can be chosen, or whose details are open: outlined while it is `true`. Leave it out for all others.
   property active: bool? = none
+  /// What stands in it, from top to bottom. All of it is one button, so there can be no other in it.
   property children: View
+  /// It was pressed.
   event click()
   Column(
     pad: space.lg,
@@ -296,6 +321,7 @@ export component CardButton {
 
 /// Turns while something without a known length is going on. Takes the text color.
 export component Spinner {
+  /// What is going on, for screen readers.
   property label: string = "Loading"
   Icon(
     .loader_circle,
@@ -308,6 +334,7 @@ export component Spinner {
 
 /// How much of something is done.
 export component Progress {
+  /// What is going on, for screen readers. It isn't on the screen.
   property label: string
   /// From 0% to 100%.
   property value: Ratio
@@ -344,6 +371,7 @@ export component Progress {
 export component Skeleton {
   /// How many lines.
   property rows: int = 1
+  /// How high each line is.
   property row_height: px = 12px
   if rows == 1 {
     SkeletonBar(width: .fill, height: row_height, role: .status, label: "Loading")
@@ -377,8 +405,11 @@ component SkeletonBar {
 
 /// Says that there is nothing yet, and what to do about it.
 export component EmptyState {
+  /// What there will be, such as "No messages yet".
   property title: string
+  /// What it is good for, or how to begin.
   property text: string = ""
+  /// A picture for it, above the title.
   property icon: IconData? = none
   /// Usually one `Button(use Primary)`.
   property children: View
@@ -400,8 +431,11 @@ export component EmptyState {
 
 /// A message set apart from what is around it.
 export component Callout {
+  /// What there is to say.
   property text: string
+  /// A few words above it.
   property title: string = ""
+  /// What it means, which gives its color and its icon.
   property tone: Tone = .accent
   /// Buttons or links that help.
   property children: View
@@ -451,7 +485,9 @@ export component Callout {
 
 /// Says that something failed, and offers to try again.
 export component ErrorNote {
+  /// What went wrong, such as `e.message`.
   property message: string
+  /// "Try again" was pressed.
   event retry?()
   /// Leave it off when trying again can't help.
   property can_retry: bool = true
@@ -464,7 +500,9 @@ export component ErrorNote {
 
 /// A number that matters, with its name and how it changed.
 export component Stat {
+  /// What the number counts.
   property label: string
+  /// The number as people read it, such as "$1.2 M".
   property value: string
   /// Such as "+12%".
   property change: string = ""
