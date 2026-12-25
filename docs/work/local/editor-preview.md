@@ -1,6 +1,6 @@
 # A program beside its source
 Status: working
-Updated: 2026-12-25 12:21 UTC
+Updated: 2026-12-25 12:26 UTC
 Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`, and `playground/compiler` where the panel and the playground share it
 
 ## Done
@@ -77,23 +77,27 @@ Linux, 25 December. The machine did other work all the time, with a load of 20 t
 | Command | What came out |
 |---|---|
 | `npm run check` in `editors/vscode` | No errors |
-| `node --test test/panel.test.mjs`: the page in Chromium | 14 of 15 with the `--fast` module. The last one expected errors inside of functions of other files to be found, which the module doesn't look for any more. With a test that fits, it passed by itself |
+| `node --test test/panel.test.mjs`: the page in Chromium | 15 of 15 with the `--fast` module. One test had to change: errors inside of functions of files that the component doesn't need aren't found any more |
 | `node --test test/feed.test.mjs test/panels.test.mjs test/sources.test.mjs`: what is asked when, and the panels with a stand-in for the editor | 14 of 14 |
 | `test/manifest.test.mjs` | Can't run here as it is: it needs the program `tree-sitter`. With the grammar taken out, the 10 tests that don't need it passed, with the 3 new ones. The snippets weren't tested |
 | `test/server.test.mjs` | **Not run.** It has a new test for `mosaic/preview` and needs a `mosaic` from this branch |
-| `node --test` for all of `playground/test`, with the changed `Stage` and the smaller `show.wasm` | 117 passed, none failed, and 1 was skipped in `colors`. Not repeated with the `--fast` module |
+| `node --test` for all of `playground/test`, with the changed `Stage` and the smaller `show.wasm` | 117 passed, none failed, and 1 was skipped in `colors`. With the `--fast` module only `stage` and `module` were repeated: 24 of 24 |
 
 **In a real editor**, OpenVSCode Server 1.109.5 in Chromium, **with a small stand-in for the language server**, not with the real one: the picture beside the source, following the cursor, Alt+click to line 63 of `todo.mos`, the line with errors, the second panel, coming back after loading the window again, high contrast, and the sentence for an older `mosaic`, which was a real one. Nobody has tried it in Visual Studio Code itself, on Windows or macOS, or with a screen reader.
 
-**From a change to its picture**, a package of 46 files with 230,000 characters, `--fast`, 25 changes with 250 ms between them, from the message with the changed file to the answer of `show`, in the page in Chromium at a load of 21 to 26:
+**From a change to the answer of `show`**, in the page of the panel in Chromium: a package of 46 files with 230,000 characters, the `--fast` module, 20 changes with 250 ms between them, 4 processors with a load of 28. Painting comes after it and isn't in these numbers:
 
 | | Best | Median |
 |---|---|---|
-| The app | 256 ms | 329 ms |
-| `sheet.main.Main` | 164 ms | 242 ms |
-| `single.counter.Counter` | 56 ms | 113 ms |
+| The app | 199 ms | 233 ms |
+| `sheet.main.Main` | 153 ms | 247 ms |
+| `single.counter.Counter` | 75 ms | 140 ms |
 
-**The goal of 100 ms isn't reached here.** The page itself takes less than 1 ms of it, all else is the module. `node playground/preview-speed.mjs 15` says 116, 88 and 40 ms of the processor at best for the same three, so the app would probably be just over it on a machine without other work, too. That wasn't measured. The time of the server and the editor comes on top: with the stand-in, `show` was asked 130 to 260 ms after the key, at a load of 40.
+An earlier measurement said up to 436 ms for the app. It waited in a loop that took time from the thread it measured, so its numbers don't count, except that the page itself added less than 1 ms to what the module took.
+
+`node playground/preview-speed.mjs 15`, with a load of 18: `show` in Node 137 and 150 ms for the app (best and median), 89 and 105 for the sheet, 32 and 40 for the counter. In Chromium 149 and 245 ms until the picture of a small component is there.
+
+**The goal of 100 ms isn't reached on this machine**, except for small components at best. The processor alone needs 99, 56 and 20 ms at best for the same three, with the frame, so without other work a single component may reach it, and the whole app hardly. That wasn't measured. The server and the editor come on top: with the stand-in for the server, `show` was asked 130 to 260 ms after the key, with a load of 40.
 
 ## To go on
 - The panel with the real `mosaic lsp`: `MOSAIC_PROGRAM=<mosaic> node --test test/server.test.mjs`, then a package such as `examples/mail` in a real editor.
