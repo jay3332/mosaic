@@ -538,8 +538,13 @@ impl Writer {
         } else {
             self.just_known(place.vars.clone())
         };
-        let name_of = None;
-        (Focus { place, ty, name_of }, known)
+        let focus = Focus {
+            place,
+            ty,
+            name_of: None,
+            is_old: false,
+        };
+        (focus, known)
     }
 
     fn matched(&mut self) -> bool {
@@ -641,14 +646,42 @@ impl Writer {
         let focus = self.rng.below(self.foci.len());
         let name = self.fresh("same");
         let Focus { place, ty, .. } = self.foci[focus].clone();
-        self.line(&format!("let {name} = {}", place.text));
+        let mut known = self.facts[focus].clone();
+        let all: Vec<usize> = (0..self.vars.len()).collect();
+        let before = (self.changes_in(&all), self.changes_of(focus));
+        let text = match self.rng.below(5) {
+            0 | 1 => format!("let ({name}, _) = ({}, {})", place.text, self.beside()),
+            2 if place.base == Base::Int => {
+                format!("let {name} = {} + {} * 0", place.text, self.beside())
+            }
+            _ => format!("let {name} = {}", place.text),
+        };
+        self.line(&text);
+        // The specification says what a name stands for only if its expression changes nothing.
+        let is_pure = before.0 == self.changes_in(&all);
+        let is_old = before.1 != self.changes_of(focus);
+        if !is_pure && matches!(known, Known::Yes { .. }) {
+            known = Known::Perhaps(Doubt::default());
+        }
         let name = Place::new(name, place.base, Vec::new());
         self.foci.push(Focus {
             place: name.read_by(str::to_string),
             ty,
-            name_of: place.is_same.then(|| (focus, self.changes_of(focus))),
+            name_of: (place.is_same && (is_pure || is_old))
+                .then(|| (focus, self.changes_of(focus))),
+            is_old,
         });
-        self.facts.push(self.facts[focus].clone());
+        self.facts.push(known);
+    }
+
+    /// A number that is evaluated after what stands before it, and often changes something.
+    fn beside(&mut self) -> String {
+        let change = if self.rng.chance(60) {
+            self.change(Gives::Int)
+        } else {
+            None
+        };
+        change.unwrap_or_else(|| self.int(1))
     }
 
     /// `defer { … }`, which runs at the end of the block around it.

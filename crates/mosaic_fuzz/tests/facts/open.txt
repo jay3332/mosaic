@@ -62,6 +62,34 @@ test "0" {
   clock.advance(1s)
 }
 
+=== 4.1 same_expression
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  let (before, _) = (t.left, t.refill())
+  if before < 10 { return t.left }
+  return 1
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.1 same_expression
+type Large = int where self >= 50
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func f(s: Stock) -> Large {
+  var t = s
+  let before = t.left + t.refill() * 0
+  if t.left < 50 { return 50 }
+  return before
+}
+test "0" { let _ = f(Stock(5)) }
+
 === 4.2 conditions
 type Small = int where self < 10
 struct Stock {
@@ -261,6 +289,12 @@ test "0" { let _ = f(Stock(5)) }
 type Percent = int where self >= 0 && self <= 100
 func total(xs: List<Percent>) -> Percent = xs.sum()
 test "0" { let _ = total([60, 70]) }
+
+=== 4.9 traits
+type Small = int where self < 10
+trait Start { static func start() -> Self }
+extend int: Start { static func start() -> int = 100 }
+test "0" { let _: Small = Small.start() }
 
 === 4.10
 type Up = float where 1.0 / self > 0.0

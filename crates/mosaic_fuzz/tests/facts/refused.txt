@@ -26,6 +26,20 @@ func f(m: Map<string, int>) -> Small {
 }
 test "0" { let _ = f(["a": 5]) }
 
+=== 4.40 a state of a service is the same value twice
+type Small = int where self < 10
+service store { state left = 5 }
+component App {
+  consume store
+  func work() -> Small {
+    if store.left < 10 { return store.left }
+    return 1
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
 === 4.41 a function of a component without effects changes no state
 type Small = int where self < 10
 component App {

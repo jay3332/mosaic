@@ -16,6 +16,8 @@ pub(super) struct Focus {
     pub ty: usize,
     /// If it is a name for another value: which, and how often that had changed then.
     pub name_of: Option<(usize, u32)>,
+    /// Whether the expression that gave the name has changed the other value after it was read, so that they are two different ones.
+    pub is_old: bool,
 }
 
 /// What can be written at one point of the program.
@@ -331,8 +333,13 @@ impl Writer {
             }
             _ => {}
         }
-        let (ty, name_of) = (self.type_of(ty), None);
-        self.foci.push(Focus { place, ty, name_of });
+        let ty = self.type_of(ty);
+        self.foci.push(Focus {
+            place,
+            ty,
+            name_of: None,
+            is_old: false,
+        });
         let known = match self.is_certain(self.foci.len() - 1) {
             true => self.just_known(Vec::new()),
             false => Known::No,

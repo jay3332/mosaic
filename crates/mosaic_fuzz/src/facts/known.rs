@@ -59,7 +59,8 @@ pub(super) fn joined(one: &[Known], other: &[Known]) -> Facts {
 }
 
 impl Writer {
-    /// The condition of a value holds from here on. A name and what it stands for are the same value.
+    /// The condition of a value holds from here on, and so it does for all that stand for the same value. If the expression of a name has
+    /// changed the value after it was read, they are two different ones, but they look the same.
     pub fn holds(&mut self, focus: usize) {
         self.tests += 1;
         let known = Known::Yes {
@@ -67,11 +68,19 @@ impl Writer {
             expression: self.expression,
             vars: self.foci[focus].place.vars.clone(),
         };
+        let (value, is_old) = self.stands_for(focus);
         for other in 0..self.foci.len() {
-            let is_same =
-                other == focus || self.is_name(other, focus) || self.is_name(focus, other);
-            if is_same && !self.is_certain(other) {
+            let (other_value, other_is_old) = self.stands_for(other);
+            if other_value != value || self.is_certain(other) {
+                continue;
+            }
+            if other == focus || !(is_old || other_is_old) {
                 self.facts[other] = known.clone();
+            } else if !matches!(self.facts[other], Known::Yes { .. }) {
+                self.facts[other] = Known::Perhaps(Doubt::of(Ways {
+                    same_expression: true,
+                    ..Ways::NONE
+                }));
             }
         }
     }
@@ -83,9 +92,16 @@ impl Writer {
         }
     }
 
-    /// Whether a name stands for the value, and nothing in that has changed since.
-    fn is_name(&self, name: usize, of: usize) -> bool {
-        self.foci[name].name_of == Some((of, self.changes_of(of)))
+    /// What a name stands for, as long as nothing in that has changed since, and whether the expression of a name has changed it.
+    fn stands_for(&self, mut focus: usize) -> (usize, bool) {
+        let mut is_old = false;
+        while let Some((of, changes)) = self.foci[focus].name_of
+            && changes == self.changes_of(of)
+        {
+            is_old |= self.foci[focus].is_old;
+            focus = of;
+        }
+        (focus, is_old)
     }
 
     /// How often something may have changed a value in the text so far.

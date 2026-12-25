@@ -89,7 +89,8 @@ macro_rules! ways {
 }
 
 ways! {
-    /// A later part of an expression changes what an earlier part of it has tested: `t.left < 10 && t.refill()`.
+    /// A later part of an expression changes what an earlier part of it has tested or read: `t.left < 10 && t.refill()`, or
+    /// `let (before, _) = (t.left, t.refill())`.
     same_expression,
     /// A condition, or another part that doesn't always run, changes what was known before it: `if t.refill() { … }`.
     conditions,
