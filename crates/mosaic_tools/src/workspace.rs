@@ -188,7 +188,7 @@ impl Workspace {
     }
 
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
-    /// needs both asks for that first.
+    /// needs both asks for that first. Advice about the library isn't in it, because who uses the library can't follow it.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
         let problems = match self.found.checked.get() {
             Some(checked) => &checked.diagnostics,
@@ -197,6 +197,8 @@ impl Workspace {
                 problems.get_or_init(|| mosaic_check::diagnose(&self.loaded.project).diagnostics)
             }
         };
+        let is_std = |d: &Diagnostic| self.loaded.project.is_std(d.span.file);
+        let problems = problems.iter().filter(move |d| d.is_error() || !is_std(d));
         self.loaded.diagnostics.iter().chain(problems)
     }
 

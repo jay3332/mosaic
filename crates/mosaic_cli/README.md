@@ -14,7 +14,7 @@ cargo run -p mosaic_cli -- check garden --watch
 |---|---|
 | `src/commands.rs` | The table of commands, with their arguments, options, help and example |
 | `src/commands/` | What each command does: usually opening a package and giving an answer of `mosaic_tools` |
-| `src/arguments.rs` | Reads words with that table. What isn't in it is answered with the most similar thing that is, and what people know from other tools with what to do here (`dev`, `build`, `test`) |
+| `src/arguments.rs` | Reads words with that table. What isn't in it is answered with the most similar thing that is, and what people know from other tools with what to do here (`dev`, `publish`, `render`) |
 | `src/output.rs` | Writes answers as text or JSON, with colors only on terminals, and stops quietly when nobody reads anymore |
 | `src/help.rs` | `help`, `--help` and `--version`, made from the table |
 | `src/complete.rs`, `src/scripts/` | Completion in bash, zsh and fish. The scripts ask the program itself, so they never go out of date |
