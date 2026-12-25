@@ -62,6 +62,24 @@ One thing is still wrong with NVIDIA, however it is compared: `(a - a) / (b - b)
 | HLSL the same way, lavapipe 23.2.1 and 26.2.4 | `a != b` is false for NaN | right |
 | Metal and Apple's OpenGL on GitHub's Mac, fast arithmetic off | right in `cases.mos` and the random functions | is `a < b` in Metal |
 
+**The tests with the cure**, `mosaic_compute --test functions`, kernels in OpenGL ES 3.1, and `mosaic_shader --test browser` in Chrome 159 on the card:
+
+| | All of `cases.mos` | Random functions, 60 for each seed (`MOSAIC_SEED`) |
+| --- | --- | --- |
+| NVIDIA 580.159.04 | right | right in 124 of 124 seeds |
+| Mesa 26.2.4 | right | right in 60 of 60 |
+| Mesa 23.2.1 | `too_many_rounds` and `too_many_masked` are wrong, and are without the cure too | right in MESA23 |
+| WebGL 2 over OpenGL, WebGPU | right | right in 9 of 9 |
+| WebGL 2 over Vulkan | right | right in 1 of 1 |
+| GitHub's Mac: pixels and kernels in Metal, pixels in Apple's OpenGL | MAC | MAC |
+
+**Would the tests have found it?** The same tests, with the library written the old ways:
+
+| How shaders compare | NVIDIA: wrong in `cases.mos`, seeds that find it | Mesa 26.2.4 |
+| --- | --- | --- |
+| `a < b`, and `not` is `!x` | 14 functions, 16 of 24 seeds | 18 functions, 24 of 24 |
+| `a < b`, and `not` is `((uint(x) ^ 1u) != 0u)`, as on the shared branch today | 1 function, `chosen_otherwise`, 9 of 24 | 14 functions, 24 of 24 |
+
 The compiler is known by the macro `GL_NV_shader_thread_group` (`nvidia-negations/macros.py` shows which there are). All 4,148 reports with that name on opengl.gpuinfo.org are
 from drivers of NVIDIA. `GL_NV_gpu_shader5` would be wrong: an OpenGL over Metal on an Apple M3 Pro has it too. The libraries of Mesa 23.2.1 and 26.2.4, with all their drivers, have
 neither name. A card of NVIDIA that lacks the name gets the form with `isnan`, which is right there and only slower.
