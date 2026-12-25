@@ -1,6 +1,6 @@
 # Corrections of the second look at the syntax
 Status: working
-Updated: 2026-12-25 15:20 UTC
+Updated: 2026-12-25 16:49 UTC
 Paths: `crates/mosaic_lsp/src/formatting.rs` and `closed.rs`, `crates/mosaic_check/src/comps/rules/labels.rs`, `crates/mosaic_base/src/render.rs`, their tests, and this report. The answers of the board to the questions of `look-syntax.md` are built on this branch as well, in `crates/mosaic_syntax`; somebody else does that, and says more about it
 
 What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected. B1, B3 and C4 are the places in the lists there.
@@ -18,9 +18,10 @@ What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected. B1,
 
 All on the shared branch of 15:51, on Linux, beside the work of others.
 
-- `cargo test -p mosaic_lsp -p mosaic_base`: RESULT_LSP.
-- `cargo test -p mosaic_check --lib --test nesting`: RESULT_CHECK. `--test golden` for `CASES=templates,components,views,habits`: RESULT_GOLDEN. The other files of cases weren't run on this state.
-- `cargo clippy -p mosaic_lsp -p mosaic_check -p mosaic_base --all-targets --no-deps -- -D warnings` and `cargo fmt --check`: clean.
+- `cargo test -p mosaic_lsp -p mosaic_base`: all pass, 31 tests in the modules, 85 sessions, and 13 of `mosaic_base`.
+- `cargo test -p mosaic_check --lib --test nesting`: all pass, 90 and 3. `--test golden` for `CASES=templates,components,views,habits`: passes. The other files of cases weren't run on this state.
+- `cargo test -p mosaic_syntax --test nesting`, whose forms have moved: all 7 pass. The other tests of that crate belong to the other part of this branch.
+- `cargo clippy -p mosaic_lsp -p mosaic_check -p mosaic_base -p mosaic_syntax --all-targets --no-deps -- -D warnings` and `cargo fmt --check`: clean.
 - `src/closed/tests.rs` types `}` in 1,500 random programs and in items from all files of `std` and `examples`, with line breaks, comments, `,` and `;` put in or taken out in random places: about 10,500 places. The check asks neither the lexer nor `closed.rs`: without white space and what the formatter may take away, both texts are the same, and so are their trees. Once with other seeds: 69,000 places in the library, and random programs for a minute; nothing was wrong. In 62 of 5,300 places in random programs nothing happens although the formatter has something to say, all of them because of `static async`.
 - With the lines of a closed block in random columns and tidy code around it, the result is the tidy code each time, with both kinds of line breaks.
 - With the old `Name::add`, `things_around_others` ends at 24 levels after 11 seconds.
