@@ -83,15 +83,18 @@ fn write(program: &Program, ty: TyId, value: &Value, out: &mut String) {
         (Ty::Struct(id, _), Value::Struct(values)) => {
             let decl = &program.structs[*id];
             out.push_str(decl.name.as_str());
-            all(
-                out,
-                ("(", ")"),
-                decl.fields.iter().zip(values.as_slice()),
-                |out, (field, value)| {
-                    let _ = write!(out, "{}: ", field.name);
-                    write(program, field.ty, value, out);
-                },
-            );
+            let fields = decl.fields.iter().zip(values.as_slice());
+            // What only a module knows may be a secret. One sign stands for all of it.
+            let shown = fields.filter(|(field, _)| !field.is_private).map(Some);
+            let has_private = decl.fields.iter().any(|field| field.is_private);
+            let shown = shown.chain(has_private.then_some(None));
+            all(out, ("(", ")"), shown, |out, part| {
+                let Some((field, value)) = part else {
+                    return out.push('…');
+                };
+                let _ = write!(out, "{}: ", field.name);
+                write(program, field.ty, value, out);
+            });
         }
         (Ty::Enum(id, _), Value::Enum(case, values)) => {
             let Some(case) = program.enums[*id].cases.get(*case as usize) else {

@@ -69,3 +69,42 @@ fn kernels_are_valid() {
     }
     assert!(exact > 60, "{exact}");
 }
+
+/// Lists that every item can read anywhere.
+#[test]
+fn kernels_with_whole_lists_are_valid() {
+    let program = common::compile(include_str!("whole.mos"));
+    for (name, each) in [
+        ("blurred", &[true, false][..]),
+        ("strict", &[true, false]),
+        ("chosen", &[false, true, false, false]),
+        ("nearest", &[true, false]),
+    ] {
+        let kernel = Kernel::new(&program, common::find(&program, name), each)
+            .unwrap_or_else(|problems| panic!("{name}: {problems:#?}"));
+        let parsed = naga::front::wgsl::parse_str(&kernel.wgsl)
+            .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&kernel.wgsl)));
+        validate(&parsed, &kernel.wgsl, name);
+        assert_eq!(kernel.pixels, "", "{name}");
+        // With other words for what `naga` doesn't know.
+        let (before, after) = kernel
+            .compute
+            .split_once("uniform uvec4 mo_c[")
+            .expect("numbers");
+        let (count, after) = after.split_once("];").expect("a count");
+        let after = after.replace(
+            "atomicMin(mo_least, mo_i)",
+            "mo_least = min(mo_least, mo_i)",
+        );
+        let text = format!(
+            "#version 450 core\n{before}layout(std140, binding = 9) uniform Numbers {{ uvec4 mo_c[{count}]; }};{after}"
+        );
+        let text = text.replace("writeonly ", "");
+        let options = naga::front::glsl::Options::from(naga::ShaderStage::Compute);
+        let parsed = naga::front::glsl::Frontend::default()
+            .parse(&options, &text)
+            .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&text)));
+        validate(&parsed, &text, name);
+        assert_eq!(kernel.params[0].each, each[0]);
+    }
+}

@@ -256,7 +256,9 @@ export extend Canvas {
   intrinsic func line(from: Point, to: Point, stroke: Stroke)
   /// Part of a circle. 0deg points right and angles grow clockwise.
   intrinsic func arc(center: Point, radius: px, start: deg, sweep: deg, stroke: Stroke)
-  intrinsic func fill_path(path: Path, paint: Paint)
+  /// `fill_rule` says what is inside of a path that goes around something more than once. With `.even_odd`, a second outline in the first
+  /// one is a hole.
+  intrinsic func fill_path(path: Path, paint: Paint, fill_rule: FillRule = .nonzero)
   intrinsic func stroke_path(path: Path, stroke: Stroke)
   /// Text with its baseline starting at `at`.
   intrinsic func text(text: Words, at: Point, font: Font, color: Color, align: TextAlign = .start)
@@ -269,7 +271,24 @@ export extend Canvas {
   intrinsic func translate(by: Point)
   intrinsic func rotate(by: deg)
   intrinsic func scale(by: float)
-  intrinsic func clip(rect: Rect, radius: px = 0px)
+  /// Cuts everything that follows, until `restore`, at the edge of a [Rect] or a [Path]. `radius` is for the corners of a rectangle, and
+  /// `fill_rule` for a path, as in `fill_path`.
+  func clip<S: ClipShape>(area: S, radius: px = 0px, fill_rule: FillRule = .nonzero) {
+    area.clip(self, radius, fill_rule)
+  }
+  intrinsic func clip_rect(rect: Rect, radius: px)
+  intrinsic func clip_path(path: Path, fill_rule: FillRule)
+}
+
+/// What a canvas can be cut to.
+export trait ClipShape {
+  func clip(canvas: Canvas, radius: px, fill_rule: FillRule)
+}
+extend Rect: ClipShape {
+  func clip(canvas: Canvas, radius: px, fill_rule: FillRule) { canvas.clip_rect(self, radius) }
+}
+extend Path: ClipShape {
+  func clip(canvas: Canvas, radius: px, fill_rule: FillRule) { canvas.clip_path(self, fill_rule) }
 }
 
 /// Paints a `draw` that has `pixel` where no graphics card does it: the color in the middle of each square of 1px.

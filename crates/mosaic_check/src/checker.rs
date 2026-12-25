@@ -170,6 +170,8 @@ pub(crate) struct Checker<'a> {
     pub struct_names: IndexVec<StructId, TypeParams>,
     pub enum_names: IndexVec<EnumId, TypeParams>,
     pub trait_names: IndexVec<TraitId, TypeParams>,
+    /// The services that a service implements with `for` or a component provides, with the places of their names there.
+    pub implemented: Vec<(Span, ServiceId)>,
     /// Definitions of the states and computed values of services.
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
     /// Definitions of all members of services, by their names in the text.
@@ -299,6 +301,7 @@ impl<'a> Checker<'a> {
             struct_names: IndexVec::new(),
             enum_names: IndexVec::new(),
             trait_names: IndexVec::new(),
+            implemented: Vec::new(),
             service_cells: Map::default(),
             service_defs: Map::default(),
             event_enums: Map::default(),

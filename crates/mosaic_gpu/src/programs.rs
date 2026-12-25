@@ -7,8 +7,8 @@ use mosaic_paint::{Affine, Computed, IRect, PixelShader};
 
 use crate::canvas::Canvas;
 use crate::device::{
-    Cull, Depth, Device, Draw, Load, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo, Primitive,
-    Shader, Texture,
+    Cull, Depth, Device, Draw, Load, MAX_TEXTURES, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo,
+    Primitive, Shader, Texture,
 };
 use crate::record::Capture;
 use crate::renderer::Stats;
@@ -17,6 +17,12 @@ use crate::sheet::{Place, Sheet};
 /// Numbers that come before the values of a shader, without and with something behind it. `mosaic_shader::Frame` says what they are.
 const FRAME: usize = 15;
 const BACKDROP: usize = 10;
+
+/// Numbers for each picture: its width, and its height, which is negative if it has numbers and not colors.
+const PICTURE: usize = 2;
+
+/// The pictures that a shader reads, in the textures after the first, with these numbers.
+pub(crate) type Pictures = [Option<(Texture, [f32; PICTURE])>; MAX_TEXTURES - 1];
 
 /// How many pixels in each direction are looked at together when it is asked where functions stopped.
 const STEP: usize = 8;
@@ -81,6 +87,7 @@ pub(crate) struct Run {
     pub size: [f32; 2],
     /// Where its values are, and how many.
     pub values: (u32, u32),
+    pub pictures: Pictures,
     /// For an effect, from the view to the pixels of the picture.
     pub to_picture: Option<Affine>,
     /// Where the shader for quads finds out about it.
@@ -91,9 +98,10 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    /// Whether there is room for so many values.
-    pub fn fits(values: usize, is_effect: bool) -> bool {
-        FRAME + if is_effect { BACKDROP } else { 0 } + values <= MAX_UNIFORMS * 4
+    /// Whether there is room for so many values and pictures.
+    pub fn fits(values: usize, pictures: usize, is_effect: bool) -> bool {
+        let behind = if is_effect { BACKDROP } else { 0 };
+        FRAME + behind + pictures * PICTURE + values <= MAX_UNIFORMS * 4
     }
 
     /// The pixels that it paints on a sheet, if each stands for `step` in both directions.
@@ -151,6 +159,10 @@ impl Run {
             ];
             all[n..n + BACKDROP].copy_from_slice(&backdrop);
             n += BACKDROP;
+        }
+        for (_, size) in self.pictures.iter().flatten() {
+            all[n..n + PICTURE].copy_from_slice(size);
+            n += PICTURE;
         }
         let from = self.values.0 as usize;
         let values = &values[from..from + self.values.1 as usize];
@@ -261,10 +273,15 @@ impl Programs {
                 stats.passes += 1;
                 for (run, behind) in here {
                     let clip = run.target(step);
+                    let mut textures = [None; MAX_TEXTURES];
+                    textures[0] = behind.and_then(|(_, texture)| texture);
+                    for (texture, picture) in textures[1..].iter_mut().zip(run.pictures) {
+                        *texture = picture.map(|(texture, _)| texture);
+                    }
                     device.draw(&Draw {
                         pipeline: run.pipeline,
                         uniforms: &run.numbers(step, behind.map(|(c, _)| c), &self.values),
-                        textures: &[behind.and_then(|(_, texture)| texture)],
+                        textures: &textures,
                         buffers: &[],
                         indices: None,
                         clip,

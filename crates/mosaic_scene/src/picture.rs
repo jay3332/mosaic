@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::Fit;
-use mosaic_paint::{Affine, Image, Path, Rect as PxRect};
+use mosaic_paint::{Affine, Image, Numbers, Path, Pixmap, Rect as PxRect, Sampled};
 
 use crate::glyphs::QuickMap;
 use crate::{Icon, ImageRef, Size, Str};
@@ -15,6 +15,8 @@ pub struct Picture {
     pub image: Rc<Image>,
     /// Its natural size in px. A picture made for sharp screens has more pixels than that.
     pub size: Size,
+    /// The numbers that it was made of, which a function for pixels reads instead of the colors.
+    pub numbers: Option<Rc<Numbers>>,
 }
 
 impl Picture {
@@ -24,6 +26,29 @@ impl Picture {
         Self {
             image: Rc::new(image),
             size,
+            numbers: None,
+        }
+    }
+
+    /// A picture made of numbers. It is gray, from 0 for black to 1 for white.
+    pub fn of_numbers(numbers: Numbers) -> Self {
+        let mut pixmap = Pixmap::new(numbers.width(), numbers.height());
+        for (pixel, value) in pixmap.pixels_mut().iter_mut().zip(numbers.values()) {
+            // NaN is black.
+            let gray = (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            *pixel = u32::from_le_bytes([gray, gray, gray, 255]);
+        }
+        Self {
+            numbers: Some(Rc::new(numbers)),
+            ..Self::new(Image::new(pixmap))
+        }
+    }
+
+    /// What a function for pixels reads.
+    pub(crate) fn sampled(&self) -> Sampled<'_> {
+        match &self.numbers {
+            Some(numbers) => Sampled::Numbers(numbers),
+            None => Sampled::Colors(&self.image),
         }
     }
 }

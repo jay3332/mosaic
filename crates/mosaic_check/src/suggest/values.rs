@@ -148,6 +148,31 @@ pub(super) const VALUES: &[Foreign] = &[
         "styled",
         "Declare a look with `template Quiet for Button { set … }`, and use it by `Button(use Quiet)`.",
     ),
+    near(
+        "wrapping_add",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_add(b)`.",
+    ),
+    near(
+        "wrapping_sub",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_sub(b)`.",
+    ),
+    near(
+        "wrapping_mul",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_mul(b)`.",
+    ),
+    near(
+        "saturating_add",
+        "",
+        "Whole numbers have it as a member: `a.saturating_add(b)`.",
+    ),
+    near(
+        "saturating_sub",
+        "",
+        "Whole numbers have it as a member: `a.saturating_sub(b)`.",
+    ),
     // Globals of browsers
     near("Math", "", MATH),
     near(

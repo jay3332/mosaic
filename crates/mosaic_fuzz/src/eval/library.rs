@@ -609,26 +609,10 @@ impl Eval<'_> {
                 };
                 json::decode(self, one().as_str(), &types[0])
             }
-            (None, wrapping) => {
-                let (a, b) = (args[0].1.as_int(), args[1].1.as_int());
-                let (exact, wraps) = match wrapping {
-                    "wrapping_add" => (a + b, true),
-                    "wrapping_sub" => (a - b, true),
-                    "wrapping_mul" => (a * b, true),
-                    "saturating_add" => (a + b, false),
-                    "saturating_sub" => (a - b, false),
-                    "int" | "float" | "px" | "fr" | "deg" | "int64" => {
-                        panic!("conversions are of their own kind")
-                    }
-                    _ => panic!("{wrapping}()"),
-                };
-                let (low, high) = IntKind::Int.range();
-                Value::int(if wraps {
-                    ops::wrap(IntKind::Int, exact)
-                } else {
-                    exact.clamp(low, high)
-                })
+            (None, "int" | "float" | "px" | "fr" | "deg" | "int64") => {
+                panic!("conversions are of their own kind")
             }
+            (None, name) => panic!("{name}()"),
             (Some(ty), _) => {
                 // `N(e)`, written with the name of the type.
                 let from = match one() {

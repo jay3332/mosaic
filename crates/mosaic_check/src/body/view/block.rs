@@ -703,7 +703,10 @@ impl<'a> Body<'_, 'a> {
         };
         let provided = match def {
             Def::Context(_) => None,
-            Def::Service(service) => self.provided(service, value, name),
+            Def::Service(service) => {
+                self.c.implemented.push((name, service));
+                self.provided(service, value, name)
+            }
             Def::Error => {
                 self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
                 None

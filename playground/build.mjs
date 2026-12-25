@@ -1,8 +1,9 @@
 // Builds the compiler for the page, and what the page takes from other folders: `node build.mjs [--dev] [--web] [--show] [--parts] [--out file]`.
 //
 // --dev    Builds fast and keeps the names of functions. The module is large and slow.
-// --web    With the generator for the web.
-// --show   With all that a program needs to run here: `show.wasm`, which the page loads when somebody wants to see a program.
+// --show   With all that a program needs to run here, and the generator for the web: `show.wasm`, which the page loads when somebody wants to see a
+//          program or what is made of it. The generator is there because it needs much that this module has already.
+// --web    With the generator for the web, and without the rest. To try it, and to see how large it is.
 // --parts  Also says where the bytes are.
 // --out    Where the module goes: `mosaic.wasm` or `show.wasm` next to this file, if nothing is said.
 //
@@ -22,7 +23,7 @@ const { values: options } = parseArgs({
   options: { dev: { type: 'boolean' }, web: { type: 'boolean' }, show: { type: 'boolean' }, parts: { type: 'boolean' }, out: { type: 'string' } },
 });
 const out = resolve(options.out ?? join(here, options.show ? 'show.wasm' : 'mosaic.wasm'));
-const features = ['web', 'show'].filter(name => options[name]);
+const features = options.show ? ['show', 'web'] : options.web ? ['web'] : [];
 
 /** Builds the crate and gives the path of the module. */
 const cargo = () => {

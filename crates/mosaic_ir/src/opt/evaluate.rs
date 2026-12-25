@@ -154,7 +154,10 @@ impl<'a> Evaluator<'a> {
             self.program,
             &self.globals,
             self.most,
-            |eval| eval.tokens = Some(&tokens),
+            |eval| {
+                eval.tokens = Some(&tokens);
+                eval.language = self.language;
+            },
             |eval| eval.run(e, &mut Vec::new()),
         );
         let (outcome, value) = outcome(eval, result);
@@ -289,7 +292,10 @@ impl InTheme<'_, '_> {
             of.program,
             &of.globals,
             of.most,
-            |eval| eval.tokens = Some(&tokens),
+            |eval| {
+                eval.tokens = Some(&tokens);
+                eval.language = of.language;
+            },
             |eval| eval.run(e, &mut Vec::new()),
         );
         let seen = outcome(eval, result);

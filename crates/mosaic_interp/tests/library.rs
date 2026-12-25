@@ -169,6 +169,43 @@ fn collections() {
     );
 }
 
+/// What the key of an item prints when the library sorts three of them.
+const KEYS: &str = "key of 3\nkey of 1\nkey of 1\nkey of 2\nkey of 3\nkey of 2";
+
+#[test]
+fn sorting() {
+    check_functions("sorting.mos", include_str!("library/sorting.mos"), KEYS);
+}
+
+/// The first item whose key can't be worked out stops the program, at its place in the source.
+#[test]
+fn a_key_that_stops() {
+    const SOURCE: &str = "func keys(all: List<int>) -> List<int> = all.sorted(by: n => if n == 3 {
+  10 / (n - 3)
+} else if n == 5 {
+  all[n * 100]
+} else {
+  n
+})
+";
+    let project = Project::single("keys.mos", SOURCE);
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = compile(&project, &options);
+    let file = project.find("keys.mos").expect("it was added");
+    for (level, mut runtime) in runtimes(&program) {
+        for (items, line) in [([1, 3, 5, 2], ":2:"), ([5, 1, 3, 2], ":4:")] {
+            let func = find(&program, file, "keys");
+            let items = Value::list(items.into_iter().map(Value::Int).collect());
+            let trap = runtime.call(func, &mut [items]).unwrap_err();
+            let shown = show(&project, &trap);
+            assert!(shown.contains(line), "{level:?}: {shown}");
+        }
+    }
+}
+
 #[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
@@ -272,6 +309,11 @@ fn vectors() {
 }
 
 #[test]
+fn types_that_follow() {
+    check_functions("follow.mos", include_str!("library/follow.mos"), "");
+}
+
+#[test]
 fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
 }
@@ -353,7 +395,7 @@ fn simd() {
 type One = (&'static str, &'static str, fn(f64) -> f64);
 type Two = (&'static str, &'static str, fn(f64, f64) -> f64);
 
-const ONE: [One; 13] = [
+const ONE: [One; 15] = [
     ("sin", "x.sin()", math::sin),
     ("cos", "x.cos()", math::cos),
     ("tan", "x.tan()", math::tan),
@@ -367,13 +409,27 @@ const ONE: [One; 13] = [
     ("cbrt", "x.cbrt()", math::cbrt),
     ("sin_degrees", "(x * 1deg).sin()", math::sin_degrees),
     ("cos_degrees", "(x * 1deg).cos()", math::cos_degrees),
+    ("sin_float32", "x.to_float32().sin()", |x| {
+        math::sin_float32(narrow(x))
+    }),
+    ("exp_float32", "x.to_float32().exp()", |x| {
+        math::exp_float32(narrow(x))
+    }),
 ];
 
-const TWO: [Two; 3] = [
+const TWO: [Two; 4] = [
     ("atan2", "x.atan2(y) / 1deg", math::atan2),
     ("pow", "x.pow(y)", math::pow),
     ("hypot", "x.hypot(y)", math::hypot),
+    ("pow_float32", "x.to_float32().pow(y)", |x, y| {
+        math::pow_float32(narrow(x), y)
+    }),
 ];
+
+/// The nearest `float32`.
+fn narrow(x: f64) -> f64 {
+    f64::from(x as f32)
+}
 
 /// Numbers at which something changes in the functions.
 const SPECIAL: [f64; 40] = [

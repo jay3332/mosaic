@@ -371,8 +371,7 @@ impl Flags {
     pub const FOLDED: Self = Self(1 << 28);
     /// A child on its line has `FOLDED`.
     pub const FOLDS: Self = Self(1 << 29);
-    /// A `layout` whose children aren't where they were when it found its own height: it ran for another one since, or they lost
-    /// their boxes.
+    /// The children of a `layout` aren't where they were when it found its own height: it last ran for another one, or has been hidden since.
     pub const RUNS_AGAIN: Self = Self(1 << 30);
     /// It is, or holds, a `Scroll` that can take less height than its content.
     pub const HOLDS_SCROLL: Self = Self(1 << 26);

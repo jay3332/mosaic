@@ -644,6 +644,8 @@ impl<'a> Walker<'a> {
     /// `(640px, 384px)` after `at`. It has no place for a line to break, so that the arguments before it and the
     /// services after it break first.
     fn size(&mut self, size: &'a Expr) {
+        // Those before the `(` are not in it.
+        self.after_comment(T::LParen);
         let has_comment = self.has_comment_before(size.span.end);
         let parts = match &size.kind {
             ExprKind::Tuple(parts) if !has_comment && self.next() == T::LParen => parts,

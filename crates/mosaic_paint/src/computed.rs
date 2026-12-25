@@ -10,6 +10,7 @@ use crate::geom::{Affine, IRect, Point, Rect};
 use crate::image::Image;
 use crate::painter::Painter;
 use crate::pixmap::Pixmap;
+use crate::sampled::{Sampled, around, mix, straight};
 
 /// Fewer pixels than this aren't worth another thread.
 const MIN_PIXELS: usize = 4096;
@@ -26,6 +27,8 @@ pub struct Computed<'a> {
     pub shader: Option<PixelShader<'a>>,
     /// What the shader reads besides the position: 32-bit words in the order that it wants them.
     pub values: &'a [f32],
+    /// The pictures that it reads, in the order that the shader wants them.
+    pub pictures: &'a [Sampled<'a>],
     /// The function itself, for the middle of a pixel as a position in the view. If it stops, this gives the color for that.
     pub reference: Reference<'a>,
     /// Whether it is an effect. Its colors take the place of what is behind it, and it sees that in its [`Backdrop`], as
@@ -70,7 +73,7 @@ impl fmt::Debug for PixelShader<'_> {
     }
 }
 
-/// What was painted behind an effect before it.
+/// What a function sees: for an effect what was painted behind it before, and its pictures.
 #[derive(Clone, Copy)]
 pub struct Backdrop<'a> {
     /// Premultiplied, without gaps.
@@ -80,6 +83,7 @@ pub struct Backdrop<'a> {
     height: usize,
     /// From the view to these pixels.
     m: Affine,
+    pictures: &'a [Sampled<'a>],
 }
 
 impl Backdrop<'_> {
@@ -89,6 +93,7 @@ impl Backdrop<'_> {
         width: 0,
         height: 0,
         m: Affine::IDENTITY,
+        pictures: &[],
     };
 
     /// The color at a position in the view, mixed from the four nearest pixels. The outermost pixels go on beyond the edges.
@@ -99,30 +104,20 @@ impl Backdrop<'_> {
             return Color::CLEAR;
         }
         let p = self.m.apply(p);
-        // The place is rounded a little, so that the middle of a pixel gives this pixel alone.
-        let near = |v: f32, size: usize| {
-            let last = (size - 1) as f32;
-            let v = ((v - 0.5).max(0.0).min(last) * 256.0 + 0.5) as u32;
-            let first = (v >> 8) as usize;
-            (first, (first + 1).min(size - 1), (v & 255) as f32 / 256.0)
-        };
-        let (left, right, across) = near(p.x, self.width);
-        let (top, bottom, down) = near(p.y, self.height);
+        let (left, right, across) = around(p.x, self.width);
+        let (top, bottom, down) = around(p.y, self.height);
         let pixel = |x: usize, y: usize| {
             let pixel = self.pixels.get(y * self.width + x).copied();
             pixel.unwrap_or(0).to_le_bytes().map(f32::from)
         };
         let (a, b) = (pixel(left, top), pixel(right, top));
         let (c, d) = (pixel(left, bottom), pixel(right, bottom));
-        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-        let [r, g, b, alpha] =
-            [0, 1, 2, 3].map(|i| mix(mix(a[i], b[i], across), mix(c[i], d[i], across), down));
-        let whole = (alpha + 0.5) as u8;
-        if whole == 0 {
-            return Color::CLEAR;
-        }
-        let straight = |v: f32| ((v / alpha).min(1.0) * 255.0 + 0.5) as u8;
-        Color::rgba(straight(r), straight(g), straight(b), whole)
+        straight([0, 1, 2, 3].map(|i| mix(mix(a[i], b[i], across), mix(c[i], d[i], across), down)))
+    }
+
+    /// The picture with this number in [`Computed::pictures`].
+    pub fn picture(&self, number: usize) -> Sampled<'_> {
+        self.pictures.get(number).copied().unwrap_or_default()
     }
 }
 
@@ -133,6 +128,7 @@ impl<'a> Computed<'a> {
             rect,
             shader: None,
             values: &[],
+            pictures: &[],
             reference,
             is_effect: false,
             opacity: 1.0,
@@ -201,12 +197,14 @@ impl<'a> Computed<'a> {
             out.resize(width * area.height(), 0);
             return;
         };
-        let behind = behind.map_or(Backdrop::NONE, |(pixels, bounds)| Backdrop {
+        let mut behind = behind.map_or(Backdrop::NONE, |(pixels, bounds)| Backdrop {
             pixels,
             width: bounds.width(),
             height: bounds.height(),
             m: Affine::translate(-bounds.left as f32, -bounds.top as f32).then_inner(&to_picture),
+            pictures: &[],
         });
+        behind.pictures = self.pictures;
         let (most_x, most_y) = (self.rect.width(), self.rect.height());
         let place = |x: i32, y: i32| {
             let p = to_view.apply(Point::new(x as f32 + 0.5, y as f32 + 0.5));

@@ -94,6 +94,8 @@ pub struct Scene {
     pub(crate) repaint: Vec<u32>,
     pub(crate) redraw: Vec<u32>,
     pub(crate) resized: Vec<u32>,
+    /// Nodes with someone who was told a size in this frame, which happens once in each.
+    pub(crate) told: Vec<u32>,
     /// Layers have to be placed again even if nothing moved.
     pub(crate) layers_stale: bool,
     /// Something was scrolled, so views that stick and items of lazy containers may have to change.
@@ -165,6 +167,7 @@ impl Scene {
             repaint: Vec::new(),
             redraw: Vec::new(),
             resized: Vec::new(),
+            told: Vec::new(),
             layers_stale: false,
             scroll_moved: false,
             lazies_stale: false,
@@ -343,11 +346,31 @@ impl Scene {
     ///
     /// `SelfWidth` conditions inside the node are about its width then, if one uses that.
     pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
+        self.watch(node, Watcher::new(width, height));
+    }
+
+    /// [`watch_size`](Self::watch_size) for an instance that knows a size already, because its root was another node before. The size of
+    /// this one is no first size for it then. If it was `told` of one in this frame, it hears of this one in the next.
+    pub fn watch_size_after(
+        &mut self,
+        node: NodeId,
+        width: bool,
+        height: bool,
+        knows: Size,
+        told: bool,
+    ) {
+        let mut watcher = Watcher::new(width, height);
+        (watcher.knows, watcher.told) = (Some(knows), told && self.in_frame);
+        if let Some(ix) = self.nodes.find(node).filter(|_| watcher.told) {
+            self.told.push(ix);
+        }
+        self.watch(node, watcher);
+    }
+
+    fn watch(&mut self, node: NodeId, watcher: Watcher) {
         if let Some(ix) = self.nodes.find(node) {
-            self.nodes[ix]
-                .own()
-                .watchers
-                .push(Watcher::new(width, height));
+            let width = watcher.width;
+            self.nodes[ix].own().watchers.push(watcher);
             if width && !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);

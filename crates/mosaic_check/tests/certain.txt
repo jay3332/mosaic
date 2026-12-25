@@ -8,6 +8,7 @@ async.no_wait: write `…`, it goes on by itself
 async.operand: remove `…`
 budget.form: turn it around
 call.not_callable: remove the parentheses
+component.unknown_argument: handle the event
 component.unknown_argument: use `…`
 context.not_consumed: add `…` to `…`
 context.not_consumed: let `…` use `…`
@@ -30,12 +31,14 @@ name.not_a_value: use the member with this name: `…`
 name.unknown: import `…`
 name.unknown: import it from `…`
 name.unknown: use `…`
+name.unknown: write `…`
 name.unused: only test whether there is a value
 name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`
 needs.missing: let `…` use `…`
 needs.unused: remove `…`
 statement.key: remove it
+style.condition: write `…`
 syntax.argument: move it into the parentheses
 syntax.expected: add `…`
 syntax.expected: write `…`
@@ -56,14 +59,19 @@ type.mismatch: leave out the type
 type.mismatch: put it into a text
 type.mismatch: put them in this order
 type.mismatch: remove the entry
+type.mismatch: replace `…` first
+type.mismatch: use `…`
 type.mismatch: write it without a fraction
 type.mismatch: write it without quotes
 type.not_optional: use `…`
 type.not_optional: use `…` alone
 type.not_optional: write `…`
+type.operator: put the test into parentheses
 type.operator: start with `…`, which makes it a `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
+type.unknown_member: call the function `…`
+type.unknown_member: leave out `…`
 type.unknown_member: use `…`
 type.unknown_member: write `…`
 view.type: call it

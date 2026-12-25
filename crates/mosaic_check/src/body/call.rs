@@ -361,6 +361,13 @@ impl<'a> Body<'_, 'a> {
         };
         if lang.encode == Some(func) || lang.decode == Some(func) {
             self.must_be_codable(called.type_args[0], given);
+            // The last parameter of both.
+            let names = called
+                .values
+                .last()
+                .filter(|_| called.given.last() == Some(&true));
+            let names = names.filter(|_| json.is_none());
+            self.must_have_different_names(called.type_args[0], names);
         }
         if let Some(op) = json {
             let value = called.values.into_iter().next();
@@ -787,7 +794,7 @@ pub(crate) fn unit_word(ty: TyId) -> &'static str {
         TypeTable::DEG => "1deg",
         TypeTable::DURATION => "1ms",
         TypeTable::RATIO => "1x",
-        _ => "1kb",
+        _ => "1b",
     }
 }
 

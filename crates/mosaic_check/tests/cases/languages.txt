@@ -246,8 +246,6 @@ app A { window Main { Shown() } }
 ## a type of the program with the name
 # file: main.mos
 struct Words { list: List<string> }
-component Shown { property words: Words  Text(words.list[0]) }
+component Shown { property words: Words; Text(words.list[0]) }
 app A { window Main { Shown(Words(["one"])) } }
 # file: languages/en.toml
->> syntax.same_line 2:42 `Text`: expected an operator or a new line, but found `Text`
->>   fix (likely): separate the statements: 2:40 `` -> `;`
