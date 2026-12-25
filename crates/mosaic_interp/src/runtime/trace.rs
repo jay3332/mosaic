@@ -58,8 +58,10 @@ pub struct Seen {
 /// An event that a component sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sent {
-    /// The component.
+    /// The instance.
     pub path: String,
+    /// Its component.
+    pub comp: CompId,
     /// The event with its values, as it is written: `change(2)`.
     pub event: String,
     /// Somebody has a handler for it.
@@ -71,6 +73,8 @@ pub struct Sent {
 pub struct Change {
     /// The instance.
     pub path: String,
+    /// Its component.
+    pub comp: CompId,
     /// The state.
     pub cell: Symbol,
     /// Its value before, as it would be written in the program.
@@ -284,6 +288,7 @@ impl Runtime {
         let show = |value: &Value| crate::value::show(&self.program, cell.ty, value);
         Some(Change {
             path: self.path_of(scope),
+            comp: scope.plan.comp,
             cell: cell.name,
             from: show(&old),
             to: show(&new),
@@ -331,9 +336,11 @@ impl Runtime {
         let inst = instance.inst();
         let is_heard = !inst.handlers.is_empty() || inst.heard.is_some();
         let path = self.path_of(instance);
+        let comp = instance.plan.comp;
         self.note(|notes| {
             notes.sent.push(Sent {
                 path,
+                comp,
                 event: text,
                 is_heard,
             });

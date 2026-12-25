@@ -60,7 +60,9 @@ impl Sheet<'_> {
         let mut best: Option<(f32, Plan)> = None;
         for columns in 1..=count.min(24) {
             // Rows that begin with something else than those above them are hard to read.
-            let is_even = columns == group || columns % group == 0 && count % columns == 0;
+            let is_even = columns == 1
+                || columns == group
+                || columns.is_multiple_of(group) && count.is_multiple_of(columns);
             let likes = match (is_even, count % columns) {
                 (true, _) => 1.0,
                 (false, 0) => 0.9,

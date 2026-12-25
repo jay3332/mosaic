@@ -418,7 +418,7 @@ impl Target {
     }
 
     /// Every view that could be meant.
-    fn all(&self, scene: &Scene) -> Vec<NodeId> {
+    pub(super) fn all(&self, scene: &Scene) -> Vec<NodeId> {
         match self {
             Self::Id(id) => testing::by_id(scene, id).into_iter().collect(),
             Self::Nth(target, nth) => target

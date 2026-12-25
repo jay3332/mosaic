@@ -8,7 +8,7 @@ use mosaic_ir::{CellId, CompId, Program, TyId};
 use mosaic_paint::{Pixmap, Renderer, png};
 use mosaic_scene::{Called, Checks, Host, Input, Line, NodeId, Problem, Scene, Size};
 
-use super::action::Action;
+use super::action::{Action, Target};
 use super::outside::{Player, Recorder};
 use super::recording::{Recording, Step};
 use super::sample::sample;
@@ -330,6 +330,15 @@ impl Session {
         self.resize_now(size);
     }
 
+    /// Changes how many device pixels there are for each px. A [recording](Self::recording) keeps the number of the start.
+    pub fn rescale(&mut self, scale: f32) {
+        if self.setup.scale != scale {
+            self.setup.scale = scale;
+            self.fit();
+            let _ = self.runtime.settle_now();
+        }
+    }
+
     pub(super) fn resize_now(&mut self, size: Size) {
         self.setup.size = size;
         self.fit();
@@ -478,7 +487,7 @@ impl Session {
     }
 
     /// When code of the program goes on by itself. Unlike [`next`](Self::next) this isn't about what only moves on the screen.
-    pub(crate) fn next_code(&self) -> Option<f64> {
+    pub fn next_code(&self) -> Option<f64> {
         self.runtime.next_code_at()
     }
 
@@ -525,6 +534,11 @@ impl Session {
     /// outermost to the innermost.
     pub fn lines(&self, name: &mut dyn FnMut(&[CompId]) -> Option<Called>) -> Vec<Line> {
         self.runtime.lines_of(self.window, name)
+    }
+
+    /// Every view that a target could mean, in the order of the screen. An action needs exactly one.
+    pub fn find(&mut self, target: &Target) -> Vec<NodeId> {
+        target.all(self.scene())
     }
 
     /// What assistive technology sees. [`show_items`](super::show_items) makes text of it.
