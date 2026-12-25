@@ -17,10 +17,10 @@ pub(super) struct Views<'a> {
 }
 
 impl<'a> Views<'a> {
-    pub fn of(session: &Session, origin: Origin<'a>) -> Self {
+    pub fn of(session: &mut Session, origin: Origin<'a>) -> Self {
         // Its name is above the tree already.
         let shown = session.component().filter(|_| origin.looked_at.is_some());
-        let program = session.program();
+        let program = session.program().clone();
         let lines = session.lines(&mut |comps| {
             let comps = comps.iter().filter(|comp| Some(**comp) != shown);
             let comps = comps

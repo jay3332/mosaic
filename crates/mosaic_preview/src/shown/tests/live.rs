@@ -6,7 +6,7 @@ use std::thread;
 use std::time::Instant;
 
 use mosaic_live::{Act, Connection, Look, Lost, Named, Program, Question};
-use mosaic_tools::stage::{Attempt, Seen, Shots, States, Steps};
+use mosaic_tools::stage::{Attempt, Extent, Play, Seen, Shots, Stage, States, Steps};
 use mosaic_tools::{Answer, Style};
 
 use super::*;
@@ -105,13 +105,15 @@ impl Open {
 
     /// What `mosaic try` says about these actions.
     fn tried(&mut self, actions: &str) -> String {
-        self.with_tool(|program| {
-            let steps = Steps::read(actions).expect("they are actions");
-            let mut attempt = Attempt::running(program, None).expect("it answers");
-            attempt.act_all(&steps, true);
-            text(&attempt.end())
-        })
+        self.with_tool(|program| tried(program, actions))
     }
+}
+
+fn tried(program: impl Program, actions: &str) -> String {
+    let steps = Steps::read(actions).expect("they are actions");
+    let mut attempt = Attempt::running(program, None).expect("it answers");
+    attempt.act_all(&steps, true);
+    text(&attempt.end())
 }
 
 fn text(answer: &dyn Answer) -> String {
@@ -173,6 +175,52 @@ fn the_window_shows_what_a_tool_did() {
     });
     // As many pixels as the window has, and the same ones.
     assert!(picture == open.screen.pixels);
+}
+
+/// On a stage nothing moves, so an answer that has something of a motion in it is another one than there.
+#[test]
+fn what_moves_is_told_where_it_comes_to_rest() {
+    let folder = Folder::new(
+        "moves",
+        "export component App {
+  state is_open = false
+  state count = 0
+  Column(gap: 8px, pad: 8px) {
+    Button(\"Open\", on click => is_open = true)
+    Button(\"Add\", on click => count += 1)
+    Button(\"Take away\", disabled: count == 0, on click => count -= 1)
+    for i in 0..<count key i {
+      Box(width: 40px, height: if count == 1 { 10px } else { 30px }, animate: motion.settle, enter: .slide_up, exit: .fade)
+    }
+    if is_open {
+      Dialog(\"Really?\", on close => is_open = false) { Button(\"Yes\", on click => is_open = false) }
+    }
+  }
+}
+",
+    );
+    let actions = "click button \"Add\"; click button \"Add\"; click button \"Open\"; click button \"Yes\"; \
+                   click button \"Take away\"; click button \"Take away\"";
+    let (workspace, subject) = stage::open(folder.0.to_str()).unwrap();
+    let around = Surroundings {
+        size: Some(Extent {
+            width: 600.0,
+            height: Some(400.0),
+        }),
+        ..Surroundings::default()
+    };
+    let play = Play::new(&workspace, &subject, &around).expect("it can be shown");
+    let expected = tried(Stage::of(play).expect("it starts"), actions);
+    let mut open = Open::new(&folder);
+    assert_eq!(open.tried(actions), expected);
+    let picture = open.with_tool(|mut program| {
+        let act = Steps::read("click button \"Open\"").expect("it is an action");
+        let mut attempt = Attempt::running(&mut program, None).expect("it answers");
+        attempt.act_all(&act, false);
+        attempt.picture(Some(2.0)).expect("it answers").pixels
+    });
+    open.screen.pass(1000.0);
+    assert!(picture == open.screen.pixels, "a picture shows it, too");
 }
 
 #[test]
