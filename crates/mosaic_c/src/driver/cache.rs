@@ -7,10 +7,12 @@ use std::time::{Duration, SystemTime};
 use super::error::Error;
 use super::hash::Hash;
 
-/// More files than this are looked through for old ones.
-const MANY: usize = 4000;
 /// What nobody used for so long is removed.
 const OLD: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+/// What was used only just now may belong to a build that goes on.
+const FRESH: Duration = Duration::from_secs(10 * 60);
+/// How many bytes the files may have together. The programs are most of it: one for each change of the source.
+const MOST: u64 = 1 << 30;
 
 pub(super) struct Cache {
     folder: PathBuf,
@@ -38,30 +40,39 @@ impl Cache {
         ))
     }
 
-    /// Removes files that weren't used for a long time, when there are many.
+    /// Removes what nobody used for a long time, and when the rest is too large, what wasn't used for the longest time.
     pub(super) fn clean(&self) {
+        self.clean_to(MOST, FRESH);
+    }
+
+    fn clean_to(&self, most: u64, fresh: Duration) {
         let Ok(files) = std::fs::read_dir(&self.folder) else {
             return;
         };
-        let files: Vec<_> = files.flatten().collect();
-        if files.len() < MANY {
-            return;
-        }
-        for file in files {
-            let age = file
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| SystemTime::now().duration_since(t).ok());
-            if age.is_none_or(|age| age <= OLD) {
-                continue;
+        let now = SystemTime::now();
+        let mut all: Vec<(Duration, u64, PathBuf)> = files
+            .flatten()
+            .filter_map(|file| {
+                let data = file.metadata().ok()?;
+                let age = now
+                    .duration_since(data.modified().ok()?)
+                    .unwrap_or_default();
+                Some((age, data.len(), file.path()))
+            })
+            .collect();
+        all.sort_by_key(|(age, ..)| std::cmp::Reverse(*age));
+        let mut size: u64 = all.iter().map(|(_, size, _)| size).sum();
+        for (age, bytes, path) in all {
+            if age <= OLD && (size <= most || age <= fresh) {
+                break;
             }
-            let path = file.path();
-            if path.is_file() {
-                _ = std::fs::remove_file(path);
-            } else if path.extension().is_some_and(|suffix| suffix == "rust") {
-                _ = std::fs::remove_dir_all(path);
-            }
+            let is_gone = if path.is_file() {
+                std::fs::remove_file(&path).is_ok()
+            } else {
+                path.extension().is_some_and(|suffix| suffix == "rust")
+                    && std::fs::remove_dir_all(&path).is_ok()
+            };
+            size -= if is_gone { bytes } else { 0 };
         }
     }
 }
@@ -125,6 +136,36 @@ pub(super) fn is_current(object: &Path, needed: &Path, source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_not_used_for_the_longest_time_goes_first() {
+        let folder = std::env::temp_dir().join(format!("mosaic_c_clean_{}", std::process::id()));
+        let cache = Cache::open(&folder).unwrap();
+        let ages = [("a", 1), ("b", 60), ("c", 30), ("d", 40 * 24 * 60)];
+        let write = || {
+            for (name, minutes) in ages {
+                std::fs::write(folder.join(name), [0; 1000]).unwrap();
+                let file = std::fs::File::options()
+                    .append(true)
+                    .open(folder.join(name))
+                    .unwrap();
+                file.set_modified(SystemTime::now() - Duration::from_secs(60 * minutes))
+                    .unwrap();
+            }
+        };
+        let left = |most| {
+            write();
+            cache.clean_to(most, FRESH);
+            ages.map(|(name, _)| name)
+                .into_iter()
+                .filter(|name| folder.join(name).exists())
+                .collect::<String>()
+        };
+        assert_eq!(left(10_000), "abc");
+        assert_eq!(left(2500), "ac");
+        assert_eq!(left(0), "a");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn a_changed_header_is_noticed() {

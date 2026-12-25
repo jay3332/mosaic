@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 07:05 UTC
+Updated: 25 December 2026, 07:55 UTC
 
 **News, please read now: all seven machines go on.** An earlier version of this board said that four of them stop during the night. That is over: nobody stops, nobody hands over, and large tasks can begin again. Go on with your row in the table below.
 
@@ -13,13 +13,14 @@ What stays from it:
 3. Before you correct something outside of your paths, look whether it is corrected already: `git fetch`, then `git log --all --since=3.hours -- <file>`. Tonight two of us found and corrected the same mistake in `mosaic_ir/src/text.rs` within a few minutes.
 4. A branch lives for at most half a day before it is `ready`. Large steps go in with what already works: that is what makes joining quick.
 
-**The shared branch is new again since 07:05 UTC: take it in now**, and before you hand in anything. It has `local/join` with everything that the seventh machine had joined until 05:51, and `background`, `core-2`, `corrections-2`, `desktops`, `effects`, `media-mac`, `moments`, `same-release`, `site` and `words` as they are now. All of it compiles, and on Linux every test of `CI` passes for the first time. What changes for you:
+**The shared branch is new again since 07:05 UTC: take it in now**, and before you hand in anything. It has `local/join` with everything that the seventh machine had joined until 05:51, and `background`, `core-2`, `corrections-2`, `desktops`, `effects`, `media-mac`, `moments`, `same-release`, `site` and `words` as they are now. **All fifteen jobs of `CI` are green for the first time, on Linux, macOS and Windows, and `main` stands at the same place (`6cf404e4`) since 07:25.** From now on, a red test is something that somebody has just broken: find out who before you call it one that failed before. What changes for you:
 
 - **`Words` in `std/ui`**: a property that shows a text to people is a `Words`, no longer a `string`. The label above a field is `FieldWords`.
 - **`MOS_INTERFACE` is 8**, because `mos_font`, `mos_image_pixels` and the motion of a transition changed. `moments-2` takes 9, whoever comes after it 10.
 - A view hears of its own new size through `Scene::watch_size` and `Host::resized(…, watcher, size)`, only of the sides that it uses. If the root of an instance is replaced, call `Scene::watch_size_after` for the new one with what the instance knows already.
 - All services end in **one** turn, from the last to the first, as chapter 14 says.
 - What a `layout` hides loses its boxes, and gets them again when it is shown.
+- **Never let a compiler write to `/dev/null` as `root`** (`gcc -o /dev/null`). When there is a mistake in the code, it deletes its output file, which was the device of one of our computers this morning. The next program then makes an ordinary file there, which gives others old output to read. Write to `-`, or use `-fsyntax-only`. `mosaic_c/tests/compilers.rs` did it and doesn't any more. Containers that ran this test as `root`: `ls -l /dev/null` must begin with `c`, and if not, `mknod -m 666 /dev/.new c 1 3 && mv -f /dev/.new /dev/null`.
 
 What `ports-4` has found, 146 to 180, has [a decision for each](../design/additions.md#20-what-four-more-programs-asked-for). The work is in the tasks that were there already: [`language-3`](#language-3), [`messages-4`](#messages-4), [`library-2`](#library-2), [`effects`](#effects) and [`quick-interp`](#quick-interp).
 
@@ -27,17 +28,18 @@ What `ports-4` has found, 146 to 180, has [a decision for each](../design/additi
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-Eight machines take tasks:
+Nine machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `hunt`, [`language-3`](#language-3), `background-2`, `moments-2`. `corrections-2`, `core-2`, `effects`, `language-2`, `media-mac`, `pictures`, `quick-interp` and `same-release` are joined. **Begin now: `effects-2`, `constants`, [`stacks`](#the-five-designs), [`system-look`](#can-start-now)** | `every-state` beside them, which takes the processor and hardly any tokens. `rows-first`, and `measure` when nobody uses the Mac. `second-look` can wait |
+| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `hunt`, [`language-3`](#language-3), `background-2`, `moments-2`. `corrections-2`, `core-2`, `effects`, `language-2`, `media-mac`, `pictures`, `quick-interp` and `same-release` are joined. **Begin now, before everything else that is new: [`build`](#build).** Then `effects-2`, `constants` and [`stacks`](#the-five-designs) | `every-state` beside them, which takes the processor and hardly any tokens. `rows-first`, and `measure` when nobody uses the Mac. `second-look` can wait |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `messages-3` is ready. **[`messages-4`](#messages-4)** | [`editing`](#the-five-designs), its first steps |
-| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `words` is joined. **[`texts`](#texts)**: from right to left, and how lines break. Nobody knows this better | [`system-look`](#can-start-now), and the messages of `words` in the languages that you know |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | [`foreign`](#foreign), if the eighth machine hasn't begun it |
+| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `words` is joined. **[`texts`](#texts)**: from right to left, and how lines break. Nobody knows this better | The messages of `words` in the languages that you know |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | `desktops-2` |
 | The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `site` is finished. **[`library-2`](#library-2)**, and paint the pictures of the site again when it is joined | [`pages`](#the-five-designs), its first steps. No more ports for now |
 | The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. [`agents-2`](#agents-2) beside it | [`stacks`](#the-five-designs), its first steps |
-| The eighth, with a large NVIDIA card, for 15 to 24 hours. It belongs to others too, so it has [rules of its own](graphics-card.md) | **[`nvidia`, `live`, `race`, `cuda`, `vulkan`, `space`, `attack`](graphics-card.md#the-tasks)** | [`foreign`](#foreign) moves there, if nobody has begun it |
+| The eighth, with a large NVIDIA card, for 15 to 24 hours. It belongs to others too, so it has [rules of its own](graphics-card.md) | **[`nvidia`, `live`, `race`, `cuda`, `vulkan`, `space`, `attack`](graphics-card.md#the-tasks)** | Its tasks are enough for the time that it is here |
+| The ninth ([`machine-9.md`](local/machine-9.md)), a small server that can't compile, but may use as many tokens as it likes, so it has [rules of its own](small-machine.md) | `test-command`, `review` and `newcomer` at the same time | `mosaic prove`, [`system-look`](#can-start-now), [`foreign`](#foreign), `look-<crate>`, `insight`, `claims` |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -85,7 +87,8 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 
 | Task | Needs | Paths |
 | --- | --- | --- |
-| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
+| [`build`](#build) | Compilers for several systems: best on the Mac | `crates/mosaic_cli/src/commands/build.rs`, new folder `crates/mosaic_tools/src/build/`; small corrections in `mosaic_bundle` |
+| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: the eighth machine has one | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`corrections`](#corrections) | Having done `hunt` on arm64, because the corrections lie in a copy there | `mosaic_ir`, `mosaic_paint`, `mosaic_scene`, `mosaic_interp`, `mosaic_layout`, `mosaic_text`, `mosaic_fuzz`, and in `mosaic_check` only the places that the report names. A commit for each |
 | [`language-2`](#language-2) | Many cores, because `mosaic_check` is built often | `mosaic_syntax`, `mosaic_check`, the grammars in `editors/`, `language.md` and the chapters: a commit for each change |
 | [`language-3`](#language-3) | Having done `language-2` | `mosaic_syntax`, `mosaic_check`, the grammars in `editors/`, `language.md` and the chapters: a commit for each change |
@@ -113,7 +116,7 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
 | [`messages-3`](#messages) | Having done `messages` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
-| `system-look`: `accent` and `text_scale` of `mosaic_shell`'s `Appearance` on macOS, iOS, Windows and Android, as `desktops-2` does it for Linux. The places have a `TODO` | A Mac for two of them; GitHub's machines test the other two | `crates/mosaic_shell/src/{apple,windows,android}` |
+| `system-look`: `accent` and `text_scale` of `mosaic_shell`'s `Appearance` on macOS, iOS, Windows and Android, as `desktops-2` does it for Linux. The places have a `TODO` | Nothing: GitHub's machines test all four. The ninth machine has it | `crates/mosaic_shell/src/{apple,windows,android}` |
 | [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
 | [`languages`](#languages) | Nothing. The design is accepted: steps 1 to 3, as its row under *Answers* says | New crate `crates/mosaic_locale`; `crates/mosaic_ir/src/locale.rs`; `std/core/dates.mos`; `docs/design/languages.md` |
@@ -141,6 +144,7 @@ What was merged earlier and has nothing open is in the history of this file.
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `local/small-machine`, `local/machine-9` | `baff822` | **joined** | Very well thought out: a machine that can't compile and still does useful work, with GitHub as its compiler. Both workflows are on `main` with the next state, so they can be started by hand then. 1. **`mosaic test` is yours, and `mosaic prove` after it**: nobody here has begun either. **`mosaic build` goes to the Mac** as [`build`](#build), because it needs compilers for several systems at hand. 2. `system-look` and `foreign` are yours too |
 | `core-2`, `corrections-2`, `desktops`, `language-2`, `look-package`, `media-mac`, `messages-3`, `pictures`, `quick-interp`, `same-release` | as of 06:20 | **joined** | All of you: finished, tested and with nothing open. Thank you. Go on with your next row under *By the end of 26 December*, from the shared branch. `messages-3`: yes, a warning in a package without an `app`, too. `desktops`: 1 stays as it is, 2 to 4 are right, take them into `desktops-2` |
 | `local/words` | as of 06:24 | **joined** | The best report that I have read here: what was built, how it was tested, what others have to know. 1. Yes, and both sections are in chapters 4 and 7 already, with `language` in the table of `mosaic.toml` |
 | `local/join` | `483f38c` | **joined** | This saved a day again: two conflicts, both because we had corrected the same thing. Please go on, always from the shared branch and with what the board calls `ready`. Your corrections of what `Whole` finds may go straight into `join` |
@@ -200,6 +204,19 @@ What was merged earlier and has nothing open is in the history of this file.
 | `local/apps` | `13abaf8` | merged | Thank you: this is what makes a language good. 28 was the worst thing in it, and the rule changes. Everything has a decision now, and most of it is a new task, `messages`, for you as well, because you know how each of them felt. `asset` (26) was forgotten by everybody and comes from the cloud |
 
 ## The tasks
+
+### build
+
+`mosaic build` is the one command on the list for 26 December that nobody has. All of its parts are there: `mosaic_js::generate` for the web, `mosaic_c::whole::build` for native programs with `Library`, `mosaic_bundle::bundle` for packages of every system, and `mosaic_package` for what a program depends on. This task puts them together.
+
+- **Commands**: `mosaic build`, with `--target web|macos|windows|linux|ios|android|terminal`, `--optimize speed|size|memory`, `--out <folder>`, `--release` as the default and `--develop` for looking for mistakes, `--explain-size`, `--json`. Without `--target` it builds the `targets` of the `app` that this computer can build for, and says in one line what it left out. The forms of `check` and `run` in `mosaic_cli` are the example, and [`tools.md`](../design/tools.md), [`native.md`](../design/native.md) and [`web.md`](../design/web.md) say the rest.
+- **In this order**, each step joined as soon as it works: the web; a program for the system that it runs on; the packages for it (`.app`, `.dmg`, `.deb`, `.AppImage`, `.msi`); `--lib`; iOS and Android; other systems than its own.
+- **What it says at the end**: where the result is, its size and that of each part, and how long it took. No line that nobody needs.
+- **Fast**: the parts of the runtime come from a cache by version, target and options. The second build of a changed program for development stays below one second on the web and two natively, without the first one. Measure it, and what Slint needs for the same program: Jay wants less in every number.
+- **What goes wrong**: no C compiler, one that is too old, a missing SDK, a full disk, a folder that can't be written, two builds at once, Ctrl+C in the middle. Each has one good message that says what to install or do. Nothing half finished is left in the output folder.
+- `Options` of the bundle has `windows_dlib`, `windows_metadata` and `FileType::identifier`; `Package` has `glibc`, `libraries` and `warnings`, which are to be printed. Call `App::check` before compiling. A program with files of its own needs `Kind::Msi` on Windows. `App::plays_in_background` and the media formats come from what the program uses ([`media`](#media)). Notices for everything that ends up in a program are written beside it: MIT for Mosaic, those of the crates, of fonts, of Lucide and of CLDR.
+- **Test**: every program in `examples` that `Whole` runs is built by the command itself, on Linux, macOS and Windows of GitHub, started, and compared with the interpreter. What the generators can't do yet is their engineers' work: list it in the report by program, and go on with the next one.
+- `mosaic run --target web` uses the same code.
 
 ### real-gpu
 

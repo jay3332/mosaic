@@ -1,6 +1,6 @@
 // Nodes and blocks: templates, `if`, `match`, `for`, slots.
 import { owner, adopt, kill, flag, now, upTo, top, turn, VIEWS } from './tree.js';
-import { leave, stages, beforeChange, enter, freshNodes } from './motion.js';
+import { lastExit, leave, stages, beforeChange, enter, freshNodes } from './motion.js';
 
 /** Gives a function that makes the node in `html`, or with `many` a fragment with all of them. */
 export const template = (html, many) => {
@@ -83,6 +83,7 @@ export const removeNodes = b => {
 };
 /** Removes a block: effects first, then its nodes, which may stay a while for an exit transition. */
 export const drop = b => {
+  lastExit(b);                                                 //?EXIT
   kill(b);
   if (leave(b)) return;                                        //?EXIT
   removeNodes(b);

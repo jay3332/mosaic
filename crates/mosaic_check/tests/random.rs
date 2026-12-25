@@ -1,6 +1,7 @@
 //! Changes programs at random: whatever stands in a file, the checker finds an answer, with places that exist.
 //!
-//! `ROUNDS=100000 SEED=7 cargo test -p mosaic_check --test random` looks further.
+//! `ROUNDS=100000 SEED=7 cargo test -p mosaic_check --test random` looks further. With `LAST=folder`, each thread writes the
+//! program there that it looks at, which shows the one that ends the whole process.
 
 mod common;
 
@@ -95,6 +96,7 @@ fn changed(text: &str, all: &[&str], dice: &mut Dice) -> String {
 fn nothing_makes_it_fail() {
     let rounds = number("ROUNDS", 600);
     let seed = number("SEED", 1);
+    let last = std::env::var_os("LAST").map(std::path::PathBuf::from);
     let texts = texts();
     let all: Vec<&str> = texts
         .iter()
@@ -106,13 +108,16 @@ fn nothing_makes_it_fail() {
     std::panic::set_hook(Box::new(|_| {}));
     std::thread::scope(|scope| {
         for thread in 0..threads {
-            let (texts, all, failed) = (&texts, &all, &failed);
+            let (texts, all, failed, last) = (&texts, &all, &failed, &last);
             scope.spawn(move || {
                 for round in (thread..rounds).step_by(threads as usize) {
                     let mut dice = Dice::new(seed << 32 | round);
                     let text = &texts[dice.below(texts.len())];
                     let text = changed(text, all, &mut dice);
                     let whole = round % 8 == 0;
+                    if let Some(folder) = last {
+                        let _ = std::fs::write(folder.join(format!("{thread}.mos")), &text);
+                    }
                     let examine = || examine(&text, whole);
                     let result = std::panic::catch_unwind(AssertUnwindSafe(examine));
                     let problem = match result {

@@ -21,6 +21,7 @@ const TEXTS: [PropId; 4] = [
 
 const HELP: &str = "\
 tree                    writes the views with their texts and places; tree seen only those in the window
+dump                    writes what the scene knows about each view, as the tools of the interpreter do
 click WHERE             WHERE is #id, or a text, label or value, 2.TEXT for the second one that has it, or 40,260 in px
 press WHERE             only the first half of a click; release WHERE is the second
 hover WHERE
@@ -66,6 +67,7 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
             "" | "seen" => at_work(0, |scene| print!("{}", tree(scene, rest == "seen"))),
             _ => return Err("tree, or tree seen".to_owned()),
         },
+        "dump" => at_work(0, |scene| print!("{}", scene.dump(scene.root()))),
         "click" => {
             pointer(window, rest, PointerAction::Down)?;
             pointer(window, rest, PointerAction::Up)?;

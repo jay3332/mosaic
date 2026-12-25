@@ -13,19 +13,15 @@ use super::emulator::Emulator;
 /// Where cargo puts the examples. It makes them for `cargo test`, but not for `cargo test --test terminal`.
 pub fn example(name: &str) -> PathBuf {
     let own = std::env::current_exe().unwrap();
-    let path = own
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples")
-        .join(name);
-    assert!(
-        path.exists(),
-        "first run `cargo build -p mosaic_tui --examples`"
-    );
-    path
+    // This test is in `deps`, or deeper in `build` with a newer cargo.
+    own.ancestors()
+        .map(|folder| folder.join("examples").join(name))
+        .find(|path| path.exists())
+        .expect("first run `cargo build -p mosaic_tui --examples`")
 }
+
+/// What is in the terminal before the program starts.
+pub const PROMPT: &str = "$ ls\na  b  c\n$ program";
 
 /// A running program.
 pub struct Session {
@@ -140,7 +136,8 @@ impl Session {
         let mut terminal = Emulator::new(columns.into(), rows.into());
         terminal.title = "sh".into();
         // What was there before.
-        terminal.feed(b"$ ls\r\na  b  c\r\n$ program\r\n");
+        terminal.feed(PROMPT.replace('\n', "\r\n").as_bytes());
+        terminal.feed(b"\r\n");
         let child = command.spawn().unwrap();
         Self {
             child,

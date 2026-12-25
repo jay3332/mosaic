@@ -73,8 +73,6 @@ Never run: Visual Studio's compiler, macOS, Windows. No program in Mosaic has ca
 
 **For `architecture.md`**: `mosaic_bind` | Declarations for C headers and npm packages | base, syntax
 
-**The checker**, changed here in a small commit: `((string) -> void)? = none` was refused for JavaScript as "a function can only be given as an argument", although it is one. `mosaic_js` has a program with it, `tests/programs/foreign.mos`. The change is in `src/externs/border.rs`, with a case in `extern.txt`.
-
 What the specification, chapter 18, makes impossible or awkward. Nothing of this was changed:
 
 1. **Bytes can't come from C.** `gzread`, `compress`, `sqlite3_column_blob`: nothing can say "memory of this size, which the function fills", or "a pointer and a count as the result". This is what is missing most.
