@@ -445,7 +445,6 @@ impl Maker<'_> {
             blocks,
             implements: None,
             specs: Vec::new(),
-            page: Vec::new(),
             pixel: None,
             uses_size: None,
             span: new.span,

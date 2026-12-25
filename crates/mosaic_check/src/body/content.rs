@@ -117,7 +117,10 @@ impl<'a> Body<'_, 'a> {
         if more > 0
             && let Some(last) = problems.last_mut()
         {
-            last.notes.push(format!("there are {more} more in this file"));
+            last.notes.push(match more {
+                1 => "there is one more in this file".into(),
+                _ => format!("there are {more} more in this file"),
+            });
         }
         let read_as = format!("read as a `{}` here", self.show(ty));
         for problem in problems {

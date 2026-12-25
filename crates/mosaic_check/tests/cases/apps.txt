@@ -539,6 +539,17 @@ const f: string = asset.bytes("form.pdf")
 func size() -> int = form.count + same.count
 // file: form.pdf
 // file: texts/terms.md
+>> asset.missing 3:23 `"from.pdf"`: the package has no file `from.pdf`
+>>   fix (likely): write `form.pdf`: 3:23 `"from.pdf"` -> `"form.pdf"`
+>> asset.missing 4:23 `"texts"`: `texts` is a folder, and not a file
+>>   note: `asset.names("texts")` are the files in it
+>> asset.missing 5:23 `"https://example.com/form.pdf"`: an asset is a file of the package, and this is an address
+>>   note: `http.get(…)` loads something from the web
+>> asset.constant 6:45 `path`: the path of a file is written out, as in `asset.bytes("form.pdf")`
+>>   note: the file is read while compiling, so its path must be known then
+>> asset.constant 7:11 `asset.bytes`: the path of a file is written out, as in `asset.bytes("form.pdf")`
+>>   note: the file is read while compiling, so its path must be known then
+>> type.mismatch 8:19 `asset.bytes("form.pdf")`: this is a `List<uint8>`, and a `string` is expected
 
 ## paths that are computed
 // file: main.mos
@@ -552,6 +563,7 @@ const f = ["texts"].map(asset.names)
 const g = ["logo.png"].map(asset)
 const h = asset.text()
 const i = asset.text(3)
+// file: 3
 // file: texts/terms.md
 // file: logo.png
 >> asset.constant 2:22 `"texts/$name.md"`: the path of a text is written out, as in `asset.text("notes.md")`
