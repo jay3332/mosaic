@@ -2,11 +2,14 @@
 
 /// One month, for choosing a day. Its title leads to other months and years.
 export component Calendar {
+  /// What the day is for, for screen readers.
   property label: Words = "Date"
+  /// The chosen day, or `none`.
   property value: Date?
   /// Days before and after these can't be chosen. Where all of them are long ago or go back many years,
   /// as with a date of birth, it begins with the years as long as there is no value.
   property earliest: Date? = none
+  /// The last day that can be chosen.
   property latest: Date? = none
   /// The day in the first column. Without it, the one that weeks begin with in the `locale` around the calendar.
   property week_starts: Weekday? = none
@@ -14,6 +17,7 @@ export component Calendar {
   property marked: (Date) -> bool = _ => false
   /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
   property allowed: (Date) -> bool = _ => true
+  /// A day was chosen. `value: bind day` stores it.
   event change(value: Date)
 
   MonthView(
@@ -512,10 +516,13 @@ component Shown {
 
 /// A date, chosen from a calendar that opens. With `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
 export component DateField {
+  /// What the day is for, above the field.
   property label: Words
+  /// The chosen day, or `none`.
   property value: Date?
   /// As in a `Calendar`. With both of them a date of birth begins with the years.
   property earliest: Date? = none
+  /// The last day that can be chosen.
   property latest: Date? = none
   /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
   property allowed: (Date) -> bool = _ => true
@@ -523,11 +530,15 @@ export component DateField {
   property week_starts: Weekday? = none
   /// Takes the date away. With it, there is a button for that below the calendar: `clear: () => due = none`.
   property clear: (() -> void)? = none
+  /// Shown while there is no value.
   property placeholder: Words = "Choose"
+  /// A line of help below it.
   property hint: Words = ""
+  /// What is wrong with the value; empty when it is fine. It replaces the hint.
   property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
+  /// A day was chosen. `value: bind day` stores it.
   event change(value: Date)
   consume focus
   state open = false
@@ -593,20 +604,27 @@ export component DateField {
 /// A time of day, chosen from hours and minutes that open. The `locale` around it says whether a day has 24 hours or twice 12. With
 /// `hide_label` it is only as wide as it has to be.
 export component TimeField {
+  /// What the time is for, above the field.
   property label: Words
+  /// The chosen time, or `none`.
   property value: Time?
   /// Times before and after these can't be chosen.
   property earliest: Time? = none
+  /// The last time that can be chosen.
   property latest: Time? = none
   /// How far the minutes to choose from are apart.
   property step: Duration = 5min
   /// Takes the time away. With it, there is a button for that below the times: `clear: () => reminder = none`.
   property clear: (() -> void)? = none
+  /// Shown while there is no value.
   property placeholder: Words = "Choose"
+  /// A line of help below it.
   property hint: Words = ""
+  /// What is wrong with the value; empty when it is fine. It replaces the hint.
   property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
+  /// A time was chosen. `value: bind time` stores it.
   event change(value: Time)
   consume focus
   state open = false

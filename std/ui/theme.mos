@@ -8,6 +8,7 @@
 //!
 //! Any hue gives readable text in light and dark. Single tokens can still be replaced, and whatever is made from them follows.
 
+/// The standard theme. Every other theme begins with it, and replaces only what it names.
 export theme Base {
   /// What everything else is made from.
   look {
@@ -61,40 +62,55 @@ export theme Base {
 
     /// The main action, and what is switched on. Without `vividness` it is close to the text, since a middle gray looks disabled.
     accent: Color = if look.dark { tone(plain(0.55, 0.93), 0.18) } else { tone(plain(0.545, 0.25), 0.19) }
+    /// Text and icons on `accent`.
     on_accent: Color = color.accent.readable()
     /// `accent` under the pointer. Darker in both forms, so that the text on it stays as it is.
     accent_strong: Color = color.accent.darker(0.05)
+    /// Text and icons on `accent_strong`.
     on_accent_strong: Color = color.accent_strong.readable()
     /// A quiet background in the accent's hue.
     accent_soft: Color = soft(look.accent_hue, vividness: look.vividness)
+    /// Text and icons on `accent_soft`.
     on_accent_soft: Color = on_soft(look.accent_hue, vividness: look.vividness)
 
     /// The chosen one of a few things next to each other, in a well of `fill`.
     chosen: Color = if look.dark { neutral(0.38, 0.014) } else { color.surface_raised }
+    /// Text and icons on `chosen`.
     on_chosen: Color = color.text
 
     /// Destroying things, and failures.
     danger: Color = oklch(0.55, 0.20, 27.0)
+    /// Text and icons on `danger`.
     on_danger: Color = color.danger.readable()
+    /// `danger` under the pointer.
     danger_strong: Color = color.danger.darker(0.05)
+    /// Text and icons on `danger_strong`.
     on_danger_strong: Color = color.danger_strong.readable()
+    /// A quiet background for what is wrong.
     danger_soft: Color = soft(27.0)
+    /// Text and icons on `danger_soft`.
     on_danger_soft: Color = on_soft(27.0)
     /// Problems in text on a surface.
     text_danger: Color = if look.dark { oklch(0.76, 0.13, 27.0) } else { oklch(0.50, 0.19, 27.0) }
 
     /// Things that went well.
     success: Color = if look.dark { oklch(0.70, 0.16, 152.0) } else { oklch(0.52, 0.14, 152.0) }
+    /// Text and icons on `success`.
     on_success: Color = color.success.readable()
+    /// A quiet background for good news.
     success_soft: Color = soft(152.0)
+    /// Text and icons on `success_soft`.
     on_success_soft: Color = on_soft(152.0)
     /// Good news in text on a surface.
     text_success: Color = if look.dark { oklch(0.78, 0.14, 152.0) } else { oklch(0.46, 0.12, 152.0) }
 
     /// Things to look at before they go wrong.
     warning: Color = if look.dark { oklch(0.82, 0.16, 80.0) } else { oklch(0.67, 0.16, 62.0) }
+    /// Text and icons on `warning`.
     on_warning: Color = color.warning.readable()
+    /// A quiet background for a warning.
     warning_soft: Color = soft(80.0)
+    /// Text and icons on `warning_soft`.
     on_warning_soft: Color = on_soft(80.0)
     /// Warnings in text on a surface.
     text_warning: Color = if look.dark { oklch(0.82, 0.13, 80.0) } else { oklch(0.48, 0.11, 70.0) }
@@ -114,10 +130,15 @@ export theme Base {
 
     /// Colors for kinds of data. The first is the accent. Neighbors differ for people who are color-blind too, whatever the accent is.
     data_1: Color = if look.dark { tone(0.68, 0.15) } else { tone(0.60, 0.17) }
+    /// The second kind of data. A chart takes them in this order.
     data_2: Color = data(1)
+    /// The third.
     data_3: Color = data(2)
+    /// The fourth.
     data_4: Color = data(3)
+    /// The fifth.
     data_5: Color = data(4)
+    /// The sixth.
     data_6: Color = data(5)
   }
 
@@ -135,12 +156,19 @@ export theme Base {
 
   /// Between and around things. Related things are close, and unrelated things are far.
   space {
+    /// Between a small title and the text below it.
     xxs: px = 2px
+    /// Between a large title and the text below it, and between small things.
     xs: px = 4px
+    /// Between an icon and its words, and between buttons that belong together.
     sm: px = 8px
+    /// Between the things in a card.
     md: px = room(12px)
+    /// Around what is in a card or a row, and between the things in a `Section`.
     lg: px = room(16px)
+    /// Around what is in a dialog, and between the parts of a page.
     xl: px = room(24px)
+    /// Above and below what is on a page, and around an `EmptyState`.
     xxl: px = room(32px)
     /// Above and below what is in a row of a list.
     row: px = space.md
@@ -152,8 +180,11 @@ export theme Base {
 
   /// Sizes of controls.
   control {
+    /// Height of a small `Button`, for tools and rows.
     small: px = max(room(28px), 24px)
+    /// Height of a `Button` and of a field.
     height: px = room(36px)
+    /// Height of a large `Button`, for fingers.
     large: px = room(44px)
     /// Width of a button that is only an icon.
     square: px = control.height
@@ -194,14 +225,20 @@ export theme Base {
     title: Font = Font(look.title_font, size: 28px, line: 34px, weight: 650, tracking: -0.5px)
     /// The largest words, once per page.
     display: Font = Font(look.title_font, size: 52px, line: 56px, weight: 680, tracking: -1.4px)
+    /// Programs, and what people type exactly.
     code: Font = Font(look.code_font, size: 13px, line: 20px, ligatures: false)
   }
 
   radius {
+    /// Small marks, such as a `Checkbox`.
     xs: px = 4px * look.roundness
+    /// Small buttons and tooltips.
     sm: px = 6px * look.roundness
+    /// Buttons, fields and rows.
     md: px = 8px * look.roundness
+    /// Cards, lists and menus.
     lg: px = 12px * look.roundness
+    /// Dialogs, and round ends, as of a `Badge`.
     xl: px = 18px * look.roundness
     /// Fully round ends.
     full: px = 999px
