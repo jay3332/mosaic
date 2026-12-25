@@ -404,6 +404,11 @@ impl Parser<'_> {
             // `Track?(id: 0)`
             return false;
         }
+        let spaced = first.span.start > self.tok.span.end;
+        if self.touching() && first.kind == (if spaced { T::Dot } else { T::LBracket }) {
+            // `a? .b`, whose line break the formatter has taken away, and `a?[0]`
+            return false;
+        }
         let operand = starts_operand(first.kind)
             && !matches!(
                 first.kind,

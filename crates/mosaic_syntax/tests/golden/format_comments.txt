@@ -383,3 +383,16 @@ import app.{B}
 import ui.{Text}
 
 component Page {}
+
+=== before a comma or a semicolon
+func total(prices: List<Price> /* without tax */, country: string? /* of the buyer */, discount: float) {
+  a() /* one */; b()
+  let x = 1 /* two */; let y = 2
+}
+---
+func total(prices: List<Price> /* without tax */, country: string? /* of the buyer */, discount: float) {
+  a() /* one */
+  b()
+  let x = 1 /* two */
+  let y = 2
+}
