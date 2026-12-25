@@ -1,9 +1,9 @@
 # Mistakes in shaders and in lists on the graphics card
 Taken over by the Mac, 2026-12-25 18:52 UTC
 
-Status: working
-Updated: 2026-12-25 16:13 UTC
-Paths: `crates/mosaic_shader`, `crates/mosaic_compute`, one helper in `crates/mosaic_ir/src/intrinsics.rs`, and one line in `crates/mosaic_interp/src/compile/call.rs`
+Status: ready
+Updated: 2026-12-25 19:51 UTC
+Paths: `crates/mosaic_shader`, `crates/mosaic_compute`, one helper in `crates/mosaic_ir/src/intrinsics.rs`, one line in `crates/mosaic_interp/src/compile/call.rs`, and two in `crates/mosaic_shader/tests/processor.rs`
 
 Somebody has read all of `mosaic_shader` and `mosaic_compute` line by line and reported 28 findings. This branch tries to refute each of them, shows those that are true with a test, and corrects them, serious ones first. Nobody used `mosaic_compute` in a program yet, so what is wrong there hasn't reached anybody.
 
@@ -25,7 +25,21 @@ The numbers are those of the report, in its order. 29 was found on the way.
 | 25 | How fast WebGL 2 answers was measured with timers, which browsers let wait, so cards looked slow | `8c56f921b` | `tests/page.mjs` |
 | 29 | Work that a card in a browser refused gave its number to the next work, which was forgotten with it | `43556d359` | `tests/page.mjs` |
 
-Written, but not compiled yet: 5, 7, 8, 17, 19, 20, 21, 22, 23, 24 and the documentation of 28.
+These are what was numbered 5, 7, 8, 17 and 19 to 24. The machine that wrote them never compiled them, and they are here in the order of the commits:
+
+| What was wrong, and who sees it | Correction | Test |
+| --- | --- | --- |
+| If the items of a list take much longer than those of the one before, the program waited for far too many of them at once | `c4465c3d5`, changed by the Mac: see below | `the_processor_is_never_busy_for_long`, `expensive_lists_are_cut_into_smaller_pieces` |
+| Kernels without a shader shared what was measured of any of them | `6fb3eae5f` | `kernels_without_a_shader_have_their_own_costs` |
+| A list or a job of another `Compute` gave wrong numbers, and waiting for a result a second time never ended | `12f71f4e3` | `lists_and_jobs_stay_with_their_compute`, `a_job_gives_its_result_once` |
+| What was measured with one card was kept for another one after a loss | `c61da9210` | `costs_belong_to_the_card_that_showed_them` |
+| A kernel that a card refuses got room for its result first, each time | `eefb13d88` | `a_kernel_that_was_refused_needs_no_room` |
+| The program ended if the system gave it no more threads | `9f30084ac` | `without_more_threads_one_does_everything` |
+| With OpenGL, errors of others counted as those of a kernel | `6a35ac8b8` | `errors_of_others`, only with EGL |
+
+**Changed on the Mac:**
+- The shared branch measures in another way since `nvidia-choice`: nothing is known after one measurement. The first item of a list and a few more now come before its pieces there, too. A call ends after 6 ms and one item, even if the kernel hasn't been measured twice.
+- A piece was only made smaller if its items took more than twice as long as was known. Up to that, a call took 11 ms instead of 6. Now it always follows them.
 
 Corrected already on other branches, so not here:
 
@@ -42,7 +56,20 @@ The commits from `ea9d88190` to `dd18e4fa0` have some lines of `tests/cases.mos`
 
 - `node crates/mosaic_compute/tests/page.mjs`: 7 of 7 right. With the `compute.js` of `dd9724077`, 7 of 7 fail.
 - In Chrome on an RTX PRO 6000 Blackwell Max-Q, with the state before: 56 of 60 results of own functions wrong in WebGL 2 and in WebGPU, and 60 of 60 with the greatest `float32` in WebGL 2.
-- Nothing in Rust has been compiled yet.
+
+On an Apple M1 Max, with the shared branch of 18:50 UTC:
+
+| | |
+| --- | --- |
+| `mosaic_compute`, tests of the crate itself | 56 of 57 pass |
+| `mosaic_compute`: `lists`, `page`, `whole`, `hlsl` | All pass, with Metal |
+| `mosaic_compute`: `functions`, `mosaic_shader`: `metal` and `opengl` (Apple's OpenGL) | 10 of 13 pass, and in each file the only function that is wrong is `constant_part` |
+| `mosaic_shader`: the crate itself, `check`, `validate` | All pass |
+| `mosaic_shader`: `processor`, which runs HLSL and CUDA as C++ | 4 of 7 pass |
+| `mosaic_ir`, and `pixels` of `mosaic_interp` | All pass |
+| `cargo check -p mosaic_compute` for Linux, Windows and WebAssembly | No errors and no warnings |
+
+What fails is under *For others*. `errors_of_others` needs EGL and didn't run here.
 
 ## Questions
 
@@ -50,4 +77,9 @@ None.
 
 ## For others
 
-Nothing yet.
+These are red here, and not because of this branch:
+
+- `a_card_that_does_many_items_at_once_gets_many` in `mosaic_compute` is red on the shared branch too, with the same numbers (GitHub, run 51832010467, *Vulkan*): a card without a clock gets 128 of 200,000 items, and the rest stays on the processor. For whoever has `nvidia-choice`.
+- `constant_part` in `cases.mos`, with Metal, OpenGL and HLSL: `float(part) - 0.1` gives 0 and not 1.49e-9. The last commit of `multiply-add` is about this, which comes next.
+- `rounds_far_beyond` in `kernels_for_cuda_do_the_same` and `kernels_in_hlsl_do_the_same`: the translation stops at another place than the interpreter, or doesn't stop. The same function is wrong in that run on GitHub. For whoever has `nvidia-rounds`.
+- `kernels_in_hlsl_do_the_same` didn't even compile on a Mac, where C++ has `trunc` and `floor` outside of `std`. That is corrected here, in the test alone.
