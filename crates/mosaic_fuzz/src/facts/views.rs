@@ -102,7 +102,7 @@ impl Writer {
                 ..Ways::NONE
             },
             4 => Ways {
-                disappearing: true,
+                during_updates: true,
                 ..Ways::NONE
             },
             _ => Ways::NONE,
@@ -122,18 +122,27 @@ impl Writer {
             }
             _ => {
                 let [good, bad] = [true, false].map(|fits| self.other_value(focus, fits));
-                let open = self.fresh("open");
-                state = format!("  state {open} = true\n");
-                let leaving = format!("if {open} {{ Text(\"\", on disappear => {{ {bad} }}) }}");
-                // What stands behind it is made after the handler, or is there already and has to follow another change.
-                if self.rng.chance(50) {
-                    format!(
-                        "{leaving} else {{ Need{ty}(it: {ask}) }}\n      Runs(on ready => {{ {open} = false }})"
-                    )
+                let need = format!("Need{ty}(it: {ask})");
+                let changes = match self.rng.below(3) {
+                    0 => format!("Text(\"\", on disappear => {{ {bad} }})"),
+                    1 => format!("Leaves(act: () => {{ {bad} }})"),
+                    _ => format!("Loads(on started => {{ {bad} }})"),
+                };
+                if changes.starts_with("Loads") {
+                    format!("{changes}\n      {need}")
                 } else {
-                    format!(
-                        "{leaving}\n      Need{ty}(it: {ask})\n      Runs(on ready => {{ {open} = false; {good} }})"
-                    )
+                    let open = self.fresh("open");
+                    state = format!("  state {open} = true\n");
+                    // What stands behind it is made after the change, or is there already and has to follow another one.
+                    if self.rng.chance(50) {
+                        format!(
+                            "if {open} {{ {changes} }} else {{ {need} }}\n      Runs(on ready => {{ {open} = false }})"
+                        )
+                    } else {
+                        format!(
+                            "if {open} {{ {changes} }}\n      {need}\n      Runs(on ready => {{ {open} = false; {good} }})"
+                        )
+                    }
                 }
             }
         };

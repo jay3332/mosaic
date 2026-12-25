@@ -348,6 +348,11 @@ type Never = int where self >= 5 && self <= 3
 func f(n: int) -> Never = Never.clamp(n)
 test "0" { let _ = f(4) }
 
+=== 4.11 clamps
+type High = char where self > '\u{D7FF}'
+func f(c: char) -> High = High.clamp(c)
+test "0" { let _ = f('a') }
+
 === - exits
 type Small = int where self < 10
 func leaving(it: Small) -> Transition = .fade
@@ -388,7 +393,7 @@ component App {
 }
 test "0" { (render App()).find(.button, "Refill").click() }
 
-=== - disappearing
+=== - during_updates
 type Small = int where self < 10
 component Few {
   property left: Small
@@ -407,7 +412,7 @@ component App {
 }
 test "0" { (render App()).find(.button, "Close").click() }
 
-=== - disappearing
+=== - during_updates
 type Small = int where self < 10
 component Few {
   property left: Small
@@ -424,3 +429,50 @@ component App {
   }
 }
 test "0" { (render App()).find(.button, "Close").click() }
+
+=== - during_updates
+type Small = int where self < 10
+component Few {
+  property left: Small
+  Text("$left")
+}
+component Leaves {
+  property act: () -> void
+  mount { defer act() }
+  Text("open")
+}
+component App {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open { Leaves(act: () => { left = 100 }) }
+      Few(left: left)
+    }
+    Button(on click => { is_open = false; left = 6 }) { "Close" }
+  }
+}
+test "0" { (render App()).find(.button, "Close").click() }
+
+=== - during_updates
+type Small = int where self < 10
+component Few {
+  property left: Small
+  Text("$left")
+}
+component Loads {
+  event started()
+  async computed size = load()
+  Text("loading")
+  async func load() -> int { started(); return 1 }
+}
+component App {
+  state left = 5
+  if left < 10 {
+    Column {
+      Loads(on started => { left = 100 })
+      Few(left: left)
+    }
+  }
+}
+test "0" { let _ = render App() }

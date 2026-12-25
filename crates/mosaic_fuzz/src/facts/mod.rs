@@ -115,8 +115,9 @@ ways! {
     exits,
     /// A handler changes a state and then reads a `let` of the view, which is evaluated only now.
     view_names,
-    /// The handler of `disappear` changes a state in the middle of an update, before what follows it in the same block.
-    disappearing,
+    /// While the views are updated, a state is changed before what follows in the same block: by the handler of `disappear`, by the
+    /// `defer` of a `mount`, or by an async function that starts then.
+    during_updates,
 }
 
 /// The program of a seed, with only these ways.

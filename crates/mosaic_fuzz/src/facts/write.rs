@@ -137,6 +137,14 @@ const SHARED: &[(&str, &str)] = &[
         "func ran(act: () -> void) -> int? needs { } { act(); return none }\n",
     ),
     (
+        "Leaves(",
+        "component Leaves {\n  property act: () -> void\n  mount { defer act() }\n  Text(\"\")\n}\n",
+    ),
+    (
+        "Loads(",
+        "component Loads {\n  event started()\n  async computed it = load()\n  async func load() -> int { started(); return 1 }\n  Text(\"\")\n}\n",
+    ),
+    (
         "Runs(",
         "component Runs {\n  event ready()\n  mount { ready() }\n  Text(\"\")\n}\n",
     ),
