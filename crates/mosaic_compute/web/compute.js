@@ -533,6 +533,10 @@ void main() {
 export function connect(only) {
   const compute = { imports: {}, memory: null, card: null };
   let state = NONE;
+  // Whether nothing was found, which nobody knows yet.
+  let hasFailed = false;
+  // Whether a `Compute` has the card. Only one can: it gives it back when it goes away, and nobody else could tell its lists from others.
+  let isTaken = false;
   // Goes up when a card is given back, so that one that is found later isn't used.
   let round = 0;
   let why = '';
@@ -570,15 +574,26 @@ export function connect(only) {
     if (mine !== round) return;
     why = problem;
     state = NONE;
+    hasFailed = true;
   };
   Object.assign(compute.imports, {
     mc_now: () => performance.now(),
-    // Looks for a card if nobody does: which kind it is, or 0 if there is none.
+    // Gives a card to a `Compute`: which kind it is, or 0 if there is none for it. Looks for one if nobody does.
     mc_open() {
-      if (state === NONE && !compute.card) {
+      if (isTaken) {
+        why = 'another `Compute` of this page has the graphics card';
+        return NONE;
+      }
+      if (hasFailed) {
+        // Who asks again wants another try.
+        hasFailed = false;
+        return NONE;
+      }
+      if (state === NONE) {
         state = LOOKING;
         look();
       }
+      isTaken = state === WEBGPU || state === WEBGL;
       return state;
     },
     mc_state: () => state,
@@ -587,6 +602,7 @@ export function connect(only) {
       compute.card?.close();
       compute.card = null;
       state = NONE;
+      isTaken = false;
     },
     mc_is_lost: () => Number(!compute.card || compute.card.isLost),
     mc_latency: () => compute.card.latency,

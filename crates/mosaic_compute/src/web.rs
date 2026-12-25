@@ -76,7 +76,7 @@ impl Web {
     /// The card, or nothing if the page is still looking for it.
     ///
     /// # Errors
-    /// If there is none.
+    /// If there is none, or another one of these has it.
     pub fn new() -> Result<Option<Self>, String> {
         match mc_open() {
             LOOKING => Ok(None),

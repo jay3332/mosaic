@@ -265,7 +265,8 @@ impl Default for Compute {
 const MOST_LOSSES: u32 = 3;
 
 impl Compute {
-    /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it.
+    /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it. In a browser, only one of these
+    /// can have the card of the page: the first one that needs it, until that goes away.
     ///
     /// For OpenGL there is [`Compute::with_opengl`], since that needs a context.
     pub fn new() -> Self {
