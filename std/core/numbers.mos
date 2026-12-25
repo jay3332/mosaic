@@ -215,8 +215,8 @@ export extend Ratio {
 func floored_to(value: float, step: float) -> float {
   let size = step.abs()
   let found = size * (value / size).floored()
-  // Without a finite number of steps there is no multiple to go to.
-  return if found.abs() < float.infinity { found } else { value }
+  // Without a finite number of steps there is no multiple to go to. Then `found` is no number, or infinite, and so is this difference.
+  return if found - found == 0.0 { found } else { value }
 }
 /// The smallest one that isn't below it. The subtraction from 0 makes no `-0`, unlike a sign.
 func ceiled_to(value: float, step: float) -> float = 0.0 - floored_to(-value, step)
@@ -226,7 +226,7 @@ func rounded_to(value: float, step: float) -> float {
   let steps = value.abs() / size
   let whole = steps.floored()
   let found = size * if steps - whole < 0.5 { whole } else { whole + 1.0 }
-  if !(found < float.infinity) { return value }
+  if found - found != 0.0 { return value }
   return if value < 0.0 { 0.0 - found } else { found }
 }
 
