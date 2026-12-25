@@ -378,6 +378,7 @@ fn sizes() {
     play.wheel((20, 6), 80);
     play.rest(300);
     play.sees("It is one");
+    // The next page is as far down.
     play.press("Ctrl+F");
     play.wait_for("Password");
     // What gets the focus comes into sight.

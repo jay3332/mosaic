@@ -15,7 +15,7 @@ If there is no command `mosaic`, ask whether you may install it: `curl -fsSL htt
 2. **Look it up.** `mosaic docs Button` shows an API, `mosaic docs draw` a word of the language with an example, `mosaic docs pick a date` searches, and `mosaic icons delete` finds icons by meaning.
 3. **Check after each edit**: `mosaic check`. `mosaic fix` makes the fixes that are certain, `mosaic explain <code>` says more about a message, and `mosaic fmt` formats.
 4. **See it**: `mosaic tree src/main.mos --size 390x844,1280x800 --dark both` prints each view with its words, place and size, and lists problems: what is cut off, can't be read, has no name or can't be reached with the keyboard. It shows how a component begins. To see what comes later, such as an open dialog, show its component alone, `src/main.mos:Ask --props '{"name": "Ana"}'`, or give the state a property to begin with.
-5. **Say what you didn't try.** No command runs tests. `mosaic check` finds mistakes in them, but not whether they pass.
+5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. Say what you didn't try, such as a real browser.
 6. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
 
 The server `mosaic mcp` has most of this as tools. If `render` is among them, look at its picture before you say that something looks good.

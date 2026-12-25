@@ -22,6 +22,10 @@ func austria() -> bool {
 }
 // proved
 func typed() -> bool = Locale.of("de").number("1.234,5") == 1234.5 && Locale.of("de").number("viel") == none
+// proved
+func seconds_have_two_digits(seconds: int) -> bool = seconds.clamp(0, 59).padded(2).count == 2
+// refuted
+func numbers_have_two_digits(number: int) -> bool = number.padded(2).count == 2
 // refuted
 func every_day_is_written_alike(day: int) -> bool = Date(2026, 12, day).text() == "24.12.2026"
 "#;

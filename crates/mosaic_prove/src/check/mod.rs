@@ -21,10 +21,10 @@ use mosaic_ir::{Code, CompId, KernelId, Spec};
 
 use crate::answer::{Fact, Reason, Refutation, Verdict};
 use crate::fix::{Wanted, fixes};
-use crate::prove::{Assumed, Met, Prover, Shared, SpecAnswer};
+use crate::prove::{Assumed, Met, Prover, Shared, SpecAnswer, WIDTHS};
 use crate::spec::place_name;
 pub(crate) use place::Places;
-use strict::{Asked, WIDTHS, without};
+use strict::{Asked, without};
 use words::{Words, px};
 
 /// What `fits(self)` takes for granted where nobody wrote a `spec`.
@@ -306,7 +306,7 @@ impl<'p> Look<'_, '_, 'p> {
             return Vec::new();
         };
         let prover = self.checker.prover.assuming(TO_FIT);
-        let givens = &asked.givens;
+        let givens = &[];
         let mut shared = Shared::new([&asked.inside, &asked.whole]);
         let found = self.crowded(&prover, givens, &asked.inside, &mut shared);
         let mut all = self.say_crowded(givens, &asked.inside, &found);
@@ -324,7 +324,7 @@ impl<'p> Look<'_, '_, 'p> {
             let message = format!("it isn't known whether everything in `{}` fits", comp.name);
             all.push(self.words.unsure(self.name_span(), &message, &reasons));
         }
-        let [least, most] = WIDTHS.map(px);
+        let [least, most] = WIDTHS.map(|width| px(width as f64));
         let note = format!(
             "`--strict` asks this for widths from {least} to {most}. A `given self.width in …` in a `spec` says what the component is made for"
         );
@@ -343,8 +343,8 @@ impl<'p> Look<'_, '_, 'p> {
             ..TO_FIT
         });
         let mut shared = Shared::new([&asked.in_line]);
-        let found = self.crowded(&prover, &asked.givens, &asked.in_line, &mut shared);
-        let mut all = self.say_crowded(&asked.givens, &asked.in_line, &found);
+        let found = self.crowded(&prover, &[], &asked.in_line, &mut shared);
+        let mut all = self.say_crowded(&[], &asked.in_line, &found);
         for said in &mut all {
             said.code = "layout.overflow";
             said.severity = Severity::Warning;
