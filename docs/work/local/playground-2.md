@@ -1,6 +1,6 @@
 # What the playground found in styles and proofs
 Status: working
-Updated: 2026-12-25 13:12 UTC
+Updated: 2026-12-25 14:15 UTC
 Paths: `crates/mosaic_ir/src/style.rs` and `src/proofs`, what follows from it in `mosaic_interp`, `mosaic_scene` and `mosaic_c`, `crates/mosaic_js/src/css`, `spec/model/scenarios`
 
 ## Done
@@ -20,6 +20,16 @@ Paths: `crates/mosaic_ir/src/style.rs` and `src/proofs`, what follows from it in
 | 150 to 70, only `puzzles` tried | as without a limit |
 | 60 | `puzzles` has one check more |
 | 20 | `puzzles`, `drawing_board` and `jless` are different |
+
+### The sheets of the web
+
+All of it is in `crates/mosaic_js/src/css`. The generator itself has one more error, and the tests are in `tests/programs/sizes.mos` and `tests/css/sheet.rs`.
+
+- **A text without letters is as high as one line.** `css` now sees by itself which texts can be empty, and gives those the class `e`, on the element that holds the letters. Texts of `Span`s get `es`, because they are empty only when each part is. A constant with letters gets neither, and neither does a text with letters around a value, as `"$count left"`. A page with such a text grows by 33 to 86 bytes for the rules and by a few for each text: the sheet of `examples/album.mos` has 7,005 bytes and not 6,972. `Css::element("e")` isn't needed any more. Fields were right already.
+- **A rule about the widths of two components has one query for each**, in each other. Before, only the first one was asked. A view that is given to a component that scrolls sideways when it is narrow was 0 px high and not 100 px.
+- **A view can have more than twelve conditions about its size.** Before, the 13th and later ones counted as never true for everything around the view, and from about 1,500 sets of conditions on rules were missing. Now, where there are too many sets, `css` only looks at those in which every condition still changes something (`cascade.rs`, `shown`), and at what is said about each property instead of at all conditions (`cases.rs`). Fifteen conditions that have nothing to do with each other are 32,768 sets, and 540 of these in the test. The rules are longer then: each also takes back what weaker ones may have set.
+- **What is still too much is an error with words**, `a style with so many conditions for the size of one view`, at the place of the view. In the test 40 conditions are fine and 200 are not.
+- **`a_ring_can_be_clear_in_one_theme_only` was wrong, and the sheet right.** The test now looks at the ring in the browser, around and inside of the view, in light and dark.
 
 ## How it was tested
 

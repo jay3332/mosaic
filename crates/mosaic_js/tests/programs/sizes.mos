@@ -21,6 +21,8 @@ component Lines {
     Text(id: "many") {
       for word in words { Span(word) }
     }
+    TextInput(value: name, id: "field", label: "Field", on change(more) => print(more))
+    TextInput(value: name, id: "area", label: "Area", multiline: true, on change(more) => print(more))
     Row(gap: 8px, align: .baseline, id: "row") {
       Text("Name", id: "before", font: font.body.with(size: 30px, line: 41px))
       Text(name, id: "beside")
@@ -30,9 +32,6 @@ component Lines {
         Text("second", id: "second")
       }
     }
-    TextInput(value: name, id: "field", label: "Field", on change(more) => print(more))
-    TextInput(value: name, id: "area", label: "Area", multiline: true, on change(more) => print(more))
-    Text("below", id: "below")
   }
 }
 
@@ -49,26 +48,27 @@ component Asking {
   }
 }
 
-const lines = [
-  "plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "row", "before", "beside", "beside_short", "two", "first",
-  "second", "field", "area", "below",
-]
+const lines = ["plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "field", "area"]
+/// Where these are depends on the font, too.
+const on_one_line = ["row", "before", "beside", "beside_short", "two", "first", "second"]
 
-/// Where the lines are. Letters aren't equally wide everywhere, so this says nothing of widths.
-func places(view: TestView<Asking.Event>) -> List<string> =
-  lines.map(id => "$id ${view.by_id(id).bounds.y} ${view.by_id(id).bounds.height}")
+/// Where some views are, up and down. Letters aren't equally wide everywhere.
+func places(view: TestView<Asking.Event>, of: List<string>) -> List<string> =
+  of.map(id => "$id ${view.by_id(id).bounds.y} ${view.by_id(id).bounds.height}")
+
+func everything(view: TestView<Asking.Event>) -> List<string> = places(view, of: lines.concat(on_one_line))
 
 test "a text without letters is as high as one line" {
   let view = render Asking()
-  let empty = places(view)
-  for line in empty { print(line) }
+  let empty = everything(view)
+  for line in places(view, of: lines) { print(line) }
   view.find(.button, "Empty").click()
-  expect places(view) == empty
+  expect everything(view) == empty
   view.find(.button, "Word").click()
   view.find(.button, "One").click()
-  expect places(view) == empty
+  expect everything(view) == empty
   view.find(.button, "None").click()
-  expect places(view) == empty
+  expect everything(view) == empty
 }
 
 component Holder {

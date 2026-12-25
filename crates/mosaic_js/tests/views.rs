@@ -89,7 +89,6 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
-    "crates/mosaic_js/tests/programs/sizes.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -97,6 +96,8 @@ const TESTED: &[&str] = &[
     "examples/ports/seven_guis",
     "std/ui/pickers.mos",
 ];
+/// These ask where something is, which needs a browser.
+const PLACED: &[&str] = &["crates/mosaic_js/tests/programs/sizes.mos"];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
@@ -132,7 +133,7 @@ fn test_blocks() {
     }
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
-    for path in TESTED.iter().chain(more) {
+    for path in TESTED.iter().chain(PLACED).chain(more) {
         for is_dev in [true, false] {
             wrong.extend(differences(path, is_dev, run_tests));
         }
@@ -168,8 +169,10 @@ fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -
         if found.code() != wanted && !is_rounded(&end) || found.printed != memory.printed.join("\n")
         {
             let error = found.error.as_deref().unwrap_or("it is right");
+            let printed = found.printed.lines().chain(std::iter::repeat("nothing"));
+            let other = (printed.zip(&memory.printed)).find(|(found, wanted)| found != wanted);
             wrong.push(format!(
-                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\n",
+                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\nprinted and wanted: {other:?}\n",
                 found.name
             ));
         }
