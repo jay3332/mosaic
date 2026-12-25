@@ -378,6 +378,10 @@ fn git() -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "")
         .env("GCM_INTERACTIVE", "never")
+        // The same for `ssh`, also with a command of the user. It would take the terminal without `force`, and this program
+        // gives no answer.
+        .env("SSH_ASKPASS", "false")
+        .env("SSH_ASKPASS_REQUIRE", "force")
         // More than the largest file needs. Without it, a commit with a long message takes as much as it wants.
         .env("GIT_ALLOC_LIMIT", "300m")
         .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file")

@@ -254,7 +254,7 @@ fn ssh_never_asks() {
     let folder = Folder::new("ssh");
     folder.write(
         "bin/ssh",
-        "#!/bin/sh\nprintf '%s ' \"$@\" >> \"$AT/calls\"\necho >> \"$AT/calls\"\n\
+        "#!/bin/sh\necho \"$@\" \"asks=$SSH_ASKPASS_REQUIRE,$SSH_ASKPASS\" >> \"$AT/calls\"\n\
          echo 'git@example.invalid: Permission denied (publickey).' >&2\nexit 255\n",
     );
     let permissions = fs::Permissions::from_mode(0o755);
@@ -285,25 +285,22 @@ fn ssh_never_asks() {
         calls.lines().all(|line| line.contains("-oBatchMode=yes")),
         "{calls}"
     );
-    // Whoever has chosen something keeps it.
-    let calls = run(&[("GIT_SSH_COMMAND", Path::new("ssh -v"))]);
-    assert!(
-        calls
-            .lines()
-            .all(|line| line.contains("-v") && !line.contains("Batch")),
-        "{calls}"
-    );
+    // Whoever has chosen something keeps it, and isn't asked either.
+    let is_kept = |calls: &str, option: &str| {
+        let mut lines = calls.lines();
+        lines.all(|line| {
+            line.contains(option) && !line.contains("Batch") && line.ends_with(" asks=force,false")
+        })
+    };
+    let own = Path::new("ssh -v");
+    let calls = run(&[("GIT_SSH_COMMAND", own), ("SSH_ASKPASS", own)]);
+    assert!(is_kept(&calls, "-v"), "{calls}");
     folder.write(
         "settings",
         &format!("{over_ssh}[core]\n\tsshCommand = ssh -4\n"),
     );
     let calls = run(&[]);
-    assert!(
-        calls
-            .lines()
-            .all(|line| line.contains("-4") && !line.contains("Batch")),
-        "{calls}"
-    );
+    assert!(is_kept(&calls, "-4"), "{calls}");
 }
 
 /// A server that wants a password for everything.

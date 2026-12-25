@@ -41,7 +41,7 @@ Whoever can write into this folder decides what is built, also when `mosaic.lock
 
 ## What a repository can't do
 
-It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules, no other protocols than `https`, `http`, `ssh`, `git` and `file`. It never asks for a password, not on the terminal and not in a window: which server would get the answer is up to the stranger. Private repositories need a key that the agent of SSH knows, or a credential helper of `git`. `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` don't count here.
+It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules, no other protocols than `https`, `http`, `ssh`, `git` and `file`. It never asks for a password, not on the terminal and not in a window: which server would get the answer is up to the stranger. Private repositories need a key that the agent of SSH knows, or a credential helper of `git`. `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` don't count here. With a command for SSH of your own, such as in `core.sshCommand`, this needs OpenSSH 8.4 or newer: older ones, and other programs, may still ask on the terminal.
 
 The project that is built can be a stranger's, too: its `.git/config` could name programs. So `git` runs outside of it, and settings there don't count. The same holds for settings with `includeIf "gitdir:…"`.
 
