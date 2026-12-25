@@ -127,14 +127,16 @@ fn checked_entries() {
 #[test]
 fn lists_of_several() {
     let lists = |role: Role, entry: Role, checked: &[Tristate]| {
+        let named = |spec: Spec, role: Role, label: &str| {
+            spec.p(PropId::Role, Value::Enum(role as u8))
+                .p(PropId::Label, string(label))
+        };
         let entries = checked.iter().map(|checked| {
+            let entry = named(row(), entry, "Entry");
             // Not every view around an entry is an item.
-            row().with([view(NodeKind::Row)
-                .role(entry)
-                .label("Entry")
-                .p(PropId::Checked, Value::Enum(*checked as u8))])
+            row().with([entry.p(PropId::Checked, Value::Enum(*checked as u8))])
         });
-        column().role(role).label("Entries").with(entries)
+        named(column(), role, "Entries").with(entries)
     };
     let several = |role: Role, kit: KitRole, entry: Role, checked: &[Tristate]| {
         let mut world = shown(&lists(role, entry, checked));
