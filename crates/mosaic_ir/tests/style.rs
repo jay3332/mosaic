@@ -27,11 +27,12 @@ fn code(e: Expr) -> StyleCond {
 
 const HOVERED: StyleCond = StyleCond::Interaction(Interaction::Hovered);
 
-/// The styles of a program that didn't go through `mono`.
+/// The styles of a program that didn't go through `mono`. The nodes here aren't in the program, so nothing is known about what is around them.
+/// `passed.rs` is about that.
 fn styles_of(program: &Program) -> Styles {
     let mut program = program.clone();
     text::record(&mut program);
-    Styles::new(&program)
+    Styles::for_queries(&program)
 }
 
 /// A program with a component `Card`, its cells, and a component `Page` that uses it.

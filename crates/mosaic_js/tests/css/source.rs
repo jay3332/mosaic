@@ -30,7 +30,7 @@ pub fn sheet<'p>(program: &'p Program, options: Options<'p>) -> Sheet {
     let mut walk = Walk {
         program,
         css: Css::new(program, options),
-        styles: Styles::new(program),
+        styles: Styles::for_queries(program),
         known: HashMap::new(),
         given: HashMap::new(),
     };
