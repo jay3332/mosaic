@@ -838,6 +838,7 @@ static mos_str map_case(mos_str s, bool upper) {
     if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
     if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307; // İ
     if (upper && c == 0xFB01) mos_chars_push(&out, 'F'), c = 'I';
+    if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307;
     mos_chars_push(&out, cased(c, upper));
   }
   mos_str r = mos_str_from_chars(out);

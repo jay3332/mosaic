@@ -220,12 +220,15 @@ A frame with always one outermost node stores it in `root`. Others leave `root` 
 mos_walk(f, 1);
 uint8_t branch = self->draft ? 1 : 2;
 if (branch != self->if_9) {
+  Row_if_9_leave(self);                     // only if something in it has an `exit` to compute: see below
   Row_if_9_remove(self, true);              // contents last to first; sets if_9 to 0; `nodes` says whether to remove nodes too
   mos_node before = mos_node_after(f, 1);
   if (branch == 1) { … } else { … }         // makes the contents, filled in
   self->if_9 = branch;
 } else { … }                                // updates what depends on `dirty`
 ```
+
+**The `exit` of what leaves** is computed once more right before it goes, because what a handler has just changed may say how. `X_leave(f)`, the member `leave` of the `mos_kind`, sets every slot with an `exit` in the frame again, whether something has changed or not, in the order of the tree: `Row_if_9_leave(self)` for a branch, `mos_each_leave` for a `for`, `mos_frame_leave` for the instance of a component and for what a slot shows. The code above calls it, and `mos_each_update`, `mos_lazy_update` and `mos_slot_change` do so for all that go, before the first of them is removed. A `let` has the value of its function there, not its field, which is as old as the last update. A program that computes no `exit` has none of this.
 
 A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. `on disappear` of nodes in a branch runs in its remove function, after its contents are gone, and only `if (mos_appeared(&self->wait_12))`: a node that never had a layout gets neither `appear` nor `disappear`. `mos_appear` fills that cell when the node is made.
 

@@ -7,6 +7,7 @@ use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{BlockId, Code, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId};
 
 use super::component::{Bound, Maker, Shape};
+use super::facts::reads_locals;
 use super::html::{self, Element, NodeRef, Part};
 use super::plan::{What, address};
 use crate::code::{Gen, Missing, Order, Want};
@@ -29,14 +30,8 @@ pub(in crate::code) enum End {
 }
 
 /// Whether what a component is given depends on locals of the code around it.
-fn reads_locals(usage: &CompUse) -> bool {
-    let mut found = false;
-    for (_, code) in &usage.props {
-        mosaic_ir::visit::each_expr(&code.expr, &mut |e| {
-            found |= matches!(e.kind, ExprKind::Local(_));
-        });
-    }
-    found
+fn is_given_locals(usage: &CompUse) -> bool {
+    usage.props.iter().any(|(_, code)| reads_locals(code))
 }
 
 impl<'p> Gen<'p> {
@@ -277,7 +272,7 @@ impl<'p> Gen<'p> {
         }
         let value = match &e.kind {
             ExprKind::ViewBlock(id) => self.block_value_of(*id, e.ty),
-            ExprKind::MakeView(usage) if !self.is_in_views() || reads_locals(usage) => {
+            ExprKind::MakeView(usage) if !self.is_in_views() || is_given_locals(usage) => {
                 return self.given_view(usage);
             }
             ExprKind::MakeView(usage) => self.made_view(usage),

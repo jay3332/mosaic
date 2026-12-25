@@ -26,6 +26,7 @@ unsafe extern "C" {
         root: u32,
         around: *const Surroundings,
     ) -> *mut Frame;
+    #[cfg(any(feature = "desktop", feature = "test", feature = "embed"))]
     pub(crate) fn mos_window_closed(window: *mut Frame);
     pub(crate) fn mos_surroundings_set(window: *mut Frame, around: *const Surroundings);
     pub(crate) fn mos_settle();

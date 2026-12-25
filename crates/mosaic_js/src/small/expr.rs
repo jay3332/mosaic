@@ -1,6 +1,7 @@
 //! Shorter ways to write an expression.
 
-use crate::js::tree::{Binary, Expr, Unary};
+use super::known::{is_tag, tag_of};
+use crate::js::tree::{Binary, Expr, Prop, Unary};
 
 /// Simplifies an expression whose parts are simple already.
 pub fn simplify(e: &mut Expr) {
@@ -50,6 +51,17 @@ pub fn simplify(e: &mut Expr) {
                 *e = std::mem::replace(&mut sides.0, Expr::Undefined);
             }
         }
+        Expr::Binary(op @ (Binary::Eq | Binary::Ne), sides) => {
+            if let (Expr::Num(a), Expr::Num(b)) = &**sides {
+                *e = Expr::Bool((a == b) == (*op == Binary::Eq));
+            }
+        }
+        // `{_tag: 3, _0: a.b}?._tag` is `3`.
+        Expr::Member(of, name, _) if is_tag(*name) && only_reads(of) => {
+            if let Some(tag) = tag_of(of) {
+                *e = Expr::Num(tag);
+            }
+        }
         Expr::Unary(Unary::Not, of) => {
             if let Expr::Bool(value) = **of {
                 *e = Expr::Bool(!value);
@@ -81,6 +93,19 @@ pub fn simplify(e: &mut Expr) {
             }
         }
         _ => {}
+    }
+}
+
+/// Whether nobody notices when this isn't calculated.
+fn only_reads(e: &Expr) -> bool {
+    match e {
+        Expr::Num(_) | Expr::Str(_) | Expr::Bool(_) | Expr::Undefined | Expr::Var(_) => true,
+        Expr::Member(of, ..) => only_reads(of),
+        Expr::Array(parts) => parts.iter().all(only_reads),
+        Expr::Object(props) => {
+            (props.iter()).all(|prop| matches!(prop, Prop::Named(_, value) if only_reads(value)))
+        }
+        _ => false,
     }
 }
 
