@@ -204,12 +204,34 @@ __device__ static inline double mo_wide_sin(int quadrant, mo_Wide a) {
   return quadrant >= 2 ? -value : value;
 }
 
-// `math.mos` has a shorter way for numbers below 1e8. Its results are the same for each of them.
-__device__ static __noinline__ float mo_sin_slow(float v) {
+// `float.sin`, which `float32.sin` takes from 1e8 on.
+__device__ static inline float mo_sin_huge(float v) {
   if (isnan(v) || isinf(v)) { return v - v; }
   int quadrant;
   mo_Wide left = mo_wide_turns(v, quadrant);
   return (float)mo_wide_sin(quadrant, left);
+}
+
+// `float32.sin`
+__device__ static __noinline__ float mo_sin_slow(float v) {
+  if (!(fabsf(v) < 100000000.0f)) { return mo_sin_huge(v); }
+  double x = v;
+  double count = floor(x * 0.6366197723675814 + 0.5);
+  double a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8;
+  int quadrant = (int)count & 3;
+  double z = a * a;
+  double w = z * z;
+  double value;
+  if ((quadrant & 1) == 0) {
+    double r = 0.00833333333332249 + z * (-0.0001984126982985795 + z * 2.7557313707070068e-6)
+      + z * w * (-2.5050760253406863e-8 + z * 1.58969099521155e-10);
+    value = a + z * a * (-0.16666666666666632 + z * r);
+  } else {
+    double r = z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-5))
+      + w * w * (-2.7557314351390663e-7 + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11));
+    value = 1.0 - 0.5 * z + z * r;
+  }
+  return (float)(quadrant >= 2 ? -value : value);
 }
 
 // The sine, if that is sure. `x` is what is left without quarter turns, and `z` its square. Then the sine is `x + x * s` or, after an odd
