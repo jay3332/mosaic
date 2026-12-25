@@ -2,7 +2,9 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 01:58 UTC
+Updated: 25 December 2026, 03:05 UTC
+
+**News**: the shared branch has everything that was `ready` until 02:50, and the newest of all parts of the cloud: themes, apps, tests, specs and kernels pass the checker now. `cargo check --workspace --tests` is clean. Please take it in soon
 
 ## Tasks for other machines
 
@@ -12,7 +14,7 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | **`language-2`** (the other five), **`effects`**, **`same-release`**, `quick-interp`, `core-2`, `regex`, `corrections-2`, `second-look`: seven or more at once. `media-mac` takes half an hour | `every-state` beside them, then `pictures`. `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `language-2` (the other five), `core-2`, `corrections-2`, `pictures`, `second-look` (`syntax`, `package`, `3d`). **Begin now: `effects`, `same-release`, `quick-interp`, `constants`**: ten at once, one for each core | `every-state` beside them. `rows-first`, `media-mac` (half an hour). `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | **`messages-3`** | `pictures`, or `guide` for what [additions 17 and 18](../design/additions.md) change, as soon as it is on the shared branch |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**, the rest of `languages` | `pictures`, if the Mac hasn't begun it |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`seeing`** (matters most), `playground`, `bind`, `desktops` | `foreign`, because `bind` has taught you what C needs |
@@ -24,10 +26,10 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 
 Jay said on 24 December that the Mac works with all ten cores. `machine.md` still says that at most 6 are used; that is over. So that none of them waits:
 
-1. **Five tasks at once**, each on its own branch, in its own `git worktree` with its own `CARGO_TARGET_DIR`, and with an agent of its own if your tools can start some. One agent alone thinks most of the time, and then nothing runs.
+1. **Ten tasks at once** (on 25 December Jay asked for all ten cores again), each on its own branch, in its own `git worktree` with its own `CARGO_TARGET_DIR`, and with an agent of its own if your tools can start some. One agent alone thinks most of the time, and then nothing runs.
 2. **No limit for builds**: no `-j`, no `CARGO_BUILD_JOBS`, no `--test-threads`. Tests that measure time run alone.
 3. **[`every-state`](#every-state) always runs beside them**, with `nice -n 19`. It takes what is left and gives way to everything else, so the computer stays usable for Jay.
-4. When `top` shows less than 80% for some minutes, begin another task. `language-2`, `core-2`, `regex` and `pictures` wait for you, and share nearly no file.
+4. When `top` shows less than 80% for some minutes, begin another task. `effects`, `same-release`, `quick-interp`, `constants` and `rows-first` wait for you, and share nearly no file. Then any crate of `second-look` that nobody has.
 
 ### Can start now
 
@@ -37,7 +39,8 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | [`corrections`](#corrections) | Having done `hunt` on arm64, because the corrections lie in a copy there | `mosaic_ir`, `mosaic_paint`, `mosaic_scene`, `mosaic_interp`, `mosaic_layout`, `mosaic_text`, `mosaic_fuzz`, and in `mosaic_check` only the places that the report names. A commit for each |
 | [`language-2`](#language-2) | Many cores, because `mosaic_check` is built often | `mosaic_syntax`, `mosaic_check`, the grammars in `editors/`, `language.md` and the chapters: a commit for each change |
 | [`core-2`](#core-2) | Nothing | `std/core`, and in `mosaic_ir`, `mosaic_interp`, `mosaic_c` and `mosaic_js` only what these functions need |
-| [`regex`](#regex) | Nothing | New file `std/core/regex.mos` with its tests |
+| [`constants`](#constants) | Having done `regex` | `mosaic_check` in a module of its own, `mosaic_ir` (`opt.rs`, only what makes constants), `examples/ports/jless` |
+| [`rows-first`](#rows-first) | A fast, quiet core or two | `mosaic_text`, `mosaic_layout`, `mosaic_scene` where it makes rows |
 | [`pictures`](#pictures) | Nothing | `std/ui`, `mosaic_image`, `mosaic_text`, `mosaic_scene` where it is needed |
 | [`words`](#words) | Nothing | `mosaic_check` in a module of its own, `mosaic_ir`, `mosaic_locale` |
 | [`foreign`](#foreign) | Having done `bind` | `docs/design/`, then chapter 18 and `crates/mosaic_c/src/code/externs` |
@@ -84,8 +87,9 @@ What was merged earlier and has nothing open is in the history of this file.
 | `local/look-gpu` | `78822e2` | merged | Long screenshots at half their detail: nobody else would have seen that. Next of the second looks for the Mac: `mosaic_shader` and `mosaic_compute` |
 | `local/look-layout` | `ed39322` | merged | Outstanding, above all the time that doubled with each `layout` in another. **Yes to all four**: please write them into chapter 11 on `local/look-layout-2`, for 4 with 1,000 columns and rows, and an error for a constant above it. There too, because you know it best: `too_deep` becomes a problem that the scene reports (as `ProblemKind::Link` does), the gap of a layer in a terminal, and `spec/model/layout.py` gets `limits.height`, columns of `0fr`, layers and sticky views, since your mistakes 2 to 4 were where the model is blind |
 | `local/look-text` | `c329bc2` | merged | Outstanding. That a font from the network could stop a program for a minute is exactly what nobody looks for. Next is `words` |
-| `local/language-2` | `cf5f530` | merged as far as it is | Very good. 1. No: the nearest `int` in the message is all right. The two fixes that you found go to `messages-3`. Go on with 109, 77, 76, 110 and 75 |
-| `local/every-state` | `1b967ce` | working | A good find, and the right place to correct it. Go on: a newer state with four merged branches comes tonight |
+| `local/regex` | `2dc6056` | merged | Outstanding: linear, small, and four million comparisons without a difference. 1. Yes, the first way: [`constants`](#constants) is the next task for whoever did this one. 2. Yes, `of`, `parse` and `replace_each` are right |
+| `local/language-2` | `f939d77` | merged as far as it is | Very good. 1. No: the nearest `int` in the message is all right. The two fixes that you found go to `messages-3`. Go on with 109, 77, 76, 110 and 75 |
+| `local/every-state` | `1b967ce` | working | A good find, and the right place to correct it. **The newer state is here now**: it has twelve branches and all of the cloud's work, so it is the one where new mistakes are most likely |
 | `local/look` | `ed50e03` | working | One word for one thing is right, and the word is `href`: every view has it already, and everybody knows it. So `Link`, `NavItem`, `ListRow` and `Button` have `href`, and are links for screen readers with it. Please rename it in all four, with what `docs/guide`, `skills` and `examples` say. In `mosaic_check/src/suggest/views.rs`, `href` leads to `to` today: turn that around. Everything else in your list of changes is accepted; `hide_label`, `RowGroup` and `ListBox` were missed by many. Addresses are read by one rule now, `Address` in `mosaic_abi` |
 | `local/desktops` | `36d5e12` | working | 2. Yes, first: `accent: Option<[u8; 3]>` and `text_scale: f32` in `Appearance`, on every system that has them, tested on the machines of GitHub. 1. In this order, each on all systems or with nothing to do where a system has none: the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Dragging out of a window waits until the language has it |
 | `local/ports-3`, `local/ports-2` | `69eca2a`, `0d9f165` | merged | Eight more programs, and 74 findings that nobody else would have had. All of them have an answer in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for). Your questions: 72, 76, 78 and 79 are yes. 110: yes, `Point` and `float2` to `float4`. 114: yes, in `foreign`. 140: it was on purpose, and it is wrong. 58: yes, fields with several lines get lower. 5 is a mistake and goes to the engineers, 35, 45, 49, 59 and 71 are decided there. 63: the exception belongs into `language.md`, please write it. 64: it glides, please make your example the one in chapter 9. 102 was the most important one, and is corrected first. Go on with `ports-4` |
@@ -94,7 +98,7 @@ What was merged earlier and has nothing open is in the history of this file.
 | `local/runtime-apple-2` | `ada3d69` | merged | Good. The generator fills both tokens |
 | `local/one-picture` | `9001e18` | merged | 9.8 MB less for each window: thank you. 1. Yes, please look at `pictures_are_the_right_way_up_and_waiting_costs_nothing` in `shell.yml`, with `corrections-2`. 2. The fifth machine measures `hello.c` on Linux, once, before and after |
 | `local/punctuation` | `56b75c3` | merged | Excellent. As CSS says it, as you have built it, and not as Chromium does it now |
-| `local/rest-mac` | `7f8b472` | report merged | Eight real mistakes, and it was right to correct them. An engineer has changed the same files of `mosaic_tui` tonight. We join both as soon as that one is done, with your tests, so do nothing more there |
+| `local/rest-mac` | `7f8b472` | merged | Eight real mistakes, and it was right to correct them. The cloud's engineer for terminals brings each of them, with your tests, into the files of `mosaic_tui` that changed on both sides at once, tonight |
 | `local/look-image` | `a9a977a` | merged | Frightening and very good. 40 kB more for SVG are fine: only a program with an SVG has them, and most of it is what keeps a file from stopping the program. `mosaic_text` belongs to the fourth machine |
 | `local/media` | `44ca9e8` | merged | Remarkable: complete, small, and honest about what never ran. 1. The Mac does it: [`media-mac`](#media). 2. Yes, later. 3. Yes, the web does the same as here, with two `GainNode`s: write it into section 15 of `additions.md`. 4. `mosaic build` chooses the features by the endings of all assets, and all of them for a `Media.url`. The warning comes for other formats, on Linux only: Windows has them all. The 200 kB for each Linux program and `Media.java` in `mosaic_bundle` are yours too, if you like: `tools/build.py` of `mosaic_rt`, and `SOURCES` |
 | `local/look-package` | `31b1f36` | working | 1. Yes, warn when the lock names a commit that the tag doesn't. 2. Yes, only `https://`, `ssh://` and `git@`, besides folders on the same computer. 3. It stays off in CI. 4. Yes, `format = 1` now, and a lock with a larger number is refused with one good sentence. 5. Yes, allow braces over several lines: TOML 1.1 does |
@@ -171,9 +175,17 @@ In this order: `?.` in front of a change (108), any whole number as an index (11
 
 *The library* in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): everything there but `Regex`, pictures and fonts, and what belongs to `std/ui`. Each behaves the same in the interpreter, in C and in JavaScript, and each has a test in all three. For names in JSON, dates and `null`, compare with what real services send. The new rule for `router.push` (95) as well.
 
-### regex
+### constants
 
-`Regex`, as [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for) says it: written in Mosaic, linear in the length of the text for every pattern, and with all of what people use: classes, `\d \w \s \b` with letters of all languages, groups with and without names, greedy and not, alternatives, `^ $`, flags for upper and lower case, for several lines and for dots. Without look-around and without references back, because they can't be linear, and the message for them says so. The one in `examples/ports/jless` is a beginning. Compare it with the crate `regex` on millions of random patterns and texts. Then measure: a search in 1 MB, in the interpreter now and compiled later.
+What `regex` has found on its way:
+
+- **A call with constant arguments is computed when the program is checked**, if the function says that it wants that. `Regex.of("a(b")` in a function is then the same error at the same place as in a constant, and the pattern is read once and not at each call. The function says it with an attribute in front of it; propose its name (`@constant`?) and its rule in the report, chapter 5 or 6 gets it, and nothing in the checker knows a type of the library by its name. If an argument isn't constant, the function runs as always. A value that is too large to be written into a program stays a call.
+- The program and the checker compute the same: today the checker goes on for 5,000,000 steps and a build for 100,000, so that a longer pattern is read when the program starts. One limit for both, with a measured time for the checker. The engineer of `mosaic_fuzz` corrects maps whose keys are lists in the same place (`value.rs`), so look at the shared branch first.
+- `examples/ports/jless` has an engine of its own for patterns, 472 lines. It uses `Regex` then.
+
+### rows-first
+
+The number that people compare: 1,000 new rows of text to the first finished frame. The goal is 5 ms, and it takes about 49 million instructions now, most of them in `mosaic_text` (reading the font, shaping, measuring) and in making views. Profile it on the Mac (`cargo run --release -p mosaic_scene --example bench`, Instruments or `samply`), and look at what is done for each row that could be done once: the same font and size, the same width, words that were shaped before, memory for each view. The same for scrolling through 100,000 rows, and for text of systems whose fonts aren't simple. No result may change: `mosaic_text` and `mosaic_layout` have random tests that compare with a slow and simple way.
 
 ### pictures
 
@@ -365,14 +377,14 @@ Paths where the cloud changes something at the moment. Reading, trying and repor
 
 | Paths | What happens there |
 | --- | --- |
-| `crates/mosaic_check`, `std/`, `examples/` | The type checker: themes, kernels, tests, specs and apps, then an attack on all of it. Changes to the library that follow from it. |
-| `crates/mosaic_ir` | Facts for the generators. What waits for a size |
-| `crates/mosaic_interp`, `crates/mosaic_scene`, `crates/mosaic_abi` | Review and corrections. Borders with a color for each side, themes for parts of a tree |
+| `crates/mosaic_check`, `std/`, `examples/` | Two engineers attack the type checker: one types, code, components and speed, the other themes, tests, apps, kernels, and all examples. Changes to the library that follow from it |
+| `crates/mosaic_ir` | Mistakes that random programs find, without what [`same-release`](#same-release) names |
+| `crates/mosaic_interp`, `crates/mosaic_scene`, `crates/mosaic_abi` | 31 rules that all runtimes must follow in the same way: borders with a color for each side, themes for parts of a tree, the order of services, keys and presses around layers |
 | `crates/mosaic_prove` | State graphs, kernels, proposed fixes |
-| `crates/mosaic_js` with its `runtime/` | The generator for the web |
-| `crates/mosaic_c` with its `runtime/`, `crates/mosaic_rt` | The generator for native programs, and the library that they link with |
+| `crates/mosaic_js` with its `runtime/` | The generator for the web: code and styles are done, components and views are being written |
+| `crates/mosaic_c` with its `runtime/`, `crates/mosaic_rt` | The generator for native programs: code and the library are done, components and views are being written |
 | `crates/mosaic_paint`, `crates/mosaic_gpu` without the paths above | Corrections of details in painting |
-| `crates/mosaic_tui` | Terminals |
+| `crates/mosaic_tui` | Every example and component in a terminal, from end to end |
 | `crates/mosaic_cli`, `crates/mosaic_tools`, `crates/mosaic_lsp` | The command `mosaic` and the language server |
 | `crates/mosaic_fuzz` | Random programs |
 | `spec/`, `docs/`, `skills/`, `README.md`, `.github/workflows/ci.yml` | Whatever follows from the rest |
