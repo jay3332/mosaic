@@ -123,7 +123,7 @@
       "steps": ["click demo database", "wait 1s", "hover 2,2"] },
     { "name": "ports-syncups", "program": "examples/ports/syncups", "card": [960, 600], "at": "/sync-ups/design/record",
       "steps": ["wait 14s"] },
-    { "name": "ports-uptime", "program": "examples/ports/uptime", "card": [1120, 700] }
+    { "name": "ports-uptime", "program": "examples/ports/uptime", "card": [1280, 800] }
   ],
   "parts": [
     { "name": "checkout", "program": "examples/checkout.mos", "paint": [354, "fit"], "card": [480, 300],
