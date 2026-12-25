@@ -70,7 +70,9 @@ impl Parser<'_> {
             T::Underscore if self.nth(1) == T::FatArrow => return self.lambda(false),
             T::Forall | T::Exists
                 if (self.nth(1).is_name() || self.nth(1) == T::Underscore)
-                    && !self.nth_token(1).newline_before =>
+                    && !self.nth_token(1).newline_before
+                    // `for x in exists key x.id { … }`: a list called `exists`.
+                    && (self.nth(1) != T::Key || matches!(self.nth(2), T::In | T::Comma)) =>
             {
                 return self.quantifier();
             }

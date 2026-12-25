@@ -737,3 +737,12 @@ func f() { a = a && (b || c)
  a = a && if b { c } else { d } }
 4:7 error syntax.expected at `>`: expected `{`, but found `>`
 5:12 error syntax.same_line at `>`: expected an operator or a new line, but found `>`
+
+=== a list called exists, and one called render
+component A { for x in exists key x.id { B() }
+ for x in render
+ key x.id { B() } }
+func f(){ if exists key in keys { } if exists a, b in c { a == b } { } }
+---
+4:35 error syntax.expected at `}`: expected an expression after `{`, but found `}`
+4:37 error syntax.expected at `if`: expected `{`, but found `if`
