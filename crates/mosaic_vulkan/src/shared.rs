@@ -19,8 +19,6 @@ pub struct Shared {
     pub handle: vk::Device,
     /// The card.
     pub card: Card,
-    /// What it is for.
-    work: u32,
     /// The kind of its queue.
     pub kind: u32,
     /// Only one thread can use it at a time.
@@ -34,29 +32,30 @@ unsafe impl Send for Shared {}
 // SAFETY: as above.
 unsafe impl Sync for Shared {}
 
-/// What is open in this program.
-pub(crate) type Open = Mutex<Vec<Weak<Shared>>>;
+/// What is open in this program, for painting and for kernels. Each has a lock, so that no window waits until kernels have their card.
+pub(crate) type Open = [Mutex<Vec<Weak<Shared>>>; 2];
 
 impl Shared {
     /// Opens a card for some work, or finds it among those that are open and not lost. It is closed when nobody uses it any more.
     pub(crate) fn open(open: &Open, card: &Card, work: u32) -> Result<Arc<Self>, Error> {
+        let kind = card.queue(work);
         // Others that want the same card wait here until it is open.
+        let open = &open[usize::from(work == vk::QUEUE_COMPUTE_BIT)];
         let mut open = open.lock().unwrap_or_else(PoisonError::into_inner);
         open.retain(|shared| shared.strong_count() > 0);
         let mut there = open.iter().filter_map(Weak::upgrade);
-        let is_same = |it: &Arc<Self>| it.card.handle == card.handle && it.work == work;
+        let is_same = |it: &Arc<Self>| it.card.handle == card.handle && Some(it.kind) == kind;
         if let Some(shared) = there.find(|it| is_same(it) && it.check().is_ok()) {
             return Ok(shared);
         }
-        let new = Arc::new(Self::new(card, work)?);
+        let new = Arc::new(Self::new(card, kind)?);
         open.push(Arc::downgrade(&new));
         Ok(new)
     }
 
-    /// Opens a card for some work.
-    pub(crate) fn new(card: &Card, work: u32) -> Result<Self, Error> {
+    /// Opens a card with a queue of this kind.
+    pub(crate) fn new(card: &Card, kind: Option<u32>) -> Result<Self, Error> {
         let instance = Instance::get().map_err(Error::Refused)?;
-        let kind = card.queue(work);
         let kind = kind.ok_or_else(|| Error::Refused("the card has no queue for this".into()))?;
         let priority = 1.0;
         let queues = vk::DeviceQueueCreateInfo {
@@ -101,7 +100,6 @@ impl Shared {
             vk,
             handle,
             card: card.clone(),
-            work,
             kind,
             queue: Mutex::new(queue),
             lost: OnceLock::new(),

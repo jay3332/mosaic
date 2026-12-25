@@ -69,7 +69,7 @@ impl Device {
     /// # Errors
     /// If the card can't do that, or the driver doesn't want to.
     pub fn open(card: &Card, work: u32) -> Result<Self, Error> {
-        static OPEN: Open = Mutex::new(Vec::new());
+        static OPEN: Open = [const { Mutex::new(Vec::new()) }; 2];
         Shared::open(&OPEN, card, work).map(Self::new)
     }
 
