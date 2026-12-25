@@ -42,6 +42,7 @@ On [the sixth machine](machine-6.md). These are steps 3, 4 and 7 of [the design]
 | Contrast of all colors of `code` on three grounds, 288 looks | At least 5.04 to 1 |
 | Tree-sitter's own tests, and all files of the library | 33 of 33, 661 sources |
 | All tests on GitHub, as `Whole` runs them, before the last joins ([51777918204](https://github.com/jay3332/mosaic/actions/runs/51777918204)) | One new failure against the shared branch that this stood on ([51771277357](https://github.com/jay3332/mosaic/actions/runs/51771277357)): `questions_get_the_expected_answers` of the prover. The test looked for a function `typed` in the whole program, and the module `markdown` has one with that name. It looks only in its own file now |
+| The same with the shared branch of 11:50 ([51781585317](https://github.com/jay3332/mosaic/actions/runs/51781585317)), against its own run ([51777532051](https://github.com/jay3332/mosaic/actions/runs/51777532051)) | Three new failures. `no_compiler_warns`: a mistake of the generator for C that a function of the module `markdown` brought to light, see *For others*. `every_example_runs`: `ports/fluid`, which fails by chance on all branches. *Programs, guide and skills*: two files weren't formatted. The first and the last are corrected |
 
 Each module had a second look by somebody who hadn't built it: 18 and 5 corrections, each with a test where one is possible.
 
@@ -65,6 +66,8 @@ None that are open. These were answered on the board:
 - **`mosaic_check`, its tests**: files with translations were never found by `apply` in `tests/common/mod.rs`, so no fix in one could be tried. That made `nothing_makes_it_fail` stop at its round 469. It finds them now.
 - **`mosaic_check`**: `Format and lint` fails on the shared branch, at two functions in `crates/mosaic_check/src/names.rs` that give `Result<Diagnostic, Diagnostic>` (`with_import` and `with_import_of_used`): the lint `result_large_err` finds the error too large. I left it.
 - **`mosaic_prove`, its tests**: `tests/locale.rs` finds the functions that it asks about only in its own program, in a commit of its own.
+- **`mosaic_c`**: a function that hands itself on, such as `all.map(shown)` inside of `shown`, gave C that no compiler takes, if somebody used it as a value before it was called: `use of undeclared identifier 'f_shown_value'`. The value was named in a body that stood before it. The function comes first now, in `crates/mosaic_c/src/file.rs`, in a commit of its own, with functions in `tests/std.mos` that do it alone and in a circle.
+- **`mosaic_syntax`**: when a list or map at the top level had lost its `[`, each of its lines got a message of its own, 109 in `examples/ports/glow/src/escapes.mos`. Only its first entry gets one now, in a commit of its own, with two cases in `tests/golden/mistakes.txt`. The test `one_sign_less` had found it in the long tables of `code` and `markdown`.
 - **Whoever adds a word to the language** adds it to `std/ui/code.mos`, too.
 
 ## Findings
