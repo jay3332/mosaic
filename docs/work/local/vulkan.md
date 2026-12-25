@@ -108,7 +108,7 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | The same on lavapipe, Mesa 23.2.1 | Of 36 seeds, seven have a function that gives a wrong zero or no NaN (37, 41, 43, 45, 47, 51, 55). The modules of `mosaic_spirv` give the same there, and with Mesa 26.2.4 all are right, so it is a mistake of the older Mesa |
 | `arms.sh card arms_float1` and `arms_single1`, 16:14 to 16:22 UTC: random functions with short branches, without the barriers of `mosaic_spirv` | 13 of 555 with `float` and 2 of 555 with whole numbers are wrong. With `DeviceMemoryBarrier()` in each branch, none of these |
 | `arms.sh card arms_products`: functions that were made for the mistake with products | 53 of 216 are wrong |
-| `tiny/`: twelve operations with numbers below 1.2e-38 on the card | Without `-denorm preserve`, sums, products, quotients and `x > 0.0` take them for 0. With it, only `sqrt` does, but the driver doesn't offer that mode, and the layer complains |
+| `tiny/`: eleven operations with numbers below 1.2e-38 on the card | Without `-denorm preserve`, sums, products, quotients and `x > 0.0` take them for 0. With it, only `sqrt` does, but the driver doesn't offer that mode, and the layer complains |
 | `fxc/fxc.sh`: the DLL of Windows, with Wine | All 600 functions of the seeds 100 to 109 compile. As they were spelled before, 225 didn't |
 | `gh workflow run try.yml --ref local/vulkan-hlsl -f crates='mosaic_shader' -f system=windows-latest`, 16:10 UTC, run 51812339534 | All pass: unit tests 12, `check` 12, `direct3d` 6 with WARP, `processor` 7, `validate` 4 |
 
