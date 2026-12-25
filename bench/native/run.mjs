@@ -250,6 +250,8 @@ const results = {
   system: `${mac ? `macOS ${ask('sw_vers', '-productVersion')}` : /PRETTY_NAME="(.*)"/.exec(existsSync('/etc/os-release') ? readFileSync('/etc/os-release', 'utf8') : '')?.[1] ?? 'Linux'}, ${release()}, ${arch()}`,
   processor: `${cpus().length} × ${cpus()[0].model.trim()}`,
   memory: totalmem(), note: options.note ?? null, samples, versions, skipped,
+  // Without what doesn't change a number. The folder for the results also belongs to whoever measures.
+  command: ['node run.mjs', ...Object.entries(options).filter(([name]) => !['out', 'note', 'jobs'].includes(name)).map(([name, value]) => value === true ? `--${name}` : `--${name} ${value}`)].join(' '),
 };
 function ask(name, ...args) {
   return spawnSync(name, args, { encoding: 'utf8' }).stdout?.trim();

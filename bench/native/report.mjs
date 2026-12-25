@@ -52,7 +52,7 @@ ${warnings.length ? `\n**These are not numbers to quote:** ${warnings.join('; ')
 ${measured ? `- Display: ${results.display}${results.scale ? `, ${results.scale} pixels per point` : ''}. Painted by: ${results.renderer ?? 'unknown'}
 - Other work on the computer, taken in the pauses between programs: ${digits(results.others.median, 0)} % of one core (highest: ${digits(results.others.highest, 0)} %)
 - Rounds: ${results.samples}, in another order each time. Every number is the median, and the small ones are the lowest and the highest round
-` : ''}${results.note ? `- Note: ${results.note}\n` : ''}- Versions: ${names.map(([title, name]) => `${title} ${results.versions[name]}`).join(', ')}${Object.keys(results.skipped).length ? `\n- Skipped: ${Object.entries(results.skipped).map(([name, reason]) => `${name} (${reason})`).join(', ')}` : ''}${results.problems.length ? `\n- **Failed:** ${results.problems.join('; ')}` : ''}`];
+` : ''}${results.note ? `- Note: ${results.note}\n` : ''}- Versions: ${names.map(([title, name]) => `${title}: ${results.versions[name]}`).join('; ')}${results.command ? `\n- Command: \`${results.command}\`` : ''}${Object.keys(results.skipped).length ? `\n- Skipped: ${Object.entries(results.skipped).map(([name, reason]) => `${name} (${reason})`).join(', ')}` : ''}${results.problems.length ? `\n- **Failed:** ${results.problems.join('; ')}` : ''}`];
 
   if (programs.some(run => run.size)) {
     const loads = !mac && programs.some(run => run.libraries);
@@ -72,7 +72,7 @@ ${table(['', ...kinds.map(kind => titles[kind]), ...loads ? [`Loaded from the sy
 First to one that isn't empty, then to the complete one, after which nothing appears, moves or fades any more. The third is the processor time of the program until then.${inside ? " For SwiftUI and AppKit, it is the time when the program gave the picture away, which is one or two refreshes of the display before it is shown." : ''}
 
 ${table(['', ...kinds.flatMap(kind => ['first', 'complete', 'processor'].map(what => `${titles[kind]}, ${what}`))],
-    names.map(([title, name]) => [title, ...kinds.flatMap(kind => ['first', 'ms', 'cpu'].map(which => spread(find(name, kind)?.starts.map(start => start[which]) ?? [])))]))}`);
+    names.map(([title, name]) => [title, ...kinds.flatMap(kind => ['first', 'ms', 'cpu'].map(which => spread(find(name, kind)?.starts.map(start => start[which]) ?? [], which === 'cpu' ? 1 : 0)))]))}`);
 
     parts.push(`## Memory, in MB
 
