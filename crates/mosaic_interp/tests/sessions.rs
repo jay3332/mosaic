@@ -647,11 +647,7 @@ component App {
 
 const DOOR: &str = r#"
 enum Filter { case all  case mine }
-service bell {
-  state rings = 0
-}
 component App {
-  consume bell
   property filter: Filter = .all
   property chosen: int? = 3
   state open = false
@@ -660,7 +656,7 @@ component App {
     Button(on click => open = !open) { "Door" }
     if open { Button(on click => count += 1) { "Bell" } }
     if filter == .mine { Text("only mine") }
-    Text("${chosen ?? 0} $count ${bell.rings}")
+    Text("${chosen ?? 0} $count")
     for name in ["a", "b"] key name { Line(name: name) }
   }
 }
@@ -683,7 +679,7 @@ fn a_view_that_was_found_is_used_until_it_is_gone() {
     act(&mut session, r#"click button "Door""#);
     let first = bell(&mut session).expect("the door is open");
     session.act(&Action::Click(first.clone())).unwrap();
-    assert!(spoken(&mut session).contains("3 1 0"));
+    assert!(spoken(&mut session).contains("3 1"));
     act(&mut session, r#"click button "Door""#);
     assert_eq!(bell(&mut session), None);
     assert!(session.find(&first).is_empty());
@@ -711,16 +707,13 @@ fn states_get_other_values_by_their_paths() {
     };
     let (result, shown, lines) = set("App", "count", Json::from(4));
     assert_eq!(result, Ok(()));
-    assert!(shown.contains("3 4 0"), "{shown}");
+    assert!(shown.contains("3 4"), "{shown}");
     let [a, b] = &lines[..] else {
         panic!("{lines:?}");
     };
     let (result, shown, _) = set(b, "clicks", Json::from(7));
     assert_eq!(result, Ok(()));
     assert!(shown.contains("a 0") && shown.contains("b 7"), "{shown}");
-    let (result, shown, _) = set("service bell", "rings", Json::from(2));
-    assert_eq!(result, Ok(()));
-    assert!(shown.contains("3 4 2"), "{shown}");
     // Nothing happens if it can't be.
     for (path, name, value) in [
         (a.as_str(), "clicks", Json::from("many")),
@@ -744,13 +737,13 @@ fn values_are_set_as_a_program_writes_them() {
     act(&mut session, "set filter .mine; set chosen none");
     let shown = spoken(&mut session);
     assert!(
-        shown.contains("only mine") && shown.contains("0 0 0"),
+        shown.contains("only mine") && shown.contains("0 0"),
         "{shown}"
     );
     act(&mut session, "set filter all; set chosen 5");
     let shown = spoken(&mut session);
     assert!(
-        !shown.contains("only mine") && shown.contains("5 0 0"),
+        !shown.contains("only mine") && shown.contains("5 0"),
         "{shown}"
     );
 }

@@ -228,12 +228,13 @@ impl Answer for Running {
         let row = |app: &App| {
             let hello = &app.hello;
             let what = shown(&place_of(hello));
+            // As they are written, because that can be wider.
             [
                 hello.number.to_string(),
-                hello.name.clone(),
-                hello.target.clone(),
+                printable(&hello.name).into_owned(),
+                printable(&hello.target).into_owned(),
                 age(app.age),
-                what,
+                printable(&what).into_owned(),
             ]
         };
         let rows: Vec<_> = self.apps.iter().map(row).collect();
@@ -243,16 +244,14 @@ impl Answer for Running {
         for row in &rows {
             let [number, name, .., what] = row;
             for (at, text) in row[..4].iter().enumerate() {
-                let space = " ".repeat(widths[at] - width(text) + 2);
-                let text = printable(text);
                 out.push_str(&match at {
-                    0 if text == *number => style.name(&text),
-                    1 if text == *name => style.bold(&text),
-                    _ => text.into_owned(),
+                    0 => style.name(number),
+                    1 => style.bold(name),
+                    _ => text.clone(),
                 });
-                out.push_str(&space);
+                out.push_str(&" ".repeat(widths[at] - width(text) + 2));
             }
-            out.push_str(&printable(what));
+            out.push_str(what);
             out.push('\n');
         }
         for (number, why) in &self.silent {
