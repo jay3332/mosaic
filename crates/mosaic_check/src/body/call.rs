@@ -802,7 +802,7 @@ pub(crate) fn unit_word(ty: TyId) -> &'static str {
         TypeTable::DEG => "1deg",
         TypeTable::DURATION => "1ms",
         TypeTable::RATIO => "1x",
-        _ => "1kb",
+        _ => "1b",
     }
 }
 

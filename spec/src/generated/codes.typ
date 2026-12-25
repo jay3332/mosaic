@@ -60,7 +60,7 @@
   ("foreign.rs", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("image.broken", false, []),
   ("image.missing", false, []),
-  ("image.pixels", false, [Only in the design, in #raw("additions.md"), #raw("cores.md"), for something that this text doesn't cover.]),
+  ("image.pixels", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("image.values", false, [Only in the design, in #raw("language.md"), for something that this text doesn't cover.]),
   ("int.from", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("int.parse", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),

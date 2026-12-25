@@ -9,6 +9,7 @@ async.operand: remove `…`
 budget.form: turn it around
 call.arguments: use `…`
 call.not_callable: remove the parentheses
+component.unknown_argument: handle the event
 component.unknown_argument: name it `…`
 component.unknown_argument: use `…`
 context.not_consumed: add `…` to `…`
@@ -39,6 +40,7 @@ needs.missing: add `…` to `…`
 needs.missing: let `…` use `…`
 needs.unused: remove `…`
 statement.key: remove it
+style.condition: write `…`
 syntax.argument: move it into the parentheses
 syntax.expected: add `…`
 syntax.expected: write `…`
@@ -75,6 +77,8 @@ type.operator: use `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
 type.unknown_member: call it: `…`
+type.unknown_member: call the function `…`
+type.unknown_member: leave out `…`
 type.unknown_member: use `…`
 type.unknown_member: write `…`
 view.type: call it
