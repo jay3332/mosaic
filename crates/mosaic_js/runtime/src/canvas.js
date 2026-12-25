@@ -3,9 +3,13 @@
 export const caps = ['butt', 'round', 'square'];
 export const aligns = ['start', 'center', 'end', 'start'];
 
-export const canvases = { _listens: false };
-/** `paint(c, size)` runs once before the next frame, however often the function is called that this gives. `size` is that of the content, inside of the padding. */
-export const drawing = (el, paint) => {
+/** `_painted`: what runs when one was painted, if there are effects. */
+export const canvases = { _listens: false, _painted: undefined };
+/**
+ * `paint(c, size)` runs once before the next frame, however often the function is called that this gives. `size` is that of the content, inside of the padding. With
+ * `later`, that gets the element and a function that paints, and decides when it runs.
+ */
+export const drawing = (el, paint, later) => {
   let asked = 0, width = 0, height = 0;
   const run = () => {
     asked = 0;
@@ -17,12 +21,13 @@ export const drawing = (el, paint) => {
     c.scale(w / width, h / height);
     if (getComputedStyle(el).direction === 'rtl') c.direction = 'rtl';
     paint(c, { $width: width, $height: height });
-  }, again = () => { asked ||= requestAnimationFrame(run) };
+    if (!later) canvases._painted?.();
+  }, again = () => { later ? later(el, run) : asked ||= requestAnimationFrame(run) };
   // Runs after layout and before the frame, so a new size never shows the old picture.
   new ResizeObserver(([e]) => {
     ({ width, height } = e.contentRect);
     cancelAnimationFrame(asked);
-    run();
+    later ? later(el, run, true) : run();
   }).observe(el);
   if (!canvases._listens) document.fonts.addEventListener('loadingdone', () => document.querySelectorAll('canvas').forEach(el => el._again?.()));
   canvases._listens = true;
@@ -59,40 +64,54 @@ export const brush = (c, p, { $x: x, $y: y, $width: w, $height: h }) => {
   return g;
 };
 
-// A picture is its address, but one from `image.pixels` has none and is an object. A <canvas> shows its numbers in the same frame. As a BMP file in a Blob they
-// are ready about 8 ms later, for 1280 × 720 in Chrome, and Safari reads no such file from a Blob.
-/** `image.pixels`: red, green, blue and alpha of each pixel. If these aren't whole rows, there is nothing to see. */
-export const pixelsOf = (bytes, width) => {
-  const height = bytes.length / 4 / width;
-  return { _width: width, _height: height > 0 && height % 1 === 0 ? height : 0, _colors: new Uint8ClampedArray(bytes) };
+// A picture is its address, but one from `image.pixels` or `image.values` has none and is an object. A <canvas> shows its numbers in the same frame. As a BMP file in a Blob
+// they are ready about 8 ms later, for 1280 × 720 in Chrome, and Safari reads no such file from a Blob.
+/** A picture of numbers, `count` of them for each pixel. If these aren't whole rows, there is nothing to see. */
+export const numbersIn = (data, count, width) => {
+  const height = data.length / count / width;
+  const made = { _width: width, _height: height > 0 && height % 1 === 0 ? height : 0, _data: data, _colors: undefined, _address: undefined };
+  // For `src` and `url()`.
+  made.toString = () => pictureAddress(made);
+  return made;
 };
-/** `==` for pictures, where some are made of pixels. */
+/** `image.pixels`: red, green, blue and alpha of each pixel. */
+export const pixelsOf = (bytes, width) => numbersIn(new Uint8ClampedArray(bytes), 4, width);
+/** `image.values`: one number for each pixel. */
+export const valuesOf = (values, width) => numbersIn(new Float32Array(values), 1, width);
+export const isValues = p => p._data instanceof Float32Array;
+/** Bytes of its colors. Numbers are grays, from 0 to 1. */
+export const colorsOf = p => p._colors ||= isValues(p) ? new Uint8ClampedArray(new Uint32Array(p._data.length).map((_, i) => grayOf(p._data[i]) * 0x10101 | 0xff000000).buffer) : p._data;
+export const grayOf = x => x > 0 ? Math.floor(Math.min(x, 1) * 255 + .5) : 0;
+/** What makes numbers equal: NaN is the same as itself. */
+export const bitsOf = p => isValues(p) ? new Int32Array(p._data.buffer) : p._data;
+/** `==` for pictures, where some are made of numbers. */
 export const samePicture = (a, b) => {
-  if (!a._colors || a._width !== b._width || a._colors.length !== b._colors.length) return a === b;
+  if (!a._data || a._width !== b._width || a._data.length !== b._data.length || isValues(a) !== isValues(b)) return a === b;
+  const x = bitsOf(a), y = bitsOf(b);
   // Ten times as fast as `every`, for millions of numbers.
-  let i = a._colors.length;
-  while (i-- && a._colors[i] === b._colors[i]);
+  let i = x.length;
+  while (i-- && x[i] === y[i]);
   return i < 0;
 };
 /** A text that is different for different pictures. */
-export const keyOfPicture = p => p._colors ? `${p._width},${p._colors.length}:${p._colors}` : `${p.length}:${p}`;
+export const keyOfPicture = p => p._data ? `${p._width},${p._data.length}${isValues(p) ? ';' : ':'}${bitsOf(p)}` : `${p.length}:${p}`;
 /** Paints pixels on a <canvas>, which gets their size. */
 export const paintPixels = (el, p) => {
   const width = p._height && p._width;
   if (el.width !== width) el.width = width;
   if (el.height !== p._height) el.height = p._height;
-  if (width) el.getContext('2d').putImageData(new ImageData(p._colors, width), 0, 0);
+  if (width) el.getContext('2d').putImageData(new ImageData(colorsOf(p), width), 0, 0);
   return el;
 };
 export const canvasOf = p => p._canvas ||= paintPixels(document.createElement('canvas'), p);
 /** The address of a picture, for CSS. Pixels get one that contains them, which takes a while for large pictures. */
-export const pictureAddress = p => p._colors ? p._address ||= canvasOf(p).toDataURL() : p;
+export const pictureAddress = p => p._data ? p._address ||= canvasOf(p).toDataURL() : p;
 /**
  * Shows a picture in the element of an `Image`. For pixels, a <canvas> takes the place of the <img>, and the other way round. Gives the element that is there now. `label` is '' for
  * a picture that is only decoration.
  */
 export const showPicture = (el, p, label) => {
-  const name = p._colors ? 'canvas' : 'img';
+  const name = p._data ? 'canvas' : 'img';
   if (el.localName !== name) {
     const next = document.createElement(name);
     next.className = el.className;
@@ -100,22 +119,26 @@ export const showPicture = (el, p, label) => {
     el.replaceWith(next);
     el = next;
   }
-  if (!p._colors) return Object.assign(el, { src: p, alt: label });
+  if (!p._data) return Object.assign(el, { src: p, alt: label });
   // Without a name, nobody is told of a <canvas>.
   return paintPixels(Object.assign(el, { role: label ? 'img' : null, ariaLabel: label || null }), p);
 };
 
-/** An image that can be drawn. When it is loaded later, all is painted again. A canvas keeps those that it painted the last time. */
-export const picture = ({ canvas: el }, address) => {
-  if (address._colors) return address._height ? canvasOf(address) : undefined;
-  const now = el._pictures ||= new Map;
-  let image = now.get(address) || el._older?.get(address);
+/**
+ * An image that can be drawn. When it is loaded later, all is painted again. A canvas keeps those that it painted the last time. With `isRead`, its pixels can be read, so
+ * one from another server is only there if that server allows it.
+ */
+export const picture = ({ canvas: el }, address, isRead) => {
+  if (address._data) return address._height ? canvasOf(address) : undefined;
+  const now = el._pictures ||= new Map, key = (isRead ? 'read ' : '') + address;
+  let image = now.get(key) || el._older?.get(key);
   if (!image) {
     image = new Image;
+    if (isRead) image.crossOrigin = 'anonymous';
     image.onload = () => el._again?.();
     image.src = address;
   }
-  now.set(address, image);
+  now.set(key, image);
   return image.complete && image.naturalWidth ? image : undefined;
 };
 /** Draws an image so that it covers a box. */

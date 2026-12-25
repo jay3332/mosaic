@@ -545,3 +545,5 @@ func main() {
   let add = (a: int, a: int) => a
   print("${add(1, 2)}")
 }
+>> function.duplicate_parameter 2:22 `a`: there are two parameters with the name `a`
+>>   2:14 `a`: the first one is here

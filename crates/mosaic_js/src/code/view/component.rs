@@ -69,13 +69,17 @@ impl<'p> Gen<'p> {
                 read.insert(prop.cell.index());
             }
         }
+        let facts = self.view_facts();
         let mut next = 1;
         for (id, cell) in of.cells.iter_enumerated() {
             let is_derived = matches!(
                 cell.kind,
                 CellKind::Computed(_) | CellKind::LastValue(_) | CellKind::Let(_)
             );
-            if cell.block.is_none() && !is_derived && read.contains(id.index()) {
+            // Properties that never get another value are like constants.
+            let is_fixed =
+                matches!(cell.kind, CellKind::Prop) && !facts.moving.contains(&(comp, id));
+            if cell.block.is_none() && !is_derived && !is_fixed && read.contains(id.index()) {
                 self.body.cells.set_bits(id, take_bit(&mut next));
             }
         }
