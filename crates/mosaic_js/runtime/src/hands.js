@@ -7,7 +7,7 @@ import { advance } from './test.js';
 import { child, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, nearest } from './event.js';
+import { canScroll, isDisabled, isLink, isMirrored, nearest } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers } from './layer.js';
 import { surroundings } from './env.js';
@@ -460,7 +460,7 @@ export const clickOn = el => clickTimes(el, 1);
 export const doubleClickOn = el => clickTimes(el, 2);
 /** With `ms`, this takes as long, with a step for each frame. */
 export const dragBy = (el, by, ms) => {
-  const from = hoverOver(el), sign = document.dir === 'rtl' ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
+  const from = hoverOver(el), sign = isMirrored(el) ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
   let at = from;
   pressAt(from, 1);
   for (let i = 1; i <= steps; i++) {
@@ -474,7 +474,7 @@ export const dragBy = (el, by, ms) => {
 };
 /** Turns the wheel. */
 export const scrollBy = (el, by) => {
-  const at = hoverOver(el), x = by.$x * (document.dir === 'rtl' ? -1 : 1), y = by.$y;
+  const at = hoverOver(el), x = by.$x * (isMirrored(el) ? -1 : 1), y = by.$y;
   if (dispatch(at[2], globalThis.WheelEvent, 'wheel', { clientX: at[0], clientY: at[1], deltaX: x, deltaY: y, deltaMode: 0 })) {
     const scroll = nearest(at[2], n => n === document || canScroll(n, x, y));
     if (scroll && scroll !== document) {

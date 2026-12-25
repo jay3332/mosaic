@@ -76,8 +76,9 @@ program ─ Facts ─ Gen ─────────────── Script �
 `runtime/README.md` says what the generated code of views looks like. It is made in two passes:
 
 1. `view/plan.rs` looks at the whole program: every node and every call of a component that can be shown (`plan/search.rs`), what can be directly in
-   what and what is never there together (`plan/items.rs`), which element each node is (`element.rs`, `plan/elements.rs`), which components are
-   measured or fill the window (`plan/sizes.rs`), and the style of each node for `css/`. Then the style sheet is finished, and all classes are known.
+   what and what is never there together (`plan/items.rs`, and `plan/loose.rs` for views that are values), which element each node is
+   (`element.rs`, `plan/elements.rs`), which components are measured or fill the window (`plan/sizes.rs`), and the style of each node for `css/`.
+   Then the style sheet is finished, and all classes are known.
 2. `view/component.rs` generates a function for each component, `(up, …properties, …events) => instance`.
 
 | File | What it does |

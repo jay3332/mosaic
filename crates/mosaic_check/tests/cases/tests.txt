@@ -32,7 +32,7 @@ test "counts" {
 ## services for a component
 struct Failure {}
 service mailer {
-  func send(to: string) -> Result<int, Failure>
+  func send(to: string) -> Result<int, Failure> needs { }
 }
 service FakeMailer for mailer {
   property answer: int = 1

@@ -33,7 +33,7 @@ pub(super) fn cut_texts(sight: &Sight<'_>, out: &mut Vec<Found>) {
             continue;
         }
         if text.overflow == Overflow::Clip {
-            let [_, right, _, left] = sight.geometry().insets(&node.layout);
+            let [_, right, _, left] = sight.geometry().insets(node);
             let width = node.rect().width - left - right;
             let widest = paragraph.lines().iter().map(|line| line.width());
             let beyond = widest.fold(0.0, f32::max) - width;
@@ -99,7 +99,7 @@ fn cut_by(sight: &Sight<'_>, n: usize, ink: Rect) -> Option<(f32, usize)> {
 pub(super) fn inside(sight: &Sight<'_>, n: usize) -> Rect {
     let node = sight.node(n);
     let b = &node.layout.border;
-    let (left, right) = if sight.scene.rtl {
+    let (left, right) = if node.is_rtl() {
         (b.end, b.start)
     } else {
         (b.start, b.end)

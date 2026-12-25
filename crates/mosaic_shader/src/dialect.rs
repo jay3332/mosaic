@@ -105,6 +105,12 @@ impl Language {
         matches!(self, Self::Metal | Self::Hlsl | Self::Cuda)
     }
 
+    /// Whether a compiler reads it that mixes up values in short branches: see `branches.rs`. NVIDIA's compiler for Vulkan gets WGSL from
+    /// browsers. GLSL is for OpenGL and WebGL, where it computes the same functions right.
+    pub(crate) const fn can_mix_up(self) -> bool {
+        matches!(self, Self::Wgsl)
+    }
+
     /// What has to be in front of everything else.
     pub(crate) const fn head(self) -> &'static str {
         match self {
