@@ -1,6 +1,8 @@
 # `Scene3D` in the language
+Taken over by the Mac, 2026-12-25 17:57 UTC
+
 Status: working
-Updated: 2026-12-25 15:55 UTC
+Updated: 2026-12-25 18:08 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built

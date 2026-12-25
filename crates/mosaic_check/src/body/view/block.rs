@@ -3,7 +3,8 @@
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, Attr, BlockId, CellKind, Code, Expr, ExprKind, Iter, Node, Ty, TypeTable, View, ViewArm, ViewKind,
+    Arm, Attr, BlockId, CellKind, Code, Expr, ExprKind, Iter, Node, Ty, TypeTable, View, ViewArm,
+    ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident, PatternKind, StmtKind};
 
