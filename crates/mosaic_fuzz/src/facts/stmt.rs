@@ -612,7 +612,8 @@ impl Writer {
         self.line(&format!("if {} {{", condition.text));
         let Var { name, kind, .. } = self.vars[var].clone();
         let value = self.spoil(kind);
-        self.line(&format!("  let {name} = {value}"));
+        let ty = kind.type_name();
+        self.line(&format!("  let {name}: {ty} = {value}"));
         self.facts = condition.yes.clone();
         self.apart(|w| w.changed(var, Ways::NONE));
         self.shadows.push(var);

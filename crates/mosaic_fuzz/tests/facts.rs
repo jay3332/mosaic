@@ -17,6 +17,9 @@ use mosaic_fuzz::facts::{Ways, Written, program};
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime};
 
+/// How many programs are named for each kind of finding.
+const SHOWN: usize = 60;
+
 fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/facts")
 }
@@ -62,24 +65,27 @@ fn random_programs_have_no_wrong_value() {
         let mut judge = Judge::default();
         let seeds: Vec<u64> = (0..1024).collect();
         let mut accepted = 0;
-        // Each kind of finding with how often it came, and the first seed.
-        let mut found: BTreeMap<String, (usize, u64, String)> = BTreeMap::new();
+        // The programs with each kind of finding.
+        let mut found: BTreeMap<String, Vec<(u64, String)>> = BTreeMap::new();
         for seeds in seeds.chunks(TOGETHER) {
             let programs: Vec<Written> = seeds.iter().map(|seed| program(*seed, ways)).collect();
             for (seed, judged) in seeds.iter().zip(judge.judge(&programs)) {
                 accepted += usize::from(judged.is_accepted);
                 for finding in judged.findings {
-                    let first = || (0, *seed, finding.detail);
-                    found.entry(finding.kind).or_insert_with(first).0 += 1;
+                    let of_kind = found.entry(finding.kind).or_default();
+                    of_kind.push((*seed, finding.detail));
                 }
             }
         }
         let count = seeds.len();
         let mut wrong = String::new();
-        for (kind, (times, seed, detail)) in found {
-            let small = shrunk(&program(seed, ways).text).unwrap_or_default();
-            wrong +=
-                &format!("{times} of {count} programs, first {seed}: {kind}\n{detail}\n{small}\n");
+        for (kind, programs) in found {
+            wrong += &format!("{} times in {count} programs: {kind}\n", programs.len());
+            for (seed, detail) in programs.iter().take(SHOWN) {
+                wrong += &format!("program {seed}: {detail}\n");
+            }
+            let small = shrunk(&program(programs[0].0, ways).text);
+            wrong += &format!("{}\n", small.unwrap_or_default());
         }
         assert!(wrong.is_empty(), "\n{wrong}");
         // What is refused tests nothing.

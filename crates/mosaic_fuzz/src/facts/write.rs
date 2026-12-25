@@ -269,6 +269,8 @@ impl Writer {
                 let member = format!("  func {name}() -> {base} = {}\n", place.text);
                 self.members.push_str(&member);
                 place = place.read_by(|_| format!("{name}()"));
+                // The checker doesn't see that a function which reads a state gives the same value twice.
+                place.is_same &= self.home == Home::Field;
             }
             22..30 if is_own && self.home == Home::State => {
                 let name = self.fresh("whole");

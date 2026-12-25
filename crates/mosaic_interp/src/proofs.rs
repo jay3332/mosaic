@@ -19,6 +19,16 @@ pub(crate) fn look(cx: &mut Cx<'_>, ty: TyId, value: &Value) -> Result<(), Trap>
             let id = *id;
             return refined(cx, id, value);
         }
+        (Ty::Int(kind), Value::Int(n)) => {
+            let (least, greatest) = kind.range();
+            if (least..=greatest).contains(&i128::from(*n)) {
+                return Ok(());
+            }
+            return Err(mistake(&format!(
+                "the checker has made an `{}` of {n}, which doesn't fit into it",
+                kind.name()
+            )));
+        }
         (Ty::Optional(_), Value::None) => Vec::new(),
         (Ty::Optional(inner), Value::Some(value)) => vec![(*inner, (**value).clone())],
         (Ty::Optional(inner), _) => vec![(*inner, value.clone())],
@@ -68,12 +78,14 @@ fn refined(cx: &mut Cx<'_>, id: RefinedId, value: &Value) -> Result<(), Trap> {
     let program = cx.program();
     let (name, value) = (program.refined[id].name, show(program, base, value));
     let (what, why) = why;
-    Err(Trap::new(
-        Code::Unsupported,
-        format!(
-            "the checker has proved the condition of `{name}` here, but it {what} for {value}{why}. This is a mistake in the checker, not in the program"
-        ),
-    ))
+    Err(mistake(&format!(
+        "the checker has proved the condition of `{name}` here, but it {what} for {value}{why}"
+    )))
+}
+
+fn mistake(what: &str) -> Trap {
+    let text = format!("{what}. This is a mistake in the checker, not in the program");
+    Trap::new(Code::Unsupported, text)
 }
 
 #[cfg(test)]
@@ -179,6 +191,23 @@ mod tests {
             refine(0),
             Err(format!(
                 "the checker has proved the condition of `Part` here, but it stops for 0: division by zero. {MISTAKE}"
+            ))
+        );
+    }
+
+    /// The condition may hold for a number that no `int` can be, as where `clamp` goes beyond the last one.
+    #[test]
+    fn numbers_have_to_fit_into_the_base() {
+        let refine = |n| {
+            let body = |f: &mut Body<'_>, ty| convert(Conversion::Refine, f.param(0), ty);
+            call(n, true, |_, small, _| small, body)
+        };
+        let least = i64::from(i32::MIN);
+        assert_eq!(refine(least), Ok(Value::Int(least)));
+        assert_eq!(
+            refine(least - 1),
+            Err(format!(
+                "the checker has made an `int` of -2147483649, which doesn't fit into it. {MISTAKE}"
             ))
         );
     }
