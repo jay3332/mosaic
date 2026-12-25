@@ -1,0 +1,48 @@
+//! Pictures that nothing but a view or a drawing has. They stay as long as something shows them, also in a view that is leaving.
+
+func away(to: px) -> Transition { return Transition(opacity: 100%, offset_x: to, motion: curve(4000ms, 0.0, 0.0, 1.0, 1.0)) }
+
+func made(n: int) -> image {
+  let light = uint8.from(40 + n * 50 % 200) ?? 0
+  return image.pixels([light, 0, 0, 255, 0, light, 0, 255, 0, 0, light, 255, light, light, 0, 255], width: 2)
+}
+
+draw Drawn(n: int) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.image(made(n), Rect(0px, 0px, 20px, 20px))
+    canvas.fill_rect(Rect(24px, 0px, 20px, 20px), .picture(made(n + 1)))
+  }
+}
+
+export component App {
+  state count = 0
+  state open = true
+
+  Column(pad_x: 250px, gap: 6px, width: .fill) {
+    Row(gap: 4px) {
+      Button(on click => count += 1) { "Next" }
+      Button(on click => { count += 1; open = !open }) { "Leave" }
+      Button(on click => open = !open) { "Only leave" }
+    }
+    Row(gap: 6px) {
+      Image(made(0), label: .decorative, width: 30px, height: 30px)
+      Image(made(count), label: .decorative, width: 30px, height: 30px)
+      Box(width: 30px, height: 30px, background: raw .picture(made(count))) {}
+      Box(width: 30px, height: 30px, background: raw if count % 2 == 0 { .picture(made(3)) } else { .solid(#808080) }) {}
+      Drawn(n: count, width: 50px, height: 30px)
+    }
+    Box {
+      if open {
+        Row(gap: 6px, exit: away(100px)) {
+          Image(made(count + 2), label: .decorative, width: 30px, height: 30px)
+          Box(width: 30px, height: 30px, background: raw .picture(made(count + 3))) {}
+          Drawn(n: count + 4, width: 50px, height: 30px)
+        }
+      }
+    }
+  }
+}
+
+app Pictures {
+  window Main(title: "Pictures", width: 800px) { App() }
+}

@@ -15,13 +15,27 @@ use super::look::needs_helper;
 use super::shortest::shortest;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
-use super::when::{Set, When, choices, sets};
+use super::when::{Beside, Marker, Set, When, choices, sets};
 
 /// A view in another one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Child {
     pub view: ViewId,
     pub count: Count,
+    /// Where it is there only in some cases.
+    pub choices: Vec<Choice>,
+}
+
+/// The number of something that goes one of several ways, and of the way.
+pub type Choice = (u32, u32);
+
+impl Child {
+    /// Whether this one and the other one are never there together.
+    fn is_apart(&self, other: &Self) -> bool {
+        let is_other = |a: &Choice, b: &Choice| a.0 == b.0 && a.1 != b.1;
+        let mut choices = self.choices.iter();
+        choices.any(|a| other.choices.iter().any(|b| is_other(a, b)))
+    }
 }
 
 /// How often a view is directly in another one.
@@ -194,6 +208,32 @@ impl<'a, 'p> Web<'a, 'p> {
         self.children
             .get(&self.node(view))
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// A condition of a view without what can't be.
+    pub fn possible(&self, view: ViewId, when: &When) -> When {
+        when.possible(view.marker(), &|parent, a, b| {
+            let children = self.children_of(ViewId(parent));
+            let find = |id: Marker| children.iter().find(|c| c.view.marker() == id);
+            find(a).is_some_and(|a| find(b).is_some_and(|b| a.is_apart(b)))
+        })
+    }
+
+    /// What a node, with all that calls make of it, knows of the others in a view.
+    pub fn beside(&self, parent: ViewId, node: ViewId) -> Beside {
+        let children = self.children_of(parent);
+        let own = children.iter().filter(|c| self.node(c.view) == node);
+        let own: Vec<&Child> = own.collect();
+        let apart = children
+            .iter()
+            .filter(|c| !own.is_empty() && own.iter().all(|own| own.is_apart(c)));
+        Beside {
+            own: match own.as_slice() {
+                [own] if own.count != Count::Many => Some(own.view.marker()),
+                _ => None,
+            },
+            apart: apart.map(|c| c.view.marker()).collect(),
+        }
     }
 
     pub fn form(&self, view: ViewId) -> Form {
@@ -384,7 +424,10 @@ impl<'a, 'p> Web<'a, 'p> {
                         *all = std::mem::replace(all, When::never()).or(seen);
                     }
                 }
-                let content = content.shortened(kind);
+                let mut content = content.shortened(kind);
+                for when in &mut content.0 {
+                    *when = self.possible(node, when);
+                }
                 if self.content.get(&node) != Some(&content) {
                     self.content.insert(node, content);
                     for view in &self.group[&node] {

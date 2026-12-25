@@ -124,6 +124,7 @@ impl<'a> Wanted<'a> {
                 theme: text("theme")?.map(str::to_owned),
                 rtl: maybe_flag("rtl")?,
                 reduced_motion: flag("reduced_motion")?,
+                touch: flag("touch")?,
                 services: services.collect::<Result<_>>()?,
                 time: Time {
                     at: number("epoch", 0.0)?,
@@ -407,6 +408,7 @@ fn larger_text(play: &stage::Play) -> Result<Vec<(String, mosaic_interp::data::D
 }
 
 fn options(play: &stage::Play) -> Options {
+    let sources = play.sources.clone();
     // All of them are written here, because the usual ones would bring all fonts with them.
     Options {
         fonts: Rc::new(fonts),
@@ -417,6 +419,7 @@ fn options(play: &stage::Play) -> Options {
         look: play.setup.look,
         // `pixel` of a drawing runs in the interpreter.
         shaders: None,
+        places: Some(Rc::new(move |span| sources.locate(span))),
     }
 }
 
