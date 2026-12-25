@@ -605,6 +605,8 @@ more
 more
 20 20 20 [20, 40] [20, 40]";
     check("contexts.mos", source, printed);
+fn contexts_of_function_values() {
+    check("contexts.mos", include_str!("library/contexts.mos"), "");
 }
 
 #[test]

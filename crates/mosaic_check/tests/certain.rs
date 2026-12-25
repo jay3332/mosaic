@@ -183,9 +183,14 @@ fn look(name: &str, code: &str, kinds: &mut Vec<String>, wrong: &mut Vec<String>
                 problem("a unit or a conversion is new".into());
             }
             let after = check_all(&project(&new));
-            if count(&after.diagnostics, diagnostic.code)
-                >= count(&checked.diagnostics, diagnostic.code)
-            {
+            // What only an unused thing has used is unused without it, which is another message with the same code.
+            let is_unused = diagnostic.code.ends_with(".unused");
+            let again = |all: &[Diagnostic]| {
+                let same = |d: &&Diagnostic| !is_unused || d.message == diagnostic.message;
+                let all = all.iter().filter(|d| d.code == diagnostic.code);
+                all.filter(same).count()
+            };
+            if again(&after.diagnostics) >= again(&checked.diagnostics) {
                 problem("the message comes again".into());
             }
             for error in after.diagnostics.iter().filter(|d| d.is_error()) {

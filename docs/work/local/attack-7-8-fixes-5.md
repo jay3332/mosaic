@@ -1,10 +1,10 @@
 # Corrections for chapters 7 and 8, parts 2 to 5
 
-Status: working
-Updated: 2026-12-25 19:47 UTC
+Status: ready
+Updated: 2026-12-25 20:01 UTC
 Paths: `crates/mosaic_check/src` (most of all `comps/services.rs`, `comps/rules/{endless,missing,views}.rs`, `services/{mod,needs}.rs`, `body/names.rs`, `finish.rs`), cases there, `crates/mosaic_interp/tests`, `crates/mosaic_ir/src/opt/evaluate.rs`, `crates/mosaic_package/src/graph.rs`, sentences in chapters 4 to 8, 10, 11, 15 and 20
 
-Begun by the eighth machine, taken over by [the third](machine-3.md) at 18:20 UTC on 25 December, and handed over again, because that one is switched off, too. The Mac took it over at 19:47 UTC on 25 December. It has `local/attack-7-8-fixes-2` to `-4` in it. The first three findings are in [`attack-7-8-fixes`](attack-7-8-fixes.md).
+Begun by the eighth machine, taken over by [the third](machine-3.md) at 18:20 UTC on 25 December, and handed over again, because that one is switched off, too. The Mac took it over at 19:47 UTC on 25 December. What the third machine finished after that is on `local/attack-7-8-fixes-5-tests`, which goes on from the last commit of the Mac at 19:47, so `git merge --ff-only` takes it in. This report belongs to that branch. It has `local/attack-7-8-fixes-2` to `-4` in it. The first three findings are in [`attack-7-8-fixes`](attack-7-8-fixes.md).
 
 ## Done
 
@@ -31,13 +31,28 @@ Besides them, some of chapters 4 to 6: constants that need themselves through a 
 
 ### Since it was taken over
 
-- The shared branch of 17:57 is in. Nine files collided. In `comps/services.rs` both sides had corrected in which place the code of a service is checked. Now a service has one `home`: its own implementation, or `shape` if it leaves something open. All implementations take code over without reporting its mistakes again, so the table by members isn't needed.
+- The shared branches of 17:57 and of 18:49 (`0b6718bac`) are in. Nine files collided in the first, and seven in the second. In `comps/services.rs` both sides had corrected in which place the code of a service is checked. Now a service has one `home`: its own implementation, or `shape` if it leaves something open. All implementations take code over without reporting its mistakes again, so the table by members isn't needed.
 - For a function where a service has a value, and the other way round, the messages of the shared branch stay, which show what the service says and have a fix.
 - `kept_views` never ended if two functions named each other as values and any call gave a view for a type parameter. `cargo test --test golden` ran for a quarter of an hour because of that. Case: `state.txt`, "functions that name each other, beside a view for a type parameter".
+- Every service that leaves something open has a `shape` now, also one in which nothing has code. Before, one with only a `consume` lost it when the certain fix took the `consume` away.
+- `service.signature` names a function in the place of a `property`, too. Its fix "make it a function" isn't there any more where the value is used as one, because it led to other errors.
+- Expected lines that were wrong, and not the checker: a group of tokens in `strings.txt` (a member comes first, chapter 8), `effect.not_pure` for a function of a service without a body (it is pure unless the service says `needs { }`), and `package.file` for a path that leads out (`package.refused` now, also in `package/tests.rs`).
+- The program about contexts of function values stands in `mosaic_interp/tests/library/contexts.mos`. In `tests/programs.rs` it could never run: what stands there for the checker doesn't know functions with `needs` as values.
+
+**Please look at one change of a test:** `certain.rs` counted messages by their code. A certain fix that takes away an unused `needs { clock }` makes the `consume clock` unused, which is right, but has the same code. For codes that end with `.unused` the same *message* may not come again now. For all others nothing changed.
 
 ## How it was tested
 
-TESTED
+On Linux with 4 cores, with the shared branch of 18:49 in it, all after the last change of the code:
+
+- `mosaic_check`: `--lib` (95), `certain`, `lowered`, `random`, `large`, `spec` and `precedence` pass. `golden`: all cases but one. `library`: 5 of 6.
+- `mosaic_interp --features check`: everything passes but `numbers`. `mosaic_ir` and `mosaic_package` (117): everything passes.
+- `mosaic_js`: `views` and `golden` pass, `library` but for `numbers`.
+- `cargo fmt --check` for these crates. Clippy with `-D warnings` for `mosaic_check`, `mosaic_interp` and `mosaic_package`: nothing.
+
+**What is red is red on the shared branch too**, in its run of `Whole` on `0b6718bac`: `golden`, "habits, percentages as text" (the fix is certain, and the case says likely); `what_nobody_uses_may_be_impossible` (`export.private_type` in `charts.mos`); and `numbers` in `mosaic_interp` and `mosaic_js` (`numbers.mos` line 59 doesn't parse).
+
+Not run with this state: `mosaic_prove`, `mosaic_c`, `mosaic_lsp`, `mosaic_tools`, and `make check` in `spec/`, because there is no Typst on this machine.
 
 ## Questions
 
@@ -45,8 +60,11 @@ None.
 
 ## For others
 
-NONE
+- Clippy says "operator precedence might not be obvious" about `crates/mosaic_ir/tests/math.rs`, line 396. That is from the shared branch and isn't changed here.
+- **With the shared branch of 19:59 (`9cfcf4c7b`) three files collide**, which isn't resolved here. `crates/mosaic_check/src/body/behind.rs`: both sides stay, `can_change_meanwhile` from here beside `after_positions` and `if_still_there` from there. `crates/mosaic_check/src/used.rs`: `has_shaded` is called `has_begun` here, because translations are looked for with the themes, and the two fields about icons from there stay. `spec/src/generated/codes.typ`: the side of the shared branch, then generate it again.
 
 ## To go on
 
-GOON
+1. Take in the shared branch as described above, run `golden`, `certain` and `mosaic_interp --features check` again, and join.
+2. `needs.unused` takes two steps: with a function that names `clock` and doesn't use it, the `consume clock` of its component is only reported after the first fix. `unused_members` in `comps/rules/mod.rs` would have to leave out uses by `needs` that `unused_needs` in `effects.rs` reports, and the fix would have to change both places.
+3. The findings of chapters 7 and 8 that aren't in the table above and not in `attack-7-8-fixes` are open.

@@ -1048,7 +1048,6 @@ component Editor {
 component Idle {
   Button("save", on click => save())
   func save() needs { clock } { print("saved") }
-  mount { print(clock.now().iso) }
   consume clock
 }
 component App { Column { Editor(); Idle() } }
@@ -1085,7 +1084,7 @@ app Main { provide store = File(); window Main { App() } }
 service log { func write(line: string) { print(line) } }
 service store { consume log; state n = 0; func save(text: string) { n += 1 } }
 service File for store { func save(text: string) { log.write(text) } }
-service cache { consume log; state n = 0; func save(text: string) }
+service cache { consume log; func save(text: string) }
 component App { consume store, cache; Button("Save", on click { store.save("a"); cache.save("a") }) }
 >> warning needs.unused 4:25 `log`: the service `cache` doesn't use `log`
 >>   fix (certain): remove `log`: 4:17 `consume log` -> ``
