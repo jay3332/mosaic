@@ -190,7 +190,7 @@ fn notify(ticket: crate::ops::Ticket, title: String, text: String) {
 }
 
 /// The title of the first window, until the program changes it.
-#[cfg(any(feature = "desktop", feature = "terminal", target_family = "wasm"))]
+#[cfg(any(feature = "terminal", target_family = "wasm"))]
 fn title_of(app: &'static App) -> &'static str {
     match crate::turns::app_windows(app).first() {
         // SAFETY: it is a constant of the program.

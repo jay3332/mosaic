@@ -194,6 +194,20 @@ impl<'a> Checker<'a> {
         let Ok(program) = mono_with(program, &only) else {
             return;
         };
+        // Nor is anything known about functions elsewhere that have a mistake.
+        let errors: Vec<Span> = (self.diagnostics.iter())
+            .filter(|d| d.is_error())
+            .map(|d| d.span)
+            .collect();
+        let items = self.modules.iter().flat_map(|module| &module.ast.items);
+        let wrong: Vec<Span> = items
+            .map(|item| item.span)
+            .filter(|item| errors.iter().any(|error| is_inside(*error, *item)))
+            .collect();
+        let mut called = program.funcs.iter();
+        if called.any(|func| wrong.iter().any(|item| is_inside(func.span, *item))) {
+            return;
+        }
         for path in only.roots {
             let comp = program.comps.iter().find(|comp| comp.path == path);
             let Some(pixel) = comp.and_then(|comp| comp.pixel) else {

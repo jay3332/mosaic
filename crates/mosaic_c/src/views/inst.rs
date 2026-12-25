@@ -363,6 +363,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let value = views.cx.copy(&mut t.needs, ty, &format!("v->{field}"));
             t.line(&format!("{}->{field} = {value};", frame.var()));
         }
+        let around = plan.frames_around(&mut t.needs, frame.up, &make.out);
+        t.out.push_str(&around);
         self.fill(&mut t, &make.out, has_show);
         t.line("return f;");
         t.needs.extend(&make.needs);

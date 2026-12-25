@@ -159,6 +159,9 @@ impl Scene {
         self.layers_stale = true;
         access::moved(self);
         self.damage.all();
+        if old.insets != new.insets {
+            self.adjust_layout(self.root);
+        }
         if old.scale != new.scale {
             // That depends on how large a pixel is.
             self.recount();

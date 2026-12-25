@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -48,6 +49,20 @@ final class Services implements Application.ActivityLifecycleCallbacks {
     /** The folder for the files of the program, which other programs can't read. */
     static String files() {
         return app.getFilesDir().getPath();
+    }
+
+    /** A file that comes with the program, or null. */
+    static byte[] asset(String name) throws IOException {
+        try (InputStream in = app.getAssets().open(name)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] part = new byte[1 << 16];
+            for (int read; (read = in.read(part)) > 0; ) {
+                out.write(part, 0, read);
+            }
+            return out.toByteArray();
+        } catch (FileNotFoundException none) {
+            return null;
+        }
     }
 
     /**

@@ -214,6 +214,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         if let (NodeKind::Image, [_, image]) = (kind, looks.as_mut_slice()) {
             look::add_to_image(image, &state, setting);
         }
+        if let (NodeKind::TextInput, [view, field]) = (kind, looks.as_mut_slice()) {
+            // The field in the view has the focus, and the ring.
+            let is_ring = |(name, _): &mut (&str, String)| *name == "outline-color";
+            field.values.extend(view.values.extract_if(.., is_ring));
+        }
         looks
     }
 

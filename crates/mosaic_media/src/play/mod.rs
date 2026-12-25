@@ -50,7 +50,10 @@ pub struct How {
     pub speed: f32,
     /// From -1 for the left to 1 for the right.
     pub side: f32,
-    /// When it begins, or nothing for at once.
+    /// When it begins, or nothing for at once. Begin a row of sounds half a second ahead, because the device may have to be opened first.
+    ///
+    /// It is the moment when the device gets the sound. How long it takes from there to the ear can't be asked for yet, which only programs with a
+    /// picture to the beat need.
     ///
     /// It is heard when it would be if it had been played at this moment without one, so a bit later than what is on the
     /// screen then: 30 ms over the loudspeakers of a computer, and 0.2 s in headphones without a wire. The distance between
