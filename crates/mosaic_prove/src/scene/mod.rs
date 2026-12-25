@@ -649,8 +649,8 @@ impl Machine<'_> {
             text,
         };
         let id = self.add_node(node.kind, style, content, seen, at);
-        if node.kind == NodeKind::Text {
-            // What is inside are pieces of the text.
+        if matches!(node.kind, NodeKind::Text | NodeKind::SceneView) {
+            // What is inside are pieces of the text, or things without boxes.
             return;
         }
         let inside = At {

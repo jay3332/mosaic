@@ -433,6 +433,7 @@ impl Machine<'_> {
                         .clamp(size, Some(Term::zero()), Some(1_000_000.into()));
                 Content::Icon(m.g.cx.only_if(&setting.set, size))
             }),
+            NodeKind::SceneView => Content::Scene,
             NodeKind::Platform => Content::Unknown,
             _ => {
                 let lazy = self.on_screen(at, |m| m.flag(s, PropId::Lazy));

@@ -84,6 +84,8 @@ pub enum Content {
     },
     /// An icon, as large as its drawing.
     Icon(Term),
+    /// Things in space, whose picture is there in any size.
+    Scene,
     /// Something of which nothing is known: a slot, a native view, or a component that is too deep inside.
     Unknown,
 }

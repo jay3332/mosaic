@@ -168,6 +168,7 @@ fn model(tree: &Arena, window: Size, symbolic: bool) -> Model {
                 height: number(node.picture.height),
             },
             NodeKind::Icon => Content::Icon(number(node.picture.width)),
+            NodeKind::SceneView => Content::Scene,
             _ => Content::Nothing,
         };
         let new = geometry.add(parent, kind, style(&node.style), content, Formula::TRUE);
@@ -194,7 +195,8 @@ fn content_of(kind: NodeKind) -> Leaf {
         | NodeKind::TextInput
         | NodeKind::Image
         | NodeKind::Icon
-        | NodeKind::Canvas => Leaf::Yes,
+        | NodeKind::Canvas
+        | NodeKind::SceneView => Leaf::Yes,
         _ => Leaf::No,
     }
 }
@@ -323,7 +325,11 @@ fn run(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool) {
     for seed in seeds {
         let mut tree = random_tree(seed, choices);
         for (at, node) in tree.nodes.iter_mut().enumerate() {
-            node.style.beside = node.kind == Some(NodeKind::Layer) && (seed + at as u64) % 2 == 0;
+            let is_even = (seed + at as u64) % 2 == 0;
+            node.style.beside = node.kind == Some(NodeKind::Layer) && is_even;
+            if node.kind == Some(NodeKind::Canvas) && is_even {
+                node.kind = Some(NodeKind::SceneView);
+            }
         }
         let width = [0.0, 120.0, 320.0, 333.0, 800.0][seed as usize % 5];
         let height = [600.0, 200.0, 50.0][seed as usize % 3];
