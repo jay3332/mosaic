@@ -1,7 +1,7 @@
 # Corrections of the second look at the syntax
 Status: working
-Updated: 2026-12-25 15:20 UTC
-Paths: `crates/mosaic_lsp/src/formatting.rs` and `closed.rs`, `crates/mosaic_check/src/comps/rules/labels.rs`, `crates/mosaic_base/src/render.rs`, their tests, and this report. The answers of the board to the questions of `look-syntax.md` are built on this branch as well, in `crates/mosaic_syntax`; somebody else does that, and says more about it
+Updated: 2026-12-25 16:28 UTC
+Paths: `crates/mosaic_lsp/src/formatting.rs` and `closed.rs`, `crates/mosaic_check/src/comps/rules/labels.rs`, `crates/mosaic_base/src/render.rs`, and for the board's answers `crates/mosaic_syntax`, `crates/mosaic_fuzz/src/grammar`, `crates/mosaic_check/src/codes/syntax.rs`, chapters 2 and 3 of `spec`, `spec/check_grammar.py`, `docs/design/language.md` and `docs/guide/02-views.md`, their tests, and this report. The answers of the board to the questions of `look-syntax.md` are built on this branch as well, in `crates/mosaic_syntax`; somebody else does that, and says more about it
 
 What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected. B1, B3 and C4 are the places in the lists there.
 
@@ -39,3 +39,39 @@ None.
 
 - **Finished**: the five corrections, each with its test. Nothing is half done.
 - **Next**, for anybody: whether the editor should turn the line breaks of fixes and completions, see above. Nobody looked which editors do that by themselves.
+
+## What the board decided
+
+The answers to the six questions of [`look-syntax.md`](look-syntax.md), each in a commit with its test.
+
+1. **Text that isn't turned back is an error**, and so is a carriage return, U+0085, U+2028 or U+2029 in a `//` comment. The rule in chapter 2, *The direction of text*: each character that turns the text needs its own U+202C or U+2069 behind it, nested like brackets, before the text ends. A block comment is one text, also over several lines. In a string with values each piece between them is one, because the code of the value would be turned as well. So `"\u{2068}$name\u{2069}"` with the characters themselves is an error, and the certain fix writes them as escapes, which mean the same. Text that is turned back stays a warning, and so do characters in names that nobody sees. Brackets are stricter than Unicode, where U+2069 also ends what began behind its U+2066: with a line break between the two that some editors know and others don't, that wouldn't be true.
+2. **Names stay as they are written.** One warning for each name that isn't in the composed form, with one fix that changes all of its places in the file. The fix is certain only if no other file can know the name: variables of `let`, `var` and `for`, and constants, functions, types and components without `export`. In all other cases (behind a dot, in front of `:`, in an import, a field, a parameter, a state) it asks, and says that other files have to be changed as well. It also asks if the file has the other form as another name, or any error. And one warning for a name with Latin letters and Cyrillic or Greek ones.
+   Taken literally the last one also means `Δx`, `λ_max` and `цена_usd`, see the first question. The tables of Unicode 18 and the code around them make `mosaic.wasm` 9.3 kB larger with brotli (1,495,143 bytes, and 1,485,888 with only the second warning; `node playground/build.mjs`, brotli 11 with a window of 24, before the last changes of the shared branch). That is below the limit of 10 kB, but not by much. `mosaic_base` has a table for taking letters apart, too, but it follows the rules of Apple's file systems and has no order of signs.
+3. **`self.Card { }`**: `WithChildren` in chapter 3 doesn't begin with `self`, as in the parser.
+4. **`99999999999999999999px`** is `syntax.number` in chapter 2, too.
+5. **Stars move with a comment** if every line after the first begins with one: they stand one column right of the `/*`. An empty line between them is a line without a star, so such a comment stays.
+6. **Wide letters are one column.** The guide had no sentence about the 110 columns, so chapter 2 of it has one now.
+
+`spec/check_grammar.py` and the recognizer in `mosaic_fuzz` follow 1, 3 and 4. The parser did 3 and 4 already. Besides `mosaic_syntax` the changes are in chapters 2 and 3, `docs/design/language.md`, `docs/guide/02-views.md`, `crates/mosaic_fuzz/src/grammar` and the explanation of `syntax.character` in `crates/mosaic_check/src/codes/syntax.rs`.
+
+**Tested**, with other builds running on the machine (load 18 to 30 on 4 cores):
+
+- After taking in the shared branch: `cargo test -p mosaic_syntax` (all pass), clippy with `-D warnings` and fmt, `spec/check_grammar.py` (635 of 635 files, no problems).
+- Before that: `MUTATIONS=200000 cargo test -p mosaic_syntax --test mutations`, now also with turned text, accents of their own and letters of two scripts (all pass), and the `grammar` tests of `mosaic_fuzz` (all pass).
+- `mosaic check` and `mosaic fmt --check` with a program built from this branch before that: 628 files are formatted, the 40 examples and packages in `examples` have no message at all. The files of `std` can't be checked as a package. Checked one by one, they have no message of the lexer or parser but the one about `intrinsic`.
+- `composed()` against the Python package `unicodedata2` 18.0.0: 1,811,933 texts, none differs.
+- 380 names in `mail`, `notes`, `orca` and `puzzles` got an accent of their own, one at a time in one file. For 29 the fix was certain. After `mosaic fix` the package had no error in any of these cases.
+- Files with 80,000 odd names, uses of one, signs on one letter, or characters that turn text take `mosaic fmt --check` at most 0.12 seconds. A string with 80,000 pieces that aren't turned back takes 1.5, and one with 20,000 takes 0.36.
+- The bench of `mosaic_syntax` with 5,000 lines takes 4,118 million instructions instead of 4,108 (callgrind).
+
+**Not tested**: the message in the editors, and the playground's page with the new module.
+
+**For others**
+
+- `python3 spec/build.py --check` fails on the shared branch: chapters 14 and 15 both have `#term[out of date]`. Without the shared branch, chapters 2 and 3 are clean.
+- 20,000 variables in one function take `mosaic check` 14 seconds, also with ordinary names. `mosaic fmt --check` reads the same file in 0.02.
+- `local/attack-fix-syntax` changes the same places. Taking it in conflicts in `tests/grammar/right.txt` and `wrong.txt`, `language.md` and `check_grammar.py`; both sides are cases or sentences to keep.
+
+**Questions**
+
+1. Should names like `Δx`, `λ_max` and `цена_usd` be warned about? They are clear to read, and usual in formulas. Proposal: warn only if every letter of the other script looks like a Latin one, as in `сafe` with a Cyrillic `с`. Until then it is as decided: each word with letters of both.
