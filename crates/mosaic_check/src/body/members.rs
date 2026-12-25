@@ -16,6 +16,7 @@ use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
+use crate::suggest::{Use, foreign};
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
@@ -722,7 +723,11 @@ impl<'a> Body<'_, 'a> {
         );
         let names = self.c.member_names(ty, false, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        if let Some(better) = similar(name.name.as_str(), names.iter().copied()) {
+        let text = name.name.as_str();
+        let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());
+        if let Some(corner) = corner {
+            diagnostic = diagnostic.note(corner.hint);
+        } else if let Some(better) = similar(text, names.iter().copied()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `.{better}`"),

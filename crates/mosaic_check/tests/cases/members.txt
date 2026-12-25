@@ -313,6 +313,25 @@ func e(s: string) -> string = s.toUpperCase()
 >> type.unknown_member 5:33 `toUpperCase`: `string` has no member `toUpperCase`
 >>   fix (certain): use `upper`: 5:33 `toUpperCase` -> `upper`
 
+## corners of the window that layers don't know
+component A {
+  Column {
+    Layer(anchor: .window_bottom_start) { "a" }
+    Layer(anchor: .window_top_left) { "a" }
+    Layer(anchor: .window_bottom_right) { "a" }
+    Layer(anchor: Anchor.window_top_start) { "a" }
+    Layer(anchor: .window_bottom, width: 100%) { Text("a", align_self: .bottom_start) }
+  }
+}
+>> type.unknown_implied 3:20 `window_bottom_start`: `Anchor` has nothing named `.window_bottom_start`
+>>   note: A layer can't lie in this corner by itself. `anchor: .window_bottom, width: 100%` gives it the whole edge, and `align_self: .bottom_start` puts a view in it into the corner.
+>> type.unknown_implied 4:20 `window_top_left`: `Anchor` has nothing named `.window_top_left`
+>>   note: A layer can't lie in this corner by itself. `anchor: .window_top, width: 100%` gives it the whole edge, and `align_self: .top_start` puts a view in it into the corner.
+>> type.unknown_implied 5:20 `window_bottom_right`: `Anchor` has nothing named `.window_bottom_right`
+>>   fix (likely): use `.window_bottom_end`: 5:20 `window_bottom_right` -> `window_bottom_end`
+>> type.unknown_member 6:26 `window_top_start`: `Anchor` has no member `window_top_start`
+>>   note: A layer can't lie in this corner by itself. `anchor: .window_top, width: 100%` gives it the whole edge, and `align_self: .top_start` puts a view in it into the corner.
+
 ## members with the same name are used
 struct V { minor: int, minor: string }
 func f(v: V) -> int = v.minor
