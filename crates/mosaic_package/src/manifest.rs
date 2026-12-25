@@ -73,6 +73,8 @@ pub enum Source {
 /// folders = ["/usr/local/lib"]
 /// static = false
 /// ```
+///
+/// In a package from a repository, all paths stay inside of it, so that one can't have the last of these.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Link {
     /// The name after `link`.
