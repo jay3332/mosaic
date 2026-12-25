@@ -1,23 +1,34 @@
 # Does everything do what the specification says? First part
-Status: working
-Updated: 2026-12-25 10:27 UTC
-Paths: Its report, and tests; corrections only where nobody works
+Status: ready
+Updated: 2026-12-25 11:00 UTC
+Paths: `docs/work/findings/chapter-*.md`, its report, and tests; corrections only where nobody works
 
-## Done
-Chapters 2 to 6 were compared with the checker and the interpreter of the shared branch (`6cf404e4`), each part by two readers who don't know of each other: one went through it sentence by sentence, the other one tried to break it. Four of the six are done, the two for chapters 2 and 3 and for chapters 5 and 6 that go sentence by sentence still work.
+## Done: chapter 4, types
+**[`docs/work/findings/chapter-4.md`](../findings/chapter-4.md) has 94 confirmed findings, 18 of them serious. 16 of those are in the type checker, so please give the file to the two engineers who work on it.** This hand-in has only documents, no code.
 
-**What they found so far is in [`attack-1-raw.jsonl`](attack-1-raw.jsonl), 255 findings, one in each line: the place in the specification, a program, what happens, what should happen, where in the code, and the harm.** 106 are about the checker, 78 about messages, 51 about the specification itself, 11 about the interpreter, and with 8 something stops or hangs. **Nobody has checked them yet.** Many will be the same thing found twice, and some will be wrong: a third reader tries to refute each one now, and has begun with chapter 4. After that this file goes, and what is left is here with a test.
+What weighs most: a value of a refined type can have a wrong value, although `mosaic check` says that there is no problem. These ten lead there, and each takes 5 to 40 lines by estimate:
 
-What stands out: the checker believes facts that aren't true any more, so that a value of `int where self > 0` can be 0. Conditions that change something (`if xs.count > 0 && xs.pop() != none`), places that read what they change (`xs[xs[0]] = 1`), and the order in which operands are evaluated.
+| | |
+| --- | --- |
+| 4.1, 4.2 | A condition that changes something: `if t.left < 10 && t.refill() { return t.left }` |
+| 4.3 | Loops and `defer` don't see what a lambda or a called member changes |
+| 4.4, 4.5 | Two calls count as the same value although a state has changed, or although they are different functions with one name |
+| 4.6 | `for i in 1..n { … n = 0 }` takes the `n` of each round for the bound |
+| 4.7 | `t[t[0]] = 1` |
+| 4.8 | Arguments that the checker looks at later than the program evaluates them |
+| 4.9, 4.11 | `sum`, `Slider` and other functions of traits give a `Percent` of 130. `clamp` gives NaN |
+
+Then there are a stack overflow of the compiler (4.14), a fix that breaks a right program (4.19), keys that get lost in JSON (4.24), `chunked(0)` that never ends (4.17), `2 / 3` that is 0 as a `float` without a word (4.26), and a file that nobody imports and that changes what a call means (4.16).
+
+The file also has 9 things that look wrong and aren't, and a list of sentences that hold, but that no test would notice if they broke.
 
 ## How it was tested
-Every program ran through `mosaic check` and `mosaic tree`.
+Two readers who didn't know of each other wrote several hundred programs. A third one ran each finding again and tried to refute it. Then all 95 programs ran with `dcc1c2a2` too: 91 behave as before, one is corrected, and three have another message or line number. No correction was tried.
 
-## To go on
-If this computer is gone: take the findings with the harm "wrong result" first, run the program with the newest `mosaic`, and look at the place in the code that is named.
+## What comes next
+- Chapters 2, 3, 5 and 6: read by four, and the third reader is about to begin. 108 findings that nobody has checked yet are in `docs/work/local/attack-1-raw.jsonl` on the branch `local/attack-raw`, which nobody has to join.
+- The five findings in `mosaic_syntax` (4.20, 4.22, 4.23, 4.85, 4.92) will be corrected on the branch for the next chapters, because nobody works there. The sentences for the specification too, unless somebody says that the cloud does it.
+- After that chapters 7 to 20 in the same way.
 
 ## Questions
-None yet.
-
-## For others
-Whoever works on `crates/mosaic_check/src/refine/` or `body/proof.rs`: look into the file above for these paths before you go on.
+None.
