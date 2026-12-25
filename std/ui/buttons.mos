@@ -23,7 +23,8 @@ export component Button {
   ///
   /// `Button(active: cat_safe, on click => cat_safe = !cat_safe) { "Safe for cats" }`
   property active: bool? = none
-  /// Shows a spinner in place of the icon or the words, as wide as before, and ignores presses.
+  /// Shows a spinner in place of the icon or the words, as wide as before, and ignores presses. For those who listen it keeps its name, with
+  /// "Loading" as its `hint`.
   property busy: bool = false
   event click()
 
