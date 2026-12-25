@@ -894,10 +894,14 @@ export component Slider<T: Steppable> {
           scale: if held { 1.12 } else { 1.0 },
           when hovered && !disabled { set border = Border(color.accent_strong, 2px) },
         )
-        // A terminal colors all of its line, and a ring would reach into the ones beside it.
-        if by_key && look.ruled {
-          // 26px wide, with a line of nearly 2px. What is made larger with `scale` takes no more room, so it stays in its place.
-          Box(size: 14px, radius: radius.full, border: Border(color.focus, 1px), scale: 13.0 / 7.0)
+        if by_key {
+          if look.ruled {
+            // 26px wide, with a line of nearly 2px. What is made larger with `scale` takes no more room, so it stays in its place.
+            Box(size: 14px, radius: radius.full, border: Border(color.focus, 1px), scale: 13.0 / 7.0)
+          } else {
+            // In a terminal it must not reach into the lines beside this one.
+            Box(width: 26px, height: control.track, radius: radius.full, border: Border(color.focus, 2px))
+          }
         }
       }
       Box(

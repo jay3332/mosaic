@@ -169,7 +169,9 @@ fn look<R>(of: u32, at: At, f: impl FnOnce(&Scene, NodeId) -> R) -> R {
 /// Looks at a window with everything where it is without motion.
 fn see_at_rest<R>(window: usize, at: At, f: impl FnOnce(&Scene) -> R) -> R {
     if state(|state| state.windows[window].is_moving) {
-        at_work(window, |scene| scene.at_rest(&mut Program { window }, f))
+        at_work(window, |scene| {
+            scene.at_rest(&mut Program { window }, |scene| f(scene))
+        })
     } else {
         see(window, at, |scene| Ok(f(scene)))
     }

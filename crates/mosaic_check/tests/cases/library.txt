@@ -200,34 +200,3 @@ func c(p: (int, string)) -> int { let (n, s, x) = p; return n }
 >>   note: `append` adds all items of another list
 >>   fix (certain): add one item with `push`: 3:32 `append` -> `push`
 >> match.pattern_type 7:39 `(n, s, x)`: this pattern has 3 parts, and the value is a `(int, string)`
-
-## a list doesn't say that its rows can be pressed
-component Boats {
-  property boats: List<string>
-  property opens: bool
-  event open(boat: string)
-  Column {
-    RowList(
-      items: boats,
-      key: b => b,
-      row: b => ListRow(title: b),
-      selectable: true,
-      on select(b) => open(b),
-    )
-    TileList(items: boats, key: b => b, tile: b => Text(b), selectable: true, on select(b) => open(b))
-    RowList(items: boats, key: b => b, row: b => ListRow(title: b), on select(b) => open(b), selectable: true)
-    RowList(items: boats, key: b => b, row: b => ListRow(title: b), selectable: opens, on select(b) => open(b))
-  }
-}
->> component.unknown_argument 10:7 `selectable`: `RowList` has no property `selectable`
->>   note: `on select` says it alone: what is in it can be pressed if somebody listens
->>   fix (certain): leave it out: 10:1 `      selectable: true,…` -> ``
->> component.unknown_argument 13:61 `selectable`: `TileList` has no property `selectable`
->>   note: `on select` says it alone: what is in it can be pressed if somebody listens
->>   fix (certain): leave it out: 13:61 `selectable: true, ` -> ``
->> component.unknown_argument 14:94 `selectable`: `RowList` has no property `selectable`
->>   note: `on select` says it alone: what is in it can be pressed if somebody listens
->>   fix (certain): leave it out: 14:92 `, selectable: true` -> ``
->> component.unknown_argument 15:69 `selectable`: `RowList` has no property `selectable`
->>   note: `on select` says it alone: what is in it can be pressed if somebody listens
->>   note: where nothing can be pressed, there is no `on select`

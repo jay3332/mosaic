@@ -1,7 +1,10 @@
 //! Other compilers accept the C too, without a warning: that of all functions of the library, of the examples and of the small programs.
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -90,7 +93,7 @@ fn no_compiler_warns() {
         let name = path.file_stem().and_then(|n| n.to_str()).expect("a name");
         for (at, (compiler, args, target, is_develop)) in COMPILERS.iter().enumerate() {
             if Command::new(compiler).arg("--version").output().is_err() {
-                println!("{compiler} isn't here");
+                left_out(format_args!("{compiler} isn't here"));
                 continue;
             }
             let of = if *is_develop {

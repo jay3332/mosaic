@@ -478,7 +478,8 @@ export component Steps {
   /// The step being done, from 0. The ones before it are finished.
   property current: int
   property numbered: bool = false
-  /// A finished step was pressed, to go back to it. Steps can only be pressed if this is handled, and with `numbered: true`.
+  /// Finished steps with numbers can be pressed as soon as `select` is handled, so that people can go back. `false` turns that off for a while.
+  property selectable: bool? = none
   event select?(step: int)
 
   if numbered { numbers() } else { bars() }
@@ -521,7 +522,7 @@ export component Steps {
     title: title,
     is_done: i < current,
     is_now: i == current,
-    pressable: select != none && i < current,
+    pressable: (selectable ?? (select != none)) && i < current,
     breaks: breaks,
     on press => select(i),
   )

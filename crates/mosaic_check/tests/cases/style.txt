@@ -649,7 +649,7 @@ component A {
 >> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): use `radius.full`: 8:52 `"full"` -> `radius.full`
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
->>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `color.line`: 9:20 `"1px solid red"` -> `color.line`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
 >>   fix (certain): use `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
@@ -1000,7 +1000,7 @@ component Page {
 >> type.mismatch 5:72 `"none"`: this is a `string`, and a `Shadow` is expected
 >>   fix (certain): use `.off`: 5:72 `"none"` -> `.off`
 >> type.mismatch 6:27 `"var(--accent)"`: this is a `string`, and a `Paint` is expected
->>   fix (likely): use `color.accent`: 6:27 `"var(--accent)"` -> `color.accent`
+>>   fix (likely): write `color.accent`: 6:27 `"var(--accent)"` -> `color.accent`
 >> type.mismatch 6:51 `"rgb(1, 2, 3)"`: this is a `string`, and a `Color` is expected
 >>   fix (likely): write it without quotes: 6:51 `"rgb(1, 2, 3)"` -> `rgb(1, 2, 3)`
 >> type.mismatch 6:76 `"0.5"`: this is a `string`, and a `Ratio` is expected
@@ -1089,9 +1089,9 @@ component Page {
 >> type.mismatch 6:76 `"hsl(1, 2%, 3%)"`: this is a `string`, and a `Paint` is expected
 >>   note: `oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue
 >> type.mismatch 6:101 `"var(--brand)"`: this is a `string`, and a `Color` is expected
->>   fix (likely): use `color.accent`: 6:101 `"var(--brand)"` -> `color.accent`
+>>   fix (likely): write `color.accent`: 6:101 `"var(--brand)"` -> `color.accent`
 >> type.mismatch 7:20 `"var(--space-md)"`: this is a `string`, and an `Insets` is expected
->>   fix (likely): use `space.md`: 7:20 `"var(--space-md)"` -> `space.md`
+>>   fix (likely): write `space.md`: 7:20 `"var(--space-md)"` -> `space.md`
 >> type.mismatch 7:47 `"1px 2px 3px 4px"`: this is a `string`, and a `Corners` is expected
 >>   fix (likely): write `Corners(1px, 2px, 3px, 4px)`: 7:47 `"1px 2px 3px 4px"` -> `Corners(1px, 2px, 3px, 4px)`
 >> type.mismatch 7:74 `"1px dashed red"`: this is a `string`, and a `Border` is expected

@@ -661,13 +661,11 @@ fn pictures_in_few_colors() {
         );
         world.check();
         for y in 0..10 {
-            // The sun is on the right, and gray where its edge is mixed with the sky.
-            for x in 0..16 {
+            for x in 0..30 {
                 let pen = &world.terminal.cell(x, y).pen;
                 for color in [pen.fg, pen.bg] {
-                    // A sky and a hill have neither black nor gray in them.
-                    let is_known =
-                        matches!(color, Color::Number(n) if !matches!(n, 0 | 7 | 8 | 15));
+                    // Only what is pale is gray, and nothing is black, dark gray or white.
+                    let is_known = matches!(color, Color::Number(n) if !matches!(n, 0 | 8 | 15));
                     assert!(is_known, "{color:?} at {x}, {y}");
                 }
             }
