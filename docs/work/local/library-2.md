@@ -1,7 +1,9 @@
 # The second part of the library
-Status: working
-Updated: 2026-12-25 08:19 UTC
+Status: stopped
+Updated: 2026-12-25 08:45 UTC
 Paths: `std/ui`, and `std/core` for what isn't in `core-2`. For the layout of `Grid`, also `crates/mosaic_layout`, its part of `crates/mosaic_js`, chapter 11 and `docs/design/css-mapping.md`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
+
+**Joined at `4214722`.** What the full tests found in it afterwards is corrected in [`library-3`](library-3.md).
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md), and what became of each entry of the site and the look in [the entries](library-2-entries.md).
 
@@ -42,7 +44,7 @@ The first two lines and the run 51748905261 on GitHub are from the state with th
 | Tests in the files of `std/ui` that changed | 63 pass: dates 11, lists 19, overlays 5, panes 20, pickers 6, basics 1, buttons 1 |
 | `CI` on GitHub, Linux: format and lint, the crates that `ci.yml` names under `PARTS`, the runtimes in C and JavaScript, the guide and the skills, the editors | Everything is green, run 51748905261 for `dad11d0f` |
 | The same with the shared branch of 07:55, run 51750762494 | Four jobs fail in the same places as in the shared branch's own run 51750425650: `from_json` in `mosaic_ir/src/opt/eval.rs` for clippy, `json_is_read` and `deep_json_is_read` in the tests, `circles` in the C runtime, `moments.page.js` in browsers. Of its 1,627 tests of crates, only those two fail. All other jobs are green |
-| The other crates, among them the checker, the generators and the tools, as `Whole` tests them | Running since 08:30 UTC. I had taken `CI` for a test of all crates, so this branch was `ready` too early |
+| The other crates, among them the checker, the generators and the tools, as `Whole` tests them | Not run before this was handed in. The run of the shared branch `8d041192` (51754207011) then showed three mistakes of this branch, which made 51 tests of the checker fail, 4 of the tools and most of the previews. I had taken `CI` for a test of all crates |
 | The site with this library | 1,211 pages, `site/check.mjs` finds no problems. Its tests in browsers didn't run for this branch |
 | Every new and changed component, painted and looked at | In light, dark, narrow, from right to left and in a terminal |
 | 64 programs and previews, painted with the library before and after, 390 and 1,100 pixels wide | Only `steps` and the mail differ, where they should. These are first screens in light, with nothing opened. `album` and `checkout` can't be painted this way |
@@ -74,6 +76,6 @@ The first two lines and the run 51748905261 on GitHub are from the state with th
 - `focus_group: .both` moves Up and Down to the neighbor at the side. `TileList` works around it.
 - Tab into a focus group goes to the chosen one, not to the one that had the focus last.
 - `focus.to` shows the ring also after a press with the mouse.
-- A component can't ask for the writing direction or for `can_hover`.
+- A component can't ask for `can_hover`. (Here stood that it can't ask for the writing direction either. That was wrong: `direction` is there.)
 - Nothing scrolls a view into the middle, only as far as it has to.
 - With `Base` in a dark terminal, a chosen radio is a white block (`draw_mark` in `crates/mosaic_tui/src/draw/border.rs`). With `TerminalTheme` it is right.
