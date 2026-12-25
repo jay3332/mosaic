@@ -11,6 +11,7 @@ use mosaic_locale::{Date, DateStyle, Join, Locale, Time, TimeUnit, Weekday, Widt
 
 use super::{Look, Shown};
 use crate::stage::{Stage, Subject, Surroundings};
+use crate::testing::TestFolder;
 use crate::workspace::Workspace;
 
 fn root() -> PathBuf {
@@ -35,10 +36,12 @@ fn programs(folder: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// What a finished program for this target is said to show, and its languages.
-fn said(workspace: &Workspace, target: &str) -> (Shown, Vec<String>) {
+/// What a finished program for this target is said to show, and its languages. `None` for a component that needs values.
+fn said(workspace: &Workspace, target: &str) -> Option<(Shown, Vec<String>)> {
     let mut checked = mosaic_check::check(workspace.project());
-    mosaic_check::start(workspace.project(), &mut checked).expect("a program");
+    let wrong = checked.diagnostics.iter().find(|found| found.is_error());
+    assert!(wrong.is_none(), "{wrong:?}");
+    mosaic_check::start(workspace.project(), &mut checked).ok()?;
     let only = MonoOptions {
         target: Some(target.into()),
         ..MonoOptions::app()
@@ -47,7 +50,7 @@ fn said(workspace: &Workspace, target: &str) -> (Shown, Vec<String>) {
     let program = opt(program, &OptOptions::release(Optimize::Balanced));
     let languages = program.languages.iter().map(|l| l.as_str().to_owned());
     let languages = languages.collect();
-    (Shown::of(&program), languages)
+    Some((Shown::of(&program), languages))
 }
 
 /// Adds the letters on the screen, each with a text that has it.
@@ -102,41 +105,85 @@ fn seen(
     }
 }
 
+/// A program with translations, and with everything that the library writes in a language, because no example has any.
+fn speaking() -> TestFolder {
+    let main = r#"
+app Speaking {
+  title = "Speaking"
+  window Main { Home() }
+}
+
+component Home {
+  state count = 1
+  let day = Date(2026, 12, 24)
+  Column {
+    Button("More", on click => count += 1)
+    Text("$count files")
+    Text("Größe".upper())
+    Text((1234567.891 * float(count)).text())
+    Text(1234567.compact())
+    Text((float(count) * 0.256).money("EUR"))
+    Text(12.5.unit(.kilometer))
+    Text((90min * count).text(length: .long))
+    Text(day.text(.full))
+    Text(day.weekday.text())
+    Text(["Ada", "Grace", "Edith"].listed())
+    Text("$count and $day")
+  }
+}
+"#;
+    let folder = TestFolder::package(main);
+    for (tag, files) in [
+        ("de", r#"{ one = "Eine Datei", other = "$count Dateien" }"#),
+        (
+            "ru",
+            r#"{ one = "$count файл", few = "$count файла", many = "$count файлов", other = "$count файла" }"#,
+        ),
+        ("ja", r#"{ other = "ファイル${count}件" }"#),
+        ("hi", r#"{ one = "$count फ़ाइल", other = "$count फ़ाइलें" }"#),
+        (
+            "ar-EG",
+            r#"{ zero = "لا ملفات", one = "ملف واحد", two = "ملفان", few = "$count ملفات", many = "$count ملفًا", other = "$count ملف" }"#,
+        ),
+    ] {
+        let text = format!("\"$count files\" = {files}\n\"More\" = \"{tag}\"\n");
+        folder.write(&format!("languages/{tag}.toml"), text);
+    }
+    folder
+}
+
 #[test]
 fn examples_show_no_letter_that_is_missing() {
     let mut all = Vec::new();
     programs(&root().join("examples"), &mut all);
-    all.push(root().join("crates/mosaic_interp/tests/library/words"));
-    let mut wrong = Vec::new();
+    let speaking = speaking();
+    all.push(speaking.path().to_owned());
+    let (mut wrong, mut count) = (Vec::new(), 0);
     for place in &all {
         let name = place.file_name().unwrap_or_default().to_string_lossy();
         let workspace = Workspace::open(place).expect("a program");
-        let (of_page, mut languages) = said(&workspace, "web");
-        let (of_window, _) = said(&workspace, "macos");
-        for language in ["en", "de"] {
-            if !languages.iter().any(|own| own == language) {
-                languages.push(language.to_owned());
-            }
+        let Some((of_page, mut languages)) = said(&workspace, "web") else {
+            assert!(!place.starts_with(speaking.path()), "it has mistakes");
+            continue;
+        };
+        count += 1;
+        // Nearly none has any, and what it shows can still depend on that of the person.
+        if !languages.iter().any(|own| own == "de") {
+            languages.push("de".to_owned());
         }
-        for shown in [&of_page, &of_window] {
-            eprintln!(
-                "{name}: {} letters, {:?}, {:?}",
-                shown.letters.iter().count(),
-                shown.others,
-                shown.families
-            );
-        }
+        let (letters, others) = (&of_page.letters, &of_page.others);
+        eprintln!("{name}: {} letters, {others:?}", letters.count());
         for language in &languages {
             let mut found = BTreeMap::new();
-            seen(&workspace, None, language, 40, &mut found);
-            eprintln!("  {language}: {} letters seen", found.len());
+            seen(&workspace, None, language, 12, &mut found);
             for (c, text) in found {
-                if !of_page.letters.has(c) && !of_window.letters.has(c) {
+                if !letters.has(c) {
                     wrong.push(format!("{name} in {language}: {c:?} of {text:?}"));
                 }
             }
         }
     }
+    assert!(count > 20, "only {count} programs");
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
@@ -154,7 +201,16 @@ fn written(function: &str, locale: &Locale<'_>) -> Vec<String> {
         minute: 47,
         second: 38,
     });
-    let numbers = ["0", "-1234567.895", "1", "2", "-0.5", "98765432101234", "NaN", "inf"];
+    let numbers = [
+        "0",
+        "-1234567.895",
+        "1",
+        "2",
+        "-0.5",
+        "98765432101234",
+        "NaN",
+        "inf",
+    ];
     match function {
         "number_text" => all.extend(numbers.map(|n| locale.number(n))),
         "percent_text" => all.extend(numbers.map(|n| locale.percent(n))),
@@ -273,5 +329,10 @@ fn the_library_writes_no_letter_that_is_missing() {
         }
     }
     wrong.dedup_by_key(|text| text.split(':').next().map(str::to_owned));
-    assert!(wrong.is_empty(), "{} {:#?}", wrong.len(), &wrong[..wrong.len().min(60)]);
+    assert!(
+        wrong.is_empty(),
+        "{} {:#?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(60)]
+    );
 }

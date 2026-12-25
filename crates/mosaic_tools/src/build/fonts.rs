@@ -65,11 +65,13 @@ pub(super) fn for_page(
     });
     out.notes.extend(leave_out(&mut fonts.all, shown.only()));
     if let Some(why) = shown.others.as_ref().filter(|_| !fonts.all.is_empty()) {
-        out.notes
-            .push(format!("The fonts have all of their letters, because {why}."));
+        out.notes.push(format!(
+            "The fonts have all of their letters, because {why}."
+        ));
     }
     for font in &fonts.all {
-        out.notes.extend(warning(font).filter(|note| !out.notes.contains(note)));
+        out.notes
+            .extend(warning(font).filter(|note| !out.notes.contains(note)));
         let (data, format) = made(font, &all, &shown, cache, &mut out.notes)?;
         let (ending, kind) = format;
         let name = format!("{}-{:08x}.{ending}", stem(&font.name), short_hash(&data));
@@ -151,7 +153,10 @@ fn made(
             let is_same = stem(&other.name) == stem(&font.name)
                 && other.face == font.face
                 && other.file.faces.len() == 1;
-            is_same && other.plain().is_ok_and(|data| Letters::of_font(&data) == letters)
+            is_same
+                && other
+                    .plain()
+                    .is_ok_and(|data| Letters::of_font(&data) == letters)
         });
         if let Some(packed) = same.find(|other| is_packed(&other.file.place)) {
             let data = read(&packed.file.place)?;
@@ -273,13 +278,16 @@ mod tests {
         Letters::of_font(&data).expect("a font")
     }
 
-    const NAMED: &str = "component Main { Text(\"Wörter\", font: Font(family: \"JetBrains Mono\")) }\n";
+    const NAMED: &str = "app Small { window Main { Home() } }\ncomponent Home { Text(\"Wörter\", font: raw Font(family: \"JetBrains Mono\")) }\n";
 
     #[test]
     fn a_page_gets_only_the_letters_that_it_shows() {
         let folder = TestFolder::package(NAMED);
         folder.write("fonts/one font.ttf", MONO);
-        folder.write("fonts/one font.woff2", font("assets/fonts/JetBrainsMono.woff2"));
+        folder.write(
+            "fonts/one font.woff2",
+            font("assets/fonts/JetBrainsMono.woff2"),
+        );
         folder.write("fonts/math.woff2", font("site/fonts/math.woff2"));
         folder.write("fonts/broken.otf", "nothing");
         folder.write("fonts/LICENSE", "SIL Open Font License, for one");
@@ -289,7 +297,9 @@ mod tests {
             panic!("{names:?}");
         };
         let hash = name.strip_prefix("assets/fonts/one font-");
-        let hash = hash.and_then(|rest| rest.strip_suffix(".woff2")).expect("a hash");
+        let hash = hash
+            .and_then(|rest| rest.strip_suffix(".woff2"))
+            .expect("a hash");
         assert_eq!(
             made.css,
             format!(
@@ -315,7 +325,7 @@ mod tests {
     #[test]
     fn a_font_whose_letters_are_not_known_has_all() {
         let folder = TestFolder::package(
-            "component Main {\n  state text = \"\"\n  TextInput(value: bind text)\n  Text(text, font: Font(family: \"JetBrains Mono\"))\n}\n",
+            "app Small { window Main { Home() } }\ncomponent Home {\n  state text = \"\"\n  Column {\n    TextInput(label: \"Name\", value: bind text)\n    Text(text, font: raw Font(family: \"JetBrains Mono\"))\n  }\n}\n",
         );
         folder.write("fonts/mono.ttf", MONO);
         let made = page(&folder);
@@ -353,6 +363,9 @@ mod tests {
         let names: Vec<_> = made.files.iter().map(|(name, _)| &**name).collect();
         assert_eq!(names, ["assets/fonts/math.woff2", "assets/fonts/mono.ttf"]);
         assert_eq!(made.files[1].1, MONO);
-        assert!(made.css.contains("url(assets/fonts/mono.ttf) format(\"truetype\")"));
+        assert!(
+            made.css
+                .contains("url(assets/fonts/mono.ttf) format(\"truetype\")")
+        );
     }
 }

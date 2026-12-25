@@ -672,7 +672,11 @@ impl Visitor for Look<'_> {
 
     fn node(&mut self, block: BlockId, node: &Node) {
         match node.kind {
-            NodeKind::TextInput => self.shown.outside("people can type text"),
+            NodeKind::TextInput => {
+                // What stands for each letter of a password.
+                self.shown.letters.add('•');
+                self.shown.outside("people can type text");
+            }
             NodeKind::Platform => self.of_system(),
             NodeKind::Row
             | NodeKind::Column
