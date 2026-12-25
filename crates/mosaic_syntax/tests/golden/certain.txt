@@ -1929,3 +1929,82 @@ const two = (a, b)=>a
 const three = f(a).b
 struct Box { align: ("start" | "end") a: void }
 5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`
+
+=== what follows `return ()`, `final` and a `:`
+func f() -> (() -> int) {
+  final x: int = 1
+  final y = 2
+  final int z = 3
+  for x in xs: { g(x) }
+  return () -> 3
+}
+theme A {
+  color
+  {
+    accent: Color = #fff
+  }
+}
+---
+2:3 error syntax.keyword at `final`: `final` is written `let`
+    fix (Certain): write `let`
+3:3 error syntax.keyword at `final`: `final` is written `let`
+    fix (Certain): write `let`
+4:3 error syntax.keyword at `final`: `let` says that a value never changes, so there is no `final`
+    fix (Certain): remove `final`
+4:9 error syntax.declaration at `int`: a variable is declared with `let` or `var`, and its type follows the name
+    fix (Certain): write `let z: int`
+5:14 error syntax.colon_block at `:`: a body between `{` and `}` has no `:` in front of it
+    fix (Certain): remove the `:`
+6:13 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+10:3 error syntax.brace_line at `{`: the `{` of a group goes on the same line as its name
+    fix (Certain): move it up
+11:21 error syntax.color at `#fff`: `#fff` is not a color; colors are `#rrggbb` or `#rrggbbaa`
+    fix (Certain): write `#ffffff`
+---
+func f() -> (() -> int) {
+  let x: int = 1
+  let y = 2
+  let z: int = 3
+  for x in xs { g(x) }
+  return () => 3
+}
+theme A {
+  color {
+    accent: Color = #ffffff
+  }
+}
+
+=== bodies from Python with lines that are wrong
+def greet(name: str, loud: bool):
+  if loud:
+    print "HEY"
+    del name
+  print("Hello, $name")
+def short(name: str): print("Hello, $name")
+---
+1:1 error syntax.keyword at `def`: `def` is written `func`
+    fix (Certain): write `func`
+1:33 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
+    fix (Certain): add braces
+3:11 error syntax.same_line at `"HEY"`: expected an operator or a new line, but found `"HEY"`
+    fix (Likely): separate the statements
+4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
+    fix (Likely): separate the statements
+6:1 error syntax.keyword at `def`: `def` is written `func`
+    fix (Certain): write `func`
+6:21 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
+    fix (Certain): add braces
+---
+func greet(name: str, loud: bool) {
+  if loud {
+    print "HEY"
+    del name
+  }
+  print("Hello, $name")
+}
+func short(name: str) { print("Hello, $name") }
+3:11 error syntax.same_line at `"HEY"`: expected an operator or a new line, but found `"HEY"`
+    fix (Likely): separate the statements
+4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
+    fix (Likely): separate the statements

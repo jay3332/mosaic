@@ -46,6 +46,16 @@ impl Parser<'_> {
                 self.read_as(if word == "mut" { T::Var } else { T::Let });
                 Some(self.add(Self::let_stmt))
             }
+            // `final int x = 1`, from Java and Dart
+            "final" if next.kind.is_name() && self.nth(2).is_name() && self.nth(3) == T::Eq => {
+                let message = "`let` says that a value never changes, so there is no `final`";
+                self.drop_word("syntax.keyword", message.to_owned(), None);
+                Some(self.add(Self::c_declaration))
+            }
+            "final" if next.kind.is_name() && matches!(self.nth(2), T::Eq | T::Colon) => {
+                self.read_as(T::Let);
+                Some(self.add(Self::let_stmt))
+            }
             "elif" | "elseif" | "elsif" if !self.is_own(word) => {
                 self.stray_else();
                 Some(false)
