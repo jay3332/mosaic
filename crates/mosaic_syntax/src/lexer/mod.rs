@@ -17,6 +17,7 @@ use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 pub(crate) use numbers::unit;
 pub use numbers::{color_value, number_value, whole_bytes};
 pub(crate) use raw::Marks;
+pub(crate) use strings::no_labels;
 pub(crate) use text::{dedent, line_breaks, unescape};
 
 /// What [`lex`] gives.
@@ -75,6 +76,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         no_raw_end_before: 0,
         raw_ends: Default::default(),
         no_single_triple: false,
+        labels: false,
         lone_returns: None,
     };
     lexer.run()
@@ -98,6 +100,8 @@ struct Lexer<'a> {
     raw_ends: [raw::Ends; 3],
     /// No `'''` is left that could close another one.
     no_single_triple: bool,
+    /// A loop with a label was reported.
+    labels: bool,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }
@@ -120,6 +124,14 @@ pub fn decode(file: FileId, bytes: &[u8]) -> Result<&str, Box<Diagnostic>> {
             format!("this is not UTF-8 text: byte {at} can't be read"),
         ))
     })
+}
+
+/// `...numbers: int[]`, `numbers: int...` and `numbers ...int`, where a parameter stands for any number of values.
+#[cold]
+pub(crate) fn any_number(dots: Span) -> Diagnostic {
+    let message = "a parameter takes one value, and any number of them as a list";
+    Diagnostic::error("syntax.parameter", dots, message)
+        .note("The call writes the list: `f([1, 2])`.")
 }
 
 /// ASCII bytes that continue a word.
@@ -347,6 +359,13 @@ impl Lexer<'_> {
             .tokens
             .last()
             .is_some_and(|t| matches!(t.kind, T::LParen | T::LBracket | T::LBrace | T::Comma));
+        let name = &self.text[self.pos + 3..];
+        let after = name.trim_start_matches(|c: char| c == '_' || c.is_alphanumeric());
+        if third == b'.' && after_open && after.len() < name.len() && after.starts_with(':') {
+            // `...numbers: int[]`, from TypeScript
+            self.report(any_number(span).fix(FixStatus::Likely, "remove `...`", span, ""));
+            return self.emit(T::Error, 3);
+        }
         if third == b'.' && after_open {
             self.report(
                 Diagnostic::error("syntax.spread", span, "there is no spread operator")
@@ -447,6 +466,9 @@ impl Lexer<'_> {
         }
         self.comment(CommentKind::Block, start);
         if self.bytes[start..self.pos].contains(&b'\n') {
+            if !self.strings.is_empty() {
+                self.break_strings();
+            }
             self.newline = true;
         }
     }
@@ -599,6 +621,11 @@ impl Lexer<'_> {
         } else {
             format!("`{c}` has no meaning here")
         };
+        // `~n`, from C
+        let flips = c == '~'
+            && self.pos == start + 1
+            && self.text[self.pos..]
+                .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '('));
         let mut diagnostic = Diagnostic::error("syntax.character", span, message);
         let better = match c {
             '‘' | '’' => Some("'"),
@@ -629,8 +656,10 @@ impl Lexer<'_> {
             diagnostic = diagnostic.fix(FixStatus::Certain, title, span, better);
         } else if elision {
             // Only the author knows what was left out.
+        } else if flips {
+            diagnostic = diagnostic.fix(FixStatus::Certain, "write `!`", span, "!");
         } else if c == '~' {
-            diagnostic = diagnostic.note("Flip every bit of `x` with `x ^ -1`.");
+            diagnostic = diagnostic.note("`!x` flips every bit of a whole number `x`.");
         } else if c == '\\' {
             diagnostic = diagnostic.note(
                 "A statement continues on the next line when that line starts with an operator.",
@@ -642,7 +671,7 @@ impl Lexer<'_> {
         if invisible {
             self.newline |= matches!(c, '\u{2028}' | '\u{2029}');
         }
-        self.push(T::Error, start, self.pos);
+        self.push(if flips { T::Not } else { T::Error }, start, self.pos);
     }
 }
 

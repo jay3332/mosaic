@@ -123,7 +123,7 @@ component Player {
 == Numbers <lexical-numbers>
 
 ```lexical
-number        = hexadecimal !xid-continue | binary !xid-continue
+number        = (hexadecimal | binary) !(xid-continue | "%")
               | decimal (unit | !xid-continue)
 index         = [0-9]+
 decimal       = !("0x" | "0b" xid-continue) digits ("." digits)? ([eE] [+\-]? digits)?
@@ -168,7 +168,7 @@ A number of bytes that isn't whole, such as `0.0001kb`, is the error `syntax.num
 
 *`0b`.* In front of a letter, a digit or `_` it begins a number in base 2. In front of anything else it is zero bytes.
 
-*The sign `%`.* Directly after a decimal number `%` is always the unit. Everywhere else it is the operator.
+*The sign `%`.* Directly after a number `%` is always the unit, and a number in base 16 or 2 has none: `0xff%16` is an error, and `0xff % 16` is 15. Everywhere else it is the operator.
 
 #table(
   columns: (auto, 1fr),

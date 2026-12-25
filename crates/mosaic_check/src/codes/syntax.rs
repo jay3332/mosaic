@@ -305,8 +305,8 @@ func shout(names: List<string>) -> List<string> {
     ),
     error(
         "syntax.map",
-        "Lists and maps are mixed",
-        "In `[ ]` stand either plain values, which make a list, or `key: value` pairs, which make a map.",
+        "Lists and maps are mixed, or written with braces",
+        "In `[ ]` stand either plain values, which make a list or a set, or `key: value` pairs, which make a map. `{ }` is for bodies and children.",
         r#"
 const ports: Map<string, int> = ["http": 80, 443]
 "#,
@@ -513,7 +513,7 @@ func label(count: int) -> string = match count {
     error(
         "syntax.too_deep",
         "Too many levels",
-        "Brackets, blocks and signs can be nested 256 levels deep, which is far more than anybody can read. Give parts of it a name.",
+        "Brackets, blocks, signs and calls can be nested 250 levels deep, which is far more than anybody can read. Give parts of it a name.",
         concat!(
             "func f(a: bool) -> bool = ",
             "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",

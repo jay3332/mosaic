@@ -334,7 +334,9 @@ impl Parser<'_> {
         if is_member && !is_view {
             return self.trailing_closure(callee, self.implied_closure());
         }
-        if is_view {
+        // `_Row` is something else than the `Row` of the library, and `名` has no upper case.
+        let is_other = text.starts_with('_') || upper == text;
+        if is_view && !is_other {
             diagnostic = diagnostic.fix(
                 if is_member {
                     FixStatus::Likely
@@ -348,7 +350,7 @@ impl Parser<'_> {
         } else if matches!(callee.kind, ExprKind::Call(_)) {
             diagnostic = diagnostic
                 .note("A statement starts with `if`, `for`, `while` or `match` to have a body.");
-        } else if !upper.is_empty() {
+        } else if !upper.is_empty() && !is_other {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("write `{upper}`"),
@@ -501,13 +503,18 @@ impl Parser<'_> {
             Some(inner) => edits.extend(inner.fixes.into_iter().flat_map(|f| f.edits)),
             None => edits.push(self.edit(no.span.end, no.span.end, " }")),
         }
+        // `[b? -1: 2]` can be meant as a map.
+        let status = match self.ctx.key {
+            true => FixStatus::Likely,
+            false => FixStatus::Certain,
+        };
         self.report(
             Diagnostic::error(
                 "syntax.ternary",
                 question,
                 "a choice between two values is written `if c { a } else { b }`",
             )
-            .fix_edits(FixStatus::Certain, "write `if`", edits),
+            .fix_edits(status, "write `if`", edits),
         );
         super::foreign::choice(self.span_from(start), cond, yes, no)
     }

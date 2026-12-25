@@ -467,6 +467,81 @@ fn a_hundred_thousand() {
     }
 }
 
+/// The specification promises a depth of 250. Each form has the number of things in it that count, in one level.
+#[test]
+fn what_is_promised() {
+    let value = [
+        (1, "1 + ", "1", ""),
+        (1, "a ?? ", "1", ""),
+        (1, "(", "1", ")"),
+        (1, "[1: ", "1", "]"),
+        (1, "!", "a", ""),
+        (1, "x => ", "1", ""),
+        (1, "\"${", "1", "}\""),
+        (2, "f(", "1", ")"),
+        (2, "f(a: ", "1", ")"),
+        (2, "a[", "1", "]"),
+        (2, "1 + (", "1", ")"),
+        (2, "x => y = ", "1", ""),
+        (2, "forall x in a { ", "true", " }"),
+        (2, "if a { ", "1", " } else { 2 }"),
+        (3, "match a { case _ => ", "1", " }"),
+        (3, "f(1 + ", "1", ")"),
+        (3, "f(x => ", "1", ")"),
+        (3, "\"${f(", "1", ")}\""),
+        (3, "x => { ", "f(1)", " }"),
+        (3, "x => { return ", "1", " }"),
+        (3, "x => { let a = ", "1", " }"),
+        (5, "f(() => { ", "f()", " })"),
+        (1, "", "a", ".b"),
+        (2, "", "a", ".b()"),
+        (3, "", "a", ".b[0](1)"),
+    ];
+    let stmt = [
+        (2, "if a { ", "f()", " }"),
+        (2, "while a { ", "f()", " }"),
+        (2, "for x in a { ", "f()", " }"),
+        (2, "defer { ", "f()", " }"),
+        (2, "let a = if b { ", "1", " } else { 2 }"),
+        (2, "let a = b else { ", "return", " }"),
+        (4, "match a { case _ { ", "f()", " } }"),
+    ];
+    let view = [
+        (2, "Row { ", "Text(\"a\")", " }"),
+        (2, "Row(gap: 1px) { ", "Text(\"a\")", " }"),
+        (3, "Row(on click { ", "f()", " })"),
+        (4, "Row { if a { ", "Text(\"a\")", " } }"),
+    ];
+    let ty = [
+        (1, "List<", "int", ">"),
+        (1, "(int, ", "int", ")"),
+        (1, "(int) -> ", "int", ""),
+        (1, "", "int", "?"),
+    ];
+    let pattern = [(1, ".a(", "1", ")")];
+    let mut refused = Vec::new();
+    for (before, forms, after) in [
+        ("const a = ", &value[..], ""),
+        ("func f() { ", &stmt, " }"),
+        ("component A { ", &view, " }"),
+        ("const a: ", &ty, " = 1"),
+        ("const a = b is ", &pattern, ""),
+    ] {
+        for (each, open, inner, close) in forms {
+            let count = 250 / each - 2;
+            let text = format!(
+                "{before}{}{inner}{}{after}\n",
+                open.repeat(count),
+                close.repeat(count)
+            );
+            if !parse_text(&text).diagnostics.is_empty() {
+                refused.push(format!("{open}{inner}{close}"));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{refused:#?}");
+}
+
 #[test]
 fn the_limit() {
     let nested =

@@ -104,8 +104,6 @@ const same: bool = pattern == "\\d+ \"\$name\" \${name}"
 const count: int = #"{name}"#
 component A { Text(#"C:\new"#); Text(on: #"a"#); let a = #"b"# }
 func path(of: string) -> bool = match of { case #"C:\"# => true case #"C:\"# => false case _ => false }
->> warning syntax.interpolation 3:50 `{name}`: `{name}` is plain text here; interpolation is `${name}`
->>   fix (likely): add `$`: 3:50 `` -> `$`
 >> type.mismatch 4:20 `#"{name}"#`: this is a `string`, and an `int` is expected
 >>   note: `int.parse(#"{name}"#)` reads a number, and gives `none` for other texts
 >> component.root 5:33 `Text(on: #"a"#)`: a component has one root view, and this is another one

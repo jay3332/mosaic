@@ -287,3 +287,44 @@ enum Turn { case a(try: int) case b } func f(t: Turn) -> int = match t { case a(
 func f(a: List<int>) -> List<int> = a.map(switch => switch + 1).map((guard, b) => guard[0])
 ---
 func g(use: int?) -> int? { return h(use?, use.a, use) }
+---
+theme A { b { c = 8px  and = 3px or: px = 4px } d { e = 1 ms = 2ms } }
+---
+func f() -> int {
+  let mut: int = 1
+  return mut + 1
+}
+---
+func f(val: int, auto: int?, private: int, a: List<int>) -> bool {
+  let b = if c { val in a } else { auto is none }
+  return if b { private in a } else { d }
+}
+---
+theme A { b { c: List<int>= [1, 2] d: Map<int, List<int>>= e } }
+---
+func f(x: (int, int)?) -> int? = x ? .0
+---
+service both { computed a = exists computed b = 1 }
+---
+component A {
+  if
+    app { Text("a") }
+}
+---
+func f(app: bool, xs: List<int>) {
+  while
+    app { g() }
+  for x in
+    app { g() }
+  if
+    app && a { g() }
+}
+---
+func f(a: int, xs: List<int>) -> bool = !(a in xs) && !(a is 1) && a != 1
+---
+func f(then: int, unless: bool, step: int, until: int, rows: int) {
+  if unless { g(then: then, step: step) }
+  for i in 0..<until { g(rows: i) }
+  break
+  rows = 1
+}

@@ -204,9 +204,15 @@ impl Parser<'_> {
             self.colon_result();
         }
         let arrow = self.tok.span;
-        let ret = if self.eat(T::Arrow) {
+        let is_bare = matches!(self.tok.kind, T::Ident | T::LParen) && self.at_bare_result();
+        if is_bare {
+            self.bare_result();
+        }
+        let ret = if is_bare || self.eat(T::Arrow) {
             let ty = self.beside(|p| p.ty_after("`->`"));
-            if let Some(needs) = needs_span {
+            if let Some(needs) = needs_span
+                && !is_bare
+            {
                 self.needs_before_result(needs, arrow);
             }
             Some(ty)
@@ -337,9 +343,15 @@ impl Parser<'_> {
     /// What follows the name of a parameter or property.
     pub(super) fn param_rest(&mut self, is_out: bool, name: Ident) -> Param {
         let optional = self.question_before_colon();
-        let mut ty = self
-            .eat(T::Colon)
-            .then(|| self.beside(|p| p.ty_after("`:`")));
+        let mut ty = if self.at_three_dots() {
+            Some(self.any_number(None))
+        } else {
+            self.eat(T::Colon)
+                .then(|| self.beside(|p| p.ty_after("`:`")))
+        };
+        if self.at_three_dots() {
+            ty = Some(self.any_number(ty));
+        }
         if optional && let Some(inner) = ty.take() {
             ty = Some(crate::ast::Type {
                 span: inner.span,
