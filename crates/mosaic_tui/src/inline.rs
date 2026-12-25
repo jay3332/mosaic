@@ -200,7 +200,10 @@ mod tests {
         let fine = Inline::of(&known(Some((18, 38)), Graphics::Kitty), (80, 2)).unwrap();
         assert_eq!((fine.scale(), fine.room()), (2.0, (1440, 38)));
         assert_eq!(Inline::of(&known(None, Graphics::Kitty), (80, 24)), None);
-        assert_eq!(Inline::of(&known(Some((10, 20)), Graphics::None), (80, 24)), None);
+        assert_eq!(
+            Inline::of(&known(Some((10, 20)), Graphics::None), (80, 24)),
+            None
+        );
     }
 
     #[test]
@@ -232,7 +235,10 @@ mod tests {
         let (head, data) = out.split_once(':').unwrap();
         let size = file.len();
         let expected = "\x1b]1337;File=inline=1;size=";
-        assert_eq!(head, format!("{expected}{size};width=31;preserveAspectRatio=1"));
+        assert_eq!(
+            head,
+            format!("{expected}{size};width=31;preserveAspectRatio=1")
+        );
         let data = data.strip_suffix("\x07\r\n").unwrap();
         assert_eq!(decode(data.as_bytes()), Some(file));
     }

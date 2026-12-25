@@ -310,7 +310,12 @@ fn in_terminal(folder: &Folder, words: &[&str], name: &str, attributes: &str) ->
     let end = || Stdio::from(theirs.try_clone().unwrap());
     let mut command = folder.command(words);
     command.env("TERM", "xterm-256color").env_remove("TMUX");
-    let mut program = command.stdin(end()).stdout(end()).stderr(end()).spawn().unwrap();
+    let mut program = command
+        .stdin(end())
+        .stdout(end())
+        .stderr(end())
+        .spawn()
+        .unwrap();
     drop(command);
     drop(theirs);
     let (mut out, mut part, mut has_answered) = (Vec::new(), [0; 4096], false);
@@ -349,7 +354,10 @@ fn right_in_the_terminal() {
     // No pictures there, or somebody has said where it goes.
     let has_none = |words: &[&str], name: &str| {
         let text = in_terminal(&folder, words, name, "62;22");
-        assert!(!text.contains("\x1b_G") && !text.contains("\x1bP"), "{text:?}");
+        assert!(
+            !text.contains("\x1b_G") && !text.contains("\x1bP"),
+            "{text:?}"
+        );
         assert!(text.contains("600x200"), "{text:?}");
     };
     has_none(&words, "VTE(7600)");

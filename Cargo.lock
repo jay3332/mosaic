@@ -440,6 +440,7 @@ dependencies = [
  "mosaic_preview",
  "mosaic_text",
  "mosaic_tools",
+ "mosaic_tui",
 ]
 
 [[package]]
