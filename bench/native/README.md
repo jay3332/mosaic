@@ -50,7 +50,7 @@ Every window has a content of 800 × 600 points. All else looks as the toolkit m
 Two of them can be made in other ways too, which are only measured when somebody names them:
 
 - **Mosaic** at the levels `speed` and `size`: `mosaic-speed`, `mosaic-size`. `mosaic` is `balanced`, which people get if they say nothing.
-- **Slint** as `slint-<renderer>[-<style>][-x11|-least][-<level>]`. The renderer is `femtovg` (OpenGL), `skia` (OpenGL), `skia-software` or `software`, and is alone in the program, where `slint` has femtovg and software, as its template does. The style is `material`, `cupertino` or `cosmic`, and without one `fluent`, the default. `x11` leaves out Wayland, which its documentation recommends for a smaller program, and `least` leaves out support for screen readers too, which a program for people shouldn't. The level is `s` or `z`, as in `opt-level`. So `slint-software-least-z` is as small as it gets.
+- **Slint** as `slint-<renderer>[-<style>][-x11|-least][-<level>]`. The renderer is `femtovg` (OpenGL), `skia` (OpenGL), `skia-software` or `software`, and is alone in the program, where `slint` has femtovg and software, as its template does. The style is `material`, `cupertino` or `cosmic`, and without one `fluent`, the default. `x11` leaves out Wayland, which its documentation recommends for a smaller program, and `least` leaves out support for screen readers too, which a program for people shouldn't. The level is `s` or `z`, as in `opt-level`. So `slint-software-least-z` is as small as it gets. Tried were `slint`, the four renderers alone, and `slint-software` with `-s`, `-z`, `-x11-z`, `-least` and `-least-z`. Of the styles, only `material` with the counter: it has the same size, start and memory as `fluent`. `cupertino` and `cosmic` were never built.
 
 Versions are fixed: in `Cargo.toml`, `package.json` and `pubspec.yaml` and their lock files. GTK, Qt, WebKitGTK, Flutter and Xcode are the ones on the machine, and the report names them.
 
@@ -84,7 +84,7 @@ What is measured:
   - Lists of Qt Quick have a highest speed, so they don't come as far. The report shows it.
 - **Memory after scrolling**: 5 seconds after it.
 
-Each round starts every program three times for its start, and then once for each of the others. The programs take turns, also with their three starts, in another random order every time, so that a machine that gets slower or busier meets all of them. The report has the median of 5 rounds with the lowest and the highest. Between programs, it measures how busy the machine is with other things.
+Each round starts every program three times for its start, and then once for each of the others. The programs take turns, also with their three starts, in another random order every time, so that a machine that gets slower or busier meets all of them. The report has the median of 5 rounds with the lowest and the highest. Between programs, it measures how busy the machine is with other things. If everything stood still in between, because something shares out the computer and stopped this script with all that it has started, it measures again: a program that is stopped looks like one that needs nothing.
 
 ### What it takes for numbers that count
 

@@ -128,7 +128,8 @@ export function builds(base, plan, programs, pictures) {
       put(`after one changed line, ${what}`, (await way.make(false)).time)
       if (isTrial && first.equals(await look(program))) throw new Error(`the program doesn't show the change of ${step.file}`)
       take_back(cwd, step)
-      put(`after one changed line, ${what}`, (await way.make(false)).time)
+      // This isn't counted: Mosaic still has what it compiled before the change.
+      await way.make(false)
     }
   }
 
