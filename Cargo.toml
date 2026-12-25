@@ -45,4 +45,4 @@ debug = "line-tables-only"
 lto = "thin"
 codegen-units = 4
 panic = "abort"
-strip = true
+strip = false
