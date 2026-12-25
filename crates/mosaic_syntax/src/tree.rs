@@ -784,6 +784,7 @@ impl From<&Expr> for Tree {
             ),
             ExprKind::Tuple(parts) => Tree::new("tuple").all(parts),
             ExprKind::Paren(inner) => Tree::new("paren").with(&**inner),
+            ExprKind::Raw(text) => Tree::new("raw").with(&**text),
             ExprKind::Unary(op, inner) => Tree::new(match op {
                 UnaryOp::Not => "!",
                 UnaryOp::Neg => "neg",

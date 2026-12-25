@@ -29,9 +29,11 @@ const to_alaska: Itinerary = Itinerary(
 
 test "with a server inside, it begins with the login and then shows the trips" {
   let router = Way()
-  let view = render Online() with { router, storage: Memory() }
+  let clock = TestClock()
+  let view = render Online() with { router, storage: Memory(), clock }
   expect router.path == "/login"
   view.find(.button, "Login").click()
+  clock.advance(1s)
   expect view.has(.heading, "Sofie's Trips")
 }
 

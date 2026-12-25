@@ -15,6 +15,45 @@ use crate::syms::sym;
 use crate::text::list_of_names;
 use crate::types::{Duty, Obligation};
 
+/// What a type contains, with the places where that is written.
+type Parts = Vec<Vec<(TyId, Option<Span>)>>;
+
+/// What is known about types while looking for those that never end.
+#[derive(Default)]
+struct Ends {
+    finite: Set<TyId>,
+    /// Generic types with ever larger types in them. Looking for their end once is enough.
+    growing: Set<TyId>,
+    reported: Set<TyId>,
+}
+
+/// The shortest way from a type back to itself through parts without which there is no value.
+fn circle(
+    ty: TyId,
+    parts: &Map<TyId, Parts>,
+    finite: &Set<TyId>,
+) -> Option<Vec<(TyId, Option<Span>)>> {
+    let mut from: Map<TyId, (TyId, Option<Span>)> = Map::default();
+    let mut order = vec![ty];
+    let mut next = 0;
+    while !from.contains_key(&ty) {
+        let at = *order.get(next)?;
+        next += 1;
+        for (part, span) in parts.get(&at).into_iter().flatten().flatten() {
+            if !finite.contains(part) && !from.contains_key(part) {
+                from.insert(*part, (at, *span));
+                order.push(*part);
+            }
+        }
+    }
+    let mut path = vec![from[&ty]];
+    while path[path.len() - 1].0 != ty {
+        path.push(from[&path[path.len() - 1].0]);
+    }
+    path.reverse();
+    Some(path)
+}
+
 impl<'a> Checker<'a> {
     pub fn declarations(&mut self) {
         self.codable_structs();
@@ -503,7 +542,13 @@ impl<'a> Checker<'a> {
                                 param.name
                             ),
                         );
-                        let how = self.with_trait(diagnostic, args[i], *of, spans[i], &env);
+                        let how = self.with_trait(
+                            diagnostic,
+                            args[i],
+                            (*of, &trait_args),
+                            spans[i],
+                            &env,
+                        );
                         self.report(how);
                     }
                 }
@@ -542,8 +587,7 @@ impl<'a> Checker<'a> {
     // Finite types
 
     fn infinite_types(&mut self) {
-        let mut finite = Set::default();
-        let mut reported: Set<TyId> = Set::default();
+        let mut ends = Ends::default();
         let structs = (0..self.structs.len()).map(|i| Head::Struct(StructId(i as u32)));
         let enums = (0..self.enums.len()).map(|i| Head::Enum(EnumId(i as u32)));
         for head in structs.chain(enums).collect::<Vec<_>>() {
@@ -555,34 +599,28 @@ impl<'a> Checker<'a> {
                 },
                 _ => continue,
             };
-            if !reported.contains(&ty) {
-                self.finite_type(ty, ast_name, &mut finite, &mut reported);
+            if !ends.reported.contains(&ty) {
+                self.finite_type(ty, ast_name, &mut ends);
             }
         }
     }
 
     /// Reports a type that would never end, for one that is made after the others.
     pub fn has_end(&mut self, ty: TyId, name: ast::Ident) {
-        self.finite_type(ty, name, &mut Set::default(), &mut Set::default());
+        self.finite_type(ty, name, &mut Ends::default());
     }
 
-    fn finite_type(
-        &mut self,
-        ty: TyId,
-        name: ast::Ident,
-        finite: &mut Set<TyId>,
-        reported: &mut Set<TyId>,
-    ) {
-        if self.is_finite(ty, &mut Vec::new(), finite) {
+    fn finite_type(&mut self, ty: TyId, name: ast::Ident, ends: &mut Ends) {
+        let parts = self.all_parts(ty, ends);
+        if ends.finite.contains(&ty) {
             return;
         }
         // Only types on the circle are reported, and once for all of them.
-        let mut path = Vec::new();
-        if !self.circle(ty, ty, &mut path, finite) {
+        let Some(path) = circle(ty, &parts, &ends.finite) else {
             return;
-        }
+        };
         for (step, _) in &path {
-            reported.insert(*step);
+            ends.reported.insert(*step);
         }
         let through: Vec<String> = path.iter().map(|(ty, _)| self.show(*ty)).collect();
         let mut diagnostic = Diagnostic::error(
@@ -617,7 +655,7 @@ impl<'a> Checker<'a> {
 
     /// The types that every value of a type contains, with the places where they are written. For an enum these are lists,
     /// of which one is enough.
-    fn contained(&mut self, ty: TyId) -> Vec<Vec<(TyId, Option<Span>)>> {
+    fn contained(&mut self, ty: TyId) -> Parts {
         match self.kind(ty).clone() {
             Ty::Struct(id, args) => {
                 let ast = self.structs[id].ast;
@@ -652,51 +690,62 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn is_finite(&mut self, ty: TyId, open: &mut Vec<TyId>, finite: &mut Set<TyId>) -> bool {
-        if !matches!(
-            self.kind(ty),
-            Ty::Struct(..) | Ty::Enum(..) | Ty::Tuple(_) | Ty::Refined(_)
-        ) || finite.contains(&ty)
-        {
-            return true;
-        }
-        if open.contains(&ty) || open.len() > 100 {
-            return false;
-        }
-        open.push(ty);
-        let choices = self.contained(ty);
-        let result = choices
-            .iter()
-            .any(|parts| parts.iter().all(|(p, _)| self.is_finite(*p, open, finite)));
-        open.pop();
-        if result {
-            finite.insert(ty);
-        }
-        result
-    }
-
-    /// Finds a way from `at` back to `to` through parts without which there is no value.
-    fn circle(
-        &mut self,
-        at: TyId,
-        to: TyId,
-        path: &mut Vec<(TyId, Option<Span>)>,
-        finite: &mut Set<TyId>,
-    ) -> bool {
-        if path.len() > 100 || path.iter().any(|(step, _)| *step == at) {
-            return false;
-        }
-        for part in self.contained(at).into_iter().flatten() {
-            if part.0 != to && self.is_finite(part.0, &mut Vec::new(), finite) {
+    /// Everything that a type contains, also inside of its parts, without what has an end. That is added to what is known.
+    ///
+    /// A generic type can contain itself with ever larger types, and then there is no end to find. So this stops somewhere.
+    fn all_parts(&mut self, ty: TyId, ends: &mut Ends) -> Map<TyId, Parts> {
+        const MOST_TYPES: usize = 10_000;
+        const DEEPEST: usize = 100;
+        let mut all = Map::default();
+        let mut order = vec![(ty, 0)];
+        let mut next = 0;
+        let mut gave_up = false;
+        while let Some(&(at, depth)) = order.get(next) {
+            next += 1;
+            if !matches!(
+                self.kind(at),
+                Ty::Struct(..) | Ty::Enum(..) | Ty::Tuple(_) | Ty::Refined(_)
+            ) {
+                ends.finite.insert(at);
+            }
+            if ends.finite.contains(&at)
+                || all.contains_key(&at)
+                || at != ty && ends.growing.contains(&at)
+            {
                 continue;
             }
-            path.push((at, part.1));
-            if part.0 == to || self.circle(part.0, to, path, finite) {
-                return true;
+            if depth > DEEPEST || all.len() == MOST_TYPES {
+                gave_up = true;
+                continue;
             }
-            path.pop();
+            let parts = self.contained(at);
+            order.extend(parts.iter().flatten().map(|(part, _)| (*part, depth + 1)));
+            all.insert(at, parts);
         }
-        false
+        let finite = &mut ends.finite;
+        // Most parts come after what contains them.
+        loop {
+            let before = all.len();
+            for (at, _) in order.iter().rev() {
+                let has_end = |parts: &Parts| {
+                    let mut choices = parts.iter();
+                    choices.any(|parts| parts.iter().all(|(part, _)| finite.contains(part)))
+                };
+                if all.get(at).is_some_and(has_end) {
+                    finite.insert(*at);
+                    all.remove(at);
+                }
+            }
+            if all.len() == before {
+                break;
+            }
+        }
+        if gave_up {
+            let is_generic = |ty: &TyId| matches!(self.kind(*ty), Ty::Struct(_, args) | Ty::Enum(_, args) if !args.is_empty());
+            ends.growing
+                .extend(all.keys().copied().filter(|ty| is_generic(ty)));
+        }
+        all
     }
 
     // Names of members

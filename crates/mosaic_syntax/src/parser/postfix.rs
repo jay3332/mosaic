@@ -45,14 +45,7 @@ impl Parser<'_> {
                         self.children_after(expr, types)
                     };
                 }
-                // In a map, `k?: v` is an entry, and `k ?: v` the operator of another language.
-                T::Question
-                    if self.same_line()
-                        && match self.second_touches(T::Colon) {
-                            true => self.ctx.key && self.touching(),
-                            false => !self.at_ternary(),
-                        } =>
-                {
+                T::Question if self.same_line() && !self.at_elvis() && !self.at_ternary() => {
                     self.bump();
                     if self.wrap() {
                         expr = Expr {

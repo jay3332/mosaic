@@ -28,14 +28,10 @@ impl Parser<'_> {
                 continue;
             }
             if is_closer(self.tok.kind) {
-                if self
-                    .recovery
-                    .namespace_end
-                    .take_if(|end| *end == self.pos)
-                    .is_some()
-                {
-                    self.bump();
-                } else if std::mem::take(&mut body) && self.at(T::RBrace) {
+                self.stray_brace();
+                let ends = |end: &mut usize| *end == self.pos;
+                let of_namespace = self.recovery.namespace_end.take_if(ends).is_some();
+                if of_namespace || std::mem::take(&mut body) && self.at(T::RBrace) {
                     self.bump();
                 } else {
                     self.unexpected();
@@ -390,7 +386,15 @@ impl Parser<'_> {
                 self.colon_closes(base, false);
                 return;
             }
-            self.expected("`{`");
+            self.no_brace("`{`", |p| {
+                let before = p.pos;
+                p.beside(|p| member(p, before));
+                if p.pos == before {
+                    p.no_member(what);
+                    p.skip_one();
+                    p.skip_line();
+                }
+            });
             return;
         }
         let open = self.pos;

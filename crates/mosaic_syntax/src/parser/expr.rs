@@ -125,7 +125,7 @@ impl Parser<'_> {
         let binary = |op: BinaryOp| Some((Op::Binary(op), op.precedence(), 1));
         match self.tok.kind {
             T::QuestionQuestion => binary(BinaryOp::Coalesce),
-            T::Question if self.second_touches(T::Colon) => Some((
+            T::Question if self.at_elvis() => Some((
                 Op::Binary(BinaryOp::Coalesce),
                 BinaryOp::Coalesce.precedence(),
                 2,
@@ -395,6 +395,12 @@ impl Parser<'_> {
                 op.text(),
             ),
         );
+    }
+
+    /// At `?`: true for `a ?: b`, and not for the key of a map, where `[a()?: b]` is an entry.
+    #[inline]
+    pub(super) fn at_elvis(&self) -> bool {
+        self.second_touches(T::Colon) && !self.ctx.key
     }
 
     /// `a ?: b`, from Kotlin and PHP.

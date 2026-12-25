@@ -301,10 +301,8 @@ impl Gen {
             ],
         };
         let op = *self.rng.pick(signs);
-        let is_unsigned = matches!(
-            ty,
-            Type::Int(IntKind::U8 | IntKind::U16 | IntKind::U32 | IntKind::U64)
-        );
+        // The checker takes no `-` before a number that has no negative.
+        let is_unsigned = matches!(ty, Type::Int(kind) if !kind.is_signed());
         if self.chance(6) && !is_unsigned {
             let e = self.fixed_of(ty, d);
             return Some(Expr::new(Kind::Negate(boxed(e)), ty.clone()));
@@ -415,7 +413,7 @@ impl Gen {
                 self.lib(list, "count_where", vec![test], INT)
             }
             4 => {
-                let args = vec![self.expr(&INT, d), self.expr(&INT, d)];
+                let (on, other) = (self.fixed_of(&INT, d), self.expr(&INT, d));
                 let names = [
                     "wrapping_add",
                     "wrapping_sub",
@@ -424,7 +422,7 @@ impl Gen {
                     "saturating_sub",
                 ];
                 let name = *self.rng.pick(&names);
-                self.static_call(None, name, args, INT)
+                self.lib(on, name, vec![other], INT)
             }
             5 => {
                 let trace = self.trace.expect("there is one");

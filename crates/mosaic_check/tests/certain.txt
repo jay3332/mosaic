@@ -17,6 +17,7 @@ gesture.claim: call it in a lambda
 import.unknown_item: import it from `…`
 import.unused: remove `…` from the import
 import.unused: remove the import
+language.unused: call `…` `…`
 layout.function: call `…` so
 layout.function: put them in this order
 load.call: leave out the word

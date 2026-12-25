@@ -107,6 +107,8 @@ struct Inner {
     ring: Option<Arc<Ring>>,
     /// How many seconds of a track a frame of the ring is.
     second: f64,
+    /// The last frame of the ring that reached the ear, as far as was told.
+    heard: u64,
     marks: VecDeque<Mark>,
     /// Whether the ring is over although its sound isn't, because somewhere else is on its way.
     is_left: bool,
@@ -118,12 +120,22 @@ struct Inner {
 }
 
 impl Inner {
-    /// The mark of what is heard now, and the frame.
-    fn now(&self, latency: u64) -> Option<(&Mark, u64)> {
-        let sent = self.ring.as_ref()?.sent();
-        let heard = sent.saturating_sub(latency);
-        let mark = self.marks.iter().rev().find(|mark| mark.frame <= heard);
-        Some((mark.or(self.marks.front())?, heard))
+    /// The mark of this frame.
+    fn mark(&self, frame: u64) -> Option<&Mark> {
+        let mark = self.marks.iter().rev().find(|mark| mark.frame <= frame);
+        mark.or(self.marks.front())
+    }
+
+    /// The frame that is heard now, if this many are on the way to the ear.
+    ///
+    /// It never goes back, although the latency changes a bit with each look, and all of it is heard soon after a pause.
+    fn now(&mut self, latency: u64) -> Option<u64> {
+        let ring = self.ring.as_ref()?;
+        // In this order, or the first frames after a pause would count as heard at once.
+        let sent = ring.sent();
+        let heard = sent.saturating_sub(latency.saturating_sub(ring.quiet()));
+        self.heard = self.heard.max(heard);
+        Some(self.heard)
     }
 }
 
@@ -165,6 +177,7 @@ impl Shared {
         inner.ring = Some(ring);
         inner.is_left = false;
         inner.second = second;
+        inner.heard = 0;
         inner.marks.clear();
         inner.marks.push_back(first);
     }
@@ -206,7 +219,8 @@ impl Shared {
     /// Which part of which track is read from the ring at the moment.
     pub fn heard(&self) -> Option<Heard> {
         let inner = self.lock();
-        let (mark, frame) = inner.now(0)?;
+        let frame = inner.ring.as_ref()?.sent();
+        let mark = inner.mark(frame)?;
         let past = frame.saturating_sub(mark.frame) as f64 * inner.second;
         // At the end or at a problem, the last track is still the one.
         let marks = inner.marks.iter().filter(|m| m.frame <= mark.frame);
@@ -226,8 +240,8 @@ impl Shared {
     /// How many frames are left until something else is heard than now.
     pub fn next_change(&self) -> Option<u64> {
         let latency = self.latency();
-        let inner = self.lock();
-        let (_, heard) = inner.now(latency)?;
+        let mut inner = self.lock();
+        let heard = inner.now(latency)?;
         let next = inner
             .marks
             .iter()
@@ -238,8 +252,9 @@ impl Shared {
 
     pub fn state(&self) -> State {
         let latency = self.latency();
-        let inner = self.lock();
-        let Some((mark, heard)) = inner.now(latency) else {
+        let mut inner = self.lock();
+        let heard = inner.now(latency).unwrap_or(0);
+        let Some(mark) = inner.mark(heard) else {
             return State {
                 is_waiting: true,
                 position: inner.jump,
@@ -300,7 +315,8 @@ impl Shared {
     pub fn tell(&self) {
         let latency = self.latency();
         let mut inner = self.lock();
-        let now = inner.now(latency).map(|(mark, _)| match &mark.what {
+        let heard = inner.now(latency).unwrap_or(0);
+        let now = inner.mark(heard).map(|mark| match &mark.what {
             What::Track { serial, length, .. } => (
                 *serial,
                 u8::from(length.is_some()),
@@ -314,5 +330,49 @@ impl Shared {
             drop(inner);
             (self.wake)();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+
+    #[test]
+    fn the_place_stands_during_a_pause_and_never_goes_back() {
+        let facts = Arc::new(Facts::default());
+        let shared = Shared::new(Arc::clone(&facts), Arc::new(|| {}));
+        let ring = Arc::new(Ring::new(1000, true));
+        let what = What::Track {
+            serial: 1,
+            id: 1,
+            from: 0.0,
+            length: None,
+        };
+        // A frame is a second.
+        shared.begin(Arc::clone(&ring), 1.0, Mark { frame: 0, what });
+        ring.write(&[[0.0; 2]; 1000]);
+        let place = |latency| {
+            facts.latency.store(latency, Ordering::Relaxed);
+            shared.state().position.as_secs()
+        };
+        ring.take(500, |_, _| {});
+        assert_eq!(place(100), 400);
+        // Every look at the clock gives a slightly different number.
+        assert_eq!(place(103), 400);
+        assert_eq!(place(99), 401);
+        // The rest arrives after the pause has begun, and then the place stands.
+        ring.add_quiet(60);
+        assert_eq!(place(100), 460);
+        ring.add_quiet(60);
+        for latency in [100, 97, 103, 0] {
+            assert_eq!(place(latency), 500);
+        }
+        // It goes on when the next frames arrive.
+        ring.take(64, |_, _| {});
+        assert_eq!(place(100), 500);
+        ring.take(64, |_, _| {});
+        assert_eq!(place(100), 528);
     }
 }

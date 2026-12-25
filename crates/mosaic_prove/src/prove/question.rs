@@ -138,8 +138,30 @@ impl<'p> Prover<'p> {
 
     /// Decides a question about code. The code runs twice: on values that can be anything, and on those of an example.
     fn pure(&self, span: mosaic_base::Span, ask: impl Fn(&mut Machine<'p>) -> Parts) -> Verdict {
-        let mut m = self.machine_within(Limits::default());
-        let parts = ask(&mut m);
+        let mut all: Option<Verdict> = None;
+        for prover in self.by_language() {
+            let mut m = prover.machine_within(Limits::default());
+            let next = prover.pure_in(span, &ask, &mut m);
+            let is_last = matches!(next, Verdict::Refuted(_)) || !m.speaks();
+            all = Some(match all {
+                None => next,
+                Some(before) => before.and(next),
+            });
+            if is_last {
+                break;
+            }
+        }
+        all.expect("a program has a language")
+    }
+
+    /// The same in the languages of this prover, with a machine for them.
+    fn pure_in(
+        &self,
+        span: mosaic_base::Span,
+        ask: &impl Fn(&mut Machine<'p>) -> Parts,
+        m: &mut Machine<'p>,
+    ) -> Verdict {
+        let parts = ask(m);
         let any = any_of(&parts.outside);
         let goal = parts.reached.clone().implies(parts.holds.clone() & !any);
         let too_hard = Reason {
@@ -151,7 +173,7 @@ impl<'p> Prover<'p> {
             Outcome::Unknown(_) => return Verdict::Unknown(vec![too_hard]),
             Outcome::Sat(_) => {}
         }
-        if let Some(refutation) = self.simplest(span, &mut m, &parts, &ask) {
+        if let Some(refutation) = self.simplest(span, m, &parts, ask) {
             return Verdict::Refuted(Box::new(refutation));
         }
         if m.skips_rounds {
@@ -161,7 +183,7 @@ impl<'p> Prover<'p> {
                 ..Limits::default()
             });
             let parts = ask(&mut short);
-            if let Some(refutation) = self.simplest(span, &mut short, &parts, &ask) {
+            if let Some(refutation) = self.simplest(span, &mut short, &parts, ask) {
                 return Verdict::Refuted(Box::new(refutation));
             }
         }
@@ -183,6 +205,7 @@ impl<'p> Prover<'p> {
 
     fn machine_within(&self, limits: Limits) -> Machine<'p> {
         let mut m = Machine::new(self.program, Geometry::new(Cx::new()));
+        m.spoken = self.languages.clone();
         m.limits = limits;
         m.limit_solver(self.options.steps);
         m

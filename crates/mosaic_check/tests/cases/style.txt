@@ -132,8 +132,8 @@ component A {
 >>   fix (likely): use `space.md`: 3:25 `13px` -> `space.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:25 `` -> `raw `
 >> warning style.literal 3:38 `#7A2048FF`: this color is written out, so no theme can change it
->>   note: the nearest token is `color.on_danger_soft`, which is `#7c2621`
->>   fix (likely): use `color.on_danger_soft`: 3:38 `#7A2048FF` -> `color.on_danger_soft`
+>>   note: the nearest token is `color.brand`, which is `#7a2048`
+>>   fix (likely): use `color.brand`: 3:38 `#7A2048FF` -> `color.brand`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:38 `` -> `raw `
 >> warning style.literal 4:14 `10px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.sm`, which is `8px`
@@ -155,7 +155,7 @@ component A {
 >>   fix (likely): use `space.xxs`: 5:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:14 `` -> `raw `
 >> warning style.literal 5:58 `#123456`: this color is written out, so no theme can change it
->>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.accent`, `color.accent_strong` and others
+>>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.fill`, `color.track` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 5:58 `` -> `raw `
 >> warning style.literal 6:25 `300px`: this distance is written out, so no theme can change it
 >>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
@@ -378,6 +378,8 @@ component A {
     Box(on click => print("x"), inert: is_out)
   }
 }
+>> access.no_label 5:24 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 >> access.no_label 6:5 `Box`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 
