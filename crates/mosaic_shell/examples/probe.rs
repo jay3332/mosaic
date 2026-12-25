@@ -15,6 +15,7 @@
 //! - `PROBE_LIVE=1`: also tell assistive programs how many letters there are, in a slider and in a text that speaks for itself.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
 //! - `PROBE_PRIMARY=1`: the middle button pastes what is selected, here or in another program.
+//! - `PROBE_SESSION=1`: hear of sleep and of the end of the session. `PROBE_SESSION=300` also takes that long to save, in milliseconds.
 //! - `PROBE_FOLDER=path`: where dialogs start.
 //! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `select text` for the middle button of others, `selected` to read
 //!   what they have selected, `title text`, `write text` into the text field, `choose title` for a dialog,
@@ -741,6 +742,15 @@ impl App for Probe {
                 self.text = addresses.join(" ");
                 self.windows.iter().for_each(|w| self.describe(cx, w.id));
             }
+            Notice::Sleep | Notice::Ending => {
+                let long = number("PROBE_SESSION").unwrap_or_default();
+                std::thread::sleep(std::time::Duration::from_millis(long as u64));
+                // Whatever happens, asking for something is harmless.
+                self.windows
+                    .iter()
+                    .for_each(|w| cx.set_title(w.id, "Saved"));
+                log!("saved");
+            }
             _ => {}
         }
     }
@@ -920,6 +930,7 @@ fn main() {
         id: "org.mosaic.Probe".into(),
         name: "Probe".into(),
         primary_selection: flag("PROBE_PRIMARY"),
+        session: flag("PROBE_SESSION"),
         ..Options::default()
     };
     if let Err(error) = run(options, Probe::default()) {

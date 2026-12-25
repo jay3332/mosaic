@@ -12,8 +12,8 @@ use crate::event::{Appearance, Drop, Event, Notice, RequestId};
 use crate::geometry::Point;
 use crate::options::{Dialog, DialogKind, WindowId};
 
-const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+pub(super) const PORTAL: &str = "org.freedesktop.portal.Desktop";
+pub(super) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
 /// KDE's news about its files.
 const KDE_NEWS: &str = "org.kde.kconfig.notify";
@@ -597,7 +597,7 @@ pub(super) fn is_sandboxed() -> bool {
 }
 
 /// The name in the bus's news that it belongs to somebody else, and who that is.
-fn new_owner(message: &Message) -> Option<(&str, &str)> {
+pub(super) fn new_owner(message: &Message) -> Option<(&str, &str)> {
     // Everybody can send such a signal.
     if message.sender != DAEMON || !message.is_signal(DAEMON, "NameOwnerChanged") {
         return None;
@@ -616,7 +616,7 @@ fn ask_owner(bus: &mut Bus, name: &str) -> u32 {
 }
 
 /// Asks the bus for signals of the portal.
-fn listen_to(bus: &mut Bus, interface: &str, member: &str) {
+pub(super) fn listen_to(bus: &mut Bus, interface: &str, member: &str) {
     bus.listen(&format!(
         "type='signal',sender='{PORTAL}',interface='{interface}',member='{member}'"
     ));

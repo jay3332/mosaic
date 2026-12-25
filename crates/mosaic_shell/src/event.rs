@@ -275,6 +275,15 @@ pub enum Notice {
     Resumed,
     /// Memory is short: free what can be made again.
     LowMemory,
+    /// The computer goes to sleep: save what matters, now and in this call. It sleeps when the call returns, or when the patience of the system ends:
+    /// after 5 seconds on Linux, 2 on Windows and 30 on macOS, if nobody has set it otherwise. Only for programs with
+    /// [`Options::session`](crate::Options::session), and never on phones, which say `Suspended`.
+    Sleep,
+    /// It is awake again. On Linux and macOS the clock of [`Shell::now`](crate::Shell::now) stood still meanwhile.
+    Wake,
+    /// The user logs out or the computer is switched off, and the program will be ended: save what matters, now and in this call. The system waits a
+    /// few seconds for it. This comes once. Only for programs with [`Options::session`](crate::Options::session), and never on phones.
+    Ending,
 }
 
 /// Connects a request to its answer.

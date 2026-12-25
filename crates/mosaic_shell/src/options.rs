@@ -20,6 +20,10 @@ pub struct Options {
     /// [`Shell::write_primary_selection`](crate::Shell::write_primary_selection) does nothing, and the program doesn't talk with the desktop about it.
     /// Windows, macOS, iOS and Android don't have it.
     pub primary_selection: bool,
+    /// Hear of [`Notice::Sleep`](crate::Notice::Sleep) and [`Notice::Wake`](crate::Notice::Wake), and of
+    /// [`Notice::Ending`](crate::Notice::Ending) when the session ends. The system then waits a moment for the program. Without this, the program
+    /// doesn't listen for it, and nobody waits. Phones don't have it: they say [`Notice::Suspended`](crate::Notice::Suspended).
+    pub session: bool,
 }
 
 /// How a window's pixels get onto the screen.

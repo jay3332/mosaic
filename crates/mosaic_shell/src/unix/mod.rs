@@ -8,6 +8,7 @@ mod dl;
 mod locale;
 mod memory;
 mod portal;
+mod session;
 mod settings;
 mod uri;
 mod wake;
@@ -35,6 +36,7 @@ use crate::options::{Options, WindowId};
 use crate::shell::{Backend, Error, Shell};
 use memory::Memory;
 use portal::Portal;
+use session::Session;
 use settings::Settings;
 pub(crate) use wake::Wake;
 
@@ -101,6 +103,8 @@ pub(crate) struct Common {
     next_window: u32,
     appearance: Appearance,
     portal: Portal,
+    /// Hears of sleep and of the end of the session, if the program wants that.
+    session: Option<Session>,
     #[cfg(feature = "accessibility")]
     access: access::Access,
 }
@@ -117,6 +121,9 @@ impl Common {
         Ok(Self {
             #[cfg(feature = "accessibility")]
             access: access::Access::new(&options),
+            session: options
+                .session
+                .then(|| Session::new(&options, wake.clone())),
             options,
             queue: VecDeque::new(),
             wake,
@@ -155,6 +162,10 @@ impl Common {
                 self.access.switch(address);
             }
             self.access.pump(&mut self.queue);
+        }
+        if let Some(session) = &mut self.session {
+            session.pump(&mut self.queue);
+            self.quit |= session.over;
         }
     }
 
@@ -271,6 +282,13 @@ pub(crate) fn run(options: Options, mut app: Box<dyn App>) -> Result<(), Error> 
     let mut shell = Shell::new(connect(options)?);
     app.start(&mut shell);
     let result = turn_until_done(&mut shell, &mut *app);
+    // The display server has ended, and with it the session.
+    if result.is_err()
+        && let Some(session) = &mut shell.backend.common().session
+        && session.ends()
+    {
+        app.notice(&mut shell, Notice::Ending);
+    }
     // While there are still windows, which a GPU library may have to let go of.
     drop(app);
     if result.is_ok() {
@@ -352,7 +370,12 @@ fn deliver(shell: &mut Shell, app: &mut dyn App, item: Item) {
             if notice == Notice::Appearance {
                 shell.backend.theme_changed();
             }
+            let is_end = notice == Notice::Ending;
+            let is_awaited = is_end || notice == Notice::Sleep;
             app.notice(shell, notice);
+            if is_awaited && let Some(session) = &mut shell.backend.common().session {
+                session.heard(is_end);
+            }
         }
         #[cfg(feature = "accessibility")]
         Item::Tree(window) => {
@@ -379,6 +402,9 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
     };
     soonest(common.wake_at);
     soonest(common.portal.deadline());
+    if let Some(session) = &common.session {
+        fds.extend(session.descriptors());
+    }
     let ours = [
         display,
         common.wake.descriptor(),
@@ -403,7 +429,9 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
             fds[3].events |= libc::POLLOUT;
         }
     }
-    let busy = !common.queue.is_empty() || common.portal.has_waiting();
+    let busy = !common.queue.is_empty()
+        || common.portal.has_waiting()
+        || common.session.as_ref().is_some_and(Session::has_waiting);
     #[cfg(feature = "accessibility")]
     let busy = busy || common.access.has_waiting();
     // Last, because everything above may have sent something, and waiting for answers may have read events.
