@@ -95,8 +95,45 @@ impl<'a> Checker<'a> {
         found
     }
 
-    /// The component that a call of a function makes, if the function does nothing else.
-    pub(super) fn made_by(&mut self, value: &Code) -> Option<CompUse> {
+    /// Puts the component that a function makes where the function is called, so that what is shown stays when values
+    /// change. Of functions that show each other only the later one gets it, so that nothing consists of itself.
+    pub fn components_of_functions(&mut self) {
+        for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
+            let by = self.comps[comp].made_for;
+            for block in self.program.comps[comp].blocks.indices() {
+                let views = &mut self.program.comps[comp].blocks[block].views;
+                let mut views = std::mem::take(views);
+                for view in &mut views {
+                    self.component_of(view, by);
+                }
+                self.program.comps[comp].blocks[block].views = views;
+            }
+        }
+    }
+
+    fn component_of(&mut self, view: &mut View, by: Option<FuncId>) {
+        match view {
+            View::Slot { value, .. } => {
+                let is_later = match value.expr.kind {
+                    ExprKind::Call(func, ..) => by.is_none_or(|by| func < by),
+                    _ => false,
+                };
+                if is_later && let Some(usage) = self.made_by(value) {
+                    *view = View::Comp(Box::new(usage));
+                }
+            }
+            View::Node(node) => {
+                for child in &mut node.children {
+                    self.component_of(child, by);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The component that a call of a function makes, if the function does nothing else. Nobody asks this while code is
+    /// checked: functions can show each other.
+    fn made_by(&mut self, value: &Code) -> Option<CompUse> {
         let ExprKind::Call(func, type_args, values) = &value.expr.kind else {
             return None;
         };

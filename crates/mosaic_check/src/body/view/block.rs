@@ -216,13 +216,10 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Shows a value of the type `View`. A function that only makes a component is replaced by it.
+    /// Shows a value of the type `View`.
     fn slot(&mut self, value: Code, span: Span) -> View {
         if self.in_text {
             self.not_in_text(span, "a value of the type `View`");
-        }
-        if let Some(usage) = self.c.made_by(&value) {
-            return View::Comp(Box::new(usage));
         }
         View::Slot { value, span }
     }
