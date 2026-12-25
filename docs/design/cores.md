@@ -891,7 +891,7 @@ This is the only case for which 117 needed a function that runs beside others, s
 3. If the instance is gone, nothing happens, as for tasks.
 4. It isn't for threads that must never wait, such as those of sound: a call takes memory and a lock.
 
-**Numbers.** `extern.mismatch` asks whether size and sign are the same, not the name of the type. So `sqlite3_int64` is an `int64`, and `const unsigned char *` is a `string`. A result of C that isn't declared is ignored, like the `void *` of `sqlite3_update_hook`. For `out`, the generator makes a variable of C's type (118).
+**Numbers.** `extern.mismatch` asks whether size and sign are the same, not the name of the type. So `sqlite3_int64` is an `int64`, and `const unsigned char *` is a `string`. A result of C that isn't declared is ignored, like the `void *` of `sqlite3_update_hook`. For `out` and for lists, the generator asks the C compiler which of its two types with 64 bits the header has (118).
 
 **Targets.** In `mos_foreign_data`, `line` becomes a list of the lines of all handles above, and there are two more lists: what is kept, and children. `keep` holds an owner. `cancel` is called under the lock that knows which calls run (`CALLS` in `foreign.rs`), after a look whether this one still does. A call that ends and a handle that is closed take the same lock, so `cancel` never comes after `close`. The lock is held only for that moment, and `cancel` doesn't wait. For Rust, `keep`, `count` and `free` don't exist, as its types say all of this. `cancel:` works there, too.
 

@@ -45,6 +45,15 @@ pub(super) struct Foreign<'p> {
 }
 
 impl Foreign<'_> {
+    /// Whether C gets a pointer to a number with 64 bits. Two types of C have as many, and pointers to them don't fit each other.
+    fn points_to_64_bits(&self) -> bool {
+        self.params.iter().any(|(_, _, wire, is_out)| match wire {
+            Wire::Plain(ty) => *is_out && other_64_bits(ty).is_some(),
+            Wire::Items(ty) => other_64_bits(ty).is_some(),
+            _ => false,
+        })
+    }
+
     /// How everything crosses that it takes and gives.
     fn wires(&self) -> impl Iterator<Item = &Wire> {
         self.params
@@ -553,7 +562,7 @@ impl<'p> Cx<'p> {
         let own = self.extern_file(id);
         let local = self.local_path(id);
         let mut text = format!(
-            "// Made by the Mosaic compiler: calls of the functions of {}.\n#include <stdbool.h>\n#include <stdint.h>\n#include <string.h>\n\n#include {}\n\n{WARNINGS}\n",
+            "// Made by the Mosaic compiler: calls of the functions of {}.\n#include <limits.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <string.h>\n\n#include {}\n\n{WARNINGS}\n",
             library.source,
             local
                 .as_ref()
@@ -567,7 +576,13 @@ impl<'p> Cx<'p> {
         for foreign in &all {
             self.wire_structs(&foreign.wires().collect::<Vec<_>>(), &mut done, &mut text);
         }
+        if all.iter().any(|foreign| foreign.points_to_64_bits()) {
+            _ = writeln!(text, "{OTHER_64_BITS}");
+        }
         for foreign in &all {
+            if foreign.points_to_64_bits() {
+                text.push_str(&self.which_64_bits(foreign));
+            }
             if let Some((_, line)) = self.line(self.program.funcs[foreign.func].span)
                 && let Some(path) = &own
             {
@@ -604,15 +619,76 @@ impl<'p> Cx<'p> {
         )
     }
 
+    /// The type of a handle in C.
+    fn foreign_ty(&self, of: OpaqueId) -> String {
+        let foreign = self.program.opaques[of].foreign.clone();
+        foreign.unwrap_or_else(|| "void *".into())
+    }
+
+    /// A macro that gives the first of two types if the header has the other type with 64 bits behind the pointers of a function, and else the
+    /// second one. C can't name the type of a parameter, but it can compare the type of the whole function with one that is written down. If
+    /// neither fits, the call is what doesn't compile.
+    fn which_64_bits(&self, foreign: &Foreign) -> String {
+        // A count has any type of at least 32 bits.
+        const COUNTS: [&str; 6] = [
+            "int",
+            "unsigned",
+            "long",
+            "unsigned long",
+            "long long",
+            "unsigned long long",
+        ];
+        let has_count = foreign.params.iter().any(|p| matches!(p.2, Wire::Items(_)));
+        let ty = |wire: &Wire, is_other: bool| match wire {
+            Wire::Plain(ty) => other_64_bits(ty).filter(|_| is_other).unwrap_or(*ty).into(),
+            Wire::Text { .. } => "const char *".into(),
+            Wire::Items(ty) => format!("const {} *", other_64_bits(ty).unwrap_or(*ty)),
+            Wire::Handle { of, .. } => self.foreign_ty(*of),
+            Wire::Struct(id) => self.program.structs[*id].name.as_str().to_owned(),
+        };
+        let mut fits: Vec<String> = Vec::new();
+        for count in &COUNTS[..if has_count { COUNTS.len() } else { 1 }] {
+            // Those that aren't behind a pointer may have either type.
+            for is_other in [true, false] {
+                let mut params: Vec<String> = Vec::new();
+                for (_, _, wire, is_out) in &foreign.params {
+                    params.push(match is_out {
+                        true => format!("{} *", ty(wire, true)),
+                        false => ty(wire, is_other),
+                    });
+                    if matches!(wire, Wire::Items(_)) {
+                        params.push((*count).to_owned());
+                    }
+                }
+                let ret = foreign.ret.as_ref();
+                let ret = ret.map_or_else(|| "void".to_owned(), |(_, wire)| ty(wire, is_other));
+                let all = format!("{ret} (*)({})", params.join(", "));
+                if !fits.contains(&all) {
+                    fits.push(all);
+                }
+            }
+        }
+        let (name, link) = (foreign.name, &foreign.link_name);
+        let fits: String = fits
+            .iter()
+            .map(|all| format!("  {all}: (other)0, \\\n"))
+            .collect();
+        format!(
+            "#if LONG_MAX > 0x7fffffff\n#define {link}_64(other, own) _Generic(&{name}, \\\n{fits}  default: (own)0)\n#else\n#define {link}_64(other, own) (own)0\n#endif\n"
+        )
+    }
+
     /// The function that calls a foreign one with its own types.
     fn link_text(&self, foreign: &Foreign) -> String {
         let head = self.link_head(foreign);
         let mut text = format!("{head};\n{head} {{\n");
-        let foreign_ty = |of: OpaqueId| {
-            self.program.opaques[of]
-                .foreign
-                .clone()
-                .unwrap_or_else(|| "void *".into())
+        let foreign_ty = |of: OpaqueId| self.foreign_ty(of);
+        let own_64_bits = |own: &str| {
+            let other = other_64_bits(own)?;
+            Some(format!(
+                "__typeof__({}_64({other}, {own}))",
+                foreign.link_name
+            ))
         };
         let (mut args, mut after) = (Vec::new(), String::new());
         for (name, _, wire, is_out) in &foreign.params {
@@ -650,8 +726,18 @@ impl<'p> Cx<'p> {
                         args.push(format!("{name}_c"));
                     }
                 }
-                // The mask says that it can't be negative, for counts with any type of at least 32 bits.
-                Wire::Items(_) => args.extend([name.clone(), format!("{name}_count & 0x7fffffff")]),
+                Wire::Plain(ty) if *is_out && other_64_bits(ty).is_some() => {
+                    let ty = own_64_bits(ty).unwrap_or_default();
+                    _ = writeln!(text, "  {ty} {name}_c = 0;");
+                    args.push(format!("&{name}_c"));
+                    _ = writeln!(after, "  *{name} = {name}_c;");
+                }
+                Wire::Items(ty) => {
+                    let items = own_64_bits(ty)
+                        .map_or_else(|| name.clone(), |ty| format!("(const {ty} *){name}"));
+                    // The mask says that it can't be negative, for counts with any type of at least 32 bits.
+                    args.extend([items, format!("{name}_count & 0x7fffffff")]);
+                }
                 _ => args.push(name.clone()),
             }
         }
@@ -719,6 +805,21 @@ impl<'p> Cx<'p> {
         }
     }
 }
+
+/// The name of the other type with 64 bits, for one that has as many.
+fn other_64_bits(ty: &str) -> Option<&'static str> {
+    match ty {
+        "int64_t" => Some("mos_other_int64"),
+        "uint64_t" => Some("mos_other_uint64"),
+        _ => None,
+    }
+}
+
+/// `int64_t` is `long` in some systems and `long long` in others. Here is the one that it isn't. Where `long` has 32 bits, there is only one.
+const OTHER_64_BITS: &str = "#if LONG_MAX > 0x7fffffff
+typedef __typeof__(_Generic((int64_t)0, long: 0LL, default: 0L)) mos_other_int64;
+typedef __typeof__(_Generic((uint64_t)0, unsigned long: 0ULL, default: 0UL)) mos_other_uint64;
+#endif";
 
 /// A signature that doesn't agree with the header is an error, except for `const`, and for `char` in the place of `uint8_t`.
 const WARNINGS: &str = "#if defined(__clang__)
