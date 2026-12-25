@@ -638,6 +638,7 @@ fn paints_once(node: &Node) -> bool {
     let content = match &node.content {
         Content::None | Content::Span(_) | Content::Lazy(_) => 0,
         Content::Image(_) | Content::Icon(_) => 1,
+        Content::Canvas(drawing) if drawing.is_only_pixels() => 1,
         Content::Text(text)
             if text.underline || text.strikethrough || text.selected.0 < text.selected.1 =>
         {

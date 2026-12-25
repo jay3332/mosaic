@@ -525,6 +525,7 @@ macro_rules! visitor {
                     }
                     CompKind::Layout(func) | CompKind::Draw(func) => v.func_id(func, None),
                 }
+                if let Some(pixel) = &$($m)? c.pixel { v.func_id(&$($m)? pixel.func, None) }
                 if let Some(implements) = &$($m)? c.implements {
                     v.service_id(&$($m)? implements.service);
                     for func in &$($m)? implements.methods { v.func_id(func, None) }

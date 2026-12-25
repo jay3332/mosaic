@@ -466,17 +466,21 @@ impl Scene {
         {
             self.nodes[parent].set(Flags::HAS_Z);
         }
-        let node = &mut self.nodes[ix];
-        let blurs = look.backdrop_blur > 0.0;
-        let listed = blurs != node.has(Flags::BACKDROP);
-        node.put(Flags::BACKDROP, blurs);
-        node.look = look;
-        if listed {
-            self.list(ix);
-        }
+        self.nodes[ix].look = look;
+        self.find_backdrop(ix);
         self.mark_paint(ix, if moves { Flags::MOVED } else { Flags::REPAINT });
         // Something in it may have a layer attached.
         self.layers_stale |= moves && !self.layers.is_empty();
+    }
+
+    /// Finds out again whether a node looks at what is behind it.
+    pub(crate) fn find_backdrop(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        let looks = node.look.backdrop_blur > 0.0 || node.is_effect();
+        if looks != node.has(Flags::BACKDROP) {
+            node.put(Flags::BACKDROP, looks);
+            self.list(ix);
+        }
     }
 
     /// Notes the pictures of a fill, so that the host is asked for them.
