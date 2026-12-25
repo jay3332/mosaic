@@ -10,7 +10,7 @@
 //!
 //! The same drivers compute wrong numbers in short branches, unless there is a barrier in them: see [`BARRIER`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use naga::back::spv;
 use naga::front::{glsl, wgsl};
@@ -52,8 +52,8 @@ const SWITCH: u16 = 251;
 const RETURN: u16 = 253;
 const RETURN_VALUE: u16 = 254;
 /// What drivers of NVIDIA need at the beginning of a branch that changes variables. They like to give each instruction of a short branch its condition
-/// instead of jumping over all of them. Then they mix up old and new values: in `if c { s = s + z; y = s + 5 }`, `y` can get `z` twice. That happened to 1
-/// to 3 % of random functions with such a branch, and to none with this, which keeps the jump. It is for a subgroup and the memory of lists, and costs
+/// instead of jumping over all of them. Then they mix up old and new values: in `if c { s = s + z; y = s + 5 }`, `y` can get `z` twice. That happened in
+/// up to 3 % of random functions with such branches, and in none with this, which keeps the jump. It is for a subgroup and the memory of lists, and costs
 /// nothing else. Drivers that are right can leave it out: no kernel has another one.
 pub const BARRIER: u16 = 225;
 /// Its scope, and what it keeps in order: what was read and written in lists.
@@ -202,10 +202,10 @@ fn risky(words: &[u32]) -> HashSet<u32> {
     };
     let mut found = HashSet::new();
     // Where parts of what is around this end: branches, rounds and loops.
-    let mut ends = Vec::new();
-    let end_behind = |ends: &[usize], start: usize| {
-        let later = ends.iter().copied().filter(|end| *end > start);
-        later.min().unwrap_or(all.len())
+    let mut ends = BTreeSet::new();
+    let end_behind = |ends: &BTreeSet<usize>, start: usize| {
+        let next = ends.range(start + 1..).next();
+        next.copied().unwrap_or(all.len())
     };
     let mut end_of_loops = 0;
     for (at, &(op, i)) in all.iter().enumerate() {
@@ -229,7 +229,7 @@ fn risky(words: &[u32]) -> HashSet<u32> {
         }
         let branches = targets(&all[at + 1]);
         ends.extend(branches.iter().map(|label| places[label]));
-        ends.push(after);
+        ends.insert(after);
         for label in branches.iter().filter(|label| **label != i[1]) {
             // Everything inside of a branch comes before the next one.
             let start = places[label];
