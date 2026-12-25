@@ -36,6 +36,18 @@ int take_from(Box *box);
 int open_two(Box **a, Box **b);
 void close_box(Box *box);
 int closed_boxes(void);
+/* One of these is what `int64_t` is, and the other one isn't. */
+#if defined(__APPLE__) && defined(__LP64__)
+typedef long other;
+typedef unsigned long uother;
+#else
+typedef long long other;
+typedef unsigned long long uother;
+#endif
+int halves(other n, other *half, uother *rest);
+void thirds(int64_t n, int64_t *third, int64_t *rest);
+other sum_of(const other *xs, size_t count);
+int64_t last_of(const int64_t *xs, int count);
 "#;
 
 const LIBRARY: &str = r#"
@@ -78,6 +90,14 @@ int take_from(Box *box) { return box->left--; }
 int open_two(Box **a, Box **b) { *a = open_box(1); *b = NULL; return 2; }
 void close_box(Box *box) { closed++; free(box); }
 int closed_boxes(void) { return closed; }
+int halves(other n, other *half, uother *rest) { *half = n / 2; *rest = (uother)(n % 2); return 1; }
+void thirds(int64_t n, int64_t *third, int64_t *rest) { *third = n / 3; *rest = n % 3; }
+other sum_of(const other *xs, size_t count) {
+  other sum = 0;
+  for (size_t i = 0; i < count; i++) sum += xs[i];
+  return sum;
+}
+int64_t last_of(const int64_t *xs, int count) { return xs[count - 1]; }
 "#;
 
 /// Name, name in the library, parameters, result, and which parameters are results.
@@ -133,6 +153,10 @@ fn stop(code: &str, message: &str) -> End {
 fn a_library_in_c() {
     let mut b = Builder::new();
     let [int8, byte, uint32] = [IntTy::I8, IntTy::U8, IntTy::U32].map(|ty| b.ty(Ty::Int(ty)));
+    let [int64, uint64] = [IntTy::I64, IntTy::U64].map(|ty| b.ty(Ty::Int(ty)));
+    let wide = b.list(int64);
+    let halves_ty = b.tuple(&[T::INT, int64, uint64]);
+    let thirds_ty = b.tuple(&[int64, int64]);
     let opaque = b.program.opaques.push(Opaque {
         name: "Box".into(),
         foreign: Some("Box *".into()),
@@ -190,6 +214,22 @@ fn a_library_in_c() {
             ("open_two", "open_two", &[], two, &[true, true]),
             ("close_box", "close_box", &[box_ty], T::VOID, &[]),
             ("closed_boxes", "closed_boxes", &[], T::INT, &[]),
+            (
+                "halves",
+                "halves",
+                &[int64],
+                halves_ty,
+                &[false, true, true],
+            ),
+            (
+                "thirds",
+                "thirds",
+                &[int64],
+                thirds_ty,
+                &[false, true, true],
+            ),
+            ("sum_of", "sum_of", &[wide], int64, &[]),
+            ("last_of", "last_of", &[wide], int64, &[]),
         ],
     );
     let [
@@ -209,6 +249,10 @@ fn a_library_in_c() {
         open_two,
         close_box,
         closed_boxes,
+        halves,
+        thirds,
+        sum_of,
+        last_of,
     ] = funcs[..]
     else {
         unreachable!()
@@ -344,6 +388,21 @@ fn a_library_in_c() {
             T::INT,
         )
     });
+    // More than 32 bits, behind pointers to both types that have 64.
+    const LARGE: i128 = 9_000_000_000_000_001;
+    case(&mut b, halves_ty, value("(1,4500000000000000,1,)"), &|f| {
+        f.call(halves, vec![small(LARGE, int64)])
+    });
+    case(&mut b, thirds_ty, value("(3000000000000000,1,)"), &|f| {
+        f.call(thirds, vec![small(LARGE, int64)])
+    });
+    for (func, right) in [(sum_of, "9000000000000008"), (last_of, "7")] {
+        case(&mut b, int64, value(right), &|f| {
+            let items = vec![small(LARGE, int64), small(7, int64)];
+            let items = f.list(int64, items);
+            f.call(func, vec![items])
+        });
+    }
 
     for case in &cases {
         b.program.funcs[case.0].is_pure = false;
@@ -400,17 +459,22 @@ fn declarations_agree_with_the_header() {
     let folder = folder("wrong_boxes");
     let mut b = Builder::new();
     let int64 = b.ty(Ty::Int(IntTy::I64));
-    let wrong: [(&str, &[TyId], TyId); 5] = [
-        ("add", &[T::INT], T::INT),
-        ("add", &[T::INT, T::STR], T::INT),
-        ("mean", &[T::INT, T::INT], T::FLOAT),
-        ("divided", &[], T::INT),
-        ("add", &[int64, int64], T::INT),
+    let large_rest = b.tuple(&[T::INT, int64]);
+    let rest = [false, false, true];
+    let wrong: [(&str, &[TyId], TyId, &[bool]); 6] = [
+        ("add", &[T::INT], T::INT, &[]),
+        ("add", &[T::INT, T::STR], T::INT, &[]),
+        ("mean", &[T::INT, T::INT], T::FLOAT, &[]),
+        ("divided", &[], T::INT, &[]),
+        ("add", &[int64, int64], T::INT, &[]),
+        // It would write 32 bits of 64.
+        ("divide", &[T::INT, T::INT], large_rest, &rest),
     ];
-    for (name, params, ret) in wrong {
+    for (name, params, ret, outs) in wrong {
         let mut b = Builder::new();
-        b.ty(Ty::Int(IntTy::I64));
-        let func = library(&mut b, &[("wrong", name, params, ret, &[])])[0];
+        let int64 = b.ty(Ty::Int(IntTy::I64));
+        b.tuple(&[T::INT, int64]);
+        let func = library(&mut b, &[("wrong", name, params, ret, outs)])[0];
         let main = b.func("main", &[], ret, |f| {
             let args = params
                 .iter()

@@ -144,7 +144,7 @@ A function can have parameters of function types, except in `c` and `wasm`. In `
 - A `struct` in an extern block has the name, the fields and the order of fields of the foreign one. Its fields have types from this table. In Mosaic it is like any other struct.
 
 #error-rule("extern.type")[A signature, constant or field in an extern block, or a property or event of a platform view, has a type that can't cross the border to the other language. Functions in an extern block have no type parameters.]
-#error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, and fields have the same names, types and order. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
+#error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, a number may also have another type of the same kind, size and sign, any pointer to characters does for a text, and fields have the same names, types and order. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
 
 *Ownership.* No side ever changes a value of the other one, or keeps it after the call:
 
