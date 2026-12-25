@@ -948,13 +948,15 @@ impl Vulkan {
             return Ok(());
         }
         self.device.commands()?;
-        for name in std::mem::take(&mut self.restless) {
-            if painted.contains(&Some(name)) {
-                self.restless.push(name);
-            } else {
+        let mut restless = std::mem::take(&mut self.restless);
+        restless.retain(|&name| {
+            let stays = painted.contains(&Some(name));
+            if !stays {
                 self.turn(name, Use::Look);
             }
-        }
+            stays
+        });
+        self.restless = restless;
         for name in painted.into_iter().flatten() {
             self.turn(name, Use::Paint);
         }

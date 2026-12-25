@@ -27,6 +27,8 @@ struct Batch {
     commands: vk::CommandBuffer,
     /// Says when they are done.
     fence: vk::Fence,
+    #[cfg(feature = "check")]
+    clock: crate::check::Clock,
 }
 
 /// A way to use a card, with one queue, in which everything starts in order. It has what it shares with the others for this card, too: [`Shared`].
@@ -168,7 +170,8 @@ impl Device {
             return Ok(batch.commands);
         }
         self.look()?;
-        let batch = match self.idle.pop() {
+        #[cfg_attr(not(feature = "check"), allow(unused_mut))]
+        let mut batch = match self.idle.pop() {
             Some(batch) => batch,
             None => {
                 let made = self.batch();
@@ -190,7 +193,14 @@ impl Device {
         };
         let commands = batch.commands;
         match self.note(begun) {
-            Ok(_) => self.open = Some(batch),
+            Ok(_) => {
+                #[cfg(feature = "check")]
+                // SAFETY: the card is done with the batch.
+                unsafe {
+                    batch.clock.begin(&self.shared, commands);
+                }
+                self.open = Some(batch);
+            }
             Err(error) => {
                 self.idle.push(batch);
                 return Err(error);
@@ -205,6 +215,8 @@ impl Device {
             pool: vk::CommandPool::NULL,
             commands: vk::CommandBuffer::NULL,
             fence: vk::Fence::NULL,
+            #[cfg(feature = "check")]
+            clock: crate::check::Clock::new(),
         };
         let pool = vk::CommandPoolCreateInfo {
             queue_family_index: self.kind,
@@ -253,6 +265,8 @@ impl Device {
     unsafe fn destroy(&self, batch: &Batch) {
         // SAFETY: the caller promises that nothing uses them. Commands go with their pool, and nothing happens where something is missing.
         unsafe {
+            #[cfg(feature = "check")]
+            batch.clock.destroy(&self.shared);
             (self.vk.vkDestroyFence)(self.handle, batch.fence, null());
             (self.vk.vkDestroyCommandPool)(self.handle, batch.pool, null());
         }
@@ -272,6 +286,11 @@ impl Device {
             p_command_buffers: &raw const commands,
             ..Default::default()
         };
+        #[cfg(feature = "check")]
+        // SAFETY: its begin is in these commands.
+        unsafe {
+            batch.clock.end(&self.shared, commands);
+        }
         let queue = self.shared.queue();
         // SAFETY: the card is done with this fence, and everything that the structure points to lives until the call returns.
         let started = unsafe {
@@ -351,7 +370,12 @@ impl Device {
         let result =
             unsafe { (self.vk.vkWaitForFences)(self.handle, 1, fence, 1, wait.as_nanos() as u64) };
         if self.note(Error::check(result))? != vk::TIMEOUT {
-            self.idle.extend(self.running.pop_front());
+            #[cfg_attr(not(feature = "check"), allow(unused_mut))]
+            if let Some(mut batch) = self.running.pop_front() {
+                #[cfg(feature = "check")]
+                batch.clock.read(&self.shared);
+                self.idle.push(batch);
+            }
             (self.asked, self.waited) = (None, Duration::ZERO);
             return Ok(true);
         }

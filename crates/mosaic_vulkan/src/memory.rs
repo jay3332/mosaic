@@ -184,7 +184,7 @@ impl Memory {
     }
 
     /// The kind of memory for a place, of those that are allowed. Drivers list the best ones first.
-    fn kind(&self, place: Place, allowed: u32) -> Option<u32> {
+    fn kind(&self, (place, tenants): (Place, Tenants), allowed: u32) -> Option<u32> {
         let reachable =
             vk::MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk::MEMORY_PROPERTY_HOST_COHERENT_BIT;
         let wishes = match place {
@@ -200,10 +200,11 @@ impl Memory {
             all.position(|(i, kind)| allowed & 1 << i != 0 && kind.property_flags & wish == wish)
         };
         let best = wishes.into_iter().find_map(find)?;
-        // Cards of which the processor reaches only a part have another heap for that.
+        // The processor has nothing to do with images. Cards of which it reaches only a part have another heap for that.
         let same = |i: &usize| kinds[*i].heap_index == kinds[best].heap_index;
         let reached = find(reachable | vk::MEMORY_PROPERTY_DEVICE_LOCAL_BIT).filter(same);
-        Some(reached.filter(|_| place == Place::Card).unwrap_or(best) as u32)
+        let is_list = (place, tenants) == (Place::Card, Tenants::Buffers);
+        Some(reached.filter(|_| is_list).unwrap_or(best) as u32)
     }
 
     /// Finds a part that nobody has, and where it is mapped, or null.
@@ -215,7 +216,8 @@ impl Memory {
         (place, tenants): (Place, Tenants),
     ) -> Result<(Part, *mut u8), Error> {
         let none = || Error::Refused("the graphics card has no memory for this".into());
-        let kind = self.kind(place, needs.memory_type_bits).ok_or_else(none)?;
+        let kind = self.kind((place, tenants), needs.memory_type_bits);
+        let kind = kind.ok_or_else(none)?;
         let mut count = 0;
         let same = |block: &&mut Block| block.kind == kind && block.tenants == tenants;
         for block in self.blocks.iter_mut().filter(same) {
@@ -445,12 +447,17 @@ mod tests {
             }
             let memory = Memory::new(all, 1 << 30);
             let places = [Place::Card, Place::Both, Place::ToCard, Place::FromCard];
-            let taken = places.map(|place| memory.kind(place, u32::MAX));
+            let taken = places.map(|place| memory.kind((place, Tenants::Buffers), u32::MAX));
             assert_eq!(taken, right.map(Some), "{kinds:?}");
+            // Images take the first kind that belongs to the card.
+            let image = memory.kind((Place::Card, Tenants::Images), u32::MAX);
+            let first = kinds.iter().position(|kind| kind.0 & LOCAL != 0);
+            assert_eq!(image, first.map(|i| i as u32), "{kinds:?}");
             // Not everything can be everywhere.
-            assert_eq!(memory.kind(Place::Card, 0), None);
+            let card = (Place::Card, Tenants::Buffers);
+            assert_eq!(memory.kind(card, 0), None);
             let others = !(1 << right[0]);
-            assert_ne!(memory.kind(Place::Card, others), Some(right[0]));
+            assert_ne!(memory.kind(card, others), Some(right[0]));
         }
     }
 

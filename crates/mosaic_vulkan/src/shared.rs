@@ -143,6 +143,13 @@ impl Shared {
         found.map_err(Error::Refused)
     }
 
+    /// The bits that the clock of its queue has, or 0 if there is none.
+    #[cfg(feature = "check")]
+    pub(crate) fn ticks(&self) -> u64 {
+        let bits = self.card.queues[self.kind as usize].timestamp_valid_bits;
+        u64::MAX.checked_shr(64 - bits).unwrap_or(0)
+    }
+
     /// Whether everything still works.
     ///
     /// # Errors
