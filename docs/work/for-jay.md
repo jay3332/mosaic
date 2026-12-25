@@ -30,8 +30,8 @@ About fifty more questions are at the ends of the designs, each with a recommend
 
 **Now**
 
-1. **Stop the Mac.** I couldn't reach it. Tell its agent to push everything that it has, and to end. The other machines have pushed all their work.
-2. **Switch off machines 3 to 7.** Nothing is left on them that isn't on GitHub.
+1. **Close the session on the Mac.** It has stopped, and says that no work lies on it alone.
+2. **Switch off machines 3 to 7.** They have stopped too, and pushed everything.
 3. **Look at the result**: the [site](https://jay3332.github.io/mosaic/) and its playground, once on your phone.
 
 **Going on with another agent**: give it this.

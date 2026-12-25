@@ -1,6 +1,6 @@
 # Where the work stopped, and how to go on
 
-Written on 25 December 2026, last changed 22:58 UTC, when Jay had all machines stop, the Mac included. It is for whoever goes on, on any machine. Read this first, then [`README.md`](README.md) (how work goes through git here) and [`board.md`](board.md) (tasks and decisions). Where this file and the board differ about who does what, this file is newer: **nobody is at work now.**
+Written on 25 December 2026, last changed 23:10 UTC, when Jay had all machines stop, the Mac included. It is for whoever goes on, on any machine. Read this first, then [`README.md`](README.md) (how work goes through git here) and [`board.md`](board.md) (tasks and decisions). Where this file and the board differ about who does what, this file is newer: **nobody is at work now.**
 
 ## State
 
@@ -17,7 +17,7 @@ Written on 25 December 2026, last changed 22:58 UTC, when Jay had all machines s
 ## Next steps, in this order
 
 1. **Look at `Whole`.** `main` doesn't wait for it, and it isn't green: [what it says](#what-whole-says).
-2. **Join what is ready**, see the next table.
+2. **Join what is ready**: the ten branches of the Mac in [its table](local/mac-stopped.md#done), in that order. It says where each one collides. Nobody has compiled them together, so put them in one or two at a time and wait for GitHub. Then the next table here.
 3. **Finish the [unfinished work](#unfinished-work-of-the-cloud).** `hard.patch` makes builds of large sites forty times faster, and `watch.patch` lets `mosaic run` notice changes at once.
 4. **Bring the rule of `put-off.patch` to pages and native programs**, see [the table](#unfinished-work-of-the-cloud).
 5. The list [*By the end of 26 December*](board.md#by-the-end-of-26-december) says what a first good state is.
@@ -29,12 +29,12 @@ Written on 25 December 2026, last changed 22:58 UTC, when Jay had all machines s
 | `local/space` | Step 1 of scenes in the language: `Scene3D` in the interpreter | It is joined with the newest state in [`space.patch`](#unfinished-work-of-the-cloud). Use that and not the branch |
 | `local/space-3d` | Step 2, the renderer | After `space` |
 | `local/live-2` | Agents see and use a running program, second part | `wait` is written and was never compiled. Its report has the order of the rest |
-| `local/attack-7-8-fixes-5-tests` | Corrections for chapters 7 and 8 | Tested. Collides in eleven files, and its report says how to resolve three of them |
-| `local/attack-fix-syntax`, `local/attack-9-10-fixes-2`, `local/attack-12-13-fixes-2`, `local/constants-4`, `local/background-3`, `local/multiply-add`, `local/moments-2` | Were being worked on | Each has a report with what is left. `background-3` and `moments-2` need numbers of `MOS_INTERFACE`: it is 18 now, 19 is for `moments-2`, 20 for step 1 of `programs` in [`gpu.md`](../design/gpu.md) |
+| `local/race-web`, `local/race-editor-2`, `local/foreign` | Faster builds, a faster editor server, foreign code | `hard.patch` has the first one joined: see [below](#unfinished-work-of-the-cloud) |
+| All others of the Mac | Corrections for chapters 2 to 13, constants, `in_background` for pages and native programs, `moments-2`, `multiply-add` | [Its table](local/mac-stopped.md#done). `MOS_INTERFACE` is 18 now. `background-3`, `moments-2` and `multiply-add` each want a number, and so does step 1 of `programs` in [`gpu.md`](../design/gpu.md): give them out in the order in which they go in |
 
 In the shared branch already, although they may look open: `library-4`, `pages-2`, `whole`, `site`, `attack-14-15-fixes-2`, `attack-16-17-fixes`, `attack-shader`, `attack-3d`, `fonts-2`, `browsers`, `look-syntax-3`. If one of them has newer commits, join those.
 
-The machines wrote their last state in `docs/work/local/machine*.md`, each on its own branch.
+The machines wrote their last state in `docs/work/local/machine-3.md` to `machine-7.md` and `mac-stopped.md`.
 
 ## Unfinished work of the cloud
 
