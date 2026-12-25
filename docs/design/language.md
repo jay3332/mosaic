@@ -546,7 +546,8 @@ The `z` of a layer compares it with all other layers of the window, and of equal
 **Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout. Shares of free space may still be parts of a cell; those are rounded when painted.
 
 **Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content, wherever the component stands: the root view says `.fill`, a length or a percentage on that axis (otherwise `layout.cyclic`). Being stretched isn't enough, because that is up to the parent. A `draw`, a `layout` and a `gesture` have no `self.width`: `paint` and `pixel` get `size`, `arrange` gets `limits`, and a pointer has `view_size`.
-Where the root fills and shares a line of a `Row` or `Flow`, it is at least as wide as its content, so `self.width` can't decide how wide that is unless the root has a `min_width`.
+What a component shows never decides a size that it uses. One that uses `self.width` counts for the natural and the least width of what is around it as if it showed nothing: only its padding, its border and its limits count. The same goes for `self.height` and heights.
+So it is as wide as there is room, and not as its content. In a parent that hugs, nothing gives it a width unless something beside it does, and `layout.cyclic` says so.
 Views under an `if`, `match` or `for` that depends on them are made after the first layout, when the size is known, so that the wrong ones are never made. When the size changes later, affected views update and layout runs again before anything is drawn.
 
 **Custom layouts** are described under [`layout`](#custom-layout-drawing-and-embedding).

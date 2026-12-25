@@ -507,7 +507,7 @@ impl<'p> Gen<'p> {
 
     /// The value in something that can stand several times, which the statements declare if they have to.
     fn stable_in(&mut self, stmts: &mut Vec<Stmt>, name: &str, value: js::Expr) -> js::Expr {
-        if self.is_stable(&value) {
+        if self.can_repeat(&value) {
             return value;
         }
         let var = self.var(name);

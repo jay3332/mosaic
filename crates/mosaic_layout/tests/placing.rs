@@ -1,6 +1,6 @@
 //! What happens after layout: scrolling, views that stick, layers, and cells of terminals.
 
-use mosaic_abi::{Anchor, Axis, Extent, NodeKind, Sticky};
+use mosaic_abi::{Align, Anchor, Axis, Extent, NodeKind, Sticky};
 use mosaic_layout::{
     Cell, Edges, LayoutStyle, Placement, Point, Rect, Size, Tracks, content_size, place_layer,
     stick, sticky_shift,
@@ -69,6 +69,45 @@ fn content_of_a_scroll() {
                 Axis::Both => Size::new(206.0, 304.0),
             };
             assert_eq!(content_size(&arena, 0), expected, "{axis:?} {rtl}");
+        }
+    }
+}
+
+#[test]
+fn nothing_begins_before_the_start_of_a_scroll() {
+    for rtl in [false, true] {
+        for axis in [Axis::Vertical, Axis::Horizontal, Axis::Both] {
+            for align in [Align::Start, Align::Center, Align::End, Align::Stretch] {
+                let mut arena = scroll(axis);
+                let large = block(&mut arena, 0, 200.0, 300.0);
+                let small = block(&mut arena, 0, 10.0, 20.0);
+                for id in [large, small] {
+                    arena.style_mut(id).align_self = Some(align);
+                }
+                arena.layout(0, WINDOW, rtl);
+                // The room inside is 80 by 64, after 12 and 6 of padding and border.
+                let from_start = |id| {
+                    let rect = arena.rect(id);
+                    let x = if rtl { 100.0 - rect.right() } else { rect.x };
+                    Point::new(x, rect.y)
+                };
+                assert_eq!(
+                    from_start(large),
+                    Point::new(12.0, 6.0),
+                    "{axis:?} {align:?}"
+                );
+                let left = match align {
+                    Align::Center => 0.5,
+                    Align::End => 1.0,
+                    _ => 0.0,
+                };
+                let expected = if axis == Axis::Horizontal {
+                    Point::new(212.0, 6.0 + 44.0 * left)
+                } else {
+                    Point::new(12.0 + 70.0 * left, 306.0)
+                };
+                assert_eq!(from_start(small), expected, "{axis:?} {align:?}");
+            }
         }
     }
 }
@@ -173,6 +212,30 @@ fn only_the_nearest_scroll_makes_a_view_stick() {
         sticky_shift(&arena, sideways, Point::new(0.0, 60.0), false),
         Point::new(0.0, 59.0)
     );
+}
+
+#[test]
+fn what_sticks_moves_what_sticks_in_it() {
+    let mut arena = scroll(Axis::Vertical);
+    let outer = arena.add(Some(0), NodeKind::Column, LayoutStyle::default());
+    block(&mut arena, outer, 50.0, 10.0);
+    let inner = block(&mut arena, outer, 50.0, 10.0);
+    block(&mut arena, outer, 50.0, 20.0);
+    block(&mut arena, 0, 50.0, 300.0);
+    arena.style_mut(outer).sticky = Sticky::Top;
+    arena.style_mut(inner).sticky = Sticky::Top;
+    arena.layout(0, WINDOW, false);
+    let shift = |id: u32, y: f32| sticky_shift(&arena, id, Point::new(0.0, y), false);
+    // There is 1 px of padding above the outer one, and the inner one is 10 px further down in it.
+    for y in [0.0, 1.0, 6.0, 16.0, 200.0] {
+        assert_eq!(shift(outer, y), Point::new(0.0, (y - 1.0).max(0.0)));
+        // It is in sight already where the outer one has taken it.
+        assert_eq!(shift(inner, y), Point::default());
+    }
+    // At the end of the content the outer one stops, and the inner one goes on to its own end.
+    let end = 1.0 + 40.0 + 300.0;
+    assert_eq!(shift(outer, end - 10.0), Point::new(0.0, 300.0));
+    assert_eq!(shift(inner, end - 10.0), Point::new(0.0, 20.0));
 }
 
 fn place(anchor: Anchor, size: [f32; 2], parent: [f32; 4], gap: f32, rtl: bool) -> Placement {
