@@ -93,7 +93,7 @@ What it adds to a program that uses it, with `opt-level = 3`, thin LTO and `pani
 | macOS arm64 | 510,752 | 583,904 | 73,152 |
 | WebAssembly | 244,105 | 288,949 | 44,844, compressed 15,047 |
 
-Pages also need `web/compute.js`: 24,381 bytes, compressed 7,817. A program that doesn't use the crate doesn't have it.
+Pages also need `web/compute.js`: 24,582 bytes, compressed 7,900. A program that doesn't use the crate doesn't have it.
 
 ## Tests
 
