@@ -574,7 +574,10 @@ impl Shade {
             (true, true) => (0xff, 0.8),
         };
         let line = (1.0 - (distance - 0.5).abs() * sharp).clamp(0.0, 1.0);
-        blend(&mut pixel, gray, line * strength);
+        // Nearly all pixels are beside the line, and mixing colors is the slowest part.
+        if line > 0.0 {
+            blend(&mut pixel, gray, line * strength);
+        }
         pixel
     }
 }
