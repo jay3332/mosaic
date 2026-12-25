@@ -1,6 +1,6 @@
 # What the playground found in styles and proofs
-Status: working
-Updated: 2026-12-25 18:36 UTC
+Status: ready
+Updated: 2026-12-25 18:53 UTC
 Paths: `crates/mosaic_ir/src/style.rs`, `src/style/` and `src/proofs`, what follows from it in `mosaic_interp`, `mosaic_scene` and `mosaic_c`, `crates/mosaic_js/src/css`, `spec/model/scenarios`
 
 ## Done
@@ -20,11 +20,11 @@ Paths: `crates/mosaic_ir/src/style.rs`, `src/style/` and `src/proofs`, what foll
 
 ## How it was tested
 
-- **After the last merge**: nothing has ended yet.
+- **After the last merge**: all tests of `mosaic_ir` (200), and `--lib --test css --test golden --test views` of `mosaic_js` (57, 23, 2 and 9, in Chromium and in Node) pass. So do clippy for both, and the format of all four crates. That state has the shared branch of 18:20 UTC in it (`073eb0eec`). A newer one (`0b6718bac`) can be joined without conflicts, and nobody has tried it.
 - **With the shared branch of 17:05 UTC**: all of `mosaic_ir` (199), `library` and `model` of `mosaic_interp` (48 and 41), `--lib --test css --test golden --test views` of `mosaic_js` (57, 22, 2 and 9), and clippy for these and `mosaic_c`. All passed.
 - **222 small programs**, which the scripts beside this report write: a rule, code and a call in 29 places a view can come from, in seven or eight widths one after the other, with `self.height`, with a width from a value, and with both; texts that become empty; 20 conditions at random. **In C all are as in the interpreter**, with the shared branch of 15:57 UTC. **In Chromium 217 are**, with that of 17:05 UTC: two end with the error above, one is a rounding, and two are under *For others*.
 - **All 51 programs in `examples` and `playground/programs`**, for release and for development: four have no app to show, and `uptime` fails with `--dev`. The sheets are those of the shared branch and the classes `e`, `es` and `ep`, which are 33 to 159 bytes.
-- **Not run after the last merge**: everything, so also `programs` of `mosaic_c`, `spec/model/check_turns.py`, the 222 programs and the examples. **Never run**: `blocks_of_the_ports`, Firefox and Safari. Before the merges, `blocks_of_the_model` of `mosaic_c` failed for `sizes_that_never_settle` and `watch_never_settles`, because the interpreter had new words for `turn.endless`.
+- **Not run after the last merge**: `library` and `model` of `mosaic_interp`, clippy for `mosaic_interp` and `mosaic_c`, `programs` of `mosaic_c`, `spec/model/check_turns.py`, the 222 programs and the examples. **Never run**: `blocks_of_the_ports`, Firefox and Safari. Before the merges, `blocks_of_the_model` of `mosaic_c` failed for `sizes_that_never_settle` and `watch_never_settles`, because the interpreter had new words for `turn.endless`.
 
 To test it again: `cargo test -p mosaic_js --test views` has `sizes.mos` in it. In an empty folder, `places.py`, then `variants.py`, `empty.py` and `many.py 24` from `docs/work/local/playground-2/` write the programs. `FILE=<paths with commas> cargo test -p mosaic_js --test views -- --ignored --exact test_blocks_of_a_file` compares them in Chromium, and `FILE=<path> cargo test -p mosaic_c --test programs -- --ignored --exact blocks::blocks_of_a_file` in C.
 
