@@ -27,3 +27,9 @@ export const later = async n => {
   if (n < 0) throw Error('too late');
   return n;
 };
+export const visit = (words, options, seen) => {
+  if (words === null || words === undefined) return null;
+  const { from, name } = options, some = words.slice(from);
+  some.forEach((word, i) => { if (seen((name ?? '-') + word, i) !== undefined) throw Error('void gives nothing') });
+  return some.map(word => word.charCodeAt(0));
+};

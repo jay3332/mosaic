@@ -93,7 +93,8 @@ pub struct File {
 pub struct Output {
     /// The files, the first of which is the script.
     pub files: Vec<File>,
-    /// Packages and files of others that the script imports, by `import * as x from "source"`.
+    /// Packages and files of others that the script imports, by `import * as x from "source"`. They aren't part of the files. Their versions stand in
+    /// the `externs` of the program.
     pub packages: Vec<Symbol>,
 }
 

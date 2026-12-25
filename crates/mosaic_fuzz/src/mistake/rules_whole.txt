@@ -21,7 +21,7 @@ async func alpha() -> int { return 1 }
 ‹async ¦›func bravo() -> int needs { } { let a = «await alpha()»; return a }
 === async.no_wait
 async func alpha() -> int { return 1 }
-component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()» }; Button("$n", on click => { spawn go_on() }) }
+component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()» }; "$n" }
 === async.forgotten
 async func alpha() -> int { return 1 }
 async func bravo() -> int needs { } { let a = ‹await ¦›«alpha()»; return 2 }
@@ -42,10 +42,10 @@ service alpha { func up() -> int; func down() -> int = 1 }
 service «Bravo» for alpha { ‹func up() -> int = 1¦func down() -> int = 2› }
 === service.signature
 service alpha { func up() -> int }
-service Bravo for alpha { func up() -> ‹int = 1¦string = "a"› }
+service Bravo for alpha { func «up() -> ‹int = 1¦string = "a"›» }
 === service.signature
 service alpha { func up(a: int) -> int }
-service Bravo for alpha { func up(a: ‹int¦bool›) -> int = 1 }
+service Bravo for alpha { func «up(a: ‹int¦bool›)» -> int = 1 }
 === service.not_a_service
 service alpha { func up() -> int = 1 }
 struct Charlie { a: int }
@@ -77,16 +77,16 @@ kernel alpha(n: ‹int¦() -> int›) -> int { reference = ‹n¦n()› }
 kernel alpha(n: bool) -> bool { reference = !n; ‹impl portable = !n; ¦›verify exhaustive }
 === kernel.over
 kernel alpha(n: int) -> int { reference = n }
-const seventeen = alpha.over(‹[1, 2]¦1›)
+const seventeen = «alpha.over(‹[1, 2]¦1›)»
 === kernel.over
 kernel alpha(n: int) -> int { reference = n }
 const seventeen = ‹alpha.over([1, 2]).count¦alpha.over›
 === kernel.target
 kernel alpha(n: bool) -> bool { reference = !n; impl ‹portable¦fast› = !n; verify exhaustive }
 === kernel.lanes
-kernel alpha(n: ‹int¦int64›) -> int { reference = 1; impl simd = .all(1); verify sampled(4) }
+kernel alpha(n: ‹int¦int64›) -> int { reference = 1; «impl simd = .all(1)»; verify sampled(4) }
 === kernel.unverified
-kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n‹; verify exhaustive¦› }
+kernel alpha(n: bool) -> bool { reference = !n; «impl portable = !n»‹; verify exhaustive¦› }
 === kernel.verify
 kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify ‹exhaustive¦quickly› }
 === kernel.verify
@@ -178,7 +178,7 @@ app Alpha { route "/*a" => Bravo()‹¦; route "/b" => Bravo()›; window Main()
 component Bravo { "bravo" }
 app Alpha { ‹route "/" => Bravo(); ¦›window Main() { «Router()» } }
 === app.window
-app Alpha { window Main(width: ‹900px¦100px›, min_width: 200px) { "alpha" } }
+app Alpha { window Main(width: ‹900px¦100px›, «min_width: 200px») { "alpha" } }
 === app.window
 app Alpha { window Main() { "alpha" }; window ‹Second¦Main›() { "bravo" } }
 === app.window

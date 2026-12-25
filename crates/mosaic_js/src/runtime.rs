@@ -202,10 +202,12 @@ impl Runtime {
             }
         }
 
-        let by_var: HashMap<Var, usize> = (found.iter().enumerate())
-            .map(|(i, item)| (item.var, i))
-            .collect();
-        if let Some((name, _)) = self.vars.iter().find(|(_, var)| !by_var.contains_key(var)) {
+        let mut by_var = vec![NONE; script.vars.len()];
+        for (i, item) in found.iter().enumerate() {
+            by_var[item.var.0 as usize] = i as u32;
+        }
+        let is_missing = |var: &Var| by_var[var.0 as usize] == NONE;
+        if let Some((name, _)) = self.vars.iter().find(|(_, var)| is_missing(var)) {
             panic!("the runtime has no `{name}`");
         }
         let mut used = Used {
@@ -234,19 +236,21 @@ impl Runtime {
     }
 }
 
+const NONE: u32 = u32::MAX;
+
 /// Which items are needed, starting from others.
 struct Used<'a> {
-    by_var: &'a HashMap<Var, usize>,
+    /// The number of the item of each variable, or [`NONE`].
+    by_var: &'a [u32],
     found: Vec<bool>,
     next: Vec<usize>,
 }
 
 impl Used<'_> {
     fn var(&mut self, var: Var) {
-        if let Some(i) = self.by_var.get(&var)
-            && !std::mem::replace(&mut self.found[*i], true)
-        {
-            self.next.push(*i);
+        let i = self.by_var[var.0 as usize];
+        if i != NONE && !std::mem::replace(&mut self.found[i as usize], true) {
+            self.next.push(i as usize);
         }
     }
 }

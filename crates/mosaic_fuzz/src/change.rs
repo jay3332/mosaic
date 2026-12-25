@@ -205,7 +205,7 @@ fn name_values(program: &mut Program, rng: &mut Rng) -> bool {
                     _ => None,
                 };
                 if let Some(value) = value
-                    && value.ty != Type::Void
+                    && !matches!(value.ty, Type::Void | Type::Text(_))
                     && self.rng.chance(30)
                 {
                     let id = self.next;
@@ -548,7 +548,7 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
                 .is_some_and(|s| matches!(s, Stmt::Let { .. } | Stmt::Assign(..)));
             if self.rng.chance(25) {
                 const NEVER: &[&str] = &[
-                    "if \"left\" == \"right\" { print(\"no\") }",
+                    "if \"left\" == \"right\" { panic(\"no\") }",
                     "while \"left\".count > 9 { break }",
                     "for unneeded in [1].take(0) { if unneeded > 1 { continue } }",
                     "if [1, 2].count > 2 { panic(\"never\") }",

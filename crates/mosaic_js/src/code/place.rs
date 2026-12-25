@@ -93,8 +93,8 @@ impl<'p> Gen<'p> {
     }
 
     /// Puts values into constants that must not be evaluated after ownership was taken: those that could stop the program before a position
-    /// does, that keep something, or that change it. The positions in front of one are evaluated before it. `reads` if the last position is read
-    /// before the values.
+    /// does, that keep something, or that change it. The positions in front of one are evaluated before it. `reads` if what is there is
+    /// read before it is changed.
     fn settle_values(
         &mut self,
         root: PlaceRoot,
@@ -124,7 +124,7 @@ impl<'p> Gen<'p> {
         };
         let last = (values.iter().zip(from)).rposition(|(value, e)| !may_wait(self, value, e));
         let holds = last.is_some();
-        // Positions are used twice.
+        // Positions are used twice, except for one that is only written to.
         let uses = steps.len();
         for (i, step) in steps.iter_mut().enumerate() {
             if let Step::Index(value, is_safe) = step {

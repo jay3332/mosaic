@@ -222,7 +222,7 @@ fn lanes_get_the_expected_answers() {
 
 /// The ones with one number of 32 bits, for all of them.
 #[test]
-#[ignore = "takes a minute"]
+#[ignore = "takes minutes with optimizations"]
 fn lanes_are_right_for_all_inputs() {
     let mut program = compile(LANES);
     let names: Vec<_> = (program.kernels.iter())

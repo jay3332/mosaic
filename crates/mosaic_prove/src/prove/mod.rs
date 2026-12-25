@@ -123,15 +123,25 @@ pub struct Case<'p> {
     pub scope: Scope,
 }
 
-/// What was worked out for the statements of a `spec`, since the next one may need it too.
+/// What was worked out about a component, for some conditions on its inputs, since the next statement may need it too.
 #[derive(Default)]
-struct Shared<'s, 'p> {
+pub(crate) struct Shared<'s, 'p> {
     /// The component, by how many items of a list can be talked about at once.
     cases: Vec<Option<Case<'p>>>,
-    /// All statements of the `spec`.
+    /// All statements that matter.
     statements: Vec<&'s Code>,
     /// What the component can do, as far as these statements care.
     explored: Option<Explored<'p>>,
+}
+
+impl<'s> Shared<'s, '_> {
+    /// For these statements, and others that look at the same things. Other ones may be *unknown* although they needn't be.
+    pub fn new(statements: impl IntoIterator<Item = &'s Code>) -> Self {
+        Self {
+            statements: statements.into_iter().collect(),
+            ..Self::default()
+        }
+    }
 }
 
 /// A statement as a question to the solver.
@@ -179,10 +189,7 @@ impl<'p> Prover<'p> {
     /// Decides the statements of a `spec`.
     pub fn spec(&self, comp: CompId, index: usize) -> SpecAnswer {
         let spec = &self.program.comps[comp].specs[index];
-        let mut shared = Shared {
-            statements: spec.asserts.iter().collect(),
-            ..Shared::default()
-        };
+        let mut shared = Shared::new(&spec.asserts);
         shared.cases.resize_with(MOST_AT_ONCE + 1, || None);
         let first = shared.cases[1].insert(self.case(comp, &spec.givens, 1));
         match first.machine.g.cx.solver.check() {
@@ -209,10 +216,7 @@ impl<'p> Prover<'p> {
     /// Decides one statement about a component, for inputs that meet some conditions. The statement needn't be in a `spec` of the program:
     /// tools ask their own ones here.
     pub fn statement(&self, comp: CompId, givens: &[Code], statement: &Code) -> Verdict {
-        let mut shared = Shared {
-            statements: vec![statement],
-            ..Shared::default()
-        };
+        let mut shared = Shared::new([statement]);
         self.decide(comp, givens, statement, &mut shared)
     }
 
@@ -312,7 +316,8 @@ impl<'p> Prover<'p> {
         Case { machine, scope }
     }
 
-    fn decide(
+    /// Decides one of several statements about the same component and with the same conditions.
+    pub(crate) fn decide(
         &self,
         comp: CompId,
         givens: &[Code],
@@ -330,7 +335,15 @@ impl<'p> Prover<'p> {
         }
         let answer = self.decide_as_it_is(comp, givens, statement, cases);
         let has_states = |case: &Case<'_>| !case.machine.changing.is_empty();
-        if !matches!(answer, Verdict::Unknown(_)) || !cases.iter().flatten().any(has_states) {
+        let Verdict::Unknown(reasons) = &answer else {
+            return answer;
+        };
+        if !cases.iter().flatten().any(has_states) {
+            return answer;
+        }
+        // If nobody asked for it, one good reason for looking is needed: a state in which it is wrong.
+        let may_be = |reason: &Reason| matches!(reason.why, Why::MaybeUnreachable(_));
+        if self.assumed.usual_window && !reasons.iter().any(may_be) {
             return answer;
         }
         // Does it hold in the states that the component gets into?

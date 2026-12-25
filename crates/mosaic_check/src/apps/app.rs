@@ -45,13 +45,19 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let module = self.others[id].module;
-            let is_built = root.is_none_or(|root| self.modules[module].package == root);
-            if !is_built || !self.is_looked_at(module) {
+            if root.is_some_and(|root| self.modules[module].package != root) {
+                self.partial.insert(module);
+                continue;
+            }
+            // Which one is the first doesn't depend on what somebody looks at.
+            let earlier = first;
+            first = first.or(Some(ast.name.span));
+            if !self.is_looked_at(module) {
                 self.partial.insert(module);
                 continue;
             }
             self.broken.unit(self.others[id].item.span);
-            if let Some(first) = first {
+            if let Some(first) = earlier {
                 self.report(
                     Diagnostic::error(
                         "app.duplicate",
@@ -63,7 +69,6 @@ impl<'a> Checker<'a> {
                 self.partial.insert(module);
                 continue;
             }
-            first = Some(ast.name.span);
             self.apps.ast = Some(ast);
             self.this_app(module, ast);
         }

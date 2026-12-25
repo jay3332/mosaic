@@ -7,6 +7,7 @@ use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{BinaryOp, Code, Dim, Expr, ExprKind, Program};
 
 use super::place::Places;
+use crate::scene::MORE_LINES;
 use crate::answer::{Fact, Input, Part, Reason, Refutation, Shown, Side, Verdict, ViewBox, Why};
 
 /// How many inputs the first sentence names. The others are in a note.
@@ -353,6 +354,12 @@ impl Words<'_, '_> {
                 shown(&input.value)
             ));
         }
+        if let (Some(view), Shown::Number(more, _)) = (path.strip_suffix(MORE_LINES), &input.value) {
+            let step = view.rsplit('/').next().unwrap_or(view);
+            let kind = step.split('#').next().unwrap_or(step);
+            let count = more + 1.0;
+            return short(format!("the text in the `{kind}` has {count} lines"));
+        }
         if let Some((view, how)) = path.rsplit_once('.')
             && view.contains('#')
             && input.value == Shown::Truth(true)
@@ -527,37 +534,41 @@ impl Words<'_, '_> {
 
     /// A statement that couldn't be decided.
     pub(super) fn unknown(&self, statement: &Code, reasons: &[Reason]) -> Diagnostic {
-        let mut diagnostic = Diagnostic::error(
-            "spec.unknown",
-            statement.expr.span,
-            format!(
-                "it isn't known whether this always holds{}",
-                reasons
-                    .first()
-                    .map_or(String::new(), |r| format!(": {}", self.reason(r)))
-            ),
-        );
-        diagnostic = self.reasons(diagnostic, reasons);
+        let message = "it isn't known whether this always holds";
+        let diagnostic = self.unsure(statement.expr.span, message, reasons);
         let json = Verdict::Unknown(reasons.to_vec()).to_json();
         diagnostic.with_data("reasons", json.to_string())
     }
 
-    /// Points at the places that make a question hard, and says what helps.
-    pub(super) fn reasons(&self, mut diagnostic: Diagnostic, reasons: &[Reason]) -> Diagnostic {
-        for (at, reason) in reasons.iter().enumerate() {
-            if reason.span != diagnostic.span && !self.sources.slice(reason.span).is_empty() {
-                diagnostic = diagnostic.label(reason.span, self.reason(reason));
-            } else if at > 0 {
-                diagnostic = diagnostic.note(self.reason(reason));
+    /// Something isn't known, for these reasons. Points at the places that make the question hard, and says what helps.
+    pub(super) fn unsure(&self, span: Span, message: &str, reasons: &[Reason]) -> Diagnostic {
+        let first = reasons.first().map(|reason| self.reason(reason));
+        let message = match &first {
+            Some(first) => format!("{message}: {first}"),
+            None => message.to_owned(),
+        };
+        let mut diagnostic = Diagnostic::error("spec.unknown", span, message);
+        let mut said: Vec<(Span, String)> = Vec::new();
+        for reason in reasons {
+            let why = self.reason(reason);
+            if said
+                .iter()
+                .any(|(at, before)| *at == reason.span && *before == why)
+            {
+                continue;
             }
+            if reason.span != span && !self.sources.slice(reason.span).is_empty() {
+                diagnostic = diagnostic.label(reason.span, why.clone());
+            } else if first.as_ref() != Some(&why) && !diagnostic.notes.contains(&why) {
+                diagnostic = diagnostic.note(why.clone());
+            }
+            said.push((reason.span, why));
         }
         let hint = reasons.iter().find_map(|reason| match &reason.why {
             Why::TooHard | Why::TooManyAtOnce(_) => {
                 Some("narrow the inputs with `given`, or assert something simpler that is enough")
             }
-            Why::MaybeUnreachable(_) => {
-                Some("if this can't happen, say so with a `given`; if it can, the spec is wrong")
-            }
+            Why::MaybeUnreachable(_) => Some("if this can't happen, say so with a `given`"),
             Why::Loose(_) | Why::Outside(_) | Why::NotReplayed(_) => None,
         });
         match hint {

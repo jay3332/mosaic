@@ -184,6 +184,40 @@ fn cut_by_edges() {
     }
 }
 
+/// The spaces of justified text are wide too. Their line can be seen, and what is behind goes away, also where only a
+/// part of them is left.
+#[test]
+fn wide_spaces_are_cut() {
+    for x in 0..4_usize {
+        let words = text("a b c dddddddd a b c dddddddd")
+            .size(96.0, 64.0)
+            .p(PropId::TextAlign, Value::Enum(TextAlign::Justify as u8))
+            .yes(PropId::Underline)
+            .set(PropId::OffsetX, 1, Value::F32(0.0))
+            .named("words");
+        let layer = view(NodeKind::Layer)
+            .p(PropId::Anchor, Value::Enum(Anchor::WindowStart as u8))
+            .p(PropId::OffsetX, Value::F32(x as f32 * 8.0))
+            .with([boxed().size(80.0, 64.0).yes(PropId::Clip).with([words])]);
+        let mut world = World::new(20, 4);
+        world.add(&column().with((0..4).map(|_| text(WIDE))));
+        world.add(&layer);
+        world.check();
+        let line = world.terminal.line(0);
+        assert!(line.contains("a    "), "{line}");
+        for from in (-7..=2).chain((-7..=2_i32).rev()) {
+            world
+                .scene
+                .set(world.names["words"], 0, 1, Value::F32(from as f32 * 8.0));
+            world.check();
+            let about = format!("at {x}, from {from}");
+            check_halves(&world.terminal, &about);
+            let edge = &world.terminal.cell(x + from.max(0) as usize, 0).pen;
+            assert!(edge.underline, "{about}\n{}", world.terminal.text());
+        }
+    }
+}
+
 /// Covered by a layer that moves over them, and by a box in front that only lets some of them through.
 #[test]
 fn cut_by_what_is_in_front() {

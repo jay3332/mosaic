@@ -231,7 +231,7 @@ How to build on this (states, kernels, wording) is in the documentation of `lib.
 | `fonts` | No usual letter of the bundled fonts is wider than the model says |
 | `key` | Which changes of a program change the key |
 | `kernel::tests` | The graph of a kernel, its columns, its normal form, circuits, the search and its proofs, each against trying all inputs of random calculations. Runs of random functions against the reference evaluator |
-| `kernels` | Kernels in Mosaic with the answers that they should get, every function of `Lanes` against its rule in the specification, mistakes in the kernels of the examples, and what the checker hands over: needs `--features check` |
+| `kernels` | The kernels of the examples as the checker makes them, others with the answers that they should get, every function of `Lanes` against its rule in the specification, mistakes in the kernels of the examples, and what the checker hands over: needs `--features check` |
 | `library` | `mosaic check --strict` for every component of the library and the examples: nothing panics, and most have an answer. `MOSAIC_PROVE_SHOW=1` prints every word: needs `--features check` |
 | `programs` | Functions of the library, compiled by `mosaic_check`: `cargo test -p mosaic_prove --features check` |
 

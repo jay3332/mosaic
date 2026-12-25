@@ -144,11 +144,12 @@ pub(in crate::states) struct Seen {
 }
 
 /// Events that a person can bring about here.
-const EVENTS: [EventId; 10] = [
+const EVENTS: [EventId; 11] = [
     EventId::Change,
     EventId::Submit,
     EventId::Dismiss,
     EventId::Focus,
+    EventId::Blur,
     EventId::Hover,
     EventId::PointerDown,
     EventId::PointerUp,

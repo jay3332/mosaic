@@ -375,3 +375,23 @@ fn a_service_that_a_test_makes() {
         "{found:?}"
     );
 }
+
+/// The first app is the first one, also for somebody who only looks at the file of the second.
+#[test]
+fn two_apps() {
+    let app = |name: &str| format!("app {name} {{\n  window Main {{ \"Hello\" }}\n}}\n");
+    let project = package(&[("a.mos", &app("One")), ("b.mos", &app("Two"))]);
+    for (path, wrong) in [("a.mos", &[] as &[&str]), ("b.mos", &["app.duplicate"])] {
+        let file = project.find(path).expect("it was added");
+        let looked = look(
+            &project,
+            &Look {
+                files: Some(&[file]),
+                ..Look::default()
+            },
+        );
+        let found = looked.expect("nobody stops it").checked.diagnostics;
+        let codes: Vec<&str> = found.iter().map(|d| d.code).collect();
+        assert_eq!(codes, wrong, "{path}");
+    }
+}
