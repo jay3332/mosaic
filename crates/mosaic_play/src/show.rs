@@ -243,7 +243,6 @@ fn themes_of_an_app(program: &Program) -> Option<App> {
         fidelity: Default::default(),
         optimize: Default::default(),
         provides: Vec::new(),
-        on_stop: None,
         windows: Vec::new(),
         routes: Vec::new(),
         on_stop: None,
