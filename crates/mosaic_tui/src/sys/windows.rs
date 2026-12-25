@@ -98,6 +98,11 @@ fn write_all(output: HANDLE, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// Consoles there have no programs in the background.
+pub(crate) fn is_in_front() -> bool {
+    true
+}
+
 /// Brings the terminal back to what it was. Does nothing if there is nothing to do.
 pub(crate) fn restore() {
     if !CHANGED.swap(false, Ordering::AcqRel) {

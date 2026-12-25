@@ -73,9 +73,14 @@ impl Play {
     /// With what it has left there before.
     pub fn with_data(program: &Path, kind: Kind, size: (u16, u16), data: Folder) -> Self {
         let program = program.to_str().expect("the path is text");
+        Self::with_words(&["run", program, "--target", "terminal"], kind, size, data)
+    }
+
+    /// The same with all words of the command.
+    pub fn with_words(words: &[&str], kind: Kind, size: (u16, u16), data: Folder) -> Self {
         // Another one is good for looking at things while this one is changed.
         let mosaic = std::env::var("MOSAIC").unwrap_or(MOSAIC.to_owned());
-        let session = Session::start_with(&mosaic, &["run", program], size, true, |command| {
+        let session = Session::start_with(&mosaic, words, size, true, |command| {
             let colors = if kind.bits == 24 { "truecolor" } else { "" };
             command.env("COLORTERM", colors);
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");
@@ -243,7 +248,8 @@ impl Play {
         assert!(status.success(), "{status:?}\n{text}");
         self.session.has_system_modes();
         let screen = self.screen();
-        assert!(!screen.is_on_other_page() && screen.title == "sh");
+        assert!(!screen.is_on_other_page(), "{text}");
+        assert_eq!(screen.title, "sh", "{text}");
         (text, self.data)
     }
 }

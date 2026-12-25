@@ -116,6 +116,12 @@ fn is_in_background(fd: RawFd) -> bool {
     }
 }
 
+/// Whether this program has the terminal of the standard output, and not another one or the shell. Changing the terminal would stop it
+/// otherwise.
+pub(crate) fn is_in_front() -> bool {
+    !is_in_background(libc::STDOUT_FILENO)
+}
+
 /// Brings the terminal back to what it was. Can be called at any time, from any thread, and from signal handlers. Does
 /// nothing if there is nothing to do.
 pub(crate) fn restore() {

@@ -7,13 +7,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Looks from another thread how long the program has been busy.
-pub(super) struct Watchdog {
+#[derive(Debug)]
+pub struct Watchdog {
     shared: Arc<Shared>,
     begun: Instant,
     /// The thread ends when this is gone.
     _is_needed: Sender<()>,
 }
 
+#[derive(Debug)]
 struct Shared {
     /// When the program began with something, in ms and never 0. 0 when it waits.
     since: AtomicU64,

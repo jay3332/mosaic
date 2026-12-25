@@ -37,7 +37,7 @@ fn every_template_is_right() {
         }
         assert_eq!(workspace.files().count() + 1, created.files.len());
         let text = created.text(Style::default());
-        assert!(text.contains("My garden\"\n  mosaic check"), "{text}");
+        assert!(text.contains("My garden\"\n  mosaic run"), "{text}");
     }
 }
 

@@ -19,7 +19,6 @@ mosaic_scene.workspace = true
 mosaic_interp.workspace = true
 mosaic_paint.workspace = true
 mosaic_text.workspace = true
-mosaic_tui = { path = "../mosaic_tui" }
 # Both are small, and have no unsafe code that we would have to write otherwise.
 terminal_size = "0.4"
 unicode-width = { version = "0.2", default-features = false }
