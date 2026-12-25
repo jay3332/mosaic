@@ -1,6 +1,6 @@
 //! What only the code of tests can do: `expect`, and services and contexts without a declaration.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -28,7 +28,7 @@ pub(crate) const SETTINGS: [&str; 5] = ["dark", "reduced_motion", "direction", "
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock()"), ("random", "TestRandom()")];
 
 /// What a test has given to itself: values of contexts, which its code sees too.
-pub(super) type InTest = Rc<[(ContextId, Code)]>;
+pub(super) type InTest = Arc<[(ContextId, Code)]>;
 
 /// What stands after `with`, sorted.
 #[derive(Default)]
@@ -50,7 +50,7 @@ impl<'a> Checker<'a> {
         let env = || Env::module(module);
         let names = || TypeParams::from([]);
         let mut body = Body::new(self, env(), names(), None);
-        body.test = Some(Rc::from([]));
+        body.test = Some(Arc::from([]));
         body.c.test_has_clock = false;
         let given = body.given_to_test(&ast.with);
         let has_clock = (given.services.iter()).any(|(_, code)| body.is_test_clock(code.expr.ty));

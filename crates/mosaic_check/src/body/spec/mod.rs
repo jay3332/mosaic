@@ -7,7 +7,7 @@ mod budget;
 mod facts;
 mod states;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::EventId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -655,7 +655,7 @@ fn asks(name: Symbol, param: &str, ty: TyId) -> Callee {
         is_async: false,
     };
     Callee {
-        sig: Rc::new(sig),
+        sig: Arc::new(sig),
         known: Vec::new(),
         this: None,
         defaults: Defaults::None,
