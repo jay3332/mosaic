@@ -400,18 +400,73 @@ layout EqualCells(gap: px, count: int) {
 }
 
 /// Where someone is in a task of several steps. Where there is no room for all titles, only the one of the current step is shown.
+///
+/// With `numbered: true`, each step has its number, and a check when it is finished. They stand below each other where there is no room beside
+/// each other, so all titles can be read on a phone too. That is for a page of its own, and the plain ones for the top of a form.
 export component Steps {
   property titles: List<string>
   /// The step being done, from 0. The ones before it are finished.
   property current: int
+  property numbered: bool = false
+  /// Lets people go back: finished steps with numbers can be pressed, and send `select`.
+  property selectable: bool = false
+  event select?(step: int)
 
-  Column(gap: space.sm) {
+  if numbered { numbers() } else { bars() }
+
+  // The marks stand at the edge, and the ground behind a step that can be pressed goes beyond it.
+  func numbers() -> View = StepsFit(offset_x: -space.xs) {
+    Row(role: .list, label: "Steps") {
+      for (i, title) in titles.enumerated() {
+        if i > 0 {
+          Box(fill: true, min_width: space.xl, height: 2px, background: line(i), animate: motion.settle)
+        }
+        step(i, title, breaks: false)
+      }
+    }
+    Column(role: .list, label: "Steps", align: .start) {
+      for (i, title) in titles.enumerated() {
+        if i > 0 {
+          // Below the middle of the mark.
+          Box(
+            offset_x: space.xs + control.track / 2 - 1px,
+            width: 2px,
+            height: space.lg,
+            background: line(i),
+            animate: motion.settle,
+          )
+        }
+        step(i, title, breaks: true)
+      }
+    }
+  }
+
+  /// The line that leads to a step.
+  func line(i: int) -> Color = if i <= current { color.accent } else { color.line }
+
+  func step(i: int, title: string, breaks: bool) -> View = NumberedStep(
+    role: .list_item,
+    label: "Step ${i + 1} of ${titles.count}: $title",
+    value_text: words(i),
+    number: i + 1,
+    title: title,
+    is_done: i < current,
+    is_now: i == current,
+    pressable: selectable && i < current,
+    breaks: breaks,
+    on press => select(i),
+  )
+
+  func words(i: int) -> string =
+    if i < current { "Done" } else if i == current { "Current step" } else { "To do" }
+
+  func bars() -> View = Column(gap: space.sm) {
     Row(role: .list, label: "Steps", gap: space.xs) {
       for (i, title) in titles.enumerated() {
         Box(
           role: .list_item,
           label: "Step ${i + 1} of ${titles.count}: $title",
-          value_text: if i < current { "Done" } else if i == current { "Current step" } else { "To do" },
+          value_text: words(i),
           fill: true,
           height: 4px,
           radius: radius.xl,
@@ -433,6 +488,77 @@ export component Steps {
           "${min(current + 1, titles.count)} of ${titles.count}",
           font: font.small.numeric,
           color: color.text_muted,
+        )
+      }
+    }
+  }
+}
+
+/// The first child if there is room for it, and otherwise the second.
+layout StepsFit {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let across = limits.width == px.unlimited || children[0].natural_width <= limits.width
+    let shown = if across { children[0] } else { children[1] }
+    let width = if limits.width == px.unlimited { shown.natural_width } else { limits.width }
+    shown.place(x: 0px, y: 0px, width: width)
+    return Size(width, shown.height)
+  }
+}
+
+component NumberedStep {
+  property number: int
+  property title: string
+  property is_done: bool
+  property is_now: bool
+  property pressable: bool
+  /// They stand below each other.
+  property breaks: bool
+  event press()
+  computed is_on = is_done || is_now
+
+  Box(align: .start) {
+    Row(
+      role: if pressable { .button } else { .generic },
+      label: if pressable { "Back to $title" } else { "" },
+      hidden: !pressable,
+      focusable: pressable,
+      gap: space.sm,
+      pad: space.xs,
+      pad_end: space.sm,
+      radius: radius.full,
+      cursor: if pressable { .pointer } else { .arrow },
+      when hovered && pressable { set background = color.hover },
+      when pressed && pressable { set background = color.press },
+      on click => if pressable { press() },
+    ) {
+      Box(
+        size: control.track,
+        align: .center,
+        radius: radius.full,
+        background: if is_on { color.accent } else { color.surface_raised },
+        border: if is_on || !look.ruled { .off } else { Border(color.line_strong) },
+        shadow: if is_now {
+          Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.accent.faded(25%))])
+        } else {
+          .off
+        },
+        color: if is_on { color.on_accent } else { color.text_muted },
+        animate: motion.quick,
+      ) {
+        if is_done {
+          Icon(.check, size: 14px, stroke_width: 3.0)
+        } else {
+          Text(number.text(), font: font.caption.semibold.numeric)
+        }
+      }
+      // Below each other, words that are too long are broken.
+      Box(fill: breaks, min_width: 0px, align: .start) {
+        Text(
+          title,
+          overflow: if breaks { .ellipsis } else { .wrap },
+          max_lines: if breaks { 3 } else { 0 },
+          font: if is_now { font.label } else { font.small },
+          color: if is_on { color.text } else { color.text_muted },
         )
       }
     }
@@ -594,4 +720,19 @@ component ChooseFiles {
       if !items.is_empty { chosen(items) }
     },
   ) { "Choose files" }
+}
+
+test "steps with numbers say how far along somebody is" {
+  let view = render Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true)
+  expect view.find(.list_item, "Step 1 of 3: Dates").value == "Done"
+  expect view.find(.list_item, "Step 2 of 3: Bike").value == "Current step"
+  expect view.find(.list_item, "Step 3 of 3: Payment").value == "To do"
+  expect !view.has(.button, "Back to Dates")
+}
+
+test "a finished step leads back" {
+  let view = render Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, selectable: true)
+  expect !view.has(.button, "Back to Bike")
+  view.find(.button, "Back to Dates").click()
+  expect view.events == [.select(0)]
 }
