@@ -17,10 +17,6 @@ on:
         type: choice
         options: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
 
-concurrency:
-  group: try-${{ github.ref }}-${{ inputs.system }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -34,6 +30,10 @@ jobs:
     name: Test what was asked for
     if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test ') }}
     runs-on: ${{ inputs.system || 'ubuntu-latest' }}
+    # For the job, so that a push that asks for nothing doesn't end a run of the one before.
+    concurrency:
+      group: try-${{ github.ref }}-${{ inputs.system }}
+      cancel-in-progress: true
     timeout-minutes: 60
     defaults:
       run:
