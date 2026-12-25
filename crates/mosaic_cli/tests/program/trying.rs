@@ -364,7 +364,7 @@ const STORIES: &[Story] = &[
             ],
             &[
                 "App.drawing.value",
-                "App.undone",
+                "App.drawing.future: [] -> [[Line(",
                 "button \"Redo\", no longer disabled",
             ],
             &["App.drawing.value", "button \"Redo\", now disabled"],
