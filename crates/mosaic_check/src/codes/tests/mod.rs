@@ -275,10 +275,7 @@ fn examples_are_packages() {
         ) || entry.code.starts_with("package.");
         for (which, example) in [("wrong", entry.wrong), ("right", entry.right)] {
             let diagnostics = loaded(entry.code, example, |loaded| loaded.diagnostics);
-            let found: Vec<&str> = diagnostics
-                .iter()
-                .map(|one| one.code)
-                .collect();
+            let found: Vec<&str> = diagnostics.iter().map(|one| one.code).collect();
             let expected = match entry.code {
                 code if which == "wrong" && by_loader && code != "import.unknown_module" => {
                     vec![code]
