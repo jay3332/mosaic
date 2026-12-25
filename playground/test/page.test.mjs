@@ -143,7 +143,7 @@ test('the list stays while somebody types, and says nothing about half a word', 
   });
   await page.focus('#text');
   await page.keyboard.press('Control+End');
-  await page.keyboard.type('const size: px = 12px', { delay: 60 });
+  await page.keyboard.type('export const size: px = 12px', { delay: 60 });
   await page.waitForTimeout(700);
   assert.deepEqual(await page.evaluate(() => /** @type {any} */ (globalThis).seen.filter((/** @type {string} */ text) => text !== 'No problems')), []);
   await page.done();
