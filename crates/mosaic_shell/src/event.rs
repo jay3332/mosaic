@@ -328,6 +328,8 @@ pub struct Appearance {
     pub text_scale: f32,
     /// The first of the user's languages, as a BCP 47 tag such as `pt-BR`. `en` when unknown.
     pub language: String,
+    /// The main pointer can be over something without pressing it: a mouse, a trackpad or a pen, and not a finger.
+    pub can_hover: bool,
 }
 
 impl Default for Appearance {
@@ -339,6 +341,8 @@ impl Default for Appearance {
             accent: None,
             text_scale: 1.0,
             language: "en".into(),
+            // TODO: a mouse at a tablet, and computers that are used with fingers.
+            can_hover: !cfg!(any(target_os = "ios", target_os = "android")),
         }
     }
 }

@@ -111,3 +111,20 @@ func size_of<P, S: Puzzle<P>>(of: S) -> P = of.size()
 func net() -> float = size_of<float, Net>(Net(w: 1))
 >> generic.bound 6:23 `size_of`: `size_of` needs a type with the trait `Puzzle<float>` for `S`, and `Net` doesn't have it
 >>   note: `extend Net: Puzzle<float> { … }` gives it
+
+## what names types and traits that do not exist
+trait Puzzle<P> { func size() -> P }
+struct Net { nodes: int }
+extend Net: Puzzle<int> { func size() -> int = nodes }
+func size_of<P, S: Puzzle<P>>(of: S) -> P = of.size()
+func all(nets: List<Missing9>) -> List<int> = nets.map(size_of)
+func shown<P, S: Puzzle<Missing9>>(of: S, text: (P) -> string) -> string = ""
+func a() -> string = shown(Net(1), text: items => "$items")
+func size<P, S: Puzzle<P>, A: Missing9<S>>(of: A) -> int = 0
+func b() -> int = size(Net(1))
+component Frame { property children: Missing9; Box { children } }
+component Page { Frame() }
+>> name.unknown 5:21 `Missing9`: there is no type `Missing9` here
+>> name.unknown 6:25 `Missing9`: there is no type `Missing9` here
+>> name.unknown 8:31 `Missing9`: there is no trait `Missing9` here
+>> name.unknown 10:38 `Missing9`: there is no type `Missing9` here
