@@ -422,7 +422,7 @@ impl<'a> Checker<'a> {
         want: &Sig,
         have: &Sig,
         to: &[TyId],
-    ) -> Option<(Symbol, Symbol)> {
+    ) -> Option<(Symbol, String)> {
         let (module, this) = (self.extends[block].module, self.extends[block].ty);
         let outer = self.extends[block].generics.len();
         let own = have.generics.len() - outer;
@@ -448,7 +448,7 @@ impl<'a> Checker<'a> {
         for (param, ty) in have.generics[outer..].iter().zip(&to[first..]) {
             for (of, args) in &param.bounds {
                 if !self.implements(*ty, *of, args, &env) {
-                    return Some((param.name, self.program.traits[*of].name));
+                    return Some((param.name, self.show_trait(*of, args)));
                 }
             }
         }

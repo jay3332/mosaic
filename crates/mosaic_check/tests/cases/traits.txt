@@ -312,7 +312,7 @@ extend<N: Named> Of<N>: Shows {
 >>   4:8 `show`: `Shows.show` is declared here
 >> trait.missing_function 15:8 `two`: `B` can't need `Named`, because `Shows.two` takes types without it
 >>   5:8 `two`: `Shows.two` is declared here
->> trait.missing_function 16:8 `pairs`: `B` can't need `Paired`, because `Shows.pairs` takes types without it
+>> trait.missing_function 16:8 `pairs`: `B` can't need `Paired<B>`, because `Shows.pairs` takes types without it
 >>   6:8 `pairs`: `Shows.pairs` is declared here
 
 ## another member in an implementation of a trait without functions
