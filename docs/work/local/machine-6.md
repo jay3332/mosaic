@@ -1,6 +1,6 @@
 # A sixth machine
 Status: working
-Updated: 2026-12-25 20:29 UTC
+Updated: 2026-12-25 20:39 UTC
 Paths: docs/work/local/machine-6.md
 
 ## Done
@@ -47,8 +47,8 @@ At the end of 25 December, by [the rules of the board](../board.md#how-to-hand-o
 | Branch | Last commit | State | Goes on |
 | --- | --- | --- | --- |
 | `local/library-4` | `626663d96` | `ready`. `Site` passes, and what is red in `CI` and in `Whole` is red on the shared branch too | The cloud joins it, or better the next one |
-| `local/library-4-joined` | the newest | **The same with the shared branch of 20:00 (`9cfcf4c7b`) taken in**, so that nobody else has to: 34 files collided. It compiles, and its tests are running. | The cloud, in place of `library-4` |
-| `local/pages-2` | the newest | It stands on `library-4-joined`. It compiles, and its tests are running | The seventh |
+| `local/library-4-joined` | `a6280e8e2` | `ready`. **The same with the shared branch of 20:20 (`004da028f`) taken in**, so that nobody else has to: 34 files collided. [Its report](library-4.md) on that branch says how each was decided, and which two tests are red only in the joined state | The cloud, in place of `library-4` |
+| `local/pages-2` | `589493b7e` or newer | `ready`, on top of `library-4-joined`. All jobs of `Whole` ran twice, and what was ours is corrected | The seventh, who has it as it was at 20:13 in `local/pages-2-join` |
 | `local/pages-contents`, `local/pages-files`, `local/pages-paths` | `cce6125a2`, `fe35a5261`, `cce5459f5` | All of it is in `pages-2`, with the second look at each | Nobody |
 | `local/library-2-*`, `local/pages-code`, `local/pages-markdown`, `local/lib4-trial` | | Earlier states of parts. What they had is in `library-4` and in `pages-2`, in a later form | Nobody |
 | `local/*-whole` of `lib4`, `library-3` and `pages` | | Only for a run of all tests. Nothing in them is missing elsewhere | Nobody |
@@ -64,7 +64,7 @@ Open work that has no branch yet:
 
 **For whoever joins `library-4` or `pages-2` now.** `local/library-4-joined` and `local/pages-2` have three corrections that came after 20:13, for collisions that only tests show:
 
-- **Why all of `Native` fails with `'mosaic/program.h' file not found`:** runs that start without a saved cache pass, and runs with one fail. The step that saves the cache takes old files out of `target/tmp` and leaves the folder of the C runtime there, and `unpack` in `crates/mosaic_c/src/driver/core.rs` only asked whether the folder is there. The same happens to everybody whose system tidies up caches, and it stays like that for ever. It asks for each file now and puts back what is gone, with the test `files_that_are_gone_from_the_cache_come_back`. Until it is joined, deleting the caches of `Native` on GitHub helps as well.
+- **Why all of `Native` fails with `'mosaic/program.h' file not found`:** runs that start without a saved cache pass, and runs with one fail. The step that saves the cache takes old files out of `target/tmp` and leaves the folder of the C runtime there, and `unpack` in `crates/mosaic_c/src/driver/core.rs` only asked whether the folder is there. The same happens to everybody whose system tidies up caches, and no build works there until somebody empties the cache. It asks for each file now and puts back what is gone, with the test `files_that_are_gone_from_the_cache_come_back`. Until it is joined, deleting the caches of `Native` on GitHub helps as well.
 - **Icons:** `seeing-2` thins out each file in `std/icons`, and `library-4` has the list of all icons in `std/icons/all.mos`. `has_icons` in `mosaic_check/src/project.rs` means only `lucide.mos` now, and a program with `import std.icons.all` keeps them all. Before, two tests in `icons.rs` failed.
 - **The language server** watches files with two patterns now, and `files_that_a_program_reads_are_watched` took them for those of `asset`. It asks by the name of the watcher.
 
