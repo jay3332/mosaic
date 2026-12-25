@@ -4,7 +4,7 @@ use mosaic_paint::{IRect, Pixmap};
 
 use super::Drawer;
 use super::picture::straight;
-use crate::color::{Depth, OWN, mix, unless_pale};
+use crate::color::{Depth, OWN, ansi, mix, unless_pale};
 use crate::grid::{Cell, attr};
 
 /// Dots in a cell.
@@ -164,14 +164,23 @@ impl Drawer<'_> {
             };
             return;
         }
+        let fg = tone(&dots, filled, is_sharp);
         let bg = if is_empty(!filled) {
             cell.bg
         } else {
             tone(&dots, !filled, is_sharp)
         };
+        if self.look.depth == Depth::Ansi && !is_empty(!filled) && ansi(fg) == ansi(bg) {
+            // Two parts of the same gray aren't a line that has to be told from what is behind it.
+            *cell = Cell {
+                attrs: attr::AREA,
+                ..Cell::blank(bg)
+            };
+            return;
+        }
         *cell = Cell {
             text: letter as u32,
-            fg: tone(&dots, filled, is_sharp),
+            fg,
             attrs: attr::AREA,
             ..Cell::blank(bg)
         };

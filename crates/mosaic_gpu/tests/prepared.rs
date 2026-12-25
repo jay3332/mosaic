@@ -1,5 +1,9 @@
 //! A graphics processor that another thread got ready paints the same as one that was made where it is used.
 
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
+
+use left_out::left_out;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -41,7 +45,7 @@ fn another_thread_can_prepare_it() {
     eprintln!("prepared: {:?}", start.elapsed());
     let prepared = match made {
         Ok(prepared) => prepared,
-        Err(reason) => return eprintln!("skipped: {reason}"),
+        Err(reason) => return left_out(reason),
     };
     let info = prepared.info().clone();
     let gpu = Gpu::offscreen_prepared(prepared).unwrap();

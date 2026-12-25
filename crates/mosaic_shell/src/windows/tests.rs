@@ -1,5 +1,6 @@
 //! What can only be tried from inside the program: input methods, and things dropped on a window.
 
+use crate::left_out::left_out;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -97,7 +98,7 @@ fn in_wine() -> bool {
 #[test]
 fn compositions() {
     if !in_wine() {
-        eprintln!("skipped: this isn't Wine");
+        left_out("this isn't Wine");
         return;
     }
     let possible = Rc::new(RefCell::new(true));
@@ -135,7 +136,7 @@ fn compositions() {
         }
     });
     if !possible.take() {
-        eprintln!("skipped: the current layout has no input method");
+        left_out("the current layout has no input method");
         return;
     }
     let texts: Vec<_> = events
