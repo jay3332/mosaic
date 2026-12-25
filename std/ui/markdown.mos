@@ -337,7 +337,8 @@ export struct File<T> {
 /// with `.md`, while the program is built.
 ///
 /// ```mosaic
-/// import markdown.{File, Markdown}
+/// import markdown
+/// import markdown.{File}
 ///
 /// struct Post { day: Date; tags: List<string> = [] }
 /// const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name")
