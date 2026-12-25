@@ -708,7 +708,7 @@ func price(net: float, tax: float = 0.21) -> string = "€${(net * (1.0 + tax)).
 
 ## string
 
-Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. Positions count characters.
+Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. In `#"\d+ "quoted" $5"#` nothing is special, and `#"""` … `"""#` does the same over several lines. Positions count characters.
 
 ```mosaic
 func short(name: string) -> string = if name.count > 20 { "${name.slice(0, 19)}…" } else { name }

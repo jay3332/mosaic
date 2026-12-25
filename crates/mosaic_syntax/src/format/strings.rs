@@ -40,30 +40,61 @@ impl<'a> Walker<'a> {
             return false;
         }
         self.before_token();
-        let shift = self.shift(start, end);
+        let shift = self.shift(start, text);
         self.doc.lines(text, shift);
         self.took();
         true
     }
 
-    /// How the string at `start..end` can be moved.
-    fn shift(&self, start: u32, end: u32) -> Shift {
-        let (start, end) = (start as usize, end as usize);
+    /// How the string `text`, which begins at `start`, can be moved.
+    fn shift(&self, start: u32, text: &str) -> Shift {
+        let start = start as usize;
         let line = self.src[..start].rfind('\n').map_or(0, |at| at + 1);
         let before = &self.src[line..start];
         let from = before.len() - before.trim_start_matches(' ').len();
         Shift {
             first: true,
             from: from as u32,
-            least: least_indent(&self.src[start..end]),
+            least: least_indent(text),
         }
+    }
+
+    /// The text of the next string, with something short for the values in it, which can have line breaks of their own.
+    fn text_around_values(&self) -> String {
+        let mut text = String::new();
+        let mut depth = 0u32;
+        for token in &self.tokens[self.at..] {
+            match token.kind {
+                T::StrOpen => depth += 1,
+                T::StrClose => {
+                    depth -= 1;
+                    if depth == 0 {
+                        text.push('$');
+                    }
+                }
+                _ if depth > 0 => {}
+                kind => {
+                    text.push_str(&self.src[token.span.start as usize..token.span.end as usize]);
+                    if kind == T::StrEnd {
+                        break;
+                    }
+                }
+            }
+        }
+        text
     }
 
     fn interpolated(&mut self, parts: &'a [StrPart], start: u32, end: u32) -> bool {
         let source = &self.src[start as usize..end as usize];
-        let multi_line = source.starts_with("\"\"\"") && source.contains('\n');
+        let has_breaks = source.starts_with("\"\"\"") && source.contains('\n');
+        let text = if has_breaks {
+            self.text_around_values()
+        } else {
+            String::new()
+        };
+        let multi_line = text.contains('\n');
         let mut shift = if multi_line {
-            self.shift(start, end)
+            self.shift(start, &text)
         } else {
             Shift {
                 first: true,
@@ -110,6 +141,7 @@ impl<'a> Walker<'a> {
             self.at = first_token;
             self.go_to_comment(first_comment);
             self.leave(source, start, end);
+            return has_breaks;
         }
         multi_line
     }

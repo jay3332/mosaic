@@ -1,0 +1,4 @@
+//! What presses on a drawing have in common.
+
+/// Whether a key is held that adds to what is chosen, or copies it.
+export func has_command(p: Pointer) -> bool = p.modifiers.control || p.modifiers.meta

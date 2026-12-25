@@ -189,7 +189,7 @@ func size(shape: Shape) -> px = match shape {
     error(
         "match.always",
         "The pattern always fits",
-        "`if let`, `while let` and `let … else` ask whether a pattern fits. This one fits every value, so the other branch could never run. Bind the name with a plain `let`.",
+        "`if let`, `while let` and `let … else` ask whether a pattern fits. This one fits every value, so the other branch could never run. Bind the name with a plain `let`. With `&&` behind the value, both sides of it are one `bool`: conditions are joined by commas, as in `if let name = name, name != \"\"`.",
         r#"
 func double(n: int) -> int {
   if let same = n { return same * 2 }

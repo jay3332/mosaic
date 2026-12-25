@@ -1,0 +1,35 @@
+//! Many things: show them, add some, take them away.
+
+struct Item {
+  id: int
+  text: string
+}
+
+export component App {
+  state items = [Item(id: 1, text: "Bread"), Item(id: 2, text: "Olives")]
+  state next = 3
+  state text = ""
+
+  func add() {
+    if text.trim() == "" { return }
+    items.push(Item(id: next, text: text.trim()))
+    next += 1
+    text = ""
+  }
+
+  Column(pad: space.xl, gap: space.md, max_width: 360px) {
+    TextField(label: "To buy", value: bind text, on submit => add())
+    if items.is_empty { Text("Nothing to buy", color: color.text_muted) }
+    // The key says which one is which, so that each keeps its place on the screen.
+    for item in items key item.id {
+      Row(gap: space.sm) {
+        Text(item.text, fill: true)
+        IconButton(
+          icon: .x,
+          label: "Remove ${item.text}",
+          on click => items.remove_where(i => i.id == item.id),
+        )
+      }
+    }
+  }
+}

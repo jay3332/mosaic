@@ -1,0 +1,102 @@
+//! The player without a clock and without sound: `step` is called every 50 milliseconds and gives what has to be sent.
+
+import midi.{Message, all_sounds_off, reset_controllers}
+import schedule.{Loop, Schedule, Score, on_all_channels}
+import timeline.{Timeline}
+import track.{bpm_of}
+
+/// Milliseconds between two steps.
+export const pace: int = 50
+
+/// A message for an instrument, to be heard `delay` milliseconds from now.
+export struct Sent {
+  message: Message
+  delay: float
+  track: int? = none
+}
+
+export struct Player {
+  schedule: Schedule = Schedule.at(0)
+  is_playing: bool = false
+  bpm: float = 120.0
+  /// Up to where notes were given out. While it plays, this is a little ahead of what is heard.
+  position: int = 0
+  loop: Loop? = none
+
+  computed timeline: Timeline = if is_playing { schedule.timeline } else { Timeline(start: float(position)) }
+
+  mutating func play() {
+    if !is_playing {
+      schedule = Schedule.at(position)
+      is_playing = true
+    }
+  }
+
+  /// Goes to a tick. While it plays, that is heard as soon as what was given out is over.
+  mutating func seek(tick: int, end: int) {
+    position = tick.clamp(0, max(end, 0))
+    if is_playing { schedule.seek(position) }
+  }
+
+  /// Stops at the next step, which also ends all sounds.
+  mutating func stop() {
+    if is_playing { schedule.stop() }
+  }
+
+  /// Stops, and stays at a tick.
+  mutating func stop_at(tick: float, end: int) {
+    stop()
+    seek(tick.floor(), end)
+  }
+
+  /// Ends all sounds of some channels at the next step.
+  mutating func silence(channels: List<int>) {
+    if is_playing {
+      schedule.enqueue(channels.map(c => Message.channel(c, .controller(number: all_sounds_off, value: 0))))
+    }
+  }
+
+  mutating func step<S: Score>(score: S, time: float) -> List<Sent> {
+    if !is_playing { return [] }
+    let reading = schedule.read(score, bpm, time, loop)
+    if reading.is_last {
+      // It stays before the end of the song, or where it was put after stopping.
+      is_playing = false
+    } else {
+      position = schedule.given.round()
+    }
+    var sent: List<Sent> = []
+    for (cue, at) in reading.cues.map(c => (c.cue, c.time)) {
+      match cue.message {
+        case meta(.set_tempo(tempo)) => bpm = bpm_of(tempo)
+        case channel(_, _) | sysex(_) | divided_sysex(_) {
+          sent.push(Sent(message: cue.message, delay: at - time, track: cue.track))
+        }
+        // The clock and the start of another device, which would run beside this one.
+        case _ {}
+      }
+    }
+    return sent
+  }
+
+  mutating func set_loop_begin(tick: int) {
+    loop = Loop(begin: tick, end: max(tick, loop?.end ?? tick), is_on: loop?.is_on ?? false)
+  }
+
+  mutating func set_loop_end(tick: int) {
+    loop = Loop(begin: min(tick, loop?.begin ?? tick), end: tick, is_on: loop?.is_on ?? false)
+  }
+
+  /// Does nothing without a loop.
+  mutating func toggle_loop() { loop = loop?.with(is_on: !(loop?.is_on ?? false)) }
+
+  /// Stops and goes to the start. Gives messages that bring an instrument back to how it was when it was turned on.
+  mutating func reset() -> List<Message> {
+    stop()
+    position = 0
+    return on_all_channels(reset_controllers, 0x7f).concat([.sysex(gs_reset)])
+  }
+}
+
+/// Full reset of the GS standard: maker, device, model, command, three bytes of an address, on, sum, end.
+const gs_reset: Bytes = [0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7]

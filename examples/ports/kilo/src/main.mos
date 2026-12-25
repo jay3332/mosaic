@@ -79,7 +79,7 @@ component Question {
       return true
     },
   ) {
-    Welcome(lines: lines_in(self.height), fill: true)
+    Box(fill: true, clip: true) { Welcome(lines: lines_in(self.height), height: 0px) }
     Text(
       if problem == "" { "Enter = open or begin a file | Ctrl-Q = quit" } else { problem },
       height: cell_height,
@@ -118,5 +118,12 @@ test "a name that is new begins an empty file" {
   view.type("new.c")
   view.press(.enter)
   expect view.text.contains("new.c - 0 lines") && view.text.contains("1/0")
+  expect view.text.contains("Kilo editor -- version 0.0.1")
+}
+
+test "the question stays in a lower window" {
+  let view = render Main() with { clock: TestClock() } at (640px, 384px)
+  view.resize(640px, 96px)
+  expect view.find(.text_field, "File").bounds.bottom == 96px
   expect view.text.contains("Kilo editor -- version 0.0.1")
 }

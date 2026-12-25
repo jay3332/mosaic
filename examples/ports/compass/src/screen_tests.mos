@@ -1,4 +1,4 @@
-//! The screens with made up places behind them. These tests wait for views, so they can't run before there is something that shows them.
+//! The screens with made up places behind them, used as a person does.
 //! Where a comment names a screen, the names of the tests below it are those of the original.
 
 import activities.{Activities}
@@ -35,21 +35,26 @@ test "should perform login" {
 
 test "running should be true" {
   let clock = TestClock()
-  let view = render LoginScreen() with { clock, session: FakeSession(delay: 1s) }
+  let view =
+    render LoginScreen() with { clock, session: FakeSession(wait: async () => await clock.sleep(1s)) }
   view.find(.button, "Login").click()
-  expect view.has(.status, "Loading")
-  clock.advance(1s)
-  expect !view.has(.status, "Loading")
+  // The spinner is part of its name
+  expect view.has(.button, "Login Loading")
+  clock.advance(999ms)
+  expect view.has(.button, "Login Loading")
+  clock.advance(1ms)
+  expect view.has(.button, "Login")
 }
 
 test "should only run once" {
   let clock = TestClock()
-  let session = FakeSession(delay: 1s)
+  let session = FakeSession(wait: async () => await clock.sleep(1s))
   let view = render LoginScreen() with { clock, session }
   view.find(.text_field, "Password").focus()
   view.press(.enter)
   view.press(.enter)
   clock.advance(1s)
+  expect session.token == "TOKEN"
   expect session.times_asked == 1
 }
 
@@ -101,15 +106,15 @@ test "should delete booking" {
 
 test "fail to delete booking" {
   let trips = FakeTrips(start: [one_booking], keeps: true)
-  let view = render Home() with { session: FakeSession(), trips }
+  let view = render Frame() with { session: FakeSession(start: "TOKEN"), trips, router: Way() }
   view.find(.list_item).drag(Point(-1000px, 0px))
+  expect view.text.contains("Error while deleting booking")
   expect view.has(.button, "name1, Europe, 1 Jan - 12 Feb")
 }
 
 test "a booking can be deleted without swiping, after a question" {
   let trips = FakeTrips(start: [one_booking])
   let view = render Home() with { session: FakeSession(), trips }
-  view.find(.list_item).focus()
   view.find(.button, "Delete").click()
   view.find(.button, "Cancel").click()
   expect trips.shelf.count == 1

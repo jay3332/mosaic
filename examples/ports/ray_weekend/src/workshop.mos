@@ -209,6 +209,47 @@ test "arrow keys turn the camera, and a button brings it back" {
   expect view.find(.button, "Back to the start").disabled
 }
 
+test "the pointer turns the camera, the wheel moves it, and a click makes sharp what is there" {
+  let view = render Workshop(start: Studio.of(.two_balls, 40))
+  let picture = view.find(.group, "Picture")
+  let distance = view.find(.slider, "Distance")
+  let sharp = view.find(.slider, "Sharp at a distance of")
+  expect (distance.value, sharp.value) == ("1.0", "10.0")
+  picture.drag(Point(100px, 30px))
+  expect !view.find(.button, "Back to the start").disabled
+  // The end of a turn isn't a click.
+  expect (distance.value, sharp.value) == ("1.0", "10.0")
+  view.find(.button, "Back to the start").click()
+  picture.click()
+  expect (distance.value, sharp.value) == ("1.0", "1.0")
+  view.find(.button, "Back to the start").click()
+  picture.scroll(Point(0px, 100px))
+  expect distance.value == "1.2"
+}
+
+test "keys go nearer and further away, make the middle sharp, and go back to the start" {
+  let view = render Workshop(start: Studio.of(.two_balls, 40))
+  let distance = view.find(.slider, "Distance")
+  let sharp = view.find(.slider, "Sharp at a distance of")
+  view.type("-")
+  expect distance.value == "1.1"
+  view.type("+")
+  expect distance.value == "1.0"
+  view.type("f")
+  expect sharp.value == "1.0"
+  view.type("0")
+  expect sharp.value == "10.0"
+  expect view.find(.button, "Back to the start").disabled
+}
+
+test "there is nothing to save before the first picture of a size" {
+  let files = FakeFiles()
+  let view = render Workshop(start: Studio.of(.two_balls, 80)) with { files }
+  view.shortcut("s")
+  expect view.text.contains("There is no picture of this size yet")
+  expect files.written.is_empty
+}
+
 test "another scene comes with its own camera" {
   let view = render Workshop(start: Studio.of(.two_balls, 40)) at (390px, 844px)
   expect view.find(.slider, "Field of view").value == "90°"

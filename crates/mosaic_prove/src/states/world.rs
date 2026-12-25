@@ -179,6 +179,7 @@ impl World {
             name: service.name,
             path: format!("world.{}", service.name).as_str().into(),
             kind: CompKind::Service,
+            pixel: None,
             exported: false,
             generics: Vec::new(),
             cells,

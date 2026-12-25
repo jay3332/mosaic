@@ -203,6 +203,7 @@ impl Builder {
             name: name.into(),
             path: name.into(),
             kind: CompKind::View,
+            pixel: None,
             exported: true,
             generics: Vec::new(),
             cells: IndexVec::new(),

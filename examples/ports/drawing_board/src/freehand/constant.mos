@@ -1,0 +1,115 @@
+//! The outline of a freehand line that is equally thick everywhere, from the package `laser-pointer` of the original.
+
+import vec.{Vec}
+
+const step = float.pi / 16.0
+/// Sharper turns than this get a round corner. Half of it when the pen is fast.
+const sharp = 75.0 / 180.0 * float.pi
+
+/// The places that a hand meant, without its trembling.
+export func steadied(places: List<Vec>, streamline: float) -> List<Vec> {
+  var out: List<Vec> = []
+  var before: Vec? = none
+  for place in places {
+    if before == place { continue }
+    before = place
+    if let last = out.last {
+      out.push(if streamline > 0.0 { last.toward(place, 1.0 - streamline) } else { place })
+    } else {
+      out.push(place)
+    }
+  }
+  return out
+}
+
+/// Around `center`, from one angle to another. The last place is always there. In the original, rounding decides that.
+func arc(center: Vec, arm: Vec, from: float, to: float, by: float) -> List<Vec> {
+  var out: List<Vec> = []
+  var angle = from
+  let end = to + by / 1000.0
+  while if by > 0.0 { angle <= end } else { angle >= end } {
+    out.push(center.plus(arm.turned(.zero, angle)))
+    angle += by
+  }
+  return out
+}
+
+export func constant_outline(places: List<Vec>, size: float, streamline: float) -> List<Vec> {
+  let points = steadied(places, streamline)
+  let count = points.count
+  if count == 0 || (count < 3 && size < 0.5) { return [] }
+  let arm = Vec(size, 0.0)
+  if count == 1 {
+    return arc(points[0], arm, 0.0, float.pi * 2.0, step).concat([points[0].plus(arm)])
+  }
+  if count == 2 {
+    let turn = Vec(0.0, -1.0).angle(to: points[1].minus(points[0]))
+    let outline = arc(points[0], arm, turn, float.pi + turn, step).concat(arc(
+      points[1],
+      arm,
+      float.pi + turn,
+      float.pi * 2.0 + turn,
+      step,
+    ))
+    return outline.concat([outline[0]])
+  }
+
+  var forward: List<Vec> = []
+  var backward: List<Vec> = []
+  var speed = 0.0
+  for i in 1..<count - 1 {
+    let (p, c, n) = (points[i - 1], points[i], points[i + 1])
+    let now = speed + (p.distance(c) - speed) * 0.2
+    let (back, on) = (p.minus(c).unit(), n.minus(c).unit())
+    let ahead = back.right.plus(on.left)
+    let behind = back.left.plus(on.right)
+    let outer = c.plus((if ahead.length == 0.0 { back } else { ahead.unit() }).times(size))
+    let inner = c.plus((if behind.length == 0.0 { on } else { behind.unit() }).times(size))
+    let angle = back.angle(to: on)
+    if angle.abs() < sharp * if now > 35.0 { 0.5 } else { 1.0 } {
+      let turn = float.pi - angle.abs()
+      if turn == 0.0 { continue }
+      if angle < 0.0 {
+        backward.append([c.plus(back.left.times(size)), inner])
+        forward.append(arc(c, back.right.times(size), 0.0, turn, turn / 4.0))
+        backward.append(arc(c, back.right.times(size), turn, 0.0, -turn / 4.0))
+        backward.append([inner, c.plus(on.right.times(size))])
+      } else {
+        forward.append([c.plus(back.right.times(size)), outer])
+        backward.append(arc(c, back.right.times(-size), 0.0, -turn, -turn / 4.0))
+        forward.append(arc(c, back.right.times(-size), -turn, 0.0, turn / 4.0))
+        forward.append([outer, c.plus(on.left.times(size))])
+      }
+    } else {
+      forward.push(outer)
+      backward.push(inner)
+    }
+    speed = now
+  }
+
+  let (first, last) = (points[0], points[count - 1])
+  let start = points[1].minus(first).unit().left.times(size)
+  let end = points[count - 2].minus(last).unit().right.times(-size)
+  let start_cap = [first.minus(start)].concat(arc(first, start, 0.0, -float.pi, -step).reversed())
+  let end_cap = arc(last, end, 0.0, -float.pi * 3.0, -step).reversed()
+  return start_cap.concat(forward).concat(end_cap).concat(backward.reversed()).concat([start_cap[0]])
+}
+
+test "one point is a dot" {
+  let dot = constant_outline([Vec(5.0, 5.0)], 2.8, 0.5)
+  expect dot.count >= 32
+  expect dot.all(p => (p.distance(Vec(5.0, 5.0)) - 2.8).abs() < 0.000001)
+  expect constant_outline([], 2.8, 0.5).is_empty
+}
+
+test "a straight line is as thick as asked" {
+  let line = constant_outline((0..20).map(i => Vec(float(i) * 10.0, 0.0)), 2.8, 0.0)
+  expect line.all(p => p.y.abs() <= 2.800001)
+  expect (line.map(p => p.x).min() + 2.8).abs() < 0.000001
+  expect (line.map(p => p.x).max() - 202.8).abs() < 0.000001
+  expect line[0] == line[line.count - 1]
+}
+
+test "the same place twice counts once" {
+  expect steadied([.zero, .zero, Vec(10.0, 0.0), Vec(10.0, 0.0)], 0.5) == [.zero, Vec(5.0, 0.0)]
+}

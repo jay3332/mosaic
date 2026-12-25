@@ -1,0 +1,189 @@
+//! From messages to the bytes of a standard MIDI file.
+
+import bytes.{long_bytes, low_byte, three_bytes, to_latin, variable_bytes, word_bytes}
+import midi.{ChannelMessage, Message, MetaMessage, MidiEvent, MidiFile, SmpteOffset, TextKind, TimeSignature}
+import midi_read.{frame_rates, read_event, read_midi}
+
+/// A whole file of format 1, in which each track is a part of its own.
+export func write_midi(tracks: List<List<MidiEvent>>, timebase: int = 480) -> Bytes {
+  let header = word_bytes(1).concat(word_bytes(tracks.count)).concat(word_bytes(timebase))
+  let bodies = tracks.map(events => chunk("MTrk", events.flat_map(event_bytes)))
+  return bodies.fold(chunk("MThd", header), (all, body) => all.concat(body))
+}
+
+func chunk(name: string, body: Bytes) -> Bytes = to_latin(name).concat(long_bytes(body.count)).concat(body)
+
+export func event_bytes(event: MidiEvent) -> Bytes =
+  variable_bytes(event.delta).concat(message_bytes(event.message))
+
+/// A message as an instrument gets it: without a time.
+export func message_bytes(message: Message) -> Bytes = match message {
+  case channel(channel, said) => channel_bytes(channel, said)
+  case meta(said) => [low_byte(0xff)].concat(meta_bytes(said))
+  case sysex(data) => [low_byte(0xf0)].concat(counted(data))
+  case divided_sysex(data) => [low_byte(0xf7)].concat(counted(data))
+  case system(status, data) => [low_byte(status)].concat(data)
+}
+
+func counted(data: Bytes) -> Bytes = variable_bytes(data.count).concat(data)
+
+func channel_bytes(channel: int, message: ChannelMessage) -> Bytes = match message {
+  case note_off(number, velocity) => numbers([0x80 + channel, number, velocity])
+  case note_on(number, velocity) => numbers([0x90 + channel, number, velocity])
+  case note_aftertouch(number, amount) => numbers([0xa0 + channel, number, amount])
+  case controller(number, value) => numbers([0xb0 + channel, number, value])
+  case program_change(value) => numbers([0xc0 + channel, value])
+  case channel_aftertouch(amount) => numbers([0xd0 + channel, amount])
+  case pitch_bend(value) => numbers([0xe0 + channel, value & 127, (value >> 7) & 127])
+}
+
+func numbers(values: List<int>) -> Bytes = values.map(low_byte)
+
+func meta_bytes(message: MetaMessage) -> Bytes = match message {
+  case sequence_number(number) => numbers([0x00, 2]).concat(word_bytes(number))
+  case words(kind, text) => [low_byte(kind.code)].concat(counted(to_latin(text)))
+  case channel_prefix(channel) => numbers([0x20, 1, channel])
+  case port_prefix(port) => numbers([0x21, 1, port])
+  case end_of_track => numbers([0x2f, 0])
+  case set_tempo(microseconds) => numbers([0x51, 3]).concat(three_bytes(microseconds))
+  case smpte_offset(at) => numbers([
+    0x54,
+    5,
+    (frame_rates.index_of(at.frame_rate) ?? 0) * 32 + (at.hour & 31),
+    at.minute,
+    at.second,
+    at.frame,
+    at.subframe,
+  ])
+  case time_signature(time) =>
+    numbers([0x58, 4, time.numerator, power_of_two(time.denominator), time.metronome, time.thirtyseconds])
+  case key_signature(key, scale) => numbers([0x59, 2, key, scale])
+  case sequencer_specific(data) => [low_byte(0x7f)].concat(counted(data))
+  case unknown(kind, data) => [low_byte(kind)].concat(counted(data))
+}
+
+/// 3 for 8, and the power below for a number that is none.
+func power_of_two(value: int) -> int {
+  var power = 0
+  var rest = value
+  while rest > 1 {
+    rest /= 2
+    power += 1
+  }
+  return power
+}
+
+/// Two tracks, worked out by hand: one says the tempo and the time, and one plays a chord of two notes.
+const file: Bytes = [
+  // "MThd", 6 bytes: format 1, 2 tracks, 480 ticks for a quarter.
+  0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, 0x01, 0xe0,
+  // "MTrk", 19 bytes.
+  0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 19,
+  // At once: 500000 millionths of a second for a quarter, which are 120 beats in a minute.
+  0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20,
+  // At once: 3/4, a click each 24 clocks, 8 thirty-seconds in a quarter.
+  0x00, 0xff, 0x58, 0x04, 0x03, 0x02, 0x18, 0x08,
+  // The end.
+  0x00, 0xff, 0x2f, 0x00,
+  // "MTrk", 30 bytes.
+  0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 30,
+  // The name "Piano".
+  0x00, 0xff, 0x03, 0x05, 0x50, 0x69, 0x61, 0x6e, 0x6f,
+  // C4 and E4 begin on channel 2.
+  0x00, 0x91, 0x3c, 0x64, 0x00, 0x91, 0x40, 0x50,
+  // After 480 ticks (0x83 0x60) C4 ends, and at the same time E4.
+  0x83, 0x60, 0x81, 0x3c, 0x00, 0x00, 0x81, 0x40, 0x00,
+  // The end.
+  0x00, 0xff, 0x2f, 0x00,
+]
+
+func said(delta: int, message: ChannelMessage) -> MidiEvent =
+  MidiEvent(delta: delta, message: .channel(1, message))
+
+func about(message: MetaMessage) -> MidiEvent = MidiEvent(message: .meta(message))
+
+const content: List<List<MidiEvent>> = [
+  [about(.set_tempo(500000)), about(.time_signature(TimeSignature(numerator: 3))), about(.end_of_track)],
+  [
+    about(.words(.track_name, "Piano")),
+    said(0, .note_on(number: 60, velocity: 100)),
+    said(0, .note_on(number: 64, velocity: 80)),
+    said(480, .note_off(number: 60, velocity: 0)),
+    said(0, .note_off(number: 64, velocity: 0)),
+    about(.end_of_track),
+  ],
+]
+
+test "reads a file worked out by hand" {
+  expect read_midi(file) == .ok(MidiFile(format: 1, timebase: 480, tracks: content))
+}
+
+test "writes the same bytes" { expect write_midi(content) == file }
+
+test "a status byte may be left out" {
+  // The notes of the file again, each but the first without its status byte. An end is a beginning without velocity.
+  let short: Bytes = [
+    0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 18, 0x00,
+    0x91, 0x3c, 0x64, 0x00, 0x40, 0x50, 0x83, 0x60, 0x3c, 0x00, 0x00, 0x40, 0x00, 0x00, 0xff, 0x2f, 0x00,
+  ]
+  expect read_midi(short) == .ok(MidiFile(format: 0, timebase: 480, tracks: [content[1].drop(1)]))
+}
+
+test "files that are none" {
+  expect read_midi([]) == .error(.no_header)
+  expect read_midi(to_latin("RIFF").concat(file.drop(4))) == .error(.no_header)
+  expect read_midi(to_latin("any other text")) == .error(.no_header)
+  expect read_midi(file.take(14)) == .error(.cut_off)
+  expect read_midi(file.take(file.count - 1)) == .error(.cut_off)
+  expect read_midi(file.take(12).concat([low_byte(0xe7), 0x28]).concat(file.drop(14))) == .error(.smpte)
+  expect read_midi(file.take(14).concat(to_latin("JUNK")).concat(file.drop(18)))
+    == .error(.wrong_chunk("JUNK"))
+}
+
+func again(event: MidiEvent) -> bool = read_event(event_bytes(event)) == .ok(event)
+
+test "serialize and deserialize" {
+  expect again(MidiEvent(delta: 123, message: .meta(.words(.track_name, "Track Name"))))
+}
+
+test "serializes smpteOffset events" {
+  let at = SmpteOffset(frame_rate: 24, hour: 1, minute: 0, second: 0, frame: 0, subframe: 0)
+  expect again(about(.smpte_offset(at)))
+}
+
+test "serializes smpteOffset events with various time values" {
+  let at = SmpteOffset(frame_rate: 29, hour: 23, minute: 59, second: 58, frame: 20, subframe: 99)
+  expect again(about(.smpte_offset(at)))
+}
+
+test "what the original wrote wrong comes back" {
+  // It wrote one byte for the length of a text, no length for a sequence number, and nothing for a clock.
+  expect again(about(.words(.lyrics, "la ".repeated(100))))
+  expect again(about(.sequence_number(260)))
+  expect again(MidiEvent(delta: 1, message: .system(status: 0xf8, data: [])))
+  expect again(about(.unknown(kind: 0x60, data: [1, 2, 3])))
+}
+
+test "every other kind comes back too" {
+  let events: List<MidiEvent> = [
+    about(.words(.copyright, "2016")),
+    about(.channel_prefix(3)),
+    about(.port_prefix(1)),
+    about(.key_signature(key: -7, scale: 1)),
+    about(.sequencer_specific(to_latin("Sign"))),
+    said(0x4000, .note_aftertouch(number: 1, amount: 2)),
+    said(1, .controller(number: 64, value: 127)),
+    said(1, .program_change(127)),
+    said(1, .channel_aftertouch(5)),
+    said(1, .pitch_bend(0x1234)),
+    MidiEvent(delta: 7, message: .sysex(to_latin("abc"))),
+    MidiEvent(delta: 7, message: .divided_sysex(to_latin("d"))),
+  ]
+  for event in events { expect again(event) }
+}
+
+test "the byte of each kind of text" {
+  expect TextKind.cases.map(k => k.code) == [1, 2, 3, 4, 5, 6, 7]
+  expect power_of_two(1) == 0
+  expect power_of_two(16) == 4
+}

@@ -186,6 +186,10 @@ const JUNK: &[&str] = &[
     "```",
     "```mosaic\n",
     "\"$",
+    "é(",
+    "Text(é\n",
+    "{ é: 1 }",
+    "{ é in ",
 ];
 
 /// A source and the places where its tokens start and end.

@@ -1,0 +1,377 @@
+//! What the keys, the menus and the panel do to everything that is selected.
+
+import editor.editor.{Editor}
+import elements.board.{Board}
+import elements.element.{Binding, Element, Roundness, Side}
+import elements.hits.{outer_group}
+import elements.labels.{placed_in, size_for_label}
+import elements.selection.{Selection, with_group}
+import vec.{Vec}
+
+export extend Editor {
+  // Which commands make sense now
+
+  computed has_selection: bool = !selected.is_empty
+  /// How many things can be put in line. A group is one, and if there is nothing else, its parts count.
+  computed parts_in_line: int = board.parts_in_line(selection).count
+  computed can_group: bool = selected.count >= 2 && !is_one_group
+  computed is_one_group: bool = run(() => {
+    let first = outer_group(selected[0], selection.open) else { return false }
+    return selected.all(e => e.groups.contains(first))
+  })
+  computed can_ungroup: bool = !selection.groups.is_empty
+  computed can_align: bool = parts_in_line > 1
+  computed can_distribute: bool = parts_in_line > 2
+  /// A free text and a shape without one.
+  computed can_bind_text: bool = run(() => {
+    let texts = selected.filter(e => e.kind == .text)
+    let shapes = selected.filter(e => e.kind.holds_text && e.label == none)
+    return selected.count == 2 && texts.count == 1 && shapes.count == 1
+  })
+  computed can_unbind_text: bool = selected.any(e => e.label != none)
+  computed can_wrap_text: bool = !can_bind_text && selected.any(e => e.kind == .text)
+  computed can_edit_line: bool =
+    single?.kind.is_linear == true && single?.is_elbow == false && single?.is_locked == false
+  computed can_unlock_all: bool = !has_selection && board.all.any(e => e.is_locked)
+
+  /// Changes each selected element, and makes one step of it.
+  mutating func change_selected(change: (Element) -> Element) {
+    for id in chosen { board.change(id, change) }
+    commit()
+  }
+
+  // Deleting and copying
+
+  mutating func delete_selected() {
+    if is_editing_line { return remove_points() }
+    if !has_selection { return }
+    let open = selection.open
+    board.remove(selection.ids)
+    select_none()
+    tool = .selection
+    if let group = open { select_next_in(group) }
+    commit()
+  }
+
+  /// Selects the next element in an open group. If there is only one, the group around it is opened.
+  mutating func select_next_in(group: string) {
+    let rest = board.in_group(group).filter(e => !e.is_label)
+    let first = rest.first else { return }
+    if rest.count > 1 { return select(Selection.of([first.id]).with(open: group)) }
+    let outer = first.groups.get((first.groups.index_of(group) ?? 0) + 1)
+    let around = if let name = outer { board.in_group(name).filter(e => !e.is_label) } else { [] }
+    if around.count > 1 {
+      select(Selection.of(around.map(e => e.id)).with(open: outer))
+    } else {
+      select(Selection.of([first.id]))
+    }
+  }
+
+  /// Copies what is selected, a little to the right and down.
+  mutating func duplicate() {
+    if is_editing_line { return double_points() }
+    if !has_selection { return }
+    let (next, copies) = board.duplicated(selection, dice)
+    dice = copies.dice
+    let names = selection.ids.to_list().compact_map(i => copies.names[i])
+    let open = if let group = selection.open { copies.names[group] ?? group } else { none }
+    board = next
+    select(Selection.of(names).with(open: open))
+    board = board.moved(chosen, by: Vec(10.0, 10.0))
+    commit()
+  }
+
+  mutating func clear_canvas() {
+    finish()
+    board = Board(letters: board.letters)
+    background = "#ffffff"
+    select_none()
+    commit()
+  }
+
+  // Moving
+
+  /// Moves by a step with an arrow key. An arrow stays when its shapes don't come along.
+  mutating func nudge(way: Vec, held_shift: bool) {
+    let step = if has_grid {
+      if held_shift { 1.0 } else { grid }
+    } else {
+      if held_shift { 5.0 } else { 1.0 }
+    }
+    let ids = selection.ids
+    let stays = (e: Element) =>
+      e.is_locked
+      || (e.kind == .arrow
+        && [e.start, e.end].any(b => if let binding = b { !ids.contains(binding.to) } else { false }))
+    let moving = selected.filter(e => !stays(e)).map(e => e.id)
+    board = board.moved(moving, by: way.times(step))
+    commit()
+  }
+
+  mutating func align(side: Side, is_level: bool) {
+    if !can_align { return }
+    board = board.aligned(selection, side, is_level)
+    commit()
+  }
+
+  mutating func distribute(is_level: bool) {
+    if !can_distribute { return }
+    board = board.distributed(selection, is_level)
+    commit()
+  }
+
+  mutating func flip(is_level: bool) {
+    if !has_selection || is_editing_line { return }
+    // An arrow between two shapes can't turn around, but its heads can.
+    if selected.all(e => e.is_bound) {
+      return change_selected(e => e.with(start_head: e.end_head, end_head: e.start_head))
+    }
+    board = board.flipped(chosen, is_level)
+    commit()
+  }
+
+  mutating func to_end(is_up: bool) {
+    if !has_selection { return }
+    board = board.to_end(selection, is_up)
+    commit()
+  }
+
+  mutating func by_one(is_up: bool) {
+    if !has_selection { return }
+    board = board.by_one(selection, is_up)
+    commit()
+  }
+
+  // Groups and locks
+
+  /// Makes a group, and puts it together where the highest of its elements is.
+  mutating func group() {
+    if !can_group { return }
+    let name = dice.id()
+    let open = selection.open
+    let members = board.with_labels(selection.ids)
+    let all = board.all.map(e => if members.contains(e.id) {
+      e.with(groups: with_group(e.groups, name, open))
+    } else {
+      e
+    })
+    let highest = all.enumerated().filter(e => members.contains(e.1.id)).last?.0 ?? 0
+    let rest = (part: List<Element>) => part.filter(e => !members.contains(e.id))
+    let inside = all.filter(e => members.contains(e.id))
+    board = board.ordered(rest(all.take(highest)).concat(inside).concat(all.drop(highest + 1)))
+    select(selection)
+    commit()
+  }
+
+  mutating func ungroup() {
+    if !can_ungroup { return }
+    let gone = selection.groups
+    let all = board.all.map(e => if e.groups.any(g => gone.contains(g)) {
+      e.with(groups: e.groups.filter(g => !gone.contains(g)))
+    } else {
+      e
+    })
+    board = board.ordered(all)
+    select(Selection(ids: selection.ids, open: selection.open))
+    commit()
+  }
+
+  /// Locks what is selected, or unlocks it. Several things are locked as one.
+  mutating func toggle_lock() {
+    if !has_selection { return }
+    let locks = selected.all(e => !e.is_locked)
+    let members = board.with_labels(selection.ids)
+    let name = if locks && selected.count > 1 && !is_one_group { dice.id() } else { "" }
+    let known = lock_groups
+    for id in members.to_list() {
+      board.change(
+        id,
+        e => e.with(
+          is_locked: locks,
+          groups: if locks {
+            if name == "" { e.groups } else { e.groups.concat([name]) }
+          } else {
+            e.groups.filter(g => !known.contains(g))
+          },
+        ),
+      )
+    }
+    if name != "" { lock_groups.insert(name) }
+    unlockable = none
+    if locks { select_none() } else { select(Selection(ids: selection.ids)) }
+    commit()
+  }
+
+  /// The locked element that was clicked, or its whole group.
+  mutating func unlock_clicked() {
+    let id = unlockable else { return }
+    select(Selection.of(board.all.filter(e => e.id == id || e.groups.contains(id)).map(e => e.id)))
+    toggle_lock()
+  }
+
+  mutating func unlock_all() {
+    let locked = board.all.filter(e => e.is_locked)
+    let known = lock_groups
+    for e in locked {
+      board.change(e.id, e => e.with(is_locked: false, groups: e.groups.filter(g => !known.contains(g))))
+    }
+    lock_groups = []
+    unlockable = none
+    select(Selection.of(locked.filter(e => !e.is_label).map(e => e.id)))
+    commit()
+  }
+
+  // Texts and shapes
+
+  /// Puts a text into the shape that is selected with it.
+  mutating func bind_text() {
+    if !can_bind_text { return }
+    let text = selected.find(e => e.kind == .text) ?? selected[0]
+    let shape = selected.find(e => e.kind != .text) ?? selected[1]
+    let words = text.words.with(
+      container: shape.id,
+      across: .center,
+      down: .center,
+      is_loose: true,
+      along: if shape.kind == .arrow { 0.5 } else { none },
+    )
+    let label = text.with(words: words, angle: if shape.kind == .arrow { 0.0 } else { shape.angle })
+    let rest = board.all.filter(e => e.id != text.id)
+    let at = (rest.find_index(e => e.id == shape.id) ?? 0) + 1
+    board = board.ordered(rest.take(at).concat([label]).concat(rest.drop(at)))
+    board.change(shape.id, e => e.with(label: text.id))
+    board.relabel(text.id)
+    remember_growth(shape.id, from: shape.height)
+    board.follow(shape.id)
+    select(Selection.of([shape.id]))
+    commit()
+  }
+
+  /// Takes texts out of their shapes. They keep their place and their width, and the shapes get their height back.
+  /// Of the shapes that go, the arrows go on to the texts.
+  mutating func unbind_text(removes: Set<string> = []) {
+    var ids = selection.ids
+    for shape in selected {
+      let label = board.label_of(shape) else { continue }
+      let place = board.placed(label).at
+      let height = height_without_text(shape)
+      let goes = removes.contains(shape.id)
+      board.change(
+        label.id,
+        e =>
+          e.with(x: place.x, y: place.y, words: e.words.with(container: none, is_loose: false, along: none)),
+      )
+      board.change(shape.id, e => e.sized(e.width, height, keeps: .zero).with(label: none))
+      ids.insert(label.id)
+      if goes {
+        let on_text = (end: Binding?) => if end?.to == shape.id { end?.with(to: label.id) } else { end }
+        for arrow in shape.arrows {
+          board.change(arrow, a => a.with(start: on_text(a.start), end: on_text(a.end)))
+        }
+        board.change(label.id, e => e.with(arrows: shape.arrows))
+        board.change(shape.id, e => e.with(arrows: []))
+        board.remove([shape.id])
+        ids.remove(shape.id)
+      }
+      board.follow(if goes { label.id } else { shape.id })
+    }
+    select(Selection(ids: ids, open: selection.open))
+    commit()
+  }
+
+  /// Draws a rectangle around each selected text.
+  mutating func wrap_text() {
+    if !can_wrap_text { return }
+    var ids: List<string> = []
+    for text in selected.filter(e => e.kind == .text) {
+      let id = dice.id()
+      let shape = Element(
+        id: id,
+        kind: .rectangle,
+        x: text.x - 5.0,
+        y: text.y - 5.0,
+        width: size_for_label(text.width, .rectangle),
+        height: size_for_label(text.height, .rectangle),
+        angle: text.angle,
+        look: Element(id: "", kind: .rectangle, x: 0.0, y: 0.0).look.with(stroke: text.look.stroke),
+        roundness: Roundness.adaptive(none),
+        seed: dice.seed(),
+        groups: text.groups,
+        arrows: text.arrows,
+        label: text.id,
+      )
+      let words = text.words.with(container: id, across: .center, down: .center, is_loose: true)
+      let all = board.all.flat_map(e => if e.id == text.id {
+        [shape, placed_in(shape, text.with(words: words, arrows: []))]
+      } else {
+        [
+          e.with(
+            start: if e.start?.to == text.id { e.start?.with(to: id) } else { e.start },
+            end: if e.end?.to == text.id { e.end?.with(to: id) } else { e.end },
+          ),
+        ]
+      })
+      board = board.ordered(all)
+      ids.push(id)
+    }
+    select(Selection.of(ids))
+    commit()
+  }
+
+  /// Lets a text be as wide as its lines, or keeps the width it has.
+  mutating func toggle_fit() {
+    let texts = selected.filter(e => e.kind == .text)
+    let loosens = texts.any(e => !e.words.is_loose)
+    for text in texts {
+      board.change(text.id, e => e.with(words: e.words.with(is_loose: loosens)))
+      board.relabel(text.id)
+      if loosens { keep_side(text.id, text.width) }
+    }
+    commit()
+  }
+
+  // Lines
+
+  /// Closes the selected lines to polygons, or opens them.
+  mutating func toggle_polygon() {
+    let lines = selected.filter(e => e.kind == .line)
+    let closes = !lines.all(e => e.is_polygon)
+    for line in lines { board.change(line.id, e => e.made_polygon(closes)) }
+    commit()
+  }
+
+  // Selecting
+
+  mutating func select_all() {
+    if is_editing_line {
+      let count = line_element()?.points.count ?? 0
+      line = line?.with(points: Set.from(List.filled(count, 0).enumerated().map(p => p.0)))
+      return
+    }
+    let free = board.all.filter(e => !e.is_label && !e.is_locked && !e.is_nothing && e.kind != .unknown)
+    if tool != .selection { take(.selection) }
+    select(Selection.of(free.map(e => e.id)))
+    commit()
+  }
+
+  /// Escape: ends what is going on, goes one group out, or selects nothing.
+  mutating func escape() {
+    if writing != none { return finish_writing(by_key: true) }
+    if laying != none { return finish_line(keeps_last: false) }
+    if is_editing_line { return toggle_line() }
+    if tool != .selection {
+      let before = tool_before
+      return take(if tool.is_short { before ?? .selection } else { .selection })
+    }
+    if let group = selection.open {
+      let first = selected.first
+      let groups = first?.groups ?? []
+      let outer = groups.get((groups.index_of(group) ?? 0) + 1)
+      select(selection.with(open: outer))
+    } else {
+      select_none()
+    }
+    unlockable = none
+    commit()
+  }
+}

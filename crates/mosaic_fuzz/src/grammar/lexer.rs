@@ -164,6 +164,9 @@ impl Lexer<'_> {
                 '0'..='9' => self.number()?,
                 '"' => self.string()?,
                 '\'' => self.char()?,
+                '#' if self.rest().trim_start_matches('#').starts_with('"') => {
+                    self.raw_string(quotes)?;
+                }
                 '#' => {
                     let end = self.word_end(at + 1);
                     let digits = &self.text[at + 1..end];
@@ -343,6 +346,26 @@ impl Lexer<'_> {
             return wrong("syntax.quotes", start, "not one character");
         }
         self.push(Kind::Char, start..self.at + 1);
+        Ok(())
+    }
+
+    /// `#"…"#` or `#"""…"""#`, with as many `#` before as after it.
+    fn raw_string(&mut self, around: Option<&str>) -> Done {
+        let start = self.at;
+        let hashes = self.rest().len() - self.rest().trim_start_matches('#').len();
+        let is_long = self.rest()[hashes..].starts_with("\"\"\"");
+        let quotes = if is_long { "\"\"\"" } else { "\"" };
+        let from = start + hashes + quotes.len();
+        let closing = format!("{quotes}{}", &self.text[start..start + hashes]);
+        let unclosed = wrong("syntax.unclosed_string", start, "a string isn't closed");
+        let Some(length) = self.text[from..].find(&closing) else {
+            return unclosed;
+        };
+        let has_break = self.text[from..from + length].contains(['\n', '\r']);
+        if has_break && (!is_long || around == Some("\"")) {
+            return unclosed;
+        }
+        self.push(Kind::Str, start..from + length + closing.len());
         Ok(())
     }
 

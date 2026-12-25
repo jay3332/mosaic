@@ -1,0 +1,101 @@
+//! A player with a small song and a clock of its own, for tests. With 500 ticks in a quarter note and 120 of those in
+//! a minute, a tick takes a millisecond, so the times can be read from the ticks.
+
+import midi.{Message}
+import player.{Player, Sent, pace}
+import schedule.{Cue, Score, on_all_channels}
+import timeline.{Timeline}
+
+export struct Sheet {
+  cues: List<Cue> = []
+  last: int = 100000
+  /// Whether the program is the number of the hundred that the player goes to.
+  has_state: bool = false
+}
+
+extend Sheet: Score {
+  func timebase() -> int = 500
+  func end() -> int = last
+  func between(from: int, to: int) -> List<Cue> = cues.filter(c => c.tick >= from && c.tick < to)
+  func state_at(tick: int) -> List<Cue> =
+    if has_state { [Cue(tick: tick, track: 0, message: program(tick / 100))] } else { [] }
+}
+
+/// What was sent, and when.
+export struct Call {
+  now: int
+  sent: Sent
+}
+
+/// A player with a clock that only goes on when it is told to.
+export struct Session {
+  player: Player = Player()
+  sheet: Sheet = Sheet()
+  now: int = 0
+  next_step: int? = none
+  calls: List<Call> = []
+  /// What was shown in each millisecond.
+  timelines: List<Timeline> = [Timeline(start: 0.0)]
+
+  static func notes(count: int) -> Session = Session(sheet: Sheet(cues: every_100(count)))
+
+  mutating func play() {
+    if !player.is_playing { next_step = now + pace }
+    player.play()
+  }
+
+  mutating func seek(tick: int) { player.seek(tick, sheet.last) }
+
+  mutating func advance(time: int) {
+    for _ in 0..<time {
+      now += 1
+      if next_step == now {
+        next_step = now + pace
+        for sent in player.step(sheet, float(now)) { calls.push(Call(now: now, sent: sent)) }
+        if !player.is_playing { next_step = none }
+      }
+      timelines.push(player.timeline)
+    }
+  }
+
+  func shown(time: int) -> float = timelines[time].tick_at(float(time))
+
+  /// For each note, how far what was shown when it was heard is from its tick.
+  func errors(from: int = 0) -> List<float> = calls.compact_map(c => error(c, from))
+
+  func error(call: Call, from: int) -> float? {
+    // A little later, so that rounding doesn't put it before a jump.
+    let time = float(call.now) + call.sent.delay + 0.000001
+    let timeline = timelines.get(time.floor()) else { return none }
+    let .channel(_, .note_on(tick, _)) = call.sent.message else { return none }
+    return if time >= float(from) { (timeline.tick_at(time) - float(tick)).abs() } else { none }
+  }
+
+  /// Everything since the last call.
+  mutating func take() -> List<Call> {
+    let all = calls
+    calls = []
+    return all
+  }
+}
+
+export func note(number: int) -> Message = .channel(0, .note_on(number: number, velocity: 100))
+export func program(number: int) -> Message = .channel(0, .program_change(number))
+export func tempo(tick: int, bpm: int) -> Cue =
+  Cue(tick: tick, track: 0, message: .meta(.set_tempo(60000000 / bpm)))
+
+/// A note every 100 ticks, from 60 up.
+export func every_100(count: int) -> List<Cue> =
+  (0..<count).map(i => Cue(tick: i * 100, track: 0, message: note(60 + i)))
+
+export func call(now: int, delay: int, message: Message, track: int? = 0) -> Call =
+  Call(now: now, sent: Sent(message: message, delay: float(delay), track: track))
+
+export func call_note(now: int, delay: int, index: int) -> Call = call(now, delay, note(60 + index))
+
+export func on_all(now: int, delay: int, controller: int) -> List<Call> =
+  on_all_channels(controller).map(m => call(now, delay, m, none))
+
+/// The same with times as whole milliseconds, because they are not exact.
+export func rounded(calls: List<Call>) -> List<Call> =
+  calls.map(c => c.with(sent: c.sent.with(delay: float(c.sent.delay.round()))))

@@ -1,0 +1,92 @@
+//! The parts of a frame that a graphics card could work out for all cells at once, as kernels. **Nothing calls them yet:** a program that
+//! calls a kernel stops today, and `mosaic check` doesn't look into one. Until then, `Field.around` and `Field.map` run the same functions
+//! of `shaders.mos` in a loop.
+//!
+//! On a card, a kernel gets one item of each list and can't look at the ones beside it. So neighbors have to come as lists of their own,
+//! in which everything has moved by a cell:
+//!
+//! ```mosaic
+//! pressure.over(left: old.moved(1, 0), right: old.moved(-1, 0), top: old.moved(0, -1), bottom: old.moved(0, 1), divergence: squeezed)
+//! ```
+//!
+//! What reads from any place in a texture can't be written like this: `advection`, `sunrays`, and the blurs of the glow and the rays. A
+//! whole grid may be an argument that is the same for all cells, but a card has room for only 60 such numbers.
+
+import light.{Light}
+import shaders
+import shaders.{Velocity}
+
+export kernel splat(base: Light, color: Light, x: float, y: float, radius: float) -> Light {
+  reference = base.adding(color.multiplied(shaders.splat(x, y, radius)))
+}
+
+export kernel curl(left: Velocity, right: Velocity, top: Velocity, bottom: Velocity) -> float {
+  reference = shaders.curl(left, right, top, bottom)
+}
+
+export kernel vorticity(
+  velocity: Velocity,
+  left: float,
+  right: float,
+  top: float,
+  bottom: float,
+  here: float,
+  curl: float,
+  dt: float,
+) -> Velocity {
+  reference = shaders.vorticity(velocity, left, right, top, bottom, push: curl * here * dt)
+}
+
+/// Beyond a wall, the neighbors are what `Field.divergence` makes of them.
+export kernel divergence(left: float, right: float, top: float, bottom: float) -> float {
+  reference = shaders.divergence(left, right, top, bottom)
+}
+
+export kernel clear(pressure: float, value: float) -> float {
+  reference = pressure * value
+}
+
+export kernel pressure(left: float, right: float, top: float, bottom: float, divergence: float) -> float {
+  reference = shaders.pressure(left, right, top, bottom, divergence)
+}
+
+export kernel gradient_subtract(
+  velocity: Velocity,
+  left: float,
+  right: float,
+  top: float,
+  bottom: float,
+) -> Velocity {
+  reference = shaders.gradient_subtract(velocity, left, right, top, bottom)
+}
+
+export kernel bloom_prefilter(light: Light, threshold: float, knee: float) -> Light {
+  reference = shaders.bloom_prefilter(light, threshold, knee)
+}
+
+export kernel sunrays_mask(light: Light) -> float {
+  reference = shaders.sunrays_mask(light)
+}
+
+/// The first half of the shader `display`. A card has room for six lists at most, and both halves together would need seven.
+export kernel shading(
+  light: Light,
+  left: Light,
+  right: Light,
+  top: Light,
+  bottom: Light,
+  texel: float,
+) -> Light {
+  reference = light.multiplied(shaders.shading(left, right, top, bottom, texel))
+}
+
+/// The second half: with the rays and the glow of the same cell.
+export kernel display(smoke: Light, rays: float, glow: Light) -> Light {
+  reference = smoke
+    .multiplied(rays)
+    .adding(Light(
+      shaders.linear_to_gamma(glow.red * rays),
+      shaders.linear_to_gamma(glow.green * rays),
+      shaders.linear_to_gamma(glow.blue * rays),
+    ))
+}

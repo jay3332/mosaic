@@ -250,7 +250,26 @@ The value shown at progress $p$ between $a$ and $b$ is:
 
 It doesn't apply to what is inside the view, except that inherited values move with it. A size that changes because the content did changes at once.
 
-If a new change comes while a motion runs, the new motion starts from the value shown at that moment. If it is a spring, each number keeps its speed. A change of `animate` itself counts from the next motion.
+If a new change comes while a motion runs, the new motion starts from the value shown at that moment. If it is a spring, each number keeps its speed. A motion that runs goes on as it began when `animate` changes. The new one counts for everything that changes from then on, in the same frame too.
+
+#example[While the finger holds the knob, it follows without delay. When the finger lets go, `animate` and `offset_x` change together, so the knob glides back.
+```mosaic
+component Knob {
+  state at = 0px
+  state held = false
+  Box(
+    size: 40px,
+    radius: radius.full,
+    background: color.accent,
+    offset_x: at,
+    animate: if held { .instant } else { motion.settle },
+    on drag(d) {
+      held = d.phase is .started | .moved
+      at = if held { d.offset.x } else { 0px }
+    },
+  )
+}
+```]
 
 === Views that come and go <views-motion-enter>
 

@@ -1,0 +1,446 @@
+//! Everything that the program knows about a board that is open, and the rules that all tools share. The other files
+//! of this folder add what the tools do. Nothing here knows about windows, so all of it can be tested.
+
+import editor.camera.{Camera, Insets, on_grid}
+import editor.history.{History, Moment}
+import editor.style.{Style, Tool}
+import elements.board.{Board}
+import elements.copies.{Dice}
+import elements.element.{Element}
+import elements.handles.{Handle, Hold}
+import elements.hits.{Boxing}
+import elements.selection.{Selection}
+import files.json.{Json}
+import vec.{Bounds, Vec}
+
+/// The keys that are held while the pointer does something. Control is Command on a Mac.
+export struct Held {
+  shift: bool = false
+  alt: bool = false
+  control: bool = false
+}
+
+export enum Button {
+  case main
+  case middle
+  case second
+}
+
+/// The pointer at one moment, at a place on the screen.
+export struct Touch {
+  place: Vec
+  held: Held = Held()
+  hold: Hold = .mouse
+  button: Button = .main
+  pressure: float = 0.5
+  /// In milliseconds.
+  time: float = 0.0
+}
+
+/// Which points of the only selected line are selected.
+export struct Line {
+  id: string
+  points: Set<int> = []
+  /// Its points are edited, and nothing else can be selected.
+  is_open: bool = false
+}
+
+/// A line that is drawn, with one pull or click by click. Its last point follows the pointer.
+export struct Laying {
+  id: string
+  /// The board with the points that are sure.
+  base: Board
+  count: int = 1
+  /// Where it began, before that place was put on the grid.
+  origin: Vec
+  /// Its start stays inside of its shape, with Alt.
+  is_inside: bool = false
+  /// It is drawn click by click.
+  is_stepwise: bool = false
+}
+
+/// The text that is written right now.
+export struct Writing {
+  id: string
+  is_new: bool
+  /// How high the shape around it is without the text.
+  height: float? = none
+}
+
+/// A shape that got higher for its text.
+export struct Grown {
+  from: float
+  to: float
+}
+
+/// What the pointer is doing from its press to its release.
+export enum Act {
+  case nothing
+  case panning
+  /// Pressed on something, or on nothing.
+  case pressing
+  case moving
+  case boxing(Bounds)
+  /// The place that was grabbed isn't exactly the handle.
+  case stretching(Handle, Vec)
+  case turning
+  case pulling(int, Vec)
+  /// Pressed on the middle of a piece, which can become a point.
+  case bending(int)
+  /// The text of an arrow moves along it.
+  case sliding(Vec)
+  case making
+  case lining
+  case inking
+  case erasing
+  case placing_text
+}
+
+/// How it was when the pointer was pressed. Everything is worked out from there.
+export struct Grab {
+  touch: Touch = Touch(.zero)
+  board: Board = Board()
+  selection: Selection = Selection()
+  points: Set<int> = []
+  /// The highest element under the pointer, and all of them.
+  hit: string? = none
+  /// One of the elements under the pointer is selected.
+  is_on_selected: bool = false
+  /// The hit was selected by this press.
+  is_added: bool = false
+  /// What a click with Alt goes to.
+  next: string? = none
+  /// Pressed inside of the common box of several elements.
+  in_box: bool = false
+  has_moved: bool = false
+  is_copied: bool = false
+  /// Where the pointer was last.
+  last: Vec = .zero
+  /// The angle that a piece of a line had. Shift finds it again.
+  angle: float? = none
+  /// Set once per pull, see `Pull.other_focus`.
+  focus: Vec? = none
+}
+
+/// What the overlay shows because the pointer is near.
+export struct Hover {
+  point: int? = none
+  piece: int? = none
+  /// The shape that an arrow would be bound to, and the middle of a side it would snap to.
+  target: string? = none
+  middle: Vec? = none
+  /// Where the pointer is on the screen, if it is at a shape.
+  at: Vec = .zero
+}
+
+export struct Editor {
+  board: Board = Board()
+  selection: Selection = Selection()
+  line: Line? = none
+  background: string = "#ffffff"
+  tool: Tool = .selection
+  /// The tool before the hand or the eraser.
+  tool_before: Tool? = none
+  /// The tool stays after something was drawn.
+  keeps_tool: bool = false
+  style: Style = Style()
+  camera: Camera = Camera()
+  grid: float = 20.0
+  has_grid: bool = false
+  boxing: Boxing = .contain
+  binds: bool = true
+  snaps_to_middles: bool = true
+  /// A wheel zooms without a key, as with a mouse. Else it moves the board, as with a trackpad.
+  zooms_by_wheel: bool = false
+  /// Fingers move the board, and only the pen draws.
+  is_pen_only: bool = false
+  has_seen_pen: bool = false
+  act: Act = .nothing
+  grab: Grab = Grab()
+  hover: Hover = Hover()
+  /// The element that is drawn right now.
+  new: string? = none
+  laying: Laying? = none
+  writing: Writing? = none
+  /// What the eraser has touched.
+  doomed: Set<string> = []
+  /// Where the eraser was, on the board.
+  trail: List<Vec> = []
+  history: History = History()
+  recorded: Moment = Moment()
+  /// Grows with every step, so that the window knows when to save.
+  revision: int = 0
+  dice: Dice = Dice()
+  /// The data of pictures from files that were opened. Undo can bring back the file before, so nothing is taken away.
+  pictures: Map<string, Json> = [:]
+  /// Groups that were only made to lock several things as one.
+  lock_groups: Set<string> = []
+  /// The locked element that was clicked, which can be unlocked.
+  unlockable: string? = none
+  /// What covers the board at its sides, such as the panel.
+  covered: Insets = Insets()
+  /// The shapes that are higher than they were drawn, so that they can shrink again with less text or none.
+  grown: Map<string, Grown> = [:]
+  /// Rectangles that were just drawn around a text, until something else is selected.
+  wrapped: Set<string> = []
+  /// How the element looks from which a style was copied, and its text.
+  copied: List<Element> = []
+
+  computed moment: Moment = Moment(
+    board: board,
+    selection: selection,
+    background: background,
+    line: if line?.is_open == true { line?.id } else { none },
+  )
+
+  computed selected: List<Element> = board.selected(selection)
+  computed chosen: List<string> = selected.map(e => e.id)
+  /// The only element that is selected.
+  computed single: Element? = if selected.count == 1 { selected[0] } else { none }
+  computed is_editing_line: bool = line?.is_open == true
+  /// A text that is typed or pasted breaks when a line is longer: at the edge of the part that can be seen, or before.
+  computed longest_line: float = run(() => {
+    let most = if camera.zoom < 1.0 { min(800.0 / camera.zoom, 2000.0) } else { 800.0 }
+    let free = camera.size.x - covered.left - covered.right - 40.0
+    return if free > 0.0 { min(free / camera.zoom, most) } else { most }
+  })
+  computed is_busy: bool = act != .nothing || laying != none
+
+  /// The size of the grid, if there is one now. Control lets go of it.
+  func grid_for(held: Held) -> float? = if has_grid && !held.control { grid } else { none }
+  func near(place: Vec, held: Held) -> Vec = on_grid(place, grid_for(held))
+
+  mutating func open(board: Board, background: string? = none) {
+    self = Editor(
+      board: board.with(letters: self.board.letters),
+      background: background ?? "#ffffff",
+      style: style,
+      camera: camera,
+      grid: grid,
+      has_grid: has_grid,
+      boxing: boxing,
+      binds: binds,
+      snaps_to_middles: snaps_to_middles,
+      zooms_by_wheel: zooms_by_wheel,
+      is_pen_only: is_pen_only,
+      has_seen_pen: has_seen_pen,
+      dice: dice,
+      covered: covered,
+      copied: copied,
+      pictures: pictures,
+      revision: revision + 1,
+    )
+    recorded = moment
+  }
+
+  /// Puts the drawing of a file in the place of this one. That is a step like any other, so undo brings the old one back.
+  mutating func replace(next: Board, background: string = "#ffffff") {
+    finish()
+    select_none()
+    if tool != .selection { take(.selection) }
+    board = next
+    self.background = background
+    commit()
+  }
+
+  mutating func keep_pictures(all: Map<string, Json>) {
+    for (id, picture) in all.entries { pictures[id] = picture }
+  }
+
+  /// How high a shape is without its text. Whoever resized it after the text made it higher, has decided a new height.
+  func height_without_text(shape: Element) -> float {
+    if let known = grown[shape.id] {
+      if known.to == shape.height { return known.from }
+    }
+    return shape.height
+  }
+
+  mutating func remember_growth(id: string, from: float) {
+    let now = board.get(id)?.height ?? from
+    if now == from { grown.remove(id) } else { grown[id] = Grown(from, to: now) }
+  }
+
+  // Selecting
+
+  /// Selects these, and whole groups. A line that is selected alone can be changed at its points.
+  mutating func select(next: Selection) {
+    // An open group stays open for the click that comes next.
+    selection = if next.ids.is_empty { Selection(open: next.open) } else { board.grown_to_groups(next) }
+    wrapped = []
+    find_line()
+  }
+
+  mutating func select_none() { select(Selection()) }
+
+  mutating func add(id: string) { select(selection.with(ids: selection.ids.union([id]))) }
+
+  /// Selects one, and keeps the group open that it is in.
+  mutating func select_one(id: string) {
+    let is_in = board.get(id)?.groups.contains(selection.open ?? "") == true
+    select(Selection.of([id]).with(open: if is_in { selection.open } else { none }))
+  }
+
+  /// Takes one out of the selection, with its group.
+  mutating func deselect(id: string) {
+    let element = board.get(id) else { return }
+    let group = selection.group_of(element)
+    let rest = selected.filter(e => e.id != id && (group == none || !e.groups.contains(group ?? "")))
+    select(Selection.of(rest.map(e => e.id)).with(open: selection.open))
+  }
+
+  mutating func find_line() {
+    if single?.kind.is_linear != true {
+      line = none
+    } else if line?.id != single?.id {
+      line = Line(single?.id ?? "")
+    }
+  }
+
+  // Tools
+
+  /// Takes a tool. The hand and the eraser remember the one before, and their keys go back to it.
+  mutating func take(tool: Tool, toggles: bool = false) {
+    finish()
+    let next = if toggles && tool.is_short && self.tool == tool { tool_before ?? .selection } else { tool }
+    tool_before = if next.is_short && self.tool != next { self.tool } else { none }
+    self.tool = next
+    hover = Hover()
+    if next != .selection && next != .hand { select_none() }
+    if next != .selection { line = none }
+  }
+
+  /// After something was drawn, the selection comes back, or the tool stays.
+  mutating func rest() {
+    if !keeps_tool && tool != .freehand { tool = .selection }
+  }
+
+  // Remembering
+
+  /// Makes a step that can be undone of everything that changed since the last one.
+  mutating func commit() {
+    history.record(recorded, moment)
+    recorded = moment
+    revision += 1
+  }
+
+  /// Forgets a change that isn't worth a step.
+  mutating func pass_over() { recorded = moment }
+
+  mutating func undo() { go(back: true) }
+  mutating func redo() { go(back: false) }
+
+  mutating func go(back: bool) {
+    if is_busy || writing != none { return }
+    let next = if back { history.undo(moment) } else { history.redo(moment) }
+    if let moment = next {
+      board = moment.board
+      selection = moment.selection
+      background = moment.background
+      find_line()
+      if let known = line {
+        line = known.with(is_open: known.id == moment.line, points: [])
+      }
+    }
+    recorded = moment
+    revision += 1
+  }
+}
+
+func boxes(ids: List<string>) -> Board = Board.of(
+  ids
+    .enumerated()
+    .map(b => Element(id: b.1, kind: .rectangle, x: float(b.0) * 200.0, y: 0.0, width: 100.0, height: 100.0)),
+)
+
+func editor_with(board: Board) -> Editor {
+  var editor = Editor()
+  editor.open(board)
+  return editor
+}
+
+test "should undo and redo what was moved, and what was selected" {
+  var editor = editor_with(boxes(["a", "b"]))
+  editor.select_one("a")
+  editor.commit()
+  editor.board = editor.board.moved(["a"], by: Vec(10.0, 0.0))
+  editor.commit()
+  editor.undo()
+  expect editor.board.get("a")?.x == 0.0 && editor.chosen == ["a"]
+  editor.undo()
+  expect editor.chosen == []
+  editor.redo()
+  editor.redo()
+  expect editor.board.get("a")?.x == 10.0 && editor.chosen == ["a"]
+}
+
+test "should not clear the redo stack on standalone appstate change" {
+  var editor = editor_with(boxes(["a", "b"]))
+  editor.board = editor.board.moved(["a"], by: Vec(10.0, 0.0))
+  editor.commit()
+  editor.undo()
+  editor.select_one("b")
+  editor.commit()
+  expect editor.history.future.count == 1
+  editor.redo()
+  expect editor.board.get("a")?.x == 10.0 && editor.chosen == ["b"]
+}
+
+test "should clear the redo stack on elements change" {
+  var editor = editor_with(boxes(["a", "b"]))
+  editor.board = editor.board.moved(["a"], by: Vec(10.0, 0.0))
+  editor.commit()
+  editor.undo()
+  editor.board = editor.board.moved(["b"], by: Vec(10.0, 0.0))
+  editor.commit()
+  expect editor.history.future.is_empty
+}
+
+test "should not end up with history entry when there are no elements changes" {
+  var editor = editor_with(boxes(["a"]))
+  editor.commit()
+  editor.select_none()
+  editor.commit()
+  expect editor.history.past.is_empty
+}
+
+test "should iterate through the history when selection changes do not produce visible change" {
+  var editor = editor_with(boxes(["a"]))
+  editor.select_one("a")
+  editor.commit()
+  editor.select_none()
+  // Undoing would take away a selection that isn't there any more.
+  editor.undo()
+  expect editor.history.past.is_empty && editor.history.future.count == 1
+}
+
+test "a new order of layers is a step" {
+  var editor = editor_with(boxes(["a", "b"]))
+  editor.select_one("a")
+  editor.commit()
+  editor.board = editor.board.to_end(editor.selection, is_up: true)
+  editor.commit()
+  expect editor.history.past.count == 2
+  editor.undo()
+  expect editor.board.all.map(e => e.id) == ["a", "b"]
+}
+
+test "noop interaction after undo shouldn't create history entry" {
+  var editor = editor_with(boxes(["a", "b"]))
+  editor.select_one("a")
+  editor.commit()
+  editor.select_one("b")
+  editor.commit()
+  editor.undo()
+  editor.commit()
+  expect editor.history.past.count == 1 && editor.history.future.count == 1
+}
+
+test "the hand and the eraser go back to the tool before" {
+  var editor = Editor(tool: .rectangle)
+  editor.take(.hand, toggles: true)
+  editor.take(.hand, toggles: true)
+  expect editor.tool == .rectangle
+  editor.take(.eraser)
+  editor.take(.eraser)
+  expect editor.tool == .eraser
+}

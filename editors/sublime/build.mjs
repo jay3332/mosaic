@@ -54,7 +54,7 @@ function rules(rule) {
       ...(rule.name ? [[['meta_scope', rule.name]]] : []),
       // The end is looked for before anything else.
       [['match', pattern(rule.end)], ...captured(rule.endCaptures), ['pop', true]],
-      ...rule.patterns.flatMap(rules),
+      ...(rule.patterns ?? []).flatMap(rules),
     ]],
   ]];
 }

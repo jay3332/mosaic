@@ -1,0 +1,98 @@
+sqlite3.h
+zlib.h
+curl/curl.h
+SDL2/SDL.h --include /usr/include/SDL2
+lua5.4/lauxlib.h
+math.h
+stdio.h
+stdlib.h
+string.h
+time.h
+signal.h
+pthread.h
+sys/socket.h
+sys/stat.h
+sys/mman.h
+netdb.h
+unistd.h
+fcntl.h
+complex.h
+wchar.h
+tgmath.h
+stdatomic.h
+immintrin.h
+linux/input.h
+linux/bpf.h
+png.h
+libxml/parser.h --include /usr/include/libxml2
+libxml/xpath.h --include /usr/include/libxml2
+openssl/ssl.h
+openssl/evp.h
+openssl/bio.h
+X11/Xlib.h
+X11/Xutil.h
+xcb/xcb.h
+glib.h --include /usr/include/glib-2.0 --include /usr/lib/x86_64-linux-gnu/glib-2.0/include
+glib-object.h --include /usr/include/glib-2.0 --include /usr/lib/x86_64-linux-gnu/glib-2.0/include
+freetype/freetype.h --include /usr/include/freetype2
+fontconfig/fontconfig.h
+cairo/cairo.h
+uv.h
+vulkan/vulkan.h
+wayland-client.h
+xkbcommon/xkbcommon.h
+ncurses.h
+readline/readline.h --include /usr/include
+expat.h
+lzma.h
+bzlib.h
+brotli/decode.h
+zstd.h
+archive.h
+archive_entry.h
+libssh2.h
+git2.h
+hiredis/hiredis.h
+event2/event.h
+sodium.h
+magic.h
+postgresql/libpq-fe.h
+jpeglib.h --define FILE=void --define size_t=__SIZE_TYPE__
+tiffio.h
+webp/decode.h
+gmp.h
+mpfr.h
+libusb-1.0/libusb.h
+GLFW/glfw3.h
+AL/al.h
+ogg/ogg.h
+vorbis/vorbisfile.h
+FLAC/stream_decoder.h
+opus/opus.h
+mosquitto.h
+microhttpd.h
+nghttp2/nghttp2.h
+cjson/cJSON.h
+jansson.h
+pcap/pcap.h
+seccomp.h
+yaml.h
+lmdb.h
+leveldb/c.h
+zip.h
+libavcodec/avcodec.h
+libavformat/avformat.h
+EGL/egl.h
+GL/gl.h
+GLES3/gl3.h
+alsa/asoundlib.h
+pulse/pulseaudio.h
+dbus/dbus.h --include /usr/include/dbus-1.0 --include /usr/lib/x86_64-linux-gnu/dbus-1.0/include
+systemd/sd-bus.h
+pcre2.h --define PCRE2_CODE_UNIT_WIDTH=8
+ffi.h
+gbm.h
+xf86drm.h --include /usr/include/libdrm
+pixman-1/pixman.h
+python3.12/Python.h --include /usr/include/python3.12
+gtk/gtk.h --include /usr/include/gtk-3.0 --include /usr/include/glib-2.0 --include /usr/lib/x86_64-linux-gnu/glib-2.0/include --include /usr/include/pango-1.0 --include /usr/include/harfbuzz --include /usr/include/cairo --include /usr/include/gdk-pixbuf-2.0 --include /usr/include/atk-1.0

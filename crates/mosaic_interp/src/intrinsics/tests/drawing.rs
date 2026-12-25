@@ -440,6 +440,22 @@ fn pictures_have_numbers() {
 }
 
 #[test]
+fn what_is_behind_only_while_an_effect_paints() {
+    let at = Value::structure([0.0, 0.0].map(Value::Float));
+    let args = vec![Value::Handle(Rc::new(Handle::Behind)), at];
+    let behind = mosaic_paint::Backdrop::NONE;
+    let color = call_with(
+        &mut no_library(),
+        Outside::Behind(&behind),
+        "layer.at",
+        args.clone(),
+    );
+    assert_eq!(color, Ok(Value::Color(0)));
+    let nothing = call_with(&mut no_library(), Outside::Nothing, "layer.at", args);
+    assert_eq!(stop(nothing), Code::Unsupported);
+}
+
+#[test]
 fn a_canvas_only_while_it_paints() {
     let handle = Value::Handle(Rc::new(Handle::Canvas));
     let result = call_with(

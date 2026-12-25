@@ -1,0 +1,83 @@
+//! Lets everything be looked at without a network: servers that answer from inside of the program, and months of past. `main.mos` provides these
+//! services, and without them the program asks real servers and starts empty.
+
+import archive.{archive}
+import demo_past.{past_of, past_of_group}
+import demo_setup.{backup_token, demo_setup, scanner_token}
+import demo_world.{Machine, machines}
+import monitoring.{monitoring}
+import push_rules.{Call}
+import record.{Record}
+import setup.{Setup}
+
+func machine_of(id: int) -> Machine? = machines.find(m => m.id == id)
+
+/// Always begins with the same people and servers, and keeps nothing.
+export service DemoArchive for archive {
+  consume clock
+  func load_setup(now: Instant) -> Setup = demo_setup(now, clock.utc_offset(at: now))
+  func save_setup(setup: Setup) {}
+  func load_record(id: int, now: Instant) -> Record {
+    if let machine = machine_of(id) { return past_of(machine, now) }
+    let tree = load_setup(now).tree
+    let below =
+      tree.below(id).compact_map(m => machine_of(m).map(machine => (tree.get(m)?.name ?? "", machine)))
+    return if below.is_empty { Record() } else { past_of_group(id, below, now) }
+  }
+  func save_record(id: int, record: Record) {}
+  func remove_record(id: int) {}
+  computed is_demo: bool = true
+}
+
+/// Answers as the invented servers would, at the speed that they have at this moment.
+export service DemoHttp for http {
+  consume clock
+  state begin: Instant = clock.now()
+
+  async func send(request: Request) -> Result<Response, HttpError> {
+    let host = request.url.trim_prefix("https://").trim_prefix("http://").split("/")[0].split("?")[0]
+    let machine = machines.find(m => m.host == host) else {
+      await clock.sleep(20ms)
+      return .error(.failed("getaddrinfo ENOTFOUND $host. This demo has no network, only its own servers."))
+    }
+    let now = clock.now()
+    if let trouble = machine.trouble(now, begin), !(trouble.status is .maintenance) {
+      return await fail(trouble.message, request.timeout)
+    }
+    await clock.sleep(1ms * (machine.ping_at(now) ?? 1.0))
+    if machine.code != 200 { return .error(.status(machine.code, body: machine.body)) }
+    return .ok(Response(200, headers: [:], body: machine.body))
+  }
+
+  async func fail(message: string, timeout: Duration) -> Result<Response, HttpError> {
+    if message.starts_with("timeout") {
+      await clock.sleep(timeout)
+      return .error(.timeout)
+    }
+    await clock.sleep(30ms)
+    if let code = int.parse(message.slice(message.count - 3)) { return .error(.status(code, body: "")) }
+    return .error(.failed(message))
+  }
+}
+
+/// The backup and the ticket scanners, which call by themselves. They take no space.
+export component DemoCallers {
+  consume clock
+  consume monitoring
+
+  mount {
+    while true {
+      await clock.sleep(20s)
+      let _ = monitoring.push(scanner_token, Call())
+      let second = (clock.now().ms / 1000.0).floor()
+      if second % 300 < 20 {
+        let _ = monitoring.push(
+          backup_token,
+          Call(message: "1.8 GB in 512 files", ping: 5000.0 + float(second % 900)),
+        )
+      }
+    }
+  }
+
+  Box(width: 0px, height: 0px, hidden: true)
+}

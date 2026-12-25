@@ -17,6 +17,8 @@ pub struct Component {
     pub path: Symbol,
     /// Which kind of thing it is.
     pub kind: CompKind,
+    /// How a drawing gives the color at each position, if it is written so.
+    pub pixel: Option<Pixel>,
     /// `export`
     pub exported: bool,
     /// Type parameters. Empty after `mono`.
@@ -80,10 +82,20 @@ pub enum CompKind {
     },
     /// Places children with `arrange(children, limits) -> Size`.
     Layout(FuncId),
-    /// Paints with `paint(canvas, size)`.
+    /// Paints with `paint(canvas, size)`. With a [`Component::pixel`], this asks it for the colors, which is slow, and an effect paints
+    /// nothing.
     Draw(FuncId),
     /// A native view, with its implementation per target.
     Platform(Vec<(Symbol, String)>),
+}
+
+/// A drawing as a function from a position to a color, which can run on a graphics card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pixel {
+    /// `pixel(at, size) -> Color`, and for an effect `pixel(at, size, behind) -> Color`.
+    pub func: FuncId,
+    /// Whether it is an effect, which sees what is behind it.
+    pub behind: bool,
 }
 
 /// A value owned by an instance, or by an instance of one of its blocks.

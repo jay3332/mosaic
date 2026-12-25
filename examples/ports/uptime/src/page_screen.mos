@@ -1,0 +1,328 @@
+//! A page about the state of things that anybody may see. It can be changed where it is.
+
+import config.{config}
+import incidents.{OpenIncidents, PastIncidents}
+import maintenance.{Maintenance}
+import maintenance_list.{times_of}
+import monitoring.{monitoring}
+import page_editor.{GroupsEditor, PageSettings}
+import page_groups.{PageGroups}
+import page_list.{Initial}
+import pieces.{Confirm}
+import places.{Place, go}
+import public_page.{Incident, Overall, PublicPage, overall, shown_maintenance}
+import record.{Record}
+import texts
+import theme.{Harbor, HarborDark}
+import wall.{wall}
+
+export component PageScreen {
+  property page: PublicPage
+  consume clock, config, monitoring, router, toasts, wall
+  /// The page as it will be. None while nobody changes it.
+  state draft: PublicPage? = none
+  state incident: Incident? = none
+  state is_leaving = false
+  state is_deleting = false
+
+  // A page for everybody doesn't get each beat. It loads everything again after some time, and says when.
+  state seen: Map<int, Record> = monitoring.records
+  state loaded: Instant = clock.now()
+  state left: int = max(page.refresh_every, 5)
+
+  computed shown: PublicPage = draft ?? page
+  computed is_editing = draft != none
+  computed face: Theme? = match shown.theme {
+    case light => Harbor
+    case dark => HarborDark
+    case auto => none
+  }
+  computed offset = wall.offset(wall.now)
+  computed works: List<Maintenance> = shown_maintenance(config.maintenances, page.id, wall.now, offset)
+
+  func load() {
+    seen = monitoring.records
+    loaded = clock.now()
+    left = max(page.refresh_every, 5)
+  }
+
+  mount {
+    if router.path.contains("?edit") { edit() }
+    while true {
+      await clock.sleep(1s)
+      left = max(page.refresh_every, 5) - (clock.now().since(loaded) / 1s).floor()
+      if left <= 0 { load() }
+    }
+  }
+
+  func edit() { draft = page }
+
+  func save() {
+    let new = draft else { return }
+    match config.save_page(new.with(title: new.title.trim(), refresh_every: max(new.refresh_every, 5))) {
+      case ok(slug) {
+        toasts.show(texts.saved, tone: .success)
+        draft = none
+        incident = none
+        if slug != page.slug || router.path.contains("?edit") { router.replace(Place.page(slug).path) }
+        load()
+      }
+      case error(message) => toasts.show(message, tone: .danger)
+    }
+  }
+
+  func discard() {
+    if draft == page { stop() } else { is_leaving = true }
+  }
+  func stop() {
+    draft = none
+    incident = none
+    if router.path.contains("?edit") { router.replace(Place.page(page.slug).path) }
+  }
+
+  Box(width: .fill, height: .fill, theme: face, background: color.surface, color: color.text) {
+    if self.width >= 900px || draft == none {
+      Row(width: .fill, height: .fill, align: .stretch) {
+        if is_editing {
+          Column(width: 320px, background: color.surface_raised, border_end: color.line) { sidebar() }
+        }
+        Scroll(fill: true, role: .main) { content() }
+      }
+    } else {
+      // On a narrow window the settings stand above the page
+      Column(width: .fill, height: .fill) {
+        Scroll(fill: true, role: .main) {
+          Column(width: .fill) {
+            Box(pad: space.gutter, border_bottom: color.line, background: color.surface_raised) {
+              Disclosure(title: texts.settings) { form() }
+            }
+            content()
+          }
+        }
+        Box(background: color.surface_raised, border_top: color.line) { buttons() }
+      }
+    }
+    if is_leaving {
+      Confirm(
+        title: texts.discard,
+        text: texts.ask_leave,
+        action: texts.discard,
+        on answer => stop(),
+        on close => is_leaving = false,
+      )
+    }
+    if is_deleting {
+      Confirm(
+        title: texts.ask_delete_page,
+        text: page.title,
+        action: texts.delete,
+        on answer {
+          config.delete_page(page.id)
+          toasts.show(texts.deleted_done, tone: .success)
+          router.replace(Place.pages.path)
+        },
+        on close => is_deleting = false,
+      )
+    }
+  }
+
+  func sidebar() -> View = Column(width: .fill, height: .fill) {
+    Scroll(fill: true, pad: space.lg) { form() }
+    Box(border_top: color.line) { buttons() }
+  }
+
+  func form() -> View = Column(gap: space.lg) {
+    PageSettings(shown, on page_change(new) => draft = new)
+    Divider()
+    Row {
+      Button(use Small, icon: .trash, color: color.text_danger, on click => is_deleting = true) {
+        texts.delete
+      }
+    }
+  }
+
+  func buttons() -> View = Row(pad: space.lg, gap: space.sm, justify: .end) {
+    Button(on click => discard()) { texts.discard }
+    Button(use Primary, icon: .check, on click => save()) { texts.save }
+  }
+
+  func content() -> View =
+    Column(
+      width: .fill,
+      max_width: 1020px,
+      align_self: .center,
+      pad: if self.width >= 600px { space.xxl } else { space.gutter },
+      gap: space.xl,
+    ) {
+      Row(gap: space.md) {
+        Initial(shown.title)
+        if is_editing {
+          TextField(
+            label: texts.title,
+            hide_label: true,
+            value: shown.title,
+            fill: true,
+            on change(title) => draft = shown.with(title: title),
+          )
+        } else {
+          Heading(shown.title, level: 1)
+        }
+      }
+      Flow(gap: space.sm) {
+        if is_editing {
+          Button(
+            icon: .megaphone,
+            disabled: incident != none,
+            on click => incident = Incident(style: .primary),
+          ) { texts.create_incident }
+        } else {
+          Button(icon: .square_pen, on click => edit()) { texts.edit_page }
+          Button(icon: .gauge, on click => go(.dashboard)) { texts.to_dashboard }
+        }
+      }
+      if !page.going_on.is_empty || incident != none {
+        OpenIncidents(page.id, incidents: page.going_on, is_editing: is_editing, draft: bind incident)
+      }
+      OverallPanel(overall(shown.monitors.compact_map(m => seen[m]?.status)), titles: works.map(w => w.title))
+      for work in works key work.id { WorkCard(work) }
+      if is_editing {
+        TextArea(
+          label: texts.description,
+          value: shown.description,
+          rows: 2,
+          on change(description) => draft = shown.with(description: description),
+        )
+      } else if shown.description != "" {
+        Text(shown.description, color: color.text_muted)
+      }
+      if is_editing { AddParts(shown, on page_change(new) => draft = new) }
+      if shown.groups.is_empty {
+        EmptyState(title: texts.nothing_here, icon: .layers)
+      } else if is_editing {
+        GroupsEditor(shown, on page_change(new) => draft = new)
+      } else {
+        PageGroups(shown, seen: seen)
+      }
+      if !page.past.is_empty {
+        PastIncidents(page.id, incidents: page.past, is_editing: is_editing)
+      }
+      if is_editing {
+        TextArea(
+          label: texts.footer,
+          value: shown.footer,
+          rows: 2,
+          on change(footer) => draft = shown.with(footer: footer),
+        )
+      }
+      Column(
+        gap: space.xs,
+        align: .center,
+        text_align: .center,
+        pad_y: space.lg,
+        font: font.small,
+        color: color.text_muted,
+      ) {
+        if shown.footer != "" && !is_editing { Text(shown.footer) }
+        if shown.shows_powered_by { Text("${texts.powered_by} ${texts.app_name}") }
+        if !is_editing {
+          Text(texts.last_updated(wall.text(loaded)), font: font.caption.numeric)
+          Text(
+            texts.refresh_in("${(max(left, 0) / 60).padded(2)}:${(max(left, 0) % 60).padded(2)}"),
+            font: font.caption.numeric,
+          )
+        }
+      }
+    }
+}
+
+/// The state of the whole page in one line.
+component OverallPanel {
+  property overall_state: Overall
+  property titles: List<string>
+  computed tint: Color = match overall_state {
+    case nothing => color.nothing
+    case all_up => color.up
+    case partial => color.pending
+    case all_down => color.down
+    case maintenance => color.maintained
+  }
+  Row(
+    pad: space.lg,
+    gap: space.md,
+    radius: radius.lg,
+    background: color.surface_raised,
+    border: color.line,
+    shadow: shadow.sm,
+    live: .polite,
+  ) {
+    Box(size: 40px, radius: radius.full, background: tint, color: tint.readable(), align: .center) {
+      Icon(
+        match overall_state {
+          case nothing => .circle_question_mark
+          case all_up => .check
+          case partial => .triangle_exclamation_point
+          case all_down => .x
+          case maintenance => .wrench
+        },
+        size: 22px,
+      )
+    }
+    Text(texts.overall_title(overall_state, titles), font: font.heading, fill: true)
+  }
+}
+
+component WorkCard {
+  property maintenance: Maintenance
+  consume wall
+  Column(
+    role: .group,
+    label: maintenance.title,
+    pad: space.lg,
+    gap: space.xs,
+    radius: radius.lg,
+    background: color.info_soft,
+    border: color.on_info_soft.faded(20%),
+    color: color.on_info_soft,
+  ) {
+    Text(maintenance.title, font: font.heading, role: .heading, level: 2)
+    if maintenance.description != "" { Text(maintenance.description) }
+    Text(times_of(maintenance, wall.now, wall.offset(wall.now)), font: font.small.numeric)
+  }
+}
+
+/// Groups and monitors that aren't on the page yet.
+component AddParts {
+  property page: PublicPage
+  event page_change(page: PublicPage)
+  consume config
+  computed free = config.tree.by_path().filter(id => !page.monitors.contains(id))
+
+  Flow(gap: space.md, align: .end) {
+    Button(
+      icon: .plus,
+      on click {
+        var new = page
+        new.add_group(config.new_id())
+        page_change(new)
+      },
+    ) { texts.add_group }
+    if free.is_empty {
+      Text(texts.no_more_monitors, color: color.text_muted)
+    } else {
+      Combobox(
+        label: texts.add_page_monitor,
+        options: free,
+        name: id => config.tree.path_name(id),
+        value: none,
+        placeholder: texts.search,
+        fill: true,
+        min_width: 260px,
+        on change(id) {
+          var new = page
+          new.add(id, id: config.new_id())
+          page_change(new)
+        },
+      )
+    }
+  }
+}
