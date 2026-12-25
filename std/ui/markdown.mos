@@ -400,6 +400,7 @@ test "lists" {
   expect drawn("a\n- b") == "p(a) ul(item(p(b)))"
   expect drawn("- a\nb") == "ul(item(p(a b)))"
   expect drawn("- [ ] a\n- [x] b\n- [c] d") == "ul(-item(p(a)) +item(p(b)) item(p([c] d)))"
+  expect drawn("- [ ]\n- [x] \n- [x]y") == "ul(-item() +item() item(p([x]y)))"
 }
 
 test "quotes and notes" {

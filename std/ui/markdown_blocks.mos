@@ -664,12 +664,14 @@ struct Reader {
     if text == "" { return }
     let i = opened.count - 1
     if opened[i].kind is .item && opened[i].blocks.is_empty && text.starts_with("[") {
-      opened[i].done = match text.slice(0, 4) {
-        case "[ ] " | "[ ]\t" => false
-        case "[x] " | "[X] " | "[x]\t" | "[X]\t" => true
+      opened[i].done = match text.slice(0, 4).trim() {
+        case "[ ]" => false
+        case "[x]" | "[X]" => true
         case _ => none
       }
       if opened[i].done != none { text = text.slice(4) }
+      // Only a box, as while somebody is still writing.
+      if text == "" { return }
     }
     put(.paragraph([Piece(text)]))
   }
