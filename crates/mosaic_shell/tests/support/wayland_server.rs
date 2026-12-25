@@ -93,7 +93,7 @@ impl Server {
     }
 
     pub fn probe(&self, variables: &[(&str, &str)]) -> Probe {
-        let mut command = wayland::isolated(probe_path(""), &self.folder);
+        let mut command = isolated(probe_path(""), &self.folder);
         command.env("WAYLAND_DISPLAY", self.folder.join("wayland-0"));
         let mut probe = Probe::start(command, variables);
         probe.wait_for(&["frame 1 "]);

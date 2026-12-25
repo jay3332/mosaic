@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use support::wayland::{Desktop, LEFT, SCREEN, TOP, User, at, focus, isolated};
+use support::wayland::{Desktop, LEFT, SCREEN, TOP, User, at, focus};
 use support::*;
 
 const ENTER: u32 = 28;

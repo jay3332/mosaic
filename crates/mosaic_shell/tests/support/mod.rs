@@ -76,6 +76,37 @@ impl Drop for Folder {
     }
 }
 
+/// A program with a folder as its home, and without anything of the desktop the tests run on.
+pub fn isolated(program: impl AsRef<std::ffi::OsStr>, folder: &Folder) -> Command {
+    let mut command = Command::new(program);
+    for (name, _) in std::env::vars_os() {
+        let text = name.to_string_lossy();
+        let groups = [
+            "XDG_",
+            "XCURSOR_",
+            "DBUS_",
+            "AT_SPI_",
+            "WAYLAND_",
+            "DISPLAY",
+            "XAUTHORITY",
+            "XMODIFIERS",
+            "DESKTOP_",
+            "LANGUAGE",
+            "FLATPAK_",
+        ];
+        if groups.iter().any(|g| text.starts_with(g)) {
+            command.env_remove(name);
+        }
+    }
+    command
+        .env("HOME", &folder.0)
+        .env("XDG_RUNTIME_DIR", &folder.0)
+        .env("SWAYSOCK", folder.join("sway.sock"))
+        .env("GSETTINGS_BACKEND", "memory")
+        .env("LC_ALL", "C.UTF-8");
+    command
+}
+
 /// A program that is stopped at the end.
 pub struct Running(pub Child);
 

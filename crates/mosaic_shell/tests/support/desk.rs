@@ -139,20 +139,11 @@ fn script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/desk.py")
 }
 
-/// Nothing of the desktop the tests run on is touched.
-fn isolated(program: impl AsRef<std::ffi::OsStr>, folder: &Folder, desktop: &str) -> Command {
-    let mut command = Command::new(program);
+/// A program of one of these desktops, with its settings in files of the folder.
+fn part_of(desktop: &str, program: impl AsRef<std::ffi::OsStr>, folder: &Folder) -> Command {
+    let mut command = isolated(program, folder);
     let bus = |name| format!("unix:path={}", folder.join(name).display());
-    for name in ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XMODIFIERS"]
-        .into_iter()
-        .chain(["AT_SPI_BUS_ADDRESS", "DESKTOP_STARTUP_ID", "LANGUAGE"])
-        .chain(["XDG_ACTIVATION_TOKEN", "XDG_SESSION_ID", "XDG_SEAT"])
-    {
-        command.env_remove(name);
-    }
     command
-        .env("HOME", &folder.0)
-        .env("XDG_RUNTIME_DIR", &folder.0)
         .env("XDG_CONFIG_HOME", folder.join("config"))
         .env("XDG_CACHE_HOME", folder.join("cache"))
         .env("XDG_DATA_HOME", folder.join("data"))
@@ -161,10 +152,8 @@ fn isolated(program: impl AsRef<std::ffi::OsStr>, folder: &Folder, desktop: &str
         .env("XDG_CURRENT_DESKTOP", desktop)
         .env("DBUS_SESSION_BUS_ADDRESS", bus("bus"))
         .env("DBUS_SYSTEM_BUS_ADDRESS", bus("system"))
-        .env("SWAYSOCK", folder.join("sway.sock"))
         // Settings in a file, so that a program hears when another one changes them.
-        .env("GSETTINGS_BACKEND", "keyfile")
-        .env("LC_ALL", "C.UTF-8");
+        .env("GSETTINGS_BACKEND", "keyfile");
     command
 }
 
@@ -203,9 +192,9 @@ impl Desk {
         let settings = format!("{settings}{more}");
         std::fs::write(folder.join("config/glib-2.0/settings/keyfile"), settings).unwrap();
         // Mutter knows a finger's place only as one in a recording of a display, and those go through PipeWire.
-        running.push(start(&folder, &mut isolated("pipewire", &folder, "GNOME")));
+        running.push(start(&folder, &mut part_of("GNOME", "pipewire", &folder)));
         until("PipeWire starts", || folder.join("pipewire-0").exists());
-        let mut command = isolated(shell, &folder, "GNOME");
+        let mut command = part_of("GNOME", shell, &folder);
         command.args(["--headless", "--wayland", "--wayland-display", SOCKET]);
         for _ in scales {
             command.arg(format!("--virtual-monitor={}x{}", SCREEN.0, SCREEN.1));
@@ -266,7 +255,7 @@ impl Desk {
             eprintln!("skipped: KWin {major}.{minor} takes no pictures without a graphics device");
             return None;
         }
-        let mut command = isolated(copy, &folder, "KDE");
+        let mut command = part_of("KDE", copy, &folder);
         if let Some(scale) = setup.x_scale {
             let settings = format!("[Xwayland]\nScale={scale}\n");
             std::fs::write(folder.join("config/kwinrc"), settings).unwrap();
@@ -322,7 +311,7 @@ impl Desk {
         scales: &[f64],
     ) -> Self {
         until("the desktop starts", || folder.join(SOCKET).exists());
-        let mut command = isolated(python, &folder, desktop);
+        let mut command = part_of(desktop, python, &folder);
         command
             .arg(script())
             .arg(desktop.to_lowercase())
@@ -347,7 +336,7 @@ impl Desk {
     }
 
     pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
-        let mut command = isolated(program, &self.folder, self.desktop);
+        let mut command = part_of(self.desktop, program, &self.folder);
         command.env("WAYLAND_DISPLAY", SOCKET);
         command
     }
@@ -698,7 +687,7 @@ fn sway(folder: &Folder, displays: usize) -> Running {
     }
     let file = folder.join("sway.conf");
     std::fs::write(&file, config).unwrap();
-    let mut command = isolated("sway", folder, "sway");
+    let mut command = part_of("sway", "sway", folder);
     command
         .arg("-c")
         .arg(file)
