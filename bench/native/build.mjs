@@ -74,9 +74,9 @@ function deliver(executable, program, to) {
 
 // ---- Languages
 
-function cargo(toolkit, { target = toolkit, features = [], env } = {}) {
+function cargo(toolkit, { features = [], env } = {}) {
   return (program, to) => {
-    const folder = join(work, target), chosen = features.length ? ['--no-default-features', '--features', features.join()] : [];
+    const folder = join(work, toolkit), chosen = features.length ? ['--no-default-features', '--features', features.join()] : [];
     run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', join(apps, toolkit, 'Cargo.toml'), '--target-dir', folder, '--bin', program, ...chosen], { cwd: join(apps, toolkit), env });
     deliver(join(folder, 'release', program), program, to);
   };
@@ -292,14 +292,16 @@ export const toolkits = {
 
 // The same toolkits in other ways that they offer. They are only measured if somebody names them.
 for (const level of ['speed', 'size']) toolkits[`mosaic-${level}`] = { ...mosaic(`Mosaic, for ${level}`, level), isVariant: true };
-// Slint with one renderer instead of two, in each style, and made for size instead of speed.
+// Slint with one renderer instead of two, in each style, only for X11, and made for size instead of speed.
 for (const renderer of ['femtovg', 'skia', 'skia-software', 'software']) {
   for (const style of ['fluent', 'material', 'cupertino', 'cosmic']) {
-    for (const small of [false, true]) {
-      const target = `slint-${renderer}${small ? '-small' : ''}`, env = { SLINT_STYLE: style, ...small ? { CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z' } : {} };
-      const name = `slint-${renderer}${style === 'fluent' ? '' : `-${style}`}${small ? '-small' : ''}`;
-      const title = `Slint, ${renderer}${style === 'fluent' ? '' : `, ${style}`}${small ? ', for size' : ''}`;
-      toolkits[name] = { ...toolkits.slint, title, build: cargo('slint', { target, features: [renderer], env }), isVariant: true };
+    for (const system of ['desktop', 'x11']) {
+      for (const level of ['', 's', 'z']) {
+        const ways = [renderer, style === 'fluent' ? '' : style, system === 'x11' ? 'x11' : '', level].filter(Boolean);
+        const title = `Slint, ${ways.join(', ')}`.replace(/, ([sz])$/, ', opt-level "$1"');
+        const env = { SLINT_STYLE: style, ...level ? { CARGO_PROFILE_RELEASE_OPT_LEVEL: level } : {} };
+        toolkits[['slint', ...ways].join('-')] = { ...toolkits.slint, title, build: cargo('slint', { features: [renderer, system], env }), isVariant: true };
+      }
     }
   }
 }

@@ -22,8 +22,8 @@ const help = `node run.mjs [options]
 
   --toolkits a,b    which to compare (default: all that this machine can build)
                     ${usual.join(', ')}
-                    or in other ways: ${others('mosaic')}, slint-<renderer>[-<style>][-small]
-                    with ${['femtovg', 'skia', 'skia-software', 'software'].join(', ')} and material, cupertino, cosmic
+                    or in other ways: ${others('mosaic')}, and slint-<renderer>[-<style>][-x11][-<opt-level>] with the renderers femtovg,
+                    skia, skia-software, software, the styles material, cupertino, cosmic, and the levels s, z
   --programs a,b    counter, todo, rows (default: all)
   --only a,b        size, check, start, idle, scroll, type (default: all). The last four together are called speed
   --samples n       rounds (default 5). In each, every program is started three times and measured once
