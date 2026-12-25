@@ -65,6 +65,8 @@ struct Loop<'t> {
 
 /// What callers have to know of a function with branches.
 struct Known<'t> {
+    /// The type of the result.
+    result: &'t str,
     /// The parameters that its conditions look at, by their number.
     asks: BTreeSet<usize>,
     /// Whether the result depends on a condition.
@@ -373,6 +375,7 @@ impl<'t> Reader<'t> {
         let mut places = BTreeSet::new();
         starts(steps, &[], &mut places);
         Known {
+            result: self.types["return"],
             asks: (0..params.len())
                 .filter(|k| asks.iter().any(|place| root(place) == params[*k]))
                 .collect(),
@@ -418,6 +421,7 @@ impl<'t> Reader<'t> {
                 sets.push(call);
                 all.insert(call);
                 steps.push(Step::New(root(call)));
+                self.types.insert(root(call), known.result);
             }
             let from = reads(call);
             let mut inner = Vec::new();
@@ -576,10 +580,11 @@ impl<'t> Reader<'t> {
     /// Whether a place is a single number.
     fn is_one(&self, place: &str) -> bool {
         let mut parts = place.split('.');
-        let first = parts.next().and_then(|name| self.types.get(name).copied());
-        let ty = parts.fold(first, |ty, member| {
-            self.structs.get(ty?)?.get(member).copied()
-        });
+        let mut ty = parts.next().and_then(|name| self.types.get(name).copied());
+        // What follows a point in a call is no member.
+        for member in parts.filter(|_| !place.contains('(')) {
+            ty = ty.and_then(|ty| self.structs.get(ty)?.get(member).copied());
+        }
         matches!(ty, Some("bool" | "int" | "uint" | "float"))
     }
 
@@ -787,6 +792,10 @@ int mo_add_int(RUN, int a, int b, uint site) {
         let up = "int up(bool d, int a) { if (d) { K return a + 1; } K return a; }";
         check_all(&format!(
             "{up}\nint f(bool d, int s, int y) {{ s = up(d, s); y = up(d, y); return s * y; }}"
+        ));
+        let turned = "Two turned(bool d, Two t) { if (d) { K t.a = t.b; t.b = 1; } return t; }";
+        check_all(&format!(
+            "{turned}\nTwo f(bool d, Two t) {{ t = turned(d, t); return t; }}"
         ));
         let up = up.replace(" K", "");
         check_all(&format!(
