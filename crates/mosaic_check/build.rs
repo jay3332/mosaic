@@ -1,9 +1,11 @@
-//! Writes the list of files of the standard library, which `src/project.rs` includes.
+//! Writes the list of files of the standard library, which `src/project.rs` includes, and which icons it uses itself, for
+//! `src/icons.rs`.
 //!
 //! `MOSAIC_STD_TEXT` makes the texts smaller, for a compiler that people load with a page. With `code` they have no comments,
 //! and with `names` the icons have no drawings either, which nobody misses until a program is shown. Everything that is left
 //! stays where it was, line by line, so messages are the same.
 
+use std::collections::HashSet;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
@@ -34,17 +36,27 @@ fn main() -> io::Result<()> {
         "/// Every file of the standard library, sorted: its path in `std`, such as `core/math.mos`, and its text.\n\
          static STD: &[(&str, &str)] = &[\n",
     );
+    let (mut icons, mut words) = (Vec::new(), HashSet::new());
     for (i, (path, place)) in files.iter_mut().enumerate() {
+        let text = fs::read_to_string(&*place)?;
         if !kept.is_empty() {
-            let text = smaller(&fs::read_to_string(&*place)?, kept == "names");
             *place = out.join(format!("{i}.mos"));
-            fs::write(&*place, text)?;
+            fs::write(&*place, smaller(&text, kept == "names"))?;
+        }
+        if path.starts_with("icons/") {
+            let names = text.lines().filter_map(|l| l.strip_prefix("  const "));
+            icons.extend(names.filter_map(|l| Some(l.split_once(':')?.0.to_owned())));
+        } else {
+            let is_other = |c: char| !c.is_alphanumeric() && c != '_';
+            words.extend(text.split(is_other).map(str::to_owned));
         }
         writeln!(list, "    ({path:?}, include_str!({place:?})),")
             .expect("a string takes everything");
     }
     list.push_str("];\n");
-    fs::write(out.join("std.rs"), list)
+    fs::write(out.join("std.rs"), list)?;
+    icons.retain(|name| words.contains(name));
+    fs::write(out.join("icons.rs"), format!("&{icons:?}"))
 }
 
 /// A text without the lines that are comments, and with `path: ""` in place of drawings if they go too.

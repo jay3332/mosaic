@@ -49,8 +49,7 @@ impl Checker<'_> {
     pub fn unused_declarations(&mut self) {
         // A name may well be used in what couldn't be understood, or isn't checked.
         let is_broken = |file| {
-            self.project
-                .parsed(file)
+            self.parsed(file)
                 .diagnostics
                 .iter()
                 .any(Diagnostic::is_error)
