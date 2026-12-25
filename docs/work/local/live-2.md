@@ -1,5 +1,5 @@
 # Agents see and use a program that is running, second part
-Status: stopped
+Status: handed over
 Updated: 2026-12-25 21:26 UTC
 Paths: as [`live`](live.md)
 
