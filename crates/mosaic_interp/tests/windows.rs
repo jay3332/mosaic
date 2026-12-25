@@ -282,6 +282,46 @@ fn a_terminal_has_only_the_first_window() {
     assert_eq!(shown.printed(), "first begins");
 }
 
+/// `window` means the window in which the code runs that calls it, also through a service. A service that calls by itself means the first one.
+#[test]
+fn a_window_closes_itself() {
+    let source = r#"
+service desk {
+  consume window
+  func leave() { window.set_title("Bye"); window.close() }
+  state asked = 0
+  func ask() { asked += 1 }
+  watch asked { window.set_title("Asked") }
+}
+app Two {
+  window First() { Part() }
+  window Second() { Part() }
+}
+component Part {
+  consume desk, window, clock
+  Column(gap: 0px) {
+    Box(width: 100px, height: 100px, on click => desk.leave())
+    Box(width: 100px, height: 100px, on click { await clock.sleep(1s); window.close() })
+    Box(width: 100px, height: 100px, on click => desk.ask())
+  }
+}
+"#;
+    let mut shown = Shown::new(source);
+    for window in [1, 0] {
+        shown.click(window, 50.0, 50.0);
+        let memory = common::memory(&mut shown.rt);
+        assert_eq!(std::mem::take(&mut memory.closed), [window]);
+        let titles = std::mem::take(&mut memory.titles);
+        assert_eq!(titles.last(), Some(&(window, "Bye".to_owned())));
+    }
+    shown.click(1, 50.0, 150.0);
+    shown.frame(1000.0);
+    assert_eq!(common::memory(&mut shown.rt).closed, [1]);
+    shown.click(1, 50.0, 250.0);
+    let titles = &common::memory(&mut shown.rt).titles;
+    assert_eq!(titles.last(), Some(&(0, "Asked".to_owned())));
+}
+
 #[test]
 fn the_look_can_change() {
     let source = r#"
