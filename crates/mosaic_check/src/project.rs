@@ -25,7 +25,7 @@ static PARSED_STD: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
 });
 
 /// A package: a folder with modules.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Package {
     /// The name in its `mosaic.toml`.
     pub name: String,
@@ -262,6 +262,24 @@ impl Project {
             entry.parsed = OnceLock::new();
             self.sources.update(file, text);
         }
+    }
+
+    /// Whether another project is the same, but for the text of one file.
+    pub fn is_same_but_for(&self, file: FileId, other: &Self) -> bool {
+        let is_same_text = |id: FileId| {
+            let (a, b) = (self.sources.file(id), other.sources.file(id));
+            Arc::ptr_eq(&a.text, &b.text) || a.text == b.text
+        };
+        let mut files = self.files.iter_enumerated();
+        self.files.len() == other.files.len()
+            && self.packages == other.packages
+            && files.all(|(ix, a)| {
+                let (id, b) = (FileId(ix.0), &other.files[ix]);
+                a.removed == b.removed
+                    && a.package == b.package
+                    && a.path == b.path
+                    && (id == file || is_same_text(id))
+            })
     }
 
     /// Takes a file out. Its id isn't used again, except by [`Self::set_file`], which puts it back.

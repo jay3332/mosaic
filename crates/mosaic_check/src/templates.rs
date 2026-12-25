@@ -433,9 +433,10 @@ impl<'a> Checker<'a> {
     /// Checks all templates, also those that nothing uses.
     pub fn template_bodies(&mut self) {
         for id in self.templates.infos.indices() {
-            let module = self.templates.infos[id].module;
+            let TemplateInfo { module, ast, .. } = self.templates.infos[id];
+            let is_looked_at = self.is_code_looked_at(module, Some(ast.name.span));
             let waits = self.is_known_right(module);
-            if self.is_looked_at(module) && !waits && !self.is_stopped() {
+            if is_looked_at && !waits && !self.is_stopped() {
                 self.template_says(id, None);
             }
         }
