@@ -68,8 +68,8 @@ pub const SYMBOLS: [&str; 41] = [
     "-", "*", "/", "%", "&", "|", "^", "${",
 ];
 
-const UNITS: [&str; 11] = [
-    "px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "kb", "mb",
+const UNITS: [&str; 13] = [
+    "px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "b", "kb", "mb", "gb",
 ];
 
 type Done = Result<(), Wrong>;
@@ -254,7 +254,8 @@ impl Lexer<'_> {
             self.push(Kind::Index, start..end);
             return Ok(());
         }
-        let has_base = matches!(self.text.get(start..start + 2), Some("0x" | "0b"));
+        // `0b` with nothing after it is zero bytes.
+        let has_base = self.sees("0x") || self.sees("0b") && self.word_end(start) > start + 2;
         let digits = if self.sees("0x") {
             self.digits(start + 2, |b| b.is_ascii_hexdigit())
         } else if has_base {

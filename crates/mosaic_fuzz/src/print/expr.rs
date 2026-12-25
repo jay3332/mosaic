@@ -94,7 +94,8 @@ pub fn literal(value: &Value) -> String {
             };
             format!("{}{unit}", short(*x))
         }
-        Value::Bytes(n) if n % 1000 == 0 && n.abs() < 1 << 53 => format!("{}kb", n / 1000),
+        Value::Bytes(n) if n % 1000 == 0 => format!("{}kb", n / 1000),
+        Value::Bytes(n) => format!("{n}b"),
         Value::Char(c) => char_literal(*c),
         Value::Str(s) => string_literal(s),
         Value::Color(c) => color_text(*c),
