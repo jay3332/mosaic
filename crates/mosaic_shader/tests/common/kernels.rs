@@ -6,7 +6,7 @@ use mosaic_base::Span;
 use mosaic_interp::Value;
 use mosaic_shader::{Kernel, MOST_CARD_ROUNDS, Stop};
 
-use super::{Case, End, Judge, Rng, find, interpreter, run, words};
+use super::{Case, End, Judge, Rng, find, interpreter, limited, run, words};
 
 /// What a kernel is given.
 pub enum Given<'a> {
@@ -132,7 +132,8 @@ pub fn every() -> Kernels {
         };
         let most = (1..=count).rev().find_map(made);
         let least = made(1).filter(|_| most.as_ref().is_some_and(|(_, lists)| *lists > 1));
-        for (kernel, lists) in most.into_iter().chain(least) {
+        for (mut kernel, lists) in most.into_iter().chain(least) {
+            kernel.cuda = limited(&kernel.cuda, case.most);
             let widths: Vec<_> = kernel.params[..lists].iter().map(|p| p.words()).collect();
             let split = widths.iter().sum();
             let same = &case.inputs[0][split..];
@@ -331,6 +332,7 @@ fn made(source: &str, tests: Vec<(&str, Vec<Arg>)>) -> Kernels {
                 kinds: Vec::new(),
                 expected: expected.collect(),
                 inputs: (0..count).map(|item| vec![item as u32]).collect(),
+                most: MOST_CARD_ROUNDS,
             },
             same,
             lists,
