@@ -357,6 +357,7 @@ impl Checker<'_> {
                     (self.funcs[*own].source, self.funcs[*wanted].source)
                     && own != wanted
                     && std::ptr::eq(a, b)
+                    && a.body.is_some()
                 {
                     copies.push((*wanted, *own));
                 }

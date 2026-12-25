@@ -728,6 +728,7 @@ func made() {
 >>   note: it leaves functions open, and `Saved` implements it
 >> call.not_callable 22:11 `log_of`: `log_of` is a service, so it can't be called
 >>   note: it leaves functions open, which an implementation has: `service MyLogOf for log_of { … }`
+
 ## a service behind functions and defaults that show themselves
 service store { state n: int; func save() }
 service Kept for store { state n = 1; func save() { } }
