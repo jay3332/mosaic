@@ -808,6 +808,8 @@ A file with no `app` runs its only exported component, or the one called `App`.
 **The last moment.** `on stop(problem) { … }` in an `app` runs once after the program has stopped, before the window closes, with all states as the stopped code left them:
 
 ```mosaic
+component Editor { "Dear diary" }
+
 app Journal {
   window Main { Editor() }
   on stop(problem) { storage.set("problem", "${problem.code} at ${problem.place}: ${problem.message}") }
