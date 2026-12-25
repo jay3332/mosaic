@@ -630,9 +630,11 @@ impl Wayland {
                 }
             }
             wl_keyboard::ON_ENTER => {
+                // Not every server says before that it has left another window.
+                self.keys_lost();
+                let Some(seat) = &mut self.seat else { return };
                 seat.serial = e.uint(0);
                 seat.focused = seat.serial;
-                seat.down.clear();
                 let window = self.windows.iter().find(|w| Some(w.surface) == e.object(1));
                 seat.focus = window.map(|w| w.id);
                 self.update_focus();

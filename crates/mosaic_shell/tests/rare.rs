@@ -85,3 +85,18 @@ fn another_seat_takes_the_place_of_the_first() {
     server.press(keyboard, A, true, 0);
     probe.wait_for(&["physical: KeyA", "pressed: true"]);
 }
+
+/// Nobody has said that the keyboard has left the first window.
+#[test]
+fn a_held_key_ends_with_its_window() {
+    let _alone = alone();
+    let server = Server::start("rare-enter");
+    let mut probe = server.probe(&[]);
+    let keyboard = server.keyboard_enters();
+    server.press(keyboard, A, true, 0);
+    probe.wait_for(&["physical: KeyA", "repeat: true"]);
+    server.keyboard_enters();
+    std::thread::sleep(Duration::from_millis(100));
+    probe.forget();
+    assert_eq!(probe.wait(&["KeyA"], Duration::from_millis(500)), None);
+}
