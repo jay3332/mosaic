@@ -1,6 +1,6 @@
 # Pieces of kernels that are short enough for the screen
 Status: ready
-Updated: 2026-12-25 14:20 UTC
+Updated: 2026-12-25 14:23 UTC
 Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 
 ## Done
@@ -13,7 +13,7 @@ Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 5. **A number for all items that has grown** (`51a43957c`), such as a count of rounds, makes the first pieces shorter by as much. Without this, a list with a thousand times as many rounds got one piece of 480 ms in the test.
 6. **Small lists that are only on the card are computed there** (`321865483`), because bringing them here takes longer than the work. For 100,000 additions the choice took 9 to 11 times as long as the best one before, and takes 0.8 to 1.0 times now.
 7. **A result is copied once instead of twice** (`b4a398eed`).
-8. `speed poll` (`61147d823`, `23b8f96a3`, `96cfd2e7a`) shows how long a whole job takes, and the same with a driver that seems to have no clock. It also counted the time in which the processor sends the list as work of the card: the 28 ms in the README and the 67 ms in the task were mostly that.
+8. `speed poll` (`61147d823`, `23b8f96a3`, `96cfd2e7a`) shows how long a whole job takes, and the same with a driver that seems to have no clock. It also counted the time in which the processor sends the list as work of the card. The 28 ms in the README and the 67 ms in the task contain that: the card worked for 20 ms in each call.
 
 ## Numbers
 `cargo run --release -p mosaic_compute --example speed poll`: 12 million items with 10,000 rounds each, 29 ms of work for the card. OpenGL ES, RTX PRO 6000 Blackwell Max-Q, driver 580.159.04. Three runs of each program in turns, 12 threads for them alone. The program from before has the same example. A call of `poll` gives the card two pieces.
@@ -32,6 +32,16 @@ Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 So the longest piece takes 6.0 ms instead of 10. Before, only the limit of 4 million items kept it at that: with items that are ten times as expensive it would be 100 ms. A program that asks every 16 ms gets 12 ms of work done at each look, and that is why its job takes 1.8 times as long as before.
 
 These runs are of `321865483`. The last state was measured again when other programs used the card as well and made it slower (mostly 3.4 to 4.1 ns for each item instead of 2.4). The longest call then mostly took 12.0 to 12.8 ms, and with the program from before 33 to 40. With both programs, some calls took 52 to 158 ms, also for a kernel that needs 0.03 ms: something else had the card then.
+
+**All kernels**: `speed` with the program from before and with `51a43957c`, one right after the other, 6 threads for each alone. New divided by old, in the middle:
+
+| Items | Sent, computed and read | Of that, reading | Stays on the card | Where the crate wants, list on the card |
+| --- | ---: | ---: | ---: | ---: |
+| Up to 10,000 | 1.10 | 1.07 | 1.14 | 0.81 |
+| 20,000 to 500,000 | 0.89 | 0.70 | 1.18 | 1.14 |
+| From a million | 0.67 | 0.54 | 1.09 | 1.06 |
+
+So a short list needs more time on the card than before: 3 to 4 µs more of 20 if it stays there, and 5 more of 47 with sending and reading. Only a part of that is known (below). The worst choice for lists that are only on the card went from 18.0 times the best to 1.1. For lists that are here it is the same as before: 3.5 times (`rounds` with 1,000 items, 0.19 ms on the processor and 0.05 on the card), because work of less than 0.2 ms stays on the processor.
 
 What the marks cost: middles of 150 runs of 1,000 items in turns with and without a clock, 23.6 and 22.1 µs if the list is there and stays, 50.9 and 49.2 µs with sending and reading.
 
@@ -56,7 +66,7 @@ The new tests have a pretended card, whose answers come late and in groups, and 
 4. **Without a clock, the first job of a kernel** takes 0.2 s if a program asks every 16 ms, and 0.9 s in a simulation if it asks every 33 ms. The next ones don't.
 5. **Without a clock, a million items that are sent and read** took 5.0 to 5.6 ms, and 0.72 to 0.74 with one, in a loop that takes both in turns. Lists of 100,000 take the same time with both. Whether that is the clock or only the order isn't known. To see it: `speed` with two `Compute` in one loop, one from `connect_with(gpu, false)`, and then in the other order.
 6. **Expensive items while others use the card.** 12 million items with 20,000 rounds of `y = (y * 31 + i) % 1_000_003` took 0.32 to 0.49 s, and 0.30 to 0.38 without a clock. In another run, when something else used the card, it was 0.38 to 1.27 s, and 0.32 to 0.66 without a clock. Probably that is because the times of the clock contain what others do, and pieces get smaller from it. The longest call with a clock took 12.7 to 16.5 ms, and once 60.8. Without a clock it took 26 to 32 ms, and 45 to 67 ms if the program asks every 16 ms.
-7. **Short lists that go to the card although the processor is faster.** What the processor needs for an item is only learned from pieces of more than 30 µs (`compute_here`). If something else had the thread at the first piece, the value is too high, lists go to the card, and nothing corrects it. That is what the code says, and it was so before these changes. In two runs of `speed` while others used threads and card, it was `add` with 10,000 to 100,000 items and `rounds` with 100 and 200 (up to 4.9 times as long as the best), and then `hash` with 1,000 to 5,000 (up to 6.1 times), which is some 50 µs for each list. In four calm runs of `321865483` no list that is here took more than 2.44 times the best. The last state has no calm run of the whole table: `calm target/release/examples/speed`.
+7. **Short lists that go to the card although the processor is faster.** What the processor needs for an item is only learned from pieces of more than 30 µs (`compute_here`). If something else had the thread at the first piece, the value is too high, lists go to the card, and nothing corrects it. That is what the code says, and it was so before these changes. In two runs of `speed` while others used threads and card, it was `add` with 10,000 to 100,000 items and `rounds` with 100 and 200 (up to 4.9 times as long as the best), and then `hash` with 1,000 to 5,000 (up to 6.1 times), which is some 50 µs for each list. In calm runs it didn't happen. This goes on in `local/nvidia-choice`.
 8. Not tried: cards of other makers, a driver that really has no clock, OpenGL ES through ANGLE, browsers other than Chrome.
 9. The tables in the README are from before these changes, except for the numbers in the text that changed. The numbers of the card for small lists should be about 1.5 µs higher now.
 
