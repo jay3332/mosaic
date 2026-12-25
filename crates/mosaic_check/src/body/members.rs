@@ -361,7 +361,10 @@ impl<'a> Body<'_, 'a> {
                 // An instance follows the cells of a service like its own.
                 let kind = match self.comp() {
                     Some(comp) => ExprKind::Cell(self.c.service_cell(comp, id, cell)),
-                    None => ExprKind::ServiceCell(id, cell),
+                    None => {
+                        self.c.uses_service(id);
+                        ExprKind::ServiceCell(id, cell)
+                    }
                 };
                 Target::Value(Expr::new(kind, ty, name.span))
             }

@@ -1,7 +1,7 @@
 # The fourth part of the library
 
 Status: working
-Updated: 2026-12-25 14:50 UTC
+Updated: 2026-12-25 18:40 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -29,19 +29,30 @@ The five large parts are joined too. What each one decides, and why, is in [the 
 
 - **Whoever listens makes a list pressable.** In `RowList`, `TileList` and `Table`, `selectable` is a `bool?` now, and without it `select != none` decides, as the board says. `selectable: false` still turns it off. `Steps` had the same trap and does the same. The examples and the skill no longer write `selectable: true`. A component that only hands the event on, with `on select(e) => open(e.id)`, passes on whether somebody listens, which made `EventTable` of the port of Uptime Kuma simpler.
 
+- **Views that cover several columns.** With `columns: .fit(…)` and `.fill(…)` nobody knows how many columns there are, so a view covers one or `.all`, as the board decided. Any other number that is written there is the mistake `layout.column_span`, with the way out in the message.
+- **An app that has routes and no `window` runs again.** `mosaic run`, `test` and `render` stopped such an app at its start since today, on the shared branch too: they check only as much of the library as a program uses, and what only the app itself uses didn't count. The same happened to a service that only `on stop(…)` uses, which is how a program saves something after a mistake. Corrected in `crates/mosaic_check/src/used.rs`, with the test `what_only_an_app_uses_has_its_code`.
+
 `MOS_INTERFACE` is 18 on this branch, as the board says. The shared branch has 17.
 
 ## To go on
 
-- The site's pictures with charts, once this is joined.
+The sixth machine is switched off, so whoever reads this goes on:
+
+1. **The pictures of the site** with charts, once this is joined: the colors of charts are others. `site/shots/README.md` says how; `site/shots/paint.py` paints them, and `site/shots/tokens.json` is written again with them.
+2. **An argument that is the same constant in every call** goes into the function (question 11, the board says yes). Nothing of it is written yet. What I would do: a file of its own, `crates/mosaic_ir/src/opt/same_arguments.rs`, called in the rounds of `opt.rs` before constants are folded, for a release only. Collect for each `FuncId` its calls and whether it is used as a value. If every call has the same constant for a parameter, put it there as a `let` of that name and take the parameter and the arguments away. Leave alone what the program exports (`MonoOptions::exported`), what implements a service or a trait, and what a view or a handler is given as a value. `mosaic-fuzz run` has to agree, and all examples are measured before and after, for the web and natively.
 
 ## How it was tested
 
-The four large parts, joined, haven't been through all tests yet. In a real browser, with the compiler of this branch: `.arrow_back` and `.chevron_forward` turn from right to left while `.arrow_left` stays, also in an `IconButton` and a `Button`; a grid with `.fill(min: 120px, most: 3)` has three columns and a view across the whole line; and the entries of a menu that can be checked are `menuitemcheckbox` with the right `aria-checked`.
+**On GitHub, all jobs of `Whole`** ([51826534758](https://github.com/jay3332/mosaic/actions/runs/51826534758)) at `ea445a28d`, with the shared branch of 17:42 in it, compared with that branch itself ([51823602025](https://github.com/jay3332/mosaic/actions/runs/51823602025)). `Interpreter and scene`, `Tools`, `Terminal`, `Editor server`, `Random programs` and `Programs, guide and skills` pass whole. Two failures were ours, and are corrected:
 
-The part for the engine, with the shared branch of 10:25 taken in: eleven of the twelve jobs of `Whole` ran ([51771029502](https://github.com/jay3332/mosaic/actions/runs/51771029502)). Compared with the shared branch itself ([51768051227](https://github.com/jay3332/mosaic/actions/runs/51768051227)), nothing new fails, and two tests of `Native`, `blocks_of_the_examples` and `library`, pass again. 24 others fail in both. The prover was stopped before it had finished, so that others get the machines.
+- `files_of_the_package` in `Web`: two tests built into one folder at the same time.
+- A case of `golden` in `Checker`, about `std.icons.all`, expected old words.
 
-Somebody who hadn't written the part for the engine read it, and found ten mistakes. Eight are corrected, with tests for the four that mattered: icons that follow the line never turned in a real page, because the rules for right to left were only written for programs with a context `direction`, which only tests have; an icon that differs from the one before only in following the line kept the old answer; a list went on saying that several can be chosen when that was over; and it counted checkboxes and the entries of inner lists. The other two are under *Findings*.
+The others fail on the shared branch in the same way: 20 previews that find no file in `/tmp`, `gallery::marked_things` in `Command`, `problems_are_told_in_these_words` in `Prover`, `rules_between_the_parts` in `Web`, and two cases of `golden`. Of `Native`, all tests that ran passed there and here, but one is left out, which counts as a failure: `with_a_graphics_processor` has no library. The board says that some of these are corrected since.
+
+**After that run** came the shared branch of 18:32, the two corrections, the rule for `column_span`, and apps without a window. LATER
+
+**Before**, in two other runs of `Whole` with all jobs ([51805598867](https://github.com/jay3332/mosaic/actions/runs/51805598867), [51812570668](https://github.com/jay3332/mosaic/actions/runs/51812570668)), and for each large part in one of its own. A second person read each part after it was built, and found mistakes in all of them. The worst, all corrected, with tests: icons that follow the line never turned in a real page; children of a grid lost their rules when its columns came from a theme; a change of `storage` that waited was lost when there was no room for a newer one; and with several windows in a test, one that wasn't in front lost its motion.
 
 ## Questions
 
@@ -67,7 +78,7 @@ New ones, from the services. Each has an answer in the branch, and only a no nee
 - For the cloud: `whole.yml` runs the tests of `mosaic_scene` with the feature `accesskit` now, in a commit of its own. Without it, all of `crates/mosaic_scene/src/tests/kit.rs` was left out, and it could stop compiling without anybody seeing it.
 - For the owner of `mosaic_fuzz`: `mosaic-fuzz run ui` finds a right program that gets the warning `event.unheard`, with the seed 900463.
 - Whoever calls `Project::add_asset` gives it the content of the file as well now.
-- For the site: pictures with charts have to be painted again once this is joined, because the colors are others. The sixth machine does it.
+- For the site: pictures with charts have to be painted again once this is joined, because the colors are others. See *To go on*.
 
 ## Findings
 
