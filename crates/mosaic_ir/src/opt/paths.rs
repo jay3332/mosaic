@@ -69,8 +69,12 @@ pub enum What {
     Other,
     /// It has a mistake, or a file isn't there, which is reported elsewhere.
     Wrong,
-    /// It is too much work, or something in it can't be evaluated here.
+    /// It is too much work.
     Work,
+    /// It depends on the language of whoever uses the program.
+    Language,
+    /// Something in a function that it calls can't be evaluated here, such as a token.
+    Inside,
 }
 
 /// Opens everything that the program can open with a path that is computed, and gives what isn't known. `effects` are those of the program.

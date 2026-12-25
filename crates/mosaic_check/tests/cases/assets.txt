@@ -204,3 +204,23 @@ One.
 >>   8:11 `photo(name)`: it goes to `photo` here
 >>   1:43 `asset("photos/$name")`: the file is opened here
 >>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
+
+## a path that depends on the language
+// file: main.mos
+const day = Date(year: 2026, month: 12, day: 25)
+const label = 1000.text()
+const a = asset.text("texts/${1000.text()}.md")
+const b = asset.text("texts/${day.text(.long)}.md")
+const c = asset.text("texts/$label.md")
+func gap() -> string = "${space.sm}"
+component Page { Column { Text(asset.text("texts/${gap()}.md")); Text(asset.text("texts/${space.md}.md")) } }
+>> asset.constant 3:11 `asset.text("texts/${1000.text()}.md")`: this path is only known when the program runs: it depends on the language
+>>   note: a text for people, such as `n.text()`, is in the language of whoever reads it; in a path, `"$n"` is the same everywhere
+>> asset.constant 4:11 `asset.text("texts/${day.text(.long)}.md")`: this path is only known when the program runs: it depends on the language
+>>   note: a text for people, such as `n.text()`, is in the language of whoever reads it; in a path, `"$n"` is the same everywhere
+>> asset.constant 5:11 `asset.text("texts/$label.md")`: this path can't be computed while the program is built: the constant `label` is too much work, or depends on the language
+>>   note: a constant with nothing but the names is little work; keep it apart from what is made of the files
+>> asset.constant 7:32 `asset.text("texts/${gap()}.md")`: this path is only known when the program runs
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.text(name)))`
+>> asset.constant 7:97 `md`: this path is only known when the program runs
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.text(name)))`

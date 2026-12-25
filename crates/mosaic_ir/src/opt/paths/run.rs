@@ -336,13 +336,22 @@ impl Run<'_, '_> {
             },
             |eval| eval.run(code, &mut locals.clone()),
         );
-        let is_missing = eval.is_missing;
+        let (is_missing, asks_language) = (eval.is_missing, eval.asks_language);
+        // Where something is skipped, more work can be enough.
+        let is_much = spare > 0 || eval.rounds == 0;
         let skipped = eval.skip.map_or(0, |skip| spare - skip.spare());
         self.left.work = self.left.work.saturating_sub(most - eval.rounds + skipped);
         match result {
             Ok(value) => Ok(Some(value)),
             Err(Stop::Unknown) if is_missing => Err((piece.e.span, What::Wrong)),
-            Err(Stop::Unknown) => Err((piece.e.span, What::Work)),
+            Err(Stop::Unknown) => {
+                let what = match (is_much, asks_language) {
+                    (true, _) => What::Work,
+                    (false, true) => What::Language,
+                    (false, false) => What::Inside,
+                };
+                Err((piece.e.span, what))
+            }
             Err(_) => Ok(None),
         }
     }

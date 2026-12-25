@@ -70,6 +70,8 @@ pub(super) struct Eval<'a> {
     pub running: Vec<Span>,
     /// A file couldn't be opened.
     pub is_missing: bool,
+    /// The language that is read was asked for, and isn't known.
+    pub asks_language: bool,
     /// What can be skipped, if only the files are wanted.
     pub skip: Option<Skip<'a>>,
     /// Where a pattern puts what it binds to cells. Without this, one that does isn't evaluated.
@@ -125,6 +127,7 @@ impl<'a> Eval<'a> {
             files: None,
             running: Vec::new(),
             is_missing: false,
+            asks_language: false,
             skip: None,
             bound: None,
             fuel,
@@ -202,8 +205,9 @@ impl<'a> Eval<'a> {
     /// Counts what a function of the library does with each of so many items.
     pub fn go_through(&mut self, items: usize) -> Result<()> {
         // A round of a loop takes much longer than copying an item.
-        let rounds = self.rounds.checked_sub(items as u64 / 4);
-        self.rounds = rounds.ok_or(Stop::Unknown)?;
+        let left = self.rounds.checked_sub(items as u64 / 4);
+        self.rounds = left.unwrap_or_default();
+        left.ok_or(Stop::Unknown)?;
         self.work(items)
     }
 
@@ -276,7 +280,11 @@ impl<'a> Eval<'a> {
                         self.json(func.locals.raw[0].ty, value, *pretty)
                     }
                     ("json.decode", [Value::Str(text)]) => self.read_json(func.ret, text),
-                    (name, _) => intrinsic::call(self, name, args, ret),
+                    (name, _) => {
+                        let result = intrinsic::call(self, name, args, ret);
+                        self.asks_language |= result.is_err() && name == crate::locale::CURRENT;
+                        result
+                    }
                 };
                 self.explain(name.as_str(), result)
             }
