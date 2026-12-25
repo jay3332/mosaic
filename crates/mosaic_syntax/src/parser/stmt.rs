@@ -569,7 +569,7 @@ impl Parser<'_> {
         let word = self.tok.kind.describe();
         let mut mutable = self.at(T::Var);
         self.bump();
-        if self.at(T::Ident) && self.word() == "mut" && self.nth(1) != T::Eq {
+        if self.at(T::Ident) && self.word() == "mut" && !matches!(self.nth(1), T::Eq | T::Colon) {
             self.let_mut(start);
             mutable = true;
         }
