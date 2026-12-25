@@ -606,11 +606,8 @@ impl Parser<'_> {
         );
         self.bump();
         self.bump();
-        let right = self.beside(|p| p.expr_after("`=`"));
-        let value = Expr {
-            span: left.span.to(right.span),
-            kind: ExprKind::Binary(op, Box::new(left.clone()), Box::new(right)),
-        };
+        // Not `left ?? value`: with a copy of the target in it, the tree would double with each level of nesting.
+        let value = self.beside(|p| p.expr_after("`=`"));
         Stmt {
             span: self.span_from(start),
             kind: StmtKind::Assign {

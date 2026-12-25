@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use common::{Random, check_invariants, parse_text, thread_time};
 use mosaic_base::FileId;
+use mosaic_syntax::tree::Tree;
 use mosaic_syntax::{MAX_DEPTH, parse_expr, parse_type};
 
 /// Pieces that put something inside something else, or could be read that way.
@@ -412,4 +413,101 @@ fn the_limit() {
         .map(|d| d.code)
         .collect();
     assert_eq!(codes, ["syntax.too_deep", "syntax.same_line"]);
+}
+
+/// Things around something else, with what comes after it.
+const AROUND: &[(&str, &str)] = &[
+    ("(", ") + 1"),
+    ("[", "][0]"),
+    ("{ a: ", " }.b"),
+    ("a[() => { ", " }] ??= 1"),
+    ("a[() => { ", " }] ||= 1"),
+    ("a[() => { ", " }] <<= 1"),
+    ("a[() => { ", " }] += 1"),
+    ("a[() => { ", " }]++"),
+    ("a[() => { ", " }] = b = 1"),
+    ("a[() => { ", " }] := 1"),
+    ("a[() => { ", " }]: int = 1"),
+    ("f(() => { ", " }) { b }"),
+    ("f(() => { ", " }) { x in b }"),
+    ("f(() => { ", " }) ?? return 1"),
+    ("f { x in ", " }"),
+    ("f { x in ", " } { x in b }"),
+    ("let a = f { x in ", " } ?? return 1"),
+    ("Some(() => { ", " })"),
+    ("(() => { ", " }).await"),
+    ("(() => { ", " }) ** 2"),
+    ("(() => { ", " })!.b"),
+    ("(() => { ", " }) ? 1 : 2"),
+    ("a ? (() => { ", " }) : 2"),
+    ("a ? 1 : (() => { ", " })"),
+    ("throw () => { ", " }"),
+    ("guard (() => { ", " }) else { b }"),
+    ("if (() => { ", " }) { b }"),
+    ("if a { ", " } else { b }"),
+    ("if a { b } elif (() => { ", " }) { b }"),
+    ("while (() => { ", " }) { b }"),
+    ("for x in range(() => { ", " }, 2) { b }"),
+    ("for x in enumerate(() => { ", " }) { b }"),
+    ("for (let i = (() => { ", " }); i < 1; i++) { b }"),
+    ("for (x of (() => { ", " })) { b }"),
+    ("match (() => { ", " }) { case a: b; c }"),
+    ("match a { case b: ", "; c }"),
+    ("match a { b => { ", " } default: c }"),
+    ("[(() => { ", " }) for x in a]"),
+    ("[b for x in (() => { ", " })]"),
+    ("func f(a: int) { ", " }"),
+    ("function f(a) { ", " }"),
+    ("func(x) { ", " }"),
+    ("|x| { ", " }"),
+    ("lambda x: (() => { ", " })"),
+    ("A(b) { c: () => { ", " } }"),
+    ("A { b: () => { ", " }, d }"),
+    ("A { on click => { ", " }, d }"),
+    ("A { set b = () => { ", " } }"),
+    ("try { ", " } catch (e) { b }"),
+    ("\"${(() => { ", " })}\""),
+    ("f\"{(() => { ", " })}\""),
+    ("<A b={() => { ", " }}/>"),
+    ("{a && <A>{() => { ", " }}</A>}"),
+    ("return (() => { ", " })"),
+    ("_ = (() => { ", " })"),
+    ("provide a = 1, b = (() => { ", " }) { c }"),
+    ("render (() => { ", " }) with { }"),
+];
+
+/// How many nodes a tree has.
+fn size(tree: &Tree) -> usize {
+    1 + tree.children.iter().map(size).sum::<usize>()
+}
+
+/// Nothing is in the tree twice, which would double it with every level.
+#[test]
+fn trees_grow_with_their_source() {
+    let mut grown = Vec::new();
+    for (open, close) in AROUND {
+        let measure = |levels: usize| {
+            let text = format!(
+                "func f() {{\n{}a{}\n}}",
+                open.repeat(levels),
+                close.repeat(levels)
+            );
+            let parsed = parse_text(&text);
+            if let Err(problem) = check_invariants(&text, &parsed) {
+                panic!("{text}: {problem}");
+            }
+            size(&Tree::from(&parsed.module))
+        };
+        let few = measure(6);
+        let more = measure(12);
+        if more > few * 3 {
+            grown.push(format!("{open}…{close}: {few}, then {more}"));
+            continue;
+        }
+        let many = measure(48);
+        if many > few * 12 {
+            grown.push(format!("{open}…{close}: {few}, then {many}"));
+        }
+    }
+    assert!(grown.is_empty(), "{}", grown.join("\n"));
 }
