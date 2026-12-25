@@ -1,10 +1,11 @@
 //! What an app uses. What only tests, explorations and nobody use isn't for people.
 
-use mosaic_base::{BitSet, Idx};
+use mosaic_base::{BitSet, Idx, Span};
 use mosaic_ir::visit::Visitor;
 use mosaic_ir::{CompId, ContextId, FuncId, GlobalId, Program, ServiceId, Spec, TraitId, TyId};
 
 use super::Notes;
+use crate::project::Project;
 
 /// The parts of a program that its app uses.
 #[derive(Default)]
@@ -17,8 +18,6 @@ pub(super) struct Reached {
     traits: BitSet,
     /// Found, but not looked at yet.
     todo: Vec<Todo>,
-    /// There is no app: other packages can use everything.
-    is_all: bool,
 }
 
 enum Todo {
@@ -31,21 +30,21 @@ enum Todo {
 }
 
 impl Reached {
-    pub fn new(program: &Program, notes: &Notes) -> Reached {
+    pub fn new(program: &Program, notes: &Notes, project: &Project) -> Reached {
         let mut reached = Reached::default();
-        let Some(app) = &program.app else {
-            reached.is_all = true;
-            return reached;
-        };
-        for window in &app.windows {
-            reached.comp_id(&window.comp, None);
-        }
-        for (_, comp) in &app.routes {
-            reached.comp_id(comp, None);
-        }
-        for (service, provided) in &app.provides {
-            reached.service_id(service);
-            reached.provided(provided);
+        if let Some(app) = &program.app {
+            for window in &app.windows {
+                reached.comp_id(&window.comp, None);
+            }
+            for (_, comp) in &app.routes {
+                reached.comp_id(comp, None);
+            }
+            for (service, provided) in &app.provides {
+                reached.service_id(service);
+                reached.provided(provided);
+            }
+        } else {
+            reached.all_of(program, project);
         }
         for title in &notes.titles {
             reached.code(&title.code);
@@ -73,20 +72,45 @@ impl Reached {
         reached
     }
 
+    /// Without an app, other packages can use everything. Of the library, only what the program uses is in it.
+    fn all_of(&mut self, program: &Program, project: &Project) {
+        let is_own = |span: Span| !project.is_std(span.file);
+        for (id, func) in program.funcs.iter_enumerated() {
+            if is_own(func.span) {
+                self.func_id(&id, None);
+            }
+        }
+        for (id, comp) in program.comps.iter_enumerated() {
+            if is_own(comp.span) {
+                self.comp_id(&id, None);
+            }
+        }
+        for (id, global) in program.globals.iter_enumerated() {
+            if is_own(global.span) {
+                self.global_id(&id);
+            }
+        }
+        for (id, context) in program.contexts.iter_enumerated() {
+            if is_own(context.span) {
+                self.context_id(&id);
+            }
+        }
+    }
+
     pub fn has_func(&self, id: FuncId) -> bool {
-        self.is_all || self.funcs.contains(id.index())
+        self.funcs.contains(id.index())
     }
 
     pub fn has_comp(&self, id: CompId) -> bool {
-        self.is_all || self.comps.contains(id.index())
+        self.comps.contains(id.index())
     }
 
     pub fn has_global(&self, id: GlobalId) -> bool {
-        self.is_all || self.globals.contains(id.index())
+        self.globals.contains(id.index())
     }
 
     pub fn has_context(&self, id: ContextId) -> bool {
-        self.is_all || self.contexts.contains(id.index())
+        self.contexts.contains(id.index())
     }
 }
 
