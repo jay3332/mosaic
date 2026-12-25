@@ -190,3 +190,30 @@ export function memory(pid) {
   }
   return sum / 1024
 }
+
+/** The processor time that a program with all its processes has used until now, in ms. */
+function work(pid) {
+  let sum = 0
+  for (const one of family(pid)) {
+    try {
+      const stat = readFileSync(`/proc/${one}/stat`, 'utf8')
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+      sum += (Number(fields[11]) + Number(fields[12])) * 10
+    } catch {}
+  }
+  return sum
+}
+
+/** Waits until a program has had nothing to do for a while, so that what comes next doesn't wait for what was before. */
+export async function idle(pid, ms = 1000) {
+  const step = 100
+  const end = now() + 60_000
+  let still = 0
+  for (let last = work(pid); still < ms && now() < end; ) {
+    await new Promise((resolve) => setTimeout(resolve, step))
+    const next = work(pid)
+    // Less than a tenth of a processor is what looking for changes takes, or a caret that blinks.
+    still = next - last <= step / 10 ? still + step : 0
+    last = next
+  }
+}

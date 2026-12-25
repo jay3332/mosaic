@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Client, now } from './lib/client.mjs'
-import { memory, Screen } from './lib/screen.mjs'
+import { idle, memory, Screen } from './lib/screen.mjs'
 import { builds } from './lib/builds.mjs'
 import { compare, shuffled } from './lib/numbers.mjs'
 
@@ -29,7 +29,6 @@ if (!folder) {
 }
 const base = resolve(folder)
 const plan = JSON.parse(readFileSync(join(base, 'plan.json'), 'utf8'))
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const programs = {
   mosaic: process.env.MOSAIC ?? 'mosaic',
@@ -74,19 +73,21 @@ async function preview(tool, put, isTrial) {
     put('start to the window', start.first)
     put('start to the picture', start.complete)
     if (pictures && isTrial) screen.save(join(pictures, `${tool.name}-${plan.count}.ppm`))
-    const first = Buffer.from(screen.last)
-    await wait(2000)
+    const first = screen.last
+    await idle(child.pid)
     put('memory after the start', memory(child.pid))
     for (const [what, { file, from, to }] of [['a component at the end', steps.end], ['the one that others use', steps.common]]) {
       const text = texts.get(file)
       const there = await screen.watch(save(join(at, file), text.replace(from, to)), child)
       if (pictures && isTrial) screen.save(join(pictures, `${tool.name}-${plan.count}-${what.split(' ').at(-1)}.ppm`))
+      await idle(child.pid)
       const back = await screen.watch(save(join(at, file), text), child)
       put(`saved to the picture, ${what}`, there.complete)
       put(`saved to the picture, ${what}`, back.complete)
       put(`pixels that change, ${what}`, there.changed)
       const wrong = screen.difference(first, screen.last)
       if (wrong) throw new Error(`${wrong} pixels are different after the change was taken back`)
+      await idle(child.pid)
     }
     put('memory after four changes', memory(child.pid))
   } catch (e) {
@@ -105,9 +106,6 @@ async function preview(tool, put, isTrial) {
 }
 
 const has = (problems, says) => problems.some(({ message, severity }) => (severity ?? 1) === 1 && message.includes(says))
-/** How long a server has nothing to do before the next question, so that no question waits for the one before. */
-const pause = 700
-
 async function editor(tool, put) {
   const steps = plan[tool.at]
   const at = join(base, steps.folder)
@@ -116,6 +114,7 @@ async function editor(tool, put) {
   // Someone made a mistake in a file that nobody opens here.
   writeFileSync(join(at, hidden.file), hiding.replace(hidden.from, hidden.to))
   const client = new Client(tool.command, at)
+  const rest = () => idle(client.process.pid, 500)
   try {
     const wrong = client.heard((uri, problems) => uri === client.uri(hidden.file) && has(problems, hidden.says)).then((at) => at - client.began, () => null)
     await client.begin()
@@ -128,14 +127,14 @@ async function editor(tool, put) {
         put('opened to the first definition', at - client.began)
         break
       }
-      await wait(5)
+      await new Promise((resolve) => setTimeout(resolve, 5))
     }
     const known = await wrong
     if (known === null) put('mistakes in files that nobody opened', 'not said')
     else put('opened to all mistakes of the project', known)
     writeFileSync(join(at, hidden.file), hiding)
     client.tell('workspace/didChangeWatchedFiles', { changes: [{ uri: client.uri(hidden.file), type: 2 }] })
-    await wait(2 * pause)
+    await rest()
 
     const began = now()
     const again = await client.ask('textDocument/definition', client.at(definition.file, definition.text, definition.skip))
@@ -147,13 +146,13 @@ async function editor(tool, put) {
       ['in a file that uses the changed one', elsewhere],
     ]) {
       if (!client.texts.has(file)) client.open(file, steps.language)
-      await wait(pause)
+      await rest()
       const is_there = client.heard((uri, problems) => uri === client.uri(other) && has(problems, says), 30_000).catch(() => null)
       const pressed = now()
       client.change(file, from, to)
       const said = await is_there
       put(`a key to its problem, ${what}`, said === null ? 'not said' : said - pressed)
-      await wait(pause)
+      await rest()
       const is_gone = client.heard((uri, problems) => uri === client.uri(other) && !has(problems, says), 30_000).catch(() => null)
       const corrected = now()
       client.change(file, to, from)
@@ -161,11 +160,11 @@ async function editor(tool, put) {
         const gone = await is_gone
         put(`a key until the problem is gone, ${what}`, gone === null ? 'not said' : gone - corrected)
       }
-      await wait(pause)
+      await rest()
     }
 
     client.open(complete.file, steps.language)
-    await wait(pause)
+    await rest()
     const typed = now()
     client.change(complete.file, complete.from, complete.to)
     const { result: list, at: listed } = await client.ask('textDocument/completion', { ...client.at(complete.file, complete.to, complete.skip), context: { triggerKind: 2, triggerCharacter: '.' } })
@@ -174,17 +173,17 @@ async function editor(tool, put) {
     if (missing.length) throw new Error(`the completion has no ${missing.join(', ')}, but ${labels.slice(0, 12).join(', ')}`)
     put('completion after a dot', listed - typed)
     client.change(complete.file, complete.to, complete.from)
-    await wait(pause)
+    await rest()
 
     client.open(rename.file, steps.language)
-    await wait(pause)
+    await rest()
     const asked = now()
     const renamed = await client.ask('textDocument/rename', { ...client.at(rename.file, rename.text, rename.skip), newName: rename.to })
     const changes = renamed.result?.documentChanges ?? Object.entries(renamed.result?.changes ?? {}).map(([uri, edits]) => ({ textDocument: { uri }, edits }))
     put('renaming a property', renamed.at - asked)
     put('files that it changes', changes.length)
     put('places that it changes', changes.reduce((sum, { edits }) => sum + edits.length, 0))
-    await wait(2 * pause)
+    await rest()
     put('memory', memory(client.process.pid))
   } catch (e) {
     throw new Error(`${e.message}${client.said && `\n${client.said.trim()}`}`)

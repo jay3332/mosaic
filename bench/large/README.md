@@ -11,6 +11,8 @@ node measure.mjs /tmp/large preview --only mosaic,slint --rounds 1 --pictures /t
 
 **There are no numbers here yet.** Somebody checks first whether the comparison is fair. Beside a table there have to be the processor and how many of its threads could be used, the date, the versions and the command.
 
+`measure.mjs` changes files in the folder and puts them back, so only one of it can work there at a time.
+
 It runs on Linux, with Node 20 or newer, `xauth` and `dbus-daemon`, and with these programs, which it finds in the path or where a variable says:
 
 | Variable | Program |
@@ -43,12 +45,12 @@ Each tool has one turn in every round, in another order each time. The turn befo
 Neither has to say when it is done. The window is as large as a private display, `Xvfb`, which keeps its pixels in a file, and `measure.mjs` compares this file with the one before it every millisecond. A picture counts as complete when at least 99 % of the pixels that change in the end are there, and it is the end when nothing changes for a second.
 
 - **From the start** of the program to the first pixels, and to the complete picture.
-- **From saving** a file to the complete picture: a new sentence in a screen, which only its area uses, and another color of the small print, which nearly everything uses. The file is written in place, as VS Code does it. Then the change is taken back, which counts as well, and the picture has to be the first one again.
-- **Memory** of all processes of the program (PSS), two seconds after the start and after these four changes.
+- **From saving** a file to the complete picture: a new sentence in a screen, which only its area uses, and another color of the small print, which nearly everything uses. The file is written in place, as VS Code does it. Then the change is taken back, which counts as well, and the picture has to be the first one again. Each change comes when the program has had nothing to do for a second.
+- **Memory** of all processes of the program (PSS), when nothing is left to do after the start and after these four changes.
 
 ### Editor
 
-`mosaic lsp` and `slint-lsp` over standard input and output, with the messages that an editor sends. A time ends when the answer has arrived. Between two questions there are at least 0.7 seconds, so that none waits for the one before.
+`mosaic lsp` and `slint-lsp` over standard input and output, with the messages that an editor sends. A time ends when the answer has arrived. The next question comes when the server has had nothing to do for half a second, so that none waits for the one before.
 
 - **After opening the project**: until the first question for a definition gets the right answer, and until a mistake is reported that is in a file which nobody has opened.
 - **A definition** in another file.
