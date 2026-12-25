@@ -538,6 +538,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_media"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "jni",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "windows-link 0.2.1",
+ "windows-sys",
+]
+
+[[package]]
 name = "mosaic_package"
 version = "0.1.0"
 dependencies = [
