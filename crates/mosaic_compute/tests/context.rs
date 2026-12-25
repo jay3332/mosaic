@@ -175,32 +175,37 @@ fn no_memory_for_a_list() {
     }
 }
 
-/// What somebody else does wrong in the context, between two pieces of a kernel, isn't an error of the kernel.
+/// What somebody else did wrong in the context isn't an error of a kernel.
 #[test]
 fn errors_of_others() {
     let Some([gpu, _]) = contexts() else { return };
-    let Some(mut compute) = compute(&gpu) else {
-        return;
-    };
-    let kernel = lists::step_kernel(&shaders());
+    let (entered, found) = (gpu.clone(), gpu.clone());
     // SAFETY: the function has this type in the C headers.
     let enable = unsafe {
         type Enable = unsafe extern "system" fn(u32);
         std::mem::transmute::<*const c_void, Enable>(gpu.find(c"glEnable"))
     };
-    let list = compute.list(1, (0..1_000_000).collect::<Vec<_>>());
-    let args = vec![Arg::Each(list), Arg::Same(Rc::new([3]))];
-    let mut job = compute.over(&kernel, args).unwrap();
-    let mut polls = 0;
-    let result = loop {
-        if let Some(result) = compute.poll(&mut job).unwrap() {
-            break result;
+    let goes_wrong = Rc::new(Cell::new(false));
+    let is_wrong = goes_wrong.clone();
+    let enter = move || {
+        let is_there = entered.make_current();
+        if is_wrong.get() {
+            // SAFETY: there is no such thing to enable, so this is only an error.
+            unsafe { enable(0xffff) };
         }
-        polls += 1;
-        // SAFETY: there is no such thing to enable, so this is only an error.
-        unsafe { enable(0xffff) };
+        is_there
     };
-    assert!(polls > 1, "{polls}");
+    // SAFETY: both come from the same context, which stays as long as somebody has it.
+    let mut compute = unsafe { Compute::with_opengl(enter, move |name| found.find(name)) };
+    compute.only(Some(Place::Card));
+    if compute.card_name().is_none() {
+        println!("skipped: {:?}", compute.reports());
+        return;
+    }
+    goes_wrong.set(true);
+    let kernel = lists::step_kernel(&shaders());
+    let list = compute.list(1, (0..1_000_000).collect::<Vec<_>>());
+    let result = over(&mut compute, &kernel, &list, 3);
     assert_eq!(compute.reports(), Vec::<String>::new());
     assert!(result.is_on_card());
     let found = compute.read(&result).unwrap();
