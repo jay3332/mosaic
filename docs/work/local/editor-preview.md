@@ -1,6 +1,6 @@
 # A program beside its source
 Status: working
-Updated: 2026-12-25 11:30 UTC
+Updated: 2026-12-25 11:34 UTC
 Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`, and `playground/compiler` where the panel and the playground share it
 
 ## Done
@@ -16,12 +16,42 @@ Three parts, and what they say to each other:
    |---|---|
    | `revision` | A number for the next `have` |
    | `package` | The name of the package, and `null` for a file without one |
-   | `files` | `[{ path, uri, text }]`: those that are new or different since `have`, as they are in the editor, saved or not. All of them without `have`, or with one that the server doesn't know. Packages that this one needs are in it, too |
-   | `gone` | Paths that aren't there any more |
+   | `packages` | What `show` has to know about the package and those that it needs, to be passed on as it is |
+   | `files` | `[{ path, uri, text }]`: as they are in the editor, saved or not. All of them without `have`, or with one that the server doesn't know, and otherwise those that are new or different since then. Those of packages that this one needs are in it, too, as `widgets:button.mos`, and translations, as `languages/de.toml` |
+   | `gone` | Paths that aren't there any more. **Only there if `files` has only what is different.** Without it, `files` are all there are |
    | `component` | The path of the component that the cursor is in, such as `cards.row.Row`, or `null` for the app |
 
    The panel asks again after each change and each move of the cursor. The server tells it with the notification `mosaic/previewChanged` when a file has changed on the disk, without anything else in it.
-2. **`show.wasm` shows it.** `show` takes only the files that changed, and what is chosen above the panel in the words of the stage: `component`, `size`, `dark`, `theme`, `locale`, `text_scale`, `props`, `with`. Its answer also has `choices` (themes, languages, properties with their types and values) and `stand_ins` (services of the system that are played). `at` with `x` and `y` gives `{ file, line, column, from, to }` of the view that is there.
+2. **`show.wasm` shows it.** The request `show` takes, besides what it has always taken:
+
+   | | |
+   |---|---|
+   | `files`, `gone`, `packages` | From the language server, as they are. With `gone`, also an empty one, all other files stay, and without it `files` are all of them, as ever |
+   | `stage` | `true` for the panel: stand-ins, as on the stage, and `choices` and `stand_ins` in the answer. The playground doesn't say it |
+   | `component` | A path or a name. `null` is the app |
+   | `size` | `"390x844"`, or `"390"` for as high as what is in it, which can change with every `frame`. In place of `width` and `height`. Without any of them it is what the window of the app says, or `"390"` |
+   | `dark`, `theme`, `locale`, `text_scale` | `true`, a name, a tag such as `de`, a number |
+   | `props` | `{ "count": 3 }`. The others keep what they have. One that isn't there any more is no mistake |
+   | `with` | `{ "http": "FakeHttp" }`: a service, and what plays it |
+   | `scale`, `now`, `epoch`, `offset`, `seed`, `reduced_motion`, `rtl` | As before |
+
+   Everything that is chosen comes with every `show`; what isn't there is as if it had never been chosen. State stays with all of them. A theme, text of another size, or something else that plays a service starts the program again with its state.
+
+   With `stage`, the answer has these, besides `component`, `components` and `lost`:
+
+   | | |
+   |---|---|
+   | `choices.themes` | Names, those of the program first |
+   | `choices.languages` | Tags, first the one that the texts in the code are in |
+   | `choices.props` | `[{ name, type, kind, options, value, is_given, is_made_up }]`. `type` as in the language: `int`, `string?`. `kind` says what to choose it with: `bool`, `number`, `text`, `case` (one of `options`), or `json`. `value` is what it has, as `props` takes it, and isn't there if JSON can't say it, as for a function |
+   | `choices.services` | `[{ name, by: ["FakeHttp"] }]`: services for which the program has something to play them |
+   | `stand_ins` | `[{ service, by }]`: what is played. `by` is the name of the implementation, or `null` if there is only silence: nobody answers, and the program shows how it waits |
+   | `left_out` | Files with errors that the component doesn't need. It is shown without them |
+   | `wrong` | `[{ name, why }]`: properties that couldn't have the chosen value |
+
+   `frame` has `stand_ins`, too, when it is different from before, and then also `unanswered`: `["GET https://example.com/people"]`.
+
+   `at` with `x` and `y` gives `{ ok, file, line, column, from, to, area }` of the view that is there. `file` is a path as in `files`, `from` and `to` are UTF-16 units in its text, and `area` is `[x, y, width, height]` in px, to show what would be clicked. Without a view there, it is only `{ ok: true }`.
 3. **The panel** is a page with a `Stage` out of `playground/compiler/`, in a webview, with `show.wasm` from the folder of the extension. Messages between the extension and the page: `files` (the answer of 1), `goto` (the answer of `at`), `choose` (what is chosen, which the extension keeps for the next time).
 
 ## To go on
