@@ -173,13 +173,10 @@ impl Access {
                     self.focused = None;
                 }
                 if let Some(link) = &mut self.link
-                    && let Some(tree) = self
-                        .windows
-                        .iter_mut()
-                        .find(|w| w.id == window)
-                        .and_then(|w| w.tree.as_mut())
+                    && let Some(known) = self.windows.iter_mut().find(|w| w.id == window)
+                    && let Some(tree) = &mut known.tree
                 {
-                    let mut changes = Changes::new(&mut link.bus, window);
+                    let mut changes = Changes::new(&mut link.bus, window, known.units);
                     tree.update_host_focus_state_and_process_changes(*on, &mut changes);
                     changes.finish();
                 }
@@ -206,7 +203,7 @@ impl Access {
             return;
         };
         if let Some(tree) = &mut window.tree {
-            let mut changes = Changes::new(&mut link.bus, id);
+            let mut changes = Changes::new(&mut link.bus, id, window.units);
             tree.update_and_process_changes(update, &mut changes);
             changes.finish();
             return;
@@ -223,7 +220,7 @@ impl Access {
         changes::window_event(&mut link.bus, &path, "Create", &name);
         if focused {
             let focus = tree.state().focus();
-            Changes::new(&mut link.bus, id).focused(&root, focus.as_ref());
+            Changes::new(&mut link.bus, id, window.units).focused(&root, focus.as_ref());
         }
     }
 

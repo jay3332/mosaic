@@ -75,7 +75,10 @@ fn screen_readers_see_and_act() {
     let _service = start_service(command);
 
     // Nobody listens yet, so nothing may be described.
-    let mut probe = Probe::start(command(probe_path("").to_str().unwrap()), &[]);
+    let mut probe = Probe::start(
+        command(probe_path("").to_str().unwrap()),
+        &[("PROBE_LIVE", "1")],
+    );
     probe.wait_for(&["frame 1 "]);
     let window = output(command("xdotool").args(["search", "--name", "^Probe 1$"]));
     output(command("xdotool").args(["windowfocus", "--sync", window.trim()]));
@@ -120,6 +123,19 @@ fn screen_readers_see_and_act() {
             probe.lines().join("\n")
         );
     }
+    // Something that speaks for itself, and a number. The order of what changes together isn't fixed.
+    for wanted in [
+        "    label '0 letters' (10, 120, 100, 20)",
+        "    slider 'Letters' (10, 150, 100, 20)",
+        "event object:announcement 1 0 17 letters",
+        "event object:property-change:accessible-value 0 0 Letters",
+        "value 17.0 0.0 10.0 1.0 True",
+    ] {
+        let found = said.lines().any(|l| l.starts_with(wanted));
+        assert!(found, "no {wanted:?} in:\n{said}");
+    }
+    probe.wait_for(&["Accessibility", "SetValue", "NumericValue(5.0)"]);
+    probe.read = 0;
     probe.wait_for(&["Accessibility", "Click", "#3"]);
     probe.wait_for(&["Accessibility", "SetValue", "hello wörld again"]);
     probe.wait_for(&["Accessibility", "SetTextSelection", "character_index: 3"]);
