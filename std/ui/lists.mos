@@ -297,6 +297,111 @@ export component RowList<T> {
   }
 }
 
+/// How many are chosen in a list, what can be done with them, and a cross that lets go of them. It stands where the program has its own tools
+/// for the list, and is as high as a `Button`, so that nothing moves when it takes their place.
+///
+/// ```mosaic
+/// state picked: Set<string> = []
+/// computed some = letters.filter(l => picked.contains(l.id))
+///
+/// if some.is_empty {
+///   SearchField(value: bind query)
+/// } else {
+///   SelectionBar(chosen: bind picked, all: letters.map(l => l.id)) {
+///     Button(icon: .archive, on click => archive(some)) { "Archive" }
+///   }
+/// }
+/// RowList(items: letters, key: l => l.id, chosen: bind picked, …)
+/// ```
+///
+/// In place of a `Bar`: `SelectionBar(…, min_height: control.bar, pad_end: space.lg, border_bottom: color.line)`.
+export component SelectionBar {
+  property chosen: Set<string>
+  /// The keys of all that can be chosen. Others count nowhere. If not all are chosen, there is a button for it.
+  property all: List<string>
+  /// `Button`s. Where there is no room for them, they stand below each other behind a button "Actions".
+  property children: View
+  event chosen_change(chosen: Set<string>)
+  state open = false
+  computed count = all.count_where(k => chosen.contains(k))
+
+  Row(
+    role: .toolbar,
+    label: "Selection",
+    width: .fill,
+    min_height: control.height,
+    enter: Transition(opacity: 0%, motion: motion.quick),
+    on key(k) {
+      if !k.is(.escape) { return false }
+      chosen_change([])
+      return true
+    },
+  ) {
+    SelectionParts(
+      fill: true,
+      // The cross stands above the boxes of a list below, and the words above its words.
+      start: 1px + space.lg + choice_box / 2,
+      words: 1px + space.lg * 2 + choice_box,
+      gap: space.sm,
+    ) {
+      IconButton(icon: .x, label: "Clear", on click => chosen_change([]))
+      Text("${count.text()} selected", font: font.label.numeric, live: .polite, max_lines: 1)
+      Text(
+        count.text(),
+        label: "${count.text()} selected",
+        font: font.label.numeric,
+        live: .polite,
+        max_lines: 1,
+      )
+      Box {
+        if count < all.count {
+          Button(
+            use Quiet,
+            room: space.sm,
+            color: color.text_accent,
+            on click => chosen_change(with_all(all, chosen)),
+          ) { "All ${all.count.text()}" }
+        }
+      }
+      Row(gap: space.sm) { children }
+      Button(icon_end: .chevron_down, expanded: open, on click => open = !open) {
+        "Actions"
+        if open {
+          Popover(on close => open = false) {
+            // What is asked next takes the keyboard, and then this is done.
+            Column(gap: space.sm, on blur => open = false) { children }
+          }
+        }
+      }
+    }
+  }
+
+  // What was done with them may have let go of them.
+  watch count { open = false }
+}
+
+/// The cross, how many there are, in words and as a mere number, the button for all, what can be done, and the button that opens this. The
+/// last ones give up their places first where there isn't room. `start` is the middle of the cross, and `words` where the words begin.
+layout SelectionParts(start: px, words: px, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (cross, count, number) = (children[0], children[1], children[2])
+    let (all, actions, more) = (children[3], children[4], children[5])
+    let height = control.height
+    let after = if all.natural_width > 0px { all.natural_width + gap } else { 0px }
+    let wide = words + count.natural_width + gap + after + actions.natural_width
+    let width = if limits.width == px.unlimited { wide } else { limits.width }
+    let last = if wide <= width { actions } else { more }
+    let room = width - words - last.natural_width - gap
+    let has_all = number.natural_width + after <= room
+    let text = if count.natural_width + if has_all { after } else { 0px } <= room { count } else { number }
+    cross.place(x: start - cross.natural_width / 2, y: 0px)
+    text.place(x: words, y: (height - text.measure(width: text.natural_width).height) / 2)
+    if after > 0px && has_all { all.place(x: words + text.natural_width + gap, y: 0px) }
+    last.place(x: width - last.natural_width, y: 0px)
+    return Size(width, height)
+  }
+}
+
 /// Rows that are written one by one, such as those on a page of settings or of a bill, with lines between them on one surface.
 ///
 /// ```mosaic
@@ -740,6 +845,8 @@ export component Table<T> {
     sort(column, by.descending, order)
   }
 
+  computed least = least_width + if chosen == none { 0px } else { space.lg + choice_box }
+
   /// Whether some of the rows are chosen, or all. Keys of others don't count.
   computed choice: Tristate = if let before = chosen { choice_of(rows.map(key), before) } else { .unset }
 
@@ -759,7 +866,7 @@ export component Table<T> {
   if let row = row {
     ByWidth(
       // The surface has an edge, or reaches out of a card.
-      least: if let pad = card_pad { least_width - min(pad, space.lg) * 2 } else { least_width + 2px },
+      least: if let pad = card_pad { least - min(pad, space.lg) * 2 } else { least + 2px },
       narrow: Column(gap: space.xs) {
         if rows.count > 1 && columns.any(c => c.order != none) {
           SortButton(
@@ -791,7 +898,7 @@ export component Table<T> {
 
   func table() -> View = ListSurface {
     Scroll(axis: .horizontal) {
-      Column(role: .table, label: label, min_width: least_width, width: .fill, font: font.small) {
+      Column(role: .table, label: label, min_width: least, width: .fill, font: font.small) {
         if let before = chosen {
           ChoiceParts(
             role: .table_row,
@@ -1200,4 +1307,44 @@ test "keys of rows that are gone count nowhere, and stay" {
   expect choice_of([], chosen: ["gone"]) == .off
   expect with_all(keys, chosen: ["gone"]).to_list() == ["gone", "a", "b"]
   expect without(keys, chosen: ["gone", "a", "b"]).to_list() == ["gone"]
+}
+
+component Letters {
+  event archive(letters: List<string>)
+  state picked: Set<string> = ["b", "gone"]
+  SelectionBar(chosen: bind picked, all: ["a", "b", "c"]) {
+    Button(
+      on click {
+        archive(picked.to_list())
+        picked = []
+      },
+    ) { "Archive" }
+    Button(on click {}) { "Move to a folder" }
+  }
+}
+
+test "a bar says how many are chosen, takes all, and lets go of them" {
+  let view = render Letters() at (600px, 400px)
+  expect view.text.contains("1 selected")
+  view.find(.button, "All 3").click()
+  expect view.text.contains("3 selected")
+  expect !view.has(.button, "All 3")
+  view.find(.button, "Clear").click()
+  expect view.text.contains("0 selected")
+}
+
+test "the buttons of a bar stand behind another one where it is narrow" {
+  let view = render Letters() at (340px, 400px)
+  expect !view.has(.button, "Archive")
+  view.find(.button, "Actions").click()
+  view.find(.button, "Archive").click()
+  expect view.events == [.archive(["b", "gone"])]
+  expect !view.has(.button, "Archive")
+}
+
+test "Escape in a bar lets go of what is chosen" {
+  let view = render Letters() at (600px, 400px)
+  view.find(.button, "Archive").focus()
+  view.press(.escape)
+  expect view.text.contains("0 selected")
 }
