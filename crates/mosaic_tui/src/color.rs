@@ -168,6 +168,18 @@ pub(crate) fn ansi(color: u32) -> u8 {
     if light { hue + 8 } else { hue }
 }
 
+/// A color for a part of a picture that becomes one of the 16. A pale one is nearer to gray than to the only ones with its hue,
+/// which the stronger colors of the same picture need.
+pub(crate) fn unless_pale(color: u32) -> u32 {
+    let [r, g, b] = channels(color);
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    if least < 140 || (most - least) * 10 >= most * 3 {
+        return color;
+    }
+    let gray = brightness(color) as u32;
+    gray << 24 | gray << 16 | gray << 8 | color & 0xff
+}
+
 /// One of the 16 for letters in front of another, instead of one that can't be read there in many terminals: the other form
 /// of the same color if that helps, or else black or white.
 pub(crate) fn readable(letters: u8, behind: u8) -> u8 {

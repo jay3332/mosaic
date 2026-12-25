@@ -6,16 +6,47 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use crate::card::{Answer, Buffer, Card, Program, Run, Slots, Ticket, Trouble};
+use crate::costs::Cost;
 use crate::{Arg, Column, Compute, Data, Error, Job, Kernel, Place, Shader, System};
 
 thread_local! {
     /// What the clock says in this thread, if the time is made up, too. It only goes on when somebody says so.
     pub(crate) static NOW: Cell<Option<f64>> = const { Cell::new(None) };
+    /// How long an item takes the processor in the made-up time on one thread, in nanoseconds, and how many times as fast all threads are.
+    static SPEED: Cell<(f64, f64)> = const { Cell::new((0.0, 1.0)) };
+    /// After so many moments something else keeps the computer busy for a while.
+    static PAUSE: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+/// How long something else keeps the computer busy at this moment, in nanoseconds.
+fn pause() -> f64 {
+    let left = PAUSE.get();
+    PAUSE.set(left.and_then(|left| left.checked_sub(1)));
+    if left == Some(0) { 5e6 } else { 0.0 }
 }
 
 /// Lets some nanoseconds of the made-up time pass.
 fn pass(time: f64) {
-    NOW.set(NOW.get().map(|now| now + time));
+    if let Some(now) = NOW.get() {
+        NOW.set(Some(now + time + pause()));
+    }
+}
+
+/// Lets the time pass that the processor takes for some items, and gives how many threads really compute them: one if the time is made up, because
+/// starting others takes longer than these few items.
+pub(crate) fn work(items: usize, threads: usize) -> usize {
+    let (each, times) = SPEED.get();
+    let time = items as f64 * each;
+    if time == 0.0 {
+        return threads;
+    }
+    // Threads need a moment to start.
+    pass(if threads > 1 {
+        60_000.0 + time / times
+    } else {
+        time
+    });
+    1
 }
 
 /// What happens to the card, from outside.
@@ -29,8 +60,6 @@ struct Fate {
     /// How often an answer isn't ready.
     slow: Cell<u32>,
     connected: Cell<u32>,
-    /// Whether the next card is another one.
-    is_other: Cell<bool>,
     /// Memory and work that nobody has given back.
     buffers: Cell<i32>,
     work: Cell<i32>,
@@ -50,6 +79,11 @@ struct Fate {
     busy: Cell<f64>,
     /// How many items each piece had, and how long it took.
     pieces: RefCell<Vec<(usize, f64)>>,
+    /// How long it takes to find the card, and to prepare a kernel, in nanoseconds.
+    connecting: Cell<f64>,
+    preparing: Cell<f64>,
+    /// What the card calls itself, if that matters.
+    name: Cell<&'static str>,
 }
 
 impl Fate {
@@ -65,7 +99,7 @@ impl Fate {
             .saturating_sub(items.start.max(dear.start));
         let all = items.len() as f64 + more as f64 * (times - 1.0);
         // Also what every piece needs to start.
-        let time = 3000.0 + self.each.get() * all.max(self.width.get() as f64);
+        let time = 3000.0 + self.each.get() * all.max(self.width.get() as f64) + pause();
         self.busy.set(self.busy.get().max(now) + time);
         self.pieces.borrow_mut().push((items.len(), time));
         (time, self.busy.get())
@@ -125,11 +159,8 @@ impl Drop for Fake {
 
 impl Card for Fake {
     fn name(&self) -> &str {
-        if self.fate.is_other.get() {
-            "another"
-        } else {
-            "made up"
-        }
+        let name = self.fate.name.get();
+        if name.is_empty() { "made up" } else { name }
     }
     fn latency(&self) -> f64 {
         1000.0
@@ -139,6 +170,7 @@ impl Card for Fake {
     }
     fn program(&mut self, _: &Shader) -> Result<Program, Trouble> {
         self.call()?;
+        pass(self.fate.preparing.get());
         Ok(Program(std::num::NonZeroU32::MIN))
     }
     fn buffer(&mut self, words: usize, items: usize) -> Result<Buffer, Trouble> {
@@ -235,6 +267,7 @@ fn kernel() -> Rc<Kernel> {
     let shader = Shader {
         metal: "metal".into(),
         compute: "compute".into(),
+        spirv: vec![1].into(),
         wgsl: "wgsl".into(),
         pixels: "pixels".into(),
         result: 1,
@@ -258,6 +291,7 @@ fn compute(fate: &Rc<Fate>) -> Compute {
         System::HERE,
         Box::new(move || {
             fate.connected.set(fate.connected.get() + 1);
+            pass(fate.connecting.get());
             Ok(Some(Box::new(Fake {
                 fate: fate.clone(),
                 lost: false,
@@ -564,6 +598,32 @@ fn empty_and_uneven_lists() {
     assert_eq!(fate.connected.get(), 0);
 }
 
+/// Some cards take long to open. Nobody does that for less work than it takes.
+#[test]
+fn a_card_has_its_price() {
+    // Each list takes 10 ms on the processor, and a tenth of a millisecond on the card.
+    let connected_after = |preparing: f64, count: usize| {
+        SPEED.set((10_000.0, 1.0));
+        NOW.set(Some(1e9));
+        let fate = Rc::new(Fate::default());
+        fate.each.set(100.0);
+        let mut compute = Compute {
+            preparing,
+            ..compute(&fate)
+        };
+        compute.threads(1);
+        lists(&fate, &mut compute, &kernel(), count);
+        NOW.set(None);
+        SPEED.set((0.0, 1.0));
+        fate.connected.get()
+    };
+    // Before a card is known, a try is worth as much as preparing the kernel and a piece that fails.
+    assert_eq!(connected_after(0.0, 2), 1);
+    assert_eq!(connected_after(1e9, 20), 0);
+    assert_eq!(connected_after(5e7, 3), 0);
+    assert_eq!(connected_after(5e7, 10), 1);
+}
+
 /// Kernels with floating-point numbers need permission.
 #[test]
 fn only_exact_kernels_go_to_the_card_by_themselves() {
@@ -587,50 +647,355 @@ fn only_exact_kernels_go_to_the_card_by_themselves() {
     assert!(runs_there(true, false) && runs_there(false, true) && !runs_there(false, false));
 }
 
-/// Without being told where, a kernel begins on the processor, and goes to the card once that is known to be faster. What was learned can be
-/// remembered.
+/// Runs the kernel for lists of 1000 items, one after the other, for a program that waits for each result. How much time had passed after each, and whether
+/// the card got it. The results are the same wherever that is.
+fn lists(
+    fate: &Fate,
+    compute: &mut Compute,
+    kernel: &Rc<Kernel>,
+    count: usize,
+) -> Vec<(f64, bool)> {
+    let expected = expected(1);
+    let before = NOW.get().unwrap_or_default();
+    let mut all = Vec::new();
+    for _ in 0..count {
+        let list = compute.list(1, inputs());
+        let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+        let runs = fate.runs.get();
+        let job = compute.over(kernel, args).unwrap();
+        let data = compute.wait(job).unwrap();
+        assert_eq!(compute.read(&data).unwrap()[..], expected);
+        all.push((
+            NOW.get().unwrap_or_default() - before,
+            fate.runs.get() > runs,
+        ));
+    }
+    all
+}
+
+/// Without being told where, a kernel begins on the processor. The card gets it when it could have saved what finding it, preparing the kernel and a try
+/// cost, and keeps it if it is faster. What was learned can be remembered.
 #[test]
 fn the_faster_place_is_found_and_remembered() {
-    let slow = |shader: Shader| {
-        Kernel::new(shader, |items, columns, out| {
-            let &[Column::Each(x), Column::Same(&[stop])] = columns else {
-                panic!("other arguments");
-            };
-            for (i, out) in items.zip(out) {
-                // Two microseconds for each item.
-                let before = crate::clock();
-                while crate::clock() - before < 2000.0 {}
-                *out = step(x[i], stop).ok_or((i, 7))?;
-            }
-            Ok(())
-        })
+    // Two milliseconds for each list here, and a tenth of one there.
+    let start = |fate: &Rc<Fate>| {
+        fate.each.set(100.0);
+        fate.connecting.set(5e6);
+        fate.preparing.set(20e6);
+        let mut compute = compute(fate);
+        compute.threads(1);
+        compute
     };
-    let kernel = slow(kernel().shader.clone());
-    let fate = Rc::new(Fate::default());
-    let mut first = compute(&fate);
-    first.threads(1);
-    assert_eq!(chain(&mut first, &kernel, &[NEVER], true), Ok(expected(1)));
-    let runs = fate.runs.get();
-    assert!(runs > 0);
+    SPEED.set((2000.0, 1.0));
+    NOW.set(Some(1e9));
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    let mut first = start(&fate);
+    let all = lists(&fate, &mut first, &kernel, 60);
+    let began = all.iter().position(|(_, there)| *there).unwrap();
+    assert!((20..24).contains(&began), "{began}");
+    assert!(all[began..].iter().all(|(_, there)| *there), "{all:?}");
+    // A list takes a tenth of a millisecond then, also with sending it and reading the result.
+    let time = (all[59].0 - all[58].0) / 1e6;
+    assert!(time < 0.2, "{time} ms");
     let cost = first.costs.get(kernel.key);
-    assert!(cost.one > 1900.0 && cost.card == 1.0, "{cost:?}");
-    // Now it goes there from the beginning.
+    assert!(
+        (1900.0..2100.0).contains(&cost.one.known) && cost.card.known > 50.0,
+        "{cost:?}"
+    );
+    // Now it goes there earlier: only finding the card and preparing the kernel have to be worth it.
     let memory = first.memory();
     let again = Rc::new(Fate::default());
-    let mut second = compute(&again);
-    second.threads(1);
+    let mut second = start(&again);
     second.remember(&memory);
     assert_eq!(second.memory(), memory);
-    let list = second.list(1, inputs());
-    let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
-    let mut job = second.over(&kernel, args).unwrap();
-    second.poll(&mut job).unwrap();
-    assert!(again.runs.get() > 0);
+    let all = lists(&again, &mut second, &kernel, 30);
+    let earlier = all.iter().position(|(_, there)| *there).unwrap();
+    assert!((14..18).contains(&earlier), "{earlier}");
     // Not with another card.
     let mut third = compute(&again);
     third.remember(&memory.replace("made up", "another"));
     assert_eq!(third.card_name().as_deref(), Some("made up"));
     assert_eq!(third.costs, crate::costs::Costs::default());
+    NOW.set(None);
+    SPEED.set((0.0, 1.0));
+}
+
+/// Lists that take half a millisecond on one thread, and a small part of that on all. They are too short for a measurement, but all of them together
+/// aren't.
+#[test]
+fn short_lists_get_measured() {
+    SPEED.set((500.0, 8.0));
+    NOW.set(Some(1e9));
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    let mut compute = compute(&fate);
+    compute.only(Some(Place::Processor));
+    compute.threads(12);
+    let all = lists(&fate, &mut compute, &kernel, 10);
+    let time = (all[9].0 - all[8].0) / 1e6;
+    assert!(
+        time < 0.13,
+        "{time} ms: {:?}",
+        compute.costs.get(kernel.key)
+    );
+    NOW.set(None);
+    SPEED.set((0.0, 1.0));
+}
+
+/// A program that paints looks once for each picture. It gets the first list of a kernel without waiting for each of the short pieces that only show how
+/// long it takes, on one thread and on all.
+#[test]
+fn the_first_pieces_need_one_call() {
+    SPEED.set((10_000.0, 8.0));
+    NOW.set(Some(1e9));
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    let mut compute = compute(&fate);
+    compute.only(Some(Place::Processor));
+    compute.threads(12);
+    let args = vec![
+        Arg::Each(compute.list(1, inputs())),
+        Arg::Same(Rc::new([NEVER])),
+    ];
+    let mut job = compute.over(&kernel, args).unwrap();
+    let before = NOW.get().unwrap();
+    let mut calls = 1;
+    while compute.poll(&mut job).unwrap().is_none() {
+        calls += 1;
+    }
+    let time = (NOW.get().unwrap() - before) / 1e6;
+    assert!(calls <= 2 && time < 4.0, "{calls} calls, {time} ms");
+    NOW.set(None);
+    SPEED.set((0.0, 1.0));
+}
+
+/// A driver that computes on the processor is no card, unless a test wants it.
+#[test]
+fn a_card_made_of_software_is_only_for_tests() {
+    SPEED.set((2000.0, 1.0));
+    for (name, place) in [
+        ("", None),
+        ("llvmpipe (LLVM 15.0.7, 256 bits)", None),
+        ("llvmpipe (LLVM 15.0.7, 256 bits)", Some(Place::Card)),
+    ] {
+        NOW.set(Some(1e9));
+        let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+        fate.each.set(100.0);
+        fate.name.set(name);
+        let mut compute = compute(&fate);
+        compute.threads(1);
+        compute.only(place);
+        let all = lists(&fate, &mut compute, &kernel, 40);
+        let is_there = all.iter().any(|(_, there)| *there);
+        assert_eq!(is_there, name.is_empty() || place.is_some(), "{name}");
+    }
+    NOW.set(None);
+    SPEED.set((0.0, 1.0));
+}
+
+/// A program and all of its times.
+#[derive(Clone, Copy, Debug)]
+struct Case {
+    /// Milliseconds for a list of 1000 items on one thread, and how many times as fast 12 threads are, or nothing for one thread.
+    one: f64,
+    many: Option<f64>,
+    /// How many items the card does at the same time, and how many times as long one takes there as on one thread.
+    lanes: usize,
+    slow: f64,
+    is_silent: bool,
+    /// Milliseconds.
+    preparing: f64,
+}
+
+impl Case {
+    fn start(self, place: Option<Place>) -> (Rc<Fate>, Compute, Rc<Kernel>) {
+        let fate = Rc::new(Fate::default());
+        fate.width.set(self.lanes);
+        fate.each
+            .set(self.one * 1e3 * self.slow / self.lanes as f64);
+        fate.is_silent.set(self.is_silent);
+        fate.connecting.set(5e6);
+        fate.preparing.set(self.preparing * 1e6);
+        SPEED.set((self.one * 1e3, self.many.unwrap_or(1.0)));
+        NOW.set(Some(1e9));
+        let mut compute = compute(&fate);
+        compute.threads(if self.many.is_some() { 12 } else { 1 });
+        compute.only(place);
+        (fate, compute, kernel())
+    }
+
+    /// How long a list takes in one place after a while, in nanoseconds.
+    fn steady(self, place: Place) -> f64 {
+        let (fate, mut compute, kernel) = self.start(Some(place));
+        let all = lists(&fate, &mut compute, &kernel, 8);
+        all[7].0 - all[6].0
+    }
+}
+
+fn end() {
+    NOW.set(None);
+    SPEED.set((0.0, 1.0));
+    PAUSE.set(None);
+}
+
+/// Whatever a card can do, and whatever it costs to prepare a kernel for it: at every moment a program has lost at most as much with the card as the card
+/// could have saved until then, and at the end each list is where it is faster.
+#[test]
+fn a_try_never_costs_more_than_it_could_have_won() {
+    let mut worst = [(0.0_f64, String::new()), (0.0, String::new())];
+    let mut wrong = 0;
+    for one in [0.3, 1.0, 4.0, 20.0] {
+        for many in [None, Some(8.0)] {
+            for (lanes, slow) in [
+                (64, 5.0),
+                (64, 20.0),
+                (64, 50.0),
+                (512, 20.0),
+                (512, 50.0),
+                (4096, 50.0),
+                // This one is done before anybody can ask.
+                (4096, 1.0),
+                // No card is that slow, except one that is only software.
+                (64, 500.0),
+            ] {
+                for (is_silent, preparing) in [(false, 25.0), (true, 2.0), (true, 25.0)] {
+                    let case = Case {
+                        one,
+                        many,
+                        lanes,
+                        slow,
+                        is_silent,
+                        preparing,
+                    };
+                    let here = case.steady(Place::Processor);
+                    let there = case.steady(Place::Card);
+                    let (fate, mut compute, kernel) = case.start(None);
+                    let all = lists(&fate, &mut compute, &kernel, 300);
+                    // What the card could have saved if it needed no time beyond the way there and back.
+                    let could = (here - 2_000.0 - 2000.0 * 0.4).max(0.0);
+                    let group = usize::from(slow > 50.0);
+                    for (i, (time, _)) in all.iter().enumerate() {
+                        let lists = (i + 1) as f64;
+                        // The first lists also show how long they take, on one thread.
+                        let lost = time - lists * here - 1e6;
+                        let times = lost / (lists * could + 1e6);
+                        if times > worst[group].0 {
+                            worst[group] = (
+                                times,
+                                format!(
+                                    "{lost} after {lists}: {case:?}, here {here}, there {there}"
+                                ),
+                            );
+                        }
+                    }
+                    let last = all[270..].iter().filter(|(_, there)| *there).count();
+                    let is_right = if there < here * 0.8 && could * 60.0 > 42e6 {
+                        last >= 28
+                    } else {
+                        there < here * 1.25 || last <= 2
+                    };
+                    if !is_right {
+                        wrong += 1;
+                        eprintln!("{last} of 30 there: {case:?}, here {here}, there {there}");
+                    }
+                }
+            }
+        }
+    }
+    for (times, how) in &worst {
+        eprintln!("lost at most {times:.2} of what the card could have saved: {how}");
+    }
+    assert!(wrong == 0 && worst[0].0 < 1.0 && worst[1].0 < 2.0);
+    end();
+}
+
+/// Something else keeps the computer busy for 5 ms, at any moment. At worst a try is for nothing because of that. The next one comes when the other place
+/// could have saved twice what a try costs, which is 12 ms. So that is all that a pause costs besides itself, and only as many lists more are in the slower
+/// place as that takes. Then a program goes on as if nothing had happened.
+#[test]
+fn a_pause_never_decides_for_long() {
+    const MOST: f64 = 25e6;
+    let mut worst = [(0.0_f64, String::new()), (0.0, String::new())];
+    let mut wrong_at_the_end = 0;
+    for (one, many, lanes, slow) in [
+        (1.5, None, 512, 20.0),
+        (1.5, Some(8.0), 64, 50.0),
+        (6.0, None, 64, 20.0),
+        (6.0, Some(8.0), 64, 50.0),
+        (6.0, Some(8.0), 512, 20.0),
+        // Here it matters how a list is cut into pieces.
+        (20.0, Some(8.0), 512, 20.0),
+    ] {
+        for is_silent in [false, true] {
+            let case = Case {
+                one,
+                many,
+                lanes,
+                slow,
+                is_silent,
+                preparing: 10.0,
+            };
+            let more = case.steady(Place::Card) - case.steady(Place::Processor);
+            let is_better = more < 0.0;
+            let run = |at: Option<u32>| {
+                let (fate, mut compute, kernel) = case.start(None);
+                PAUSE.set(at.or(Some(u32::MAX)));
+                let all = lists(&fate, &mut compute, &kernel, 100);
+                let moments = u32::MAX - PAUSE.get().unwrap_or(0);
+                PAUSE.set(None);
+                let wrong = |all: &[(f64, bool)]| {
+                    let wrong = all.iter().filter(|(_, there)| *there != is_better);
+                    wrong.count()
+                };
+                (all[99].0, wrong(&all), wrong(&all[90..]), moments)
+            };
+            let (calm, calm_wrong, _, moments) = run(None);
+            for at in (0..moments).step_by((moments as usize / 80).max(1)) {
+                let (busy, wrong, last, _) = run(Some(at));
+                let lists = wrong.saturating_sub(calm_wrong);
+                let how = format!(
+                    "{lists} lists more in the slower place after a pause at {at} of {moments}, {calm_wrong} without: {case:?}"
+                );
+                for (worst, time) in worst
+                    .iter_mut()
+                    .zip([lists as f64 * more.abs(), busy - calm - 5e6])
+                {
+                    if time > worst.0 {
+                        *worst = (time, how.clone());
+                    }
+                }
+                // Now and then the slower place gets a try.
+                wrong_at_the_end = wrong_at_the_end.max(last);
+            }
+        }
+    }
+    for ((time, how), what) in worst.iter().zip(["for these lists", "in all"]) {
+        eprintln!("{:.1} ms more {what}: {how}", time / 1e6);
+    }
+    assert!(worst.iter().all(|(time, _)| *time < MOST));
+    assert!(wrong_at_the_end <= 1, "{wrong_at_the_end} of the last 10");
+    end();
+}
+
+/// A list is longer than the longest piece that a card may get. That such a piece can't get longer doesn't mean that a card without a clock is slow.
+#[test]
+fn the_longest_piece_is_no_sign_of_a_slow_card() {
+    const ITEMS: usize = 5_000_000;
+    SPEED.set((6.0, 6.0));
+    NOW.set(Some(1e9));
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    fate.is_silent.set(true);
+    let mut compute = compute(&fate);
+    compute.threads(12);
+    // The card could already have saved enough to be tried.
+    let mut cost = Cost::remembered(6.0, 1.0, 0.0);
+    cost.saved[0] = 1e9;
+    compute.costs.set(kernel.key, cost);
+    let list = compute.list(1, vec![5; ITEMS]);
+    let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+    let job = compute.over(&kernel, args).unwrap();
+    compute.wait(job).unwrap();
+    let pieces: Vec<usize> = fate.pieces.borrow().iter().map(|piece| piece.0).collect();
+    assert_eq!(pieces.iter().sum::<usize>(), ITEMS, "{pieces:?}");
+    end();
 }
 
 /// After a loss, what was measured is still that of the card that is gone.
@@ -638,11 +1003,7 @@ fn the_faster_place_is_found_and_remembered() {
 fn costs_belong_to_the_card_that_showed_them() {
     let (fate, kernel) = (Rc::new(Fate::default()), kernel());
     let mut compute = compute(&fate);
-    let cost = crate::costs::Cost {
-        one: 10.0,
-        many: 1.0,
-        card: 0.5,
-    };
+    let cost = Cost::remembered(10.0, 1.0, 0.5);
     compute.costs.set(kernel.key, cost);
     assert_eq!(compute.card_name().as_deref(), Some("made up"));
     let memory = compute.memory();
@@ -652,7 +1013,7 @@ fn costs_belong_to_the_card_that_showed_them() {
     assert_eq!(compute.card_name().as_deref(), Some("made up"));
     assert_eq!(compute.costs.get(kernel.key), cost);
     compute.lose();
-    fate.is_other.set(true);
+    fate.name.set("another");
     assert_eq!(compute.card_name().as_deref(), Some("another"));
     assert_eq!(compute.costs, crate::costs::Costs::default());
 }
@@ -727,7 +1088,7 @@ fn kernels_without_a_shader_have_their_own_costs() {
     let [cheap, dear] = [taking(), taking()];
     longest_poll(&mut compute, &cheap, 1_000_000, 1);
     longest_poll(&mut compute, &dear, 10, 1_000_000);
-    let costs = [&cheap, &dear].map(|kernel| compute.costs.get(kernel.key).one);
+    let costs = [&cheap, &dear].map(|kernel| compute.costs.get(kernel.key).one.known);
     assert_eq!(costs, [1.0, 1e6]);
     // They get other numbers when the program runs again.
     assert!(compute.card_name().is_some());
@@ -770,8 +1131,8 @@ fn long_list_with(
     (fate.longest(), all / 1e6)
 }
 
-/// How often programs ask, in nanoseconds: they wait, do nothing else, paint 144, 60 or 30 pictures in a second, or are slow.
-const RESTS: [f64; 7] = [0.0, 2e4, 1e6, 7e6, 16.7e6, 33.3e6, 100e6];
+/// How often programs ask, in nanoseconds: they wait, do nothing else, paint 240, 144, 60 or 30 pictures in a second, or are slow.
+const RESTS: [f64; 8] = [0.0, 2e4, 1e6, 4e6, 7e6, 16.7e6, 33.3e6, 100e6];
 
 /// A card that says how long it works gets pieces of 6 ms, however often it is asked.
 #[test]
@@ -818,14 +1179,8 @@ fn a_card_without_a_clock_is_never_busy_for_long() {
         if rest > 50e6 {
             compute.only(None);
             let one = EACH * 10.0;
-            compute.costs.set(
-                kernel.key,
-                crate::costs::Cost {
-                    one,
-                    many: one / 8.0,
-                    card: 0.0,
-                },
-            );
+            let cost = Cost::remembered(one, one / 8.0, 0.0);
+            compute.costs.set(kernel.key, cost);
             fate.runs.set(0);
             let _ = long_list(&fate, &mut compute, &kernel, rest);
             assert!(fate.runs.get() < 5, "{}", fate.runs.get());
@@ -846,7 +1201,7 @@ fn a_wrong_memory_makes_no_piece_longer() {
                 let mut compute = compute(&fate);
                 compute.only(Some(Place::Card));
                 compute.remember(&format!("made up\n{:016x} {memory}\n", kernel.key));
-                assert!(compute.costs.get(kernel.key).one > 0.0);
+                assert!(compute.costs.get(kernel.key).one.known > 0.0);
                 let (longest, _) = long_list(&fate, &mut compute, &kernel, rest);
                 let limit = if is_silent { 24.2 } else { 6.2 };
                 assert!(
@@ -872,11 +1227,8 @@ fn a_card_that_does_many_items_at_once_gets_many() {
             let (mut compute, kernel) = (compute(&fate), kernel());
             // Whether it stays there is up to `Compute`.
             compute.threads(12);
-            let cost = crate::costs::Cost {
-                one: fate.each.get() * 100.0,
-                many: fate.each.get() * 10.0,
-                card: 0.0,
-            };
+            let each = fate.each.get();
+            let cost = Cost::remembered(each * 100.0, each * 10.0, 0.0);
             compute.costs.set(kernel.key, cost);
             for _ in 0..2 {
                 let (longest, all) = long_list(&fate, &mut compute, &kernel, rest);
@@ -954,12 +1306,9 @@ fn short_and_long_lists_go_where_they_are_faster() {
         fate.each.set(each);
         let (mut compute, kernel) = (compute(&fate), kernel());
         compute.threads(12);
-        let cost = crate::costs::Cost {
-            one: each * 100.0,
-            many: each * 10.0,
-            card: 0.0,
-        };
+        let cost = Cost::remembered(each * 100.0, each * 10.0, 0.0);
         compute.costs.set(kernel.key, cost);
+        SPEED.set((each * 100.0, 10.0));
         let short = |compute: &mut Compute, place| {
             NOW.set(Some(1e9));
             fate.busy.set(0.0);
@@ -1000,11 +1349,7 @@ fn small_lists_stay_where_they_are() {
     };
     let here = compute.list(1, inputs());
     let (there, _) = run(&mut compute, here.clone(), Some(Place::Card));
-    let cost = crate::costs::Cost {
-        one: 5.0,
-        many: 0.0,
-        card: 1.0,
-    };
+    let cost = Cost::remembered(5.0, 0.0, 1.0);
     compute.costs.set(kernel.key, cost);
     let (data, is_there) = run(&mut compute, there, None);
     assert!(is_there && fate.read.get() == 0);

@@ -40,6 +40,8 @@ pub(crate) fn compute(
     out: &mut [u32],
     threads: usize,
 ) -> Result<(), (usize, u32)> {
+    #[cfg(test)]
+    let threads = crate::tests::work(items.len(), threads);
     #[cfg(not(target_arch = "wasm32"))]
     if threads > 1 && items.len() > 1 {
         return in_bands(reference, items, columns, out, threads);

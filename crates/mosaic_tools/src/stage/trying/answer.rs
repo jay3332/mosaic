@@ -2,10 +2,12 @@
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
-use mosaic_interp::value::{Difference, Differs};
+use mosaic_live::{Difference, Differs, Happened, Problem};
 
 use super::super::Notes;
-use super::{Changes, Happened, Moved, Step, Tried, ViewChange};
+use super::super::notes::{problems_json, stop_json, stop_text};
+use super::super::seen::OLD;
+use super::{Changes, Moved, Step, Tried, ViewChange};
 use crate::answer::{Answer, Exit};
 use crate::files::shown;
 use crate::style::{Style, printable};
@@ -49,7 +51,7 @@ impl Tried {
 impl Step {
     /// Whether it could be done, and the program still runs.
     pub fn is_done(&self) -> bool {
-        self.refused.is_none() && self.stop.is_none()
+        self.refused.is_none() && self.stop.is_none() && self.lost.is_none()
     }
 
     /// Whether nothing at all is different.
@@ -63,7 +65,7 @@ impl Step {
             && self.problems.is_empty()
     }
 
-    fn text(&self, tried: &Tried, style: Style, out: &mut String) {
+    fn text(&self, style: Style, out: &mut String) {
         out.push_str(&style.bold(&format!("> {}", printable(&self.action))));
         out.push('\n');
         let mut line = |text: &str| {
@@ -80,6 +82,10 @@ impl Step {
                 style.error("can't be done:"),
                 printable(refused)
             ));
+        }
+        if let Some(lost) = &self.lost {
+            let text = printable(&lost.to_string()).into_owned();
+            line(&format!("{} {text}", style.error("no answer:")));
         }
         for state in &self.states {
             for part in state.parts.iter().take(PARTS) {
@@ -116,13 +122,13 @@ impl Step {
             line(&style.warning(&printable(&text)));
         }
         for problem in &self.problems {
-            line(&tried.problem(problem, style));
+            line(&self::problem(problem, style));
         }
         if let Some(ms) = self.goes_on {
             line(&style.dim(&format!("goes on by itself after {}", time(ms))));
         }
         if let Some(stop) = &self.stop {
-            out.push_str(&stop.text(&tried.notes.sources, style));
+            out.push_str(&stop_text(stop, style));
         }
     }
 }
@@ -235,17 +241,15 @@ impl Moved {
     }
 }
 
-impl Tried {
-    fn problem(&self, (text, span): &(String, Option<mosaic_base::Span>), style: Style) -> String {
-        let place = span.map(|span| format!("  at {}", self.notes.sources.locate(span)));
-        let (kind, text) = text.split_once(": ").unwrap_or(("", text));
-        format!(
-            "{} {}{}",
-            style.warning(&format!("problem: {kind}:")),
-            printable(text),
-            style.dim(&place.unwrap_or_default())
-        )
-    }
+fn problem(problem: &Problem, style: Style) -> String {
+    let place = problem.place.as_ref();
+    let place = place.map(|place| format!("  at {place}"));
+    format!(
+        "{} {}{}",
+        style.warning(&format!("problem: {}:", problem.kind)),
+        printable(&problem.message),
+        style.dim(&place.unwrap_or_default())
+    )
 }
 
 /// The middle of a long value is left out.
@@ -271,6 +275,9 @@ fn time(ms: f64) -> String {
 impl Answer for Tried {
     fn text(&self, style: Style) -> String {
         let mut out = format!("{}\n", style.bold(&printable(&self.heading())));
+        if self.is_old {
+            out.push_str(&format!("{OLD}\n"));
+        }
         let mut line = |text: &str| {
             out.push_str("  ");
             out.push_str(text);
@@ -286,10 +293,10 @@ impl Answer for Tried {
             }
         }
         if let Some(stop) = &self.start_stop {
-            out.push_str(&stop.text(&self.notes.sources, style));
+            out.push_str(&stop_text(stop, style));
         }
         for step in &self.steps {
-            step.text(self, style, &mut out);
+            step.text(style, &mut out);
         }
         if !self.usable.is_empty() {
             let mut names = self
@@ -329,7 +336,7 @@ impl Answer for Tried {
         }
         let is_calm = |step: &Step| step.is_done() && step.problems.is_empty();
         let is_calm_before = self.start_problems.is_empty() && self.start_stop.is_none();
-        if is_calm_before && self.steps.iter().all(is_calm) {
+        if self.with_notes && is_calm_before && self.steps.iter().all(is_calm) {
             out.push_str("problems: none\n");
         }
         for file in &self.files {
@@ -345,22 +352,11 @@ impl Answer for Tried {
     }
 
     fn json(&self) -> Json {
-        let sources = &self.notes.sources;
-        let problems = |all: &[(String, Option<mosaic_base::Span>)]| {
-            let all = all.iter().map(|(text, span)| {
-                let (kind, message) = text.split_once(": ").unwrap_or(("", text));
-                let mut fields = vec![
-                    ("kind".to_owned(), Json::from(kind)),
-                    ("message".to_owned(), message.into()),
-                ];
-                fields.extend(span.map(|span| ("source".into(), sources.locate(span).into())));
-                Json::Obj(fields)
-            });
-            Json::Arr(all.collect())
-        };
+        // An empty list would say that somebody has looked for them.
+        let problems = |all: &[Problem]| self.with_notes.then(|| problems_json(all));
         let outside = |all: &[Happened]| {
             let all = all.iter();
-            let all = all.map(|one| obj! { "kind" => one.kind, "what" => one.what.as_str() });
+            let all = all.map(|one| obj! { "kind" => &*one.kind, "what" => one.what.as_str() });
             Json::Arr(all.collect())
         };
         let steps = self.steps.iter().map(|step| {
@@ -399,7 +395,7 @@ impl Answer for Tried {
                     "name" => sent.name.as_str(),
                     "path" => sent.path.as_str(),
                     "event" => sent.event.as_str(),
-                    "before" => sent.before as u32,
+                    "before" => sent.before,
                 }
             });
             let mut fields = vec![
@@ -408,18 +404,20 @@ impl Answer for Tried {
                 ("states".into(), Json::Arr(states.collect())),
                 ("sent".into(), Json::Arr(sent.collect())),
                 ("outside".into(), outside(&step.outside)),
-                ("views".into(), step.changes.json(sources)),
-                ("problems".into(), problems(&step.problems)),
+                ("views".into(), step.changes.json()),
             ];
             let mut add = |name: &str, value: Option<Json>| {
                 fields.extend(value.map(|value| (name.to_owned(), value)));
             };
+            add("problems", problems(&step.problems));
             add("window", step.window.as_deref().map(Json::from));
             add("error", step.refused.as_deref().map(Json::from));
+            let lost = step.lost.as_ref();
+            add("no_answer", lost.map(|lost| lost.to_string().into()));
             add("focus", step.focus.as_deref().map(Json::from));
             add("why", step.why.as_deref().map(Json::from));
             add("goes_on_after_ms", step.goes_on.map(Json::from));
-            add("stopped", step.stop.as_ref().map(|stop| stop.json(sources)));
+            add("stopped", step.stop.as_ref().map(stop_json));
             Json::Obj(fields)
         });
         let mut fields = vec![
@@ -429,14 +427,15 @@ impl Answer for Tried {
             ("width".into(), f64::from(self.size.width).into()),
             ("height".into(), f64::from(self.size.height).into()),
             ("start".into(), outside(&self.start)),
-            ("start_problems".into(), problems(&self.start_problems)),
-            ("steps".into(), Json::Arr(steps.collect())),
-            (
-                "not_tried".into(),
-                Json::Arr(self.left.iter().map(|text| text.as_str().into()).collect()),
-            ),
-            ("tree".into(), self.tree.json(sources)),
         ];
+        let start_problems = problems(&self.start_problems);
+        fields.extend(start_problems.map(|all| ("start_problems".into(), all)));
+        let left = self.left.iter().map(|text| text.as_str().into());
+        fields.extend([
+            ("steps".into(), Json::Arr(steps.collect())),
+            ("not_tried".into(), Json::Arr(left.collect())),
+            ("tree".into(), self.tree.json()),
+        ]);
         let pictures = self.files.iter().map(|file| {
             let path = file.path.as_ref().map(|path| shown(path));
             obj! {
@@ -449,7 +448,12 @@ impl Answer for Tried {
             }
         });
         fields.push(("pictures".into(), Json::Arr(pictures.collect())));
-        fields.extend(self.notes.json());
+        fields.extend(self.is_old.then(|| ("is_old".into(), true.into())));
+        match (self.with_notes, &self.notes.stop) {
+            (true, _) => fields.extend(self.notes.json()),
+            (false, Some(stop)) => fields.push(("stopped".into(), stop_json(stop))),
+            (false, None) => {}
+        }
         Json::Obj(fields)
     }
 

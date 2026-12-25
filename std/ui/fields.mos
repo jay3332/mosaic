@@ -880,7 +880,9 @@ export component Slider<T: Steppable> {
           when hovered && !disabled { set border = Border(color.accent_strong, 2px) },
         )
         if by_key {
-          Box(size: 26px, radius: radius.full, border: Border(color.focus, 2px))
+          // In a terminal it must not reach into the lines beside this one.
+          let height = if look.ruled { 26px } else { control.track }
+          Box(width: 26px, height: height, radius: radius.full, border: Border(color.focus, 2px))
         }
       }
       Box(

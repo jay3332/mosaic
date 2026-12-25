@@ -266,6 +266,8 @@ pub(crate) struct OpenGl {
     is_lost: bool,
     name: String,
     head: &'static str,
+    /// What the driver needs after that.
+    first: &'static str,
     /// The most lists that a kernel can have, with its results and stops, and the most bytes in one.
     most: (usize, usize),
     latency: f64,
@@ -274,6 +276,17 @@ pub(crate) struct OpenGl {
     buffers: Slots<Memory>,
     work: Slots<Work>,
     spare: Vec<Extra>,
+}
+
+/// Whether the driver is a Mesa that reads a changed list in place of its copy, by its `GL_VERSION`. What `mosaic_shader` writes does something
+/// about it if `mo_more` is 1: see `aparts` in its `shape.rs`.
+fn confuses_copies(version: &str) -> bool {
+    let Some((_, mesa)) = version.split_once("Mesa ") else {
+        return false;
+    };
+    let mut numbers = mesa.split(|c: char| !c.is_ascii_digit());
+    let [a, b, c] = [(); 3].map(|()| numbers.next().and_then(|n| n.parse().ok()).unwrap_or(0));
+    ((23, 1, 0)..=(26, 1, 4)).contains(&(a, b, c))
 }
 
 fn gone(what: &str) -> Trouble {
@@ -346,6 +359,11 @@ impl OpenGl {
                 "#version 310 es\n"
             } else {
                 "#version 430\n"
+            },
+            first: if confuses_copies(&version) {
+                "#define mo_more 1\n"
+            } else {
+                ""
             },
             most,
             latency: f64::INFINITY,
@@ -567,12 +585,13 @@ impl Card for OpenGl {
             ));
         }
         let gl = &self.gl;
-        let texts = [self.head, &shader.compute].map(|text| text.as_ptr().cast::<c_char>());
-        let lengths = [self.head, &shader.compute].map(|text| text.len() as Int);
-        // SAFETY: both texts have these lengths. Everything else are names that OpenGL gave.
+        let parts = [self.head, self.first, &shader.compute];
+        let texts = parts.map(|text| text.as_ptr().cast::<c_char>());
+        let lengths = parts.map(|text| text.len() as Int);
+        // SAFETY: the texts have these lengths. Everything else are names that OpenGL gave.
         unsafe {
             let part = (gl.glCreateShader)(COMPUTE_SHADER);
-            (gl.glShaderSource)(part, 2, texts.as_ptr(), lengths.as_ptr());
+            (gl.glShaderSource)(part, 3, texts.as_ptr(), lengths.as_ptr());
             (gl.glCompileShader)(part);
             let compiled = Self::is_right(
                 part,
@@ -764,6 +783,36 @@ impl Drop for OpenGl {
         for kernel in std::mem::take(&mut self.programs).into_iter() {
             // SAFETY: a program that nothing uses now.
             unsafe { (self.gl.glDeleteProgram)(kernel.name) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn some_versions_confuse_copies() {
+        for version in [
+            "4.6 (Core Profile) Mesa 23.1.0",
+            "OpenGL ES 3.2 Mesa 23.2.1-1ubuntu3.1~22.04.4",
+            "OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5",
+            "4.6 (Compatibility Profile) Mesa 24.2.0-devel (git-7d6b4b1c3a)",
+            "4.6 (Core Profile) Mesa 26.1.4",
+        ] {
+            assert!(confuses_copies(version), "{version}");
+        }
+        for version in [
+            "3.3 (Core Profile) Mesa 23.0.4",
+            "4.6 (Core Profile) Mesa 26.1.5",
+            "OpenGL ES 3.2 Mesa 26.2.4-1ubuntu1~26.04.1",
+            "4.6.0 NVIDIA 580.159.04",
+            "OpenGL ES 3.2 V@0615.80",
+            "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+            "Mesa",
+            "",
+        ] {
+            assert!(!confuses_copies(version), "{version}");
         }
     }
 }

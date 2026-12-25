@@ -2,7 +2,10 @@
 #![cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::cell::Cell;
 use std::ffi::{CStr, c_void};
 use std::rc::Rc;
@@ -16,7 +19,7 @@ use mosaic_paint::{Color, Painter, Pixmap, RRect, Rect};
 /// Two contexts, if there is a driver.
 fn contexts() -> Option<[Gpu; 2]> {
     let both = Gpu::offscreen().and_then(|one| Ok([one, Gpu::offscreen()?]));
-    both.map_err(|reason| println!("skipped: {reason}")).ok()
+    both.map_err(left_out).ok()
 }
 
 /// Kernels in a context, if it can have some.
@@ -28,7 +31,7 @@ fn compute(gpu: &Gpu) -> Option<Compute> {
     };
     compute.only(Some(Place::Card));
     if compute.card_name().is_none() {
-        println!("skipped: {:?}", compute.reports());
+        left_out(format_args!("{:?}", compute.reports()));
         return None;
     }
     Some(compute)
@@ -157,7 +160,7 @@ fn no_memory_for_a_list() {
     let mut compute = unsafe { Compute::with_opengl(move || entered.make_current(), find) };
     compute.only(Some(Place::Card));
     if compute.card_name().is_none() {
-        println!("skipped: {:?}", compute.reports());
+        left_out(format_args!("{:?}", compute.reports()));
         return;
     }
     for is_full in [true, false] {

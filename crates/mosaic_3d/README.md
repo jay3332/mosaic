@@ -44,7 +44,8 @@ product has the color that its designer gave it.
 
 `.gltf` and `.glb`, with PNG and JPEG, and WebP with the feature `webp`. Extensions: instances, lights, varnish, stronger light, index of refraction,
 specular (as a number), transmission, plain materials, small numbers, visibility, moved textures, and numbers packed with meshopt (`EXT_` and `KHR_`), as
-`gltfpack -cc` and most tools for models on the web write them. All 64 models of Khronos's `glTF-Sample-Assets` that were tried are painted.
+`gltfpack -cc` and most tools for models on the web write them. Of the 123 models of Khronos's `glTF-Sample-Assets`, 118 are painted. The other five are
+refused with the name of what they can't do without: cloth (two), shimmer, colors for shininess as older files have them, and textures in Basis Universal.
 
 What isn't there, and what happens instead:
 
@@ -155,6 +156,7 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 | --- | --- |
 | Next to the code | Compares formulas with integrals computed by brute force, shadows with rays, hits with every triangle |
 | `same` | Paints scenes with both painters and compares them |
+| `vulkan` | The same with Vulkan, for which `VK_ICD_FILENAMES` chooses the driver. Without one it takes SwiftShader from Chrome |
 | `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
 | `strangers` | Small files that would take forever or all memory, and rare rules of glTF: mirrored skeletons, materials without light, tangents without normals |
 | `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |

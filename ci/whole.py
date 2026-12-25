@@ -11,7 +11,8 @@ on where the last one stopped, and a new state only runs what can come out diffe
 nothing else runs any more: if it passes then, it is called unsteady. At the end everything is compared with the table in
 `docs/work/local/whole.md`, which has the names of what is known to fail. It ends with 1 if something is new.
 
-It never changes the checkout, and leaves out what needs something that this computer doesn't have, with a line about it.
+It never changes the checkout, and leaves out what needs something that this computer doesn't have. If `ci/left_out.txt` doesn't
+have what is missing, that counts as a failure.
 With `WHOLE=<folder>` it tests another checkout than its own, such as an older state.
 """
 
@@ -26,9 +27,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from glob import glob
 from pathlib import Path
+
+from left_out import left_out, may_be_missing
 
 HERE = Path(__file__).resolve().parent.parent
 REPORT = HERE / "docs/work/local/whole.md"
@@ -140,7 +143,9 @@ class Part:
 
 
 def fails(result):
-    return not result.startswith(("ok", "left out", "unsteady"))
+    if result.startswith("left out: "):
+        return not may_be_missing(result.removeprefix("left out: "))
+    return not result.startswith(("ok", "unsteady"))
 
 
 def file_of(name):
@@ -287,7 +292,7 @@ def read_tests(code, text):
     cases, words, now = {}, {}, None
     for line in text.splitlines():
         if found := RESULT.match(line):
-            cases[found[1]] = "left out: ignored" if found[2].startswith("ignored") else found[2]
+            cases[found[1]] = f"left out: {found[2]}" if found[2].startswith("ignored") else found[2]
         elif found := SECTION.match(line):
             now = words.setdefault(found[1], [])
         elif line in ("failures:", "successes:"):
@@ -302,6 +307,11 @@ def read_tests(code, text):
     for name in words:
         if cases.get(name, "ok") == "ok" and summary and int(summary[-1][2]):
             cases[name] = "failed:\n" + "\n".join(words[name][:60]).strip()
+    # A test that leaves out several things has the worst of them here.
+    for name, whys in left_out(text).items():
+        name = "(the program)" if name == "a test" else name
+        if cases.get(name, "ok") == "ok":
+            cases[name] = "left out: " + min(whys, key=may_be_missing)
     if code is None:
         cases["(the program)"] = f"didn't end:\n{end_of(text)}"
     elif not summary:
@@ -327,7 +337,6 @@ def in_other_ways(binary):
         ("mosaic_compute", "functions"): older,
         ("mosaic_compute", "lists"): older,
         ("mosaic_compute", "painting"): older,
-        ("mosaic_js", "css"): ("in a browser", {"MOSAIC_BROWSER": "1"}, []),
     }
     if shutil.which("tmux"):
         of["mosaic_tui", "terminal"] = "in tmux", {"MOSAIC_REAL": "tmux"}, ["others_show_the_same"]
@@ -508,7 +517,7 @@ def read_tap(code, text):
     cases, inner = {}, {}
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        if not (found := re.match(r"( *)(ok|not ok) \d+ - (.*?)(?: # (SKIP|TODO).*)?$", line)):
+        if not (found := re.match(r"( *)(ok|not ok) \d+ - (.*?)(?: # (?:SKIP|TODO) ?(.*))?$", line)):
             continue
         depth = len(found[1])
         is_sum = inner.pop(depth + 4, False)
@@ -516,8 +525,8 @@ def read_tap(code, text):
         if is_sum:
             continue
         name = found[3].replace("`", "'")
-        if found[4]:
-            cases[name] = "left out: skipped"
+        if found[4] is not None:
+            cases[name] = f"left out: {found[4] or 'skipped'}"
         elif found[2] == "ok":
             cases.setdefault(name, "ok")
         else:
@@ -629,6 +638,18 @@ def site():
     return {**cases, **read_tap(*run(test, ROOT / "site", {"BROWSERS": "chromium"}))}
 
 
+def playground():
+    """Builds both modules of the playground, and tests them and its page in a browser."""
+    if wrong := packages_of_node(ROOT / "site"):
+        return {"(all)": f"left out: {wrong}"}
+    for more in ["--show"], []:
+        code, text = run(["node", "playground/build.mjs", *more])
+        if code != 0:
+            return {" ".join(["build", *more]): f"ended with {code}:\n{end_of(text)}"}
+    test = ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", *sorted(ROOT.glob("playground/test/*.test.mjs"))]
+    return {"build": "ok", **read_tap(*run(test, more={"NODE_PATH": str(ROOT / "site/node_modules")}))}
+
+
 def others(files):
     python = sys.executable
     yield format_of_rust(files)
@@ -678,6 +699,7 @@ def others(files):
     yield script("css", files, ["node", "tests/css/compare.js"])
     yield script("css of other views", files, ["node", "tests/css/other-views.js"])
     yield Part("site", files.key(), site)
+    yield Part("playground", files.key(), playground)
 
 
 # What comes out
@@ -701,9 +723,14 @@ def tell(parts, whole):
     before = known()
     print(f"\n{sum(len(r['cases']) for r in results.values() if r)} cases in {len(results)} parts, {len(wrong)} fail")
     for state, title in ("left out", "Left out"), ("unsteady", "Failed beside others and passed alone"):
-        names = [f"{n} {c}" for n, r in results.items() if r for c, t in r["cases"].items() if t.startswith(state)]
-        if names:
-            print(f"\n{title}: {len(names)}\n  " + "\n  ".join(names))
+        lines = {}
+        for name, case, text in ((n, c, t) for n, r in results.items() if r for c, t in r["cases"].items() if t.startswith(state)):
+            why = text.splitlines()[0].partition(": ")[2] if state == "left out" else ""
+            lines.setdefault(why, []).append(f"{name} {case}")
+        if lines:
+            print(f"\n{title}: {sum(map(len, lines.values()))}")
+        for why, names in lines.items():
+            print("\n".join([f"  {why}:" if why else "", *(f"    {name}" for name in names)]).lstrip("\n"))
     for title, chosen in ("Known", wrong.keys() & before.keys()), ("New", wrong.keys() - before.keys()):
         if chosen:
             print(f"\n{title}: {len(chosen)}")
@@ -741,6 +768,8 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     began = time.time()
+    if wrong := packages_of_node(ROOT / "crates/mosaic_bind/tests/packages"):
+        print(wrong)
     files = Files()
     binaries, broken = build()
     if arguments.optimized:
@@ -758,7 +787,9 @@ def main():
     left.sort(key=lambda part: -max([result["seconds"] for result in Kept(part).all.values()], default=1e9))
     print(f"{len(left)} of {len(parts)} parts have to run", flush=True)
     with ThreadPoolExecutor(arguments.jobs) as pool:
-        for part, result in zip(left, pool.map(first_time, left)):
+        runs = {pool.submit(first_time, part): part for part in left}
+        for done in as_completed(runs):
+            part, result = runs[done], done.result()
             count = sum(map(fails, result["cases"].values()))
             print(f"{part.name}: {result['seconds']} s, {len(result['cases'])} cases, {count} failed", flush=True)
     for part in parts:

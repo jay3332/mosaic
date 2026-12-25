@@ -11,16 +11,20 @@ use mosaic_interp::platform::{Answer, OperationId, Request};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Size};
+use mosaic_shell::accesskit::TreeUpdate;
 use mosaic_shell::{
     App, Damage, Dialog, DialogKind, Event, Notice, Options, PixelFormat, PxRect, RequestId, Shell,
     Shift, Target, WindowId,
 };
 
 use mosaic_text::FontDb;
+use mosaic_tools::live::Trace;
 use mosaic_tools::run::system::Wish;
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
 
+use crate::access::Told;
+use crate::live::Live;
 use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
@@ -69,6 +73,7 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         shown: None,
         waiting: Vec::new(),
         renderer: Renderer::new(),
+        told: Told::default(),
         is_first: true,
         has_begun: has_begun.clone(),
         is_over: Arc::default(),
@@ -95,6 +100,7 @@ struct Window {
     shown: Option<Shown>,
     waiting: Vec<(RequestId, Waiting)>,
     renderer: Renderer,
+    told: Told,
     /// Nobody has seen anything yet.
     is_first: bool,
     /// There is a display.
@@ -133,8 +139,10 @@ impl Window {
             },
             dog,
             stack: STACK,
+            trace: Trace::default(),
         };
-        Shown::new(around, self.orders.clone(), false)
+        let live = Live::open(self.show.hello.clone(), &self.bell, false);
+        Shown::new(around, self.orders.clone(), false, live)
     }
 
     /// Shows what has come of the files since the last time.
@@ -192,6 +200,9 @@ impl Window {
     /// Does what the program and its scene want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
         while let (Some(window), Some(shown)) = (self.window, &mut self.shown) {
+            if let Some(size) = shown.wanted_size() {
+                cx.set_size(window, mosaic_shell::Size::new(size.width, size.height));
+            }
             let (wishes, asks) = (shown.wishes(), shown.asks());
             if wishes.is_empty() && asks.is_empty() {
                 let next = shown.next();
@@ -318,6 +329,16 @@ impl Window {
         cx.quit();
     }
 
+    /// Tells assistive programs what a frame has changed, if there are any.
+    fn tell_changes(&mut self, cx: &mut Shell, window: WindowId) {
+        if cx.accessibility_active(window)
+            && let Some(shown) = &mut self.shown
+            && let Some(update) = self.told.changes(shown, &self.show.what)
+        {
+            cx.update_accessibility(window, || update);
+        }
+    }
+
     /// Paints what a frame has changed.
     fn paint(&mut self, target: &mut Target<'_>, frame: &Frame) -> Damage {
         let Some(shown) = &mut self.shown else {
@@ -390,11 +411,21 @@ impl App for Window {
         };
         let frame = shown.frame(target.time);
         let changed = self.paint(&mut target, &frame);
+        self.tell_changes(cx, window);
         if std::mem::take(&mut self.is_first) {
-            self.show.tell_shown();
+            let number = self.shown.as_ref().and_then(Shown::number);
+            self.show.tell_shown(number);
         }
         self.after(cx);
         changed
+    }
+
+    fn accessibility(&mut self, _: &mut Shell, window: WindowId) -> Option<TreeUpdate> {
+        let shown = self
+            .shown
+            .as_mut()
+            .filter(|_| self.window == Some(window))?;
+        self.told.all(shown, &self.show.what)
     }
 
     /// A time has come, a thread is ready, or there is another program.

@@ -351,18 +351,22 @@ void main() {
     if (error && error !== gl.CONTEXT_LOST_WEBGL) throw new Error(`WebGL has the error ${error}`);
   }
 
-  buffer(words, items) {
-    const height = Math.max(Math.ceil(items / ROW), 1);
-    if (height > this.most) throw new Error('a list is too long for the graphics card');
-    const planes = Array.from({ length: Math.ceil(words / 4) }, () => this.texture(words, height));
-    const buffer = { words, items, height, planes };
+  // Gives textures that were just made, or none of them if there is no memory for all.
+  made(planes) {
     try {
       this.check();
     } catch (error) {
-      this.free(buffer);
+      this.free({ planes });
       throw error;
     }
-    return buffer;
+    return planes;
+  }
+
+  buffer(words, items) {
+    const height = Math.max(Math.ceil(items / ROW), 1);
+    if (height > this.most) throw new Error('a list is too long for the graphics card');
+    const planes = this.made(Array.from({ length: Math.ceil(words / 4) }, () => this.texture(words, height)));
+    return { words, items, height, planes };
   }
 
   write({ words, items, planes }, from) {
@@ -383,6 +387,8 @@ void main() {
       const rest = items - whole * ROW;
       if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, whole, rest, 1, format, gl.UNSIGNED_INT, all, whole * ROW * width);
     });
+    // Some drivers only look for the memory now. Kernels must not read a list that never arrived.
+    this.check();
   }
 
   free({ planes }) {
@@ -454,12 +460,13 @@ void main() {
     const row = numbers[0] / ROW;
     const rows = Math.ceil(numbers[1] / ROW);
     if (!this.stops || this.stops.height < out.height) {
-      if (this.stops) [this.stops.all, this.stops.found].forEach(({ texture }) => gl.deleteTexture(texture));
-      // The other one only needs its first column.
-      this.stops = { height: out.height, all: this.texture(1, out.height), found: this.texture(4, out.height) };
-      this.check();
+      if (this.stops) this.free(this.stops);
+      this.stops = null;
+      // The second one only needs its first column.
+      const planes = this.made([1, 4].map((words) => this.texture(words, out.height)));
+      this.stops = { height: out.height, planes };
     }
-    const { all: stops, found } = this.stops;
+    const [stops, found] = this.stops.planes;
     const query = clock && gl.createQuery();
     if (query) gl.beginQuery(clock.TIME_ELAPSED_EXT, query);
     gl.useProgram(program);

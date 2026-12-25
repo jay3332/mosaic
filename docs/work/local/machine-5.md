@@ -1,6 +1,6 @@
 # A fifth machine
 Status: ready
-Updated: 2026-12-25 04:48 UTC
+Updated: 2026-12-25 05:10 UTC
 Paths: docs/work/local/machine-5.md
 
 ## Done
@@ -30,18 +30,18 @@ A third container on a server, with an agent of its own. It keeps to `docs/work/
 
 ## What runs here
 
-As of the time above, for whoever takes over. The report of each branch says under *To go on* what is finished, half done and next. Everything is pushed, and a script pushes again every few minutes.
+As of the time above, in the order in which it counts. Everything is pushed, and a script pushes again every few minutes. The report of each branch says under *To go on* what is finished, half done and next.
 
-| Branch | State | Nearly finished? |
-| --- | --- | --- |
-| `local/desktops` | Done and checked twice. It waits for a run on GitHub with GNOME 50 and KWin 6.6 | Yes |
-| `local/look-package` | 55 mistakes corrected, the answers of the board built, all of it checked by somebody else | Yes |
-| `local/look-syntax` | About fifty corrections, the report is being written. Nobody else has read them yet | Yes |
-| `local/playground` | The page and both modules work: checker, formatter and compiler in the first, running and the generator for the web in the second | Yes |
-| `local/seeing` | The stage and `mosaic tree` are finished. `run`, `render` and `try` were begun at 04:40 by three engineers who push to this branch in small steps | No |
-| `local/bind` | C is done. JavaScript works for many packages and is being compared with each package in Node. The command in `mosaic_cli` is missing | No |
-| `local/desktops-2` | Paused: accent color and text size on Linux only, and it doesn't compile elsewhere. Jay said yes to all of it, for programs that ask for it | No |
-| `foreign` | Not begun. There is no branch | No |
+| Branch | State |
+| --- | --- |
+| `local/playground` | The page and both modules work: checker, formatter and compiler in the first, running and the generator for the web in the second. Next: taking in the shared branch of 05:04, a check by somebody else, `ready` |
+| `local/seeing` | The stage and `mosaic tree` are finished. `run`, `render` and `try` are being built by three engineers who push to this branch in small steps |
+| `local/look-syntax` | About fifty corrections. Somebody else reads them next, then `ready` |
+| `local/bind` | C is done. JavaScript works for many packages and is being compared with each package in Node. The command in `mosaic_cli` is missing |
+| `local/desktops` | Done and checked. It waits for a run on GitHub with GNOME 50 and KWin 6.6, then `ready` |
+| `local/look-package` | `ready` |
+| `foreign` | After `bind` |
+| `local/desktops-2` | Paused behind all of these: accent color and text size on Linux only, and it doesn't compile elsewhere. Jay said yes to all of it, for programs that ask for it |
 
 ## How it was tested
 

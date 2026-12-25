@@ -22,6 +22,8 @@ pub struct System {
     pub libraries: Vec<PathBuf>,
     /// The folder of the user.
     pub home: Option<PathBuf>,
+    /// Whether the source of Mosaic is there, which programs for other systems are linked with a part of.
+    pub has_source: bool,
     /// Environment variables that lead to something.
     pub variables: BTreeMap<String, String>,
 }
@@ -99,6 +101,7 @@ impl System {
             programs: split("PATH"),
             libraries,
             home: env::home_dir(),
+            has_source: crate::build::has_source(),
             variables: variables.collect(),
         }
     }

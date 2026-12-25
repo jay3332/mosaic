@@ -74,6 +74,8 @@ pub fn wgsl(module: &Module, i: usize, case: &Case) -> String {
     format!(
         "{}@group(0) @binding(0) var<storage, read> arguments: array<u32>;
 @group(0) @binding(1) var<storage, read_write> results: array<u32>;
+fn mo_zero() -> u32 {{ return select(0u, 4294967295u, arrayLength(&results) == 0u); }}
+fn mo_keep() {{ if (mo_zero() != 0u) {{ results[0] = 0u; }} }}
 @compute @workgroup_size(32) fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
 let row = id.x;
 if (row >= {rows}u) {{ return; }}
@@ -82,5 +84,29 @@ if (row >= {rows}u) {{ return; }}
         module.text,
         rows = case.inputs.len(),
         body = Language::Wgsl.spell(&body),
+    )
+}
+
+/// A compute shader for the only function of a module, whose arguments have so many words. The registers and the numbers for all items are those of a
+/// `mosaic_shader::Kernel`, but no item says that it stopped.
+pub fn hlsl(module: &Module, columns: usize) -> String {
+    let results = results(module, 0);
+    let body = call(
+        module,
+        0,
+        &|k| format!("mo_l0[row * {columns}u + {k}u]"),
+        &|k, word| format!("mo_o[row * {results}u + {k}u] = {word};\n"),
+    );
+    format!(
+        "{}cbuffer mo_Numbers : register(b0) {{ uint4 mo_c; }};
+RWStructuredBuffer<uint> mo_o : register(u1);
+StructuredBuffer<uint> mo_l0 : register(t0);
+[numthreads(64, 1, 1)] void mo_main(uint3 mo_g : SV_DispatchThreadID) {{
+if (mo_g.x >= mo_c.y) {{ return; }}
+uint row = mo_c.x + mo_g.x;
+{body}}}
+",
+        module.text,
+        body = Language::Hlsl.spell(&body),
     )
 }

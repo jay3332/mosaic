@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     warning(
         "asset.font",
         "The font may be missing",
-        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the package, or use one that is always there, such as `system`.",
+        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the folder `fonts` beside `mosaic.toml`, or use one that is always there, such as `system`.",
         r#"
 theme Office {
   font { title = Font(family: "Garamont", size: 28px, line: 34px) }
@@ -315,6 +315,35 @@ component Logo { Text("Mosaic", color: color.brand) }
 app Mosaic {
   theme = Sea
   window Main(title: "Mosaic") { Logo() }
+}
+"#,
+    ),
+    warning(
+        "theme.not_dark",
+        "The theme for the dark is a light one",
+        "`dark_theme` and `terminal_dark_theme` are shown where dark colors are asked for. A theme is light unless it says `look { dark = true }`, or extends one that does. Without it, every color that the theme doesn't set itself has its light form. An app without a `dark_theme` gets the dark form of its own theme.",
+        r#"
+theme Night {
+  look { hue = 260.0 }
+}
+
+component Hello { Text("Hello") }
+
+app Greeter {
+  dark_theme = Night
+  window Main(title: "Hello") { Hello() }
+}
+"#,
+        r#"
+theme Night {
+  look { hue = 260.0  dark = true }
+}
+
+component Hello { Text("Hello") }
+
+app Greeter {
+  dark_theme = Night
+  window Main(title: "Hello") { Hello() }
 }
 "#,
     ),
