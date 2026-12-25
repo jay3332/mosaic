@@ -6,8 +6,8 @@ use mosaic_abi::{Axis, NodeKind, Overflow, PropId};
 use mosaic_base::{Idx, Span, Symbol};
 use mosaic_ir::visit::{VisitorMut, write};
 use mosaic_ir::{
-    Attr, BlockId, Code, CompId, CompUse, Const, Conversion, Expr, ExprKind, Node, Program, TokenId, TyId,
-    TypeTable, View,
+    Attr, BlockId, Code, CompId, CompUse, Const, Conversion, Expr, ExprKind, Node, Program,
+    TokenId, TyId, TypeTable, View,
 };
 
 /// The cases of a size.
@@ -35,8 +35,15 @@ pub(super) enum Change {
 
 /// The name for a string among views, which has none in paths.
 pub(super) fn name_of_string(at: Span) -> String {
-    format!("a string at {at:?}")
+    format!("{STRING}{at:?}")
 }
+
+/// Whether this name is from [`name_of_string`].
+pub(super) fn is_string(view: &str) -> bool {
+    view.starts_with(STRING)
+}
+
+const STRING: &str = "a string at ";
 
 /// Changes a view of a component, which is named as in paths of examples: `Text#2`. False if there is nothing like that.
 pub(super) fn apply(program: &mut Program, comp: CompId, view: &str, change: &Change) -> bool {
@@ -152,7 +159,11 @@ impl VisitorMut for Changer<'_> {
 
 fn scroll(axis: Axis) -> Node {
     let axis = ExprKind::Variant(axis as u32, Vec::new());
-    node(NodeKind::Scroll, PropId::Axis, constant(axis, TypeTable::ERROR))
+    node(
+        NodeKind::Scroll,
+        PropId::Axis,
+        constant(axis, TypeTable::ERROR),
+    )
 }
 
 /// A view with one property.

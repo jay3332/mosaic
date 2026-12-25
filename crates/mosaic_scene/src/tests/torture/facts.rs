@@ -4,6 +4,7 @@ use mosaic_abi::{Interaction, NodeKind, PropId, Sticky};
 
 use super::made::{self, Made};
 use super::program::Program;
+use crate::geometry::When;
 use crate::node::{Content, Flags, bit};
 use crate::{Checks, ImageRef, NodeId, Scene};
 
@@ -342,6 +343,27 @@ pub(super) fn compare(scene: &Scene, new: &Scene, same: &[(NodeId, NodeId)]) -> 
         here.items.len()
     );
     Ok(())
+}
+
+/// The first view that isn't on the same pixels in both scenes, to explain why the pictures differ.
+pub(super) fn moved(scene: &Scene, new: &Scene, same: &[(NodeId, NodeId)]) -> String {
+    let place = |scene: &Scene, node: NodeId| {
+        let ix = scene.nodes.find(node)?;
+        let window = scene.window.pixels();
+        let found = scene.geometry().locate(ix, When::Now, window);
+        let scroll = scene.scroll_state(node);
+        let node = &scene.nodes[ix];
+        let stuck = node.own.as_ref().map(|own| own.stuck);
+        let look = (node.look.offset, node.look.scale);
+        Some(format!("{found:?} {scroll:?} {stuck:?} {look:?}"))
+    };
+    for &(old, node) in same {
+        let (there, here) = (place(scene, old), place(new, node));
+        if there != here {
+            return format!("{old:?} is at {there:?}\nand not {here:?}");
+        }
+    }
+    String::from("all views are in the same places")
 }
 
 /// Two texts from a little before where they start to differ.

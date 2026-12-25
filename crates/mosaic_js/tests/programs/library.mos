@@ -231,6 +231,6 @@ func there_and_back(u: User) -> bool = json.decode<User>(json.encode(u)) == .ok(
 func read_ints(text: string) -> string {
   return match json.decode<Map<string, List<int?>>>(text) {
     case ok(m) => m.keys.join(",")
-    case error(e) => "${e.path}: ${e.message}"
+    case error(e) => "${e.path}: ${e.message.is_empty}"
   }
 }

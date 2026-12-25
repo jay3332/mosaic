@@ -21,3 +21,10 @@ component Actions {
     Button { "Cancel" }
   }
 }
+
+component Low {
+  property text: string
+  Column {
+    Box(height: 48px, pad: 8px) { Text(text, min_width: 0px) }
+  }
+}

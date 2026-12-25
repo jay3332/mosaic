@@ -97,6 +97,10 @@ impl Machine<'_> {
             Waits::Tasks => self.any("what a task gives", ty),
             _ => value,
         };
+        self.awaited_calls = match &task.kind {
+            ExprKind::Tuple(tasks) => tasks.len(),
+            _ => 1,
+        };
         let effects = self.effects.clone();
         let value = effects.wait(self, waits, value, ty);
         if self.arrivals != arrivals {
@@ -239,11 +243,6 @@ impl Machine<'_> {
     /// Sets a cell, although no code of the program does.
     pub(crate) fn set_cell(&mut self, scope: &Scope, id: mosaic_ir::CellId, value: Value) {
         self.write_cell_quietly(scope, id, value);
-    }
-
-    /// The cells that were set since there were so many of them.
-    pub(crate) fn touched_since(&self, count: usize) -> &[(Scope, mosaic_ir::CellId)] {
-        &self.touched[count.min(self.touched.len())..]
     }
 
     /// Waits for the call of an `async computed`.

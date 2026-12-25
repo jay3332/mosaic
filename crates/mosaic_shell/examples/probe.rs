@@ -80,6 +80,9 @@ struct Window {
     /// What the window shows without the pointer.
     #[cfg(feature = "gpu")]
     picture: Option<mosaic_paint::Image>,
+    /// How often the graphics processor has painted it.
+    #[cfg(feature = "gpu")]
+    painted: u32,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -210,17 +213,17 @@ impl Probe {
             ..WindowOptions::default()
         };
         #[cfg(feature = "gpu")]
-        let options = WindowOptions {
-            presentation: match &self.graphics {
-                Some(_) if flag("PROBE_GPU") && number("PROBE_GPU") == Some(2.0) => {
-                    Presentation::External
-                }
-                Some(graphics) => graphics.presentation(&options),
-                None => options.presentation,
-            },
-            ..options
+        let opened = match &mut self.graphics {
+            Some(_) if number("PROBE_GPU") == Some(2.0) => cx.open_window(WindowOptions {
+                presentation: Presentation::External,
+                ..options
+            }),
+            Some(graphics) => graphics.open_window(cx, options),
+            None => cx.open_window(options),
         };
-        match cx.open_window(options) {
+        #[cfg(not(feature = "gpu"))]
+        let opened = cx.open_window(options);
+        match opened {
             Ok(id) => {
                 log!("open {} {:?}", id.0, cx.metrics(id));
                 self.windows.push(Window {
@@ -234,6 +237,8 @@ impl Probe {
                     cursor: Cursor::Arrow,
                     #[cfg(feature = "gpu")]
                     picture: None,
+                    #[cfg(feature = "gpu")]
+                    painted: 0,
                 });
                 cx.request_frame(id);
                 if self.input {
@@ -421,7 +426,8 @@ impl Window {
         });
         if let Some(reason) = graphics.refused() {
             log!("gpu refused: {reason}");
-        } else if frame <= 3 || flag("PROBE_LOG_FRAMES") {
+        } else if self.painted < 3 || flag("PROBE_LOG_FRAMES") {
+            self.painted += 1;
             let name = graphics.name().unwrap_or_default();
             log!("gpu {name} {:?}", graphics.stats());
         }
@@ -638,6 +644,10 @@ impl App for Probe {
 
     fn wake(&mut self, cx: &mut Shell) {
         log!("wake {:.1}", cx.now() - self.start);
+        #[cfg(feature = "gpu")]
+        if let Some(graphics) = &mut self.graphics {
+            graphics.wake(cx);
+        }
         if flag("PROBE_THREAD") {
             self.windows.iter().for_each(|w| cx.request_frame(w.id));
         }

@@ -1,0 +1,168 @@
+//! Calls, and functions that every backend has its own version of.
+
+use mosaic_ir::{Expr, FuncBody, FuncId, IntTy, intrinsics};
+
+use super::What;
+use super::body::{Body, Known, Val};
+use crate::shape::Shape;
+
+/// Functions of the standard library that are written for 64 bits. Graphics cards have their own.
+const NATIVE: &[(&str, &str)] = &[
+    ("float.sin", "mo_sin"),
+    ("float.cos", "mo_cos"),
+    ("float.tan", "mo_tan"),
+    ("float.exp", "mo_exp"),
+    ("float.ln", "mo_ln"),
+    ("float.log2", "mo_log2"),
+    ("float.log10", "mo_log10"),
+    ("float.pow", "mo_pow"),
+    ("float.cbrt", "mo_cbrt"),
+    ("float.hypot", "mo_hypot"),
+];
+
+/// Intrinsics that are one call of a helper.
+const HELPERS: &[(&str, &str, Shape)] = &[
+    ("wrapping_add", "mo_wrapping_add", Shape::Int(IntTy::I32)),
+    ("wrapping_sub", "mo_wrapping_sub", Shape::Int(IntTy::I32)),
+    ("wrapping_mul", "mo_wrapping_mul", Shape::Int(IntTy::I32)),
+    (
+        "saturating_add",
+        "mo_saturating_add",
+        Shape::Int(IntTy::I32),
+    ),
+    (
+        "saturating_sub",
+        "mo_saturating_sub",
+        Shape::Int(IntTy::I32),
+    ),
+    ("float.sqrt", "native_sqrt", Shape::Float),
+    ("float.floored", "native_floor", Shape::Float),
+    ("color.from_channels", "mo_from_channels", Shape::Color),
+    ("color.lightness", "mo_lightness", Shape::Float),
+    ("color.chroma", "mo_chroma", Shape::Float),
+    ("color.hue", "mo_hue", Shape::Float),
+    ("color.contrast", "mo_contrast", Shape::Float),
+    ("color.covered", "mo_covered", Shape::Color),
+    ("color.mix", "mo_mix", Shape::Color),
+    ("oklch", "mo_oklch", Shape::Color),
+];
+
+fn call_text(name: &str, args: &[Val]) -> String {
+    let args: Vec<_> = args.iter().map(|a| a.text.as_str()).collect();
+    format!("{name}({})", args.join(", "))
+}
+
+impl<'a> Body<'a, '_> {
+    pub fn call(&mut self, func: FuncId, args: &'a [Expr]) -> Val {
+        if let (FuncBody::Intrinsic(name), [message]) = (&self.cx.program.funcs[func].body, args)
+            && name.as_str() == "panic"
+        {
+            return self.panic(message);
+        }
+        let args = self.operands(&args.iter().collect::<Vec<_>>());
+        let span = self.span;
+        if !Body::can_call(self.cx, func, span) {
+            return Val::error();
+        }
+        if let Some(bad) = args.iter().find(|a| !a.is_there()) {
+            return bad.clone();
+        }
+        let program = self.cx.program;
+        let decl = &program.funcs[func];
+        let func = match decl.body {
+            FuncBody::Intrinsic(name) => return self.intrinsic(name.as_str(), args),
+            FuncBody::Kernel(kernel) => program.kernels[kernel].reference,
+            _ => func,
+        };
+        if let Some((_, native)) = NATIVE.iter().find(|(name, _)| *name == decl.name.as_str())
+            && args.iter().all(|a| a.shape == Shape::Float)
+        {
+            let all: Vec<_> = args.iter().collect();
+            return Val::of(call_text(native, &args), Shape::Float, &all);
+        }
+        let shapes = args.iter().map(|a| a.shape).collect();
+        match self.cx.instance(What::Func(func), shapes, span) {
+            Some(made) => self.call_made(&made, args),
+            None => Val::error(),
+        }
+    }
+
+    fn intrinsic(&mut self, name: &str, args: Vec<Val>) -> Val {
+        let name = intrinsics::normalized(name);
+        let all: Vec<_> = args.iter().collect();
+        if let Some((_, helper, shape)) = HELPERS.iter().find(|(n, ..)| *n == name) {
+            return Val::of(call_text(helper, &args), *shape, &all);
+        }
+        const INT: Shape = Shape::Int(IntTy::I32);
+        match (name.as_str(), &args[..]) {
+            ("float.to_float32", [x]) => x.clone(),
+            ("float.round" | "float.floor" | "float.ceil" | "float.truncate", [x]) => {
+                let helper = match name.as_str() {
+                    "float.round" => "mo_rounded",
+                    "float.floor" => "native_floor",
+                    "float.ceil" => "mo_ceiling",
+                    _ => "native_trunc",
+                };
+                let site = self.site(None);
+                let text = format!("mo_whole(RUN, {helper}({}), {site})", x.text);
+                self.pin(Val::new(text, INT))
+            }
+            ("uint8.clamped", [x]) => {
+                Val::of(format!("mo_clamp({}, 0, 255)", x.text), Shape::Int(IntTy::U8), &all)
+            }
+            ("color.red" | "color.green" | "color.blue" | "color.alpha", [color]) => {
+                let by = match name.as_str() {
+                    "color.red" => 24,
+                    "color.green" => 16,
+                    "color.blue" => 8,
+                    _ => 0,
+                };
+                Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+            }
+            ("layer.at", [_, at]) => {
+                let fields: Vec<_> = (0..2)
+                    .filter_map(|i| Some(self.cx.shapes.field(at.shape, i)?.0.to_owned()))
+                    .collect();
+                let [x, y] = &fields[..] else {
+                    return Val::error();
+                };
+                let text = format!("mo_behind(RUN, {0}.{x}, {0}.{y})", at.text);
+                self.pin(Val::new(text, Shape::Color))
+            }
+            ("list.at", [list, position]) => self.item(list.clone(), position),
+            ("list.count", [list]) => match self.cx.shapes.as_list(list.shape) {
+                Some((_, count)) => super::expr::int(count.into(), IntTy::I32),
+                None => Val::error(),
+            },
+            ("list.filled", [count, item]) => {
+                let span = self.span;
+                if self.cx.is_no_part(item.shape, span) {
+                    return Val::error();
+                }
+                match count.known {
+                    Some(Known::Int(count @ 0..=65_536)) => {
+                        let shape = self.cx.shapes.list(item.shape, count as u32);
+                        let name = format!("make_{}", self.cx.shapes.name(shape));
+                        self.pin(Val::new(call_text(&name, &args[1..]), shape))
+                    }
+                    _ => self.unsupported(
+                        "a list whose number of items isn't a constant",
+                        "It has no memory that grows, and only a little that doesn't.",
+                    ),
+                }
+            }
+            _ if name.starts_with("list.") => self.unsupported(
+                &format!("`{name}`"),
+                "It has no memory that grows, so a list there always keeps its number of items.",
+            ),
+            _ if name.starts_with("lanes.") => self.unsupported(
+                &format!("`{name}`"),
+                "Lanes belong to the processor. A graphics card runs the `reference` of a kernel.",
+            ),
+            _ => self.unsupported(
+                &format!("`{name}`"),
+                "Shaders have numbers, `bool`, `Color`, structs and tuples of these, and lists of a fixed length.",
+            ),
+        }
+    }
+}

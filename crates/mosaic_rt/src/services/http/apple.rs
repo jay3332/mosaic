@@ -30,6 +30,20 @@ fn in_ascii(url: &str) -> String {
     out
 }
 
+/// The system sends each character of a header as one byte, as it was a long time ago. With one for each byte of UTF-8 it sends UTF-8, as others do.
+fn as_bytes(text: &str) -> String {
+    text.bytes().map(char::from).collect()
+}
+
+/// The other way: what the system made of the bytes of a header, which are UTF-8 nearly always.
+fn from_bytes(text: String) -> String {
+    let bytes: Result<Vec<u8>, _> = text.chars().map(u8::try_from).collect();
+    bytes
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or(text)
+}
+
 fn problem(error: &NSError) -> HttpProblem {
     // The numbers of `NSURLError`.
     match error.code() {
@@ -69,7 +83,7 @@ unsafe fn read(
         Ok(Reply {
             status: response.statusCode() as i32,
             headers: headers
-                .map(|(name, value)| (text(name), text(value)))
+                .map(|(name, value)| (text(name), from_bytes(text(value))))
                 .collect(),
             body: data
                 .as_ref()
@@ -88,10 +102,19 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             let mut request = NSMutableURLRequest::requestWithURL(&url);
             request.setHTTPMethod(&NSString::from_str(call.method));
             for (name, value) in &call.headers {
-                let (name, value) = (NSString::from_str(name), NSString::from_str(value));
+                let (name, value) = (
+                    NSString::from_str(name),
+                    NSString::from_str(&as_bytes(value)),
+                );
                 request.addValue_forHTTPHeaderField(&value, &name);
             }
             if !call.body.is_empty() {
+                let name = NSString::from_str("Content-Type");
+                if request.valueForHTTPHeaderField(&name).is_none() {
+                    // The system would say that it is a form, and can't be told to say nothing. This is what browsers say about a text.
+                    let text = NSString::from_str("text/plain;charset=UTF-8");
+                    request.setValue_forHTTPHeaderField(Some(&text), &name);
+                }
                 request.setHTTPBody(Some(&NSData::with_bytes(&call.body)));
             }
             // Without cookies and files of others.
@@ -125,4 +148,20 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{as_bytes, from_bytes};
+
+    #[test]
+    fn headers_are_utf_8() {
+        assert_eq!(as_bytes("bär"), "bÃ¤r");
+        for text in ["", "plain", "bär ß 日 🌱"] {
+            assert_eq!(from_bytes(as_bytes(text)), text);
+        }
+        // An old server sent this as one byte.
+        assert_eq!(from_bytes("bär".into()), "bär");
+        assert_eq!(from_bytes("日".into()), "日");
+    }
 }

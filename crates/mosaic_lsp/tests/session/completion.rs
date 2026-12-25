@@ -1,0 +1,440 @@
+//! Lists while typing: what is first, what isn't there, and what accepting gives.
+
+use mosaic_base::json::Json;
+use mosaic_base::obj;
+
+use crate::client::{Client, Folder, apply, cursor};
+
+/// Another module of the package.
+const GARDEN: &str = r#"//! Everything that grows.
+
+/// How a plant feels. More about that.
+export enum Mood { case happy  case thirsty(days: int) }
+
+export struct Plant {
+  name: string
+  height: float = 0.0
+  mood: Mood = .happy
+
+  func water(by: float) -> Plant = self
+}
+
+/// Shows one plant.
+export component PlantCard {
+  /// Which one it is.
+  property plant: Plant
+  property is_big: bool = false
+  /// Somebody wants to know more.
+  event open?(name: string)
+  Text(plant.name)
+}
+
+export template Hushed for Button { set radius = 2px }
+
+export const greenest = #00ff00
+"#;
+
+/// An editor with one document whose text is replaced all the time.
+struct Editor {
+    client: Client,
+    uri: String,
+    _folder: Folder,
+}
+
+/// What the editor shows.
+struct List {
+    items: Vec<Json>,
+    text: String,
+}
+
+impl Editor {
+    fn new() -> Self {
+        let folder = Folder::package(&[("garden.mos", GARDEN), ("main.mos", "")]);
+        let mut client = Client::new(&[&folder]);
+        let uri = folder.uri("src/main.mos");
+        client.open(&uri, "");
+        Self {
+            client,
+            uri,
+            _folder: folder,
+        }
+    }
+
+    fn complete(&mut self, text: &str) -> List {
+        self.complete_after(text, None)
+    }
+
+    /// The same after a character that an editor asks for by itself.
+    fn complete_after(&mut self, text: &str, trigger: Option<&str>) -> List {
+        let (text, at) = cursor(text);
+        self.client.replace(&self.uri, &text);
+        let mut params = obj! {
+            "textDocument" => obj! { "uri" => self.uri.as_str() },
+            "position" => at,
+        };
+        if let (Some(trigger), Json::Obj(fields)) = (trigger, &mut params) {
+            let context = obj! { "triggerKind" => 2, "triggerCharacter" => trigger };
+            fields.push(("context".into(), context));
+        }
+        let answer = self.client.request("textDocument/completion", params);
+        let answer = answer.expect("a list");
+        let items = answer.get("items").and_then(Json::as_arr).expect("items");
+        let mut items = items.to_vec();
+        // Editors sort by this.
+        items.sort_by_key(|item| text_of(item, "sortText").to_owned());
+        List { items, text }
+    }
+}
+
+fn text_of<'a>(item: &'a Json, key: &str) -> &'a str {
+    item.get(key).and_then(Json::as_str).unwrap_or_default()
+}
+
+impl List {
+    fn labels(&self) -> Vec<&str> {
+        self.items
+            .iter()
+            .map(|item| text_of(item, "label"))
+            .collect()
+    }
+
+    fn first(&self) -> &str {
+        self.labels().first().copied().unwrap_or("nothing")
+    }
+
+    fn has(&self, label: &str) -> bool {
+        self.labels().contains(&label)
+    }
+
+    fn item(&self, label: &str) -> &Json {
+        let mut items = self.items.iter();
+        let found = items.find(|item| text_of(item, "label") == label);
+        found.unwrap_or_else(|| panic!("no `{label}` in {:?}", self.labels()))
+    }
+
+    /// The document after an entry was chosen, with the cursor as `$0` where the server has put it.
+    fn accept(&self, label: &str) -> String {
+        let item = self.item(label);
+        let mut edits = vec![item.get("textEdit").expect("an edit").clone()];
+        let more = item.get("additionalTextEdits").and_then(Json::as_arr);
+        edits.extend(more.unwrap_or_default().iter().cloned());
+        apply(&self.text, &edits)
+    }
+}
+
+/// Texts with a cursor, and what has to be first there.
+#[track_caller]
+fn first_is(cases: &[(&str, &str)]) {
+    let mut editor = Editor::new();
+    let mut wrong = Vec::new();
+    for (text, wanted) in cases {
+        let list = editor.complete(text);
+        if list.first() != *wanted {
+            let labels = list.labels();
+            let start = &labels[..labels.len().min(8)];
+            wrong.push(format!("`{wanted}` isn't first in\n{text}\nbut {start:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
+fn the_first_member_is_the_right_one() {
+    first_is(&[
+        ("func f(items: List<string>) -> int = items.cou‸", "count"),
+        (
+            "func f(items: List<string>) -> List<int> = items.ma‸",
+            "map",
+        ),
+        ("func f(name: string) -> string = name.tr‸", "trim"),
+        ("func f(name: string) -> bool = name.is_e‸", "is_empty"),
+        (
+            "struct P { x: int  y: int }\nfunc f(p: P) -> int = p.‸",
+            "x",
+        ),
+        // The rest of the file doesn't parse.
+        (
+            "struct P { x: int  y: int }\nfunc f(p: P) { let a = p.‸\n  let b = (\n}",
+            "x",
+        ),
+        (
+            "func f(items: List<string>) {\n  let n = items.co‸\n  let m = 1\n}",
+            "count",
+        ),
+        ("func f(a: string?) -> string = a.o‸", "or"),
+        // A whole number is wanted, and only one of the members is one.
+        (
+            "struct P { name: string  size: int }\nfunc f(p: P) -> int { return p.‸ }",
+            "size",
+        ),
+    ]);
+}
+
+#[test]
+fn the_first_value_fits() {
+    first_is(&[
+        ("func f(count: int, name: string) -> string = ‸", "name"),
+        (
+            "func f(count: int, name: string) -> int { return ‸ }",
+            "count",
+        ),
+        (
+            "func f(is_on: bool) { let a: int = 1\n  if ‸ { } }",
+            "is_on",
+        ),
+        ("func f() { let total = 1\n  let b = to‸ }", "total"),
+        ("func f() { let total = 1\n  tot‸\n}", "total"),
+        (
+            "enum Size { case small  case large }\nfunc f() -> Size = .‸",
+            "small",
+        ),
+        (
+            "enum Size { case small  case large }\nfunc f() -> Size = .l‸",
+            "large",
+        ),
+        (
+            "enum Size { case small  case large }\nfunc f(s: Size) -> bool = s == .‸",
+            "small",
+        ),
+        (
+            "enum Size { case small  case large }\nfunc g(size: Size) {}\nfunc f() { g(.‸) }",
+            "small",
+        ),
+        ("func f(on: bool) {}\nfunc g() { f(on: tr‸) }", "true"),
+    ]);
+}
+
+#[test]
+fn words_come_where_they_fit() {
+    first_is(&[
+        ("exp‸", "export"),
+        ("export comp‸", "component"),
+        ("fu‸", "func"),
+        ("component A { st‸ }", "state"),
+        ("component A { prop‸\n  Text(\"a\")\n}", "property"),
+        ("func f() { ret‸ }", "return"),
+        ("func f(items: List<int>) { fo‸ }", "for"),
+    ]);
+    let mut editor = Editor::new();
+    let list = editor.complete("func f(items: List<string>) = items.‸");
+    for word in ["return", "if", "state", "component"] {
+        assert!(!list.has(word), "`{word}` after a dot");
+    }
+    let list = editor.complete("‸");
+    for word in [
+        "component",
+        "func",
+        "struct",
+        "enum",
+        "import",
+        "app",
+        "theme",
+    ] {
+        assert!(list.has(word), "no `{word}` at the start");
+    }
+    assert!(!list.has("return") && !list.has("count"));
+    let list = editor.complete("func f() {\n  ‸\n}");
+    assert!(list.has("let") && list.has("return"));
+    assert!(!list.has("component") && !list.has("property"));
+}
+
+#[test]
+fn views_know_their_arguments() {
+    first_is(&[
+        ("component A { But‸ }", "Button"),
+        ("component A { Row { Te‸ } }", "Text"),
+        ("component A { Row(ga‸) { } }", "gap"),
+        ("component A { Row(gap: ‸) { } }", "space.xxs"),
+        ("component A { Row(gap: ‸, pad: space.lg) { } }", "space.lg"),
+        ("component A { Row(gap: s‸) { } }", "space.xs"),
+        ("component A { Row(align: .‸) { } }", "start"),
+        ("component A { Button(on ‸) { \"a\" } }", "click"),
+        ("component A { Button(on cl‸) { \"a\" } }", "click"),
+        (
+            "import garden.{Plant, PlantCard}\ncomponent A { PlantCard(‸) }",
+            "plant",
+        ),
+    ]);
+    let mut editor = Editor::new();
+    let list = editor.complete("component A { Row(gap: space.sm, ‸) { } }");
+    assert!(!list.has("gap"), "it is given already");
+    assert!(list.has("align") && list.has("pad"));
+    let text = "import garden.{Plant, PlantCard}\ncomponent A { PlantCard(‸) }";
+    let list = editor.complete(text);
+    let labels = list.labels();
+    assert_eq!(labels[..3], ["plant", "is_big", "on open"], "{labels:?}");
+    let accepted = list.accept("on open");
+    assert!(
+        accepted.contains("PlantCard(on open(name) => $0)"),
+        "{accepted}"
+    );
+}
+
+#[test]
+fn accepting_writes_what_is_needed() {
+    let mut editor = Editor::new();
+    let cases = [
+        (
+            "func g(a: int) {}\nfunc f() { g‸ }",
+            "g",
+            "func g(a: int) {}\nfunc f() { g($0) }",
+        ),
+        (
+            "func go() {}\nfunc f() { g‸ }",
+            "go",
+            "func go() {}\nfunc f() { go() }",
+        ),
+        // Parentheses that are there stay.
+        (
+            "func go() {}\nfunc f() { g‸() }",
+            "go",
+            "func go() {}\nfunc f() { go() }",
+        ),
+        (
+            "component A { Ro‸ }",
+            "Row",
+            "component A { Row {\n  $0\n} }",
+        ),
+        // The rest of a word is replaced.
+        (
+            "func f(total: int) = to‸taal",
+            "total",
+            "func f(total: int) = total",
+        ),
+        (
+            "func f(name: string) {}\nfunc g() { f(‸) }",
+            "name",
+            "func f(name: string) {}\nfunc g() { f(name: ) }",
+        ),
+    ];
+    for (text, label, wanted) in cases {
+        let list = editor.complete(text);
+        // Editors with both ranges replace the word if they are told to, and all others insert.
+        assert_eq!(list.accept(label), wanted);
+    }
+}
+
+#[test]
+fn imports_are_added() {
+    let mut editor = Editor::new();
+    let list = editor.complete("component A { PlantC‸ }");
+    assert_eq!(list.first(), "PlantCard");
+    let accepted = list.accept("PlantCard");
+    assert_eq!(
+        accepted,
+        "import garden.{PlantCard}\n\ncomponent A { PlantCard($0) }"
+    );
+    // What is imported already isn't imported twice.
+    let list = editor.complete("import garden.{Plant}\n\ncomponent A { PlantC‸ }");
+    assert_eq!(
+        list.accept("PlantCard"),
+        "import garden.{Plant, PlantCard}\n\ncomponent A { PlantCard($0) }"
+    );
+    let list = editor.complete("//! About this.\n\nfunc f(p: Plan‸) {}");
+    assert_eq!(
+        list.accept("Plant"),
+        "//! About this.\n\nimport garden.{Plant}\n\nfunc f(p: Plant) {}"
+    );
+    assert!(!list.has("PlantCard"), "it isn't a type");
+}
+
+#[test]
+fn imports_know_modules_and_names() {
+    first_is(&[
+        ("import ga‸", "garden"),
+        ("import garden.{Mo‸}", "Mood"),
+        ("import garden.{Plant, ‸}", "Mood"),
+    ]);
+    let mut editor = Editor::new();
+    let list = editor.complete("import garden.{Plant, ‸}");
+    assert!(!list.has("Plant"), "it is there already");
+    let mood = list.item("Mood");
+    let docs = mood.at("documentation.value").and_then(Json::as_str);
+    assert!(docs.is_some_and(|docs| docs.contains("How a plant feels")));
+}
+
+#[test]
+fn colors_have_squares() {
+    let mut editor = Editor::new();
+    let list = editor.complete("component A { Box(background: color.acc‸) { } }");
+    assert_eq!(list.first(), "accent");
+    let accent = list.item("accent");
+    assert_eq!(accent.get("kind").and_then(Json::as_i64), Some(16));
+    let shown = text_of(accent, "documentation");
+    assert!(shown.starts_with('#') && shown.len() == 7, "{shown}");
+}
+
+#[test]
+fn more_is_told_when_asked() {
+    let mut editor = Editor::new();
+    let list = editor.complete("func f(name: string) -> string = name.tri‸");
+    let item = list.item("trim").clone();
+    assert!(item.get("documentation").is_none(), "it is asked for later");
+    let resolved = editor.client.request("completionItem/resolve", item);
+    let resolved = resolved.expect("the item");
+    let docs = resolved.at("documentation.value").and_then(Json::as_str);
+    assert!(docs.is_some_and(|docs| docs.contains("trim")), "{docs:?}");
+}
+
+#[test]
+fn matching_offers_the_cases_that_are_left() {
+    let text = "import garden.{Mood}\nfunc f(m: Mood) -> int = match m {\n  case ‸\n}";
+    let mut editor = Editor::new();
+    let list = editor.complete(text);
+    assert_eq!(list.labels()[..2], ["happy", "thirsty"]);
+    assert!(list.accept("thirsty").contains("case thirsty($0)"));
+}
+
+#[test]
+fn templates_and_settings_are_known() {
+    let mut editor = Editor::new();
+    let list = editor.complete("component A { Button(use ‸) { \"a\" } }");
+    assert!(list.has("Primary"), "{:?}", list.labels());
+    assert!(list.accept("Hushed").starts_with("import garden.{Hushed}"));
+    let list = editor.complete("template Loud for Button { set ‸ }");
+    assert!(
+        list.has("radius") && list.has("background"),
+        "{:?}",
+        list.labels()
+    );
+    let list = editor.complete("component A { Text(\"a\") }\napp Small { ‸ }");
+    assert!(list.has("title") && list.has("icon"), "{:?}", list.labels());
+}
+
+#[test]
+fn a_trigger_asks_only_where_little_fits() {
+    let mut editor = Editor::new();
+    let list = editor.complete_after("func f() { let a = ‸ }", Some(" "));
+    assert!(
+        list.items.is_empty(),
+        "anything fits here: {:?}",
+        list.labels()
+    );
+    let list = editor.complete_after("component A { Row(gap: ‸) { } }", Some(" "));
+    assert_eq!(list.first(), "space.xxs");
+    let list = editor.complete_after("component A { Button(on ‸) { \"a\" } }", Some(" "));
+    assert_eq!(list.first(), "click");
+    let list = editor.complete_after("func f(name: string) {}\nfunc g() { f(‸) }", Some("("));
+    assert!(list.has("name"));
+}
+
+#[test]
+fn nothing_is_offered_where_nothing_is_known() {
+    let mut editor = Editor::new();
+    for text in [
+        "// a comment ‸",
+        "func f() -> string = \"some te‸xt\"",
+        "func ‸() {}",
+        "func f(‸) {}",
+        "func f() { let ‸ = 1 }",
+        "func f() -> float = 1.‸",
+    ] {
+        let list = editor.complete(text);
+        assert!(list.items.is_empty(), "{text}: {:?}", list.labels());
+    }
+    // But there are values in a text with a value.
+    let list = editor.complete("func f(name: string) -> string = \"Hello ${na‸}\"");
+    assert_eq!(list.first(), "name");
+    let list = editor.complete("func f(name: string) -> string = \"Hello $na‸\"");
+    assert_eq!(list.first(), "name");
+}

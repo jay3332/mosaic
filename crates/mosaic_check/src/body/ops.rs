@@ -309,6 +309,10 @@ impl<'a> Body<'_, 'a> {
             parts.push(right);
             return Expr::new(ExprKind::Concat(parts), TypeTable::STR, span);
         }
+        if op == Op::Mul {
+            self.check_share(&left, b);
+            self.check_share(&right, a_ast);
+        }
         match self.dimensions(op, left, right, span) {
             Ok(value) => value,
             Err(operands) => {

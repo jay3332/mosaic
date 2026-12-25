@@ -62,7 +62,8 @@ fn files_with(question: &Question, word: &str) -> Vec<FileId> {
     let is_in_library = project.is_std(own);
     let files = project.files().filter(|file| {
         *file == own
-            || (is_in_library || !project.is_std(*file)) && has_word(&sources.file(*file).text, word)
+            || (is_in_library || !project.is_std(*file))
+                && has_word(&sources.file(*file).text, word)
     });
     files.collect()
 }

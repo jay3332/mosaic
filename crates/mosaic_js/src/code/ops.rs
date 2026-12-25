@@ -1,8 +1,8 @@
 //! Arithmetic, comparisons and conversions, in the cheapest form that is right.
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::proofs::Range;
 use mosaic_ir::const_intrinsics::float_to_string;
+use mosaic_ir::proofs::Range;
 use mosaic_ir::{BinaryOp, Conversion, Dim, Expr, IntTy, Ty, TyId, UnaryOp};
 
 use super::{Gen, Want};
@@ -41,7 +41,8 @@ impl<'p> Gen<'p> {
         }
         match (self.types.get(o.left), self.types.get(o.right)) {
             (Ty::Dim(Dim::Bytes), Ty::Dim(_)) if o.op == B::Div => {
-                let number = |x| js::Expr::call(js::Expr::global("Number"), vec![x], Span::default());
+                let number =
+                    |x| js::Expr::call(js::Expr::global("Number"), vec![x], Span::default());
                 js::Expr::binary(Binary::Div, number(a), number(b))
             }
             (Ty::Dim(Dim::Bytes), Ty::Float) => {
@@ -94,7 +95,12 @@ impl<'p> Gen<'p> {
         match o.op {
             B::Add | B::Sub if o.is_safe => raw(a, b),
             // `0 * -1` is `-0`.
-            B::Mul if o.is_safe && (positive || never_below(o.a, 1) || never_below(o.b, 1) && never_below(o.a, 0)) => {
+            B::Mul
+                if o.is_safe
+                    && (positive
+                        || never_below(o.a, 1)
+                        || never_below(o.b, 1) && never_below(o.a, 0)) =>
+            {
                 raw(a, b)
             }
             B::Mul if o.is_safe && ty != IntTy::U32 => whole(raw(a, b)),
@@ -160,7 +166,9 @@ impl<'p> Gen<'p> {
                 };
                 js::Expr::binary(op, a, b)
             }
-            B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => unreachable!("comparisons are done before"),
+            B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => {
+                unreachable!("comparisons are done before")
+            }
         }
     }
 
@@ -205,7 +213,11 @@ impl<'p> Gen<'p> {
             (UnaryOp::Not, Some(IntTy::U64)) => {
                 let flipped = js::Expr::Unary(Unary::BitNot, Box::new(value));
                 let sixty_four = js::Expr::int(64);
-                js::Expr::method(js::Expr::global("BigInt"), "asUintN", vec![sixty_four, flipped])
+                js::Expr::method(
+                    js::Expr::global("BigInt"),
+                    "asUintN",
+                    vec![sixty_four, flipped],
+                )
             }
             (UnaryOp::Not, Some(IntTy::I64)) => js::Expr::Unary(Unary::BitNot, Box::new(value)),
             (UnaryOp::Not, Some(ty)) => {
@@ -249,9 +261,7 @@ impl<'p> Gen<'p> {
         match self.types.get(ty) {
             Ty::Str => {
                 // Without characters that take two units, the order of units is that of characters.
-                let is_low = |e: &js::Expr| {
-                    matches!(e, js::Expr::Str(text) if text.as_str().chars().all(|c| u32::from(c) < 0xd800))
-                };
+                let is_low = |e: &js::Expr| matches!(e, js::Expr::Str(text) if text.as_str().chars().all(|c| u32::from(c) < 0xd800));
                 if is_low(&a) || is_low(&b) {
                     return js::Expr::binary(plain(op), a, b);
                 }
@@ -278,7 +288,9 @@ impl<'p> Gen<'p> {
         match conversion {
             Conversion::IntToInt => match (self.types.is_big(from), self.types.is_big(to)) {
                 (false, true) => big(value),
-                (true, false) => js::Expr::call(js::Expr::global("Number"), vec![value], Span::default()),
+                (true, false) => {
+                    js::Expr::call(js::Expr::global("Number"), vec![value], Span::default())
+                }
                 _ => value,
             },
             Conversion::IntToFloat => {
@@ -400,4 +412,3 @@ pub(super) fn big(value: js::Expr) -> js::Expr {
     }
     js::Expr::call(js::Expr::global("BigInt"), vec![value], Span::default())
 }
-

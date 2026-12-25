@@ -12,13 +12,6 @@ component Wide {
   Column(pad: 12px) { Box(width: 400px, height: 20px) }
 }
 
-component Low {
-  property text: string
-  Column {
-    Box(height: 48px, pad: 8px) { Text(text, min_width: 0px) }
-  }
-}
-
 component Chosen {
   Row(gap: space.xl, pad: space.md) {
     Box(width: 90px, height: 20px)

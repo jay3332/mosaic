@@ -6,10 +6,11 @@ Turns a program into C and builds it. The input is the IR of `mosaic_ir` after `
 
 ```rust
 let output = mosaic_c::generate(&program, project.sources(), &options);  // C files, or problems
-Build { options: &options, output: &output, extra: &[], link: &[], cache, program }.run()?;
+Build { options: &options, output: &output, extra: &[], link: &[], include: &[], folders: &[], cache, program }.run()?;
 ```
 
-`cargo run -p mosaic_c --example c -- file.mos [release] [name]…` prints the C of a file, and `--example ir` its IR.
+`cargo run -p mosaic_c --example c -- file.mos [release] [name]…` prints the C of a file, and `--example ir` its IR. `--example speed` measures how
+long each step takes for a large random program.
 
 ## How it is divided
 
@@ -18,12 +19,14 @@ Build { options: &options, output: &output, extra: &[], link: &[], cache, progra
 | `lib.rs` | `generate` and `generate_with`, which also takes a `Host` |
 | `context.rs` | `Cx`: the program and everything that is known about it. `Options` |
 | `analysis.rs` | Who calls whom, which functions can stop or call themselves, and which parameters take the owner over |
+| `known.rs` | Which checks can't fail. A build for development doesn't ask, because finding that out takes most of the time |
 | `names.rs`, `items.rs` | Names in C. `Item` is one piece of a C file: a type, a function, an operation of a type |
 | `file.rs` | Puts pieces into files. A piece is written right before the first one that needs it, so nothing is written that isn't used |
-| `types/` | `layout`: how each type looks in C. `define`: its declaration. `owners`: keep, drop, copy and set. `ops`: `==`, order, hash. `json`. `show`: for tests |
+| `types/` | `layout`: how each type looks in C. `define`: its declaration. `owners`: keep, drop, copy and set. `ops`: `==`, order, hash. `json`. `pack`: for Rust and JavaScript. `show`: for tests |
 | `code/` | Function bodies; see below |
+| `services.rs` | Which functions a call of a service runs, where the library's own answer is only a function |
 | `host.rs` | The trait `Host`: everything that needs an instance of a component |
-| `driver/` | Finds a compiler, compiles in parallel with a cache, links, and says what is missing |
+| `driver/` | Finds a compiler, compiles in parallel with a cache, links, and says what is missing. `rust` lets cargo build what is written in Rust |
 | `target.rs` | Systems and processors |
 | `runtime/` | The core in C, with its own README and tests |
 
@@ -51,9 +54,12 @@ strong it binds (`prec`), who owns the value (`Own`), and what evaluating it doe
 | `function.rs`, `call.rs`, `closure.rs` | First lines, parameters, thunks and defaults. Calls. Function values |
 | `expr.rs`, `binary.rs`, `text.rs`, `constant.rs` | Expressions, operators, putting texts together, static data |
 | `branch.rs`, `looping.rs`, `pattern.rs` | `if`, `match`, `?`, loops, patterns |
+| `opened.rs` | Lists whose items a loop reads or changes: the pointer and the count are taken out of the loop |
 | `assign.rs`, `place.rs` | Changing something in its place |
 | `task.rs`, `platform.rs` | Async functions as state machines. Services that the platform has |
-| `intrinsic.rs`, `lanes.rs`, `kernel.rs`, `externs.rs` | The library, kernels, and C libraries |
+| `intrinsic.rs`, `lanes.rs`, `kernel.rs` | The library, and kernels |
+| `externs/` | Foreign libraries: `c`, `packed` for Rust and JavaScript, and `rust` with the Rust side |
+| `tidy.rs` | Finds variables that nothing reads, once a function is finished, so that no compiler warns |
 
 ## Views: where to go on
 
@@ -81,7 +87,12 @@ translated like a default value; see `define_default` in `function.rs`.
 | `tests/golden.rs` | The C of small programs. `MOSAIC_BLESS=1` writes it again |
 | `tests/std.rs` | Every pure function of `std`, of the examples and of `std.mos`, with random arguments, against the interpreter |
 | `tests/random.rs` | Random programs of `mosaic_fuzz` and `mosaic_ir`, against the interpreter |
+| `tests/tasks.rs` | Random async functions: waiting for several at once, `defer`, cancelling in every moment, stops |
+| `tests/kernels.rs` | Random kernels with every operation on lanes, on lists of every length around the number of lanes |
+| `tests/externs.rs`, `tests/rust_js.rs` | Foreign functions in C and Rust, and in JavaScript with a small engine that isn't one |
+| `tests/compilers.rs` | No warning from clang, GCC, MinGW, and clang in the place of Visual C++ |
+| `tests/driver.rs` | The cache, several builds at once, messages |
 | `runtime/tests/run.py` | The core by itself, on many targets |
 
 `MOSAIC_WAYS="clang checked,gcc -O2"` chooses compilers, `MOSAIC_CASES`, `MOSAIC_PROGRAMS` and `MOSAIC_SEED` make runs longer, and
-`MOSAIC_ONLY=name` looks at one function. The files of a failure are kept, and the message says where.
+`MOSAIC_ONLY=name` looks at one function. The files of a failure are kept, and the message says where; `MOSAIC_KEEP=1` keeps all.

@@ -17,6 +17,7 @@ const NOT_SHOWN: &[(&str, &str)] = &[
     ("syntax.encoding", "examples are UTF-8 themselves"),
     ("syntax.file_size", "it would need 4 GB"),
     ("package.changed", "it needs a repository on the network"),
+    ("package.refused", "it needs a repository on the network"),
 ];
 
 /// The codes with a rule in the specification, and whether they are only ever warnings.

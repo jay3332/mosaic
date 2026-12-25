@@ -53,6 +53,8 @@ fn display() -> Option<(Running, String)> {
             "800x600x24",
             "-nolisten",
             "tcp",
+            // Otherwise it starts anew whenever its last client leaves, and refuses who comes at that moment.
+            "-noreset",
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -79,6 +81,7 @@ fn a_window() {
     let mut once = command(&program);
     let done = once
         .env("DISPLAY", &display)
+        .env("MOSAIC_RUN", "window")
         .env("MOSAIC_ONCE", "1")
         .env("MOSAIC_DATA", common::folder().join("window-once"))
         .output()
@@ -98,7 +101,10 @@ fn a_window() {
     };
     let data = common::folder().join("window-data");
     let mut command = command(&program);
-    command.env("DISPLAY", &display).env("MOSAIC_DATA", &data);
+    command
+        .env("DISPLAY", &display)
+        .env("MOSAIC_RUN", "window")
+        .env("MOSAIC_DATA", &data);
     let mut running = Running(command.spawn().expect("it starts"));
     until("the window", || {
         !tool(&["search", "--name", "^todo$"]).is_empty()
@@ -155,6 +161,7 @@ fn a_screen_reader() {
     }
     command
         .env("DISPLAY", display)
+        .env("MOSAIC_RUN", "window")
         .arg(&script)
         .arg(folder)
         .arg(&program);
@@ -176,6 +183,7 @@ fn a_window_with_the_graphics_processor() {
     let mut command = command(&program);
     command
         .env("DISPLAY", &display)
+        .env("MOSAIC_RUN", "window")
         .env("MOSAIC_ONCE", "1")
         .env("MOSAIC_RENDERER", "gpu")
         .env("MOSAIC_DATA", common::folder().join("gpu-data"));
@@ -205,8 +213,8 @@ impl Terminal {
                 &raw mut ours,
                 &raw mut theirs,
                 nothing,
-                std::ptr::null(),
-                &raw const size,
+                std::ptr::null_mut(),
+                (&raw const size).cast_mut(),
             )
         };
         assert_eq!(opened, 0, "there are terminals");
@@ -247,6 +255,8 @@ fn a_terminal() {
     let mut command = command(&program);
     command
         .env("TERM", "xterm-256color")
+        // On a Mac there always is one.
+        .envs(cfg!(target_os = "macos").then_some(("MOSAIC_RUN", "terminal")))
         .env("MOSAIC_DATA", &data);
     // There is no display, so nothing has to be said.
     let (mut terminal, mut running) = Terminal::new(&mut command);
@@ -268,6 +278,7 @@ fn a_terminal() {
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))]
 fn without_a_terminal_and_a_display() {
     let Some(program) = example("hello") else {
         return;

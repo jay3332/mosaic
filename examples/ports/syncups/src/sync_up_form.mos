@@ -1,0 +1,165 @@
+//! Making or changing a sync-up.
+
+import fakes.{Counting}
+import models.{Attendee, Id, SyncUp}
+import theme_picker.{ThemePicker}
+
+/// What has the keyboard when the form opens.
+export enum FormField {
+  case title
+  case attendee(Id<Attendee>)
+}
+
+/// A form in a sheet. It works on a copy, so closing it changes nothing.
+export component SyncUpForm {
+  property heading: string
+  property sync_up: SyncUp
+  property focused: FormField = .title
+  /// The words on the two buttons.
+  property cancel: string
+  property confirm: string
+  event save(sync_up: SyncUp)
+  event close()
+  consume focus
+  consume random
+
+  state draft = sync_up.with_somebody(Id(random.id()))
+
+  func add_attendee() {
+    let attendee = Attendee(id: Id(random.id()))
+    draft.attendees.push(attendee)
+    focus.to(attendee.id.text)
+  }
+
+  func delete_attendee(at: int) {
+    focus.to(draft.remove_attendee(at, spare: Id(random.id())).text)
+  }
+
+  Sheet(
+    title: heading,
+    edge: if window.width < 600px { .window_bottom } else { .window_end },
+    on close => close(),
+    actions: Row(gap: space.sm) {
+      Button(on click => close()) { cancel }
+      Button(use Primary, on click => save(draft)) { confirm }
+    },
+  ) {
+    Section(title: "Sync-up Info") {
+      TextField(label: "Title", value: bind draft.title, autofocus: focused is .title)
+      Slider(
+        label: "Length",
+        value: (draft.duration / 1min).floored(),
+        low: 5.0,
+        high: 30.0,
+        name: _ => draft.duration.in_units,
+        on change(minutes) => draft.duration = 1min * minutes,
+      )
+      ThemePicker(value: bind draft.theme)
+    }
+    Section(title: "Attendees") {
+      for (i, attendee) in draft.attendees.enumerated() key attendee.id {
+        Row(gap: space.xs) {
+          TextField(
+            id: attendee.id.text,
+            label: "Name of attendee ${i + 1}",
+            hide_label: true,
+            placeholder: "Name",
+            value: bind draft.attendees[i].name,
+            autofocus: focused == .attendee(attendee.id),
+            fill: true,
+            on submit => add_attendee(),
+          )
+          IconButton(icon: .trash, label: "Delete attendee ${i + 1}", on click => delete_attendee(i))
+        }
+      }
+      Button(icon: .plus, align_self: .start, on click => add_attendee()) { "New attendee" }
+    }
+  }
+}
+
+test "add attendee" {
+  let view = render SyncUpForm(
+    heading: "New sync-up",
+    sync_up: SyncUp(id: Id("a"), title: "Engineering"),
+    cancel: "Dismiss",
+    confirm: "Add",
+  ) with { random: Counting() }
+  expect view.find(.text_field, "Title").focused
+  expect view.has(.text_field, "Name of attendee 1")
+  view.find(.button, "New attendee").click()
+  expect view.find(.text_field, "Name of attendee 2").focused
+  let saved = SyncUp(id: Id("a"), attendees: [Attendee(Id("0")), Attendee(Id("1"))], title: "Engineering")
+  view.find(.button, "Add").click()
+  expect view.events == [.save(saved)]
+}
+
+test "remove attendee" {
+  let view = render SyncUpForm(
+    heading: "Engineering",
+    sync_up: SyncUp(
+      id: Id("a"),
+      attendees: ["0", "1", "2", "3"].map(n => Attendee(Id(n), name: "Blob $n")),
+      title: "Engineering",
+    ),
+    cancel: "Cancel",
+    confirm: "Done",
+  ) with { random: Counting() }
+  view.find(.button, "Delete attendee 1").click()
+  expect view.find(.text_field, "Name of attendee 1").focused
+  expect view.find(.text_field, "Name of attendee 1").value == "Blob 1"
+  view.find(.button, "Delete attendee 2").click()
+  expect view.find(.text_field, "Name of attendee 2").focused
+  expect view.find(.text_field, "Name of attendee 2").value == "Blob 3"
+  view.find(.button, "Delete attendee 2").click()
+  expect view.find(.text_field, "Name of attendee 1").focused
+  expect view.find(.text_field, "Name of attendee 1").value == "Blob 1"
+  view.find(.button, "Delete attendee 1").click()
+  expect view.find(.text_field, "Name of attendee 1").focused
+  expect view.find(.text_field, "Name of attendee 1").value == ""
+}
+
+test "4th attendee focused" {
+  let mock = SyncUp.mock(Instant(0.0))
+  let view = render SyncUpForm(
+    heading: "Design",
+    sync_up: mock,
+    focused: .attendee(mock.attendees[3].id),
+    cancel: "Cancel",
+    confirm: "Done",
+  )
+  expect view.find(.text_field, "Name of attendee 4").focused
+  expect view.find(.text_field, "Name of attendee 4").value == "Blob Esq"
+}
+
+test "Enter in a name goes on with the next one, and the length moves in minutes" {
+  let view = render SyncUpForm(
+    heading: "New sync-up",
+    sync_up: SyncUp(id: Id("a")),
+    cancel: "Dismiss",
+    confirm: "Add",
+  ) with { random: Counting() }
+  view.find(.text_field, "Name of attendee 1").type("Blob")
+  view.press(.enter)
+  view.type("Blob Jr.")
+  view.find(.slider, "Length").focus()
+  view.press(.right)
+  view.press(.page_up)
+  expect view.find(.slider, "Length").value == "16 min"
+  view.press(.end)
+  expect view.find(.slider, "Length").value == "30 min"
+  let saved = SyncUp(
+    id: Id("a"),
+    attendees: [Attendee(Id("0"), "Blob"), Attendee(Id("1"), "Blob Jr.")],
+    duration: 30min,
+  )
+  view.find(.button, "Add").click()
+  expect view.events == [.save(saved)]
+}
+
+test "closing the form gives nothing back" {
+  let view =
+    render SyncUpForm(heading: "New sync-up", sync_up: SyncUp(id: Id("a")), cancel: "Dismiss", confirm: "Add")
+  view.find(.text_field, "Title").type("Engineering")
+  view.find(.button, "Dismiss").click()
+  expect view.events == [.close]
+}

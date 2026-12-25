@@ -11,6 +11,7 @@ use mosaic_base::Idx;
 use mosaic_ir::{BlockId, CellId, CellKind};
 
 use super::Runtime;
+use super::trace::Log;
 use crate::exec::is_same;
 use crate::instance::{Due, Flags, GIVEN, Scope};
 use crate::plan::{CompPlan, Dep, Environment, Readers};
@@ -25,6 +26,7 @@ pub(crate) struct Changes {
     /// again for the next. This is the number of such a time, or 0.
     epoch: Cell<u64>,
     epochs: Cell<u64>,
+    log: Log,
 }
 
 impl Default for Changes {
@@ -33,6 +35,7 @@ impl Default for Changes {
             stamp: Cell::new(1),
             epoch: Cell::new(0),
             epochs: Cell::new(0),
+            log: Log::default(),
         }
     }
 }
@@ -78,10 +81,19 @@ impl Changes {
         self.changed(block, index);
     }
 
+    /// What tools hear of changes.
+    #[inline]
+    pub(crate) fn log(&self) -> &Log {
+        &self.log
+    }
+
     /// Notes that a cell has another value.
     pub(crate) fn changed(&self, block: &Rc<Scope>, index: u16) {
         let slot = &block.cells[index as usize];
         slot.changed.set(self.next());
+        if self.log.is_on() {
+            self.log.written(block, index);
+        }
         let epoch = self.epoch.get();
         if epoch != 0 && slot.marked.replace(epoch) == epoch {
             return;
@@ -195,7 +207,7 @@ impl Runtime {
     }
 
     /// The same for a cell that is more than a value which is there.
-    fn cell_since(&self, scope: &Rc<Scope>, cell: CellId, seen: u64) -> bool {
+    pub(super) fn cell_since(&self, scope: &Rc<Scope>, cell: CellId, seen: u64) -> bool {
         let plan = &scope.plan;
         match &self.program.comps[plan.comp].cells[cell].kind {
             CellKind::Service(service, index) => {

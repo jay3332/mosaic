@@ -27,7 +27,7 @@ Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](
 
 ## 2 Lexical structure
 
-Files are UTF-8 with extension `.mos`. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized.
+Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized.
 
 **Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
 `//! doc comment` for the enclosing module (top of file).
@@ -190,11 +190,14 @@ func label(load: Load<int, HttpError>) -> string = match load {
 }
 ```
 
-  Patterns: literals, ranges, `_`, `none`, enum cases (with or without the dot), names (which bind), tuples, and `a | b`. A bare name that matches a
-  case of the expected enum is that case. At the top level of an enum match, a bare name that is not a case is an error, so a misspelled case can't become a catch-all.
+  Patterns: literals, ranges, `_`, `none`, enum cases (`.failed`), names (which bind), tuples, and `a | b`. Without a dot, a word is a case only at
+  the top of an arm, with its alternatives behind `|`, and after `is`: `case failed(e)`, `x is failed`. Everywhere else, that is after `let`, `var` and `for`,
+  in conditions and inside of parentheses, it is a new name, and a case has its dot: `if let .failed(e) = load`, `case failed(.timeout)`, `case (.idle, _)`.
+  A new name that is called like a case of the type gets a warning where the pattern may fail (`match.new_name`). At the top of an arm for an enum,
+  a word that is not a case is an error, so a misspelled case can't become a catch-all.
   A guard is never a lambda, so its `=>` starts the arm. In a `match` on an optional, `case x` binds the value inside. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
-  has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later), and they can't assign it.
+  has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later and the lambda is still there), and they can't assign it.
   A function value of a type that gives nothing (`() -> void`) or is `async` counts as an effect when called; one that gives a value must be pure (`effect.hidden`).
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
@@ -239,7 +242,7 @@ Names are looked up among built-in types, locals, token groups, members, the mod
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 
-**Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single `.mos` file is a package. Sources are in `src` unless `source` says otherwise.
+**Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
 ```toml
 name = "mail"
@@ -538,6 +541,8 @@ platform MapView {
 }
 ```
 
+A `layout` needs `arrange` and a `draw` needs `paint`, with exactly these types (`layout.function`). Other functions in them are helpers.
+
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
 `child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.
 
@@ -552,7 +557,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise, also when it gives nothing, it goes on to the parent. A handler with `await` can't give a value (`async.no_wait`) |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
@@ -739,7 +744,7 @@ explore InviteRow {
 }
 ```
 
-`render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
+`render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `with` and `at` can come in either order. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
 and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
 `view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
 

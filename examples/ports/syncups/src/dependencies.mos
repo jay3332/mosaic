@@ -1,0 +1,51 @@
+//! What the app needs from the device. Mosaic can't recognize speech, play sounds or open the settings of the system
+//! yet, so the defaults do what the original does in its previews. A program for a real device provides its own in `app`.
+
+import models.{lorem_ipsum}
+
+/// Whether the app may listen.
+export enum Authorization {
+  case not_determined
+  case denied
+  case restricted
+  case authorized
+}
+
+export enum SpeechError {
+  case failed
+}
+
+/// Turns speech into text. This one hears the same text every time, one word after the other.
+export service speech {
+  /// Fails after this time, to show what happens then.
+  property fail_after: Duration? = none
+  state authorization: Authorization = .authorized
+
+  async func request_authorization() { authorization = .authorized }
+
+  /// Listens until the task is cancelled or there is nothing more to hear. `heard` gets all of the text each time.
+  async func transcribe(heard: (string) -> void) -> Result<void, SpeechError> needs { clock, random } {
+    let start = clock.now()
+    var text = ""
+    for word in lorem_ipsum.split(" ") {
+      if let limit = fail_after, clock.now().since(start) >= limit { return .error(.failed) }
+      await clock.sleep(50ms * word.count + 1ms * random.int(0, 200))
+      text += "$word "
+      heard(text)
+    }
+    return .ok
+  }
+}
+
+/// The sound that says that it is the next one's turn. This one is silent and counts, which is all that a test needs.
+export service sounds {
+  state loaded = ""
+  state played = 0
+  func load(name: string) { loaded = name }
+  func play() { played += 1 }
+}
+
+/// The place where people change what the app may do.
+export service settings {
+  func open() needs { toasts } { toasts.show("The settings can't be opened from here.") }
+}

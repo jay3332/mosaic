@@ -17,6 +17,10 @@ pub mod parts;
 pub mod report;
 #[cfg(feature = "syntax")]
 pub mod syntax;
+#[cfg(feature = "check")]
+mod theme;
+#[cfg(feature = "interp")]
+mod window;
 
 use std::fmt;
 

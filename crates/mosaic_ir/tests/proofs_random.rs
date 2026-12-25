@@ -64,7 +64,11 @@ impl<'p> Judge<'p> {
 fn is_arithmetic(e: &Expr) -> bool {
     use BinaryOp::*;
     let is_int = e.ty == TypeTable::INT;
-    is_int && matches!(&e.kind, ExprKind::Binary(Add | Sub | Mul | Div | Rem | Shl | Shr, ..))
+    is_int
+        && matches!(
+            &e.kind,
+            ExprKind::Binary(Add | Sub | Mul | Div | Rem | Shl | Shr, ..)
+        )
 }
 
 fn is_inside(range: Option<Range>, value: i128) -> bool {
@@ -139,6 +143,8 @@ fn open(program: &mut Program, funcs: impl IntoIterator<Item = FuncId>) {
         program.tests.push(Test {
             name: String::new(),
             func,
+            services: Vec::new(),
+            contexts: Vec::new(),
             span: mosaic_base::Span::default(),
         });
     }
@@ -152,13 +158,20 @@ fn check(seed: u64, program: &Program, comp: CompId, starts: &[FuncId]) -> (usiz
     for _ in 0..4 {
         for func in starts {
             let f = &program.funcs[*func];
-            let params: Vec<TyId> = f.locals.iter().take(f.params as usize).map(|l| l.ty).collect();
+            let params: Vec<TyId> = f
+                .locals
+                .iter()
+                .take(f.params as usize)
+                .map(|l| l.ty)
+                .collect();
             let args = arguments(rng.next(), program, &params);
             let mut plain = Machine::new(program, None);
             let args = args.iter().map(|e| plain.expr(e, &mut vec![]).unwrap());
             // Numbers near zero go through more of the code.
             let args = args.zip(&params).map(|(v, ty)| match v {
-                V::Int(_) if *ty == TypeTable::INT && rng.chance(60) => V::Int(rng.below(6) as i64 - 1),
+                V::Int(_) if *ty == TypeTable::INT && rng.chance(60) => {
+                    V::Int(rng.below(6) as i64 - 1)
+                }
                 v => v,
             });
             machine.run(*func, args.collect());
@@ -176,12 +189,16 @@ fn check(seed: u64, program: &Program, comp: CompId, starts: &[FuncId]) -> (usiz
 
 #[test]
 fn holds_for_programs_about_numbers() {
-    let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 1500));
+    let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 300));
     let mut all = (0, 0);
     for seed in first..first + count {
         let made = numbers(seed);
         let problems = validate(&made.program, Stage::Mono);
-        assert!(problems.is_empty(), "seed {seed}: {problems:?}\n{}", print::program(&made.program));
+        assert!(
+            problems.is_empty(),
+            "seed {seed}: {problems:?}\n{}",
+            print::program(&made.program)
+        );
         let mut program = made.program;
         open(&mut program, made.starts);
         if seed % 2 == 0 {

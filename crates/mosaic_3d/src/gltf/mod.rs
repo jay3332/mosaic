@@ -1,0 +1,495 @@
+//! Reads models in the format glTF 2.0, as text with other files or as one file.
+//!
+//! Files can come from anywhere, so nothing in them is taken for granted: whatever they contain, the result is a model or
+//! an error, and it takes a limited amount of memory.
+
+mod data;
+mod surfaces;
+
+use std::sync::Arc;
+
+use mosaic_base::json::Json;
+
+use crate::Error;
+use crate::light::{Light, Shape};
+use crate::material::Material;
+use crate::math::{Matrix, Place, Turn, Vec3, vec3};
+use crate::mesh::{Bones, Form, Mesh, Parts, Vertex};
+use crate::model::{Between, Change, Channel, Clip, Model, Node, Skin};
+use crate::view::Lens;
+use data::{
+    Data, Result, extension, finite, list, number, numbers, object, split, text, whole, whole_or,
+};
+use surfaces::{Made, Surfaces};
+
+/// Extensions that files may need, because this knows them or does nearly the same without them.
+const KNOWN: [&str; 14] = [
+    "EXT_mesh_gpu_instancing",
+    "EXT_texture_webp",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_emissive_strength",
+    "KHR_materials_ior",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_variants",
+    "KHR_materials_volume",
+    "KHR_mesh_quantization",
+    "KHR_node_visibility",
+    "KHR_texture_transform",
+];
+
+/// The meshes of a node.
+type Shapes = Vec<(Arc<Mesh>, Arc<Material>)>;
+
+struct Loader<'a> {
+    data: Data<'a>,
+    surfaces: Surfaces,
+    /// Those that were made already.
+    meshes: Vec<Option<Shapes>>,
+}
+
+impl Model {
+    /// Reads a file in the format glTF 2.0: either `.gltf` or `.glb`.
+    ///
+    /// `file` gets the content of other files that it needs, by their names as seen from the folder of this one. They come
+    /// from the file, so check them before you read what isn't meant to be read. Files that are complete by themselves
+    /// don't ask.
+    ///
+    /// # Errors
+    /// If the file breaks the rules of the format, needs an extension that isn't known, or would take more than 1 GB.
+    pub fn from_gltf(
+        bytes: &[u8],
+        mut file: impl FnMut(&str) -> Option<Vec<u8>>,
+    ) -> std::result::Result<Self, Error> {
+        let (text, own) = split(bytes)?;
+        let json = std::str::from_utf8(text)
+            .ok()
+            .map(|t| t.trim_start_matches('\u{feff}'));
+        let json = json.and_then(|t| Json::parse(t).ok());
+        let json = json.ok_or(Error::Damaged("the file isn't glTF"))?;
+        for name in list(&json, "extensionsRequired") {
+            let name = name.as_str().unwrap_or_default();
+            if !KNOWN.contains(&name) {
+                return Err(Error::Unsupported(name.into()));
+            }
+        }
+        let mut loader = Loader {
+            data: Data::new(&json, own, &mut file)?,
+            surfaces: Surfaces::new(&json),
+            meshes: vec![None; list(&json, "meshes").len()],
+        };
+        loader.surfaces.fetch(&mut loader.data, &mut file)?;
+        loader.model()
+    }
+}
+
+/// The order in which nodes come after those that they are in, and for each the place of that one in this order.
+fn order(nodes: &[Json], roots: &[usize]) -> Result<Vec<(usize, Option<u32>)>> {
+    let mut seen = vec![false; nodes.len()];
+    let mut out: Vec<(usize, Option<u32>)> = roots.iter().map(|&n| (n, None)).collect();
+    let mut at = 0;
+    while let Some(&(node, _)) = out.get(at) {
+        let Some(j) = nodes.get(node) else {
+            return Err(Error::Damaged("a node isn't there"));
+        };
+        // Then it has two parents, or is in itself.
+        if std::mem::replace(&mut seen[node], true) {
+            return Err(Error::Damaged("a node is in several others"));
+        }
+        for child in list(j, "children") {
+            let child = child.as_i64().and_then(|c| usize::try_from(c).ok());
+            out.push((child.unwrap_or(usize::MAX), Some(at as u32)));
+        }
+        at += 1;
+    }
+    Ok(out)
+}
+
+/// Where a node is.
+fn place(j: &Json) -> Place {
+    if let Some(m) = j.get("matrix").and_then(Json::as_arr)
+        && m.len() == 16
+    {
+        let m = numbers(j, "matrix", [0.0; 16]);
+        return Place::from_matrix(&matrix(&m));
+    }
+    Place {
+        at: numbers(j, "translation", [0.0; 3]).into(),
+        turn: Turn(numbers(j, "rotation", [0.0, 0.0, 0.0, 1.0])).normalized(),
+        scale: numbers(j, "scale", [1.0; 3]).into(),
+    }
+}
+
+/// Of sixteen numbers, column by column, whose last row is always the same.
+fn matrix(m: &[f32; 16]) -> Matrix {
+    let column = |i: usize| vec3(m[i * 4], m[i * 4 + 1], m[i * 4 + 2]);
+    Matrix {
+        x: column(0),
+        y: column(1),
+        z: column(2),
+        at: column(3),
+    }
+}
+
+fn degrees(radians: f32) -> f32 {
+    radians.to_degrees()
+}
+
+fn camera(j: &Json) -> Option<Lens> {
+    let wide = object(j, "perspective");
+    let even = object(j, "orthographic");
+    match text(j, "type") {
+        // Files give the angle of the height, which is the shorter side of most pictures.
+        "perspective" => Some(Lens::Angle(degrees(number(wide, "yfov", 0.8)))),
+        "orthographic" => Some(Lens::Parallel(2.0 * number(even, "ymag", 1.0))),
+        _ => None,
+    }
+}
+
+fn light(j: &Json) -> Option<Light> {
+    let strength = number(j, "intensity", 1.0);
+    let ahead = -Vec3::Z;
+    let light = match text(j, "type") {
+        "directional" => Light::sun(ahead, strength),
+        "point" => Light::point(strength),
+        "spot" => {
+            let cone = object(j, "spot");
+            let angle = |key, other| degrees(number(cone, key, other));
+            let outer = angle("outerConeAngle", std::f32::consts::FRAC_PI_4);
+            let shape = Shape::Spot {
+                radius: 0.0,
+                inner: angle("innerConeAngle", 0.0),
+                outer,
+            };
+            Light {
+                shape,
+                ..Light::spot(ahead, outer, strength)
+            }
+        }
+        _ => return None,
+    };
+    let reach = number(j, "range", 0.0);
+    Some(Light { reach, ..light }.colored(numbers(j, "color", [1.0; 3]).into()))
+}
+
+/// The corners of triangles, from three ways to list them.
+fn triangles(mode: usize, corners: Vec<u32>) -> Vec<u32> {
+    let mut corners = corners;
+    match mode {
+        // A strip: every other triangle goes the other way around.
+        5 => (2..corners.len())
+            .flat_map(|i| {
+                let odd = i & 1;
+                [corners[i - 2], corners[i - 1 + odd], corners[i - odd]]
+            })
+            .collect(),
+        // A fan around the first one.
+        6 => (2..corners.len())
+            .flat_map(|i| [corners[i - 1], corners[i], corners[0]])
+            .collect(),
+        _ => {
+            corners.truncate(corners.len() / 3 * 3);
+            corners
+        }
+    }
+}
+
+impl Loader<'_> {
+    fn model(&mut self) -> Result<Model> {
+        let json = self.data.json;
+        let all = list(json, "nodes");
+        // Those that aren't in the scene can still be bones, so they stay, but nothing of them can be seen.
+        let mut inside = vec![false; all.len()];
+        for child in all.iter().flat_map(|n| list(n, "children")) {
+            let child = child.as_i64().and_then(|c| usize::try_from(c).ok());
+            if let Some(inside) = child.and_then(|c| inside.get_mut(c)) {
+                *inside = true;
+            }
+        }
+        let roots: Vec<usize> = (0..all.len()).filter(|&i| !inside[i]).collect();
+        let order = order(all, &roots)?;
+        if order.len() != all.len() {
+            return Err(Error::Damaged("a node is in itself"));
+        }
+        let scene = list(json, "scenes").get(whole_or(json, "scene", 0)?);
+        let shown = scene.map(|s| list(s, "nodes"));
+        let mut places = vec![0; all.len()];
+        let mut visible: Vec<bool> = Vec::with_capacity(all.len());
+        let mut nodes = Vec::with_capacity(all.len());
+        for (place, &(index, parent)) in order.iter().enumerate() {
+            places[index] = place as u32;
+            let own = extension(&all[index], "KHR_node_visibility");
+            let own = own.and_then(|v| v.get("visible")) != Some(&Json::Bool(false));
+            let around = match (parent, shown) {
+                (Some(p), _) => visible[p as usize],
+                (None, Some(shown)) => shown.contains(&Json::Num(index as f64)),
+                (None, None) => true,
+            };
+            visible.push(own && around);
+            nodes.push(self.node(&all[index], parent, own && around)?);
+        }
+        let skins = list(json, "skins").iter();
+        let skins = skins
+            .map(|s| self.skin(s, &places))
+            .collect::<Result<_>>()?;
+        let clips = list(json, "animations").iter();
+        let clips = clips
+            .map(|c| self.clip(c, &places, &nodes))
+            .collect::<Result<_>>()?;
+        for (&(index, _), visible) in order.iter().zip(visible) {
+            if visible {
+                self.instances(&all[index], places[index], &mut nodes)?;
+            }
+        }
+        Model::new(nodes, skins, clips)
+    }
+
+    fn node(&mut self, j: &Json, parent: Option<u32>, visible: bool) -> Result<Node> {
+        let json = self.data.json;
+        let mut node = Node {
+            name: text(j, "name").into(),
+            parent,
+            place: place(j),
+            ..Node::default()
+        };
+        if let Some(camera_index) = whole(j, "camera")? {
+            node.camera = list(json, "cameras").get(camera_index).and_then(camera);
+        }
+        if let Some(mesh) = whole(j, "mesh")? {
+            let Some(from) = list(json, "meshes").get(mesh) else {
+                return Err(Error::Damaged("a mesh isn't there"));
+            };
+            let count = list(from, "primitives")
+                .first()
+                .map_or(0, |p| list(p, "targets").len());
+            self.data.spend(count, size_of::<f32>())?;
+            let shares = [j, from].map(|j| list(j, "weights"));
+            let shares = if shares[0].is_empty() {
+                shares[1]
+            } else {
+                shares[0]
+            };
+            let share = |i| shares.get(i).and_then(finite).unwrap_or(0.0);
+            node.forms = (0..count).map(share).collect();
+            node.skin = whole(j, "skin")?.map(|s| s as u32);
+            if visible {
+                node.parts = self.mesh(mesh)?;
+            }
+        }
+        if visible && let Some(own) = extension(j, "KHR_lights_punctual") {
+            let lights =
+                extension(json, "KHR_lights_punctual").map_or(&[][..], |l| list(l, "lights"));
+            node.light = lights.get(whole_or(own, "light", 0)?).and_then(light);
+        }
+        Ok(node)
+    }
+
+    /// Adds nodes for a mesh that is in many places of a node.
+    fn instances(&mut self, j: &Json, place: u32, nodes: &mut Vec<Node>) -> Result<()> {
+        let Some(many) = extension(j, "EXT_mesh_gpu_instancing") else {
+            return Ok(());
+        };
+        let lists = object(many, "attributes");
+        let at = self.optional::<3>(lists, "TRANSLATION")?;
+        let turn = self.optional::<4>(lists, "ROTATION")?;
+        let scale = self.optional::<3>(lists, "SCALE")?;
+        let count = at.len().max(turn.len()).max(scale.len());
+        let parts = std::mem::take(&mut nodes[place as usize].parts);
+        let each = size_of::<Node>() + size_of_val(&parts[..]);
+        self.data.spend(count, each)?;
+        nodes.extend((0..count).map(|i| Node {
+            parent: Some(place),
+            parts: parts.clone(),
+            place: Place {
+                at: at.get(i).copied().unwrap_or_default().into(),
+                turn: Turn(turn.get(i).copied().unwrap_or(Turn::NONE.0)).normalized(),
+                scale: scale.get(i).copied().unwrap_or([1.0; 3]).into(),
+            },
+            ..Node::default()
+        }));
+        Ok(())
+    }
+
+    /// A list of numbers, or none if it isn't there.
+    fn optional<const N: usize>(&mut self, j: &Json, key: &str) -> Result<Vec<[f32; N]>> {
+        whole(j, key)?.map_or(Ok(Vec::new()), |i| self.data.numbers(i))
+    }
+
+    fn vectors(&mut self, j: &Json, key: &str) -> Result<Vec<Vec3>> {
+        let list = self.optional::<3>(j, key)?;
+        Ok(list.into_iter().map(Vec3::from).collect())
+    }
+
+    fn mesh(&mut self, index: usize) -> Result<Shapes> {
+        if let Some(made) = &self.meshes[index] {
+            return Ok(made.clone());
+        }
+        let mut out = Vec::new();
+        for j in list(&list(self.data.json, "meshes")[index], "primitives") {
+            let mode = whole_or(j, "mode", 4)?;
+            // Points and lines have no surface.
+            if !(4..=6).contains(&mode) {
+                continue;
+            }
+            if extension(j, "KHR_draco_mesh_compression").is_some()
+                && whole(j, "indices")?.is_none()
+            {
+                return Err(Error::Unsupported("KHR_draco_mesh_compression".into()));
+            }
+            let made = self
+                .surfaces
+                .material(whole(j, "material")?, &mut self.data)?;
+            let parts = self.parts(j, mode, &made)?;
+            self.data
+                .spend(parts.positions.len(), size_of::<Vertex>() * 2)?;
+            out.push((Arc::new(Mesh::new(parts)?), made.material));
+        }
+        self.meshes[index] = Some(out.clone());
+        Ok(out)
+    }
+
+    fn parts(&mut self, j: &Json, mode: usize, made: &Made) -> Result<Parts> {
+        let lists = object(j, "attributes");
+        let positions = self.vectors(lists, "POSITION")?;
+        let corners = match whole(j, "indices")? {
+            Some(i) => self.data.whole::<1>(i)?.into_flattened(),
+            None => (0..positions.len() as u32).collect(),
+        };
+        let indices = triangles(mode, corners);
+        self.data.spend(indices.len(), 4)?;
+        let [first, second] = made.sets.map(|set| format!("TEXCOORD_{set}"));
+        let uvs = self.optional::<2>(lists, &first)?;
+        let more_uvs = if first == second {
+            Vec::new()
+        } else {
+            self.optional::<2>(lists, &second)?
+        };
+        // Those in the file belong to the first places.
+        let tangents = if made.sets[0] == 0 {
+            self.optional::<4>(lists, "TANGENT")?
+        } else {
+            Vec::new()
+        };
+        let colors = match whole(lists, "COLOR_0")? {
+            Some(i) if self.data.width(i) == 3 => {
+                let colors = self.data.numbers::<3>(i)?;
+                colors.into_iter().map(|[r, g, b]| [r, g, b, 1.0]).collect()
+            }
+            Some(i) => self.data.numbers::<4>(i)?,
+            None => Vec::new(),
+        };
+        let normals = self.vectors(lists, "NORMAL")?;
+        let forms = list(j, "targets").iter().map(|form| {
+            Ok(Form {
+                positions: self.vectors(form, "POSITION")?,
+                normals: self.vectors(form, "NORMAL")?,
+                tangents: self.vectors(form, "TANGENT")?,
+            })
+        });
+        let forms = forms.collect::<Result<_>>()?;
+        Ok(Parts {
+            bones: self.bones(lists)?,
+            positions,
+            normals,
+            tangents,
+            uvs,
+            more_uvs,
+            colors,
+            indices,
+            forms,
+        })
+    }
+
+    /// The four bones with the largest shares, for every vertex.
+    fn bones(&mut self, lists: &Json) -> Result<Vec<Bones>> {
+        let mut out: Vec<Bones> = Vec::new();
+        for (set, key) in ["JOINTS_0", "JOINTS_1"].into_iter().enumerate() {
+            let Some(joints) = whole(lists, key)? else {
+                break;
+            };
+            let joints = self.data.whole::<4>(joints)?;
+            let shares = self.optional::<4>(lists, ["WEIGHTS_0", "WEIGHTS_1"][set])?;
+            if joints.len() != shares.len() || set > 0 && joints.len() != out.len() {
+                return Err(Error::Damaged("lists of bones differ in length"));
+            }
+            out.resize(joints.len(), Bones::default());
+            for ((out, joints), shares) in out.iter_mut().zip(joints).zip(shares) {
+                for (bone, share) in joints.into_iter().zip(shares) {
+                    let least =
+                        (0..4).fold(0, |a, b| if out.shares[b] < out.shares[a] { b } else { a });
+                    if share > out.shares[least] {
+                        out.shares[least] = share;
+                        out.bones[least] = u16::try_from(bone).unwrap_or(u16::MAX);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn skin(&mut self, j: &Json, places: &[u32]) -> Result<Skin> {
+        let mut bones = Vec::new();
+        for joint in list(j, "joints") {
+            let joint = joint.as_i64().and_then(|i| usize::try_from(i).ok());
+            match joint.and_then(|i| places.get(i)) {
+                Some(&place) => bones.push(place),
+                None => return Err(Error::Damaged("a bone isn't there")),
+            }
+        }
+        let back = self.optional::<16>(j, "inverseBindMatrices")?;
+        let mut back: Vec<Matrix> = back.iter().map(matrix).collect();
+        if back.is_empty() {
+            back.resize(bones.len(), Matrix::IDENTITY);
+        }
+        back.truncate(bones.len());
+        Ok(Skin { bones, back })
+    }
+
+    fn clip(&mut self, j: &Json, places: &[u32], nodes: &[Node]) -> Result<Clip> {
+        let samplers = list(j, "samplers");
+        let mut channels = Vec::new();
+        for c in list(j, "channels") {
+            let target = object(c, "target");
+            let change = match text(target, "path") {
+                "translation" => Change::At,
+                "rotation" => Change::Turn,
+                "scale" => Change::Scale,
+                "weights" => Change::Forms,
+                _ => continue,
+            };
+            let Some(node) = whole(target, "node")? else {
+                continue;
+            };
+            let sampler = samplers.get(whole_or(c, "sampler", usize::MAX)?);
+            let (Some(&node), Some(sampler)) = (places.get(node), sampler) else {
+                return Err(Error::Damaged("a movement of something that isn't there"));
+            };
+            if change == Change::Forms && nodes[node as usize].forms.is_empty() {
+                continue;
+            }
+            let input = whole_or(sampler, "input", usize::MAX)?;
+            let output = whole_or(sampler, "output", usize::MAX)?;
+            channels.push(Channel {
+                node,
+                change,
+                between: match text(sampler, "interpolation") {
+                    "STEP" => Between::Jump,
+                    "CUBICSPLINE" => Between::Curved,
+                    _ => Between::Straight,
+                },
+                times: self.data.numbers::<1>(input)?.into_flattened(),
+                values: match change {
+                    Change::At | Change::Scale => self.data.numbers::<3>(output)?.into_flattened(),
+                    Change::Turn => self.data.numbers::<4>(output)?.into_flattened(),
+                    Change::Forms => self.data.numbers::<1>(output)?.into_flattened(),
+                },
+            });
+        }
+        Ok(Clip {
+            name: text(j, "name").into(),
+            channels,
+        })
+    }
+}

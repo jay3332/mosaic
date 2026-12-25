@@ -67,6 +67,8 @@ pub struct Fx {
     pub sees: bool,
     /// Changes such things.
     pub changes: bool,
+    /// Leaves out a check, because one that comes before has shown that it can't fail. What can stop before it has to do so first.
+    pub relies: bool,
     /// Locals that it reads: one bit for each, and the same bit for every 64th.
     pub reads: u64,
     /// Locals that it changes.
@@ -75,11 +77,28 @@ pub struct Fx {
 
 impl Fx {
     /// Nothing to think about.
-    pub const NONE: Self = Self { stops: Stops::No, acts: false, sees: false, changes: false, reads: 0, writes: 0 };
+    pub const NONE: Self = Self {
+        stops: Stops::No,
+        acts: false,
+        sees: false,
+        changes: false,
+        relies: false,
+        reads: 0,
+        writes: 0,
+    };
+
+    /// Is only right after the checks before it.
+    pub const RELIES: Self = Self {
+        relies: true,
+        ..Self::NONE
+    };
 
     /// Can stop with this code.
     pub const fn stop(code: &'static str, line: u32) -> Self {
-        Self { stops: Stops::One(code, line), ..Self::NONE }
+        Self {
+            stops: Stops::One(code, line),
+            ..Self::NONE
+        }
     }
 
     /// Both, one after the other.
@@ -94,6 +113,7 @@ impl Fx {
             acts: self.acts || other.acts,
             sees: self.sees || other.sees,
             changes: self.changes || other.changes,
+            relies: self.relies || other.relies,
             reads: self.reads | other.reads,
             writes: self.writes | other.writes,
         }
@@ -111,7 +131,7 @@ impl Fx {
         let differently = stops(self) && stops(later) && self.stops.and(later.stops) == Stops::Any;
         differently
             || (happens(self) && (stops(later) || happens(later)))
-            || (stops(self) && happens(later))
+            || (stops(self) && (happens(later) || later.relies))
             || self.moves(later)
             || later.moves(self)
             || self.writes & later.writes != 0
@@ -153,7 +173,14 @@ pub struct Val {
 impl Val {
     /// A plain value.
     pub fn new(text: impl Into<String>, prec: u8, fx: Fx) -> Self {
-        Self { text: text.into(), prec, own: Own::Plain, is_place: false, fx, pointer: None }
+        Self {
+            text: text.into(),
+            prec,
+            own: Own::Plain,
+            is_place: false,
+            fx,
+            pointer: None,
+        }
     }
     /// A name, a call or something else that needs no parentheses.
     pub fn one(text: impl Into<String>, fx: Fx) -> Self {
@@ -161,19 +188,52 @@ impl Val {
     }
     /// A value that whoever gets it owns.
     pub fn given(text: impl Into<String>, fx: Fx) -> Self {
-        Self { own: Own::Given, ..Self::one(text, fx) }
+        Self {
+            own: Own::Given,
+            ..Self::one(text, fx)
+        }
     }
     /// A place in memory, given as text such as `x`, `*x` or `x->name`.
     pub fn place(text: impl Into<String>, own: Own, fx: Fx) -> Self {
         let text = text.into();
-        let prec = if text.starts_with('*') { prec::UNARY } else { prec::ONE };
-        Self { text, prec, own, is_place: true, fx, pointer: None }
+        let prec = if text.starts_with('*') {
+            prec::UNARY
+        } else {
+            prec::ONE
+        };
+        Self {
+            text,
+            prec,
+            own,
+            is_place: true,
+            fx,
+            pointer: None,
+        }
     }
     /// A constant that has no address of its own.
     pub fn constant(text: impl Into<String>, own: Own) -> Self {
-        let text = text.into();
-        let prec = if text.starts_with('-') { prec::UNARY } else { prec::ONE };
-        Self { text, prec, own, is_place: false, fx: Fx::NONE, pointer: None }
+        let mut text = text.into();
+        let mut prec = if text.starts_with('-') {
+            prec::UNARY
+        } else {
+            prec::ONE
+        };
+        // `((List_int)&mos_no_items)` can stand anywhere in data. Here it is known where parentheses are needed.
+        if text.starts_with("((")
+            && [")&mos_no_items)", ")&mos_no_entries)"]
+                .iter()
+                .any(|end| text.ends_with(end))
+        {
+            (text, prec) = (text[1..text.len() - 1].to_owned(), prec::UNARY);
+        }
+        Self {
+            text,
+            prec,
+            own,
+            is_place: false,
+            fx: Fx::NONE,
+            pointer: None,
+        }
     }
     /// The same with another owner.
     pub fn owned_by(self, own: Own) -> Self {
@@ -181,20 +241,32 @@ impl Val {
     }
     /// The text as an operand of an operator that needs at least this.
     pub fn at(&self, least: u8) -> String {
-        if self.prec < least { format!("({})", self.text) } else { self.text.clone() }
+        if self.prec < least {
+            format!("({})", self.text)
+        } else {
+            self.text.clone()
+        }
     }
     /// `x.name` or `x->name`: a part of this one.
     pub fn member(&self, name: &str) -> String {
-        member(&self.text, name)
+        if self.prec < prec::ONE && !self.text.starts_with('*') {
+            format!("({}).{name}", self.text)
+        } else {
+            member(&self.text, name)
+        }
     }
     /// Whether nothing that happens can change what it gives.
     pub fn is_fixed(&self) -> bool {
-        self.fx == Fx::NONE
+        self.fx.and(Fx::RELIES) == Fx::RELIES
     }
     /// Whether it is fixed and also needs no memory that others own, so that it can be evaluated after these are gone. It costs nothing to
     /// evaluate it several times: there are no calls in it.
     pub fn is_apart(&self) -> bool {
-        self.is_fixed() && !reads_memory(&self.text)
+        self.is_fixed() && !self.reads_memory()
+    }
+    /// Whether evaluating it calls something or follows a pointer.
+    pub fn reads_memory(&self) -> bool {
+        reads_memory(&self.text)
     }
 }
 
@@ -207,8 +279,13 @@ fn reads_memory(text: &str) -> bool {
         b'-' => bytes.get(i + 1) == Some(&b'>'),
         b'*' => bytes.get(i + 1).is_some_and(|b| is_name(*b) || *b == b'('),
         b'(' if i > 0 && is_name(bytes[i - 1]) => {
-            let start = text[..i].rfind(|c: char| !c.is_ascii_alphanumeric() && c != '_').map_or(0, |at| at + 1);
-            !matches!(&text[start..i], "MOS_STR" | "MOS_AT" | "INT64_C" | "UINT64_C" | "return")
+            let start = text[..i]
+                .rfind(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .map_or(0, |at| at + 1);
+            !matches!(
+                &text[start..i],
+                "MOS_STR" | "MOS_AT" | "INT64_C" | "UINT64_C" | "return"
+            )
         }
         _ => false,
     })
@@ -225,7 +302,11 @@ pub fn in_macro(text: &str) -> std::borrow::Cow<'_, str> {
         }
         b == b',' && depth == 0
     });
-    if is_split { format!("({text})").into() } else { text.into() }
+    if is_split {
+        format!("({text})").into()
+    } else {
+        text.into()
+    }
 }
 
 /// `x.name`, and `x->name` when the place is `*x`.
@@ -253,10 +334,25 @@ mod tests {
 
     #[test]
     fn what_reads_memory_is_known() {
-        for text in ["x", "-1", "(int32_t)x", "a * b", "(Row){.name = MOS_STR(s_a), .n = t1.value}", "x == INT32_MIN"] {
+        for text in [
+            "x",
+            "-1",
+            "(int32_t)x",
+            "a * b",
+            "(Row){.name = MOS_STR(s_a), .n = t1.value}",
+            "x == INT32_MIN",
+        ] {
             assert!(!reads_memory(text), "{text}");
         }
-        for text in ["x->n", "*x", "f(x)", "MOS_FORMAT(MOS_S(t1))", "x[1]", "a + (*x)", "-*(x)"] {
+        for text in [
+            "x->n",
+            "*x",
+            "f(x)",
+            "MOS_FORMAT(MOS_S(t1))",
+            "x[1]",
+            "a + (*x)",
+            "-*(x)",
+        ] {
             assert!(reads_memory(text), "{text}");
         }
     }

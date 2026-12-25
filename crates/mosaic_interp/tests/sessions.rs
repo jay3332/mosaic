@@ -1,0 +1,433 @@
+//! Programs as tools run them: sessions, what happened and why, going back, reloading, and recordings.
+
+mod common;
+
+use std::rc::Rc;
+
+use mosaic_interp::data::Data;
+use mosaic_interp::platform::{HttpResponse, Memory, Nowhere, Platform};
+use mosaic_interp::tools::{Action, Given, Recording, Session, Setup, difference, show_items};
+use mosaic_interp::{Code, Look};
+use mosaic_ir::Program;
+use mosaic_scene::{Size, Str};
+
+const COUNTER: &str = r#"
+component Line {
+  property name: string
+  property start: int = 0
+  event picked(by: int)
+  state clicks: int = start
+  computed twice = clicks * 2
+  func add(by: int) { clicks += by }
+  Row {
+    Text("$name $clicks")
+    Button(label: "Add to $name", on click { add(1); picked(clicks) }) { "+" }
+  }
+}
+component App {
+  property title: string = "Counters"
+  state total: int = 0
+  state names: List<string> = ["a", "b"]
+  Column(width: 200px) {
+    Text(title)
+    if total > 2 { Text("many") }
+    for name in names key name { Line(name: name, on picked(n) => total += 1) }
+    Text("total $total")
+    Button(on click => names.push("c")) { "New" }
+  }
+}
+"#;
+
+fn setup(component: &str) -> Setup {
+    Setup {
+        component: Some(component.to_owned()),
+        size: Size::new(300.0, 400.0),
+        ..Setup::default()
+    }
+}
+
+fn program(source: &str) -> Rc<Program> {
+    Rc::new(common::lower(source))
+}
+
+fn start(source: &str, setup: Setup) -> Session {
+    let session = Session::start(
+        program(source),
+        Box::new(Memory::default()),
+        setup,
+        common::options(),
+    )
+    .expect("the setup is right");
+    assert_eq!(session.stopped(), None);
+    session
+}
+
+#[track_caller]
+fn act(session: &mut Session, actions: &str) {
+    for action in Action::parse_all(actions).expect("these are actions") {
+        if let Err(trap) = session.act(&action) {
+            panic!("{action}: {trap}\n{}", session.tree());
+        }
+    }
+}
+
+fn spoken(session: &mut Session) -> String {
+    show_items(&session.items())
+}
+
+#[test]
+fn actions_change_what_is_on_the_screen() {
+    let mut session = start(COUNTER, setup("App"));
+    let before = session.tree();
+    assert!(before.contains("Line"), "{before}");
+    act(&mut session, r#"click button "Add to b"; click "Add to b""#);
+    let after = session.tree();
+    let changed: Vec<_> = difference(&before, &after)
+        .iter()
+        .map(|line| {
+            line.to_string()
+                .split_whitespace()
+                .take(3)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    let changed = changed.join("\n");
+    assert!(changed.contains("+ Text \"b"), "{changed}");
+    assert!(spoken(&mut session).contains("text \"b 2\""));
+    let missing: Action = r#"click button "Remove""#.parse().unwrap();
+    let trap = session.act(&missing).unwrap_err();
+    assert_eq!(trap.code(), Code::TestNotFound);
+    assert!(trap.message().contains("Add to a"), "{trap}");
+    assert_eq!(session.stopped(), None);
+}
+
+#[test]
+fn says_what_happened_and_why() {
+    let mut session = start(COUNTER, setup("App"));
+    session.trace();
+    act(&mut session, r#"click button "Add to b""#);
+    let turns = session.take_turns();
+    let click = turns
+        .iter()
+        .find(|turn| turn.cause == "click")
+        .unwrap_or_else(|| panic!("{turns:#?}"));
+    assert!(
+        click
+            .events
+            .iter()
+            .any(|e| e.event == "click" && e.path.contains("App/[\"b\"]/Line")),
+        "{click:#?}"
+    );
+    assert_eq!(click.sent.len(), 1);
+    assert_eq!(click.sent[0].event, "picked(1)");
+    assert!(click.sent[0].is_heard);
+    let changes: Vec<_> = click
+        .changes
+        .iter()
+        .map(|c| {
+            format!(
+                "{} {}: {} -> {} by {}",
+                c.path,
+                c.cell,
+                c.from,
+                c.to,
+                c.by.len()
+            )
+        })
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            "App/[\"b\"]/Line clicks: 0 -> 1 by 1",
+            "App total: 0 -> 1 by 1"
+        ]
+    );
+    assert!(
+        click.changes[0].by[0].function.contains("add"),
+        "{click:#?}"
+    );
+    let ran: Vec<_> = click
+        .ran
+        .iter()
+        .map(|r| format!("{} {} {}: {}", r.path, r.view, r.part, r.because.join(", ")))
+        .collect();
+    assert!(
+        ran.contains(&"App/[\"b\"]/Line Text text: clicks".to_owned()),
+        "{ran:#?}"
+    );
+    assert!(ran.contains(&"App Text text: total".to_owned()), "{ran:#?}");
+    assert!(
+        ran.contains(&"App if condition: total".to_owned()),
+        "{ran:#?}"
+    );
+    assert!(!ran.iter().any(|ran| ran.contains("[\"a\"]")), "{ran:#?}");
+    assert_eq!(click.updated.len(), 2, "{:#?}", click.updated);
+    assert_eq!(click.updated[0].props, ["text"]);
+    act(&mut session, r#"click "New""#);
+    let turns = session.take_turns();
+    let made: Vec<_> = turns.iter().flat_map(|turn| &turn.made).collect();
+    assert_eq!(made, ["App/[\"c\"]/Line"]);
+}
+
+#[test]
+fn goes_back_to_a_state() {
+    let mut session = start(COUNTER, setup("App"));
+    act(
+        &mut session,
+        r#"click "Add to a"; click "New"; click "Add to c""#,
+    );
+    let (state, tree, picture) = (session.snapshot(), session.tree(), session.picture());
+    assert_eq!(state.cell("App", "total").unwrap().shown, "2");
+    assert_eq!(state.cell("App/[\"c\"]/Line", "clicks").unwrap().shown, "1");
+    assert_eq!(
+        state.cell("App/[\"c\"]/Line", "name").unwrap().shown,
+        "\"c\""
+    );
+    act(
+        &mut session,
+        r#"click "Add to a"; click "Add to a"; click "New""#,
+    );
+    assert_ne!(session.tree(), tree);
+    let restored = session.restore(&state).unwrap();
+    assert_eq!(restored.lost, []);
+    assert_eq!(restored.kept, 5);
+    // The mouse isn't part of the state.
+    let marks = |tree: &str| tree.replace("  hovered", "").replace(" hovered", "");
+    assert_eq!(marks(&session.tree()), marks(&tree));
+    assert_eq!(session.picture().width(), picture.width());
+    assert_eq!(session.snapshot().instances, state.instances);
+    act(&mut session, r#"click "Add to c""#);
+    assert_eq!(session.snapshot().cell("App", "total").unwrap().shown, "3");
+}
+
+#[test]
+fn a_changed_program_keeps_the_state_that_still_fits() {
+    let mut session = start(COUNTER, setup("App"));
+    act(
+        &mut session,
+        r#"click "Add to a"; click "Add to a"; click "New""#,
+    );
+    // Another text, a view more around the rows, and `total` is something else.
+    let changed = COUNTER
+        .replace(r#"Text("$name $clicks")"#, r#"Text("$name: $clicks")"#)
+        .replace(
+            "for name in names key name { Line(",
+            "for name in names key name { Column { Line(",
+        )
+        .replace("total += 1) }", "total += 1.0) } }")
+        .replace("state total: int = 0", "state total: float = 0.0")
+        .replace("total > 2 ", "total > 2.0 ");
+    let restored = session.reload(program(&changed)).unwrap();
+    assert_eq!(session.stopped(), None);
+    let lost: Vec<_> = restored
+        .lost
+        .iter()
+        .map(|l| format!("{} {}: {}", l.path, l.cell.unwrap(), l.why))
+        .collect();
+    assert_eq!(lost, ["App total: its type was `int` and is `float`"]);
+    let spoken = spoken(&mut session);
+    assert!(
+        spoken.contains("a: 2") && spoken.contains("c: 0"),
+        "{spoken}"
+    );
+    // A program without the component leaves everything as it is.
+    let other = program("component Other { Text(\"x\") }");
+    let wrong = session.reload(other).unwrap_err();
+    assert!(wrong.0.contains("there is no component `App`"), "{wrong}");
+    act(&mut session, r#"click "Add to a""#);
+    assert!(session.tree().contains("a: 3"));
+}
+
+#[test]
+fn properties_can_be_given_and_changed() {
+    let mut given = setup("Line");
+    assert!(given.samples);
+    let session = start(COUNTER, given.clone());
+    assert!(
+        session.tree().contains("Ana de Vries 0"),
+        "{}",
+        session.tree()
+    );
+    given.props = vec![
+        ("name".to_owned(), Given::Data(Data::Str(Str::new("x")))),
+        ("start".to_owned(), Given::Json(5.into())),
+    ];
+    let mut session = start(COUNTER, given.clone());
+    assert!(session.tree().contains("x 5"));
+    act(&mut session, "set name \"y z\"");
+    assert!(session.tree().contains("y z 5"));
+    let wrong = session.act(&"set name 3".parse().unwrap()).unwrap_err();
+    assert!(wrong.message().contains("can't be `name`"), "{wrong}");
+    let wrong = session.act(&"set nam 3".parse().unwrap()).unwrap_err();
+    assert!(
+        wrong.message().contains("It has `name`, `start`"),
+        "{wrong}"
+    );
+
+    let begin = |setup: Setup| {
+        let platform = Box::new(Nowhere::default());
+        let session = Session::start(program(COUNTER), platform, setup, common::options());
+        session.err().expect("this is wrong").0
+    };
+    let with = |change: fn(&mut Setup)| {
+        let mut setup = setup("Line");
+        change(&mut setup);
+        begin(setup)
+    };
+    assert!(with(|s| s.samples = false).contains("needs a value for `name`"));
+    assert!(with(|s| s.component = Some("Lin".into())).contains("There are: App, Line"));
+    assert!(with(|s| s.theme = Some("Dark".into())).contains("no theme `Dark`"));
+    assert!(with(|s| s.services.push(("x".into(), "Y".into()))).contains("no service `x`"));
+}
+
+const TIMES: &str = r#"
+component App {
+  consume clock
+  state ticks: int = 0
+  mount {
+    while true {
+      await clock.sleep(1s)
+      ticks += 1
+    }
+  }
+  Column {
+    Text("$ticks ticks")
+    Text(if dark { "night" } else { "day" })
+    Text("${self.width} wide")
+  }
+}
+"#;
+
+#[test]
+fn time_passes_only_when_it_is_told_to() {
+    let mut session = start(TIMES, setup("App"));
+    assert!(session.tree().contains("0 ticks"));
+    assert_eq!(session.next(), Some(1000.0));
+    session.advance(999.0).unwrap();
+    assert!(session.tree().contains("0 ticks"));
+    act(&mut session, "wait 2.5s");
+    assert!(session.tree().contains("3 ticks"));
+    assert_eq!(session.now(), 3499.0);
+    act(&mut session, "resize 500x100");
+    assert!(session.tree().contains("500px wide") || session.tree().contains("500 wide"));
+    session.set_look(Look {
+        dark: true,
+        reduced_motion: false,
+        rtl: false,
+    });
+    assert!(session.tree().contains("night"));
+}
+
+const OUTSIDE: &str = r#"
+component App {
+  consume clock
+  consume random
+  state all: List<string> = []
+  state text = ""
+  func roll() { all.push("${random.float()}") }
+  Column(width: 250px) {
+    TextInput(label: "Text", value: text, on change(v) => text = v, on submit => all.push(text))
+    Button(on click { await clock.sleep(300ms); roll() }) { "Roll" }
+    for one in all { Text(one) }
+  }
+}
+"#;
+
+#[test]
+fn a_recording_does_the_same_again() {
+    let source = format!("service random {{ intrinsic func float() -> float }}\n{OUTSIDE}");
+    let program = program(&source);
+    let mut session = Session::record(
+        program.clone(),
+        Box::new(Memory::default()),
+        setup("App"),
+        common::options(),
+    )
+    .unwrap();
+    act(
+        &mut session,
+        r#"click "Roll"; wait 200ms; type "Text" "hé"; press enter; wait 1s; click "Roll""#,
+    );
+    let state = session.snapshot();
+    act(&mut session, r#"resize 280x200; wait 1s; click "Roll""#);
+    session.restore(&state).unwrap();
+    session.advance(17.0).unwrap();
+    act(&mut session, r#"click "Roll"; wait 5s"#);
+    let recording = session.recording().unwrap();
+    let text = recording.to_text();
+    let read = Recording::from_text(&text).unwrap();
+    assert_eq!(read.to_text(), text);
+    for recording in [&recording, &read] {
+        let mut again = Session::replay(program.clone(), recording, common::options()).unwrap();
+        assert_eq!(again.tree(), session.tree());
+        assert_eq!(again.snapshot(), session.snapshot());
+        assert_eq!(again.picture(), session.picture());
+        assert_eq!(again.now(), session.now());
+    }
+    let other = common::lower(&source.replace("${random.float()}", "same"));
+    let same = Session::replay(Rc::new(other), &recording, common::options()).unwrap();
+    assert_ne!(same.tree(), session.tree());
+    let more = source.replace("${random.float()}", "${random.float() + random.float()}");
+    let strayed = Session::replay(Rc::new(common::lower(&more)), &recording, common::options());
+    assert!(strayed.err().unwrap().0.contains("random number"));
+    assert!(Recording::from_text("{}").is_err());
+}
+
+#[test]
+fn answers_have_a_form_outside() {
+    // Only so that the platform's types stay usable from outside.
+    let mut memory = Memory::default();
+    memory.answer_http(
+        "GET",
+        "https://example.com",
+        Ok(HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: Str::new("x"),
+        }),
+    );
+    assert_eq!(memory.name(), "web");
+}
+
+/// Text, its focus ring and what is behind everything have the colors of the theme without anybody saying so.
+#[test]
+fn a_window_begins_with_values_of_the_theme() {
+    let source = r#"
+theme Light {
+  color { text = #ff0000  surface = #0000ff  focus = #00ff00 }
+}
+theme Dark: Light {
+  color { text = #ffff00  surface = #000000 }
+}
+app Main {
+  theme = Light
+  dark_theme = Dark
+  window Main() { App() }
+}
+component App {
+  Box(pad: 20px) { Button(on click { }) { "Hello" } }
+}
+"#;
+    let mut session = start(source, Setup::default());
+    let count = |session: &mut Session, wanted: u32| {
+        let picture = session.picture();
+        assert_eq!(picture.pixels().len(), 1280 * 800);
+        picture.pixels().iter().filter(|&&p| p == wanted).count()
+    };
+    // As `0xAABBGGRR`.
+    let (red, blue, green) = (0xff00_00ff, 0xffff_0000, 0xff00_ff00);
+    assert!(count(&mut session, blue) > 1_000_000);
+    assert!(count(&mut session, red) > 10);
+    assert_eq!(count(&mut session, green), 0);
+    act(&mut session, "press tab");
+    assert!(count(&mut session, green) > 100);
+    session.set_look(Look {
+        dark: true,
+        reduced_motion: false,
+        rtl: false,
+    });
+    assert_eq!(count(&mut session, blue), 0);
+    assert_eq!(count(&mut session, red), 0);
+    assert!(count(&mut session, 0xff00_ffff) > 10);
+}

@@ -32,6 +32,13 @@ test "lists in Mosaic" {
   expect numbers.chunked(2) == [[5, 3], [8, 3], [1]]
   expect numbers.grouped(n => n % 2 == 0).keys == [false, true]
   expect numbers.reversed().first == 1
+  expect numbers.take_while(n => n != 8) == [5, 3] && numbers.drop_while(n => n != 8) == [8, 3, 1]
+  expect numbers.take_while(n => n > 0) == numbers && numbers.drop_while(n => n > 0) == []
+  expect numbers.take_while(n => n < 0) == [] && numbers.drop_while(n => n < 0) == numbers
+  expect numbers.indices == [0, 1, 2, 3, 4] && numbers.take(0).indices == []
+  var doubled = numbers
+  for i in doubled.indices { doubled[i] *= 2 }
+  expect doubled == [10, 6, 16, 6, 2]
   let people = [Person("Ada", 36), Person("Bo", 12), Person("Cy", 36)]
   expect people.sorted(by: p => p.age).map(p => p.name) == ["Bo", "Ada", "Cy"]
   expect people.max_by(p => p.age)?.name == "Ada"

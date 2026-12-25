@@ -5,11 +5,17 @@ mod api;
 use std::ffi::{CStr, c_char, c_void};
 use std::num::NonZeroU32;
 use std::ptr::null;
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
+    cell::RefCell,
+    hash::{DefaultHasher, Hash, Hasher},
+    rc::Rc,
+};
 
 use mosaic_paint::IRect;
 
 use crate::device::{
-    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Filter, Format, Info, Load,
+    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Edge, Filter, Format, Info, Load,
     MAX_TEXTURES, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo, Primitive, Target, Texture,
     TextureInfo,
 };
@@ -35,6 +41,37 @@ pub struct Gl {
     /// Holds index buffers while they are filled.
     spare_array: Name,
     state: State,
+    #[cfg(not(target_arch = "wasm32"))]
+    binaries: Option<api::Binaries>,
+    #[cfg(not(target_arch = "wasm32"))]
+    programs: Rc<RefCell<Programs>>,
+}
+
+/// Programs as the driver has compiled them. Another context can take them instead of compiling the same texts again.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+pub(crate) struct Programs {
+    /// For the texts with this hash, in a format of the driver's own.
+    all: Vec<(u64, Enum, Vec<u8>)>,
+    /// Whether what is compiled is added.
+    pub collects: bool,
+    /// How many contexts had to compile.
+    #[cfg(test)]
+    pub compiled: std::cell::Cell<usize>,
+}
+
+#[cfg(all(test, not(any(target_arch = "wasm32", target_vendor = "apple"))))]
+impl Programs {
+    pub fn len(&self) -> usize {
+        self.all.len()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn hash(texts: &[&str]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    texts.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// What the context was last told, so that it isn't told again.
@@ -145,7 +182,12 @@ impl Gl {
                 unsafe { set(0x8e4d) };
             }
         }
-        let status = name.map_or(null(), find);
+        let status = name.map_or(null(), &mut *find);
+        let gives = newer((3, 0), (4, 1)) || gl.has("GL_ARB_get_program_binary");
+        if gives && gl.number(c::NUM_PROGRAM_BINARY_FORMATS) > 0 {
+            // SAFETY: the caller promises the same.
+            gl.binaries = unsafe { api::Binaries::load(find) };
+        }
         // SAFETY: a function with one of these names has this type, and null is `None`.
         gl.api.glGetGraphicsResetStatus = unsafe {
             std::mem::transmute::<*const c_void, Option<unsafe extern "system" fn() -> Enum>>(
@@ -187,6 +229,10 @@ impl Gl {
                 scissor: None,
                 pass: None,
             },
+            #[cfg(not(target_arch = "wasm32"))]
+            binaries: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            programs: Rc::default(),
         };
         let version = gl.text(c::VERSION);
         let embedded = version.starts_with("OpenGL ES");
@@ -291,8 +337,96 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         Err(String::from_utf8_lossy(&log).into_owned())
     }
 
+    /// Takes compiled programs from there, and adds new ones if that is wanted.
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    pub(crate) fn share(&mut self, programs: Rc<RefCell<Programs>>) {
+        self.programs = programs;
+    }
+
+    /// Makes a program that was compiled before. The driver may refuse it, for example after an update.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn known(&self, texts: &[&str]) -> Option<Name> {
+        let binaries = self.binaries?;
+        let programs = self.programs.borrow();
+        let wanted = hash(texts);
+        let (_, format, data) = programs.all.iter().find(|p| p.0 == wanted)?;
+        let program = gl!(self.glCreateProgram());
+        let mut ok = 0;
+        // SAFETY: the context is current, and the driver reads as many bytes as there are.
+        unsafe {
+            (binaries.glProgramBinary)(program, *format, data.as_ptr().cast(), data.len() as Int);
+        }
+        gl!(self.glGetProgramiv(program, c::LINK_STATUS, &raw mut ok));
+        if ok != 0 {
+            return Some(program);
+        }
+        gl!(self.glDeleteProgram(program));
+        // It isn't a mistake.
+        gl!(self.glGetError());
+        None
+    }
+
+    /// Asks the driver for a program that it has compiled, if somebody wants it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn collect(&self, texts: &[&str], program: Name) {
+        let mut programs = self.programs.borrow_mut();
+        let Some(binaries) = self.binaries.filter(|_| programs.collects) else {
+            return;
+        };
+        let (mut length, mut format) = (0, 0);
+        gl!(self.glGetProgramiv(program, c::PROGRAM_BINARY_LENGTH, &raw mut length));
+        let mut data = vec![0_u8; length.max(0) as usize];
+        if data.is_empty() {
+            return;
+        }
+        // SAFETY: the context is current, and there is room for `length` bytes.
+        unsafe {
+            (binaries.glGetProgramBinary)(
+                program,
+                length,
+                &raw mut length,
+                &raw mut format,
+                data.as_mut_ptr().cast(),
+            );
+        }
+        data.truncate(length.max(0) as usize);
+        programs.all.push((hash(texts), format, data));
+    }
+
+    fn program(&self, texts: [&str; 2]) -> Result<Name, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(program) = self.known(&texts) {
+            return Ok(program);
+        }
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        {
+            let programs = self.programs.borrow();
+            programs.compiled.set(programs.compiled.get() + 1);
+        }
+        let vertex = self.compile(c::VERTEX_SHADER, texts[0])?;
+        let fragment = self.compile(c::FRAGMENT_SHADER, texts[1]);
+        let program = fragment.and_then(|fragment| {
+            let program = self.link(vertex, fragment);
+            gl!(self.glDeleteShader(fragment));
+            program
+        });
+        gl!(self.glDeleteShader(vertex));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Ok(program) = program {
+            self.collect(&texts, program);
+        }
+        program
+    }
+
     fn link(&self, vertex: Name, fragment: Name) -> Result<Name, String> {
         let program = gl!(self.glCreateProgram());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(binaries) = self.binaries.filter(|_| self.programs.borrow().collects) {
+            // SAFETY: the context is current, and the name is new.
+            unsafe {
+                (binaries.glProgramParameteri)(program, c::PROGRAM_BINARY_RETRIEVABLE_HINT, 1);
+            }
+        }
         gl!(self.glAttachShader(program, vertex));
         gl!(self.glAttachShader(program, fragment));
         gl!(self.glLinkProgram(program));
@@ -373,25 +507,37 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
             // SAFETY: as in `gl!`, which can't be used while `t` is borrowed. There is room for one name.
             unsafe { (self.api.glGenFramebuffers)(1, &raw mut framebuffer) };
             t.framebuffer = framebuffer;
-            let (name, samples) = (t.name, t.info.samples);
+            let (name, samples, format) = (t.name, t.info.samples, t.info.format);
             self.state.target = framebuffer;
             gl!(self.glBindFramebuffer(c::DRAW_FRAMEBUFFER, framebuffer));
-            let color = c::COLOR_ATTACHMENT0;
+            let place = if format == Format::Depth {
+                c::DEPTH_ATTACHMENT
+            } else {
+                c::COLOR_ATTACHMENT0
+            };
             if samples > 1 {
                 gl!(self.glFramebufferRenderbuffer(
                     c::DRAW_FRAMEBUFFER,
-                    color,
+                    place,
                     c::RENDERBUFFER,
                     name
                 ));
             } else {
                 gl!(self.glFramebufferTexture2D(
                     c::DRAW_FRAMEBUFFER,
-                    color,
+                    place,
                     c::TEXTURE_2D,
                     name,
                     0
                 ));
+            }
+            if format == Format::Depth {
+                // OpenGL 3.3 wants to hear that there are no colors, neither to write nor to read.
+                let none = c::NONE;
+                // SAFETY: as in `gl!`, with one enumeration to read.
+                unsafe { (self.api.glDrawBuffers)(1, &raw const none) };
+                gl!(self.glBindFramebuffer(c::READ_FRAMEBUFFER, framebuffer));
+                gl!(self.glReadBuffer(c::NONE));
             }
             return (framebuffer, size);
         }
@@ -456,19 +602,21 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         if before == Some(mix) {
             return;
         }
-        let to = match mix {
+        // What the new color, the old one and the old opacity are multiplied with.
+        let (new, old, old_alpha) = match mix {
             Mix::Replace => {
                 gl!(self.glDisable(c::BLEND));
                 return;
             }
-            Mix::Over => c::ONE_MINUS_SRC_ALPHA,
-            Mix::Plus => c::ONE,
-            Mix::Screen => c::ONE_MINUS_SRC_COLOR,
+            Mix::Over => (c::ONE, c::ONE_MINUS_SRC_ALPHA, c::ONE_MINUS_SRC_ALPHA),
+            Mix::Plus => (c::ONE, c::ONE, c::ONE),
+            Mix::Screen => (c::ONE, c::ONE_MINUS_SRC_COLOR, c::ONE_MINUS_SRC_COLOR),
+            Mix::Times => (c::ZERO, c::SRC_COLOR, c::ONE_MINUS_SRC_ALPHA),
         };
         if matches!(before, None | Some(Mix::Replace)) {
             gl!(self.glEnable(c::BLEND));
         }
-        gl!(self.glBlendFunc(c::ONE, to));
+        gl!(self.glBlendFuncSeparate(new, old, c::ONE, old_alpha));
     }
 
     fn set_depth(&mut self, depth: Depth) {
@@ -487,6 +635,8 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         if self.state.cull.replace((cull, flipped)) == Some((cull, flipped)) {
             return;
         }
+        // Shaders can ask for it even if nothing is left out.
+        gl!(self.glFrontFace(if flipped { c::CCW } else { c::CW }));
         if cull == Cull::None {
             gl!(self.glDisable(c::CULL_FACE));
             return;
@@ -497,7 +647,6 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         } else {
             c::FRONT
         }));
-        gl!(self.glFrontFace(if flipped { c::CCW } else { c::CW }));
     }
 }
 
@@ -660,16 +809,16 @@ impl Device for Gl {
                 Filter::Linear => (c::LINEAR, c::LINEAR),
                 Filter::Mipmaps => (c::LINEAR_MIPMAP_LINEAR, c::LINEAR),
             };
-            let wrap = if info.repeat {
-                c::REPEAT
-            } else {
-                c::CLAMP_TO_EDGE
-            };
+            let [across, down] = info.edges.map(|e| match e {
+                Edge::Hold => c::CLAMP_TO_EDGE,
+                Edge::Repeat => c::REPEAT,
+                Edge::Mirror => c::MIRRORED_REPEAT,
+            });
             for (what, value) in [
                 (c::TEXTURE_MIN_FILTER, small),
                 (c::TEXTURE_MAG_FILTER, large),
-                (c::TEXTURE_WRAP_S, wrap),
-                (c::TEXTURE_WRAP_T, wrap),
+                (c::TEXTURE_WRAP_S, across),
+                (c::TEXTURE_WRAP_T, down),
                 (c::TEXTURE_MAX_LEVEL, info.levels.max(1) as Int - 1),
             ] {
                 gl!(self.glTexParameteri(c::TEXTURE_2D, what, value));
@@ -694,6 +843,11 @@ impl Device for Gl {
             framebuffer: 0,
             depth: 0,
         }))
+    }
+
+    fn size(&mut self, texture: Texture) -> Option<(u32, u32)> {
+        let info = &self.textures.get(texture.0)?.info;
+        Some((info.width, info.height))
     }
 
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]) {
@@ -764,15 +918,7 @@ impl Device for Gl {
         if count > MAX_ATTRIBUTES {
             return Err("too many attributes".into());
         }
-        let vertex = self.compile(c::VERTEX_SHADER, info.shader.glsl[0])?;
-        let fragment = self.compile(c::FRAGMENT_SHADER, info.shader.glsl[1]);
-        let program = fragment.and_then(|fragment| {
-            let program = self.link(vertex, fragment);
-            gl!(self.glDeleteShader(fragment));
-            program
-        });
-        gl!(self.glDeleteShader(vertex));
-        let program = program?;
+        let program = self.program(info.shader.glsl)?;
         self.use_program(program);
         let place = |name: &CStr| gl!(self.glGetUniformLocation(program, name.as_ptr()));
         let (target, uniforms) = (place(c"target"), place(c"u"));
@@ -841,15 +987,17 @@ impl Device for Gl {
     }
 
     fn begin(&mut self, pass: &Pass) {
-        let (name, (width, height)) = self.framebuffer(pass.target);
+        let Some(place) = pass.place() else { return };
+        let (name, (width, height)) = self.framebuffer(place);
         self.use_framebuffer(name);
-        if let Target::Texture(texture) = pass.target {
+        if let Some(Target::Texture(texture)) = pass.target {
             self.attach_depth(texture, pass.depth);
         }
         gl!(self.glViewport(0, 0, width as Int, height as Int));
-        self.scissor(pass.target, &pass.area);
+        self.scissor(place, &pass.area);
         let mut clear = 0;
         match pass.load {
+            _ if pass.target.is_none() => {}
             Load::Keep => {}
             Load::Clear([r, g, b, a]) => {
                 gl!(self.glClearColor(r, g, b, a));
@@ -883,6 +1031,7 @@ impl Device for Gl {
 
     fn draw(&mut self, draw: &Draw) {
         let Some(pass) = self.state.pass else { return };
+        let Some(place) = pass.place() else { return };
         let clip = draw.clip.intersect(&pass.area);
         if clip.is_empty() || draw.count == 0 || draw.instances == 0 {
             return;
@@ -896,7 +1045,7 @@ impl Device for Gl {
         self.use_array(array);
         self.set_mix(mix);
         self.set_depth(depth);
-        let (window, size) = match pass.target {
+        let (window, size) = match place {
             Target::Window(width, height) => (true, (width, height)),
             Target::Texture(t) => {
                 let info = self.textures.get(t.0).map(|t| t.info);
@@ -904,7 +1053,7 @@ impl Device for Gl {
             }
         };
         self.set_cull(cull, window);
-        self.scissor(pass.target, &clip);
+        self.scissor(place, &clip);
         for (unit, texture) in draw.textures.iter().take(MAX_TEXTURES).enumerate() {
             if let Some(t) = texture.and_then(|t| self.textures.get(t.0)) {
                 let name = t.name;
@@ -989,9 +1138,9 @@ impl Device for Gl {
         let Some(pass) = self.state.pass.take() else {
             return;
         };
-        if let Some(to) = pass.resolve {
+        if let (Some(from), Some(to)) = (pass.target, pass.resolve) {
             let origin = (pass.area.left, pass.area.top);
-            self.copy(pass.target, pass.area, Target::Texture(to), origin);
+            self.copy(from, pass.area, Target::Texture(to), origin);
         }
     }
 

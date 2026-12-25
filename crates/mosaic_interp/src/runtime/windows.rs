@@ -49,7 +49,7 @@ pub(super) struct Around {
 }
 
 /// What is around a program when it starts, and what the person prefers.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
     /// Dark colors are preferred.
     pub dark: bool,
@@ -111,7 +111,7 @@ impl Runtime {
         }
         let level = self.root.clone();
         let look = self.look;
-        let window = self.new_window(Size::default(), look, None);
+        let window = self.new_window(self.usual.size, look, None);
         self.turn("the start", |rt| {
             let given: Vec<CellId> = props.iter().map(|(cell, _)| *cell).collect();
             rt.needs_nothing_but(comp, &given)?;
@@ -125,13 +125,14 @@ impl Runtime {
         let mut scene = Scene::new((self.fonts)());
         scene.set_reduced_motion(look.reduced_motion);
         scene.set_rtl(look.rtl);
+        scene.set_still(self.usual.is_still);
         let around = Around {
             width: size.width.into(),
             height: size.height.into(),
             dark: look.dark,
             reduced_motion: look.reduced_motion,
             rtl: look.rtl,
-            theme,
+            theme: theme.or(self.usual.theme),
             changed: self.now.now(),
         };
         self.windows.push(Window {
@@ -159,6 +160,10 @@ impl Runtime {
         is_heard: bool,
     ) -> Result<(), Trap> {
         self.show_theme(window)?;
+        let outermost = self.outermost.style();
+        let scene = self.scene_of(window);
+        let style = scene.define_style(outermost);
+        scene.add_layer(scene.root(), style);
         let plan = self.plan(comp)?;
         let root = Root::new(None, None, None, None);
         let mut inst = Inst::new(window);
@@ -318,6 +323,11 @@ impl Runtime {
             .rev()
             .for_each(|window| self.close_window(window));
         while self.stopped.is_none()
+            && let Some(task) = self.loose.pop()
+        {
+            self.turn("the end of a test", |rt| rt.cancel(&task));
+        }
+        while self.stopped.is_none()
             && let Some(service) = self.services.last().cloned()
         {
             self.turn("the end of a service", |rt| {
@@ -364,7 +374,7 @@ impl Runtime {
         let Some(task) = self.operations.remove(&id.0) else {
             return;
         };
-        if self.is_outside(&task) {
+        if task.is_outside.get() {
             if let Err(trap) = self.answer(&task, answer) {
                 self.stop(trap);
             }
@@ -378,7 +388,7 @@ impl Runtime {
         if self.stopped.is_some() {
             return;
         }
-        if self.is_outside(task) {
+        if task.is_outside.get() {
             // The body of a test is outside of all turns.
             if let Err(trap) = self.resume(task, Some(value)) {
                 self.stop(trap);

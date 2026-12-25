@@ -31,15 +31,20 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// `"$a"` for one value.
-    pub(crate) fn to_text(&mut self, a: &'p Expr) -> Val {
+    pub(crate) fn text_of(&mut self, a: &'p Expr) -> Val {
         let val = self.wanted(a, Want::Lent);
         let ty = self.cx.program.types.get(self.cx.layouts.base(a.ty));
         match (ty, self.part_of(a.ty)) {
             (Ty::Str, _) => val,
             (Ty::Color, _) => Val::given(format!("mos_color_hex({})", val.text), val.fx),
             (Ty::Char, _) => Val::given(format!("mos_str_of_char({})", val.text), val.fx),
-            (Ty::Int(int), _) if *int != IntTy::U64 => Val::given(format!("mos_str_of_i64({})", val.text), val.fx),
-            (_, Some(part)) => Val::given(format!("MOS_FORMAT({part}({}))", in_macro(&val.text)), val.fx),
+            (Ty::Int(int), _) if *int != IntTy::U64 => {
+                Val::given(format!("mos_str_of_i64({})", val.text), val.fx)
+            }
+            (_, Some(part)) => Val::given(
+                format!("MOS_FORMAT({part}({}))", in_macro(&val.text)),
+                val.fx,
+            ),
             _ => val,
         }
     }
@@ -51,7 +56,11 @@ impl<'p> Fun<'_, 'p> {
             match &part.kind {
                 ExprKind::Const(Const::Str(text)) if text.as_str().is_empty() => {}
                 ExprKind::Concat(inner) => out.extend(Self::text_parts(inner, cx)),
-                ExprKind::Convert(Conversion::ToString, of) if !matches!(cx.layouts.get(of.ty).repr, Repr::Color) => out.push(of),
+                ExprKind::Convert(Conversion::ToString, of)
+                    if !matches!(cx.layouts.get(of.ty).repr, Repr::Color) =>
+                {
+                    out.push(of)
+                }
                 _ => out.push(part),
             }
         }
@@ -61,11 +70,19 @@ impl<'p> Fun<'_, 'p> {
     /// `MOS_S(name), MOS_C('\n')`
     fn part_list(&mut self, parts: &[&'p Expr]) -> (String, Fx) {
         let wants: Vec<_> = parts.iter().map(|p| (*p, Want::Lent)).collect();
-        let single = parts.iter().filter(|p| is_char(p)).filter_map(|p| if let ExprKind::Const(Const::Str(s)) = &p.kind { Some(Item::Text(*s)) } else { None });
+        let single = parts.iter().filter(|p| is_char(p)).filter_map(|p| {
+            if let ExprKind::Const(Const::Str(s)) = &p.kind {
+                Some(Item::Text(*s))
+            } else {
+                None
+            }
+        });
         let unneeded: Vec<Item> = single.filter(|item| !self.needs.has(*item)).collect();
         let vals = self.operands(&wants);
         // These are written as characters, not as strings.
-        unneeded.into_iter().for_each(|item| self.needs.remove(item));
+        unneeded
+            .into_iter()
+            .for_each(|item| self.needs.remove(item));
         let mut text = String::new();
         let mut fx = Fx::NONE;
         for (part, val) in parts.iter().zip(&vals) {
@@ -74,7 +91,10 @@ impl<'p> Fun<'_, 'p> {
             }
             text.push_str(&match (&part.kind, self.part_of(part.ty)) {
                 (ExprKind::Const(Const::Str(s)), _) if s.as_str().chars().count() == 1 => {
-                    format!("MOS_C({})", super::constant::char(s.as_str().chars().next().unwrap_or_default()))
+                    format!(
+                        "MOS_C({})",
+                        super::constant::char(s.as_str().chars().next().unwrap_or_default())
+                    )
                 }
                 (_, Some(of)) => format!("{of}({})", in_macro(&val.text)),
                 _ => format!("MOS_S({})", in_macro(&val.text)),
@@ -93,7 +113,7 @@ impl<'p> Fun<'_, 'p> {
                 let val = self.expr(one);
                 self.want(val, ty, Want::Own)
             }
-            [one] => self.to_text(one),
+            [one] => self.text_of(one),
             _ => {
                 let (text, fx) = self.part_list(&parts);
                 Val::given(format!("MOS_FORMAT({text})"), fx)
@@ -102,8 +122,15 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// `s = "$s…"` for a place that has a string: adds the other parts behind it. False when the text doesn't start with `s`.
-    pub(crate) fn extend(&mut self, slot: &str, is_same: impl Fn(&Expr) -> bool, value: &'p Expr) -> Option<(String, Fx)> {
-        let ExprKind::Concat(parts) = &value.kind else { return None };
+    pub(crate) fn extend(
+        &mut self,
+        slot: &str,
+        is_same: impl Fn(&Expr) -> bool,
+        value: &'p Expr,
+    ) -> Option<(String, Fx)> {
+        let ExprKind::Concat(parts) = &value.kind else {
+            return None;
+        };
         let parts = Self::text_parts(parts, self.cx);
         let (first, rest) = parts.split_first()?;
         if !is_same(first) || rest.iter().any(|e| self.flow.leaves(e)) {

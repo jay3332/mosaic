@@ -46,6 +46,9 @@ impl Runtime {
         if scope.gone.replace(true) {
             return Ok(());
         }
+        if self.is_traced() && scope.inst.is_some() {
+            self.trace_removed(scope);
+        }
         for inner in scopes_in(scope).iter().rev() {
             self.remove_scope(inner)?;
         }

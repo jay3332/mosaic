@@ -5,19 +5,18 @@ description: Write, change, test and debug user interfaces in Mosaic (.mos files
 
 # Mosaic
 
-Mosaic is a language for user interfaces. One source runs as HTML and CSS, as a native program, and in a terminal. Everything about a view is written where the view is: there are no style sheets,
-no class names and no selectors. The compiler finds most mistakes, and gives exact fixes.
+One source runs as HTML and CSS, as a native program, and in a terminal. Everything about a view is written where the view is: there are no style sheets and no class names. The compiler finds most mistakes, and gives exact fixes.
 
 ## How to work
 
-1. **Look before writing.** `mosaic outline` lists a package's components with their properties and events. `mosaic docs <words>` finds library components. Use what exists: the library has buttons, fields, dialogs, menus, tables, charts, calendars, navigation and more.
-2. **Write, then check.** `mosaic check --json` after every edit. Apply its fixes with `mosaic fix`. Don't guess at an API: `mosaic docs Button` shows it.
-3. **See it.** `mosaic tree App --size 390x844` prints every view with its box and lists problems (overflow, contrast, missing labels). It costs few tokens, so use it often. `mosaic render App --size 390x844,1280x800 --dark both -o /tmp/app.png` gives a picture: look at it before saying that something looks good.
+1. **Look before writing.** `mosaic outline` lists a package's components with their properties and events. `mosaic docs <words>` finds what the library has: fields, dialogs, menus, tables, charts, navigation and more. Don't guess: `mosaic docs Button` shows an API, and `mosaic docs draw` a word of the language.
+2. **Write, then check.** `mosaic check --json` after every edit. `mosaic fix` applies its fixes, and `mosaic explain <code>` says more about a message.
+3. **See it.** `mosaic tree App --size 390x844` prints every view with its box and lists problems (overflow, contrast, missing labels). Use it often. `mosaic render App --size 390x844,1280x800 --dark both -o /tmp/app.png` gives a picture: look at it before saying that something looks good.
 4. **Try it.** `mosaic try App 'type "New item" "Milk"; press enter; click checkbox "Milk"'` shows what each action changed.
-5. **Check for accidents.** `mosaic diff` lists what behaves differently since the last commit. Things you didn't mean to change come first.
-6. **Never weaken a `spec`, a `test` or a `budget` to make it pass.** Fix the code. If the spec itself is wrong, say so and leave it for a person: `mosaic approve` refuses anyone else.
+5. **Check for accidents.** `mosaic diff` lists what behaves differently since the last commit, first what you probably didn't mean to change.
+6. **Never weaken a `spec`, a `test` or a `budget` to make it pass.** Fix the code. If the spec itself is wrong, say so and leave it for a person.
 
-Tools are also available through MCP (`mosaic mcp`) with the same names.
+`mosaic mcp` offers the same as tools.
 
 ## The language in one example
 
@@ -67,40 +66,40 @@ test "adds an item" {
 
 ## What trips people up
 
-| Instead of | Write | Why |
-|---|---|---|
-| `onClick={…}`, `on_click: …` | `on click => save()` or `on click { … }` | Handlers are arguments that start with `on` |
-| `width: 320` | `width: 320px` | Dimensions have units. `1.5rem` doesn't exist; use tokens |
-| `className`, `style` | arguments: `pad: space.md, background: color.surface_raised` | Every view takes the same look arguments |
-| `margin` | `gap` on the container, or `pad` | There are no margins |
-| `cond && <A/>`, `cond ? a : b` | `if cond { A() } else { B() }` | `if` and `match` work everywhere, also as values |
-| `items.map(i => <Row/>)` | `for i in items key i.id { Row() }` | In views, loop with `for` |
-| `useState`, `@State` | `state count = 0`, then `count += 1` | Assigning updates the screen |
-| `useEffect` to derive a value | `computed total = …` | No copies to keep in sync |
-| `useEffect` to load | `async computed user = load_user(id)`, then `match user` | Reloads when `id` changes, cancels the old call |
-| `useEffect` on change | `watch query { … }` | |
-| `null`, `undefined`, `nil` | `none`, and `T?` | `x ?? y`, `if let v = x { … }` |
-| `'text'` | `"text"` | Single quotes are one character |
-| `#3b82f6`, `16px` for a gap | `color.accent`, `space.lg` | Look comes from the theme. `raw #3b82f6` for a deliberate exception |
-| `3 / 2.0` with `int`s | `float(a) / float(b)` | Nothing lossy or surprising converts by itself |
-| `setTimeout` | `await clock.sleep(300ms)` with `consume clock` | Time is a service, so tests control it |
+| Instead of | Write |
+|---|---|
+| `onClick={…}`, `on_click: …` | `on click => save()` or `on click { … }`, inside the parentheses |
+| `width: 320`, `1.5rem` | `width: 320px`. Dimensions have units |
+| `className`, `style` | arguments, the same for every view: `pad: space.md, background: color.surface_raised` |
+| `margin` | `gap` on the container, or `pad` |
+| `cond && <A/>`, `cond ? a : b` | `if cond { A() } else { B() }`, also as a value |
+| `items.map(i => <Row/>)` | `for i in items key i.id { Row() }` |
+| `useState`, `@State` | `state count = 0`, then `count += 1` updates the screen |
+| `useEffect` to derive a value | `computed total = …` |
+| `useEffect` to load | `async computed user = load_user(id)`, then `match user`. It reloads when `id` changes |
+| `useEffect` on change | `watch query { … }` |
+| `null`, `undefined`, `nil` | `none`, and `T?`: `x ?? y`, `if let v = x { … }` |
+| `'text'` | `"text"`. Single quotes are one character |
+| `#3b82f6`, `16px` for a gap | `color.accent`, `space.lg`. `raw #3b82f6` is a deliberate exception |
+| `setTimeout` | `await clock.sleep(300ms)` with `consume clock`, so that tests control time |
 
 - A block needs `return` to give a value; `= expression` doesn't.
-- The view's own arguments, `on` handlers, `when` rules and `use` templates all go inside the parentheses. Only children go in the braces.
-- Braces after a call are children, so `if Card() { … }` is not allowed: conditions can't end in a component.
-- Positional arguments come first, and only the first property of a component may be positional: `Text("Hi", color: color.text_muted)`.
+- Arguments, `on` handlers, `when` rules and `use` templates go inside the parentheses, children in the braces. So conditions can't end in a component: `if Card() { … }`.
+- Only the first property of a component may be positional: `Text("Hi", color: color.text_muted)`.
+- Without a dot, a word in a pattern is a case only at the top of an arm: `case failed(e)`. Elsewhere it is a new name, and a case has its dot: `if let .failed(e) = load`.
+- A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
 
 ## Read when needed
 
 | File | For |
 |---|---|
-| [references/language.md](references/language.md) | Types, functions, matching, collections, modules |
-| [references/layout.md](references/layout.md) | Sizes, rows, grids, scrolling, responsive design, overlays. Read before any screen with more than one column |
-| [references/state.md](references/state.md) | State, events, `bind`, services, async, navigation, lifetime |
-| [references/style.md](references/style.md) | Themes, tokens, templates, states such as hover, motion |
-| [references/components.md](references/components.md) | What the library has, and when to use which |
-| [references/input.md](references/input.md) | Keyboard, focus, gestures, drag, accessibility |
-| [references/testing.md](references/testing.md) | Tests, fakes, specs, budgets |
-| [references/targets.md](references/targets.md) | Web, native, terminal, building, size and speed, calling C, Rust and JavaScript |
+| [language.md](references/language.md) | Types, functions, matching, collections, modules |
+| [layout.md](references/layout.md) | Sizes, rows, grids, scrolling, responsive design, overlays. Read before any screen with more than one column |
+| [state.md](references/state.md) | State, events, `bind`, services, async, navigation |
+| [style.md](references/style.md) | Themes, tokens, templates, hover, motion, drawing |
+| [components.md](references/components.md) | What the library has, and when to use which |
+| [input.md](references/input.md) | Keyboard, focus, drag, gestures, accessibility |
+| [testing.md](references/testing.md) | Tests, fakes, specs, budgets |
+| [targets.md](references/targets.md) | Web, native, terminal, size and speed, calling C, Rust and JavaScript |
 
 To make something look good, use the skill `mosaic-design`. To turn React, SwiftUI, Tailwind or HTML into Mosaic, use `mosaic-port`.

@@ -70,7 +70,7 @@ impl<'p> Printer<'p> {
         self.put(" ");
         self.braces(&choice.arms, |p, arm| {
             p.put("case ");
-            p.pat(&arm.pat);
+            p.arm_pat(&arm.pat, &choice.on.ty);
             if let Some(guard) = &arm.guard {
                 p.put(" if ");
                 // A lambda can't stand here.

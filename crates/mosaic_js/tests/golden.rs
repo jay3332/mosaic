@@ -25,7 +25,11 @@ fn compile(name: &str, source: &str, is_dev: bool) -> String {
     };
     let program = mono_with(checked.program, &keep).expect("a program that ends");
     let passes = OptOptions {
-        level: if is_dev { OptLevel::Dev } else { OptLevel::Release },
+        level: if is_dev {
+            OptLevel::Dev
+        } else {
+            OptLevel::Release
+        },
         keep_unused: true,
         ..Default::default()
     };
@@ -39,7 +43,8 @@ fn compile(name: &str, source: &str, is_dev: bool) -> String {
     let mut g = Gen::new(&facts, &options);
     let file = project.find(name);
     for (id, f) in program.funcs.iter_enumerated() {
-        if Some(f.span.file) == file && f.name.as_str().starts_with("main") {
+        let name = f.name.as_str();
+        if Some(f.span.file) == file && name.starts_with("main") && !name.contains('.') {
             let var = g.func_var(id);
             g.script.exports.push((var, f.name));
         }
@@ -73,7 +78,11 @@ fn golden() {
         let name = path.file_name().and_then(|n| n.to_str()).expect("a name");
         for (is_dev, end) in [(true, "dev.js"), (false, "release.js")] {
             let script = compile(name, &source, is_dev);
-            assert_eq!(script, compile(name, &source, is_dev), "it is always the same");
+            assert_eq!(
+                script,
+                compile(name, &source, is_dev),
+                "it is always the same"
+            );
             let path = path.with_extension(end);
             if updates {
                 std::fs::write(&path, script).expect("a file");

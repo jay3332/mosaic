@@ -246,6 +246,10 @@ mod tests {
     use super::*;
 
     #[test]
+    #[expect(
+        clippy::excessive_precision,
+        reason = "these are exactly in the middle"
+    )]
     fn floats_print_as_in_javascript() {
         // Results of `String(x)` in V8.
         for (value, text) in [

@@ -53,7 +53,9 @@ pub(crate) fn tests_of<'p>(e: &'p Expr, out: &mut Vec<Test<'p>>) {
 /// Whether a value can be made without statements, as far as one can see. It is no mistake when it can't.
 fn is_light(e: &Expr, depth: u32) -> bool {
     match &e.kind {
-        ExprKind::If(c, a, Some(b)) => depth > 0 && is_light(c, depth) && is_light(a, depth - 1) && is_light(b, depth - 1),
+        ExprKind::If(c, a, Some(b)) => {
+            depth > 0 && is_light(c, depth) && is_light(a, depth - 1) && is_light(b, depth - 1)
+        }
         ExprKind::Block(stmts, Some(value)) => stmts.is_empty() && is_light(value, depth),
         ExprKind::If(..) | ExprKind::Block(..) | ExprKind::Match(..) => false,
         _ => true,
@@ -73,7 +75,9 @@ impl<'c, 'p> Fun<'c, 'p> {
                 };
                 return self.settle(val, e.ty);
             }
-            ExprKind::If(cond, a, Some(b)) if self.is_choice(e, cond, 3) => return self.either(cond, a, b, e.ty),
+            ExprKind::If(cond, a, Some(b)) if self.is_choice(e, cond, 3) => {
+                return self.either(cond, a, b, e.ty);
+            }
             _ => {}
         }
         if self.cx.is_unit(e.ty) {
@@ -90,7 +94,11 @@ impl<'c, 'p> Fun<'c, 'p> {
             self.line(&format!("{head}{place};"));
         }
         self.eval_to(e, &Dest::Init(place.clone()));
-        let own = if self.cx.layouts.get(e.ty).counted { Own::Given } else { Own::Plain };
+        let own = if self.cx.layouts.get(e.ty).counted {
+            Own::Given
+        } else {
+            Own::Plain
+        };
         Val::place(place, own, Fx::NONE)
     }
 
@@ -98,7 +106,10 @@ impl<'c, 'p> Fun<'c, 'p> {
     fn is_choice(&self, e: &'p Expr, cond: &'p Expr, weight: u32) -> bool {
         let mut tests = Vec::new();
         tests_of(cond, &mut tests);
-        is_light(e, weight) && !self.cx.is_unit(e.ty) && !self.cx.is_never(e.ty) && tests.iter().all(|t| matches!(t, Test::Plain(_)))
+        is_light(e, weight)
+            && !self.cx.is_unit(e.ty)
+            && !self.cx.is_never(e.ty)
+            && tests.iter().all(|t| matches!(t, Test::Plain(_)))
     }
 
     /// `c ? a : b`, or an `if` with both values going to a variable.
@@ -120,8 +131,14 @@ impl<'c, 'p> Fun<'c, 'p> {
         let is_bare = |aside: &Aside| aside.is_empty() && !aside.is_dead;
         let is_lent = |own: Own| matches!(own, Own::Lent | Own::Plain | Own::Static | Own::Slot(_));
         let is_owned = |own: Own| matches!(own, Own::Given | Own::Plain | Own::Static);
-        let is_same = is_lent(a_val.own) && is_lent(b_val.own) || is_owned(a_val.own) && is_owned(b_val.own);
-        if is_bare(&a_aside) && is_bare(&b_aside) && is_same && a_alive[..before] == start[..before] && b_alive[..before] == start[..before] {
+        let is_same =
+            is_lent(a_val.own) && is_lent(b_val.own) || is_owned(a_val.own) && is_owned(b_val.own);
+        if is_bare(&a_aside)
+            && is_bare(&b_aside)
+            && is_same
+            && a_alive[..before] == start[..before]
+            && b_alive[..before] == start[..before]
+        {
             let own = match (a_val.own, b_val.own) {
                 (Own::Slot(_) | Own::Lent, _) | (_, Own::Slot(_) | Own::Lent) => Own::Lent,
                 (Own::Given, _) | (_, Own::Given) => Own::Given,
@@ -131,10 +148,18 @@ impl<'c, 'p> Fun<'c, 'p> {
             let layout = self.cx.layouts.get(ty);
             let fx = test.fx.and(a_val.fx).and(b_val.fx);
             if layout.by_pointer() && a_val.is_place && b_val.is_place && own != Own::Given {
-                let (x, y) = (crate::types::owners::address(&a_val.text), crate::types::owners::address(&b_val.text));
+                let (x, y) = (
+                    crate::types::owners::address(&a_val.text),
+                    crate::types::owners::address(&b_val.text),
+                );
                 return Val::place(format!("*({} ? {x} : {y})", test.at(prec::OR)), own, fx);
             }
-            let text = format!("{} ? {} : {}", test.at(prec::OR), a_val.at(prec::OR), b_val.at(prec::COND));
+            let text = format!(
+                "{} ? {} : {}",
+                test.at(prec::OR),
+                a_val.at(prec::OR),
+                b_val.at(prec::COND)
+            );
             return Val::new(text, prec::COND, fx).owned_by(own);
         }
         // Statements are needed.
@@ -160,7 +185,11 @@ impl<'c, 'p> Fun<'c, 'p> {
         let first = finish(a_val, a_aside, &a_alive);
         let second = finish(b_val, b_aside, &b_alive);
         self.write_if(&test, before, first, second);
-        Val::place(place, if counted { Own::Given } else { Own::Plain }, Fx::NONE)
+        Val::place(
+            place,
+            if counted { Own::Given } else { Own::Plain },
+            Fx::NONE,
+        )
     }
 
     /// Writes an `if` with two branches that were translated.
@@ -188,7 +217,11 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// `!a`
     pub(crate) fn not(&self, val: &Val) -> Val {
-        if let Some(inner) = val.text.strip_prefix('!').filter(|_| val.prec == prec::UNARY) {
+        if let Some(inner) = val
+            .text
+            .strip_prefix('!')
+            .filter(|_| val.prec == prec::UNARY)
+        {
             return Val::one(inner, val.fx);
         }
         if val.prec == prec::EQUAL {
@@ -227,7 +260,9 @@ impl<'c, 'p> Fun<'c, 'p> {
                 let then: Then<'_, 'c, 'p> = Box::new(|f| f.eval_to(a, dest));
                 let other: Option<Then<'_, 'c, 'p>> = match b {
                     Some(b) => Some(Box::new(|f| f.eval_to(b, dest))),
-                    None if matches!(dest, Dest::Return) => Some(Box::new(|f| f.deliver_nothing(dest))),
+                    None if matches!(dest, Dest::Return) => {
+                        Some(Box::new(|f| f.deliver_nothing(dest)))
+                    }
                     None => None,
                 };
                 self.choose(tests, then, other);
@@ -279,19 +314,35 @@ impl<'c, 'p> Fun<'c, 'p> {
         match test {
             Test::Plain(e) => {
                 let cond = self.complete(TypeTable::BOOL, |f| f.wanted(e, Want::Lent));
-                Passed { cond, names, whole: None }
+                Passed {
+                    cond,
+                    names,
+                    whole: None,
+                }
             }
             Test::Is(value, pattern) => {
                 let val = self.scrutinee(value);
                 if self.is_dead {
-                    return Passed { cond: val, names, whole: None };
+                    return Passed {
+                        cond: val,
+                        names,
+                        whole: None,
+                    };
                 }
                 let cond = self.matches(&val, value.ty, pattern, &mut names);
-                Passed { cond, names, whole: Some((val, value.ty, pattern)) }
+                Passed {
+                    cond,
+                    names,
+                    whole: Some((val, value.ty, pattern)),
+                }
             }
             Test::Known(val, ty, pattern) => {
                 let cond = self.matches(val, *ty, pattern, &mut names);
-                Passed { cond, names, whole: Some((val.clone(), *ty, pattern)) }
+                Passed {
+                    cond,
+                    names,
+                    whole: Some((val.clone(), *ty, pattern)),
+                }
             }
         }
     }
@@ -316,14 +367,25 @@ impl<'c, 'p> Fun<'c, 'p> {
         self.declared += 1;
         self.line(&format!("bool {name} = false;"));
         let place = name.clone();
-        self.choose(tests, Box::new(move |f| f.stmt(&format!("{place} = true"), Fx::NONE)), None);
+        self.choose(
+            tests,
+            Box::new(move |f| f.stmt(&format!("{place} = true"), Fx::NONE)),
+            None,
+        );
         Some(Val::place(name, Own::Plain, Fx::NONE))
     }
 
     /// Runs `then` when all tests hold, and `other` when one of them doesn't.
-    pub(crate) fn choose(&mut self, tests: Vec<Test<'p>>, then: Then<'_, 'c, 'p>, other: Option<Then<'_, 'c, 'p>>) {
+    pub(crate) fn choose(
+        &mut self,
+        tests: Vec<Test<'p>>,
+        then: Then<'_, 'c, 'p>,
+        other: Option<Then<'_, 'c, 'p>>,
+    ) {
         let mut rest = tests.into_iter();
-        let Some(first) = rest.next() else { return then(self) };
+        let Some(first) = rest.next() else {
+            return then(self);
+        };
         self.enter();
         let passed = self.test(&first);
         if self.is_dead {
@@ -331,7 +393,10 @@ impl<'c, 'p> Fun<'c, 'p> {
             return;
         }
         if passed.cond.text == "true" && rest.len() == 0 {
-            self.bind_all(passed.names, passed.whole.as_ref().map(|(v, t, p)| (v, *t, *p)));
+            self.bind_all(
+                passed.names,
+                passed.whole.as_ref().map(|(v, t, p)| (v, *t, *p)),
+            );
             then(self);
             self.leave();
             return;
@@ -343,16 +408,28 @@ impl<'c, 'p> Fun<'c, 'p> {
             }
             return;
         }
+        // When the only test looks for a value and there is none, nothing has to be dropped.
+        let looked_at = match &passed.whole {
+            Some((val, _, Pattern::Some(inside))) if rest.len() == 0 && always(inside) => val.own,
+            _ => Own::Plain,
+        };
         // Slots up to here are the business of this function, and those of further tests that of `deeper`.
         let start = self.alive();
         let mut then = Some(then);
-        let (cond, body, ended) = self.level(passed, &mut rest, &mut then, 1, other.is_some(), &start);
+        let (cond, body, ended) =
+            self.level(passed, &mut rest, &mut then, 1, other.is_some(), &start);
         if let Some(flag) = &ended.flag {
             self.declared += 1;
             self.line(&format!("bool {flag} = false;"));
         }
         self.fx = self.fx.and(cond.fx);
         self.set_alive(&start);
+        if let Own::Slot(id) = looked_at
+            && self.slots.get(id).is_some_and(|slot| slot.is_live)
+            && (ended.is_dead || !ended.alive[id])
+        {
+            self.slots[id].is_live = false;
+        }
         if ended.is_dead {
             // Whatever comes next only runs when a test failed.
             self.braces(&format!("if ({})", cond.text), &body);
@@ -368,7 +445,11 @@ impl<'c, 'p> Fun<'c, 'p> {
             }
         };
         let same_level = ended.flag.is_none();
-        let ((), other) = if same_level { self.aside(write_else) } else { self.inside(write_else) };
+        let ((), other) = if same_level {
+            self.aside(write_else)
+        } else {
+            self.inside(write_else)
+        };
         let mut branches = [(body, ended.alive), (other, self.alive())];
         self.join(start.len(), &mut branches);
         let [(body, _), (mut other, _)] = branches;
@@ -426,7 +507,11 @@ impl<'c, 'p> Fun<'c, 'p> {
         has_other: bool,
         start: &Alive,
     ) -> (Val, Aside, Ended) {
-        let Passed { mut cond, mut names, mut whole } = passed;
+        let Passed {
+            mut cond,
+            mut names,
+            mut whole,
+        } = passed;
         // Tests that need no statements join the condition.
         while names.is_empty() || rest.len() == 0 {
             let Some(next) = rest.next() else {
@@ -449,11 +534,21 @@ impl<'c, 'p> Fun<'c, 'p> {
                     body.text.insert_str(0, &line);
                     flag
                 });
-                return (cond, body, Ended { alive, is_dead, flag });
+                return (
+                    cond,
+                    body,
+                    Ended {
+                        alive,
+                        is_dead,
+                        flag,
+                    },
+                );
             };
             self.enter();
             let (passed, aside) = self.inside(|f| f.test(&next));
-            let is_bare = aside.is_empty() && !aside.is_dead && self.scopes.last().is_some_and(|s| s.ends.is_empty());
+            let is_bare = aside.is_empty()
+                && !aside.is_dead
+                && self.scopes.last().is_some_and(|s| s.ends.is_empty());
             if is_bare {
                 self.scopes.pop();
                 cond = both(cond, passed.cond);
@@ -467,10 +562,18 @@ impl<'c, 'p> Fun<'c, 'p> {
             });
             return (cond, body, ended);
         }
-        let Some(next) = rest.next() else { unreachable!("the loop above ends with the last test") };
+        let Some(next) = rest.next() else {
+            unreachable!("the loop above ends with the last test")
+        };
         let (ended, body) = self.inside(|f| {
             f.enter();
-            f.bind_all(names, whole.as_ref().map(|(v, t, p)| (v, *t, *p)));
+            // When one of the next tests fails, the value is still needed where it is.
+            for bind in &mut names {
+                if let Own::Slot(_) = bind.val.own {
+                    bind.val.own = Own::Lent;
+                }
+            }
+            f.bind_all(names, None);
             f.enter();
             let passed = f.test(&next);
             let ended = f.deeper(passed, rest, then, depth, has_other, start);
@@ -492,12 +595,25 @@ impl<'c, 'p> Fun<'c, 'p> {
     ) -> Ended {
         if self.is_dead {
             self.leave();
-            return Ended { alive: start.clone(), is_dead: true, flag: None };
+            return Ended {
+                alive: start.clone(),
+                is_dead: true,
+                flag: None,
+            };
         }
         let state = self.alive();
         let (cond, body, ended) = self.level(passed, rest, then, depth + 1, has_other, start);
         let after = self.alive();
-        let mut branches = [(Aside { is_dead: ended.is_dead, ..body }, after), (Aside::default(), state.clone())];
+        let mut branches = [
+            (
+                Aside {
+                    is_dead: ended.is_dead,
+                    ..body
+                },
+                after,
+            ),
+            (Aside::default(), state.clone()),
+        ];
         // Only what these tests made is ended here.
         for (_, alive) in &mut branches {
             alive.resize(self.slots.len(), false);
@@ -521,7 +637,9 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// Each arm as an `if`, one behind the other.
     fn arms(&mut self, val: &Val, ty: TyId, arms: &'p [Arm], dest: &Dest) {
-        let Some((arm, rest)) = arms.split_first() else { return };
+        let Some((arm, rest)) = arms.split_first() else {
+            return;
+        };
         let mut tests = vec![Test::Known(val.clone(), ty, &arm.pattern)];
         if let Some(guard) = &arm.guard {
             tests_of(guard, &mut tests);
@@ -550,7 +668,8 @@ impl<'c, 'p> Fun<'c, 'p> {
         if arms.len() < 3 || !(is_enum || is_number) || !val.is_place {
             return false;
         }
-        let fits = |arm: &Arm| arm.guard.is_none() && self.flow.get(&arm.body) & (BREAKS | AWAITS) == 0;
+        let fits =
+            |arm: &Arm| arm.guard.is_none() && self.flow.get(&arm.body) & (BREAKS | AWAITS) == 0;
         if !arms.iter().all(fits) {
             return false;
         }
@@ -595,7 +714,11 @@ impl<'c, 'p> Fun<'c, 'p> {
         self.join(before, &mut branches);
         self.indent -= 1;
         let is_dead = std::mem::take(&mut self.is_dead);
-        let what = if layout.is_aggregate() { val.member("tag") } else { val.text.clone() };
+        let what = if layout.is_aggregate() {
+            val.member("tag")
+        } else {
+            val.text.clone()
+        };
         self.line(&format!("switch ({what}) {{"));
         self.indent += 1;
         for (labels, (aside, _)) in labels.iter().zip(&branches) {
@@ -645,11 +768,16 @@ impl<'c, 'p> Fun<'c, 'p> {
                 true
             }
             Pattern::Variant(case, parts) => {
-                let Ty::Enum(id, _) = *self.cx.program.types.get(self.cx.layouts.base(ty)) else { return false };
+                let Ty::Enum(id, _) = *self.cx.program.types.get(self.cx.layouts.base(ty)) else {
+                    return false;
+                };
                 out.push(self.cx.layouts.case_name(id, *case).to_owned());
                 parts.iter().all(always)
             }
-            Pattern::Or(choices) => !choices.iter().any(super::pattern::binds) && choices.iter().all(|p| self.labels(p, ty, out)),
+            Pattern::Or(choices) => {
+                !choices.iter().any(super::pattern::binds)
+                    && choices.iter().all(|p| self.labels(p, ty, out))
+            }
             _ => false,
         }
     }
@@ -673,14 +801,21 @@ impl<'c, 'p> Fun<'c, 'p> {
             return;
         }
         let val = self.owned(val, ret);
-        let val = if self.needs_end(0) && !val.is_apart() { self.spill(val, ret) } else { val };
+        let val = if self.needs_end(0) && !self.survives(&val, 0) {
+            self.spill(val, ret)
+        } else {
+            val
+        };
         self.end_until(0);
         self.stmt(&format!("return {}", val.text), val.fx);
         self.is_dead = true;
     }
 
     /// A call of the function itself as the last thing it does. There is nothing special about it yet: compilers find it.
-    #[expect(clippy::unused_self, reason = "the place where tail calls of async functions go")]
+    #[expect(
+        clippy::unused_self,
+        reason = "the place where tail calls of async functions go"
+    )]
     fn tail(&mut self, _e: &'p Expr) -> bool {
         false
     }
@@ -694,7 +829,9 @@ fn is_one_if(text: &str, level: usize) -> bool {
         if line.starts_with('\u{1}') {
             continue;
         }
-        let Some(rest) = line.strip_prefix(space.as_str()) else { return false };
+        let Some(rest) = line.strip_prefix(space.as_str()) else {
+            return false;
+        };
         if rest.starts_with([' ', '}']) || rest.starts_with("else") {
             continue;
         }

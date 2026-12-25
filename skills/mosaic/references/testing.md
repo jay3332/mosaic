@@ -2,7 +2,7 @@
 
 ## Tests
 
-Tests stand in the same file as what they test. They find views as a person would, by role and name, so they keep working when the layout changes.
+Tests stand in the same file as what they test. They find views by role and name, so they keep working when the layout changes.
 
 ```mosaic
 component Search {
@@ -29,11 +29,13 @@ test "searches once after typing stops" {
 }
 ```
 
-- `render C(…)`, then `at (390px, 844px)` for a size and `with { service: Fake() }` for services.
+- `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
 - `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds`.
-- Time stands still. Nothing waits in a test: `clock.advance(1s)` runs all that would happen in that second.
-- `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls directly.
-- No network and no files in tests. Give a fake:
+- Time stands still: `clock.advance(1s)` runs all that would happen in that second.
+- What waits for `clock.frame()`, such as something that glides in, needs `clock.advance(16ms)` before it can be pressed.
+- `find(role, name)` fails when two views match. Two rows with the same name are a mistake for a screen reader too.
+- `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
+- No network and no files in tests, but a fake:
 
 ```mosaic
 service FakeHttp for http {
@@ -42,7 +44,7 @@ service FakeHttp for http {
 }
 ```
 
-Test what a component promises: what it shows for each state (loading, failed, empty, many), what it sends, and what the keyboard does. Not colors and positions: `mosaic diff` watches those.
+Test what a component shows for each state (loading, failed, empty, many), what it sends, and what the keyboard does. `mosaic diff` watches colors and positions.
 
 ## Specs: things that must hold always
 
@@ -62,11 +64,11 @@ component Toolbar {
 }
 ```
 
-The compiler proves an `assert` for every width and every text, or shows the smallest case where it fails. `mosaic prove` prints the results. For components with several steps, specs can speak about states:
-`assert forall s in self.states { s is done || s.reaches(.done) }` proves that there is no dead end.
+The compiler proves an `assert` for every width and every text, or shows the smallest case where it fails. `mosaic prove` prints the results.
+`assert forall s in self.states { s is .done || s.reaches(.done) }` proves that a component with several steps has no dead end.
 
-Write one where a mistake would hurt: layouts that must hold for any text, flows that must not get stuck. Don't write one that repeats the code.
-**Don't weaken one to make it pass.** `mosaic check` reports that as `spec.weakened`, and only a person can accept it.
+Write one where a mistake would hurt: layouts that must hold for any text, flows that must not get stuck.
+**Don't weaken one to make it pass.** That is `spec.weakened`, and only a person can accept it.
 
 ## Budgets
 

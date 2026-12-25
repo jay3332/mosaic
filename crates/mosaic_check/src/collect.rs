@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
+use mosaic_base::source::without_ending;
 use mosaic_ir::{Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
 use mosaic_syntax::token::TokenKind;
@@ -47,8 +48,12 @@ impl<'a> Checker<'a> {
     pub fn collect(&mut self) {
         self.built_in();
         let mut tree = ModuleTree::default();
+        let files = self.look.files;
+        let needed = files.map(|files| crate::needed::needed(self.project, files));
         for file in self.project.files() {
-            self.module(file, &mut tree);
+            if needed.as_ref().is_none_or(|n| n.contains(&file)) {
+                self.module(file, &mut tree);
+            }
         }
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let ast = self.modules[id].ast;
@@ -118,7 +123,7 @@ impl<'a> Checker<'a> {
     fn module(&mut self, file: mosaic_base::FileId, tree: &mut ModuleTree) {
         let entry = &self.project.files[crate::project::FileIx(file.0)];
         let ast = &self.project.parsed(file).module;
-        let path = entry.path.strip_suffix(".mos").unwrap_or(&entry.path);
+        let path = without_ending(&entry.path).unwrap_or(&entry.path);
         let name = path.replace('/', ".");
         let is_std = entry.package == STD_PACKAGE;
         let start = Span::new(file, 0, 0);
@@ -161,13 +166,15 @@ impl<'a> Checker<'a> {
             def,
         });
         if let Some(other) = tree.paths.insert((entry.package, lower), id) {
-            let other = self.modules[other].path.clone();
-            let path = self.modules[id].path.clone();
-            self.report(Diagnostic::error(
-                "module.name",
-                start,
-                format!("the modules `{path}` and `{other}` have the same path on systems that don't tell upper from lower case"),
-            ));
+            let (path, other) = (&self.modules[id].path, &self.modules[other]);
+            let message = if *path == other.path {
+                let other = &self.project.files[crate::project::FileIx(other.file.0)].path;
+                format!("`{}` and `{other}` are both the module `{path}`", entry.path)
+            } else {
+                let other = &other.path;
+                format!("the modules `{path}` and `{other}` have the same path on systems that don't tell upper from lower case")
+            };
+            self.report(Diagnostic::error("module.name", start, message));
         }
         let top = path.split('/').next().unwrap_or(path);
         tree.tops.insert((entry.package, Symbol::new(top)));
@@ -504,7 +511,10 @@ impl<'a> Checker<'a> {
                 Some(id)
             }
             None => {
-                self.unknown_module(module, item, import, whole, tree);
+                // Of what others import, only what matters is there.
+                if self.is_looked_at(module) {
+                    self.unknown_module(module, item, import, whole, tree);
+                }
                 None
             }
         };

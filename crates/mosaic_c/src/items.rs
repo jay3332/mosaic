@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use mosaic_base::Symbol;
-use mosaic_ir::{EnumId, FuncId, GlobalId, KernelId, RefinedId, StructId, TyId};
+use mosaic_ir::{EnumId, FuncId, GlobalId, KernelId, OpaqueId, RefinedId, StructId, TyId};
 
 /// Something that is made for every type that needs it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -35,6 +35,10 @@ pub enum Op {
     ReadKey,
     /// Reads a whole text, and gives a `Result`.
     Decode,
+    /// Packs a value for a function in Rust or JavaScript.
+    Pack,
+    /// Takes a value that such a function gives.
+    Unpack,
     /// Writes a value for people who look for mistakes. For tests of this crate.
     Show,
 }
@@ -55,6 +59,8 @@ impl Op {
             Self::WriteKey => "write_key",
             Self::ReadKey => "read_key",
             Self::Decode => "decode",
+            Self::Pack => "pack",
+            Self::Unpack => "unpack",
             Self::Show => "show",
         }
     }
@@ -89,8 +95,10 @@ pub enum Item {
     Func(FuncId),
     /// A function as a value without captures.
     FuncValue(FuncId),
-    /// The struct of a function value with captures, and how to end it.
+    /// The struct of a function value with captures.
     Closure(FuncId),
+    /// How to end a function value with captures that is kept.
+    ClosureKind(FuncId),
     /// A constant of the program.
     Global(GlobalId),
     /// A kernel for many values at once. The bits say which parameters are lists.
@@ -101,6 +109,8 @@ pub enum Item {
     Accepts(RefinedId),
     /// The function that calls a foreign one.
     Extern(FuncId),
+    /// The function that closes a handle of a library in Rust or JavaScript.
+    Close(OpaqueId),
     /// The kind of an operation of the platform that gives this type.
     Operation(TyId),
     /// How `map_async` calls a function of this type with items of a list.

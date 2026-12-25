@@ -79,9 +79,15 @@ fn the_same_in_other_words() {
             "assert !(exists v in self.children { v.width > 5px })",
             "assert forall v in self.children { !(v.width > 5px) }",
         ),
-        ("assert dark\nassert count == 1", "assert count == 1 && dark"),
+        (
+            "assert dark\nassert count == 1",
+            "assert count == 1 && dark",
+        ),
         ("assert twice > 3", "assert count * 2 > 3"),
-        ("assert count in 1..5", "assert count >= 1\nassert count <= 5"),
+        (
+            "assert count in 1..5",
+            "assert count >= 1\nassert count <= 5",
+        ),
     ];
     for (old, new) in same {
         assert_eq!(change((old, ""), (new, "")), [], "{new}");
@@ -94,7 +100,11 @@ fn the_same_in_other_words() {
 fn stronger_is_one_way() {
     let chains: [&[&str]; 5] = [
         &["assert count >= 1", "assert count > 1", "assert count >= 3"],
-        &["assert dark || count > 0", "assert dark", "assert dark && count > 0"],
+        &[
+            "assert dark || count > 0",
+            "assert dark",
+            "assert dark && count > 0",
+        ],
         &[
             "assert exists t in self.texts { t.width >= 5px }",
             "assert exists t in self.texts { t.width >= 5px && t.visible }",
@@ -134,7 +144,9 @@ fn definitions_count() {
 fn functions_with_steps() {
     let spec = "assert most(count) >= 3";
     let func = |step: &str| {
-        format!("func most(n: int) -> int {{\n  var sum = 0\n  for i in 0..<n {{ sum += {step} }}\n  return sum\n}}")
+        format!(
+            "func most(n: int) -> int {{\n  var sum = 0\n  for i in 0..<n {{ sum += {step} }}\n  return sum\n}}"
+        )
     };
     let (old, new) = (func("i"), func("1"));
     assert_eq!(change((spec, &old), (spec, &old)), []);
@@ -228,7 +240,10 @@ fn kernels_are_checked_as_strictly() {
     assert_eq!(how(some(10), some(20)), []);
     assert_eq!(how(some(20), some(10)), [How::Checked]);
     assert_eq!(how(solver(), some(u64::MAX)), [How::Checked]);
-    assert_eq!(how(solver(), kernel(Verify::Solver, Some(1.5))), [How::Kept]);
+    assert_eq!(
+        how(solver(), kernel(Verify::Solver, Some(1.5))),
+        [How::Kept]
+    );
 }
 
 /// An approval is about one text, however it is written.
@@ -257,9 +272,18 @@ fn approvals_hold_for_one_spec() {
 #[test]
 fn the_message_shows_both_sides() {
     let sources = [
-        source("given self.width >= 320px\nassert forall t in self.texts {\n  t.height >= 20px\n}", ""),
-        source("given self.width >= 480px\nassert forall t in self.texts { t.height >= 20px }", ""),
-        source("given self.width >= 320px\nassert forall t in self.texts { t.height >= 10px }", ""),
+        source(
+            "given self.width >= 320px\nassert forall t in self.texts {\n  t.height >= 20px\n}",
+            "",
+        ),
+        source(
+            "given self.width >= 480px\nassert forall t in self.texts { t.height >= 20px }",
+            "",
+        ),
+        source(
+            "given self.width >= 320px\nassert forall t in self.texts { t.height >= 10px }",
+            "",
+        ),
     ];
     let maps: Vec<SourceMap> = sources
         .iter()
@@ -274,8 +298,14 @@ fn the_message_shows_both_sides() {
         render::text(&maps[i], &all[0].diagnostic(&maps[0], &maps[i]), false)
     };
     let given = shown(1);
-    assert!(given.contains("the spec of `Row2` promises less than before"), "{given}");
-    assert!(given.contains("this leaves out inputs that counted before"), "{given}");
+    assert!(
+        given.contains("the spec of `Row2` promises less than before"),
+        "{given}"
+    );
+    assert!(
+        given.contains("this leaves out inputs that counted before"),
+        "{given}"
+    );
     let assert = shown(2);
     let old = "No longer promised: `assert forall t in self.texts { t.height >= 20px }`.";
     assert!(assert.contains(old), "{assert}");

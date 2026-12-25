@@ -17,6 +17,8 @@ pub enum Problem {
     Changed,
     /// The request makes no sense.
     Invalid(String),
+    /// It makes no sense at this time.
+    Misplaced(String),
     /// There is no such request.
     Unknown(String),
     /// It can't be done, for a reason that the user should read.
@@ -30,6 +32,7 @@ impl Problem {
             Self::Canceled => (-32800, "canceled"),
             Self::Changed => (-32801, "the document has changed"),
             Self::Invalid(message) => (-32602, message.as_str()),
+            Self::Misplaced(message) => (-32600, message.as_str()),
             Self::Unknown(message) => (-32601, message.as_str()),
             Self::Refused(message) => (-32803, message.as_str()),
         };
@@ -46,8 +49,6 @@ pub struct Client {
     pub insert_replace: bool,
     /// Completion can show types beside the names.
     pub label_details: bool,
-    /// Edits can have names, and create files.
-    pub document_changes: bool,
     /// Requests that are sent again when a document has changed in the meantime.
     pub retried: Vec<String>,
     /// Whether it can ask for texts of documents that aren't on the disk.
@@ -80,7 +81,6 @@ impl Client {
             snippets: is("textDocument.completion.completionItem.snippetSupport"),
             insert_replace: is("textDocument.completion.completionItem.insertReplaceSupport"),
             label_details: is("textDocument.completion.completionItem.labelDetailsSupport"),
-            document_changes: is("workspace.workspaceEdit.documentChanges"),
             retried: retried
                 .iter()
                 .filter_map(|method| method.as_str().map(str::to_owned))
@@ -117,7 +117,9 @@ pub fn read_position(json: &Json) -> Result<EditorPosition, Problem> {
     };
     match (number("line"), number("character")) {
         (Some(line), Some(character)) => Ok(EditorPosition { line, character }),
-        _ => Err(Problem::Invalid("a position needs `line` and `character`".into())),
+        _ => Err(Problem::Invalid(
+            "a position needs `line` and `character`".into(),
+        )),
     }
 }
 

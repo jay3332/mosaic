@@ -1,0 +1,418 @@
+//! From the IR to the [dialect](crate::dialect).
+//!
+//! [`Lower`] has what a whole shader has in common, and [`Body`](body::Body) is the function that is being translated. A function is translated for each combination of
+//! list counts that it is called with, since types of shaders contain these.
+
+mod body;
+mod call;
+mod expr;
+mod ops;
+mod pattern;
+mod place;
+mod stmt;
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_ir::{
+    CompId, Dim, Expr, FuncBody, FuncId, GlobalId, IntTy, Local, LocalId, Program, Ty, TyId,
+};
+
+use crate::dialect::indented;
+use crate::shape::{Shape, Shapes, plain};
+use crate::{Function, Input, Language, Site, Source, library};
+use body::Body;
+
+/// Something that becomes a function.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum What {
+    Func(FuncId),
+    Global(GlobalId),
+}
+
+/// A translated function.
+#[derive(Debug)]
+pub(super) struct Instance {
+    pub name: String,
+    pub params: Vec<Shape>,
+    /// What it gives.
+    pub ret: Shape,
+    /// What the function in the shader gives: also the last value of a first parameter that it changes.
+    pub whole: Shape,
+    pub uses_run: bool,
+    /// Rounds of loops that aren't counted while running.
+    pub rounds: u32,
+}
+
+/// The code of a function or constant.
+#[derive(Clone, Copy)]
+struct Origin<'a> {
+    name: Symbol,
+    locals: &'a IndexVec<LocalId, Local>,
+    body: &'a Expr,
+    owner: Option<CompId>,
+    changes_self: bool,
+}
+
+/// Something can't be on a graphics card. `what` names it, and `why` is a sentence.
+pub(crate) fn unsupported(span: Span, what: &str, why: &str) -> Diagnostic {
+    let message = format!("{what} can't be used on a graphics card");
+    Diagnostic::error("gpu.unsupported", span, message).note(why)
+}
+
+pub(crate) struct Lower<'a> {
+    pub(super) program: &'a Program,
+    pub(super) shapes: Shapes,
+    pub(crate) problems: Vec<Diagnostic>,
+    reported: HashSet<(Span, String)>,
+    /// Nothing while it is being made, or if it can't be.
+    made: HashMap<(What, Vec<Shape>), Option<Rc<Instance>>>,
+    /// Functions around the one being translated, and where each calls the next one.
+    pub(super) active: Vec<(What, Span)>,
+    functions: String,
+    /// Functions that compare structures.
+    pub(super) ops: String,
+    pub(super) ops_made: HashSet<String>,
+    pub(crate) sites: Vec<Site>,
+    inputs: Vec<(Source, String, Shape)>,
+    /// Whether there can be something behind.
+    has_behind: bool,
+}
+
+impl<'a> Lower<'a> {
+    pub fn new(program: &'a Program, has_behind: bool) -> Self {
+        Self {
+            has_behind,
+            program,
+            shapes: Shapes::default(),
+            problems: Vec::new(),
+            reported: HashSet::new(),
+            made: HashMap::new(),
+            active: Vec::new(),
+            functions: String::new(),
+            ops: String::new(),
+            ops_made: HashSet::new(),
+            sites: Vec::new(),
+            inputs: Vec::new(),
+        }
+    }
+
+    /// Reports that something can't be on a graphics card. `what` names it, and `why` is a sentence.
+    pub(super) fn problem(&mut self, span: Span, what: &str, why: &str) {
+        let mut diagnostic = unsupported(span, what, why);
+        if !self.reported.insert((span, diagnostic.message.to_string())) {
+            return;
+        }
+        for (_, call) in self.active.iter().skip(1).rev() {
+            if *call != span {
+                diagnostic = diagnostic.label(*call, "called from here");
+            }
+        }
+        self.problems.push(diagnostic);
+    }
+
+    /// The shape of every value of a type, or an error if it has none.
+    pub(super) fn shape(&mut self, ty: TyId, span: Span) -> Shape {
+        self.shape_inside(ty, span, &mut Vec::new())
+    }
+
+    fn shape_inside(&mut self, ty: TyId, span: Span, around: &mut Vec<TyId>) -> Shape {
+        const SMALL: &str = "It has integers with at most 32 bits.";
+        let program = self.program;
+        let (what, why) = match program.types.get(ty) {
+            Ty::Error => return Shape::Error,
+            Ty::Never => return Shape::Never,
+            Ty::Void => return Shape::Void,
+            Ty::Bool => return Shape::Bool,
+            Ty::Color => return Shape::Color,
+            Ty::Int(IntTy::I64) => ("`int64`", SMALL),
+            Ty::Int(IntTy::U64) => ("`uint64`", SMALL),
+            Ty::Int(int) => return Shape::Int(*int),
+            Ty::Dim(Dim::Bytes) => (
+                "`ByteSize`",
+                "It is a number with 64 bits, and a graphics card has 32.",
+            ),
+            Ty::Float | Ty::Float32 | Ty::Dim(_) => return Shape::Float,
+            Ty::Refined(id) => return self.shape_inside(program.refined[*id].base, span, around),
+            Ty::Tuple(parts) => {
+                let parts: Vec<_> = parts
+                    .iter()
+                    .map(|part| self.shape_inside(*part, span, around))
+                    .collect();
+                if parts.iter().any(|part| self.is_no_part(*part, span)) {
+                    return Shape::Error;
+                }
+                return self.shapes.tuple(parts);
+            }
+            Ty::Struct(id, _) => {
+                if around.contains(&ty) {
+                    self.problem(
+                        span,
+                        &format!("`{}`", program.structs[*id].name),
+                        "It contains itself, so its size isn't known.",
+                    );
+                    return Shape::Error;
+                }
+                around.push(ty);
+                let strukt = &program.structs[*id];
+                let fields: Vec<_> = strukt
+                    .fields
+                    .iter()
+                    .map(|f| (f.name.as_str(), self.shape_inside(f.ty, span, around)))
+                    .collect();
+                around.pop();
+                if fields
+                    .iter()
+                    .any(|(_, shape)| self.is_no_part(*shape, span))
+                {
+                    return Shape::Error;
+                }
+                return self.shapes.strukt(*id, strukt.name.as_str(), fields);
+            }
+            Ty::Enum(id, _) => {
+                let decl = &program.enums[*id];
+                if decl.cases.iter().all(|case| case.payload.is_empty()) {
+                    return Shape::Case;
+                }
+                self.problem(
+                    span,
+                    &format!("the enum `{}`", decl.name),
+                    "Its cases hold values. Enums whose cases hold nothing can be used.",
+                );
+                return Shape::Error;
+            }
+            Ty::List(_) => (
+                "a list of unknown length",
+                "It has no memory that grows. A list can be used where its number of items is known when the program is built, as in `[0.25, 0.5, 0.25]`.",
+            ),
+            Ty::Optional(_) => (
+                "an optional",
+                "Shaders have numbers, `bool`, `Color`, structs and tuples of these, and lists of a fixed length.",
+            ),
+            Ty::Str | Ty::Char => (
+                "text",
+                "It has no memory for texts, and nothing that could show them.",
+            ),
+            Ty::Map(..) => ("a `Map`", "It has no memory that grows."),
+            Ty::Set(_) => ("a `Set`", "It has no memory that grows."),
+            Ty::Func { .. } => (
+                "a function value",
+                "Every call has to be known when the program is built.",
+            ),
+            Ty::Task(_) => ("a task", "It can't wait for anything."),
+            Ty::View => ("a `View`", "Views belong to the processor."),
+            Ty::Service(..) => ("a service", "It can only compute."),
+            Ty::Opaque(id) if program.opaques[*id].name.as_str() == "Layer" => {
+                if self.has_behind {
+                    return Shape::Layer;
+                }
+                ("`Layer`", "Only an effect has something behind it.")
+            }
+            Ty::Opaque(id) => {
+                let what = format!("`{}`", program.opaques[*id].name);
+                self.problem(span, &what, "Only the processor can use it.");
+                return Shape::Error;
+            }
+            Ty::Rendered(_)
+            | Ty::ViewRef
+            | Ty::StateRef(_)
+            | Ty::TransitionRef(_)
+            | Ty::Param(..)
+            | Ty::SelfTy
+            | Ty::Infer(_) => ("this type", "It isn't part of finished programs."),
+        };
+        self.problem(span, what, why);
+        Shape::Error
+    }
+
+    /// Whether something with this part can't be made.
+    pub(super) fn is_no_part(&mut self, shape: Shape, span: Span) -> bool {
+        if matches!(shape, Shape::Void | Shape::Never) {
+            self.problem(
+                span,
+                "a part without a value",
+                "Every part of a value needs a size.",
+            );
+        }
+        matches!(shape, Shape::Error | Shape::Void | Shape::Never)
+    }
+
+    fn origin(&self, what: What) -> Option<Origin<'a>> {
+        match what {
+            What::Global(id) => {
+                let global = &self.program.globals[id];
+                Some(Origin {
+                    name: global.name,
+                    locals: &global.value.locals,
+                    body: &global.value.expr,
+                    owner: None,
+                    changes_self: false,
+                })
+            }
+            What::Func(id) => {
+                let func = &self.program.funcs[id];
+                match &func.body {
+                    FuncBody::Expr(body) => Some(Origin {
+                        name: func.name,
+                        locals: &func.locals,
+                        body,
+                        owner: func.owner.map(|(comp, _)| comp),
+                        changes_self: func.inout_self,
+                    }),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    /// Translates a function for arguments of these shapes, unless that has been done.
+    pub(super) fn instance(
+        &mut self,
+        what: What,
+        params: Vec<Shape>,
+        span: Span,
+    ) -> Option<Rc<Instance>> {
+        if params.contains(&Shape::Error) {
+            return None;
+        }
+        // Whatever the lists are, it doesn't end.
+        if self.active.iter().any(|(active, _)| *active == what) {
+            let name = self.origin(what)?.name;
+            self.problem(
+                span,
+                &format!("a call of `{name}` inside of itself"),
+                "It has no room to remember calls that aren't finished. A loop may do the same.",
+            );
+            return None;
+        }
+        let key = (what, params);
+        if let Some(made) = self.made.get(&key) {
+            return made.clone();
+        }
+        let origin = self.origin(what)?;
+        self.active.push((what, span));
+        let params = key.1.clone();
+        let number = self.made.len();
+        self.made.insert(key.clone(), None);
+        let made = Body::new(self, origin.locals, origin.owner).function(origin, params, number);
+        self.active.pop();
+        let made = made.map(|(instance, text)| {
+            self.functions += &text;
+            Rc::new(instance)
+        });
+        self.made.insert(key, made.clone());
+        made
+    }
+
+    /// Translates a function that is called from outside.
+    pub fn entry(&mut self, func: FuncId) -> Option<Function> {
+        let decl = &self.program.funcs[func];
+        let func = match decl.body {
+            FuncBody::Kernel(kernel) => self.program.kernels[kernel].reference,
+            _ => func,
+        };
+        let decl = &self.program.funcs[func];
+        // Calls aren't labels here.
+        self.active.clear();
+        if !Body::can_call(self, func, decl.span) {
+            return None;
+        }
+        let params: Vec<_> = decl.locals.raw[..decl.params as usize]
+            .iter()
+            .map(|local| {
+                let span = if local.span == Span::default() {
+                    decl.span
+                } else {
+                    local.span
+                };
+                self.shape(local.ty, span)
+            })
+            .collect();
+        let Some(instance) = self.instance(What::Func(func), params, decl.span) else {
+            if self.problems.is_empty() {
+                self.problem(
+                    decl.span,
+                    &format!("`{}`", decl.name),
+                    "It isn't what the checker makes.",
+                );
+            }
+            return None;
+        };
+        Some(Function {
+            name: instance.name.clone(),
+            takes_run: instance.uses_run,
+            params: instance
+                .params
+                .iter()
+                .map(|s| self.shapes.public(*s))
+                .collect(),
+            result: self.shapes.public(instance.whole),
+        })
+    }
+
+    /// The member of `run` for something that isn't an argument.
+    pub(super) fn input(&mut self, source: Source, span: Span) -> (String, Shape) {
+        if let Some((_, name, shape)) = self.inputs.iter().find(|(s, ..)| *s == source) {
+            return (name.clone(), *shape);
+        }
+        let (name, ty) = match source {
+            Source::Cell(comp, cell) => {
+                let cell = &self.program.comps[comp].cells[cell];
+                (cell.name, cell.ty)
+            }
+            Source::Token(token) => {
+                let token = &self.program.tokens[token];
+                (token.name, token.ty)
+            }
+        };
+        let shape = self.shape(ty, span);
+        let name = format!("{}_i{}", plain(name.as_str()), self.inputs.len());
+        if shape != Shape::Error {
+            self.inputs.push((source, name.clone(), shape));
+        }
+        (name, shape)
+    }
+
+    pub fn inputs(&self) -> Vec<Input> {
+        self.inputs
+            .iter()
+            .map(|(source, name, shape)| Input {
+                name: name.clone(),
+                ty: self.shapes.public(*shape),
+                source: *source,
+            })
+            .collect()
+    }
+
+    /// Everything, in a language. Loops may take so many rounds together.
+    ///
+    /// `behind` has what `mo_behind` needs: more members of `mo_Run`, and the function, both in the language.
+    pub fn text(&self, language: Language, rounds: u32, behind: [&str; 2]) -> String {
+        let functions = self.shapes.makers() + &self.ops + &self.functions;
+        let mut types = self.shapes.types() + "struct mo_Run {\nuint stop;\nuint rounds;\n";
+        for (_, name, shape) in &self.inputs {
+            types += &format!("{} {name};\n", self.shapes.name(*shape));
+        }
+        let rest = library::needed(&functions, language, rounds) + &functions;
+        let spell = |text: &str| language.spell(&indented(text));
+        let behind = if rest.contains("mo_behind(") {
+            behind
+        } else {
+            [""; 2]
+        };
+        // The last structure is that of `run`, where the rest of its members go before the end.
+        let types = spell(&(types + "};\n"));
+        let (types, end) = types.split_at(types.rfind('}').expect("it is there"));
+        [
+            language.head(),
+            types,
+            behind[0],
+            end,
+            language.run(),
+            behind[1],
+            &spell(&rest),
+        ]
+        .concat()
+    }
+}

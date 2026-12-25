@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use mosaic_base::{Diagnostic, FileId};
+use mosaic_base::source::without_ending;
 use mosaic_check::{Project, package::Loader};
 use mosaic_tools::Workspace;
 
@@ -37,6 +38,8 @@ pub struct Package {
     pub fresh: Instant,
     /// A folder of the editor is in it, so it stays open without documents.
     pub is_kept: bool,
+    /// Files have changed on the disk since the last check, which editors don't know.
+    pub is_other: bool,
 }
 
 enum Content {
@@ -59,6 +62,7 @@ impl Package {
             running: None,
             fresh: Instant::now(),
             is_kept: false,
+            is_other: false,
         }
     }
 
@@ -147,7 +151,9 @@ impl Package {
     /// Whether something that comes from a repository isn't there yet.
     pub fn misses_packages(&self) -> bool {
         let problems = self.problems().iter();
-        problems.into_iter().any(|d| d.message.contains("while offline"))
+        problems
+            .into_iter()
+            .any(|d| d.message.contains("while offline"))
     }
 
     /// The folder or file that was opened.
@@ -160,6 +166,7 @@ impl Package {
         if let Content::Disk(workspace) = &mut self.content
             && matches!(workspace.refresh(), Ok(true))
         {
+            self.is_other = true;
             self.changed();
         }
     }
@@ -207,6 +214,11 @@ impl Packages {
             library_files,
             last: 0,
         }
+    }
+
+    /// The packages to read from.
+    pub fn iter(&self) -> impl Iterator<Item = &Package> {
+        self.list.iter()
     }
 
     /// The packages.
@@ -275,7 +287,7 @@ impl Packages {
                 let mut project = Project::new();
                 let package = project.add_package("untitled", "");
                 let name = uri::name(&document.uri);
-                let name = name.strip_suffix(".mos").unwrap_or(&name);
+                let name = without_ending(&name).unwrap_or(&name);
                 // The name of a module, which says nothing here, has to be a good one.
                 let good = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
                 let name: String = name.chars().map(good).collect();
@@ -374,13 +386,15 @@ impl Packages {
         while i < self.list.len() {
             let package = &self.list[i];
             let is_used = package.is_kept
-                || others.iter().any(|other| match (&package.content, &other.place) {
-                    (Content::Disk(workspace), Place::Disk(path)) => {
-                        workspace.is_open_in_editor(path)
-                    }
-                    (Content::Memory { uri, .. }, _) => *uri == other.uri,
-                    _ => false,
-                });
+                || others
+                    .iter()
+                    .any(|other| match (&package.content, &other.place) {
+                        (Content::Disk(workspace), Place::Disk(path)) => {
+                            workspace.is_open_in_editor(path)
+                        }
+                        (Content::Memory { uri, .. }, _) => *uri == other.uri,
+                        _ => false,
+                    });
             if is_used {
                 i += 1;
             } else {
@@ -397,6 +411,12 @@ impl Packages {
             self.last = self.list[package].number;
         }
         Some(found)
+    }
+
+    /// The number of the package that a document is in.
+    pub fn number_of(&self, document: &Document) -> Option<u64> {
+        let found = self.look_for(document)?;
+        found.package.map(|package| self.list[package].number)
     }
 
     fn look_for(&self, document: &Document) -> Option<Target> {
@@ -436,7 +456,9 @@ impl Packages {
         let project = package.project();
         if project.is_std(file) {
             let shown = &project.sources().file(file).path;
-            return self.library_files.uri(shown, &project.sources().file(file).text);
+            return self
+                .library_files
+                .uri(shown, &project.sources().file(file).text);
         }
         match &package.content {
             Content::Disk(workspace) => {

@@ -1,0 +1,405 @@
+//! What can stand at the cursor, the likeliest first.
+
+mod entry;
+mod imports;
+mod place;
+mod values;
+mod words;
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use mosaic_base::json::Json;
+use mosaic_base::{Span, Symbol, obj};
+use mosaic_check::{DefinitionId, Here};
+use mosaic_syntax::ast::ItemKind;
+use mosaic_syntax::token::TokenKind;
+
+use crate::analysis::Analysis;
+use crate::fuzzy;
+use crate::hover;
+use crate::pictures;
+use crate::protocol::{Problem, markdown};
+use crate::question::Question;
+use crate::theme::Look;
+use entry::{Entry, Kind};
+use imports::Wanted;
+use place::{Inside, Place, Probe};
+
+/// The longest list. More letters find the rest.
+const MOST: usize = 250;
+
+/// What was offered last, to tell more about what somebody looks at.
+#[derive(Default)]
+pub struct Offered {
+    number: u64,
+    analysis: Option<Arc<Analysis>>,
+}
+
+impl Offered {
+    /// Answers `completionItem/resolve`.
+    pub fn resolve(&self, item: &Json) -> Json {
+        let mut item = item.clone();
+        let data = item.get("data").and_then(Json::as_arr).unwrap_or_default();
+        let numbers: Vec<i64> = data.iter().filter_map(Json::as_i64).collect();
+        let docs = match (numbers.as_slice(), &self.analysis) {
+            ([number, id], Some(analysis)) if *number == self.number as i64 => {
+                let id = u32::try_from(*id).ok().map(DefinitionId);
+                let id = id.filter(|id| (id.0 as usize) < analysis.index().definitions.len());
+                id.map(|id| hover::about(analysis, id, None))
+            }
+            _ => None,
+        };
+        if let (Some(docs), Json::Obj(fields)) = (docs, &mut item) {
+            fields.push(("documentation".into(), markdown(docs)));
+        }
+        item
+    }
+}
+
+/// Answers `textDocument/completion`. Also gives what is needed to tell more about it. `number` tells apart what was offered when.
+pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), Problem> {
+    let mut offered = Offered {
+        number: before.number + 1,
+        analysis: None,
+    };
+    let empty = obj! { "isIncomplete" => false, "items" => Json::Arr(Vec::new()) };
+    let offset = question.offset()?;
+    let Some(probe) = Probe::new(question, offset) else {
+        return Ok((empty, offered));
+    };
+    let place = probe.place();
+    let trigger = question.params.at("context.triggerCharacter");
+    let trigger = trigger.and_then(Json::as_str);
+    if !is_asked(&place, &probe, trigger) {
+        return Ok((empty, offered));
+    }
+    let mut list = List {
+        question,
+        probe: &probe,
+        place: &place,
+        here: Here::default(),
+        analysis: None,
+        entries: Vec::new(),
+        is_cut: false,
+    };
+    let needs_checking = !matches!(
+        place,
+        Place::Item { .. }
+            | Place::ImportPath(_)
+            | Place::ImportName(_)
+            | Place::Group
+            | Place::Token(_)
+            | Place::Setting
+            | Place::Nothing
+            | Place::Arm
+    );
+    if needs_checking {
+        let looked = Analysis::here(probe.project.clone(), probe.name, question.stop);
+        let (analysis, here) = looked.ok_or(Problem::Canceled)?;
+        list.here = here;
+        list.analysis = Some(Arc::new(analysis));
+        // A space or colon alone asks for something only where few things fit.
+        let is_open = matches!(place, Place::Value | Place::Argument);
+        if matches!(trigger, Some(" " | ":" | "(" | "," | "{")) && is_open && !list.is_narrow() {
+            return Ok((empty, offered));
+        }
+    }
+    list.fill();
+    question.go_on()?;
+    offered.analysis = list.analysis.clone();
+    Ok((list.json(offered.number), offered))
+}
+
+/// Whether something is offered after a character that an editor asks for by itself.
+fn is_asked(place: &Place, probe: &Probe, trigger: Option<&str>) -> bool {
+    match trigger {
+        None | Some("." | "$") => true,
+        Some("{") => matches!(place, Place::ImportName(_)),
+        Some("(") => matches!(place, Place::Argument),
+        Some(",") => matches!(place, Place::Argument | Place::ImportName(_)),
+        Some(":") => matches!(place, Place::Value | Place::Type),
+        Some(" ") => {
+            let before = probe.around.before.map(|token| token.kind);
+            match place {
+                Place::Event
+                | Place::Set { .. }
+                | Place::Template { .. }
+                | Place::ImportPath(_)
+                | Place::ImportName(_)
+                | Place::Service
+                | Place::Implemented => true,
+                Place::Argument => before == Some(TokenKind::Comma),
+                Place::Value => matches!(
+                    before,
+                    Some(TokenKind::Colon | TokenKind::Eq | TokenKind::EqEq | TokenKind::NotEq)
+                ),
+                Place::Type => before == Some(TokenKind::Colon),
+                _ => false,
+            }
+        }
+        Some(_) => true,
+    }
+}
+
+/// The list while it is being made.
+struct List<'a> {
+    question: &'a Question<'a>,
+    probe: &'a Probe,
+    place: &'a Place,
+    here: Here,
+    analysis: Option<Arc<Analysis>>,
+    entries: Vec<Entry>,
+    /// There is more than the list has.
+    is_cut: bool,
+}
+
+impl List<'_> {
+    /// Whether what is expected leaves only a few possibilities.
+    fn is_narrow(&self) -> bool {
+        match self.place {
+            Place::Argument => self.here.call.is_some(),
+            _ => {
+                let is_bool = self.wanted_text().is_some_and(|ty| ty == "bool");
+                is_bool || !self.here.implied.is_empty() || !self.here.tokens.is_empty()
+            }
+        }
+    }
+
+    /// The expected type as it is written.
+    fn wanted_text(&self) -> Option<String> {
+        let analysis = self.analysis.as_ref()?;
+        self.here.wanted.map(|ty| analysis.show(ty))
+    }
+
+    fn fill(&mut self) {
+        let own = self.question.file();
+        let project = self.probe.project.clone();
+        match self.place {
+            Place::ImportPath(before) => self.entries.extend(imports::paths(&project, own, before)),
+            Place::ImportName(path) => {
+                self.entries
+                    .extend(imports::names(&project, own, path, self.probe.name));
+            }
+            Place::Statement { in_view } => {
+                self.words();
+                self.values(*in_view);
+                self.elsewhere(if *in_view {
+                    Wanted::View
+                } else {
+                    Wanted::Value
+                });
+            }
+            Place::Member(Inside::Component) => {
+                self.words();
+                self.values(true);
+                self.elsewhere(Wanted::View);
+            }
+            Place::Member(Inside::App) => {
+                self.words();
+                self.settings();
+            }
+            Place::Member(Inside::Theme) => {
+                self.words();
+                self.groups();
+            }
+            Place::Item { .. } | Place::Member(_) | Place::Arm | Place::Nothing => self.words(),
+            Place::Value => {
+                self.words();
+                self.ready_values();
+                self.values(false);
+                self.elsewhere(Wanted::Value);
+            }
+            Place::Argument => {
+                self.arguments();
+                self.words();
+                self.ready_values();
+                self.values(false);
+                self.elsewhere(Wanted::Value);
+            }
+            Place::ArgumentName => self.arguments(),
+            Place::Dot => self.values(false),
+            Place::Pattern => self.values(false),
+            Place::Type => {
+                self.values(false);
+                self.elsewhere(Wanted::Type);
+            }
+            Place::Implemented => {
+                self.values(false);
+                self.elsewhere(Wanted::Trait);
+            }
+            Place::Service => {
+                self.values(false);
+                self.elsewhere(Wanted::Service);
+            }
+            Place::Event => self.events(),
+            Place::Set { of } => self.properties(*of),
+            Place::Template { of } => self.templates(*of),
+            Place::Group => self.groups(),
+            Place::Token(group) => self.tokens(*group),
+            Place::Setting => self.settings(),
+        }
+    }
+
+    /// Words of the language. Those that begin what usually stands in a place come first there.
+    fn words(&mut self) {
+        let wanted = self.wanted_text().unwrap_or_default();
+        let is_start = matches!(
+            self.place,
+            Place::Item { .. } | Place::Member(_) | Place::Arm
+        );
+        for (i, word) in words::words(self.place, self.probe).into_iter().enumerate() {
+            let is_value = words::is_value_of(word, &wanted);
+            let rank = match (is_value, is_start) {
+                (true, _) => -8,
+                (_, true) => i as i32,
+                // After variables, but before all that the module and the library have.
+                _ if matches!(self.place, Place::Statement { .. }) => 11,
+                _ => 50 + i as i32,
+            };
+            // Where a type is expected that has other values, these can't be meant.
+            let is_wrong =
+                !is_value && !wanted.is_empty() && matches!(word.text, "true" | "false" | "none");
+            if is_wrong {
+                continue;
+            }
+            let mut entry = Entry::new(word.text, Kind::Keyword, rank);
+            entry.insert = word.insert.to_owned();
+            entry.detail = word.about.to_owned();
+            self.entries.push(entry);
+        }
+    }
+
+    /// Settings of an app that aren't there yet.
+    fn settings(&mut self) {
+        let items = &self.question.parsed().module.items;
+        let at = self.probe.word.start;
+        let settings = items.iter().find_map(|item| match &item.kind {
+            ItemKind::App(app) if item.span.touches(at) => Some(app.settings.as_slice()),
+            _ => None,
+        });
+        for (i, (name, ty)) in words::SETTINGS.iter().enumerate() {
+            if !words::is_given(settings.unwrap_or_default(), name) {
+                let mut entry = Entry::new(*name, Kind::Property, i as i32 - 20);
+                entry.insert = self.with_equals(name);
+                entry.detail = (*ty).to_owned();
+                self.entries.push(entry);
+            }
+        }
+    }
+
+    /// `name = `, unless there is a `=` already.
+    fn with_equals(&self, name: &str) -> String {
+        match self.probe.around.after.map(|token| token.kind) {
+            Some(TokenKind::Eq | TokenKind::Colon) => name.to_owned(),
+            _ => format!("{name} = "),
+        }
+    }
+
+    /// Groups of tokens.
+    fn groups(&mut self) {
+        let project = self.probe.project.clone();
+        let look = Look::of(&project);
+        let mut groups: Vec<(Symbol, u32)> = Vec::new();
+        for (group, _) in look.tokens() {
+            match groups.iter_mut().find(|(known, _)| *known == group) {
+                Some((_, count)) => *count += 1,
+                None => groups.push((group, 1)),
+            }
+        }
+        for (i, (group, count)) in groups.into_iter().enumerate() {
+            let mut entry = Entry::new(group.as_str(), Kind::Module, i as i32 - 20);
+            entry.insert = format!("{group} {{\n  $0\n}}");
+            entry.detail = format!("{count} tokens");
+            self.entries.push(entry);
+        }
+    }
+
+    /// Tokens of a group, with the values that they have.
+    fn tokens(&mut self, group: Symbol) {
+        let project = self.probe.project.clone();
+        let look = Look::of(&project);
+        for (i, (_, name)) in look.tokens().filter(|(of, _)| *of == group).enumerate() {
+            let mut entry = Entry::new(name.as_str(), Kind::Property, i as i32);
+            entry.insert = self.with_equals(name.as_str());
+            entry.color = look.color(group, name);
+            if entry.color.is_some() {
+                entry.kind = Kind::Color;
+            }
+            if let Some(value) = look.value_span(group, name) {
+                let value = project.sources().slice(value);
+                let line = value.split_whitespace().collect::<Vec<_>>().join(" ");
+                entry.detail = line.chars().take(40).collect();
+            }
+            self.entries.push(entry);
+        }
+    }
+
+    /// Names from other modules, with their import.
+    fn elsewhere(&mut self, wanted: Wanted) {
+        // There can be thousands. A first letter is little to ask for.
+        if self.probe.typed.is_empty() {
+            self.is_cut = true;
+            return;
+        }
+        let mut known: HashSet<Symbol> = self.here.choices.iter().map(|c| c.name).collect();
+        let project = self.probe.project.clone();
+        let own = self.question.file();
+        known.extend(self.entries.iter().map(|entry| Symbol::new(&entry.label)));
+        let found = imports::elsewhere(&project, own, &self.probe.typed, wanted, &known);
+        let (document, text) = (self.question.parsed(), self.question.text());
+        for one in &found {
+            let mut entry = imports::with_import(document, text, one, own);
+            entry.rank -= i32::from(wanted == Wanted::View && entry.kind == Kind::Class) * 10;
+            entry.insert =
+                values::call_of_item(one.item, one.name.name.as_str(), self.probe, self.place);
+            self.entries.push(entry);
+        }
+    }
+
+    /// The list for the client, sorted and as long as is useful.
+    fn json(mut self, number: u64) -> Json {
+        let typed = self.probe.typed.as_str();
+        let mut found: Vec<((u8, i32, i32), Entry)> = Vec::new();
+        for entry in std::mem::take(&mut self.entries) {
+            let Some(score) = fuzzy::score(typed, entry.searched()) else {
+                continue;
+            };
+            // What begins with the typed letters comes before what begins with their other case, and that before what only
+            // has them. Types and components have an upper-case letter, so this says a lot.
+            let far = match entry.searched() {
+                name if name.starts_with(typed) => 0,
+                _ if score >= 500 => 1,
+                _ => 2,
+            };
+            let quality = if typed.is_empty() { 0 } else { -score };
+            found.push(((far, entry.rank, quality), entry));
+        }
+        found.sort_by_key(|(key, _)| *key);
+        // The first of several with one name is the one that the name means.
+        let mut seen = HashSet::new();
+        found.retain(|(_, entry)| {
+            let is_import = entry.import.is_some();
+            let path = entry.import.as_ref().map(|(_, _, path)| path.clone());
+            seen.insert((entry.label.clone(), is_import, path))
+        });
+        let is_incomplete = self.is_cut || found.len() > MOST;
+        found.truncate(MOST);
+        let file = self.question.source();
+        let word = self.probe.word;
+        let typed = Span::new(word.file, word.start, word.start + typed.len() as u32);
+        let data = |id: DefinitionId| Json::Arr(vec![(number as i64).into(), id.0.into()]);
+        let client = self.question.client;
+        let items = found
+            .into_iter()
+            .enumerate()
+            .map(|(i, (_, entry))| entry.json(client, file, word, typed, i, data));
+        obj! { "isIncomplete" => is_incomplete, "items" => Json::Arr(items.collect()) }
+    }
+}
+
+/// The color that a constant has, if it is one.
+fn color_of(analysis: &Analysis, id: DefinitionId) -> Option<u32> {
+    let value = hover::value_of(analysis, analysis.definition(id).span)?;
+    pictures::color_of(value)
+}

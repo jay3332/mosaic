@@ -1,0 +1,137 @@
+# mosaic_3d
+
+Scenes in space, for product viewers, data, maps and games: meshes, glTF 2.0 with movement, materials that follow physics, lights with soft shadows,
+light from all around, particles, and what is at a point. `GpuPainter` paints them with `mosaic_gpu`'s `Device`, and `Painter` without a graphics card. Both
+give the same picture.
+
+```rust
+let mut scene = Scene::new();
+let model = Arc::new(Model::from_gltf(&bytes, |name| std::fs::read(folder.join(name)).ok())?);
+let chair = scene.add(model, Place::ORIGIN);
+let floor = (Arc::new(Mesh::plane(4.0, 4.0)), Arc::new(Material::new(0xd0_d0d0)));
+scene.add(Thing::Mesh(floor.0, floor.1), Place::ORIGIN);
+scene.add(Light::sun(vec3(-1.0, -2.0, -1.0), 3.0), Place::ORIGIN);
+scene.set_environment(Some(Environment::studio()), 1.0, 0.0);
+
+let view = View::new(width, height, Camera::looking(vec3(0.0, 1.2, 3.0), Vec3::ZERO));
+let picture = painter.paint(&mut scene, &view);             // Painter, or
+gpu_painter.paint(device, &mut scene, &view, texture)?;     // GpuPainter, after `begin_frame` once in every frame
+let hit = scene.hit_in(&view, x, y);                        // which object, where, its normal, which part of a model
+scene.set_place(chair, Place { turn: Turn::y(30.0), ..Place::ORIGIN });
+```
+
+Lengths have no unit, though those of lights and of glTF are meant as meters. Y is up, angles are in degrees, and what looks ahead looks towards -Z.
+
+## What there is
+
+- **Scene**: things are kept and changed. Each one is in another or in the scene, and moves, turns and grows with it. A thing is a mesh with a material, one
+  mesh in many places, a light, a model with its clips, particles, or a group. Meshes, materials and textures are shared with `Arc`.
+- **Meshes** from numbers, or a plane, panel, box with or without round edges, ball, cylinder, cone, capsule, ring or disc. `Parts` computes missing normals.
+- **Materials** as in glTF: color, roughness, metal, reflection, varnish, light of their own, and textures for color, relief, roughness, metal, occlusion and
+  light. They cover all, are cut out, cover partly, are glass, or add light. `plain` ones ignore light, for labels and data.
+- **Lights**: sun, point, spot and rectangle. Each has a size, which makes shadows soft and reflections large. At most 32 count for one picture, the
+  strongest ones. A sun has up to four shadows for different distances, and a point six.
+- **Environments**: a studio, a sky, one color, or a panorama in Radiance's format (`.hdr`).
+- **Particles** are computed from the time and a number alone. Any moment can be shown, also backwards, and tests see the same ones each time.
+- **Movement**: bones and forms, clips that are mixed and faded, steps, lines and curves.
+
+The strength of lights is that of glTF, but without a camera's exposure: a white surface that faces a sun of strength 3.14 is white. Files whose sun has
+100,000 lux need an `exposure` that is as small. Colors up to 0.8 stay what they are, and brighter ones go gently to white (Khronos PBR Neutral), so a
+product has the color that its designer gave it.
+
+## glTF
+
+`.gltf` and `.glb`, with PNG and JPEG, and WebP with the feature `webp`. Extensions: instances, lights, varnish, stronger light, index of refraction,
+specular (as a number), transmission, plain materials, small numbers, visibility, moved textures. Of 64 models of Khronos's `glTF-Sample-Assets`, all are
+painted but one, which needs meshopt.
+
+What isn't there, and what happens instead:
+
+| Missing | Then |
+| --- | --- |
+| Draco, meshopt, KTX2 | An error that names the extension, if the file can't do without it |
+| Bending of light, thickness and color of volumes, cloth, shimmer, anisotropy | Left out: glass is as thin as paper |
+| Rough glass | It is as clear as smooth glass, only its reflections are rough |
+| Glass with holes from `MASK` | Its holes are clear, but still have a faint reflection |
+| Textures for varnish | Their mean counts |
+| Variants of materials | Those that the file has without choosing one |
+
+Files may come from strangers. Whatever is in them, the result is a model or an error, and at most 1 GB is used. `file` is asked for names that the file
+chose, so check them.
+
+## How it paints
+
+Both painters take the same `Frame`: what can be seen, in which order, with which lights, and where the shadows are. Positions are relative to the viewer,
+so numbers stay exact far away from the origin. The formulas are in `shade.rs`, `shadow.rs` and `environment.rs`, and once more in `gpu/*.glsl`.
+
+- Reflections follow GGX, with the light that bounces more than once inside of rough surfaces. Tables for this are made by `examples/tables.rs`.
+- Rectangles are exact integrals (linearly transformed cosines). What is around is averaged for six roughnesses into one texture, folded from an octahedron.
+- All shadows share one texture. Closed meshes paint their far sides into it, and what is looked up is compared with the plane of the surface, so nothing
+  shadows itself and nothing floats. Shadows are painted again only when something changed that casts them.
+- On cards, the same mesh with the same material in many places is one draw call, also if they are things of their own. `mosaic_gpu` needs nothing beyond
+  OpenGL ES 3.0 or WebGL 2 for it.
+- On the processor, a picture is divided into squares of 64 pixels for as many threads as there are, up to eight. Edges have four samples, and each pixel of a
+  triangle is shaded once. The result is the same for every number of threads and on every system.
+
+`Quality::LOW`, `MEDIUM` and `HIGH` differ in the size of the shadows' texture (1024, 2048 and 4096) and how often it is looked at. `LOW` gives all shadows
+the same narrow edge. Without shadows (`shadows: 0`) the texture isn't made.
+
+## Numbers
+
+What it adds to a program for Linux with x86-64, in kB, with fat LTO, one codegen unit, `panic = "abort"`, stripped:
+
+| | `opt-level = 3` | `opt-level = "s"` |
+| --- | ---: | ---: |
+| A scene that is only kept and asked what is at a point | 99 | 77 |
+| `Painter`, on top of that | 257 | 189 |
+| `GpuPainter` instead of `Painter` | 218 | 170 |
+| `GpuPainter`, if `Painter` is there too | 67 | 61 |
+| glTF, with PNG and JPEG, on top of `Painter` or `GpuPainter` | 278 | 207 |
+| WebP in it | 82 | 50 |
+
+The lines for `GpuPainter` don't count `mosaic_gpu`, which most programs with a window have anyway. Without the features `gpu` and `gltf` nothing of them
+is built. Materials, meshes, movement and particles belong to the first two lines, because a scene can't know what isn't used in it.
+
+`cargo run --release -p mosaic_3d --example speed card` paints with a device that takes everything and does nothing, so this is what the crate itself needs
+for each frame. The middle of 51 frames on one core of a virtual machine with four cores of a 2.1 GHz Xeon. Little else was running, but others share the
+processor:
+
+| Scene | Draw calls | Bytes sent | Nothing changes | Something moves |
+| --- | ---: | ---: | ---: | ---: |
+| 14 balls in the sun | 2 | 7 kB | 0.01 ms | 0.01 ms |
+| A point, a spot and a rectangle of light | 6 | 5 kB | 0.01 ms | 0.01 ms |
+| Fire, smoke, confetti and an arm that bends | 59 | 51 kB | 0.11 ms | 0.10 ms |
+| 1,024 boxes, each a thing of its own | 1 | 127 kB | 0.20 ms | 0.26 ms |
+| 10,000 boxes, each a thing of its own | 1 | 1.2 MB | 3.7 ms | 4.1 ms |
+
+What moves casts a shadow only among the boxes. Nobody has measured a real graphics card yet.
+
+A picture of 1920 by 1080 pixels with `MEDIUM` takes 84 MB of textures: 66 MB for four samples and their distances, 16 MB for shadows' distances, and 1 MB
+for what is around.
+
+`speed` without `card` measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
+
+| Scene | `LOW` | `MEDIUM` | `HIGH` |
+| --- | ---: | ---: | ---: |
+| 14 balls in the sun | 402, 106 | 562, 135 | 700, 191 |
+| A point, a spot and a rectangle of light | 296, 71 | 675, 166 | 1056, 296 |
+| Glass, holes, reliefs | 410, 94 | 542, 132 | 650, 158 |
+| Particles and an arm | 440, 115 | 594, 152 | 770, 217 |
+
+What an environment looks like for rough surfaces is computed when it is seen first. That takes 40 to 55 ms on one core, and 15 to 25 ms on four.
+
+## Tests
+
+`cargo test -p mosaic_3d`. What needs a graphics card is skipped without a driver; Mesa's software is enough (`apt-get install libegl1 libgl1-mesa-dri`).
+
+| Test | What it does |
+| --- | --- |
+| Next to the code | Compares formulas with integrals computed by brute force, shadows with rays, hits with every triangle |
+| `same` | Paints scenes with both painters and compares them |
+| `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage |
+
+- `PICTURES=<folder>` saves what `same` paints.
+- `MODELS=<folder>` lets it compare every model in a folder, such as Khronos's `glTF-Sample-Assets`.
+- `FILES=<count>` damages more files.
+- `cargo run --release -p mosaic_3d --example model file.glb out.png [clip] [seconds] [degrees]` paints a model, and `--example pictures <folder>` the
+  scenes of the tests.

@@ -1,8 +1,8 @@
 //! Where ways through a body meet, and what stays true around a loop.
 //!
 //! A variable that points to different numbers on the two ways gets a new symbol. What is known about it is what holds on both:
-//! bounds, and differences to symbols that were there before and to the other new ones. Variables that differ by the same amount on both
-//! ways share a symbol, so that `i == out.count` stays known around a loop that adds one to each.
+//! bounds, and differences to symbols that were there before and to the other new ones. Variables that differ by the same
+//! amount on both ways share a symbol, so that `i == out.count` stays known around a loop that adds one to each.
 
 use std::rc::Rc;
 
@@ -55,6 +55,8 @@ pub(super) struct Meeting {
     old: Option<Rc<Bounds>>,
     /// Least and greatest on each way.
     ranges: [(i128, i128); 2],
+    /// What it isn't on either.
+    pub not: Option<i64>,
     pub shared: Vec<Shared>,
 }
 
@@ -64,6 +66,7 @@ impl Meeting {
             sides: [a, b],
             old,
             ranges: [(INF, -INF); 2],
+            not: None,
             shared: Vec::new(),
         }
     }
@@ -86,7 +89,12 @@ impl Meeting {
     }
 
     pub fn bounds_with(&self, (lo, hi): (i128, i128), keep: impl Fn(&Shared) -> bool) -> Bounds {
-        let mut bounds = Bounds::within(lo, hi);
+        let mut bounds = Bounds {
+            not: self
+                .not
+                .filter(|not| lo < i128::from(*not) && i128::from(*not) < hi),
+            ..Bounds::within(lo, hi)
+        };
         for s in self.shared.iter().filter(|s| keep(s)) {
             let Some(Ok(by)) = s.both().map(i64::try_from) else {
                 continue;
@@ -123,7 +131,7 @@ pub(super) struct Joined {
 }
 
 /// What is taken to hold whenever a loop starts a round.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Head {
     pub vars: Vec<(u32, Val)>,
     pub phis: Vec<Bounds>,
@@ -288,10 +296,7 @@ impl Matcher {
             (Loose::Truth(x), Loose::Truth(y)) if x == y => a.clone(),
             (Loose::Never, Loose::Truth(_)) => b.clone(),
             (Loose::Truth(_), Loose::Never) => a.clone(),
-            (
-                Loose::Never | Loose::Items { .. },
-                Loose::Never | Loose::Items { .. },
-            ) => {
+            (Loose::Never | Loose::Items { .. }, Loose::Never | Loose::Items { .. }) => {
                 let never = Rc::new(Loose::Never);
                 let side = |x: &Loose| match x {
                     Loose::Items { count, item } => (Side::Some(count.clone()), item.clone()),
@@ -387,6 +392,28 @@ impl Way<'_> {
         }
     }
 
+    /// What a number isn't, on this way and those before.
+    fn exclude(&self, m: &Meeting, way: usize) -> Option<i64> {
+        let here = match &m.sides[way] {
+            Side::At(x) => Bounds {
+                not: self.state.is_not(*x),
+                ..Bounds::within(m.ranges[way].0, m.ranges[way].1)
+            },
+            Side::Some(b) => **b,
+            Side::Never => return m.not,
+        };
+        match (&m.sides[0], way) {
+            (_, 0) | (Side::Never, _) => here.not,
+            _ => {
+                let first = Bounds {
+                    not: m.not,
+                    ..Bounds::within(m.ranges[0].0, m.ranges[0].1)
+                };
+                Bounds::not_either(&first, &here)
+            }
+        }
+    }
+
     /// The least `c` with `x <= y + c`, or `y <= x + c`.
     fn gap(&self, x: &Side, y: Lin, is_above: bool) -> i128 {
         match x {
@@ -479,7 +506,8 @@ impl Way<'_> {
 }
 
 impl State {
-    /// What is known where two ways from here meet, with a value that each gave. `base` is the number of symbols where they parted.
+    /// What is known where two ways from here meet, with a value that each gave. `base` is the number of symbols where they
+    /// parted.
     pub fn join(
         &mut self,
         base: Sym,
@@ -513,7 +541,10 @@ impl State {
         }
         if meetings.len() > count {
             // Once more, now with what came out for the numbers inside of values.
-            let found: Vec<_> = meetings[count..].iter().map(|m| Rc::new(m.bounds())).collect();
+            let found: Vec<_> = meetings[count..]
+                .iter()
+                .map(|m| Rc::new(m.bounds()))
+                .collect();
             matcher.found = Some(found.into_iter());
             joined.vars = self.match_vars(&mut matcher, a, b, old);
             joined.value = matcher.val(value_a, value_b, None);
@@ -584,6 +615,7 @@ impl State {
             let fact = Bounds {
                 lo: x.lo.min(y.lo),
                 hi: x.hi.max(y.hi),
+                not: Bounds::not_either(x, y),
                 above: both(&x.above, &y.above, &here.above),
                 below: both(&x.below, &y.below, &here.below),
             };
@@ -637,6 +669,7 @@ impl State {
                 let x = &m.sides[way_at];
                 if !is_last {
                     m.ranges[way_at] = way.range(x);
+                    m.not = way.exclude(m, way_at);
                     let at = (i < phis.len()).then_some(i);
                     way.known(at, x, &mut m.shared);
                 }
@@ -690,6 +723,7 @@ impl State {
     fn introduce(&mut self, phis: &[Bounds]) -> Vec<Lin> {
         let names: Vec<Lin> = phis.iter().map(|b| self.fresh(b.lo, b.hi)).collect();
         for (x, bounds) in names.iter().zip(phis) {
+            self.assume_not(*x, bounds.not);
             for e in bounds.above.as_slice() {
                 self.assume_le(*x, name_of(e.to, &names), e.by.into());
             }
@@ -760,7 +794,11 @@ fn rename_bounds(b: &Rc<Bounds>, names: &[Lin]) -> Rc<Bounds> {
         for e in edges.as_slice() {
             let name = name_of(e.to, names);
             // `x <= name + by`, or `name <= x + by`.
-            let more = if is_above { name.plus } else { name.plus.wrapping_neg() };
+            let more = if is_above {
+                name.plus
+            } else {
+                name.plus.wrapping_neg()
+            };
             if name.sym != ZERO
                 && let Some(by) = e.by.checked_add(more)
             {
@@ -772,6 +810,7 @@ fn rename_bounds(b: &Rc<Bounds>, names: &[Lin]) -> Rc<Bounds> {
     Rc::new(Bounds {
         lo: b.lo,
         hi: b.hi,
+        not: b.not,
         above: edges(&b.above, true),
         below: edges(&b.below, false),
     })
@@ -785,9 +824,7 @@ fn rename_loose(value: &Loose, names: &[Lin]) -> Loose {
             count: rename_bounds(count, names),
             item: rename_shared(item, names),
         },
-        Loose::Parts(parts) => {
-            Loose::Parts(parts.iter().map(|p| rename_loose(p, names)).collect())
-        }
+        Loose::Parts(parts) => Loose::Parts(parts.iter().map(|p| rename_loose(p, names)).collect()),
         Loose::Cases(cases) => Loose::Cases(rename_cases(cases, names)),
     }
 }

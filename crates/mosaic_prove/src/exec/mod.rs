@@ -262,6 +262,8 @@ pub struct Machine<'p> {
     calls: Vec<(FuncId, Span)>,
     /// The call that comes next is awaited.
     is_awaited: bool,
+    /// How many calls the code waits for that waits now.
+    pub(crate) awaited_calls: usize,
     /// What the call that was made last has to wait for.
     waits: Option<Waits>,
 }
@@ -303,6 +305,7 @@ impl<'p> Machine<'p> {
             acts: 0,
             calls: Vec::new(),
             is_awaited: false,
+            awaited_calls: 0,
             waits: None,
         }
     }
