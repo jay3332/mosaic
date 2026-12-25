@@ -1,0 +1,42 @@
+//! Pages that have their first screen as HTML, and what decides whether they can keep it.
+
+struct Bird { name: string  size: int }
+
+component Birds {
+  consume storage
+  state birds = [Bird("Wren", 9), Bird("Robin", 14), Bird("Crow", 47)]
+  state wants_big = storage.get("big") == "yes"
+  let shown = birds.filter(b => !wants_big || b.size > 10)
+
+  Column(gap: 8px, pad: 16px, background: color.surface) {
+    Text("Birds: ${shown.count}", font: font.title)
+    for bird in shown key bird.name {
+      Row(gap: 4px) {
+        Text(bird.name)
+        Text((1234.5 * float(bird.size)).text(), color: color.text_muted)
+      }
+    }
+    Button(on click {
+      wants_big = !wants_big
+      storage.set("big", if wants_big { "yes" } else { "no" })
+    }) { "Big ones" }
+  }
+}
+
+component About { Column(pad: 16px) { Text("About birds") } }
+
+component Main {
+  Column(width: .fill, height: .fill) {
+    if self.width < 600px { Text("On a small screen") } else { Text("On a wide screen") }
+    Row(gap: 8px) { Link("Birds", to: "/")  Link("About", to: "/about") }
+    Router()
+  }
+}
+
+app Pages {
+  title = "Pages"
+  route "/" => Birds()
+  route "/about" => About()
+  route "/bird/:name" => Text("The ${route.name}")
+  window Main(width: 900px, height: 700px) { Main() }
+}

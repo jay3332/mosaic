@@ -11,7 +11,7 @@
   /** Not in the middle of a word or after a dot. */
   var START = '(?<![\\p{L}\\p{N}_.$])';
   var END = '(?!' + WORD + ')';
-  /** Type arguments in a call. The limit is for text with many `<` that never end, which would take minutes. */
+  /** Type arguments in a call. */
   var ARGUMENTS = '(?:<[\\p{L}\\p{N}_\\s<>,.?()\\-]{0,200}>)?';
 
   // Most words are keywords only before what they belong to: `state n = 0`, but `state.count`.

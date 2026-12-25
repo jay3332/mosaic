@@ -52,9 +52,6 @@ pub(super) struct Views<'p> {
     listeners: BTreeSet<events::Listener>,
     /// Themes that code uses as values.
     themes: HashMap<u32, Var>,
-    /// Views that are values and were made already, by the address of their expression. Each is forgotten with the frame that has made it, because
-    /// its variable is only known there, and the same views can be generated in several places.
-    made: HashMap<usize, js::Expr>,
     /// Views for calls in functions, by the address of the call.
     calls: HashMap<usize, Var>,
     /// The view of a text.
@@ -123,8 +120,9 @@ pub(super) struct Frame {
     holes: Vec<(Var, Hole)>,
     /// `let`s with functions that compute them at any time.
     lets: Vec<(CellId, Var, Rc<std::cell::Cell<bool>>)>,
-    /// Which of [`Views::made`] are its own.
-    made: Vec<usize>,
+    /// Views that are values and were made already, by the address of their expression. The same block can be generated again for another place, which
+    /// doesn't see these.
+    made: HashMap<usize, js::Expr>,
 }
 
 impl Frame {
@@ -219,21 +217,12 @@ impl<'p> Gen<'p> {
             knows_size,
             holes: Vec::new(),
             lets: Vec::new(),
-            made: Vec::new(),
+            made: HashMap::new(),
         });
         let result = f(self);
         self.declare_lets();
         let frame = self.views.frames.pop().expect("it was put there");
-        for address in &frame.made {
-            self.views.made.remove(address);
-        }
         (frame, result)
-    }
-
-    /// Remembers the variable of a view that is a value.
-    fn has_made(&mut self, address: usize, value: js::Expr) {
-        self.views.made.insert(address, value);
-        self.frame().made.push(address);
     }
 
     /// A statement that makes something.
