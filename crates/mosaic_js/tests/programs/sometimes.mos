@@ -3,7 +3,7 @@
 component Problem {
   property text: string
   if text != "" {
-    Row { Text(text, fill: true, min_width: 0px) }
+    Row(live: .polite) { Text(text, fill: true, min_width: 0px) }
   }
 }
 

@@ -28,6 +28,21 @@ const TEXT_OF = `function () {
   const text = (this.nodeType === 3 ? this.parentNode : this).closest('.tx');
   return text ? text.textId ||= window.texts = (window.texts || 0) + 1 : 0;
 }`;
+/** Where a node is. Letters are higher than some lines, and a `Text` may show only some of its lines. */
+const BOX_OF = `node => {
+  const box = of => { const { left, top, right, bottom } = of.getBoundingClientRect(); return [left, top, right, bottom] };
+  let around = node;
+  if (node.nodeType === 3) {
+    around = document.createRange(), around.selectNodeContents(node);
+    const text = node.parentNode.closest('.tx');
+    if (text) {
+      const [left, top, right, bottom] = box(around), [l, t, r, b] = box(text);
+      if (left < r && l < right && top < b && t < bottom) around = { getBoundingClientRect: () => ({ left: Math.max(left, l), top: Math.max(top, t), right: Math.min(right, r), bottom: Math.min(bottom, b) }) };
+    }
+  }
+  const [left, top, right, bottom] = box(around);
+  return [left, top, right - left, bottom - top].map(v => Math.round(v * 10) / 10);
+}`;
 /** The tree of Chromium, which it gives as a whole. */
 const treeOf = async page => {
   const cdp = await page.context().newCDPSession(page);
@@ -39,14 +54,11 @@ const treeOf = async page => {
       return result.value;
     } catch { return null }
   };
-  const boxOf = id => ask(id, `function () {
-    let from = this;
-    if (this.nodeType === 3) from = document.createRange(), from.selectNodeContents(this);
-    const { x, y, width, height } = from.getBoundingClientRect();
-    return [x, y, width, height].map(v => Math.round(v * 10) / 10);
-  }`);
-  /** Chromium tells these to assistive technology, but not here. */
-  const attributes = async id => await ask(id, 'function () { return { current: this.ariaCurrent, text: this.ariaValueText } }') || {};
+  const boxOf = id => ask(id, `function () { return (${BOX_OF})(this) }`);
+  /** Chromium tells the first two to assistive technology, but not here. */
+  const attributes = async id => await ask(id, `function () {
+    return { current: this.ariaCurrent, text: this.ariaValueText, isSaid: !!(this.parentNode?.closest?.('.away')) };
+  }`) || {};
   const textOf = id => ask(id, TEXT_OF);
   /** All items, in the order of the tree: `{ id, role, name, value, states }`. What is described only by its value has that as its description. */
   const items = async () => {
@@ -74,19 +86,17 @@ const UNNAMED = ['list_item', 'table_row'];
 /** The same from the others. They say which role and label an element has, and the rest is in its attributes. */
 const treeByElements = page => {
   const items = async (tries = 5) => {
-    const found = await page.evaluate(() => {
-      const out = [], all = window.seen = [], boxOf = from => { const { x, y, width, height } = from.getBoundingClientRect(); return [x, y, width, height].map(v => Math.round(v * 10) / 10) };
+    const found = await page.evaluate(`() => {
+      const out = [], all = window.seen = [], boxOf = ${BOX_OF};
       const visit = (n, isDisabled) => {
         if (n.nodeType === 3) {
-          const range = document.createRange();
-          range.selectNodeContents(n);
-          if ((n.data.trim() || n.data && n.parentNode.closest('.tx')) && getComputedStyle(n.parentNode).visibility === 'visible') all.push(n.parentNode), out.push([null, n.data, {}, boxOf(range)]);
+          if ((n.data.trim() || n.data && n.parentNode.closest('.tx')) && getComputedStyle(n.parentNode).visibility === 'visible') all.push(n.parentNode), out.push([null, n.data, {}, boxOf(n)]);
         }
         if (n.nodeType !== 1 || n.ariaHidden === 'true' || n.inert || /^(SCRIPT|STYLE)$/.test(n.tagName) || getComputedStyle(n).display === 'none') return;
         const of = name => n.getAttribute('aria-' + name), states = {}, set = (name, value) => { if (value !== null && value !== undefined) states[name] = String(value) };
         isDisabled ||= n.matches(':disabled') || of('disabled') === 'true';
         set('checked', of('checked') ?? (/^(checkbox|radio)$/.test(n.type) ? n.checked : null)), set('selected', of('selected')), set('expanded', of('expanded'));
-        set('pressed', of('pressed')), set('level', of('level') ?? /^H(\d)$/.exec(n.tagName)?.[1]), set('disabled', isDisabled || null);
+        set('pressed', of('pressed')), set('level', of('level') ?? /^H(\\d)$/.exec(n.tagName)?.[1]), set('disabled', isDisabled || null);
         if (of('current') && of('current') !== 'false') states.selected = 'true';
         // Nothing else can have a role.
         if (!/^(DIV|SPAN|P|I|BR)$/.test(n.tagName) || n.hasAttribute('role')) {
@@ -97,7 +107,7 @@ const treeByElements = page => {
       };
       visit(document.body, false);
       return out;
-    });
+    }`);
     let said;
     try {
       said = await page.said(found.map(([element]) => element).filter(element => element));
@@ -115,7 +125,7 @@ const treeByElements = page => {
     }).filter(({ role }) => role);
   };
   return {
-    items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: () => ({}),
+    items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: id => page.evaluate(`id => ({ isSaid: !!seen[id].closest(".away") })`, id),
     textOf: id => page.evaluate(`id => (${TEXT_OF}).call(seen[id])`, id),
     reach: id => page.evaluate(id => seen[id].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), id), focus: id => page.evaluate(id => seen[id].focus(), id),
   };
@@ -176,12 +186,16 @@ const session = async (browser, address, [width, height]) => {
       await page.setViewportSize({ width, height });
     } else throw new Error(`"${verb}" isn't an action`);
   };
+  let isLater = false;
   const look = async () => {
     await rest();
     const all = [];
     let last = 0;
     for (const { id, box, role, name, value, states } of await items()) {
-      const about = await attributes(id), at = box || await boxOf(id), text = role === 'text' ? await textOf(id) : 0;
+      const about = await attributes(id);
+      // What appears in a page that was there already is said, which begins with a text that nobody sees. A page that opens says nothing by itself.
+      if (about.isSaid && isLater) continue;
+      const at = box || await boxOf(id), text = role === 'text' ? await textOf(id) : 0;
       if (about.current && about.current !== 'false') states.selected = 'true';
       // Each part of a `Text` that looks different is a text for a browser.
       if (text && text === last) {
@@ -190,6 +204,7 @@ const session = async (browser, address, [width, height]) => {
       } else all.push([role, name, about.text || value, states, at]);
       last = text;
     }
+    isLater = true;
     return all;
   };
   return { page, problems, act, look, close: () => page.close() };
@@ -200,6 +215,8 @@ const CLOCK = `{
   const Real = Date, start = Date.now();
   Date = class extends Real { constructor(...list) { list.length ? super(...list) : super(Date.now()) } static now() { return Real.now() - start } };
 }`;
+/** What isn't the fault of the page: a picture from the net where there is none, and advice of Chromium for a machine that has no graphics card. */
+const OUTSIDE = /Failed to load resource: net::|willReadFrequently/;
 /** `{ steps, problems }`: what is shown at the start and after each action. */
 export const shows = async (browser, folder, size, actions = '') => {
   const { address, close } = await serve(folder, CLOCK), all = await session(browser, address, size.split('x').map(Number)), steps = [await all.look()];
@@ -208,7 +225,7 @@ export const shows = async (browser, folder, size, actions = '') => {
   } catch (error) { all.problems.push(String(error)) }
   if (process.env.PICTURE) await all.page.screenshot({ path: process.env.PICTURE });
   await all.close(), close();
-  return { steps, problems: all.problems };
+  return { steps, problems: all.problems.filter(problem => !OUTSIDE.test(problem)) };
 };
 
 if (process.argv[1] && import.meta.filename.endsWith(process.argv[1].split('/').at(-1))) {
