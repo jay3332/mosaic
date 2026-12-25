@@ -189,6 +189,13 @@ impl Panorama {
     /// The most pixels it may have.
     const LARGEST: u64 = 1 << 26;
 
+    /// Whether it can be averaged in a reasonable time. Of few columns or rows, each counts many times, so that a narrow
+    /// picture with a million rows would take longer than the largest one with a usual shape.
+    fn fits(width: u32, height: u32) -> bool {
+        let (width, height) = (u64::from(width), u64::from(height));
+        width * height <= Self::LARGEST && (width + 2048) * (height + 1024) <= 2 * Self::LARGEST
+    }
+
     /// Reads a picture in Radiance's format, whose files end with `.hdr`.
     ///
     /// # Errors
@@ -217,7 +224,7 @@ impl Panorama {
                 .ok_or(Error::Damaged("a panorama has no size"))
         };
         let (height, width) = (side("-Y")?, side("+X")?);
-        if u64::from(width) * u64::from(height) > Self::LARGEST {
+        if !Self::fits(width, height) {
             return Err(Error::TooLarge("a panorama"));
         }
         let mut data = &bytes[start + line + 1..];
@@ -280,7 +287,7 @@ impl Panorama {
         if count == 0 || count != self.pixels.len() as u64 {
             return Err(Error::Damaged("a panorama has the wrong number of pixels"));
         }
-        if count > Self::LARGEST {
+        if !Self::fits(self.width, self.height) {
             return Err(Error::TooLarge("a panorama"));
         }
         Ok(())
@@ -621,6 +628,22 @@ mod tests {
             assert!((level_for(roughness_for(level)) - level as f32).abs() < 1e-3);
         }
         assert!((roughness_for(LEVELS - 1) - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn narrow_panoramas_would_take_forever() {
+        for (width, height, fits) in [
+            (1, 1, true),
+            (11_584, 5792, true),
+            (8192, 8192, true),
+            (1, 1 << 20, false),
+            (1 << 20, 1, false),
+        ] {
+            assert_eq!(Panorama::fits(width, height), fits, "{width} {height}");
+        }
+        let file = [b"#?RADIANCE\n\n-Y 1048576 +X 1\n", &[128; 4 << 20][..]].concat();
+        let error = Panorama::from_hdr(&file).unwrap_err();
+        assert_eq!(error.to_string(), "too large: a panorama");
     }
 
     #[test]

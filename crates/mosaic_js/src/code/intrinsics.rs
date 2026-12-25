@@ -379,7 +379,10 @@ impl<'p> Gen<'p> {
             "testclock.utc_offset" => int(0),
             // Pictures are their addresses.
             "image.url" => next(),
-            "asset" => js::Expr::binary(Binary::Add, js::Expr::str("assets/"), next()),
+            "asset" => match next() {
+                js::Expr::Str(path) => js::Expr::str(&crate::output::asset_address(path.as_str())),
+                _ => unreachable!("the checker lets only constants through"),
+            },
             "system.platform" => js::Expr::str("web"),
             "kernel.over" => {
                 let args: Vec<_> = rest.collect();
@@ -540,6 +543,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "color.hex" => "hex",
         "color.parse" => "parseColor",
         "image.bytes" => "imageFrom",
+        "image.pixels" => "pixelsOf",
         "clock.sleep" => "sleep",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",

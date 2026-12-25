@@ -95,6 +95,7 @@ fn library(b: &mut Builder, all: &[Foreign]) -> Vec<FuncId> {
             func,
             foreign: (name != foreign).then(|| (*foreign).to_owned()),
             outs: outs.to_vec(),
+            is_const: false,
         });
     }
     let ids = funcs.iter().map(|f| f.func).collect();

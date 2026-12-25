@@ -199,36 +199,33 @@ fn semicolons(text: &str, tokens: &[Token]) -> Result<(), String> {
     Ok(())
 }
 
-/// True for the `,` of `("name", "a long text")`, which stays on one line however long the text is.
-fn is_in_row(tokens: &[Token], comma: usize) -> bool {
-    let kinds = |range: std::ops::Range<usize>| tokens.get(range).unwrap_or_default().iter();
-    let before = kinds(comma.saturating_sub(2)..comma).map(|t| t.kind);
-    let after = kinds(comma + 1..comma + 3).map(|t| t.kind);
-    let (before, after): (Vec<_>, Vec<_>) = (before.collect(), after.collect());
-    matches!(
-        before[..],
-        [TokenKind::LParen, TokenKind::Str | TokenKind::Number]
-    ) && matches!(after[..], [TokenKind::Str, TokenKind::RParen])
-}
-
 /// Lines that are too long although they could break: at a `,` or an operator that isn't in a string.
 pub fn long_lines(text: &str) -> Vec<String> {
     let parsed = parse_text(text);
     let mut found = Vec::new();
     let mut start = 0;
     let mut in_string = 0;
-    let mut tokens = parsed.tokens.iter().enumerate().peekable();
+    let mut tokens = parsed.tokens.iter().peekable();
     for line in text.split_inclusive('\n') {
         let end = start + line.len();
         let (mut after_comma, mut breaks) = (false, false);
+        // The text at the end of a row of a table, such as `("name", "a long text"),`, can stick out.
+        let mut has_last_text = false;
         let mut code_ends = start;
-        while let Some((i, token)) = tokens.next_if(|(_, t)| (t.span.start as usize) < end) {
-            breaks |= after_comma;
+        while let Some(token) = tokens.next_if(|t| (t.span.start as usize) < end) {
+            let closes = matches!(
+                token.kind,
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace | TokenKind::Comma
+            );
+            let is_text = matches!(token.kind, TokenKind::Str | TokenKind::StrStart);
+            let is_last_text = after_comma && !has_last_text && is_text;
+            breaks |= after_comma && !is_last_text || has_last_text && in_string == 0 && !closes;
+            has_last_text |= is_last_text;
             after_comma = false;
             match token.kind {
                 TokenKind::StrStart => in_string += 1,
                 TokenKind::StrEnd => in_string -= 1,
-                TokenKind::Comma => after_comma = in_string == 0 && !is_in_row(&parsed.tokens, i),
+                TokenKind::Comma => after_comma = in_string == 0,
                 TokenKind::AmpAmp
                 | TokenKind::PipePipe
                 | TokenKind::Plus
@@ -240,7 +237,12 @@ pub fn long_lines(text: &str) -> Vec<String> {
         let width = text
             .get(start..code_ends)
             .map_or(0, |code| code.chars().count());
-        if breaks && width > WIDTH {
+        // `("name", "a long text")` stays on one line, because breaking it wouldn't make the text shorter.
+        let quotes = line.replace("\\\"", "");
+        let is_entry = quotes.trim_end().trim_end_matches(',').ends_with("\")")
+            && quotes.contains("\", \"")
+            && quotes.matches('"').count() == 4;
+        if breaks && width > WIDTH && !is_entry {
             found.push(line.trim_end().to_owned());
         }
         start = end;

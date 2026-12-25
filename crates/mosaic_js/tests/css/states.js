@@ -17,7 +17,7 @@ border-top-color border-right-color border-bottom-color border-left-color
 border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius
 box-shadow opacity filter backdrop-filter overflow-x overflow-y cursor mix-blend-mode isolation
 translate rotate scale transform transform-origin z-index top right bottom left
-color font-family font-size font-weight font-style line-height letter-spacing font-variant-numeric text-align text-decoration-line white-space word-break
+color font-family font-size font-weight font-style line-height letter-spacing font-variant-numeric font-variant-ligatures text-align text-decoration-line white-space word-break
 -webkit-line-clamp user-select pointer-events transition-duration transition-timing-function transition-delay animation-name contain --ring`.split(/\s+/);
 // What an element needs around another one that has the gradient.
 const HOLDER = 'position isolation top right bottom left'.split(' ');
@@ -43,7 +43,7 @@ function look(properties) {
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {
-      for (let at = view; (at = at.querySelector(':scope > :not(.g)')) && !('v' in at.dataset);) all.push(at);
+      for (let at = view; (at = at.querySelector(':scope > :not(.g, .C.Z:not(.Y))')) && !('v' in at.dataset);) all.push(at);
     }
     // A picture can be the view itself, or be in it. Its corners are inside of the border.
     const drawn = view.querySelector(':scope > .over') ?? view, shape = getComputedStyle(drawn), px = parseFloat;
@@ -60,7 +60,7 @@ function look(properties) {
     const paint = css => ['color', 'image', 'size', 'position', ...hasBorder ? ['origin'] : [], 'repeat'].map(name => round(css.getPropertyValue('background-' + name))).join(' ').replace(/ none auto .*/, '');
     // A single color can be on either element.
     const own = paint(getComputedStyle(view)), inside = g && paint(getComputedStyle(g, '::before')), isEmpty = own === 'rgba(0, 0, 0, 0)';
-    return { kind: view.dataset.k, box, styles, parent: view.parentElement.closest('[data-v]')?.dataset.v, hasGradient: !!g, covers, isOne: drawn === view, picture, background: g && isEmpty ? inside : own };
+    return { kind: view.dataset.k, box, styles, parent: view.parentElement.closest('[data-v]')?.dataset.v, hasGradient: !!g, covers, isOne: drawn === view, isAlone: view.parentElement.matches('.C.Z:not(.Y)'), picture, background: g && isEmpty ? inside : own };
   });
 }
 
@@ -118,12 +118,15 @@ function settle(k, properties) {
     }
     return list;
   };
-  const active = document.activeElement, visible = active?.matches('body :focus-visible') ? [+active.closest('[data-v]').dataset.v] : [];
+  const active = document.activeElement ?? document.body, view = active.closest('[data-v]');
+  // Chromium also gives the focus to an element that scrolls and is only a part of a view. The view doesn't have it then.
+  const isView = active === view || active.matches('input, textarea');
+  const visible = isView && active.matches('body :focus-visible') ? [+view.dataset.v] : [], focused = isView ? around('body :focus') : [];
   // A gesture leaves the press to the view that has it, and what is dragged is over one view only.
   const held = document.querySelector('[data-held]'), over = document.querySelector('[data-over]'), hovered = around(':hover');
   const pressed = around(':active').filter(i => !held || all[i] === held || !all[i].contains(held) && !held.contains(all[i]));
   if (over && !hovered.includes(+over.dataset.v)) hovered.push(+over.dataset.v);
-  const facts = { isSettled: !changes, hovered, pressed, focused: around('body :focus'), visible, widths: all.map(el => el.getBoundingClientRect().width) };
+  const facts = { isSettled: !changes, hovered, pressed, focused, visible, widths: all.map(el => el.getBoundingClientRect().width) };
   return { facts, look: look(properties) };
 }
 
@@ -197,7 +200,7 @@ async function compare(browser, folder, files) {
     const lines = [];
     // Which elements there are depends on what a program can do, and not only on what it does.
     const scrolls = list => ['overflow-x', 'overflow-y'].some(name => ['auto', 'scroll'].includes(list[PROPERTIES.indexOf(name)]));
-    const form = view => view.styles.map(scrolls).join() + view.isOne, hasSameForm = i => form(want[i]) === form(got[i]);
+    const form = view => view.styles.map(scrolls).join() + view.isOne + view.isAlone, hasSameForm = i => form(want[i]) === form(got[i]);
     want.forEach((view, i) => {
       const { kind, hasGradient } = got[i], isSame = hasSameForm(i) && (!view.parent || hasSameForm(view.parent));
       const mayDiffer = (name, element, value) =>

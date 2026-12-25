@@ -29,14 +29,16 @@ impl<'a> Checker<'a> {
                     .iter()
                     .any(|w| !w.quiet && self.is_looked_at(w.module));
             let is_other = matches!(self.comps[comp].sort, Sort::Made | Sort::Template(_));
-            if !is_other && is_looked_at && !self.is_stopped() {
+            let waits = self.is_known_right(info.module);
+            if !is_other && !waits && is_looked_at && !self.is_stopped() {
                 self.member_code(comp);
             }
         }
         self.template_bodies();
     }
 
-    fn member_code(&mut self, comp: CompId) {
+    /// Checks everything in a component, service or drawing except for its functions.
+    pub fn member_code(&mut self, comp: CompId) {
         let written = self.comps[comp].written.clone();
         for cell in (0..self.comps[comp].cells.len()).map(|i| CellId(i as u32)) {
             self.cell_code(comp, cell, Span::default());
@@ -75,10 +77,7 @@ impl<'a> Checker<'a> {
                     semantics.push(args);
                 }
                 MemberKind::View(stmt) => views.push(stmt),
-                // Statements about the component are proven or tested by others.
-                MemberKind::Spec(_) => {
-                    self.partial.insert(of.module);
-                }
+                MemberKind::Spec(spec) => self.spec(comp, of.module, spec, of.quiet),
                 _ => {}
             }
         }
@@ -89,7 +88,15 @@ impl<'a> Checker<'a> {
                 self.empty_slots(comp);
             }
             Sort::Service(_) => self.same_values(comp),
-            Sort::Primitive | Sort::Made | Sort::Template(_) => {}
+            Sort::Gesture => self.phases(comp),
+            Sort::Primitive => {
+                let info = &self.comps[comp];
+                let (specs, module) = (info.specs, info.module);
+                for spec in specs {
+                    self.spec(comp, module, spec, false);
+                }
+            }
+            Sort::Made | Sort::Template(_) => {}
         }
     }
 

@@ -216,6 +216,18 @@ app Mosaic {
 >>   9:46 `brand`: it is used here
 >>   fix (likely): give `color.brand` a value: 6:25 `` -> `  brand = #0a5f7a`
 
+## a theme of a package has the tokens that the project adds
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+component Logo { Text("Mosaic", color: color.brand) }
+
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") { Column(theme: Base) { Logo() } }
+}
+
 ## code of a token that goes wrong
 theme Sea {
   size {
@@ -332,3 +344,127 @@ component Page {
 
   Text("Hi", max_width: size.page)
 }
+
+## a color under the pointer
+theme Sea {
+  color {
+    accent = #0a5f7a
+    on_accent = #ffffff
+  }
+}
+
+template Loud for Button {
+  set background = color.accent
+  set color = color.on_accent
+  when hovered { set background = color.accent.lighter(0.3) }
+  when pressed { set background = color.accent.darker(0.1) }
+}
+
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") { Button("Save", use Loud, on click => print("saved")) }
+}
+>> theme.contrast 11:35 `color.accent.lighter(0.3)`: `color.on_accent` can't be read well on this color in `Sea`: the contrast is 2.15, and it needs 4.5
+>>   fix (likely): use `darker`: 11:48 `lighter` -> `darker`
+
+## colors that a view makes, which another direction doesn't help
+theme Sea {
+  color {
+    brand = #ffd84d
+    on_brand = #202020
+  }
+}
+
+app Mosaic {
+  theme = Sea
+  dark_theme = Sea
+  window Main(title: "Mosaic") {
+    Column {
+      Text("One", color: color.on_brand, background: color.brand, when hovered { set background = color.brand.mix(color.on_brand, 70%) })
+      Text("Two", color: color.text, background: color.surface.mix(color.text, 70%))
+      Text("Three", color: color.on_brand, background: color.brand, when disabled { set background = color.brand.mix(color.on_brand, 70%) })
+    }
+  }
+}
+>> theme.contrast 13:99 `color.brand.mix(color.on_brand, 70%)`: `color.on_brand` can't be read well on this color in `Sea`: the contrast is 2.09, and it needs 4.5
+>>   note: the nearest color with the same hue and enough contrast is `#908766`
+>>   fix (likely): use `#908766` in every theme: 13:99 `color.brand.mix(color.on_brand, 70%)` -> `raw #908766`
+>> theme.contrast 14:50 `color.surface.mix(color.text, 70%)`: `color.text` can't be read well on this color in `Sea`: the contrast is 2.33, and it needs 4.5
+>>   note: the nearest color with the same hue and enough contrast is `#7d8288`
+>>   fix (likely): use `#7d8288` in every theme: 14:50 `color.surface.mix(color.text, 70%)` -> `raw #7d8288`
+
+## a color that the library makes from one of a theme
+theme Fog {
+  color {
+    text = #7a7a7a
+    text_muted = #767676
+  }
+}
+>> theme.contrast 3:12 `#7a7a7a`: `color.text` can't be read well on `color.surface_sunken`: the contrast is 3.9, and it needs 4.5
+>>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_raised`
+>>   note: the nearest color for `color.text` with the same hue and enough contrast is `#6c6c6c`
+>>   fix (certain): use `#6c6c6c`: 3:12 `#7a7a7a` -> `#6c6c6c`
+>> theme.contrast 4:18 `#767676`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 4.13, and it needs 4.5
+>>   note: the same goes for `color.text_muted` on `color.surface`
+>>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#707070`
+>>   fix (certain): use `#707070`: 4:18 `#767676` -> `#707070`
+
+## values that are written out
+component Note {
+  Column(gap: 13px, pad: 100px, background: #f4f4f4, border: Border(#d0d0d0)) {
+    Text("One", color: #222222, font: Font(size: 15px, line: 20px))
+    Text("Two", color: if dark { #dddddd } else { color.text }, pad: Insets(top: 4px))
+    Text("Three", animate: ease_out(130ms), radius: 7px, shadow: Shadow.soft(2px, 3px, color.line))
+  }
+}
+>> warning style.literal 2:15 `13px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.md`, which is `12px`
+>>   fix (likely): use `space.md`: 2:15 `13px` -> `space.md`
+>>   fix (likely): say that it is meant to be the same in every theme: 2:15 `` -> `raw `
+>> warning style.literal 2:26 `100px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.section`, which is `96px`
+>>   fix (likely): use `space.section`: 2:26 `100px` -> `space.section`
+>>   fix (likely): say that it is meant to be the same in every theme: 2:26 `` -> `raw `
+>> warning style.literal 2:45 `#f4f4f4`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.surface_sunken`, which is `#f3f4f7`
+>>   fix (likely): use `color.surface_sunken`: 2:45 `#f4f4f4` -> `color.surface_sunken`
+>>   fix (likely): say that it is meant to be the same in every theme: 2:45 `` -> `raw `
+>> warning style.literal 2:69 `#d0d0d0`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.line`, which is `#e1e3e7`
+>>   fix (likely): use `color.line`: 2:69 `#d0d0d0` -> `color.line`
+>>   fix (likely): say that it is meant to be the same in every theme: 2:62 `` -> `raw `
+>> warning style.literal 3:24 `#222222`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.text`, which is `#151a20`
+>>   fix (likely): use `color.text`: 3:24 `#222222` -> `color.text`
+>>   fix (likely): say that it is meant to be the same in every theme: 3:24 `` -> `raw `
+>> warning style.literal 3:39 `Font(size: 15px, line: 20px)`: this font is written out, so no theme can change it
+>>   note: the nearest token is `font.small`
+>>   fix (likely): use `font.small`: 3:39 `Font(size: 15px, line: 20px)` -> `font.small`
+>>   fix (likely): say that it is meant to be the same in every theme: 3:39 `` -> `raw `
+>> warning style.literal 4:34 `#dddddd`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.on_accent`, which is `#ffffff`
+>>   fix (likely): use `color.on_accent`: 4:34 `#dddddd` -> `color.on_accent`
+>>   fix (likely): say that it is meant to be the same in every theme: 4:24 `` -> `raw `
+>> warning style.literal 4:70 `Insets(top: 4px)`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 4:70 `` -> `raw `
+>> warning style.literal 5:28 `ease_out(130ms)`: this motion is written out, so no theme can change it
+>>   note: the nearest token is `motion.quick`
+>>   fix (likely): use `motion.quick`: 5:28 `ease_out(130ms)` -> `motion.quick`
+>>   fix (likely): say that it is meant to be the same in every theme: 5:28 `` -> `raw `
+>> warning style.literal 5:53 `7px`: this radius is written out, so no theme can change it
+>>   note: the nearest token is `radius.sm`, which is `6px`
+>>   fix (likely): use `radius.sm`: 5:53 `7px` -> `radius.sm`
+>>   fix (likely): say that it is meant to be the same in every theme: 5:53 `` -> `raw `
+
+## the dark form of the theme for terminals
+theme Cells: TerminalTheme { color { text = if look.dark { #707070 } else { #202020 } } }
+component Home { Column { Text("a") } }
+app Main {
+  terminal_theme = Cells
+  window Main { Home() }
+}
+>> theme.contrast 1:45 `if look.dark { #707070 } else { #202020 }`: `color.text` can't be read well on `color.surface_raised` in the dark form of `Cells`: the contrast is 3.47, and it needs 4.5
+>>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_sunken`
+>>   note: the nearest color for `color.text` with the same hue and enough contrast is `#949494`
+>>   fix (certain): use `#949494`: 1:60 `#707070` -> `#949494`

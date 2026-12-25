@@ -1,0 +1,120 @@
+//! Finds pages by the words in them. This is the same ranking as in `site/script.js`, and it reads the same file.
+
+import content.{Words}
+
+/// A part of a page: its id, its title, and its text without the programs. The first part has no id and is about the page as a whole.
+export type PageText = (string, string, string)
+
+/// What `search.json` holds: the titles of the sections, and for each page its path, its title, the number of its section, and its parts.
+export struct Index {
+  sections: List<string> = []
+  pages: List<(string, string, int, List<PageText>)> = []
+}
+
+/// A page, or a part of it, that has all of the words.
+export struct Found {
+  to: string
+  title: string
+  /// The title of the part, if the words are in it and not only in the title of the page.
+  heading: string
+  section: string
+  text: string
+  score: float
+}
+
+/// The words that somebody looks for, in lower case.
+export func words_of(query: string) -> List<string> = query.lower().words()
+
+/// The best twelve pages for these words, the best one first.
+export func search(index: Index, words: List<string>) -> List<Found> {
+  if words.is_empty { return [] }
+  return index.pages
+    .compact_map(page => best_part(page, index.sections, words))
+    .sorted_with((a, b) => b.score.compare(a.score))
+    .take(12)
+}
+
+func best_part(
+  page: (string, string, int, List<PageText>),
+  sections: List<string>,
+  words: List<string>,
+) -> Found? {
+  let (path, title, section, parts) = page
+  let name = title.lower()
+  let in_name = words.map(w => fit(name, w) * 10)
+  let whole: float = if name == words.join(" ") { 60 } else { 0 }
+  var best: Found? = none
+  for (i, (id, heading, text)) in parts.enumerated() {
+    let low_heading = heading.lower()
+    let low_text = text.lower()
+    let of_heading = if id == "" { 10.0 } else { 6.0 }
+    var score = whole
+    var has_all = true
+    for (n, word) in words.enumerated() {
+      let one = [in_name[n], fit(low_heading, word) * of_heading, fit(low_text, word) * 1.5].max()
+      has_all = has_all && one > 0
+      score += one
+    }
+    if !has_all { continue }
+    // The page itself comes before one of its parts, unless the part has more of the words.
+    score -= float(i) * 0.02 + float(title.count) * 0.01
+    if let other = best, other.score >= score { continue }
+    let is_part = id != "" && score > whole + in_name.sum()
+    best = Found(
+      to: "/${path.trim_suffix("/")}${if is_part { "#$id" } else { "" }}",
+      title: title,
+      heading: if score > whole + in_name.sum() { heading } else { "" },
+      section: sections.get(section) ?? "",
+      text: text,
+      score: score,
+    )
+  }
+  return best
+}
+
+/// How well a word fits: as a whole, as a beginning, or somewhere. A text of one or two letters has to be a beginning.
+func fit(text: string, word: string) -> float {
+  let at = text.index_of(word) else { return 0 }
+  if text == word { return 4 }
+  let starts = at == 0 || is_edge(text.slice(at - 1, at))
+  let ends = at + word.count == text.count || is_edge(text.slice(at + word.count, at + word.count + 1))
+  return if starts {
+    if ends { 3 } else { 2 }
+  } else if word.count > 2 {
+    1
+  } else {
+    0
+  }
+}
+
+/// Whether a character stands between words.
+func is_edge(letter: string) -> bool = letter.chars().all(c => !c.is_letter() && !c.is_digit())
+
+/// A line of the text with the words marked, from a little before the first one.
+export func excerpt(text: string, words: List<string>) -> List<Words> {
+  let low = text.lower()
+  let first = words.compact_map(w => low.index_of(w))
+  let from = if first.is_empty || first.min() < 60 { 0 } else { after_space(text, first.min() - 30) }
+  let part = text.slice(from, from + 150)
+  let low_part = part.lower()
+  var out = if from > 0 { [Words("… ")] } else { [] }
+  var done = 0
+  while done < part.count {
+    let start = done
+    let next =
+      words.compact_map(w => if let at = low_part.index_of(w, from: start) { (at, w.count) } else { none })
+    let (at, count) = next.min_by(n => n.0) else { break }
+    if at > done { out.push(Words(part.slice(done, at))) }
+    out.push(Words(part.slice(at, at + count), style: .strong))
+    done = at + count
+  }
+  if done < part.count { out.push(Words(part.slice(done))) }
+  return out
+}
+
+/// The beginning of the word at this place.
+func after_space(text: string, place: int) -> int {
+  var at = place
+  while at > 0 && text.slice(at, at + 1) != " " { at -= 1 }
+  return if text.slice(at, at + 1) == " " { at + 1 } else { 0 }
+}

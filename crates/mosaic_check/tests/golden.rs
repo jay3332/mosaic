@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{apply, check_all, project, sound};
+use common::{apply, check_all, project, same_with_less, sound};
 use mosaic_base::{Diagnostic, FixStatus};
 use mosaic_check::Project;
 
@@ -113,6 +113,7 @@ fn run(case: &Case) -> (String, Vec<String>) {
     let checked = check_all(&project);
     let found = shown(&project, &checked.diagnostics);
     let mut problems = Vec::new();
+    problems.extend(same_with_less(&project, &checked).err());
     if checked.diagnostics.iter().any(Diagnostic::is_error) {
         fixes_help(&case.code, &checked.diagnostics, &mut problems);
     } else {
@@ -163,7 +164,10 @@ fn files() -> Vec<PathBuf> {
     let entries = std::fs::read_dir(folder).unwrap();
     let mut files: Vec<PathBuf> = entries.map(|e| e.unwrap().path()).collect();
     if let Ok(only) = std::env::var("CASES") {
-        files.retain(|f| f.file_stem().unwrap().to_str().unwrap().contains(&only));
+        files.retain(|f| {
+            let name = f.file_stem().unwrap().to_str().unwrap();
+            only.split(',').any(|only| name.contains(only))
+        });
     }
     files.sort();
     files

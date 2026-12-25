@@ -80,6 +80,8 @@ pub struct Mesh {
     pub(crate) indices: Vec<u32>,
     pub(crate) bones: Vec<Bones>,
     pub(crate) forms: Vec<Form>,
+    /// How many bones a skeleton has to have for it.
+    pub(crate) bones_needed: usize,
     bounds: Bounds,
     tree: OnceLock<Tree>,
     closed: OnceLock<bool>,
@@ -130,6 +132,40 @@ impl Parts {
         }
     }
 
+    /// What [`Mesh::new`] needs at most for these, apart from triangles: how many vertices, and how many bytes for each.
+    #[cfg(feature = "gltf")]
+    pub(crate) fn needs(&self) -> (usize, usize) {
+        let (is_flat, no_tangents) = (self.normals.is_empty(), self.tangents.is_empty());
+        let count = if is_flat {
+            self.indices.len()
+        } else if no_tangents && !self.uvs.is_empty() {
+            self.positions.len().saturating_mul(2)
+        } else {
+            self.positions.len()
+        };
+        let forms = self.forms.iter().map(|f| {
+            let normals = !f.normals.is_empty() || is_flat;
+            let lists = [!f.positions.is_empty(), normals, !f.tangents.is_empty()];
+            lists.into_iter().filter(|&there| there).count()
+        });
+        let lists = forms.fold(0, usize::saturating_add);
+        // Positions and normals, places in textures, and tangents with the sums that they are made from.
+        let mut each = size_of::<Vertex>() + 24;
+        for (there, bytes) in [
+            (!self.uvs.is_empty(), 8 + 16 + 40),
+            (!no_tangents, 16),
+            (!self.more_uvs.is_empty(), 8),
+            (!self.colors.is_empty(), 16),
+            (!self.bones.is_empty(), size_of::<Bones>()),
+        ] {
+            each += if there { bytes } else { 0 };
+        }
+        (
+            count,
+            lists.saturating_mul(size_of::<Vec3>()).saturating_add(each),
+        )
+    }
+
     /// Whether all lists fit together.
     fn check(&self) -> Result<(), Error> {
         let n = self.positions.len();
@@ -164,6 +200,11 @@ impl Parts {
 
     /// Gives every triangle its own vertices and one normal.
     fn make_flat(&mut self) {
+        // They belong to normals that aren't there.
+        self.tangents.clear();
+        for form in &mut self.forms {
+            form.tangents.clear();
+        }
         let order = std::mem::take(&mut self.indices);
         self.pick(&order);
         self.indices = (0..order.len() as u32).collect();
@@ -351,11 +392,33 @@ impl Mesh {
             bounds: Bounds::of(parts.positions),
             vertices,
             indices: parts.indices,
+            bones_needed: parts
+                .bones
+                .iter()
+                .flat_map(|b| b.bones)
+                .max()
+                .map_or(0, |b| usize::from(b) + 1),
             bones: parts.bones,
             forms: parts.forms,
             tree: OnceLock::new(),
             closed: OnceLock::new(),
         }
+    }
+
+    /// How many vertices it keeps, and how many bytes for each.
+    #[cfg(feature = "gltf")]
+    pub(crate) fn keeps(&self) -> (usize, usize) {
+        let forms = self.forms.iter().map(|f| {
+            let lists = [&f.positions, &f.normals, &f.tangents];
+            lists.into_iter().filter(|l| !l.is_empty()).count()
+        });
+        let bones = if self.bones.is_empty() {
+            0
+        } else {
+            size_of::<Bones>()
+        };
+        let each = size_of::<Vertex>() + bones + forms.sum::<usize>() * size_of::<Vec3>();
+        (self.vertices.len(), each)
     }
 
     /// A number that no other mesh of this program has.

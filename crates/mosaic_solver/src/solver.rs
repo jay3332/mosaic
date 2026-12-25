@@ -108,6 +108,7 @@ pub struct Solver {
     /// Variables without any possible value, which make everything contradictory even when nothing mentions them.
     impossible: Vec<Var>,
     step_limit: u64,
+    minimize_limit: u64,
     checks_proofs: bool,
 }
 
@@ -132,6 +133,7 @@ impl Solver {
             layers: Vec::new(),
             impossible: Vec::new(),
             step_limit: Self::DEFAULT_STEP_LIMIT,
+            minimize_limit: u64::MAX,
             checks_proofs: true,
         }
     }
@@ -140,6 +142,12 @@ impl Solver {
     /// timed, so answers don't depend on the machine.
     pub fn set_step_limit(&mut self, steps: u64) {
         self.step_limit = steps;
+    }
+
+    /// How many of these steps [`minimize`](Self::minimize) may take after it found a first solution, which is then the answer if it finds no
+    /// better one. Without a limit of its own it takes all that are left.
+    pub fn set_minimize_limit(&mut self, steps: u64) {
+        self.minimize_limit = steps;
     }
 
     /// Whether proofs are checked before they are returned, as they are at first. It takes a small part of the time.
@@ -341,6 +349,7 @@ impl Solver {
         let mut budget = self.step_limit;
         let outcome = match self.run(&mut budget) {
             Outcome::Sat(model) => {
+                budget = budget.min(self.minimize_limit);
                 let mut minimum = Minimum {
                     model,
                     best: Vec::with_capacity(objectives.len()),

@@ -64,6 +64,8 @@ pub struct Font {
     pub italic: bool,
     /// Digits of equal width.
     pub tabular: bool,
+    /// Letters and signs that are drawn as one.
+    pub ligatures: bool,
 }
 
 /// What fills a shape.
@@ -216,6 +218,15 @@ pub struct Icon {
 }
 
 impl Value {
+    /// Calls a function with every picture in it.
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        match self {
+            Self::Image(image) => f(*image),
+            Self::Paint(paint) => crate::fill::each_image(paint, f),
+            _ => {}
+        }
+    }
+
     /// True when it is encoded as `kind` wants. `Unset` fits everywhere.
     pub fn fits(&self, kind: ValueKind) -> bool {
         matches!(
@@ -308,6 +319,7 @@ impl Default for Font {
             tracking: 0.0,
             italic: false,
             tabular: false,
+            ligatures: true,
         }
     }
 }

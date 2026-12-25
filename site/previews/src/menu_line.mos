@@ -1,0 +1,17 @@
+//! paint 240 284 --steps 'click button; hover menu_item:Month'
+
+export component Preview {
+  state days = 7
+  state weekends = true
+  state birthdays = false
+  Row {
+    MenuButton(label: "View", icon: .calendar) {
+      MenuItem("Day", checked: days == 1, on click => days = 1)
+      MenuItem("Week", checked: days == 7, on click => days = 7)
+      MenuItem("Month", checked: days == 31, on click => days = 31)
+      MenuLine()
+      MenuItem("Weekends", checked: weekends, on click => weekends = !weekends)
+      MenuItem("Birthdays", checked: birthdays, on click => birthdays = !birthdays)
+    }
+  }
+}

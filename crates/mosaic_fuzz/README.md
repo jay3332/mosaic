@@ -9,12 +9,12 @@ A seed gives the same program on every machine and in every build.
 | Kind | What it is | What is known about it |
 |---|---|---|
 | `pure` | Types, statements, expressions and the library, in one function that the component `App` calls | Every line that it prints and how it ends, from an evaluator that was written from the specification (`src/eval`) |
-| `ui` | Components, services, contexts, tasks and a script of clicks, text, time and sizes in a `test` | The same, from a model of turns after `spec/model/turns.py` (`src/machine`). About a fifth has layout, themes, layers, focus, gestures or lazy lists that the model doesn't cover: these are only compared between backends |
+| `ui` | Components, services, contexts, tasks and a script of clicks, text, time and sizes in a `test` | The same, from a model of turns after `spec/model/turns.py` (`src/machine`). About a third has layout, themes, layers, focus, gestures or lazy lists that the model doesn't cover: these are only compared between backends |
 | `mistakes` | A right program with one change that breaks one rule | The code of the diagnostic and the place where it must be reported, and that nothing else is reported |
 | `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs | That both do the same |
 | `grammar` | Texts from the productions of the chapters, also damaged | What the grammar says, as `spec/check_grammar.py` does |
 
-Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither.
+Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither, and another if the checker doesn't find a change of the tables where it should. Changes with the word `open` behind their code are those that it doesn't find yet: `mosaic-fuzz rules` tries them all, and names those that it finds by now.
 
 ## Command
 
@@ -58,6 +58,8 @@ for (case, found) in cases.iter().zip(parts.compare(&cases)) {
 ```
 
 A backend is compared with what is known about the program, and with the interpreter if nothing is.
+
+`compare::interp::Interpreter` shows both ways to run a program. `run_program` runs its test. `show_program` opens the component in a window and does the steps of `Job::script` there with clicks, keys and time, as a shell gives them, and so has trees too; `compare/window.rs` says what a step means for a window. For a program that somebody wrote, `Job::of_file` reads the steps from its test.
 
 A backend can also be a command, with `--backend js='node run.mjs'`. It gets the path of the program as its last argument, runs the test in it, and writes to its output
 

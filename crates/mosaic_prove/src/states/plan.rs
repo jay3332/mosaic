@@ -352,18 +352,12 @@ impl Walk<'_, '_> {
             if !model.holds(&done.when) || is_clock(program, call.method) {
                 continue;
             }
-            let interface = &program.funcs[call.method];
-            let first = interface.captures as usize;
-            let types = interface.locals.iter().skip(first).map(|local| local.ty);
-            let args = call.args.iter().zip(types);
-            let args = args.map(|(arg, ty)| m.fixed(model, arg, ty)).collect();
             let at_once = call.at_once.as_ref();
             let is_early = at_once.is_some_and(|at_once| model.holds(at_once));
-            let has_answer = is_early || !interface.is_async;
+            let has_answer = is_early || !program.funcs[call.method].is_async;
             let answer = has_answer.then(|| m.outside_in(model, &call.answer));
             calls.push(PlannedCall {
                 method: call.method,
-                args,
                 answer,
                 is_early,
             });

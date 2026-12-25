@@ -6,7 +6,7 @@ use crate::{
     Layout, LayoutStyle, NodeCache, Tree, UNLIMITED,
     child::{Child, Rooms, inside},
     flex::Item,
-    tree::{Flags, length, positive},
+    tree::{Flags, at_most, length, positive},
     wants::{Model, Place, Tall, align_of},
 };
 
@@ -234,7 +234,10 @@ pub(crate) fn leaf_height<T: Tree>(tree: &T, id: T::Id) {
                 (style.inset_x(), style.lead_y())
             };
             let lines = tree.content_lines(id, positive(cache.width.get() - inset));
-            baseline = lines.baseline.map_or(f32::NAN, |b| b + lead);
+            baseline = match lines.baseline {
+                Some(b) if !b.is_nan() => b.clamp(-UNLIMITED, UNLIMITED) + lead,
+                _ => f32::NAN,
+            };
             length(lines.height)
         }
         NodeKind::Image if cache.has(Flags::PICTURE) => {
@@ -254,7 +257,7 @@ fn finish_height(style: &LayoutStyle, cache: &NodeCache, mut height: f32) {
     if !cache.has(Flags::BARE) {
         height += style.inset_y();
     }
-    cache.natural_height.set(height);
+    cache.natural_height.set(at_most(height, UNLIMITED));
     let kept = cache.flags.get().without(Flags::ARRANGED);
     cache.flags.set(kept.and(Flags::WIDTHS.and(Flags::HEIGHT)));
 }
@@ -271,11 +274,12 @@ fn first_of_baseline<T: Tree>(tree: &T, id: T::Id, model: Model) -> Option<T::Id
     let first = children.clone().next().map(|child| child.id);
     match model {
         Model::Custom => return None,
-        Model::Row | Model::Flow | Model::Grid => {}
+        Model::Row | Model::ScrollX | Model::Flow | Model::Grid => {}
         _ => return first,
     }
     let align = align_of(model, tree.style(id));
-    let first_line = |cache: &NodeCache| model == Model::Row || cache.row.get() == 0;
+    let one_line = matches!(model, Model::Row | Model::ScrollX);
+    let first_line = |cache: &NodeCache| one_line || cache.row.get() == 0;
     children
         .find(|child| first_line(child.cache) && child.place_y(align) == Place::Baseline)
         .map(|child| child.id)

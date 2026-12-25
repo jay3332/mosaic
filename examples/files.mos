@@ -51,7 +51,7 @@ export component App {
       Text(folder, font: font.label, overflow: .ellipsis)
     }
     Row(fill: true, align: .stretch, gap: space.sm) {
-      Scroll(width: 40%, border_end: color.line) {
+      Scroll(width: 40%, max_width: 240px, border_end: color.line) {
         match names {
           case loading => Skeleton(rows: 8)
           case failed(_) => Callout(text: "This folder can't be read", tone: .danger)
@@ -75,7 +75,7 @@ export component App {
         match preview {
           case loading => ""
           case failed(_) => Text("Nothing to show", color: color.text_muted)
-          case ready(text) => Text(text, font: font.code, overflow: .clip)
+          case ready(text) => Text(text, font: font.code)
         }
       }
     }

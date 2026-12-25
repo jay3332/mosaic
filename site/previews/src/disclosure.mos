@@ -1,0 +1,13 @@
+//! paint 354 fit
+
+export component Preview {
+  Column {
+    Disclosure(title: "Can I bring my dog?", start_open: true) {
+      Text("Yes, to the rooms on the garden side. Tell us when you book, and a blanket and a bowl are waiting.")
+    }
+    Divider()
+    Disclosure(title: "When can I arrive?") { Text("From 15:00. The key is in the box beside the door.") }
+    Divider()
+    Disclosure(title: "Is there breakfast?") { Text("Yes, from 8 to 10 in the kitchen.") }
+  }
+}

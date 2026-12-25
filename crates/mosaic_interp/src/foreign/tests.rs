@@ -50,6 +50,7 @@ fn world() -> World {
                 func,
                 foreign: (*name == "size").then(|| "get_size".into()),
                 outs: Vec::new(),
+                is_const: false,
             });
             funcs.insert(*name, func);
         }

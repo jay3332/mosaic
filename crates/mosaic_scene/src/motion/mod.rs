@@ -63,7 +63,7 @@ pub(crate) struct MotionState {
     /// The program makes and removes items because something was scrolled.
     pub quiet: bool,
     /// Nothing takes time.
-    still: bool,
+    pub still: bool,
     /// For `shared` views without `animate`.
     settle: Motion,
 }

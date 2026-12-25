@@ -1,0 +1,14 @@
+//! paint 354 fit
+
+export component Preview {
+  consume files
+  async computed departures = files.read("departures.txt")
+  Column(gap: space.md) {
+    match departures {
+      case loading => Skeleton(rows: 3)
+      case ready(table) => Text(table)
+      case failed(_) => ErrorNote(message: "The departures didn't load.", on retry => departures.reload())
+    }
+    ErrorNote(message: "No bus stops here on Sundays.", can_retry: false)
+  }
+}

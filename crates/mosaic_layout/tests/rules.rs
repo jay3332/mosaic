@@ -1,7 +1,7 @@
 //! The rules of section 10 of the language reference, one small tree at a time, with boxes worked out by hand.
 
 use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind};
-use mosaic_layout::{Edges, Layout, LayoutStyle, Size, TEXT_INPUT_WIDTH, Tracks};
+use mosaic_layout::{Edges, Layout, LayoutStyle, Rect, Size, TEXT_INPUT_WIDTH, Tracks};
 
 mod common;
 use common::{Arena, Program};
@@ -785,10 +785,12 @@ fn right_to_left_mirrors_everything_inside() {
             .collect();
         let mirrored = arena.fresh();
         mirrored.layout(0, window, true);
-        for id in mirrored.shown(0) {
-            let (a, b) = (left[id as usize], mirrored.rect(id));
-            let parent = mirrored.nodes[id as usize].parent;
-            let around = parent.map_or(window.width, |p| left[p as usize].width);
+        for (id, node) in mirrored.nodes.iter().enumerate() {
+            let (a, b) = (left[id], mirrored.rect(id as u32));
+            let around = node.parent.map_or(window.width, |p| left[p as usize].width);
+            if mirrored.nodes[id].cache.is_hidden() {
+                continue;
+            }
             assert_eq!(
                 (a.y, a.width, a.height),
                 (b.y, b.width, b.height),
@@ -836,6 +838,85 @@ fn a_custom_layout_places_its_children() {
     layout.update(&arena, &[0], window, false);
     assert_eq!(hidden(&arena), [false; 5]);
     assert_eq!(arena.rect(2).width, 100.0);
+}
+
+/// What scrolls sideways is a row, also for the baseline that it has in another one.
+#[test]
+fn a_scroll_sideways_has_the_baseline_of_a_row() {
+    let first_line = |align_self| LayoutStyle {
+        align_self,
+        ..sized(px(10.0), px(50.0))
+    };
+    for kind in [Row, NodeKind::Scroll] {
+        let mut arena = Arena::default();
+        let baseline = LayoutStyle {
+            align: Some(Align::Baseline),
+            ..plain()
+        };
+        let row = arena.add(None, Row, baseline);
+        let style = LayoutStyle {
+            axis: Axis::Horizontal,
+            align: Some(Align::Start),
+            ..plain()
+        };
+        let inner = arena.add(Some(row), kind, style);
+        arena.add(Some(inner), Canvas, first_line(None));
+        let low = LayoutStyle {
+            height: px(20.0),
+            ..first_line(Some(Align::Baseline))
+        };
+        arena.add(Some(inner), Canvas, low);
+        let beside = arena.add(Some(row), Canvas, sized(px(10.0), px(30.0)));
+        arena.layout(0, Size::new(300.0, 300.0), false);
+        // The line is at the bottom of the second child, 10 above that of the view beside.
+        assert_eq!(
+            (arena.rect(inner).y, arena.rect(beside).y),
+            (10.0, 0.0),
+            "{kind:?}"
+        );
+    }
+}
+
+/// A hidden child and everything inside of it have the box (0, 0, 0, 0), whether they were shown before or not.
+#[test]
+fn nothing_inside_of_a_hidden_child_has_a_box() {
+    let mut arena = Arena::default();
+    let root = arena.add(None, NodeKind::Custom, sized(px(300.0), AUTO));
+    arena.add(Some(root), Canvas, sized(px(10.0), px(10.0)));
+    let child = arena.add(
+        Some(root),
+        Row,
+        LayoutStyle {
+            gap: 5.0,
+            ..plain()
+        },
+    );
+    let inner = [20.0, 30.0].map(|w| arena.add(Some(child), Row, sized(px(w), AUTO)));
+    let leaf = arena.add(Some(inner[1]), Canvas, sized(px(8.0), px(9.0)));
+    let window = Size::new(500.0, 500.0);
+    let mut layout = Layout::new();
+    let mut show = |program, arena: &mut Arena| {
+        arena.nodes[root as usize].program = program;
+        layout.changed_content(root);
+        let mut moved = layout.update(arena, &[root], window, false).to_vec();
+        moved.retain(|&id| id >= child);
+        moved.sort_unstable();
+        (moved, [inner[0], inner[1], leaf].map(|id| arena.rect(id)))
+    };
+    let empty = [Rect::default(); 3];
+    // Every second child.
+    assert_eq!(show(Program::Skips, &mut arena), (vec![child], empty));
+    let (_, shown) = show(Program::Masonry, &mut arena);
+    let at = |x, width, height| Rect {
+        x,
+        y: 0.0,
+        width,
+        height,
+    };
+    assert_eq!(shown[1..], [at(25.0, 30.0, 9.0), at(0.0, 8.0, 9.0)]);
+    let all = vec![child, inner[0], inner[1], leaf];
+    assert_eq!(show(Program::Skips, &mut arena), (all.clone(), empty));
+    assert_eq!(show(Program::Masonry, &mut arena), (all, shown));
 }
 
 /// Views that come or go push their neighbors gradually, and what is in them doesn't notice.
@@ -921,4 +1002,30 @@ fn a_part_of_the_room() {
     set(&mut cell, block, 0.5);
     let boxes = cell.run();
     assert_eq!((boxes[1][2], boxes[1][3], boxes[0][3]), (40.0, 20.0, 20.0));
+}
+
+#[test]
+fn a_column_without_weight_still_gives_way() {
+    let width = |columns: &[Extent], column_span| {
+        let mut arena = Arena::default();
+        let row = arena.add(None, Row, plain());
+        let grid = LayoutStyle {
+            width: HUG,
+            columns: Tracks::List(columns.into()),
+            ..plain()
+        };
+        let grid = arena.add(Some(row), Grid, grid);
+        let wide = LayoutStyle {
+            column_span,
+            ..sized(px(100.0), px(10.0))
+        };
+        arena.add(Some(grid), Canvas, wide);
+        arena.add(Some(grid), Canvas, sized(px(10.0), px(10.0)));
+        arena.layout(row, Size::new(500.0, 500.0), false);
+        arena.rect(grid).width
+    };
+    // u is 100 for the first view, and W is 1.
+    assert_eq!(width(&[Extent::Fill(0.0), FILL], 1), 100.0);
+    // What covers the second column doesn't widen the first.
+    assert_eq!(width(&[HUG, Extent::Fill(0.0)], 2), 10.0);
 }

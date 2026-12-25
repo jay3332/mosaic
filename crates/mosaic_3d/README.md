@@ -30,7 +30,8 @@ Lengths have no unit, though those of lights and of glTF are meant as meters. Y 
 - **Materials** as in glTF: color, roughness, metal, reflection, varnish, light of their own, and textures for color, relief, roughness, metal, occlusion and
   light. They cover all, are cut out, cover partly, are glass, or add light. `plain` ones ignore light, for labels and data.
 - **Lights**: sun, point, spot and rectangle. Each has a size, which makes shadows soft and reflections large. At most 32 count for one picture, the
-  strongest ones. A sun has up to four shadows for different distances, and a point six.
+  strongest ones. A sun has up to four shadows for different distances, and a point six. All shadows of a picture together can show 4 million things; lights
+  beyond that cast none.
 - **Environments**: a studio, a sky, one color, or a panorama in Radiance's format (`.hdr`).
 - **Particles** are computed from the time and a number alone. Any moment can be shown, also backwards, and tests see the same ones each time.
 - **Movement**: bones and forms, clips that are mixed and faded, steps, lines and curves.
@@ -58,6 +59,13 @@ What isn't there, and what happens instead:
 
 Files may come from strangers. Whatever is in them, the result is a model or an error, and at most 1 GB is used. `file` is asked for names that the file
 chose, so check them.
+
+- The 1 GB is counted before memory is taken. It includes the text itself, every place in which a mesh is, and the copy that each place with bones or forms
+  bends for itself, so a model that is read can also be painted.
+- An object of the text may have 256 names. `extras` and unknown extensions may have more.
+- How long a picture takes isn't limited. A file of less than 1 kB can ask for 30,000 see-through triangles over each other. On a processor they took 25
+  seconds for a picture of 160 by 120 pixels, so paint models of strangers where this can be stopped.
+- Panoramas may have 67 million pixels, and fewer if they are very narrow.
 
 ## How it paints
 
@@ -132,6 +140,7 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 | Next to the code | Compares formulas with integrals computed by brute force, shadows with rays, hits with every triangle |
 | `same` | Paints scenes with both painters and compares them |
 | `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
+| `strangers` | Small files that would take forever or all memory, and rare rules of glTF: mirrored skeletons, materials without light, tangents without normals |
 | `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |
 
 - `PICTURES=<folder>` saves what `same` paints.

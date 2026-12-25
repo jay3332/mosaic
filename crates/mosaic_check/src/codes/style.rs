@@ -56,7 +56,7 @@ component Note {
         "The condition of the `when` can't hold, by itself or together with the one of a `when` around it. So the rule does nothing. Correct the condition, or leave the rule out.",
         r#"
 component Panel {
-  Column(when self.width < 600px {
+  Column(width: .fill, when self.width < 600px {
     set gap = space.sm
     when self.width >= 900px { set gap = space.lg }
   }) { Text("One")  Text("Two") }
@@ -65,6 +65,7 @@ component Panel {
         r#"
 component Panel {
   Column(
+    width: .fill,
     when self.width < 600px { set gap = space.sm },
     when self.width >= 900px { set gap = space.lg },
   ) { Text("One")  Text("Two") }
@@ -277,7 +278,7 @@ theme Wide {
     error(
         "theme.missing_token",
         "A theme lacks a token that is used",
-        "The library's themes know the tokens of the library. A token of your own needs a value in every theme that the program uses. Extend the theme that has it, or name that theme in the `app`.",
+        "The library's themes know the tokens of the library. A token of your own needs a value in each of your themes that the program uses. Extend the theme that has it, or name that theme in the `app`.",
         r#"
 theme Sea {
   color { brand = #0a5f7a }

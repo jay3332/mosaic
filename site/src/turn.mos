@@ -1,0 +1,33 @@
+//! Large links to where one can go next.
+
+import floor.{Tile}
+import sizes.{sizes}
+
+/// A tile that leads somewhere: a word about it, and its name in large letters.
+export component Turn {
+  property says: string
+  property name: string
+  property to: string
+  property is_code: bool = false
+  /// The name at the bottom of the tile, which is higher than what is in it.
+  property is_tall: bool = false
+  consume sizes
+  // The colors of the texts depend on the pointer too, and `hovered` is only about the tile itself.
+  state inside = false
+
+  Tile(
+    gap: raw 4px,
+    justify: if is_tall { .between } else { .start },
+    href: to,
+    background: if inside { color.accent } else { color.surface },
+    animate: motion.quick,
+    on hover(now) => inside = now,
+  ) {
+    Text(says, font: font.small, color: if inside { color.on_accent } else { color.text_muted })
+    Text(
+      name,
+      font: if is_code { sizes.say_font.with(family: look.code_font) } else { sizes.say_font },
+      color: if inside { color.on_accent } else { color.text },
+    )
+  }
+}

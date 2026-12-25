@@ -3,7 +3,7 @@
 use mosaic_base::Symbol;
 use mosaic_syntax::token::TokenKind;
 
-use super::place::{Inside, Next, Place, Probe};
+use super::place::{Fixed, Inside, Next, Place, Probe};
 
 /// A word that can stand in a place.
 pub struct Word {
@@ -208,6 +208,56 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("optimize", "Optimize"),
 ];
 
+/// Names that only mean something in one place, with their type or what they are.
+pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
+    match of {
+        Fixed::Target => &[
+            ("web", ""),
+            ("macos", ""),
+            ("windows", ""),
+            ("linux", ""),
+            ("ios", ""),
+            ("android", ""),
+            ("terminal", ""),
+        ],
+        Fixed::WindowArgument => &[
+            ("title", "string"),
+            ("width", "px"),
+            ("height", "px"),
+            ("min_width", "px"),
+            ("min_height", "px"),
+        ],
+        Fixed::Dimension => &[
+            ("self", "A property of the component, or its size"),
+            ("theme", "Theme"),
+            ("dark", "bool"),
+            ("direction", "TextDirection"),
+            ("reduced_motion", "bool"),
+        ],
+        Fixed::Measure => &[
+            ("contrast", ""),
+            ("alignment", ""),
+            ("rhythm", ""),
+            ("hierarchy", ""),
+            ("balance", ""),
+            ("density", ""),
+        ],
+        Fixed::Version => &[
+            ("simd", "Many values at once, on every processor"),
+            ("portable", "Another formula for one value"),
+            ("avx2", "Only for these processors"),
+            ("sse4", "Only for these processors"),
+            ("neon", "Only for these processors"),
+            ("wasm_simd", "Only for WebAssembly"),
+        ],
+        Fixed::Proof => &[
+            ("exhaustive", "Tries every input"),
+            ("solver", "Proves it for every input"),
+            ("sampled", "Tries some inputs, which proves nothing"),
+        ],
+    }
+}
+
 /// The words that can begin what stands in a place, the usual ones first.
 pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const ELSE: &Word = &word("else", "else {\n  $0\n}", "");
@@ -226,6 +276,21 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     );
     const NEEDS: &Word = &word("needs", "needs $0", "Services that the function uses");
     const FOR: &Word = &word("for", "for $0", "What it stands for");
+    const VERIFY: &Word = &word("verify", "verify $0", "How the fast versions are proved");
+    const KEEP: &Word = &word("keep", "keep if $0", "When a fast version is worth it");
+    const WITH: &Word = &word(
+        "with",
+        "with { $0 }",
+        "Services and contexts to use instead of the usual ones",
+    );
+    const AT: &Word = &word("at", "at ($0)", "The size of the window");
+    const RENDER: &Word = &word("render", "render $0", "A component without a window");
+    const FORALL: &Word = &word("forall", "forall $0 in ", "True for each of several values");
+    const EXISTS: &Word = &word(
+        "exists",
+        "exists $0 in ",
+        "True for at least one of several",
+    );
     const COMPUTED: &Word = &word("computed", "computed $0", "What a function gives later");
     const CASE: &Word = &word("case", "case $0", "What happens for some of the values");
     const IN: &Word = &word("in", "in $0", "");
@@ -261,6 +326,11 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         Place::Next(Next::Async) => vec![FUNC, COMPUTED],
         Place::Next(Next::Signature) => vec![NEEDS],
         Place::Next(Next::Name) => vec![FOR],
+        Place::Next(Next::Rendered { with, at }) => {
+            let with = with.then_some(WITH);
+            with.into_iter().chain(at.then_some(AT)).collect()
+        }
+        Place::Next(Next::Budget) => vec![ON],
         // `if a { 1 }` in the middle of a line gives a value.
         Place::Next(Next::If { is_value: true }) => vec![ELSE_VALUE],
         Place::Next(Next::If { is_value: false }) => vec![ELSE],
@@ -281,7 +351,7 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         Place::Member(Inside::Theme) => vec![USE, FUNC],
         Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE],
         Place::Member(Inside::Gesture) => SERVICE.iter().chain([ON]).collect(),
-        Place::Member(Inside::Kernel) => vec![REFERENCE, IMPL],
+        Place::Member(Inside::Kernel) => vec![REFERENCE, IMPL, VERIFY, KEEP],
         Place::Member(Inside::Explore) => vec![VARY, ACROSS, JUDGE],
         Place::Clause => vec![GIVEN, ASSERT, BUDGET],
         Place::Statement { in_view: true } => VIEWS.iter().collect(),
@@ -292,10 +362,18 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         }
         Place::Arm => vec![CASE, ELSE],
         Place::Argument => vec![ON, USE, WHEN, NONE, TRUE, FALSE, IF, MATCH, AWAIT],
+        // Only components can be rendered.
+        Place::Value if before == Some(TokenKind::Render) => Vec::new(),
         Place::Value => {
             let mut words = vec![NONE, TRUE, FALSE, IF, MATCH, AWAIT, SPAWN];
             if before == Some(TokenKind::Colon) {
                 words.extend([RAW, BIND]);
+            }
+            if before == Some(TokenKind::Assert) {
+                words.extend([FORALL, EXISTS]);
+            }
+            if probe.is_in_test() {
+                words.push(RENDER);
             }
             words
         }

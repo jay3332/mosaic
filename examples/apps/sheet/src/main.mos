@@ -28,16 +28,22 @@ export component Main {
   consume clipboard
   consume files
   consume toasts
-  consume focus
 
   state area = Area(from: Place(0, 0), to: Place(0, 0))
   state typing: string? = none
 
+  computed narrow = self.width < 600px
   computed cell = sheet.cells[area.from]
   computed numbers: List<float> = area.places.compact_map(p => match sheet.values[p] ?? .empty {
     case number(n) => n
     case _ => none
   })
+  /// How their sum is written: as they are, if all are written in one way.
+  computed formats: List<Format> = area.places
+    .filter(p => (sheet.values[p] ?? .empty) is .number)
+    .map(p => sheet.cells[p]?.format ?? .plain)
+    .unique()
+  computed format: Format = if formats.count == 1 { formats[0] } else { .plain }
   computed problem: string = match sheet.values[area.from] ?? .empty {
     case problem(p) => p.long
     case _ => ""
@@ -49,7 +55,6 @@ export component Main {
     typing = none
     let next = Place((area.from.column + x).clamp(0, columns - 1), (area.from.row + y).clamp(0, rows - 1))
     area = Area(from: next, to: next)
-    focus.to(next.name)
   }
 
   async func paste() {
@@ -97,11 +102,17 @@ export component Main {
       Segments(
         label: "Show as",
         options: Format.cases,
-        name: f => f.title,
+        name: f => if narrow { f.sign } else { f.title },
         value: cell?.format ?? .plain,
+        width: if narrow { 150px } else { 300px },
         on change(f) => sheet.restyle(area, c => c.with(format: f)),
       )
-      Button(icon: .download, on click => await save()) { "Save as CSV" }
+      Spacer()
+      if narrow {
+        IconButton(icon: .download, label: "Save as CSV", on click => await save())
+      } else {
+        Button(icon: .download, on click => await save()) { "Save as CSV" }
+      }
     }
     Row(gap: space.sm, pad: space.sm, border_bottom: color.line) {
       Text(area.name, width: 88px, font: font.small.semibold, text_align: .center)
@@ -113,7 +124,7 @@ export component Main {
         icon: .square_function,
         fill: true,
         on change(v) => typing = v,
-        on submit => finish(typing ?? "", 0, 1),
+        on submit => finish(typing ?? cell?.text ?? "", 0, 1),
       )
     }
     CellGrid(area: bind area, typing: bind typing, fill: true, on finish(text, x, y) => finish(text, x, y))
@@ -131,8 +142,8 @@ export component Main {
       if problem != "" {
         Text(problem, color: color.text_danger, overflow: .ellipsis, fill: true)
       } else if numbers.count > 1 {
-        Text("Sum ${Format.plain.write(numbers.sum())}")
-        Text("Average ${Format.plain.write(numbers.sum() / float(numbers.count))}")
+        Text("Sum ${format.write(numbers.sum())}")
+        Text("Average ${format.write(numbers.sum() / float(numbers.count))}")
         Text("${numbers.count} numbers")
       } else {
         Text("Enter to change a cell, Shift with arrows to choose more", overflow: .ellipsis, fill: true)
@@ -167,5 +178,5 @@ test "adds up what is chosen" {
   let view = render Main() at (1280px, 800px)
   view.by_id("B2").click()
   view.press(.down, modifiers: Modifiers(shift: true))
-  expect view.find(.status).text.contains("Sum 6.1")
+  expect view.find(.status).text.contains("Sum €6.10")
 }

@@ -57,11 +57,13 @@ impl<'a> Checker<'a> {
             self.function(id, &TypeScope::module(module), &[], None);
         }
         self.kernel_signatures();
+        self.extern_signatures();
         for id in ids!(self.services, ServiceId) {
             self.service(id);
         }
         self.declare_tokens();
         self.component_signatures();
+        self.platform_views();
         for id in ids!(self.globals, GlobalId) {
             let info = &self.globals[id];
             let (ast, module, owner) = (info.ast, info.module, info.owner);
@@ -676,24 +678,11 @@ impl<'a> Checker<'a> {
                     (ast.name, ServiceMember::Method(methods.len() as u32 - 1))
                 }
                 ast::MemberKind::State(decl) | ast::MemberKind::Computed { decl, .. } => {
-                    let def = self.index.define(
-                        decl.name.name,
-                        DefinitionKind::Cell,
-                        decl.name.span,
-                        member.docs.as_deref(),
-                        Some(place.def),
-                    );
-                    let ty = match &decl.ty {
-                        Some(ty) => self.written(ty, &scope),
-                        // Found with the value, by the checks for components.
-                        None => TypeTable::ERROR,
-                    };
-                    self.index.definitions[def].meaning = Meaning::Type(ty);
-                    self.service_cells.insert((id, decl.name.name), def);
-                    self.service_defs.insert(decl.name.span, def);
-                    let cells = &mut self.program.services[id].cells;
-                    cells.push((decl.name.name, ty));
-                    (decl.name, ServiceMember::Cell(cells.len() as u32 - 1))
+                    let of = (id, member, decl.name);
+                    self.service_value(of, decl.ty.as_ref(), &scope)
+                }
+                ast::MemberKind::Open { name, ty, .. } => {
+                    self.service_value((id, member, *name), Some(ty), &scope)
                 }
                 _ => continue,
             };
@@ -705,6 +694,7 @@ impl<'a> Checker<'a> {
                     {
                         Some(d.name.span)
                     }
+                    ast::MemberKind::Open { name: n, .. } if n.name == name.name => Some(n.span),
                     _ => None,
                 });
                 self.duplicate_member(name, first.unwrap_or(name.span));
@@ -712,6 +702,33 @@ impl<'a> Checker<'a> {
             };
             free.insert(new);
         }
+    }
+
+    /// A state or computed value of a service.
+    fn service_value(
+        &mut self,
+        (id, member, name): (ServiceId, &'a ast::Member, ast::Ident),
+        ty: Option<&'a ast::Type>,
+        scope: &TypeScope,
+    ) -> (ast::Ident, ServiceMember) {
+        let def = self.index.define(
+            name.name,
+            DefinitionKind::Cell,
+            name.span,
+            member.docs.as_deref(),
+            Some(self.services[id].place.def),
+        );
+        let ty = match ty {
+            Some(ty) => self.written(ty, scope),
+            // Found with the value, by the checks for components.
+            None => TypeTable::ERROR,
+        };
+        self.index.definitions[def].meaning = Meaning::Type(ty);
+        self.service_cells.insert((id, name.name), def);
+        self.service_defs.insert(name.span, def);
+        let cells = &mut self.program.services[id].cells;
+        cells.push((name.name, ty));
+        (name, ServiceMember::Cell(cells.len() as u32 - 1))
     }
 
     // Constructing

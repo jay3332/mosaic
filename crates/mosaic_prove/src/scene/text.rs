@@ -17,6 +17,9 @@ use crate::value::{Fragment, Value};
 /// How different a font may be in different cases before its width is any.
 const MOST_FONTS: usize = 16;
 
+/// The input that says how many lines the text in a field has after the first, at the end of the path of the field.
+pub(crate) const MORE_LINES: &str = "more_lines";
+
 /// Values that go from a node to those inside.
 #[derive(Clone, Debug)]
 pub struct Inherited {
@@ -71,12 +74,12 @@ impl Machine<'_> {
         }
     }
 
-    /// The parts of a font: family, size, line, weight, tracking, italic, tabular.
+    /// The parts of a font: family, size, line, weight, tracking, italic, tabular, ligatures.
     fn font_part(&mut self, font: &Value, index: usize) -> Value {
         let ty = match index {
             0 => TypeTable::STR,
             3 => TypeTable::INT,
-            5 | 6 => TypeTable::BOOL,
+            5..=7 => TypeTable::BOOL,
             _ => TypeTable::FLOAT,
         };
         self.part(font, index, ty)
@@ -99,7 +102,7 @@ impl Machine<'_> {
             numbers.push(self.num(&part));
         }
         let mut truths = Vec::new();
-        for index in [5, 6] {
+        for index in [5, 6, 7] {
             let part = self.font_part(font, index);
             truths.push(self.truth(&part));
         }
@@ -384,9 +387,18 @@ impl Machine<'_> {
                 let lines = if is_false(&multiline) {
                     Lines::One
                 } else {
-                    let why = m.g.cx.note("how many lines a field has");
-                    let count = m.g.cx.loose_int(why, Range::from(1));
-                    Lines::Fixed(m.g.cx.ite(&multiline, count, 1.into()))
+                    // What a person types isn't up to the program, but usually it is the value and has a line for each of its characters
+                    // at most.
+                    let more = m.outside_value(&format!("{path}.{MORE_LINES}"), TypeTable::INT);
+                    let more = m.num(&more);
+                    m.g.cx.fact(more.ge(0));
+                    let mut most = Term::zero();
+                    for shown in [PropId::Value, PropId::Placeholder] {
+                        let text = m.string_of(s, shown);
+                        most = most + m.texts.count(&mut m.g.cx, &text);
+                    }
+                    m.g.cx.usual.push(more.le(most));
+                    Lines::Fixed(m.g.cx.ite(&multiline, more + 1, 1.into()))
                 };
                 let zero = Term::zero;
                 Content::Field(Rc::new(TextBox::new(zero(), zero(), line, ascent, lines)))

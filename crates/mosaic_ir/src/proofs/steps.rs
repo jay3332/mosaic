@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use super::changed::Changed;
 use super::eval::{Loop, Outcome, Walker, Ways};
 use super::facts::{Delta, INF, Lin, Mark};
 use super::join::Head;
@@ -15,6 +16,9 @@ use crate::{
 /// Loops inside of so many others are gone through once, with nothing known about what they change. Each level takes three
 /// rounds, so more of them would take too long.
 const MOST_NESTED: usize = 3;
+
+/// A loop for which so many rounds weren't enough gets a last one, like those. Three are the rule.
+const MOST_ROUNDS: u32 = 10;
 
 /// How a round of a loop starts and what it gives to the body.
 enum Rounds<'p> {
@@ -566,13 +570,7 @@ impl<'p> Walker<'p> {
         let mut head: Option<Head> = None;
         let mut is_last = nested >= MOST_NESTED || changed.is_nothing();
         if is_last {
-            // With any values for what changes, the first round is like every other.
-            self.forget(&changed);
-            if let Some(start) = start {
-                let now = self.state.fresh(self.state.lo(start), INF);
-                self.state.assume_le(start, now, 0);
-                self.state.set(counter, Val::Num(now));
-            }
+            self.any_round(&changed, start, counter);
         }
         let mut round = 0;
         let mut exits = loop {
@@ -628,6 +626,11 @@ impl<'p> Walker<'p> {
             // Nothing of this round is needed any more.
             self.frame().returns.truncate(returns);
             self.state.forget_symbols(entry);
+            if round == MOST_ROUNDS && !is_stable {
+                head = None;
+                is_last = true;
+                self.any_round(&changed, start, counter);
+            }
         };
         self.is_recording = is_recording;
         self.state.vars.truncate(counter as usize);
@@ -638,6 +641,16 @@ impl<'p> Walker<'p> {
             list: exits,
             parted: entry.symbols,
         });
+    }
+
+    /// Makes the next round like every other, with any values for what changes in a loop.
+    fn any_round(&mut self, changed: &Changed, start: Option<Lin>, counter: u32) {
+        self.forget(changed);
+        if let Some(start) = start {
+            let now = self.state.fresh(self.state.lo(start), INF);
+            self.state.assume_le(start, now, 0);
+            self.state.set(counter, Val::Num(now));
+        }
     }
 
     /// Adds one to what counts the rounds.

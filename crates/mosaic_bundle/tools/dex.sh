@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes classes.dex, the Java part of the shell for Android. A release of Mosaic brings it along, so that nobody needs Java or Android's
+# Makes classes.dex, what Mosaic has in Java for Android. A release of Mosaic brings it along, so that nobody needs Java or Android's
 # SDK for an .apk:
 #
 #     ANDROID_HOME=sdk JAVA_HOME=jdk crates/mosaic_bundle/tools/dex.sh classes.dex

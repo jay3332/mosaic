@@ -198,6 +198,16 @@ impl Styles {
         self.widths.uses_size(comp)
     }
 
+    /// Whether they use their width.
+    pub fn uses_width(&self, comp: crate::CompId) -> bool {
+        self.widths.uses_width(comp)
+    }
+
+    /// Whether they use their height.
+    pub fn uses_height(&self, comp: crate::CompId) -> bool {
+        self.widths.uses_height(comp)
+    }
+
     /// The style that a node has by itself.
     pub fn node<'p>(
         &mut self,

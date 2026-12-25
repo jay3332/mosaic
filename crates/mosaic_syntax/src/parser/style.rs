@@ -1,6 +1,6 @@
 //! Themes, templates and style rules.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
 use super::func::Modifiers;
@@ -95,17 +95,22 @@ impl Parser<'_> {
                 return None;
             }
             kind if kind.is_name() && matches!(next.kind, T::Colon | T::Eq) => {
-                let at = self.tok.span.at_start();
+                let name = self.tok.span;
+                let mut edits = vec![self.edit(name.start, name.start, "set ")];
+                let colon = next.kind == T::Colon && !next.newline_before;
+                if colon {
+                    edits.push(self.equals_for(name.end, next.span, self.nth_token(2).span));
+                }
+                let message = format!("a style sets a property with `set {} = …`", self.word());
                 self.grouped(
                     open,
-                    Diagnostic::error(
-                        "syntax.set",
-                        self.tok.span,
-                        format!("a style sets a property with `set {} = …`", self.word()),
-                    )
-                    .fix(FixStatus::Certain, "add `set`", at, "set "),
+                    Diagnostic::error("syntax.set", name, message).fix_edits(
+                        FixStatus::Certain,
+                        "add `set`",
+                        edits,
+                    ),
                 );
-                return Some(self.set_rest(open));
+                return Some(self.set_value(open, colon));
             }
             _ => return None,
         })
@@ -146,12 +151,19 @@ impl Parser<'_> {
 
     /// `p = raw e`
     fn set_rest(&mut self, open: usize) -> StyleKind {
+        self.set_value(open, false)
+    }
+
+    /// The same. With `colon`, there is a `:` for the `=`, which is reported already.
+    fn set_value(&mut self, open: usize, colon: bool) -> StyleKind {
         let name = if self.tok.kind.is_name() {
             self.ident()
         } else {
             self.reserved_name()
         };
-        if self.at(T::Colon) && self.same_line() {
+        if colon {
+            self.bump();
+        } else if self.at(T::Colon) && self.same_line() {
             self.colon_equals(open, "styles are written `set name = value`");
         } else {
             self.expect(T::Eq);
@@ -174,13 +186,21 @@ impl Parser<'_> {
         }
     }
 
+    /// The change of a `:` between a name that ends at `name` and a value into `=`.
+    fn equals_for(&self, name: u32, colon: Span, value: Span) -> Edit {
+        let text = if value.start == colon.end {
+            " = "
+        } else {
+            " ="
+        };
+        self.edit(name, colon.end, text)
+    }
+
     /// `:` where `=` belongs, repeated in the braces at `open`.
     #[cold]
     pub(super) fn colon_equals(&mut self, open: usize, message: &str) {
         let span = self.tok.span;
-        let glued = self.nth_token(1).span.start == span.end;
-        let text = if glued { " = " } else { " =" };
-        let edit = self.edit(self.prev.span.end, span.end, text);
+        let edit = self.equals_for(self.prev.span.end, span, self.nth_token(1).span);
         self.grouped(
             open,
             Diagnostic::error("syntax.colon_equals", span, message).fix_edits(

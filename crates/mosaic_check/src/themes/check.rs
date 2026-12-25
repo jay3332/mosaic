@@ -86,7 +86,7 @@ impl Checker<'_> {
         let used = self.used_themes();
         let tokens = self.program.tokens.indices();
         let open: Vec<TokenId> = tokens
-            .filter(|id| used.iter().any(|used| self.lacks(used.id, *id)))
+            .filter(|id| used.iter().any(|used| self.lacks(*used, *id)))
             .collect();
         if open.is_empty() {
             return;
@@ -95,8 +95,8 @@ impl Checker<'_> {
         let mut lacking: Map<ThemeId, Vec<(TokenId, Span)>> = Map::default();
         for theme in &used {
             let mut missing: Vec<(TokenId, Span)> = Vec::new();
-            for (token, at) in self.needed_tokens(theme.id, &places) {
-                if self.lacks(theme.id, token) {
+            for (token, at) in self.needed_tokens(*theme, &places) {
+                if self.lacks(*theme, token) {
                     missing.push((token, at));
                 }
             }
@@ -117,8 +117,15 @@ impl Checker<'_> {
     }
 
     /// Whether a theme has no value for a token that should have one.
-    fn lacks(&self, theme: ThemeId, token: TokenId) -> bool {
-        !self.is_hidden(token) && self.giver(theme, token).is_none()
+    ///
+    /// A theme that adds a token gives its value for all themes that don't extend it, or no library could have tokens of its own.
+    /// But the themes of one project are written together, and an app without a theme has forgotten the one with the token.
+    fn lacks(&self, theme: UsedTheme, token: TokenId) -> bool {
+        let is_expected = || {
+            let added = self.tokens.infos[token].theme;
+            self.is_own_theme(added) && (theme.is_implied || self.is_own_theme(theme.id))
+        };
+        !self.is_hidden(token) && self.giver(theme.id, token).is_none() && is_expected()
     }
 
     /// Tokens that the code of the program uses, each with its first place.
@@ -150,14 +157,14 @@ impl Checker<'_> {
     }
 
     /// Tokens that code uses under a theme, and those that their values are made from.
-    fn needed_tokens(&self, theme: ThemeId, places: &Map<TokenId, Span>) -> Vec<(TokenId, Span)> {
+    fn needed_tokens(&self, theme: UsedTheme, places: &Map<TokenId, Span>) -> Vec<(TokenId, Span)> {
         let mut all: Map<TokenId, Span> = places.clone();
         let mut todo: Vec<TokenId> = places.keys().copied().collect();
         while let Some(token) = todo.pop() {
-            if self.lacks(theme, token) || !self.is_asked(theme, token) {
+            if self.lacks(theme, token) || !self.is_asked(theme.id, token) {
                 continue;
             }
-            let value = &self.program.themes[theme].values[token];
+            let value = &self.program.themes[theme.id].values[token];
             for inner in self.tokens_of(value) {
                 all.entry(inner).or_insert_with(|| {
                     todo.push(inner);
@@ -359,7 +366,8 @@ impl Checker<'_> {
             }
         }
         self.diagnostics.extend(stops.into_iter().map(|(_, d)| d));
-        self.contrasts(&all);
+        let low = self.contrasts(&all);
+        self.check_shades(&all, &low);
     }
 
     fn token_stops(

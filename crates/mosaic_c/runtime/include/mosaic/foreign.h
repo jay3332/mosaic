@@ -35,7 +35,7 @@ void *mos_foreign_get(mos_foreign f, mos_at at); // stops when it is closed, and
 void *mos_foreign_take(mos_foreign f, mos_at at); // the same, for the function that closes it: from now on it is closed
 void mos_foreign_end(void); // at the end of the program: closes all that are open, the newest first
 
-const char *mos_foreign_text(mos_str s, mos_at at); // for C: stops when there is a zero in it
+const char *mos_foreign_text(mos_str s, mos_at at); // for C, with a zero at its end: stops when there is one in it
 bool mos_foreign_char(uint32_t c); // whether it is a character
 mos_str mos_foreign_string(const char *text); // null when it isn't UTF-8
 

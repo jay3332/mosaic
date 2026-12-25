@@ -146,7 +146,7 @@ A module is a list of items.
 Statements and views can't stand at the top level.
 
 #error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block.]
-#error-rule("syntax.missing_value")[A constant, state, context or token has no `=` with a value.]
+#error-rule("syntax.missing_value")[A constant, state, computed value, context or token has no `=` with a value, and isn't left open in a service.]
 #error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
 
 == Functions <grammar-functions>
@@ -238,7 +238,9 @@ Semantics   = "semantics" <same-line> Args
 
 Service     = "service" <same-line> name ("for" Path)? "{"
                 (";" | ServiceMember)* "}"
-ServiceMember = Property | State | Computed | Consume | Watch | Mount | Func
+ServiceMember = Property | State | Computed | Open | Consume | Watch | Mount
+              | Func
+Open        = ("state" | "computed") <same-line> name TypeNote
 
 Spec        = "spec" "{" (";" | Given | Assert | Budget)* "}"
 Given       = "given" Expr
@@ -250,6 +252,7 @@ Members and views can be mixed in any order.
 What isn't a #nt("Member") is a statement, which #sec("views-blocks") limits to those that make views.
 
 A service has no events, no semantics, no spec and no views, because it has no place on the screen.
+A value is #nt("Open") only in a service without `for` that also has a function without a body, and an `intrinsic` one doesn't count (#sec("async-services")).
 
 #error-rule("syntax.event")[An event is declared without parentheses.]
 
@@ -472,7 +475,7 @@ Entry       = Expr ":" Expr
 Literal     = number | char | color | "true" | "false" | "none"
 String      = string
             | string-start (string-text | string-name | "${" Expr "}")* string-end
-Render      = "render" <same-line> &name Postfix (With At? | At With?)?
+Render      = "render" <same-line> &name Postfix With? At?
 With        = <same-line> "with" "{" (WithEntry ("," WithEntry)* ","?)? "}"
 WithEntry   = name (":" Expr)?
 At          = <same-line> "at" "(" Expr "," Expr ")"

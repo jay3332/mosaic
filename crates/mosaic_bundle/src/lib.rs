@@ -114,7 +114,7 @@ pub struct Options {
     /// The folder for the programs `runtime-x86_64`, `runtime-aarch64` and others of the AppImage project, which start an AppImage. When the one
     /// that is needed is missing, it is downloaded.
     pub appimage_runtimes: PathBuf,
-    /// The Java part of the shell for Android as a finished `classes.dex`. Without it, it is compiled, which needs a JDK and Android's SDK.
+    /// What Mosaic has in Java for Android as a finished `classes.dex`. Without it, it is compiled, which needs a JDK and Android's SDK.
     pub android_dex: Option<PathBuf>,
     /// The time that is written into packages, in seconds since 1970. It doesn't come from the clock, so that the same input gives the same
     /// package.

@@ -1,6 +1,5 @@
 //! Tests for the pager: scrolling, percent, help, and files of code.
 
-import actions.{Action}
 import documents.{Document}
 import options.{Options}
 import pager.{Pager}

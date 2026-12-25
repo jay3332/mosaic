@@ -99,7 +99,7 @@ You could make a button out of a `Box` and a text. But then you also have to thi
 | Something to fill in | `TextField`, `NumberField`, `Checkbox`, `Switch`, `Select`, `DateField` |
 | A frame around things that belong together | `Card` |
 | A note that stands out | `Callout("Only two left")` |
-| A list, a table, folders | `RowList`, `Table`, `Tree` |
+| A list, a table, folders | `RowList`, `RowGroup`, `Table`, `Tree` |
 | Something in front of everything | `Dialog`, `Sheet`, `Menu`, `Popover`, `Tooltip` |
 
 Our card is shorter with `Card`:

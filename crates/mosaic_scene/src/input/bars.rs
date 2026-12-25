@@ -349,7 +349,7 @@ pub(crate) fn update_bars(scene: &mut Scene) {
         }
         let id = scene.nodes.id(ix);
         let scale = scene.window.scale;
-        let still = scene.reduced_motion;
+        let still = scene.takes_no_time();
         let active = [false, true].map(|sideways| {
             let which = Which {
                 scroll: id,
@@ -369,7 +369,7 @@ pub(crate) fn update_bars(scene: &mut Scene) {
             }
             bar.wide = active;
             bar.opacity = match bar.until {
-                Some(until) if now <= until => 1.0,
+                Some(until) if now < until => 1.0,
                 Some(until) if !still => (1.0 - (now - until) / FADE).max(0.0) as f32,
                 _ => 0.0,
             };
