@@ -11,6 +11,9 @@ use crate::look::text_style;
 use crate::test_util::Random;
 use crate::{Font, Room, TextSize, Value};
 
+/// More than any of the texts takes in one line.
+const WIDE: f32 = 4000.0;
+
 const PIECES: [&str; 18] = [
     "a",
     "Rounded",
@@ -125,7 +128,7 @@ fn compare(mut world: World, random: &mut Random, cell: Option<Cell>) {
 
 #[test]
 fn as_large_as_a_text() {
-    compare(World::new(1000.0, 800.0), &mut Random::new(1), None);
+    compare(World::new(WIDE, 800.0), &mut Random::new(1), None);
 }
 
 #[test]
@@ -135,7 +138,7 @@ fn as_large_as_a_text_in_a_terminal() {
         height: 16.0,
         joins: true,
     };
-    let world = World::with(FontDb::cells(cells), 1000.0, 800.0);
+    let world = World::with(FontDb::cells(cells), WIDE, 800.0);
     compare(world, &mut Random::new(2), Some(Cell::TERMINAL));
 }
 
