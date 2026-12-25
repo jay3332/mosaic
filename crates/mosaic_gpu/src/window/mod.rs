@@ -56,7 +56,8 @@ mod platform {
     pub(super) use super::web::{Context, Surface};
 }
 
-/// The driver was reset or updated, or something else took the graphics processor away. Everything has to be made again.
+/// The driver was reset or updated, something else took the graphics processor away, or it had no memory left. Everything has
+/// to be made again.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Lost;
 

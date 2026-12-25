@@ -205,6 +205,7 @@ pub mod c {
     pub const TRIANGLES: Enum = 0x0004;
     pub const TRIANGLE_STRIP: Enum = 0x0005;
     pub const DEPTH_BUFFER_BIT: Enum = 0x0100;
+    pub const OUT_OF_MEMORY: Enum = 0x0505;
     pub const COLOR_BUFFER_BIT: Enum = 0x4000;
     pub const ZERO: Enum = 0;
     pub const ONE: Enum = 1;

@@ -319,13 +319,13 @@ pub struct Draw<'a> {
 
 /// Something that can run shaders. What it made goes away with it, unless it was freed before.
 ///
-/// After the device is lost, for example because the driver was updated or the computer slept, calls do nothing and
-/// [`Device::is_lost`] says so. Then everything has to be made again on a new device.
+/// After the device is lost, for example because the driver was updated, the computer slept or there was no memory, calls do
+/// nothing that anybody can count on, and [`Device::is_lost`] says so. Then everything has to be made again on a new device.
 pub trait Device {
     /// What it is.
     fn info(&self) -> &Info;
 
-    /// Whether everything on it is gone.
+    /// Whether everything on it is gone, or something was never there because there was no memory for it.
     fn is_lost(&mut self) -> bool;
 
     /// What was wrong with a call since this was asked last, for tests. There should never be anything.

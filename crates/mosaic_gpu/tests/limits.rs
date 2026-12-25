@@ -874,6 +874,21 @@ fn the_context_goes_away_at_any_time() {
     }
 }
 
+/// Drivers say once that there was no memory, and then go on as if nothing had happened.
+#[test]
+fn without_memory_everything_has_to_be_made_again() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    if !gpu.info().software {
+        return eprintln!("skipped: a real graphics processor may find that much memory");
+    }
+    let huge = TextureInfo::new(16384, 16384, Format::Rgba32f);
+    let made = gpu.with_renderer(|r| drop(r.device().texture(&huge)));
+    assert_eq!(made, Err(Lost));
+    assert_eq!(gpu.picture(10, 10, |_| ()).err(), Some(Lost));
+}
+
 #[test]
 fn nothing_is_left_after_thousands_of_frames() {
     let Some((gpu, seen)) = checked(16384) else {

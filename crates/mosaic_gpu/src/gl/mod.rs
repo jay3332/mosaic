@@ -36,6 +36,10 @@ pub struct Gl {
     embedded: bool,
     version: (u32, u32),
     lost: bool,
+    /// Whether memory was asked for since errors were read last.
+    asked: bool,
+    /// The first error that [`Device::check`] hasn't told.
+    error: Enum,
     buffers: Slots<GlBuffer>,
     textures: Slots<GlTexture>,
     pipelines: Slots<GlPipeline>,
@@ -216,6 +220,8 @@ impl Gl {
             embedded: false,
             version: (0, 0),
             lost: false,
+            asked: false,
+            error: 0,
             buffers: Slots::new(),
             textures: Slots::new(),
             pipelines: Slots::new(),
@@ -447,6 +453,23 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         log.truncate(len.max(0) as usize);
         gl!(self.glDeleteProgram(program));
         Err(String::from_utf8_lossy(&log).into_owned())
+    }
+
+    /// Reads all errors, and keeps the first one for [`Device::check`].
+    fn read_errors(&mut self) {
+        self.asked = false;
+        // There may be several, but a lost context never stops to have them.
+        for _ in 0..16 {
+            let error = gl!(self.glGetError());
+            if error == 0 {
+                break;
+            }
+            // From then on nothing is certain, neither what is painted nor what is in textures.
+            self.lost |= error == c::OUT_OF_MEMORY;
+            if self.error == 0 {
+                self.error = error;
+            }
+        }
     }
 
     fn use_program(&mut self, program: Name) {
@@ -740,6 +763,10 @@ impl Device for Gl {
     }
 
     fn is_lost(&mut self) -> bool {
+        // Not each time, because a browser has to wait for another process.
+        if self.asked {
+            self.read_errors();
+        }
         if !self.lost
             && let Some(status) = self.api.glGetGraphicsResetStatus
         {
@@ -750,17 +777,8 @@ impl Device for Gl {
     }
 
     fn check(&mut self) -> Option<String> {
-        let mut first = 0;
-        // There may be several, but a lost context never stops to have them.
-        for _ in 0..16 {
-            let error = gl!(self.glGetError());
-            if error == 0 {
-                break;
-            }
-            if first == 0 {
-                first = error;
-            }
-        }
+        self.read_errors();
+        let first = std::mem::take(&mut self.error);
         (first != 0).then(|| format!("OpenGL error {first:#x}"))
     }
 
@@ -774,6 +792,7 @@ impl Device for Gl {
             c::STATIC_DRAW
         };
         gl!(self.glBufferData(target, size as isize, null(), usage));
+        self.asked = true;
         Buffer(self.buffers.add(GlBuffer { name, kind, size }))
     }
 
@@ -861,6 +880,7 @@ impl Device for Gl {
                 ));
             }
         }
+        self.asked = true;
         Texture(self.textures.add(GlTexture {
             name,
             info: *info,
