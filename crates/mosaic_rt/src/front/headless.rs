@@ -76,6 +76,9 @@ const FRAME: f64 = 16.0;
 /// Real time that pictures and answers of other threads may take.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// Real time to see that somebody else has changed a file. Mostly nobody does.
+const LOOK: Duration = Duration::from_secs(1);
+
 fn resize((size, scale): (Size, f32)) -> Input {
     Input::Resize {
         size,
@@ -193,10 +196,18 @@ impl Headless {
     /// Waits for what other threads do: files, pictures, answers of servers.
     pub fn wait_for_others(&mut self) {
         let start = Instant::now();
-        while with(|rt| rt.images.are_coming() || rt.ops.work_goes_on()) && !self.is_closed {
+        // When there was something to do for the last time.
+        let mut last = start;
+        while !self.is_closed {
+            if with(|rt| rt.images.are_coming() || rt.ops.work_goes_on()) {
+                last = Instant::now();
+            } else if services::watch::waiting() == 0 || last.elapsed() > LOOK {
+                return;
+            }
             if ops::has_arrivals() {
                 turns::arrivals();
                 self.settle();
+                last = Instant::now();
             } else if start.elapsed() > PATIENCE {
                 crate::stop::warn("test.slow", "something still isn't finished after 20 s");
                 return;

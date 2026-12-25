@@ -244,10 +244,10 @@ impl Ops {
         self.last
     }
 
-    /// Whether the program waits for something that needs no time of the clock.
+    /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        self.waiting.len() > self.frames.len()
+        self.waiting.len() > self.frames.len() + crate::services::watch::waiting()
     }
 
     /// The tickets of everything that the program waits for, in no order.
