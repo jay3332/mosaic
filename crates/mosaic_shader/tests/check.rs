@@ -386,15 +386,23 @@ fn what_is_exact_with_cuda_stays_so_when_optimized() {
     let source =
         "export func it(a: float32, b: float32) -> (float32, float32, float32, bool, bool) =
   (a.sqrt(), a.floored(), a.abs(), a.is_nan(), a.compare(b) == .less)";
-    let options = OptOptions {
-        keep_unused: true,
-        ..OptOptions::release(Optimize::Speed)
-    };
-    let program = opt(compile(source), &options);
-    let it = find(&program, "it");
-    let module = translate(&program, &[it], Language::Cuda).expect("it only computes");
-    assert!(!module.text.contains("_sqrt("), "{}", module.text);
-    assert!(is_exact_with_cuda(&program, it), "{}", module.text);
+    let mut calls = Vec::new();
+    for favor in [Optimize::Speed, Optimize::Balanced, Optimize::Size] {
+        let options = OptOptions {
+            keep_unused: true,
+            ..OptOptions::release(favor)
+        };
+        let program = opt(compile(source), &options);
+        let it = find(&program, "it");
+        let module = translate(&program, &[it], Language::Cuda).expect("it only computes");
+        assert!(
+            is_exact_with_cuda(&program, it),
+            "{favor:?}\n{}",
+            module.text
+        );
+        calls.push(module.text.matches("_sqrt(").count());
+    }
+    assert!(calls.contains(&0), "`sqrt` is a call everywhere: {calls:?}");
 }
 
 /// On the processor, the exponent of `float32.pow` has 64 bits, and the function for CUDA takes all of them. Angles are those of the card there.

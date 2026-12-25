@@ -24,6 +24,7 @@ const SAME: &[&str] = &[
 /// Functions that make something else of a `float`.
 const TAKE: &[&str] = &[
     "float.ceil",
+    "float.compare",
     "float.floor",
     "float.is_nan",
     "float.round",
