@@ -322,9 +322,47 @@ impl<'a> Body<'_, 'a> {
     /// What to do with something that is loaded.
     pub(super) fn how_to_read(&self, span: Span) -> String {
         let text = self.c.text(span);
-        format!(
-            "`{text}.value` is what was loaded last, or `none` before that; `match` tells what is going on"
-        )
+        let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let name = if is_name { text } else { "value" };
+        let all = format!(
+            "it is loading, loaded or failed: `match {} {{ case loading => …; case ready({name}) => …; case failed(e) => … }}` handles each of them",
+            if text.contains('\n') { "…" } else { text }
+        );
+        if self.has_last_value(text) {
+            format!("{all}, and `{text}.value` is what was loaded last, or `none`")
+        } else {
+            all
+        }
+    }
+
+    /// Whether this is the name of an `async computed`, which has a `.value`.
+    fn has_last_value(&self, name: &str) -> bool {
+        let Some(comp) = self.comp() else {
+            return false;
+        };
+        let mut cells = self.c.program.comps[comp].cells.iter();
+        cells.any(|c| c.name == name && matches!(c.kind, CellKind::Async { .. }))
+    }
+
+    /// What is loaded, if a type is a `Load`.
+    pub(super) fn loaded_type(&self, ty: TyId) -> Option<TyId> {
+        match self.c.kind(ty) {
+            Ty::Enum(id, args) if self.c.is_load(*id) => args.first().copied(),
+            _ => None,
+        }
+    }
+
+    /// `names.value ?? []`: what is loaded, or something empty as long as there is nothing.
+    pub(super) fn loaded_or_empty(&self, loaded: TyId, span: Span) -> Option<String> {
+        let text = self.c.text(span);
+        let empty = match self.c.kind(self.c.underlying(loaded)) {
+            Ty::List(_) | Ty::Set(_) => "[]",
+            Ty::Map(..) => "[:]",
+            Ty::Str => "\"\"",
+            _ => return None,
+        };
+        self.has_last_value(text)
+            .then(|| format!("{text}.value ?? {empty}"))
     }
 
     /// `async computed x = f(…)`

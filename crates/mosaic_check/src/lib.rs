@@ -19,6 +19,7 @@ mod exports;
 mod finish;
 mod functions;
 mod hash;
+mod idle;
 mod index;
 mod kept;
 mod kernels;

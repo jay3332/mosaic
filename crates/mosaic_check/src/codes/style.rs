@@ -88,6 +88,23 @@ template Calm for Button {
 }
 "#,
     ),
+    warning(
+        "style.own_name",
+        "The name means something of the component, and not the view",
+        "In a `when`, `hovered`, `pressed` and `focused` ask the view. But a name of the component comes first, as everywhere. So with a state called `hovered`, the rule follows that state, and the pointer does nothing. Give the state a name of its own.",
+        r#"
+component Tip {
+  state hovered = false
+  Text("Hi", when hovered { set opacity = 80% }, on click => hovered = !hovered)
+}
+"#,
+        r#"
+component Tip {
+  state open = false
+  Text("Hi", when hovered || open { set opacity = 80% }, on click => open = !open)
+}
+"#,
+    ),
     error(
         "style.rule_property",
         "The pointer can only change the look",

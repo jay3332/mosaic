@@ -384,13 +384,13 @@ impl<'a> Body<'_, 'a> {
                 self.error(span)
             }
             None => {
-                self.unknown_type(span, "`none`", "`let x: int? = none`");
+                self.unknown_type(span, "`none` has", "`let x: int? = none`");
                 self.error(span)
             }
         }
     }
 
-    /// Reports that nothing says which type something has.
+    /// Reports that nothing says which type something has. `what` ends with "has" or "have".
     pub(super) fn unknown_type(&mut self, span: Span, what: &str, example: &str) {
         if self.quiet_implied {
             return;
@@ -399,7 +399,7 @@ impl<'a> Body<'_, 'a> {
             Diagnostic::error(
                 "type.unknown",
                 span,
-                format!("nothing here says which type {what} has"),
+                format!("nothing here says which type {what}"),
             )
             .note(format!(
                 "write the type where the value goes, as in {example}"

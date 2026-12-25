@@ -461,7 +461,10 @@ impl<'a> Body<'_, 'a> {
                 format!("this is never a `{name}`, which is only for `{condition}`")
             }
             (Some(known), _) => {
-                format!("this can be {known}{unit}, and `{name}` is only for `{condition}`")
+                // Only the end that is wrong, because the other one would lead elsewhere.
+                let outside = misfit.allowed.and_then(|a| known.outside(&a, unit));
+                let outside = outside.unwrap_or_else(|| format!("{known}{unit}"));
+                format!("this can be {outside}, and `{name}` is only for `{condition}`")
             }
             _ => format!(
                 "nothing here shows that this is a `{name}`, which is only for `{condition}`"

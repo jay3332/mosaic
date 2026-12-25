@@ -5,6 +5,7 @@ use mosaic_ir::{TokenId, Ty, TyId};
 use mosaic_syntax::ast::{self, ArgKind, ExprKind, StmtKind, StrPart};
 
 use super::super::Body;
+use crate::text::is_inside;
 
 /// Properties whose values are the business of the theme, and what a token for them is called.
 const WITH_TOKENS: &[&str] = &[
@@ -48,6 +49,11 @@ impl<'a> Body<'_, 'a> {
     /// Warns about a value that is written out where there should be a token.
     pub(super) fn written_out(&mut self, name: Symbol, value: &'a ast::Expr) {
         if !WITH_TOKENS.contains(&name.as_str()) {
+            return;
+        }
+        // Something of another type was reported, with what belongs there.
+        let mut last = self.c.diagnostics.iter().rev().take(4);
+        if last.any(|d| d.is_error() && is_inside(d.span, value.span)) {
             return;
         }
         let is_border = name.as_str().starts_with("border");

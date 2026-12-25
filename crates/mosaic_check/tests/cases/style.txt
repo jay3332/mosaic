@@ -279,6 +279,51 @@ component A {
   Row(when disabled { set opacity = 50% }, when selected { set opacity = 60% }, when self.disabled { set scale = 2.0 }) { "x" }
 }
 
+## names of the component where rules ask the view
+component A {
+  state hovered = false
+  Column(when !hovered { set opacity = 50% }, on click => hovered = true) {
+    Text("a", when dark && (hovered) { set color = color.text_accent })
+  }
+}
+component Names {
+  property names: List<string>
+  property focused: int = 0
+  property selected_at: string = ""
+  state selected: int? = none
+  Column {
+    for (i, name) in names.enumerated() {
+      let pressed = i == 2
+      Text(name, when selected { set color = color.text_accent }, on click => selected = i)
+      Text(name, when !selected { set color = color.text_accent })
+      Text(name, when selected == i { set color = color.text_accent })
+      Text(name, when focused || pressed { set color = color.text_accent })
+      Text(name, when focused == i { set color = color.text_accent })
+    }
+  }
+}
+component Row2 {
+  property selected: bool = false
+  state checked = false
+  Text("a", when selected || checked { set color = color.text_accent }, on click => checked = true)
+}
+template Quiet for Row2 { when selected && hovered { set opacity = 50% } }
+>> warning style.own_name 3:16 `hovered`: `hovered` is a state of `A` here, and not whether the pointer is on this view
+>>   note: if it has another name, such as `is_hovered`, `when hovered` asks the view
+>> warning style.own_name 4:28 `(hovered)`: `hovered` is a state of `A` here, and not whether the pointer is on this view
+>>   note: if it has another name, such as `is_hovered`, `when hovered` asks the view
+>> type.mismatch 15:23 `selected`: `selected` is a state of `Names` here, an `int?`, and not whether this view is selected
+>>   note: compare it with what this view shows, such as `when selected == i`
+>>   note: if it has another name, `when selected` asks the view
+>> type.mismatch 16:24 `selected`: `selected` is a state of `Names` here, an `int?`, and not whether this view is selected
+>>   note: compare it with what this view shows, such as `when selected == i`
+>>   note: if it has another name, `when selected` asks the view
+>> type.mismatch 18:23 `focused`: `focused` is a property of `Names` here, an `int`, and not whether this view has the focus
+>>   note: compare it with what this view shows, such as `when focused == i`
+>>   note: if it has another name, `when focused` asks the view
+>> warning style.own_name 18:34 `pressed`: `pressed` is a value of the code around here, and not whether this view is pressed
+>>   note: if it has another name, such as `is_pressed`, `when pressed` asks the view
+
 ## labels
 component A {
   property note: string = ""
@@ -404,3 +449,137 @@ component A { Column(pad: edge.thin) { "a" } }
 const width = twice("a")
 func twice(x: px) -> px = x * 2
 >> type.mismatch 3:21 `"a"`: this is a `string`, and a `px` is expected
+
+## looks that are written as in CSS
+component A {
+  property is_open: bool
+  property width: px
+  Column(border: 1px, shadow: true, radius: 50%) {
+    Column(border: true, radius: true, shadow: false) { "a" }
+    Column(border: is_open, radius: 100%, shadow: is_open) { "a" }
+    Column(border: 2px, radius: 50, shadow: 4px) { "a" }
+    Column(border: width, border_top: 0px, radius: "full") { "a" }
+    Column(border: "1px solid red", shadow: "md", radius: "8px") { "a" }
+  }
+}
+>> type.mismatch 4:18 `1px`: this is a `px`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `color.line`: 4:18 `1px` -> `color.line`
+>> type.mismatch 4:31 `true`: this is a `bool`, and a `Shadow` is expected
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   fix (likely): write `shadow.md`: 4:31 `true` -> `shadow.md`
+>> type.mismatch 4:45 `50%`: this is a `Ratio`, and a `Corners` is expected
+>>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
+>>   fix (likely): write `radius.full`: 4:45 `50%` -> `radius.full`
+>> type.mismatch 5:20 `true`: this is a `bool`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `color.line`: 5:20 `true` -> `color.line`
+>> type.mismatch 5:34 `true`: this is a `bool`, and a `Corners` is expected
+>>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
+>>   fix (likely): write `radius.md`: 5:34 `true` -> `radius.md`
+>> type.mismatch 5:48 `false`: this is a `bool`, and a `Shadow` is expected
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   fix (likely): write `.off`: 5:48 `false` -> `.off`
+>> type.mismatch 6:20 `is_open`: this is a `bool`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `if is_open { color.line } else { .off }`: 6:20 `is_open` -> `if is_open { color.line } else { .off }`
+>> type.mismatch 6:37 `100%`: this is a `Ratio`, and a `Corners` is expected
+>>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
+>>   fix (likely): write `radius.full`: 6:37 `100%` -> `radius.full`
+>> type.mismatch 6:51 `is_open`: this is a `bool`, and a `Shadow` is expected
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   fix (likely): write `if is_open { shadow.md } else { .off }`: 6:51 `is_open` -> `if is_open { shadow.md } else { .off }`
+>> type.mismatch 7:20 `2px`: this is a `px`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `Border(color.line, 2px)`: 7:20 `2px` -> `Border(color.line, 2px)`
+>> type.mismatch 7:33 `50`: this is an `int`, and a `Corners` is expected
+>>   fix (certain): give it the unit `px`: 7:35 `` -> `px`
+>> type.mismatch 7:45 `4px`: this is a `px`, and a `Shadow` is expected
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>> type.mismatch 8:20 `width`: this is a `px`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `Border(color.line, width)`: 8:20 `width` -> `Border(color.line, width)`
+>> type.mismatch 8:39 `0px`: this is a `px`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `.off`: 8:39 `0px` -> `.off`
+>> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
+>>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
+>>   fix (likely): write `radius.full`: 8:52 `"full"` -> `radius.full`
+>> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   fix (likely): write `shadow.md`: 9:45 `"md"` -> `shadow.md`
+>> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
+>>   fix (certain): write it without quotes: 9:59 `"8px"` -> `8px`
+
+## the weight of a text, and of a view in a row
+component A {
+  Row {
+    Text("a", weight: .bold)
+    Text("a", weight: 600)
+    Text("a", weight: "bold")
+    Text("a", weight: 700, font: font.title)
+    Column(weight: .semibold) { "a" }
+    Column(weight: 1) { "a" }
+  }
+}
+>> component.unknown_argument 3:15 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.body.bold`
+>>   fix (likely): write `font: font.body.bold`: 3:15 `weight: .bold` -> `font: font.body.bold`
+>> component.unknown_argument 4:15 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.body.with(weight: 600)`
+>>   fix (likely): write `font: font.body.with(weight: 600)`: 4:15 `weight: 600` -> `font: font.body.with(weight: 600)`
+>> component.unknown_argument 5:15 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.body.bold`
+>> component.unknown_argument 6:15 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.title.with(weight: 700)`
+>> component.unknown_argument 7:12 `weight`: `Column` has no property `weight`
+>>   note: it is a part of the font: `font: font.body.semibold`
+>>   fix (likely): write `font: font.body.semibold`: 7:12 `weight: .semibold` -> `font: font.body.semibold`
+>> component.unknown_argument 8:12 `weight`: `Column` has no property `weight`
+>>   note: here it is written as `fill: 1fr`
+>>   note: `fill: true` takes the space that is left, and `fill: 2fr` twice as much as a neighbour with `true`.
+
+## names and addresses for icons and pictures
+component A {
+  property name: string
+  Column {
+    Icon("trash")
+    Icon("arrow-left")
+    Icon("trahs")
+    Icon("Something Else")
+    Icon(name)
+    Image("cat.png", label: "Cat")
+    Image("https://example.com/cat.png", label: "Cat")
+    Image(name, label: "Cat")
+    IconButton(icon: "x", label: "Close", on click => { })
+    Button(icon: "x", on click => { }) { "Close" }
+  }
+}
+>> type.mismatch 4:10 `"trash"`: this is a `string`, and an `IconData` is expected
+>>   note: an icon isn't a text, and has a name after a dot, such as `.check`
+>>   fix (likely): use the icon `.trash`: 4:10 `"trash"` -> `.trash`
+>> type.mismatch 5:10 `"arrow-left"`: this is a `string`, and an `IconData` is expected
+>>   note: an icon isn't a text, and has a name after a dot, such as `.check`
+>>   fix (likely): use the icon `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
+>> type.mismatch 6:10 `"trahs"`: this is a `string`, and an `IconData` is expected
+>>   note: an icon isn't a text, and has a name after a dot, such as `.check`
+>>   fix (likely): use the icon `.trash`: 6:10 `"trahs"` -> `.trash`
+>> type.mismatch 7:10 `"Something Else"`: this is a `string`, and an `IconData` is expected
+>>   note: an icon isn't a text, and has a name after a dot, such as `.check`
+>> type.mismatch 8:10 `name`: this is a `string`, and an `IconData` is expected
+>>   note: an icon isn't a text, and has a name after a dot, such as `.check`
+>> type.mismatch 9:11 `"cat.png"`: this is a `string`, and an `image` is expected
+>>   note: a picture that belongs to the program is `asset("cover.jpg")`, and one from the network `image.url("https://…")`
+>> type.mismatch 10:11 `"https://example.com/cat.png"`: this is a `string`, and an `image` is expected
+>>   note: a picture that belongs to the program is `asset("cover.jpg")`, and one from the network `image.url("https://…")`
+>>   fix (likely): load it from there: 10:11 `"https://example.com/cat.png"` -> `image.url("https://example.com/cat.png")`
+>> type.mismatch 11:11 `name`: this is a `string`, and an `image` is expected
+>>   note: a picture that belongs to the program is `asset("cover.jpg")`, and one from the network `image.url("https://…")`
+>> type.mismatch 12:22 `"x"`: this is a `string`, and an `IconData` is expected
+>>   note: an icon isn't a text, and has a name after a dot, such as `.check`
+>>   fix (likely): use the icon `.x`: 12:22 `"x"` -> `.x`
+>> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
+>>   note: an icon isn't a text, and has a name after a dot, such as `.check`
+>>   fix (likely): use the icon `.x`: 13:18 `"x"` -> `.x`

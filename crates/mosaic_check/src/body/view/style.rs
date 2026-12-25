@@ -3,8 +3,8 @@
 use mosaic_abi::{Interaction, PropId};
 use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
-    Arm, Attr, BinaryOp, CellId, Code, Const, Expr, ExprKind, Local, LocalId, Pattern, PatternVar,
-    StyleCond, TyId, TypeTable, UnaryOp,
+    Arm, Attr, BinaryOp, CellId, CellKind, Code, Const, Expr, ExprKind, Local, LocalId, Pattern,
+    PatternVar, StyleCond, TyId, TypeTable, UnaryOp,
 };
 use mosaic_syntax::ast::{self, Ident, StyleKind};
 
@@ -12,7 +12,7 @@ use super::super::Body;
 use super::args::Use;
 use super::dead::Before;
 use super::sheet::{Own, Sheet, Styling, is_zero, moved, part};
-use crate::comps::ViewTarget;
+use crate::comps::{InstanceKind, ViewTarget};
 
 /// How specific a name is. In one list of arguments, the more specific one wins, wherever it stands.
 pub(super) const RANKS: usize = 3;
@@ -393,6 +393,90 @@ impl<'a> Body<'_, 'a> {
     fn interaction(&mut self, name: Symbol) -> Option<Interaction> {
         let found = Interaction::from_name(name.as_str())?;
         (!self.is_near(name)).then_some(found)
+    }
+
+    /// What `hovered` and the like mean in a rule if the code around has the same name: what it is there, and what
+    /// it would mean without it.
+    fn own_name(&self, e: &ast::Expr) -> Option<(Interaction, String, &'static str)> {
+        let name = match &e.kind {
+            ast::ExprKind::Paren(inner) => return self.own_name(inner),
+            ast::ExprKind::Name(name) => *name,
+            _ => return None,
+        };
+        if !self.in_rule || !self.is_near(name) {
+            return None;
+        }
+        let found = Interaction::from_name(name.as_str())?;
+        let is_local = self.names.iter().any(|(n, _)| *n == name);
+        let member = self.instance_name(name).filter(|_| !is_local);
+        let what = match (member.map(|m| m.kind), self.comp()) {
+            (Some(InstanceKind::Cell(cell, _)), Some(comp)) => {
+                let of = self.c.comps[comp].name;
+                match self.c.program.comps[comp].cells[cell].kind {
+                    CellKind::State(_) => format!("a state of `{of}`"),
+                    CellKind::Prop => format!("a property of `{of}`"),
+                    _ => format!("a value of `{of}`"),
+                }
+            }
+            _ => "a value of the code around".to_owned(),
+        };
+        let asked = match found {
+            Interaction::Hovered => "whether the pointer is on this view",
+            Interaction::Pressed => "whether this view is pressed",
+            Interaction::Focused | Interaction::FocusVisible => "whether this view has the focus",
+            Interaction::Disabled => "whether this view is disabled",
+            Interaction::Selected => "whether this view is selected",
+            Interaction::Checked => "whether this view is checked",
+        };
+        Some((found, what, asked))
+    }
+
+    /// Warns about a `when hovered` that asks something else than the view.
+    pub(in crate::body) fn not_the_view(&mut self, e: &ast::Expr) {
+        let Some((found, what, asked)) = self.own_name(e) else {
+            return;
+        };
+        // A component that is given `selected` nearly always means the same with it.
+        if matches!(
+            found,
+            Interaction::Hovered | Interaction::Pressed | Interaction::Focused
+        ) {
+            let name = found.name();
+            self.report(
+                Diagnostic::warning(
+                    "style.own_name",
+                    e.span,
+                    format!("`{name}` is {what} here, and not {asked}"),
+                )
+                .note(format!(
+                    "if it has another name, such as `is_{name}`, `when {name}` asks the view"
+                )),
+            );
+        }
+    }
+
+    /// Reports a `when selected` where `selected` isn't a `bool`, because it is something else than what the view knows.
+    pub(in crate::body) fn own_in_rule(&mut self, e: &ast::Expr, ty: TyId) -> bool {
+        let Some((found, what, asked)) = self.own_name(e) else {
+            return false;
+        };
+        if !self.c.has_error(ty) {
+            let (name, shown) = (found.name(), self.show(ty));
+            self.report(
+                Diagnostic::error(
+                    "type.mismatch",
+                    e.span,
+                    format!("`{name}` is {what} here, a `{shown}`, and not {asked}"),
+                )
+                .note(format!(
+                    "compare it with what this view shows, such as `when {name} == i`"
+                ))
+                .note(format!(
+                    "if it has another name, `when {name}` asks the view"
+                )),
+            );
+        }
+        true
     }
 
     /// Whether a condition uses one of these names where it can.

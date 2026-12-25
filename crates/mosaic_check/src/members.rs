@@ -367,6 +367,13 @@ impl<'a> Checker<'a> {
             name.span,
             format!("`{shown}` has no member `{}`", name.name),
         );
+        if values
+            && matches!(self.kind(ty), Ty::Enum(id, _) if Some(*id) == self.lang.result)
+            && let Some(diagnostic) = self.case_of_result(&shown, name)
+        {
+            self.report(diagnostic);
+            return;
+        }
         // In the other group?
         let others = self.members_in_group(ty, name.name, !values, env);
         if let Some(first) = others.first() {
@@ -455,6 +462,39 @@ impl<'a> Checker<'a> {
             });
         }
         self.report(diagnostic);
+    }
+
+    /// What to say about `.ok()` and `.error` on a `Result`, which are its cases and not its members.
+    fn case_of_result(&self, shown: &str, name: Ident) -> Option<Diagnostic> {
+        let text = &self.project.sources.file(name.span.file).text;
+        let is_called = text[name.span.end as usize..].starts_with("()");
+        let whole = Span::new(
+            name.span.file,
+            name.span.start,
+            name.span.end + if is_called { 2 } else { 0 },
+        );
+        let is_ok = match name.name.as_str() {
+            "ok" => true,
+            "error" | "err" => false,
+            _ => return None,
+        };
+        let diagnostic = Diagnostic::error(
+            "type.unknown_member",
+            name.span,
+            format!("`{shown}` has no member `{}`", name.name),
+        );
+        Some(match is_ok {
+            true => {
+                let status = match is_called {
+                    true => FixStatus::Certain,
+                    false => FixStatus::Likely,
+                };
+                diagnostic
+                    .note("`value` is what it holds, or `none` after a failure")
+                    .fix(status, "use `value`", whole, "value")
+            }
+            false => diagnostic.note("`if let .error(reason) = … { … }` takes the error out of it"),
+        })
     }
 
     /// Whether a member is a mutating function.

@@ -2,16 +2,19 @@
 
 use std::rc::Rc;
 
+use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Code, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::super::Body;
+use super::super::arguments::name_them;
 use super::super::infer::Given;
+use super::block::is_path;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::{OtherId, ParamSig};
 use crate::hash::Map;
-use crate::suggest::{Use as Place, foreign};
+use crate::suggest::{SHOWN, Use as Place, foreign};
 use crate::text::similar;
 
 /// A call of a component.
@@ -134,6 +137,14 @@ impl<'a> Body<'_, 'a> {
                     let is_universal = own.is_none();
                     let Some(prop) = own.or_else(|| call.every.prop(name.name)) else {
                         call.is_wrong = true;
+                        if let Some(handler) = mosaic_syntax::handler_like_property(name, value) {
+                            self.report(handler);
+                            // It runs when the event happens, so it may have effects.
+                            let quiet = std::mem::replace(&mut self.quiet, true);
+                            self.code(|b| b.quietly_expr(value));
+                            self.quiet = quiet;
+                            continue;
+                        }
                         self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
                         if name.name != Symbol::EMPTY {
                             self.unknown_property(&call.sig.clone(), name, given.args);
@@ -231,6 +242,14 @@ impl<'a> Body<'_, 'a> {
                 span: value.span,
             });
         }
+        // One message is enough for all of them, with all names.
+        let is_wrong = |(i, arg): &(usize, &ast::Arg)| {
+            matches!(arg.kind, ArgKind::Value { name: None, .. }) && (*i > 0 || params.is_empty())
+        };
+        let mut all = call.given.args.iter().enumerate().filter(is_wrong);
+        if all.clone().next().is_some_and(|(first, _)| first < place) {
+            return None;
+        }
         let of = call.sig.sig.name;
         let has_named = call.given.args[..place]
             .iter()
@@ -260,17 +279,16 @@ impl<'a> Body<'_, 'a> {
                     if n.map_or(i == 0 && params[0].name == name, |n| n.name == name))
             })
         };
-        let mut free = params.iter().filter(|p| !given(p.name));
-        let missing = free.clone().find(|p| !p.has_default);
-        if let Some(name) = missing.or_else(|| free.next()).map(|p| p.name)
-            && !matches!(value.kind, ast::ExprKind::Error)
-        {
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                format!("name it `{name}`"),
-                span.at_start(),
-                format!("{name}: "),
-            );
+        let free = params.iter().filter(|p| !given(p.name));
+        let needed = free.clone().filter(|p| !p.has_default);
+        let free = needed.chain(free.filter(|p| p.has_default));
+        let is_missing = all.any(|(_, arg)| {
+            matches!(&arg.kind, ArgKind::Value { value, .. } if matches!(value.kind, ast::ExprKind::Error))
+        });
+        if !is_missing {
+            let all = call.given.args.iter().enumerate().filter(is_wrong);
+            let named = all.zip(free).map(|((_, arg), p)| (arg.span, p.name));
+            diagnostic = name_them(diagnostic, &named.collect::<Vec<_>>());
         }
         self.report(diagnostic);
         None
@@ -324,6 +342,13 @@ impl<'a> Body<'_, 'a> {
         // What is close to a property of the component itself is meant more likely than what the name says elsewhere.
         let close = similar(text, free.clone());
         if close.is_none()
+            && text == "weight"
+            && let Some(diagnostic) = self.weight(&diagnostic, sig, name, args)
+        {
+            self.report(diagnostic);
+            return;
+        }
+        if close.is_none()
             && let Some(found) = foreign(text, Place::Argument)
         {
             if found.same && has(found.write) {
@@ -336,7 +361,9 @@ impl<'a> Body<'_, 'a> {
             } else if !found.write.is_empty() {
                 diagnostic = diagnostic.note(format!("here it is written as `{}`", found.write));
             }
-            if !found.hint.is_empty() {
+            if found.hint == SHOWN {
+                diagnostic = diagnostic.note(self.only_sometimes(sig, name, args));
+            } else if !found.hint.is_empty() {
                 diagnostic = diagnostic.note(found.hint);
             }
             self.report(diagnostic);
@@ -362,6 +389,81 @@ impl<'a> Body<'_, 'a> {
             });
         }
         self.report(diagnostic);
+    }
+
+    /// `Text("a", weight: .bold)`, which is a part of the font. In a layout, it is a share of the space.
+    fn weight(
+        &self,
+        diagnostic: &Diagnostic,
+        sig: &ViewSig,
+        name: Ident,
+        args: &[ast::Arg],
+    ) -> Option<Diagnostic> {
+        let is_text = matches!(
+            sig.target,
+            ViewTarget::Node(NodeKind::Text | NodeKind::TextInput)
+        );
+        let named = |wanted: &dyn Fn(Ident) -> bool| {
+            args.iter().find_map(|arg| match &arg.kind {
+                ArgKind::Value {
+                    name: Some(n),
+                    value,
+                    ..
+                } if wanted(*n) => Some((arg.span, self.c.text(value.span))),
+                _ => None,
+            })
+        };
+        let weight = named(&|n| n.span == name.span);
+        let made = weight.and_then(|(_, text)| {
+            let number = text.parse::<u32>().ok().filter(|n| (100..=900).contains(n));
+            match number {
+                Some(n) => Some(format!("with(weight: {n})")),
+                None => ["bold", "semibold", "medium"]
+                    .into_iter()
+                    .find(|known| text.strip_prefix('.') == Some(known))
+                    .map(str::to_owned),
+            }
+        });
+        if !is_text && made.is_none() {
+            return None;
+        }
+        let font = named(&|n| n.name == "font");
+        let base = font.map_or("font.body", |(_, text)| text);
+        let shown = format!("font: {base}.{}", made.as_deref().unwrap_or("bold"));
+        let diagnostic = diagnostic
+            .clone()
+            .note(format!("it is a part of the font: `{shown}`"));
+        Some(match (weight, made, font) {
+            (Some((at, _)), Some(_), None) => {
+                diagnostic.fix(FixStatus::Likely, format!("write `{shown}`"), at, shown)
+            }
+            _ => diagnostic,
+        })
+    }
+
+    /// How to do what `Dialog(open: is_open)` means.
+    fn only_sometimes(&self, sig: &ViewSig, name: Ident, args: &[ast::Arg]) -> String {
+        let value = args.iter().find_map(|arg| match &arg.kind {
+            ArgKind::Value {
+                name: Some(n),
+                value,
+                ..
+            } if n.span == name.span => Some(value),
+            _ => None,
+        });
+        let state = value.filter(|value| is_path(value));
+        let state = state.map(|value| self.c.text(value.span));
+        let cond = value.map(|value| self.c.text(value.span));
+        let cond = cond.filter(|text| text.len() < 40 && !text.contains(['\n', '`']));
+        let of = sig.sig.name;
+        let closes = sig.event("close".into()).is_some();
+        let shown = state.or(cond).unwrap_or("is_open");
+        let rest = match closes {
+            true if state.is_some() => format!("{of}(…, on close => {shown} = false)"),
+            true => format!("{of}(…, on close => …)"),
+            false => format!("{of}(…)"),
+        };
+        format!("show a view only sometimes with `if`: `if {shown} {{ {rest} }}`")
     }
 
     fn unknown_event(&mut self, call: &Use<'a>, handler: &'a ast::Handler) {

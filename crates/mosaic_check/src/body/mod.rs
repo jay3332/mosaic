@@ -18,12 +18,14 @@ mod convert;
 mod expr;
 mod flexible;
 mod func_value;
+mod held;
 mod here;
 mod infer;
 mod instance;
 mod items;
 mod kernel;
 mod lambda;
+mod looks;
 mod members;
 mod mismatch;
 mod moments;
@@ -285,12 +287,16 @@ pub(crate) struct Body<'c, 'a> {
     unknown: Set<Symbol>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
+    /// Where an `await` or `spawn` starts that is a statement.
+    statement: Option<u32>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
     implied: Want,
     /// Nobody needs to hear that a type isn't known, because something around it was reported.
     quiet_implied: bool,
+    /// The chain with a `?.` that was checked last, and where each value before a `?.` in it ends.
+    skipping: (Span, Vec<u32>),
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
     /// The variable whose new value is being checked.
@@ -341,9 +347,11 @@ impl<'c, 'a> Body<'c, 'a> {
             needs_wrong: false,
             unknown: Set::default(),
             task_ok: false,
+            statement: None,
             passing: None,
             implied: None,
             quiet_implied: false,
+            skipping: (Span::default(), Vec::new()),
             needs_value: Span::default(),
             growing: None,
             assigning: None,

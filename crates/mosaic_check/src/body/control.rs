@@ -37,12 +37,17 @@ impl<'a> Body<'_, 'a> {
     // Conditions
 
     /// The conditions of an `if` or `while` as one expression. The names that they bind stay in scope.
-    pub(super) fn condition_list(&mut self, condition: &'a ast::Condition) -> Expr {
+    /// `body` is what runs if they hold.
+    pub(super) fn condition_list(
+        &mut self,
+        condition: &'a ast::Condition,
+        body: Option<Span>,
+    ) -> Expr {
         let binding = self.binding.take();
         let mut all: Option<Expr> = None;
         for part in &condition.parts {
             let part = match part {
-                ast::ConditionPart::Expr(e) => self.condition(e),
+                ast::ConditionPart::Expr(e) => self.condition_for(e, body, binding),
                 ast::ConditionPart::Let(pattern, value) => {
                     self.let_condition(pattern, value, binding)
                 }
@@ -375,7 +380,7 @@ impl<'a> Body<'_, 'a> {
         let before = self.flow.fork();
         let from = self.names.len();
         let outer = std::mem::replace(&mut self.block, from);
-        let condition = self.condition_list(&i.cond);
+        let condition = self.condition_list(&i.cond, Some(i.then.span));
         let names = self.names.split_off(from);
         self.block = outer;
         let then = Branch {

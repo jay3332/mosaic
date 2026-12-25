@@ -327,6 +327,7 @@ impl<'a> Checker<'a> {
             self.stale_lambdas();
             self.lost_changes();
             self.check_themes();
+            self.idle_watches();
             self.component_rules();
             self.primitive_rules();
         }

@@ -613,11 +613,36 @@ impl<'a> Walker<'a> {
                     self.space();
                     self.tok(T::At);
                     self.space();
-                    self.expr(at);
+                    self.size(at);
                 }
                 _ => break,
             }
         }
+    }
+
+    /// `(640px, 384px)` after `at`. It has no place for a line to break, so that the arguments before it and the
+    /// services after it break first.
+    fn size(&mut self, size: &'a Expr) {
+        let has_comment = self.has_comment_before(size.span.end);
+        let parts = match &size.kind {
+            ExprKind::Tuple(parts) if !has_comment && self.next() == T::LParen => parts,
+            _ => {
+                self.expr(size);
+                return;
+            }
+        };
+        self.tok(T::LParen);
+        for (i, part) in parts.iter().enumerate() {
+            if i > 0 {
+                self.tok(T::Comma);
+                self.space();
+            }
+            self.expr(part);
+        }
+        if self.next() == T::Comma {
+            self.skip(T::Comma);
+        }
+        self.tok(T::RParen);
     }
 
     /// `with { a: b, c }`

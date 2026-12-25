@@ -70,7 +70,36 @@ impl<'a> Body<'_, 'a> {
         self.chain.pop();
         let after = self.flow.fork();
         self.flow.join(before.clone(), &[before, after]);
+        if self.skipping.0 != e.span {
+            self.skipping = (e.span, Vec::new());
+        }
+        self.skipping.1.push(object.span.end);
         self.if_present(found, local, rest, e, task_ok)
+    }
+
+    /// `(a?).b` for a chain `a?.b` that was checked last, if a `?` there can return `none`.
+    pub(super) fn leaving_instead(&mut self, chain: Span) -> Option<String> {
+        if self.skipping.0 != chain || self.frame().in_defer {
+            return None;
+        }
+        let returns_none = match self.frame().ret {
+            Ret::Known(ret) => matches!(self.c.kind(self.c.underlying(ret)), Ty::Optional(_)),
+            Ret::Open(_) => true,
+            Ret::Nothing => false,
+        };
+        let mut text = self.c.text(chain).to_owned();
+        if !returns_none || text.contains('\n') {
+            return None;
+        }
+        // From the back, so that the places before stay where they are.
+        let mut ends = self.skipping.1.clone();
+        ends.sort_unstable_by(|a, b| b.cmp(a));
+        for end in &ends {
+            let at = (end - chain.start) as usize;
+            text.replace_range(at..text[at..].find('?')? + at + 1, "?)");
+        }
+        text.insert_str(0, &"(".repeat(ends.len()));
+        Some(text)
     }
 
     /// `none` if `found` is, and otherwise `rest`, in which `local` is the value.
@@ -265,7 +294,9 @@ impl<'a> Body<'_, 'a> {
             return left;
         };
         let before = self.flow.fork();
-        let first = if super::expr::can_be_none(b) {
+        // With a value that is optional itself, `none` can be one.
+        let is_double = matches!(self.c.kind(inner), Ty::Optional(_));
+        let first = if super::expr::can_be_none(b) && !is_double {
             left.ty
         } else {
             inner

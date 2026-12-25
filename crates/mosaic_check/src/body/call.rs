@@ -195,12 +195,17 @@ impl<'a> Body<'_, 'a> {
 
     /// Checks arguments of something that is wrong itself, so that names in them count as used.
     pub(super) fn quietly(&mut self, given: Given<'a>) {
-        let marks = self.c.diagnostics.len();
         for arg in given.args {
             if let ast::ArgKind::Value { value, .. } = &arg.kind {
-                self.expr(value, Some(TypeTable::ERROR));
+                self.quietly_expr(value);
             }
         }
+    }
+
+    /// Checks a value that stands in a wrong place, so that names in it count as used.
+    pub(super) fn quietly_expr(&mut self, value: &'a ast::Expr) -> Expr {
+        let marks = self.c.diagnostics.len();
+        let checked = self.expr(value, Some(TypeTable::ERROR));
         // What only follows from the missing function isn't worth a word, but unknown names are.
         let new = self.c.diagnostics.split_off(marks);
         let kept = new.into_iter().filter(|d| {
@@ -210,6 +215,7 @@ impl<'a> Body<'_, 'a> {
             ) || !is_inside(d.span, given.span)
         });
         self.c.diagnostics.extend(kept);
+        checked
     }
 
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
