@@ -98,8 +98,11 @@ export component Code {
   state room = 0px
   state length = 0px
   if block {
+    // Programs are read from the left everywhere. Where a page runs from the right, the left is its end.
+    let is_turned = direction == .right_to_left
     Scroll(
       axis: .horizontal,
+      stick_to_end: is_turned,
       background: color.fill,
       radius: radius.md,
       pad: space.lg,
@@ -119,6 +122,8 @@ export component Code {
         link: link,
         selectable: true,
         overflow: .clip,
+        text_align: if is_turned { .end } else { .start },
+        min_width: if is_turned { room } else { 0px },
         on resize(size) => length = size.width,
       )
     }
@@ -145,10 +150,24 @@ component CodeText {
   property selectable: bool = false
   property overflow: Overflow = .wrap
   if language == "" {
-    Text(text, font: font.code, selectable: selectable, overflow: overflow, max_lines: 0)
+    Text(
+      text,
+      font: font.code,
+      text_direction: .left_to_right,
+      selectable: selectable,
+      overflow: overflow,
+      max_lines: 0,
+    )
   } else {
     let is_change = language_name(language) == "Diff"
-    Text(font: font.code, color: code.plain, selectable: selectable, overflow: overflow, max_lines: 0) {
+    Text(
+      font: font.code,
+      color: code.plain,
+      text_direction: .left_to_right,
+      selectable: selectable,
+      overflow: overflow,
+      max_lines: 0,
+    ) {
       for part in parts(text, language) {
         if part.kind is .plain {
           part.text
@@ -654,6 +673,23 @@ test "a block of code can have the focus only while it scrolls" {
   let wide = render Code(program, block: true, language: "swift") at (800px, 200px)
   wide.press(.tab)
   expect !wide.find(.group, "Code in Swift").focused
+}
+
+test "code begins on the left, also on a page that runs from the right" {
+  for language in ["", "swift"] {
+    let short = render Code("let a = 1", block: true, language: language) with {
+      direction: .right_to_left,
+    } at (400px, 200px)
+    let line = short.find(.text).bounds
+    expect line.x == space.lg
+    expect line.width == 400px - 2 * space.lg
+    let long = render Code(program, block: true, language: language) with {
+      direction: .right_to_left,
+    } at (200px, 200px)
+    let line = long.find(.text).bounds
+    expect line.x == space.lg
+    expect line.width > 200px
+  }
 }
 
 test "names in code lead somewhere if there is an address" {
