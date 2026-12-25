@@ -160,14 +160,29 @@ fn name_in(tokens: &[Token], at: u32) -> Option<usize> {
     (token.kind.is_word() || token.kind == TokenKind::StrName).then_some(next)
 }
 
-/// Whether it is known what a word means, and it isn't both what gets another name and something else.
+/// Whether it is known what a word means, and it isn't both what gets another name and something else. A setting has no definition.
 fn is_known(before: &Analysis, id: DefinitionId, places: &[Span], at: Span) -> bool {
     if name_in(&before.project.parsed(at.file).tokens, at.start).is_none() {
         return true;
     }
     let mut meanings = before.index().definitions_at(at.file, at.start).peekable();
     let place = places.binary_search_by_key(&(at.file, at.start), |p| (p.file, p.start));
-    meanings.peek().is_some() && meanings.all(|meaning| (meaning == id) == place.is_ok())
+    if meanings.peek().is_none() {
+        return is_setting(before, at);
+    }
+    meanings.all(|meaning| (meaning == id) == place.is_ok())
+}
+
+/// Whether a word is the name of a setting of the app or of its window: `title = "Notes"`, `window Main(title: "Notes")`.
+fn is_setting(before: &Analysis, at: Span) -> bool {
+    let item = item_with(before, at);
+    let Some(ItemKind::App(app)) = item.map(|item| &item.kind) else {
+        return false;
+    };
+    let args = app.windows.iter().flat_map(|window| &window.args);
+    let names = args.filter_map(|arg| arg.name);
+    let mut names = names.chain(app.settings.iter().map(|(name, _)| *name));
+    names.any(|name| name.span.start == at.start)
 }
 
 /// The item of a module that a place is in.
@@ -727,8 +742,9 @@ mod tests {
                 if modules.len() <= i {
                     modules.resize_with(i + 1, Default::default);
                 }
-                modules[i].1.push((modules[i].0.len() as u32, name));
-                modules[i].0.push_str(&text);
+                let (whole, of) = &mut modules[i];
+                of.push((whole.len() as u32, name));
+                whole.push_str(&text);
             }
         }
         let mut project = Project::new();
