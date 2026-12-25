@@ -32,6 +32,7 @@ locale.form("5");                                        // Form::Other
 | `words` | "3 days ago", durations, units, lists |
 | `region` | The first day of the week, the weekend, whether hours go to 24 |
 | `data` | The tables of all languages, and making those of a program. Only with the feature `data`, for tools |
+| `files` | Files with translations: reading, checking, comparing and changing them. Only with the feature `files`, for the checker and tools |
 
 [`locale.js`](../mosaic_js/runtime/src/locale.js) of the runtime for browsers has the same functions, over the same tables. A program gets those that it calls. This
 is what `cargo test -p mosaic_js --test locale -- --ignored --nocapture` prints for whole scripts with choosing the language, in bytes after compression:
@@ -59,6 +60,21 @@ program has 1,372 kB:
 About 9 kB of it are for finding the language and the region of somebody.
 
 **Numbers come in as decimal text**, because the caller has it already, and so there is no doubt about rounding. `fixed` makes it from a `float`.
+
+## Files with translations
+
+With the feature `files`, the crate reads `languages/de.toml`. The texts of the program come from the checker, and nothing here knows the language Mosaic.
+
+```rust
+let (german, mistakes) = File::read("de", file, text, &texts);
+let state = compare(&texts, &german, &all);              // what is missing or not used
+let said = translation(&all, "de-AT", &used);            // from de-AT.toml, then from de.toml
+let changed = set(text, &[New { scope: None, text: message, said: Said::Text(Message::read("Sichern")?) }]);
+```
+
+`set` and `remove` change only the lines that they are about. Comments, order, spaces and line breaks of the rest stay, and the result is read again before it is
+given to anybody. A file with 5,000 texts and 646 kB is read in 29 ms and compared in 12 ms; adding all of them takes 76 ms, and removing half 85 ms. If all 5,000
+have changed, finding the old text that is nearest to each takes 0.4 s. (`cargo test --release -p mosaic_locale large_files -- --ignored --nocapture`, the same machine.)
 
 ## Sizes and speed
 
