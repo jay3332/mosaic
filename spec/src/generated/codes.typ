@@ -46,7 +46,6 @@
   ("extern.callback_result", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("extern.cancel", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("extern.context", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
-  ("extern.count", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("extern.keep", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("extern.waiting", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("files.failed", false, []),
