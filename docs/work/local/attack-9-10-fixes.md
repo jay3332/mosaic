@@ -1,7 +1,9 @@
 # Corrections for chapters 9 and 10
 Status: working
-Updated: 2026-12-25 15:25 UTC
+Updated: 2026-12-25 18:13 UTC
 Paths: `spec/src/chapters/08-components.typ` (one step of "Remove an instance"), `09-views.typ`, `10-style.typ`, `b-properties.typ`, two lines of `docs/design/language.md`, one of `docs/guide/13-motion.md`, `crates/mosaic_check/src/body/view/{dead,sheet,call,template}.rs`, `codes/style.rs`, `tests/cases/style.txt`, `tests/precedence.rs`, `crates/mosaic_interp/tests/components/looks.rs`, and this report
+
+Taken over by the [third machine](machine-3.md) at 2026-12-25 18:13 UTC.
 
 It goes on from [`attack-9-10.md`](attack-9-10.md) on `local/attack-9-10`, whose [`chapter-9-10.md`](../findings/chapter-9-10.md) has 91 findings about chapters 9 and 10. My list had 34 of them: 24 about sentences and 10 messages of the parser. This branch corrects 17. The other 17 belong to files that other branches are correcting now. I left them alone, and what I know about them is under *For others*.
 
