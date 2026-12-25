@@ -51,3 +51,14 @@ These differ from what the report proposed:
 - **9-10.45** has the words of `local/attack-fix-layout`, so that both join.
 
 ## How it was tested
+
+**Tests that fail without the corrections.** For `mosaic_text`, the new tests alone were pushed to a trial branch first ([`Try` 51802889464](https://github.com/jay3332/mosaic/actions/runs/51802889464)): eight failed, `any_text_keeps_the_rules`, `arrow_keys_go_on_over_an_empty_line`, `arrow_keys_do_not_skip_the_start_of_a_line`, `arrow_keys_in_wrapped_lines_with_both_directions`, `line_breaks_between_parts`, `line_breaks_in_a_higher_font`, `sizes_that_make_no_sense` and `spaces_at_the_end_of_a_cut_word`. For the others, the `mosaic` of the shared branch `dd9724077` was asked first:
+
+| Finding | Said by `dd9724077` | What tests it now |
+| --- | --- | --- |
+| 12-13.1 | Enter also clicks the view: "1" where "0" is right. Escape also closes the dialog: "dismiss" where "" is right. The handler gets `function.missing_return` | `keys_that_a_gesture_uses` in `mosaic_interp/tests/library.rs`, "keys" in `cases/gestures.txt` |
+| 12-13.3 | "no problems", and the view around hears the key: "around " where "" is right. The seven handlers of the new case get six warnings `statement.unused` and no error | "a key handler that waits" and "key handlers whose answer waits" in `cases/events.txt` |
+| 12-13.8 | `mosaic fix` writes `() => claim()` in all seven places of the new case, and the result still has four functions that nobody calls | "claim that nobody calls" in `cases/gestures.txt`, `gesture.claim: call it` in `certain.txt` |
+| 12-13.62 | `mosaic tree` shows `TextInput "Password" value "secret"`, and all fields of a test with rules and templates show what is typed | `fields_for_passwords` in `mosaic_interp/tests/library.rs`, "fields for passwords hide them, and `secure` is stronger" in `lowered.txt` |
+| 12-13.65 | Control A and Control C copy "first" and "second", where "second" is `inert` | `inert_texts` and `texts_that_get_inert` in `mosaic_scene/src/edit/tests/texts.rs` |
+
