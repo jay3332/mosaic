@@ -253,7 +253,10 @@ pub fn hypot(v: f64, other: f64) -> f64 {
 
 /// `float32.sin`. The argument and the result are numbers that a `float32` has.
 pub fn sin_float32(x: f64) -> f64 {
-    if !(abs(x) < 100000000.0) {
+    if abs(x) < 0.0004 {
+        return x;
+    }
+    if x.is_nan() || abs(x) >= 100000000.0 {
         return narrow(sin(x));
     }
     let count = (x * 0.6366197723675814 + 0.5).floor();
@@ -283,7 +286,7 @@ pub fn exp_float32(x: f64) -> f64 {
 pub fn pow_float32(x: f64, exponent: f64) -> f64 {
     if x > 0.0 && x < INFINITY && abs(exponent) < 1e30 {
         let twice = exponent * 2.0;
-        if twice >= 0.0 && twice <= 32.0 && twice.floor() == twice {
+        if (0.0..=32.0).contains(&twice) && twice.floor() == twice {
             let mut result = 1.0;
             let mut base = x.sqrt();
             let mut left = twice as i32;

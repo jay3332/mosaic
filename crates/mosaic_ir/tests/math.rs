@@ -367,7 +367,13 @@ fn float32_is_rounded_right() {
         assert!(apart == 1, "{name}({x:?}, {y:?}) = {got:?}, not {want:?}");
     };
     for _ in 0..rounds {
-        for x in [r.range(-10.0, 10.0), r.wide(-20.0, 100.0)].map(narrow) {
+        for x in [
+            r.range(-10.0, 10.0),
+            r.wide(-20.0, 100.0),
+            r.wide(-13.0, -9.0),
+        ]
+        .map(narrow)
+        {
             check(0, math::sin_float32(x), math::sin(x), x, 0.0);
         }
         for x in [r.range(-5.0, 5.0), r.range(-110.0, 95.0)].map(narrow) {

@@ -143,7 +143,9 @@ export extend float32 {
   /// Sine of an angle in radians.
   func sin() -> float32 {
     let x = float(self)
-    if !(x.abs() < 100000000.0) { return x.sin().to_float32() }
+    // The next term is smaller than half of the last digit.
+    if x.abs() < 0.0004 { return self }
+    if x.is_nan() || x.abs() >= 100000000.0 { return x.sin().to_float32() }
     let count = (x * 0.6366197723675814 + 0.5).floored()
     // The first number has 25 bits of π/2, so multiplying it is exact.
     let a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8
