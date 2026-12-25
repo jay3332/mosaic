@@ -181,8 +181,16 @@ fn check(
     if was == is && errors(&changed) <= errors(&old) {
         return Ok(());
     }
-    let different = was.iter().find(|one| !is.contains(one));
-    let different = different.or_else(|| is.iter().find(|one| !was.contains(one)));
+    // The place that is nearest to whoever asks says the most.
+    let first = |from: &[(Span, Span)], other: &[(Span, Span)]| {
+        let mut all = from.iter().filter(|one| !other.contains(one));
+        let own = all.clone().find(|(span, _)| span.file == question.file());
+        own.or_else(|| all.next()).copied()
+    };
+    let (gone, new_ones) = (first(&was, &is), first(&is, &was));
+    let is_own = |one: &(Span, Span)| one.0.file == question.file();
+    let different = gone.filter(is_own).or(new_ones.filter(is_own));
+    let different = different.or(gone).or(new_ones);
     let place = different.map(|(span, _)| {
         let file = changed.project.sources().file(span.file);
         let line = file.line_index(span.start) + 1;
