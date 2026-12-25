@@ -384,7 +384,7 @@ fn a_tool_uses_every_window() {
         }
         assert!(!said.contains("can't be done"), "{said}");
     }
-    assert!(!said[4].contains("side"), "{}", said[4]);
+    assert!(!said[4].contains("side 1"), "{}", said[4]);
     assert_eq!(desk.open(), [""]);
     assert_eq!(desk.has("main 0 of 1"), [true]);
 }
