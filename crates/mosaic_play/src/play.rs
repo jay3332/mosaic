@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use mosaic_base::json::Json;
 use mosaic_base::source::without_ending;
 use mosaic_base::{Diagnostic, Edit, FileId, SourceMap, Span, obj};
+#[cfg(feature = "ask")]
 use mosaic_lsp::Answers;
 use mosaic_syntax::token::TokenKind;
 use mosaic_tools::files::{line_break, with_breaks};
@@ -32,6 +33,7 @@ const REQUESTS: &[&str] = &[
     "format",
     "outline",
     "explain",
+    #[cfg(feature = "ask")]
     "ask",
     "compile",
     #[cfg(feature = "show")]
@@ -56,9 +58,9 @@ pub struct Play {
     packages: Json,
     /// Counts the changes of the files.
     pub(crate) version: u64,
-    answers: Answers,
-    /// The version of the files that `answers` has.
-    answered: Option<u64>,
+    /// The language server, and the version of the files that it has.
+    #[cfg(feature = "ask")]
+    answers: (Answers, Option<u64>),
     #[cfg(feature = "show")]
     pub(crate) shown: Option<crate::show::Shown>,
 }
@@ -79,8 +81,8 @@ impl Play {
             workspace: Workspace::in_memory("app"),
             packages: Json::Null,
             version: 0,
-            answers: Answers::new(),
-            answered: None,
+            #[cfg(feature = "ask")]
+            answers: (Answers::new(), None),
             #[cfg(feature = "show")]
             shown: None,
         }
@@ -136,6 +138,7 @@ impl Play {
             "format" => self.format(text("file")?),
             "outline" => self.outline(text("file")?),
             "explain" => explain::explain(text("code")?.unwrap_or_default()).map(|e| e.json()),
+            #[cfg(feature = "ask")]
             "ask" => {
                 let message = needed(request, "message", Some, "a message")?;
                 Ok(obj! { "ok" => true, "said" => self.said(message) })
@@ -400,16 +403,18 @@ impl Play {
     }
 
     /// What the language server says to a message about the files.
+    #[cfg(feature = "ask")]
     pub fn said(&mut self, message: &Json) -> Vec<Json> {
-        if self.answered != Some(self.version) {
+        let (answers, version) = &mut self.answers;
+        if version.replace(self.version) != Some(self.version) {
             let project = self.workspace.project().clone();
-            self.answers.give(project.into());
-            self.answered = Some(self.version);
+            answers.give(project.into());
         }
+        // Whatever the last `check` has found out isn't looked for again.
         if let Some(checked) = self.workspace.known() {
-            self.answers.give_checked(checked);
+            answers.give_checked(checked);
         }
-        self.answers.ask(message.clone())
+        answers.ask(message.clone())
     }
 
     /// One of the files of the program.

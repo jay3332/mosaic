@@ -24,4 +24,4 @@ More about the answers:
 
 ## To go on
 
-**The server**: `mosaic.wasm` with `ask` isn't there yet.
+**The server**: `mosaic.wasm` with everything that is in *The interface* is in the scratchpad of this machine, in `editor-preview-2/`, since 15:31: hover, definitions, completion, `completionItem/resolve`, signatures, and files of the library with their documentation. It is made with `node playground/build.mjs`, as always.
