@@ -161,22 +161,31 @@ pub(super) fn load_file(provider: &NSItemProvider, done: impl Fn(Option<PathBuf>
     // SAFETY: a plain query.
     let kinds = unsafe { provider.registeredTypeIdentifiers() };
     let Some(kind) = kinds.first() else { return };
+    // SAFETY: a plain query.
+    let name = unsafe { provider.suggestedName() }.map(|name| name.to_string());
     let done = RcBlock::new(move |url: *mut NSURL, _: *mut NSError| {
         // SAFETY: null, or an address that is valid during this call.
         let path = unsafe { url.as_ref().and_then(|url| url.path()) };
-        done(path.and_then(|p| keep(Path::new(&p.to_string()))));
+        done(path.and_then(|p| keep(Path::new(&p.to_string()), name.as_deref())));
     });
     // SAFETY: as above.
     unsafe { provider.loadFileRepresentationForTypeIdentifier_completionHandler(kind, &done) };
 }
 
-/// Takes a file that the system deletes soon to a folder of its own, where the system deletes it when the space is needed.
-fn keep(file: &Path) -> Option<PathBuf> {
+/// Takes a file that the system deletes soon to a folder of its own, where the system deletes it when the space is needed. The name is what the other
+/// program says, which may be anything, and usually comes without its ending. The system has made up another one for a file from the clipboard.
+fn keep(file: &Path, name: Option<&str>) -> Option<PathBuf> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("dropped-{}-{number}", std::process::id()));
     std::fs::create_dir_all(&folder).ok()?;
-    let to = folder.join(file.file_name()?);
+    let name = name.filter(|name| name.len() < 200 && !name.contains('\0'));
+    let name = name.and_then(|name| Path::new(name).file_name());
+    let mut to = folder.join(name.or(file.file_name())?);
+    if let Some(end) = file.extension().filter(|end| to.extension() != Some(*end)) {
+        to.as_mut_os_string().push(".");
+        to.as_mut_os_string().push(end);
+    }
     // Usually both are in the program's own space. Folders can only be moved.
     if std::fs::rename(file, &to).is_err() {
         std::fs::copy(file, &to).ok()?;

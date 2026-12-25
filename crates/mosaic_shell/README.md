@@ -45,22 +45,23 @@ one codegen unit, `panic = "abort"`, stripped.
 | --- | ---: | ---: | ---: | ---: |
 | Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 751,240 | 929,440 |
 | Linux x86-64, only X11 / only Wayland | | | 577,608 / 644,680 | |
-| Windows x86-64 (gnu) | 245,760 | 461,824 | 311,808 | 502,272 |
+| Windows x86-64 (gnu) | 245,760 | 461,824 | 314,880 | 504,320 |
 | macOS arm64 | 285,888 | 425,280 | 389,168 | 527,952 |
 | iOS arm64 | | | 387,648 | 556,164 |
 | Android arm64 (`.so`) | | | 409,760 | 551,912 |
 
 winit has no accessibility. On Linux its usual companion is accesskit_unix, a program with only that has 1,950,608 bytes and 112 crates. These numbers
-were made on Linux, those for Apple and Android without the SDKs, with every symbol of the system left open. The same program built where it runs, by
+were made on Linux, those for Apple and Android without the SDKs, with every symbol of the system left open. Those for Apple and Android are from before the clipboard in several forms, which
+adds 1 kB on Android and nothing on Apple's. The same program built where it runs, by
 `tools/measure.py` on machines of GitHub with Rust 1.100:
 
 | | empty | without accessibility | with accessibility | start to first frame to end | bare window | memory, its own part |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 731,472 | 909,864 | 5.6 ms | | 6.6 MB, 3.0 |
-| Windows Server 2025 (msvc) | 103,936 | 179,712 | 363,008 | 58 ms | 77 ms | 23.3 MB, 5.4 |
-| macOS 26, arm64 | 285,904 | 423,920 | 579,120 | 302 ms | 267 ms | 82.0 MB, 17.6 |
-| iOS, arm64 | | 404,136 | 556,312 | | | |
-| Android, arm64 (`.so`) | | 439,192 | 579,640 | | | |
+| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 752,120 | 930,176 | 5.6 ms | | 6.6 MB, 3.0 |
+| Windows Server 2025 (msvc) | 103,936 | 181,248 | 365,568 | 58 ms | 77 ms | 23.3 MB, 5.4 |
+| macOS 26, arm64 | 285,904 | 423,936 | 579,136 | 302 ms | 267 ms | 82.0 MB, 17.6 |
+| iOS, arm64 | | 404,144 | 556,320 | | | |
+| Android, arm64 (`.so`) | | 440,424 | 580,952 | | | |
 
 What nobody calls isn't in a program: one that shows notifications and hears of sleep is 28 kB larger on Linux. The start is the median of 20, with
 accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three

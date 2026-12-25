@@ -539,15 +539,24 @@ final class Tests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("a file.txt")
         try? Data("in the file".utf8).write(to: file)
         elsewhere {
-            UIPasteboard.general.itemProviders = [NSItemProvider(contentsOf: file)!]
+            let item = NSItemProvider(contentsOf: file)!
+            item.suggestedName = "a file"
+            UIPasteboard.general.itemProviders = [item]
         }
         tell("read files")
+        var answer: String?
         until("the file") {
             if allow.exists {
                 allow.tap()
             }
-            return find(["ClipboardContent", "a file.txt"], 0) != nil
+            answer = find(["ClipboardContent", "Files(["], 0)
+            return answer != nil
         }
+        let path = answer!.split(separator: "\"")[1]
+        // The system doesn't always say how it was called, but always gives the ending.
+        print("a clipboard gives a file as \(path)")
+        XCTAssert(path.hasSuffix(".txt"))
+        XCTAssertEqual(try? String(contentsOfFile: String(path), encoding: .utf8), "in the file")
 
         // A program that never gives what it has promised holds nothing up.
         elsewhere {
