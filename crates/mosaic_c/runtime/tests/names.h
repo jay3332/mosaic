@@ -1,7 +1,7 @@
 // Names of properties, events and the like in Mosaic. Made by tools/abi.py.
 #include <stdint.h>
 
-enum { KIND_EXTENT, KIND_F32, KIND_ENUM, KIND_I32, KIND_TRACKS, KIND_BOOL, KIND_PAINT, KIND_COLOR, KIND_SHADOW, KIND_FONT, KIND_STR, KIND_MOTION, KIND_TRANSITION, KIND_IMAGE, KIND_ICON };
+enum { KIND_EXTENT, KIND_F32, KIND_ENUM, KIND_I32, KIND_TRACKS, KIND_BOOL, KIND_PAINT, KIND_COLOR, KIND_SHADOW, KIND_FONT, KIND_STR, KIND_MOTION, KIND_TRANSITION, KIND_IMAGE, KIND_ICON, KIND_LOOP };
 static const struct {
   const char *name;
   uint8_t kind;
@@ -114,6 +114,9 @@ static const struct {
     {"border_bottom_style", KIND_ENUM},
     {"border_start_style", KIND_ENUM},
     {"theme", KIND_ENUM},
+    {"loop", KIND_LOOP},
+    {"stagger", KIND_F32},
+    {"shared_at", KIND_I32},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
 static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", 0};
@@ -124,6 +127,7 @@ static const char *const sticky_names[] = {"off", "top", "bottom", "start", "end
 static const char *const overflow_names[] = {"wrap", "ellipsis", "clip", 0};
 static const char *const text_align_names[] = {"start", "center", "end", "justify", 0};
 static const char *const repeat_names[] = {"once", "forever", "back_and_forth", 0};
+static const char *const cue_names[] = {"alone", "with_parent", "in_sight", "by_scroll", 0};
 static const char *const line_names[] = {"solid", "dashed", "dotted", 0};
 static const char *const cursor_names[] = {"auto", "arrow", "pointer", "text", "grab", "grabbing", "crosshair", "move", "resize_horizontal", "resize_vertical", "not_allowed", "wait", "hidden", 0};
 static const char *const blend_names[] = {"normal", "multiply", "screen", "overlay", "darken", "lighten", "plus", "difference", 0};
