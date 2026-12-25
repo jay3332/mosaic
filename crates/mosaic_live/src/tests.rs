@@ -302,6 +302,22 @@ fn strange_guests_go_away() {
     assert_eq!(tool.join().expect("the tool is content"), Ok(3.0));
 }
 
+/// A program can say why it doesn't want a tool and be gone before that one has said a word.
+#[test]
+fn what_was_said_before_the_end_is_heard() {
+    let folder = Folder::new();
+    place::prepare(&folder.0).expect("nobody else has this folder");
+    let listener = place::listen(&folder.0, 1).expect("nobody else has this number");
+    let mut tool = place::connect(&folder.0, 1).expect("somebody waits");
+    let line = listener.accept().expect("the tool is there");
+    let mut program = line.expect("nobody has ended it");
+    wire::write(&mut program, &Lost::Full.text(), &[]).expect("there is room");
+    drop(program);
+    assert!(wire::write(&mut tool, "{}", &[]).is_err());
+    let (json, _) = wire::read(&mut tool, wire::ANSWER, Some(LONG)).expect("it was said");
+    assert_eq!(Lost::read(&json), Some(Lost::Full));
+}
+
 #[test]
 fn there_is_an_end_to_how_many_tools_there_are() {
     let folder = Folder::new();

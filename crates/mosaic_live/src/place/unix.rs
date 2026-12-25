@@ -231,6 +231,11 @@ impl Timed for Stream {
     fn wait_at_most(&mut self, time: Option<Duration>) -> io::Result<()> {
         // No time at all would be for ever.
         let time = time.map(|time| time.max(Duration::from_millis(1)));
-        self.0.set_read_timeout(time)
+        match self.0.set_read_timeout(time) {
+            // macOS changes nothing about a socket any more when the other side is gone. What that one has said can still be read, and
+            // nothing waits after it.
+            Err(why) if why.kind() == ErrorKind::InvalidInput => Ok(()),
+            result => result,
+        }
     }
 }

@@ -44,12 +44,15 @@ impl Connection {
             Nobody::Stranger => Lost::NotYours,
             Nobody::Failed(why) => Lost::Closed(why.to_string()),
         })?;
-        let gone = |_| Lost::Nobody;
-        wire::write(&mut line, &patience.text(), &[]).map_err(gone)?;
+        // One that has no room for another tool may have said so and be gone already, so the line is read in any case.
+        let begun = wire::write(&mut line, &patience.text(), &[]);
         // Its own work doesn't matter for saying who it is, so whoever takes longer is stopped or hangs.
         let most = patience.begin;
         let answer = wire::read(&mut line, wire::ANSWER, Some(most));
-        let (json, _) = answer.map_err(|why| lost_by(&why, most))?;
+        let (json, _) = answer.map_err(|why| match begun {
+            Ok(()) => lost_by(&why, most),
+            Err(_) => Lost::Nobody,
+        })?;
         if let Some(lost) = Lost::read(&json) {
             return Err(lost);
         }
