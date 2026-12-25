@@ -37,7 +37,7 @@ export component StatusLine {
         Row(gap: space.xs) {
           Icon(.check, size: 16px)
           "Saved as"
-          Link("gist", to: page)
+          Link("gist", href: page)
         }
         ShareLink(url: page)
       }
@@ -71,14 +71,14 @@ component Welcome {
     if !can_share {
       Flow(gap: space.xs) {
         "Visit"
-        Link("settings", to: "/settings")
+        Link("settings", href: "/settings")
         "to enable sharing."
       }
     }
     Row(gap: space.sm) {
-      Link("Functions", to: "https://sqlite.org/lang_corefunc.html")
+      Link("Functions", href: "https://sqlite.org/lang_corefunc.html")
       Text("•", hidden: true)
-      Link("About", to: "/about")
+      Link("About", href: "/about")
     }
   }
 }

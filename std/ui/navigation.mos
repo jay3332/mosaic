@@ -58,10 +58,10 @@ export component Tabs<T: Equatable> {
 /// Whether what is drawn is in the side panel of a `SidebarLayout`.
 context in_side_panel: bool = false
 
-/// An entry of a `SidebarLayout`. Highlighted while the app is at `to` or below it, and `to: "/"` only at the start itself.
+/// An entry of a `SidebarLayout`. Highlighted while the app is at `href` or below it, and `href: "/"` only at the start itself.
 export component NavItem {
   property text: string
-  property to: string
+  property href: string
   property icon: IconData? = none
   /// Instead of an icon, such as `Avatar(name: "Ana de Vries", diameter: 24px)`. It stands in the column of the icons, so that all words
   /// begin at the same place, and may be up to 28px wide.
@@ -69,12 +69,12 @@ export component NavItem {
   /// Such as the number of unread messages.
   property count: int = 0
   consume router
-  computed here = router.path == to || (to != "/" && router.path.starts_with("$to/"))
+  computed here = router.path == href || (href != "/" && router.path.starts_with("$href/"))
 
   Row(
     role: .link,
     label: text,
-    href: to,
+    href: href,
     selected: here,
     height: control.height,
     pad_x: space.lg,
@@ -91,7 +91,7 @@ export component NavItem {
     when pressed && !here && !disabled { set background = color.press  set color = color.text },
     when disabled { set opacity = 50%  set cursor = .not_allowed },
     when focus_visible { set shadow = shadow.focus },
-    on click => router.push(to),
+    on click => router.push(href),
   ) {
     if let mark = icon { Icon(mark, size: control.icon) }
     if let start = lead {
@@ -614,32 +614,57 @@ export component Section {
   property text: string = ""
   /// 2 for a part of a page, 3 for a part of that, or of a `Dialog` or a `Sheet`.
   property level: int = 2
+  /// Beside the title, such as `Link("All orders", href: "/orders")` or a small button. For several, put them into a `Row(gap: space.sm)`.
+  property actions: View? = none
   property children: View
   consume in_side_panel
 
   if in_side_panel {
     Column(gap: space.xxs, pad_top: space.lg) {
-      Text(
-        title,
-        role: .heading,
-        level: level,
-        pad_x: space.lg,
-        pad_bottom: space.xs,
-        overflow: .ellipsis,
-        font: font.caption.medium,
-        color: color.text_muted,
-      )
+      Row(gap: space.xs, pad_start: space.lg, pad_bottom: space.xs) {
+        Text(
+          title,
+          fill: true,
+          role: .heading,
+          level: level,
+          overflow: .ellipsis,
+          font: font.caption.medium,
+          color: color.text_muted,
+        )
+        if let buttons = actions {
+          SideActions(high: font.caption.line, gap: space.xs) { buttons }
+        }
+      }
       children
     }
   } else {
     // Further from what is before it than things within it are from each other.
     Column(gap: if level < 3 { space.md } else { space.sm }, pad_top: space.sm) {
-      Column(gap: space.xxs) {
-        Heading(title, level: level)
-        if text != "" { Text(text, font: font.small, color: color.text_muted) }
+      Flow(width: .fill, gap: space.sm, justify: .between, align: .end) {
+        Column(fill: true, min_width: 120px, gap: space.xxs) {
+          Heading(title, level: level)
+          if text != "" { Text(text, font: font.small, color: color.text_muted) }
+        }
+        if let buttons = actions {
+          Row(width: .hug, gap: space.sm) { buttons }
+        }
       }
       Column(gap: space.lg) { children }
     }
+  }
+}
+
+/// Buttons beside a small title: they don't make its line higher, and reach out of it above and below by the same.
+layout SideActions(high: px, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var x = 0px
+    for i in 0..<children.count {
+      let size = children[i].measure(width: min(children[i].natural_width, limits.width))
+      if i > 0 { x += gap }
+      children[i].place(x: x, y: (high - size.height) / 2, width: size.width, height: size.height)
+      x += size.width
+    }
+    return Size(x, high)
   }
 }
 

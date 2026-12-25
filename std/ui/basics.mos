@@ -48,7 +48,7 @@ context link_color: Color? = none
 /// Text that leads somewhere: a route of the app such as `/settings`, or a web address. In the middle of a sentence, use a `Span` with `href`.
 export component Link {
   property text: string
-  property to: string
+  property href: string
   property overflow: Overflow = .wrap
   /// 0 is unlimited, except that `.ellipsis` alone means 1.
   property max_lines: int = 0
@@ -61,7 +61,7 @@ export component Link {
     overflow: overflow,
     max_lines: max_lines,
     role: .link,
-    href: to,
+    href: href,
     color: link_color ?? color.text_accent,
     // Where the accent is gray, only the line says that it is a link.
     underline: link_color != none || look.vividness < 0.2,

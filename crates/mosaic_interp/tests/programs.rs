@@ -557,6 +557,45 @@ hi
 }
 
 #[test]
+fn waiting_for_no_time_ends_at_once() {
+    check(
+        "no_time",
+        r#"
+component Main {
+  consume clock
+  property time: Duration
+  state answer = "none"
+  Button(on click => ask()) { answer }
+  async func ask() {
+    await clock.sleep(time)
+    answer = "done"
+  }
+}
+
+test "no time" {
+  for time in [0ms, 1ms] {
+    let clock = TestClock()
+    let view = render Main(time: time) with { clock }
+    let usual = render Main(time: time)
+    view.find(.button).click()
+    usual.find(.button).click()
+    print("$time ${view.text} ${usual.text}")
+    clock.advance(1ms)
+    print("later ${view.text} ${usual.text}")
+  }
+}
+
+/* log
+0ms done done
+later done done
+1ms none none
+later done none
+*/
+"#,
+    );
+}
+
+#[test]
 fn focus_finds_the_control_in_a_component() {
     check(
         "focus_inside",

@@ -437,6 +437,7 @@ export component Table<T> {
               align: column.align,
               sortable: column.order != none,
               sorted: direction(column.title),
+              pad_start: more_room(columns, i),
               on sort => press(column.title),
             )
           }
@@ -457,6 +458,12 @@ export component Table<T> {
       }
     }
   }
+}
+
+/// Between a column that ends with its numbers and one whose words begin right after them. A column with a fixed width keeps all of it.
+func more_room<T>(columns: List<TableColumn<T>>, at: int) -> px {
+  if at == 0 || !(columns[at - 1].align is .end) || !(columns[at].align is .start) { return 0px }
+  return if columns[at].width is .weight(_) { space.md } else { 0px }
 }
 
 struct Sorting { column: string, descending: bool }
@@ -547,6 +554,7 @@ component TableLine<T> {
         role: .cell,
         width: column.width,
         min_width: 0px,
+        pad_start: more_room(columns, i),
         align: match column.align {
           case end => .end
           case center => .center

@@ -5,11 +5,12 @@ use mosaic_abi::EventId;
 use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, Scene, edit};
 
 impl Scene {
-    /// The layer in front, or the outermost view of the window. Keys go there when nothing has the focus.
+    /// The layer in front, or the outermost view that the window shows. Keys go there when nothing has the focus.
     pub(super) fn key_layer(&self) -> u32 {
         let mut layers = self.layers_in_order().rev();
         layers
             .find(|&ix| self.is_shown_layer(ix))
+            .or_else(|| self.nodes.inside(self.root).next())
             .unwrap_or(self.root)
     }
 

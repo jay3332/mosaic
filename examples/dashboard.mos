@@ -37,10 +37,10 @@ export component App {
   SidebarLayout(
     title: "Harbor",
     navigation: Column(gap: space.xxs) {
-      NavItem("Overview", to: "/", icon: .layout_dashboard)
-      NavItem("Accounts", to: "/accounts", icon: .building, count: accounts.count)
-      NavItem("Reports", to: "/reports", icon: .chart_line)
-      NavItem("Settings", to: "/settings", icon: .settings)
+      NavItem("Overview", href: "/", icon: .layout_dashboard)
+      NavItem("Accounts", href: "/accounts", icon: .building, count: accounts.count)
+      NavItem("Reports", href: "/reports", icon: .chart_line)
+      NavItem("Settings", href: "/settings", icon: .settings)
     },
     footer: ListRow(title: "Ana de Vries", text: "Admin", lead: Avatar(name: "Ana de Vries")),
   ) {

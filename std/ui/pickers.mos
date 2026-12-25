@@ -320,7 +320,7 @@ export component Select<T: Equatable> {
       height: if row == none { control.height } else { .hug },
       min_height: control.height,
       pad_x: space.md,
-      gap: space.sm,
+      gap: space.xs,
       on resize(size) => field_width = size.width,
       on click => start = if start == none { chosen_at ?? 0 } else { none },
       on key(k) {
