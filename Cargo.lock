@@ -757,6 +757,7 @@ version = "0.1.0"
 dependencies = [
  "mosaic_abi",
  "mosaic_base",
+ "mosaic_bind",
  "mosaic_bundle",
  "mosaic_c",
  "mosaic_check",

@@ -1,5 +1,0 @@
-// Chapter 3: a statement where only declarations can stand.
-
-let alpha = 1
-
-// error syntax.misplaced in line 3
