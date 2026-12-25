@@ -26,7 +26,9 @@ fn whole() -> Script {
 fn survives_reading_and_writing() {
     let script = whole();
     for (name, is_readable) in [("readable", true), ("short", false)] {
-        let folder = common::folder(&format!("runtime_{name}"));
+        // One of the tests reads a list that belongs to another crate, so the folders are as in the project.
+        let crates = common::folder(&format!("runtime_{name}"));
+        let folder = crates.join("mosaic_js/runtime");
         // The tests look at objects of the runtime, so its properties keep their names.
         let style = write::Style {
             is_readable,
@@ -56,11 +58,10 @@ fn survives_reading_and_writing() {
                 &std::fs::read_to_string(from).unwrap(),
             );
         }
-        // The tests find it there from their own place.
-        put(
-            "../../mosaic_abi/addresses.txt",
-            include_str!("../../mosaic_abi/addresses.txt"),
-        );
+        let addresses = "mosaic_abi/addresses.txt";
+        let list = common::runtime().join("../..").join(addresses);
+        std::fs::create_dir_all(crates.join("mosaic_abi")).unwrap();
+        std::fs::copy(list, crates.join(addresses)).unwrap();
         put(
             "run.mjs",
             "import { runTests } from './tests/check.js';\n\

@@ -28,3 +28,9 @@ component Low {
     Box(height: 48px, pad: 8px) { Text(text, min_width: 0px) }
   }
 }
+
+// It is as wide whatever it gets.
+component Narrow {
+  property name: string
+  Row(width: 200px) { Text(name) }
+}

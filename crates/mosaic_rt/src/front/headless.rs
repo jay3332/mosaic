@@ -103,7 +103,7 @@ impl Headless {
             let (width, height) = window.map_or((0.0, 0.0), |w| (w.width, w.height));
             (Size::new(or(width, 800.0), or(height, 600.0)), 1.0)
         });
-        turns::open(0, super::new_scene(), resize(size), appearance);
+        turns::open(super::new_scene(), resize(size), appearance);
         let mut this = Self {
             now: 0.0,
             appearance,
@@ -226,8 +226,8 @@ impl Headless {
         for wish in services::wishes() {
             let mut done = |text: String| self.done.push(text);
             match wish {
-                Wish::Title(title) => done(format!("title: {title}")),
-                Wish::Close => {
+                Wish::Title(_, title) => done(format!("title: {title}")),
+                Wish::Close(_) => {
                     done("the window closes".to_owned());
                     self.is_closed = true;
                 }

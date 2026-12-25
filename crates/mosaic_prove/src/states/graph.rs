@@ -445,13 +445,12 @@ impl<'p> Explored<'p> {
             }
         }
         // This is asked for every class, and the answer is nearly always that there are none.
-        let solver = &mut self.m().g.cx.solver;
         let any = Formula::or(issues.iter().map(|(when, ..)| when.clone()));
-        if is_false(&any) || solver.prove(&!any).is_unsat() {
+        if self.m().g.cx.never(&any) {
             return;
         }
         for (when, span, why) in issues {
-            if !self.m().g.cx.solver.prove(&!when).is_unsat() {
+            if !self.m().g.cx.never(&when) {
                 self.leave_open(span, why);
             }
         }
