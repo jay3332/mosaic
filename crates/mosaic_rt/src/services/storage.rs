@@ -462,10 +462,10 @@ mod tests {
                 "trap '' XFSZ; ulimit -f 1; exec \"$0\" a_disk_that_is_full",
             ]);
             limited.arg(std::env::current_exe().unwrap());
-            // Through a pipe: where the output goes into a file, that couldn't grow either.
-            let output = limited.env(INSIDE, "1").output().unwrap();
-            let said = String::from_utf8_lossy(&output.stdout);
-            assert!(output.status.success(), "{said}");
+            // Through a pipe, because the limit goes for the output, too, when that is a file.
+            let done = limited.env(INSIDE, "1").output().unwrap();
+            let said = String::from_utf8_lossy(&done.stdout);
+            assert!(done.status.success(), "{said}");
             return;
         }
         let folder = Folder::new("storage-full");
