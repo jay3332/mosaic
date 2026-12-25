@@ -18,6 +18,24 @@ use crate::members::Env;
 /// What makes the place of a view matter.
 type Memory = Option<String>;
 
+/// Between a component and what is in it, after "which".
+const HOLDS: &str = "holds ";
+
+/// The first three components of a long way to what remembers something, and the last one.
+fn shortened(memory: String) -> String {
+    let between = format!(", which {HOLDS}");
+    let way: Vec<&str> = memory.split(&between).collect();
+    let [first, second, third, more @ .., last] = &way[..] else {
+        return memory;
+    };
+    if more.len() < 2 {
+        return memory;
+    }
+    let count = more.len();
+    let begin = [*first, second, third].join(&between);
+    format!("{begin}, and {count} components further in is {last}")
+}
+
 /// Which components remember something.
 struct Memories<'p> {
     program: &'p Program,
@@ -92,7 +110,7 @@ impl Memories<'_> {
         let found = own.or_else(|| {
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
             self.in_blocks(comp, &blocks, false)
-                .map(|what| format!("holds {what}"))
+                .map(|what| format!("{HOLDS}{what}"))
         });
         self.followed = followed;
         self.comps.insert(id, found.clone());
@@ -157,6 +175,7 @@ impl Checker<'_> {
             }
         }
         for (of, memory) in found {
+            let memory = shortened(memory);
             let mut diagnostic = Diagnostic::error(
                 "view.key",
                 of.head,
@@ -215,4 +234,17 @@ impl Checker<'_> {
         self.has(ty, Structural::Equatable, &env)
             .then(|| name.to_string())
     }
+}
+
+#[test]
+fn a_long_way_is_short_to_read() {
+    let way = |count: usize| {
+        let all: Vec<_> = (1..=count).map(|n| format!("`C{n}`")).collect();
+        all.join(", which holds ") + ", which has the state `open`"
+    };
+    assert_eq!(shortened(way(5)), way(5));
+    assert_eq!(
+        shortened(way(40)),
+        "`C1`, which holds `C2`, which holds `C3`, and 36 components further in is `C40`, which has the state `open`"
+    );
 }
