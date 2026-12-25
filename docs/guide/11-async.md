@@ -167,7 +167,7 @@ export component App {
 
 ![A field for searching with six titles below](search.png)
 
-Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only when there is no new letter for 300 milliseconds, one gets further. `found.value` still has the last titles while this goes on, so the list doesn't disappear with every letter. A server can fail, so add `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }` then.
+Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
 
 ## When a value changes
 
