@@ -486,6 +486,7 @@ const showStop = async ({ uri, from, to, range }) => {
     editor.go(from, to);
   } else if (!range || !await library.open(uri, range)) return false;
   showWay();
+  say(uri === OWN ? `The program, line ${editor.lineAt(from) + 1}` : `${nameOf(uri)}, line ${(range?.start.line ?? 0) + 1}, for reading only`);
   return true;
 };
 /** @param {import('./hover.js').Target} target */
@@ -497,7 +498,6 @@ const goToTarget = async ({ uri, range }) => {
   way.push(from);
   history.pushState({ way: ++wayAt }, '');
   showWay();
-  say(isOwn ? `Line ${range.start.line + 1}` : `${nameOf(uri)}, line ${range.start.line + 1}, for reading only`);
 };
 addEventListener('popstate', ({ state }) => {
   const from = stopHere(), before = wayAt, stop = way[wayAt = state?.way ?? 0];
