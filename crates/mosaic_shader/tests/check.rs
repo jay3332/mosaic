@@ -166,6 +166,40 @@ fn a_stop_says_why_and_where() {
     assert!(module.stop(0).is_none());
 }
 
+/// In how many of the loops a round can skip everything, how many can only be left, and the loops.
+const LOOPS: &str = "1 1 for i in 0..<a { for j in 0..<(i & 3) { n += j } }
+1 1 for i in 1..a { for j in 0..(i & 3) { n += j } }
+1 0 for i in 0..<9 { for j in 0..<9 { if j == i { break } } }
+1 0 for i in [a, 5] { for j in [a, 5] { if j == i { return i } } }
+1 0 for i in 0..<9 { for j in 0..<9 { if i == a { panic(\"a\") } } }
+2 1 for i in 0..<9 { for j in 0..<9 { for k in 0..<a { n += k } } }
+1 1 for i in 0..<9 { n += open(i) }
+0 1 for i in 0..<a { if n == i { break } }
+0 0 for i in 0..<9 { if n == i { break }; for j in 0..<9 { n += j } }
+0 1 for i in 0..<99 { for j in 0..<99 { n = n ^ (i + j) } }";
+
+/// What `masked_end` in `cases.mos` needs on a card of NVIDIA. If it isn't known when translating how often a loop runs, a round of the loops
+/// around it can skip everything. All others stay as they are, so that compilers can unroll them.
+#[test]
+fn rounds_around_open_loops_can_be_skipped() {
+    for line in LOOPS.lines() {
+        let (expected, loops) = line.split_at(4);
+        let program = compile(&format!(
+            "func open(a: int) -> int {{ var n = 0; for i in 0..<a {{ n += i }}; return n }}
+export func it(a: int) -> int {{ var n = 0; {loops}; return n }}"
+        ));
+        for language in Language::ALL {
+            let module = translate(&program, &[find(&program, "it")], language).expect(loops);
+            let count = |end: &str| {
+                let checks = module.text.lines().filter(|l| l.contains("!mo_round("));
+                checks.filter(|l| l.contains(end)).count()
+            };
+            let found = format!("{} {} ", count(" continue; }"), count("{ break; }"));
+            assert_eq!(found, expected, "{loops}\n{}", module.text);
+        }
+    }
+}
+
 #[test]
 fn shaders_need_a_position_a_size_and_a_color() {
     let refused = |source: &str, why: &str| {

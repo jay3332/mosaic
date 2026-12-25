@@ -54,7 +54,8 @@ pub use exact::is_exact_with_cuda;
 pub use kernel::{Kernel, Param};
 pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
-/// How many rounds the loops of one run can take together. Loops with a small count that is known when translating aren't counted.
+/// How many rounds the loops of one run can take together. Loops aren't counted if their number of rounds, and that of all loops in them, is
+/// known when translating and small.
 pub const MOST_ROUNDS: u32 = 65_536;
 
 /// The same for an item of a [`Kernel`], which may go through a long list.

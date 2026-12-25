@@ -1,0 +1,59 @@
+# mosaic_shader
+
+Turns functions of Mosaic into shaders, and says which ones can't be. `mosaic_gpu` paints with them, `mosaic_compute` runs them for every item of a list,
+and the checker reports what a graphics card can't do. It writes GLSL, WGSL, Metal's language, HLSL and CUDA.
+
+```rust
+let problems = check(&program, func);                                 // `gpu.unsupported`, with the place and the calls that lead there
+let module = translate(&program, &[func], Language::Wgsl)?;           // functions, for a shader that somebody else writes around them
+let pixel = Pixel::new(&program, func, OnStop::Clear)?;               // a whole shader: from a position and a size to a color
+let kernel = Kernel::new(&program, func, &[true, false])?;            // a whole program: for every item of the first list
+let why = module.stop(number);                                        // what stopped, and where: `6 / a` in line 3
+```
+
+Results are those of the interpreter, except for what `src/lib.rs` lists: `float` has 32 bits, and rounding, NaN and numbers below 1.2e-38 are the card's
+own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere.
+
+## How it works
+
+`lower` writes one text in a dialect that looks like C, and `dialect.rs` spells it in each language. `library.txt` has the functions that a shader may need,
+such as `a + b` that notices an overflow, and only those that it uses become part of it.
+
+A graphics card can't stop in the middle. The first stop is noted in `run.stop`, and what is computed afterwards doesn't count. Loops look at it and end, and
+they count their rounds together, so that none hangs the screen. Loops whose number of rounds is small and known when translating do neither, if that is so
+for all loops in them, so compilers can unroll them.
+
+## Mistakes of compilers that it works around
+
+Shaders that are written by hand meet these as well. Each has functions in `tests/cases.mos`.
+
+| Compiler | What it does | What one sees | What is written here |
+| --- | --- | --- | --- |
+| NVIDIA for OpenGL, driver 580.159.04 | Turns `!(a < b)` into `a >= b` | The wrong branch if one of them is NaN | `(a < b) == false`: `not` in `lower/ops.rs` |
+| The same | Computes `!(a != b)` with 16 bits | 1000.1 is equal to 1000.2 | The same |
+| NVIDIA for Vulkan, driver 580.159.04 | Crashes with SIGILL if a loop can end at the last 2 to 4 bits of something that the loop around it counts: `for j in 0..<(i & 3)`, or `if j == (i & 7) { break }` | The process that makes the pipeline ends. In Chrome that is the one for all graphics, so WebGPU is lost | A round of the loop around can go to the last number and skip the rest: `repeat` in `lower/stmt.rs` |
+| Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
+| The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |
+
+Dividing by 0 is undefined in most of these languages, even where the result doesn't count. Compilers may then do it before the check that guards it, and drop
+the check. So nothing is ever divided by 0 here: after a check that fails, the divisor is 1.
+
+## Tests
+
+`cargo test -p mosaic_shader` needs no graphics card, except on a Mac, where it uses Metal and OpenGL. `naga` reads all WGSL and GLSL, and a C++ compiler runs
+the texts for HLSL and CUDA on the processor if there is one. WebGL 2 and WebGPU need Chrome:
+
+```sh
+cargo test --release -p mosaic_shader --test browser -- --ignored --nocapture
+```
+
+Each runs the functions of `tests/cases.mos` and random ones, and compares results and stops with the interpreter. These variables choose what runs:
+
+| Variable | |
+| --- | --- |
+| `MOSAIC_SEED`, `MOSAIC_SEEDS` | The first seed for random functions, and how many seeds |
+| `MOSAIC_SOURCE` | Another file in place of `cases.mos` |
+| `MOSAIC_ONLY` | Only functions with this in their name |
+| `MOSAIC_CASES` | How many arguments each function gets: 400 |
+| `MOSAIC_WRITE` | A folder for the texts |
+| `MOSAIC_CHROME`, `MOSAIC_CHROME_ARGS` | The browser, and more arguments for it, such as those that choose a driver |

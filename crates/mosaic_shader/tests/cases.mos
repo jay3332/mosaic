@@ -264,6 +264,67 @@ export func too_many_rounds(a: uint8) -> int {
   for i in 0..<1000 { for j in 0..<int(a) % 100 { count += i ^ j } }
   return count
 }
+// The compiler for Vulkan in NVIDIA's driver 580.159.04 ended its process where a loop can end at the last 2 to 4 bits of something that
+// the loop around it counts.
+export func masked_end(a: uint8, b: int) -> int {
+  var sum = b
+  for i in 0..<int(a) {
+    for j in 0..<(i & 3) { sum = sum.wrapping_mul(3) ^ j }
+  }
+  return sum
+}
+export func masked_stop(a: uint8, b: int) -> int {
+  var sum = b
+  for i in (big - int(a) % 40)..big {
+    for j in 0..<(i & 7) {
+      if sum & 63 == 7 { panic("7") }
+      sum = sum.wrapping_mul(3) ^ j
+    }
+  }
+  return sum
+}
+export func masked_break(a: int) -> int {
+  var sum = a
+  for i in 0..<10 {
+    for j in 0..<5 {
+      if j == (i & 3) { break }
+      sum = sum.wrapping_mul(3) ^ j
+    }
+  }
+  return sum
+}
+export func masked_own(a: uint8, b: int) -> int {
+  var sum = b
+  var x = b & 255
+  for i in 0..<int(a) {
+    x += 3
+    var y = 0
+    for prime in primes {
+      if y == (x & 3) { break }
+      sum = sum.wrapping_mul(3) ^ prime
+      y += 1
+    }
+    if sum & 15 == 3 { return i }
+  }
+  return sum
+}
+func ninths(count: int, start: int) -> int {
+  var sum = start
+  for i in 0..<count { sum = sum.wrapping_mul(9) ^ i }
+  return sum
+}
+export func masked_call(a: uint8, b: int) -> int {
+  var sum = b
+  for i in 0..<int(a) { sum = ninths(count: i & 15, start: sum) }
+  return sum
+}
+export func too_many_masked(a: uint8, b: uint8) -> int {
+  var sum = 0
+  for i in 0..int(a) {
+    for j in 0..int(b) { for k in 0..<(j & 3) { sum = sum.wrapping_mul(3) ^ k } }
+  }
+  return sum
+}
 export func cases(a: int) -> int = match a {
   case 0 | 1 => 10
   case 2..5 => a * 20

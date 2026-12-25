@@ -616,7 +616,8 @@ impl<'a> Body<'a, '_> {
 
     /// Writes a call of a translated function.
     pub fn call_made(&mut self, made: &super::Instance, args: Vec<Val>) -> Val {
-        self.rounds += made.rounds;
+        self.loops.rounds += made.loops.rounds;
+        self.loops.vary |= made.loops.vary;
         let run = made.uses_run.then_some("RUN");
         let texts: Vec<_> = run
             .into_iter()
