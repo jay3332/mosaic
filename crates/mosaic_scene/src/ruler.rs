@@ -89,11 +89,11 @@ impl Answers {
 
 fn hash(text: &str, style: &TextStyle, room: &Room) -> u64 {
     let mut hasher = QuickHasher::default();
-    let mut words = text.as_bytes().chunks_exact(8);
-    for word in words.by_ref() {
-        hasher.write_u64(u64::from_le_bytes(word.try_into().unwrap_or_default()));
+    let (words, rest) = text.as_bytes().as_chunks();
+    for word in words {
+        hasher.write_u64(u64::from_le_bytes(*word));
     }
-    hasher.write(words.remainder());
+    hasher.write(rest);
     hasher.write_usize(text.len());
     // What most often differs between two questions about the same text. The answer has the rest.
     hasher.write_u32(style.size.to_bits());
