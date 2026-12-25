@@ -424,7 +424,7 @@ impl Lexer<'_> {
 
     /// Whether a string that must stay on its line is open.
     pub(super) fn is_in_line(&self) -> bool {
-        self.strings.iter().any(|s| s.quote == Quote::Double)
+        (self.strings.last()).is_some_and(|s| s.first_double.is_some())
     }
 
     /// At the end of the file in an interpolation.
@@ -587,8 +587,8 @@ impl Lexer<'_> {
             let value = is_escape.then(|| u32::from_str_radix(&self.text[at + 2..at + 6], 16).ok());
             value.flatten().filter(|v| (0xd800..0xe000).contains(v))
         };
-        let (len, better) = match c {
-            'u' if let Some(first) = half(start) => {
+        let (len, better) = match (c, half(start)) {
+            (_, Some(first)) => {
                 let whole = half(start + 6).and_then(|second| {
                     let high = first.checked_sub(0xd800).filter(|v| *v < 0x400)?;
                     let low = second.checked_sub(0xdc00)?;
@@ -597,16 +597,16 @@ impl Lexer<'_> {
                 let better = whole.map(|c| format!("\\u{{{:X}}}", u32::from(c)));
                 (if whole.is_some() { 12 } else { 6 }, better)
             }
-            'u' if hex_run(start + 2, 4) == 4 => (
+            ('u', _) if hex_run(start + 2, 4) == 4 => (
                 6,
                 Some(format!("\\u{{{}}}", &self.text[start + 2..start + 6])),
             ),
-            'x' if hex_run(start + 2, 2) == 2 => (
+            ('x', _) if hex_run(start + 2, 2) == 2 => (
                 4,
                 Some(format!("\\u{{{}}}", &self.text[start + 2..start + 4])),
             ),
-            'e' => (2, Some("\\u{1b}".to_owned())),
-            'b' => (2, Some("\\u{8}".to_owned())),
+            ('e', _) => (2, Some("\\u{1b}".to_owned())),
+            ('b', _) => (2, Some("\\u{8}".to_owned())),
             _ if c.is_alphanumeric() => (1 + c.len_utf8(), Some(format!("\\\\{c}"))),
             _ => (1 + c.len_utf8(), Some(c.to_string())),
         };
@@ -701,6 +701,9 @@ impl Lexer<'_> {
     /// At `'`: a character, or a string from another language.
     pub(super) fn quoted_char(&mut self) {
         let start = self.pos;
+        if self.at(1) == b'\'' && self.at(2) == b'\'' && self.single_triple() {
+            return;
+        }
         // The common case: one plain character.
         if let Some(c) = self.text[start + 1..].chars().next()
             && !matches!(c, '\'' | '\\' | '\n' | '\r')
@@ -731,6 +734,44 @@ impl Lexer<'_> {
             return self.push(T::Char, start, self.pos);
         }
         self.single_quotes(start, end);
+    }
+
+    /// `'''text'''`, from Python. False if nothing closes it.
+    #[cold]
+    fn single_triple(&mut self) -> bool {
+        let (start, from) = (self.pos, self.pos + 3);
+        let end = match self.no_single_triple {
+            true => None,
+            false => self.text[from..].find("'''"),
+        };
+        let Some(end) = end else {
+            self.no_single_triple = true;
+            return false;
+        };
+        let end = from + end;
+        let mut diagnostic = Diagnostic::error(
+            "syntax.quotes",
+            self.span(start, end + 3),
+            "strings of several lines are written with `\"\"\"`",
+        );
+        let content = &self.text[from..end];
+        if !content.contains("\"\"\"") && !content.ends_with('"') {
+            let quotes = |at: usize| Edit {
+                span: self.span(at, at + 3),
+                text: "\"\"\"".to_owned(),
+            };
+            // `$` and the indentation of the lines can mean something there.
+            let status = match content.contains(['$', '\n']) {
+                true => FixStatus::Likely,
+                false => FixStatus::Certain,
+            };
+            let edits = vec![quotes(start), quotes(end)];
+            diagnostic = diagnostic.fix_edits(status, "write `\"\"\"`", edits);
+        }
+        self.report(diagnostic);
+        self.pos = end + 3;
+        self.push(T::Str, start, self.pos);
+        true
     }
 
     /// True for an escape of any kind, valid or not, that fills `at..end`.
@@ -814,8 +855,14 @@ impl Lexer<'_> {
         }
         better.push('"');
         let span = self.span(start, end + 1);
+        // Two lifetimes from Rust, as in `<'a>(x: &'a T)`, look like one string.
+        let before = start.checked_sub(1).map(|at| self.bytes[at]);
+        let status = match before {
+            Some(b'<' | b'&') => FixStatus::Likely,
+            _ => FixStatus::Certain,
+        };
         self.report(Diagnostic::error("syntax.quotes", span, message).fix(
-            FixStatus::Certain,
+            status,
             "use double quotes",
             span,
             better,
@@ -842,13 +889,18 @@ impl Lexer<'_> {
             text: "\"".to_owned(),
         };
         let edits = vec![quote(start, from), quote(from + at, end)];
+        // A `"` between them would end the string.
+        let status = match self.text[from..from + at].contains('"') {
+            true => FixStatus::Likely,
+            false => FixStatus::Certain,
+        };
         self.report(
             Diagnostic::error(
                 "syntax.quotes",
                 self.span(start, end),
                 "strings are written with straight quotes",
             )
-            .fix_edits(FixStatus::Certain, "use `\"`", edits),
+            .fix_edits(status, "use `\"`", edits),
         );
         self.pos = end;
         self.push(T::Str, start, end);

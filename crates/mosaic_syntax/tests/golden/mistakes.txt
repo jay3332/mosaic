@@ -3026,6 +3026,49 @@ func f() { let a = 1, b: int = 2, c = a + b
 func f() { let a = 1; let b: int = 2; let c = a + b
   g(c) }
 
+=== several in one let, each on its line
+func f() {
+  let a = 1,
+      b: int = 2,
+      c = a + b
+  var d = 1,
+  g(c)
+  let e = 2,
+  c = e
+}
+---
+2:12 error syntax.declaration at `,`: each `let` declares one name
+    fix (Certain): write `let` before each
+5:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Certain): remove the comma
+7:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Certain): remove the comma
+---
+func f() {
+  let a = 1
+      let b: int = 2
+      let c = a + b
+  var d = 1
+  g(c)
+  let e = 2
+  c = e
+}
+
+=== a parenthesis too many in the value of a let
+func f() {
+  let trip = Trip(
+    start: g(1)),
+    end: h(2),
+  )
+  return trip
+}
+---
+3:17 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Likely): remove the comma
+4:5 error syntax.argument at `end`: `end: …` is an argument, which belongs in the parentheses of a view or call
+5:3 error syntax.unexpected at `)`: `)` doesn't belong here
+    fix (Likely): remove it
+
 === a pair without parentheses
 func f() { let a, b = c; var d, _, e = f() }
 ---

@@ -73,7 +73,10 @@ impl Parser<'_> {
                 {
                     ty = self.bracketed_args(ty, start);
                 }
-                T::Pipe if matches!(self.nth(1), T::None | T::Ident) => {
+                T::Pipe
+                    if matches!(self.nth(1), T::None | T::Ident)
+                        && self.recovery.closing_bar != Some(self.pos) =>
+                {
                     ty = self.union(ty, start);
                 }
                 _ => return ty,
