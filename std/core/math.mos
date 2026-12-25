@@ -206,9 +206,10 @@ export extend deg {
   /// Cosine. As exact as a `float` can be for multiples of 30deg and 45deg.
   func cos() -> float {
     let (quadrant, rest) = quarter_degrees(self / 1deg)
-    return sin_of_degrees(quadrant + 1, rest)
+    // -0.0 becomes 0.0, for the tangent.
+    return sin_of_degrees(quadrant + 1, rest) + 0.0
   }
-  /// Tangent. Exact for multiples of 45deg.
+  /// Tangent. Exact for multiples of 45deg: `90deg.tan()` is `float.infinity`.
   func tan() -> float = self.sin() / self.cos()
   /// The number of radians: `180deg.radians()` is `float.pi`.
   func radians() -> float = self / 1deg * 0.017453292519943295
