@@ -215,7 +215,7 @@ impl Folder {
 
 fn moved(name: &str, from: &str, to: &str) -> (String, String) {
     let message = format!(
-        "`mosaic.lock` has the commit {from} for `{name}` 1.0.0, but its tag names {to}: find out why, and remove the entry only if you want that one"
+        "`mosaic.lock` has the commit {from} for `{name}` 1.0.0, but the tag of this version names {to}"
     );
     (message, "\"1.0\"".to_owned())
 }
@@ -275,12 +275,17 @@ fn a_tag_that_names_another_commit() {
     folder.git("charts", &["tag", "--delete", "v1.0.0", "1.0.0"], b"");
     folder.forget();
     let gone = format!(
-        "`mosaic.lock` has the commit {} for `charts` 1.0.0, but the repository has no tag for this version: find out why, and use another version if this one was withdrawn",
+        "`mosaic.lock` has the commit {} for `charts` 1.0.0, but the repository has no tag for this version",
         &expected.0["`mosaic.lock` has the commit ".len()..][..12]
     );
     for _ in 0..2 {
         assert_eq!(folder.warning(), (gone.clone(), "\"1.0\"".to_owned()));
     }
+    let notes = [
+        "Either the author has withdrawn this version, or somebody has changed `mosaic.lock`. Find out which.",
+        "The commit in `mosaic.lock` is used. If the version was withdrawn, use another one.",
+    ];
+    assert_eq!(folder.check().diagnostics[0].notes, notes);
 
     // Without the entry, the tag counts, and there is nothing to say.
     tag(&["v1.0.0", "main"]);
@@ -321,7 +326,13 @@ fn a_lock_with_a_commit_that_was_never_tagged() {
     for _ in 0..2 {
         let found = folder.check();
         assert_eq!(messages(&found), [&*expected.0]);
-        assert_eq!(found.diagnostics[0].notes, ["`charts 1.0.0` asks for it."]);
+        let notes = [
+            "Either the author has changed this version since, or somebody has changed `mosaic.lock`. Find out which.",
+            "The commit in `mosaic.lock` is used. Remove its entry there only if you want the other one.",
+            // There are no names in the lock, and a stranger has chosen the one in the message.
+            &format!("`charts 1.0.0` asks for it, from `{base}`."),
+        ];
+        assert_eq!(found.diagnostics[0].notes, notes);
     }
     // In large letters, it is the same commit, which `git` finds as well.
     let large = lock.replace(&right, &right.to_uppercase());

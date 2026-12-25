@@ -567,7 +567,7 @@ impl Finding<'_> {
             }
         };
         if let (Some(locked), Some(moved)) = (locked, &files.moved) {
-            let warning = describe_move(moved, asked, wanted.1, &locked.commit);
+            let warning = describe_move(moved, asked, locked);
             self.out.diagnostics.push(warning);
         }
         let name = format!("{} {}", asked.name, wanted.1);
@@ -922,43 +922,62 @@ fn describe(
             place.display()
         )),
     };
-    if let Some(by) = &asked.by {
-        result = result.note(format!("{} asks for it.", show(by)));
-    }
+    result.notes.extend(who_asks(asked, locked));
     result
+}
+
+/// Which package of somebody else asks for a version. That one has chosen the name in the message, too, and `mosaic.lock`
+/// has no names. So for an entry there, this also says where it comes from.
+fn who_asks(asked: &Asked, locked: Option<&LockedVersion>) -> Option<String> {
+    let by = show(asked.by.as_ref()?);
+    Some(match locked {
+        Some(LockedVersion { git, .. }) => {
+            let address = brief(&without_password(git));
+            format!("{by} asks for it, from `{address}`.")
+        }
+        None => format!("{by} asks for it."),
+    })
 }
 
 /// What to do when the tag of a version isn't at the commit in the lock. The build goes on with that commit, so this is no
 /// error, but either somebody has changed a version that others use, or a line in the lock that nobody reads.
-fn describe_move(moved: &Moved, asked: &Asked, version: Version, locked: &str) -> Diagnostic {
-    let name = &brief(&asked.name);
-    let start =
-        |commit: &str| format!("`mosaic.lock` has the commit {commit} for `{name}` {version}, but");
-    let message = match moved {
-        Moved::To(commit) => {
-            // Whoever makes commits can make two that begin with the same digits.
-            let mut digits = locked.chars().zip(commit.chars());
+fn describe_move(moved: &Moved, asked: &Asked, locked: &LockedVersion) -> Diagnostic {
+    let LockedVersion {
+        commit, version, ..
+    } = locked;
+    // Whoever makes commits can make two that begin with the same digits.
+    let len = match moved {
+        Moved::To(other) => {
+            let mut digits = commit.chars().zip(other.chars());
             let same = digits.position(|(a, b)| !a.eq_ignore_ascii_case(&b));
-            let len = same.map_or(usize::MAX, |same| (same + 1).max(12));
-            let short = |commit: &str| commit.get(..len).unwrap_or(commit).to_owned();
-            format!(
-                "{} its tag names {}: find out why, and remove the entry only if you want that one",
-                start(&short(locked)),
-                short(commit)
-            )
+            same.map_or(usize::MAX, |same| (same + 1).max(12))
         }
-        Moved::Gone => {
-            let commit = locked.get(..12).unwrap_or(locked);
-            format!(
-                "{} the repository has no tag for this version: find out why, and use another version if this one was withdrawn",
-                start(commit)
-            )
-        }
+        Moved::Gone => 12,
     };
-    let mut warning = Diagnostic::warning(MOVED, asked.span, message);
-    if let Some(by) = &asked.by {
-        warning = warning.note(format!("{} asks for it.", show(by)));
-    }
+    let short = |commit: &str| commit.get(..len).unwrap_or(commit).to_owned();
+    let (but, why, what) = match moved {
+        Moved::To(other) => (
+            format!("the tag of this version names {}", short(other)),
+            "Either the author has changed this version since",
+            "Remove its entry there only if you want the other one.",
+        ),
+        Moved::Gone => (
+            "the repository has no tag for this version".to_owned(),
+            "Either the author has withdrawn this version",
+            "If the version was withdrawn, use another one.",
+        ),
+    };
+    let message = format!(
+        "`mosaic.lock` has the commit {} for `{}` {version}, but {but}",
+        short(commit),
+        brief(&asked.name)
+    );
+    let mut warning = Diagnostic::warning(MOVED, asked.span, message)
+        .note(format!(
+            "{why}, or somebody has changed `mosaic.lock`. Find out which."
+        ))
+        .note(format!("The commit in `mosaic.lock` is used. {what}"));
+    warning.notes.extend(who_asks(asked, Some(locked)));
     warning
 }
 
