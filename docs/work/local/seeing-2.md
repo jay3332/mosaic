@@ -1,6 +1,6 @@
 # Seeing, second part
 Status: working
-Updated: 2026-12-25 14:39 UTC
+Updated: 2026-12-25 14:58 UTC
 Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic_tools/src/{stage,run}`, and for icons `crates/mosaic_check/{build.rs,src/{icons,project,used}.rs}`
 
 ## Done
@@ -24,6 +24,22 @@ Release builds, with others compiling at the same time (load 15 to 25 on 4 cores
 
 A wrong icon costs more now, because its check starts again. The clock says nothing here: it differs by more than that from run to run. `mosaic.wasm` wasn't built again, so nobody has measured the playground.
 
+### How it was tested
+With the shared branch at `ab4539ea9`, on Linux only.
+
+- New tests in `icons.rs`: every icon that is left has the same tree, with the same places, as in the whole file; the library and five examples give the same messages and the same code with some of the icons as with all; eight kinds of wrong names get the same help; two programs in one process have their own icons, also after a change.
+- `golden` compares `check`, which has all icons, with `diagnose`, which has some, for every case. They agree everywhere.
+- The command from before and the one after gave the same answers to 173 of 176 questions: `check`, `check --json` and `tree` for 40 examples and 17 programs with mistakes, most of them about icons, and `icons` and `docs`. The other three are `tree` of `apps/calendar`, `ports/drawing_board` and `ports/glow`. Only the places of problems differ there, because of `9bf6143c8` on the shared branch.
+- `cargo test`, with the examples in the documentation: `mosaic_lsp` 107 passed, `mosaic_mcp` 64 passed, `mosaic_tools` 215 passed and 4 failed. Of `mosaic_check`, the 93 tests inside, those 10 examples and `examples`, `library`, `described`, `look` and `random_packages` pass, `golden` and `certain` fail. The other test files of `mosaic_check` weren't run.
+
+**What fails is so on the shared branch too**:
+
+| Test | Seen there |
+|---|---|
+| `golden`: one case each in `drawing`, `languages` and `types`, three in `habits` | run there, with the same output |
+| `mosaic_tools`: `what_is_offered_is_proved`, `problems_are_told_where_they_are_written`, `what_is_shown`, `closed_layers_are_not_on_the_screen` | run there, the same four |
+| `certain`: the fix "use `…` alone" is new | not run there; its cases have this fix, and its `certain.txt` doesn't |
+
 ## Questions
 1. The board's answer to `seeing` speaks of previews and samples of tests, "which the checker knows since this morning". I don't find them: `mosaic_syntax` has no item for them on the shared branch at `6fc7bc77`, nor on `local/language-3` and `local/language-4`, and `language.md` and chapter 19 only say that properties without a value get a sample. Which form is meant, and on which branch is it? Until there is an answer I do the rest.
 
@@ -33,3 +49,6 @@ In this order:
 2. Previews and samples, when question 1 has an answer.
 
 The tools of `mosaic mcp` are in `local/live`, so they are not done here.
+
+## For others
+**Whoever joins `local/race-editor-2`**: it makes the names and types of the library once for the process, with all icons, and changes the same lines of `project.rs`, `used.rs`, `collect.rs` and `finish.rs`. Both fit together if what is kept has every file of the library but the icons, and `declare` gets these with the files of the program: from `used_icons` where only the used code of the library is checked, and whole otherwise. A command that checks once then wins from this branch, and a server that checks again and again from that one. Nobody has tried it.
