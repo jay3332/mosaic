@@ -14,7 +14,10 @@ export service clock {
   intrinsic func now() -> Instant
   /// Continues after `time` has passed.
   async intrinsic func sleep(time: Duration)
-  /// Continues at the next frame, and gives the time since the last one.
+  /// Continues at the moment `moment`, or at once when it has passed. For a beat that doesn't come later each time:
+  /// `next = next.plus(1s)`, then `await clock.until(next)`.
+  async func until(moment: Instant) { await sleep(moment.since(now())) }
+  /// Continues at the next frame, and gives the time from the call to that frame.
   async intrinsic func frame() -> Duration
   /// How far this place's clocks are from UTC at a moment.
   intrinsic func utc_offset(at: Instant) -> Duration
@@ -93,6 +96,13 @@ export enum FileError {
   case not_found
   case denied
   case failed(message: string)
+
+  /// For people.
+  computed message: string = match self {
+    case not_found => "The file doesn't exist"
+    case denied => "The file can't be used without permission"
+    case failed(m) => m
+  }
 }
 
 /// Files. On the web these live in the browser's private storage for the site.
