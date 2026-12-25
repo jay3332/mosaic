@@ -67,9 +67,11 @@ impl Wide {
         ])
     }
 
-    fn is_mirrored(&self) -> bool {
+    /// Whether what was the outer side is the inner one. Nothing if it is flat, so that rounding decides that.
+    fn is_mirrored(&self) -> Option<bool> {
         let [x, y, z, _] = self.0;
-        dot(cross(x, y), z) < 0.0
+        let volume = dot(cross(x, y), z);
+        (volume.abs() > 1e-4 * length(x) * length(y) * length(z)).then_some(volume < 0.0)
     }
 }
 
@@ -137,7 +139,10 @@ impl Scene {
                             .iter()
                             .map(|t| t.map(|i| own.point(wide(vertices[i as usize].at))))
                             .collect(),
-                        mirrored: own.is_mirrored(),
+                        // Painters decide it like this.
+                        mirrored: own
+                            .is_mirrored()
+                            .unwrap_or_else(|| item.matrix(copy, toward).determinant() < 0.0),
                     });
                 }
             }
@@ -219,8 +224,30 @@ fn largest(all: &[One], from: Vec3) -> f64 {
     corners.fold(length(wide(from)), |m, &c| m.max(length(c)))
 }
 
+/// What isn't as it should be.
+#[derive(Default)]
+struct Wrong(Vec<String>);
+
+impl Wrong {
+    fn add<T: Default>(&mut self, seed: u64, result: Result<T, String>) -> T {
+        result.unwrap_or_else(|what| {
+            self.0.push(format!("{seed}: {what}"));
+            T::default()
+        })
+    }
+}
+
+impl Drop for Wrong {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let some = &self.0[..self.0.len().min(12)];
+            assert!(some.is_empty(), "{} are wrong: {some:#?}", self.0.len());
+        }
+    }
+}
+
 /// Compares a hit with every triangle. Says whether something is met for sure.
-fn check_hit(scene: &mut Scene, ray: &Ray, out: Option<Id>) -> bool {
+fn check_hit(scene: &mut Scene, ray: &Ray, out: Option<Id>) -> Result<bool, String> {
     let counts = |id: Id| Some(id) != out;
     let hit = scene.hit_where(ray, &counts);
     let to = ray.to.normalized();
@@ -228,7 +255,7 @@ fn check_hit(scene: &mut Scene, ray: &Ray, out: Option<Id>) -> bool {
     let off = largest(&all, ray.from) * 2e-6;
     // The farthest that the first one can be, and the nearest.
     let (mut sure, mut maybe) = (f64::INFINITY, f64::INFINITY);
-    let mut is_right = false;
+    let (mut is_right, mut first) = (false, None);
     for one in all.iter().filter(|one| !one.item.is_passed()) {
         for (t, &corners) in one.corners.iter().enumerate() {
             let found = crossing(wide(ray.from), wide(to), corners, one.mirrored, off);
@@ -237,8 +264,9 @@ fn check_hit(scene: &mut Scene, ray: &Ray, out: Option<Id>) -> bool {
                 continue;
             }
             let there = one.is_there(t, c.shares);
-            if c.sure && there.0 {
-                sure = sure.min(c.at + c.slack);
+            if c.sure && there.0 && c.at + c.slack < sure {
+                sure = c.at + c.slack;
+                first = Some((one, t));
             }
             if there.1 {
                 maybe = maybe.min(c.at - c.slack);
@@ -254,24 +282,26 @@ fn check_hit(scene: &mut Scene, ray: &Ray, out: Option<Id>) -> bool {
             }
         }
     }
-    match hit {
-        Some(h) => {
-            let distance = f64::from(h.distance);
-            let slack = off + distance * 1e-6;
-            assert!(is_right, "not there: {h:?} for {ray:?}");
-            assert!(distance >= maybe - slack, "too near: {h:?}, {maybe}");
-            assert!(distance <= sure + slack, "too far: {h:?}, {sure}");
-            assert!((h.normal.length() - 1.0).abs() < 1e-4, "{h:?}");
-            assert!((h.at - ray.from - to * h.distance).length() <= off as f32);
-        }
-        None => assert!(sure == f64::INFINITY, "nothing for {ray:?}, but {sure}"),
-    }
-    sure < f64::INFINITY
+    let what = |what: &str| {
+        let first = first.map(|(one, t)| (one.item.object, one.copy, t, one.item.material.cover));
+        format!("{what}: {hit:?} for {ray:?}, but it is from {maybe} to {sure}, {first:?}")
+    };
+    let slack = off + hit.map_or(0.0, |h| f64::from(h.distance)) * 1e-6;
+    let wrong = match hit {
+        None if sure < f64::INFINITY => "nothing",
+        Some(_) if !is_right => "not there",
+        Some(h) if f64::from(h.distance) < maybe - slack => "too near",
+        Some(h) if f64::from(h.distance) > sure + slack => "too far",
+        Some(h) if (h.normal.length() - 1.0).abs() > 1e-4 => "not a normal",
+        Some(h) if (h.at - ray.from - to * h.distance).length() > off as f32 => "elsewhere",
+        _ => return Ok(sure < f64::INFINITY),
+    };
+    Err(what(wrong))
 }
 
 #[test]
 fn hits_are_what_every_triangle_says() {
-    let (mut met, mut missed) = (0, 0);
+    let (mut met, mut missed, mut wrong) = (0, 0, Wrong::default());
     for seed in 0..300 {
         let (mut scene, view) = random::scene(seed);
         let ids = scene.ids();
@@ -284,7 +314,7 @@ fn hits_are_what_every_triangle_says() {
             };
             let ray = view.ray(next(view.width as f32), next(view.height as f32));
             let out = (i % 3 == 0).then(|| ids[next(ids.len() as f32) as usize]);
-            let is_met = check_hit(&mut scene, &ray, out);
+            let is_met = wrong.add(seed, check_hit(&mut scene, &ray, out));
             (met, missed) = (met + u32::from(is_met), missed + u32::from(!is_met));
         }
     }
@@ -296,7 +326,7 @@ fn hits_are_what_every_triangle_says() {
 #[test]
 fn hits_of_what_moves() {
     let view = View::new(40, 30, Camera::looking(vec3(0.5, 1.5, 5.0), Vec3::ZERO));
-    let mut met = 0;
+    let (mut met, mut wrong) = (0, Wrong::default());
     for seed in 0..20 {
         let model = random::cloth(seed);
         let mut scene = Scene::new();
@@ -311,9 +341,9 @@ fn hits_of_what_moves() {
             for i in 0..20 * 15 {
                 let (x, y) = ((i % 20) as f32 + 0.5, (i / 20) as f32 + 0.5);
                 let ray = view.ray(x * 2.0, y * 2.0);
-                met += u32::from(check_hit(&mut scene, &ray, None));
+                met += u32::from(wrong.add(seed, check_hit(&mut scene, &ray, None)));
             }
-            check_boxes(&mut scene, &view);
+            wrong.add(seed, check_boxes(&mut scene, &view));
         }
     }
     println!("{met} rays met something");
@@ -384,7 +414,7 @@ fn both(a: Option<[f64; 4]>, b: Option<[f64; 4]>) -> Option<[f64; 4]> {
 }
 
 /// Compares the box around each thing in the world, and in the picture, with all corners. Says how many are in the picture.
-fn check_boxes(scene: &mut Scene, view: &View) -> u32 {
+fn check_boxes(scene: &mut Scene, view: &View) -> Result<u32, String> {
     let mut seen = 0;
     let toward = view.camera.place.turn.normalized();
     let ids = scene.ids();
@@ -403,7 +433,9 @@ fn check_boxes(scene: &mut Scene, view: &View) -> u32 {
                     let least = wide(bounds.min).map(|v| v - off);
                     let most = wide(bounds.max).map(|v| v + off);
                     let inside = (0..3).all(|i| c[i] >= least[i] && c[i] <= most[i]);
-                    assert!(inside, "{c:?} isn't in {bounds:?}");
+                    if !inside {
+                        return Err(format!("{c:?} isn't in {bounds:?} of {id:?}"));
+                    }
                 }
                 // Towards the viewer, from the first corner.
                 let to = if view.is_wide() {
@@ -426,35 +458,28 @@ fn check_boxes(scene: &mut Scene, view: &View) -> u32 {
         // How many pixels numbers may be off, for things as large as these random ones are.
         let off = 0.02 + off * 1e2 / f64::from(scene.bounds().size().largest().max(1e-30));
         let area = area.map(|r: Rect| [r.left, r.top, r.right, r.bottom].map(f64::from));
-        if let Some(s) = sure {
-            let a = area.unwrap_or_else(|| panic!("nothing, but {s:?}"));
-            let holds = a[0] <= s[0] + off
-                && a[1] <= s[1] + off
-                && a[2] >= s[2] - off
-                && a[3] >= s[3] - off;
-            assert!(holds, "too small: {a:?}, but {s:?}, {off}");
-            seen += 1;
+        // Whether the first box is around the second one, or nearly.
+        let holds = |a: [f64; 4], b: [f64; 4]| {
+            a[0] <= b[0] + off && a[1] <= b[1] + off && a[2] >= b[2] - off && a[3] >= b[3] - off
+        };
+        if sure.is_some_and(|s| !area.is_some_and(|a| holds(a, s))) {
+            return Err(format!("too small: {area:?} of {id:?}, but {sure:?}"));
         }
-        if let Some(a) = area {
-            let m = maybe.unwrap_or_else(|| panic!("nothing is in {a:?}"));
-            let holds = a[0] >= m[0] - off
-                && a[1] >= m[1] - off
-                && a[2] <= m[2] + off
-                && a[3] <= m[3] + off;
-            assert!(holds, "too large: {a:?}, but {m:?}, {off}");
+        if area.is_some_and(|a| !maybe.is_some_and(|m| holds(m, a))) {
+            return Err(format!("too large: {area:?} of {id:?}, but {maybe:?}"));
         }
+        seen += u32::from(sure.is_some());
     }
-    seen
+    Ok(seen)
 }
 
 #[test]
 fn boxes_are_what_every_corner_says() {
-    let seen: u32 = (0..400)
-        .map(|seed| {
-            let (mut scene, view) = random::scene(seed);
-            check_boxes(&mut scene, &view)
-        })
-        .sum();
+    let (mut seen, mut wrong) = (0, Wrong::default());
+    for seed in 0..400 {
+        let (mut scene, view) = random::scene(seed);
+        seen += wrong.add(seed, check_boxes(&mut scene, &view));
+    }
     println!("{seen} things were in a picture");
     assert!(seen > 1000, "{seen}");
 }
@@ -462,8 +487,7 @@ fn boxes_are_what_every_corner_says() {
 /// No pixel of a thing is beside its box.
 #[test]
 fn boxes_hold_every_pixel() {
-    let mut painter = Painter::new();
-    let mut count = 0;
+    let (mut painter, mut count) = (Painter::new(), 0);
     for seed in 0..150 {
         let (scene, mut view) = random::scene(seed);
         view.background = Background::Clear;
@@ -581,6 +605,7 @@ fn is_seen(scene: &Scene, at: Vec3, view: &View) -> Option<bool> {
 #[test]
 fn seen_places_are_what_every_triangle_says() {
     let (mut seen, mut hidden, mut unsure) = (0, 0, 0);
+    let mut wrong = Wrong::default();
     for seed in 0..300 {
         let (mut scene, view) = random::scene(seed);
         scene.update();
@@ -603,7 +628,12 @@ fn seen_places_are_what_every_triangle_says() {
                 unsure += 1;
                 continue;
             };
-            assert_eq!(scene.is_seen(at, &view), right, "{seed}: {at:?}");
+            if scene.is_seen(at, &view) != right {
+                wrong.add(
+                    seed,
+                    Err::<(), _>(format!("{at:?} is seen: {right}, for {i}")),
+                );
+            }
             if right { seen += 1 } else { hidden += 1 }
         }
     }

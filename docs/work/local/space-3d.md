@@ -1,11 +1,11 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 11:41 UTC
+Updated: 2026-12-25 12:08 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
 
-**`local/nvidia` is taken in** up to `74892b6a` (merges `9022141d` and `ae245139`): it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too. Four places in `mosaic_3d` were changed on both sides: how glass is mixed (it now also fades), which things are painted once for each side, rays that meet flat things (here is one way for hits and for pins), and the helpers of `tests/same.rs` (they are in `tests/ways` now).
+**`local/nvidia` is taken in** up to `490fa1e2` (merges `9022141d`, `ae245139` and `9b49d710`): it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too. Four places in `mosaic_3d` were changed on both sides: how glass is mixed (it now also fades), which things are painted once for each side, rays that meet flat things (here is one way for hits and for pins), and the helpers of `tests/same.rs` (they are in `tests/ways` now).
 
 ## Done
 What there is now, by the numbers of the list:
@@ -25,7 +25,11 @@ What there is now, by the numbers of the list:
 **What changed for those who use it already:** `Mesh::disc` has a second number, the radius of the hole (0 for none). `Camera::matrix`, `centered` and `projection` are gone; they weren't public. `Hit`s don't depend on opacity any more: what is nearly invisible is met too, as the design says.
 
 ## How it was tested
-`cargo test --profile quick -p mosaic_3d` on the NVIDIA card, at 11:36 UTC: 98 tests passed, among them 40 random scenes that both painters paint alike, with groups in groups that are partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes and boxes in larger pictures. **Five tests failed**, all of them new. What they found, corrected since then but not run again:
+`cargo test --profile quick -p mosaic_3d --no-fail-fast` on the NVIDIA card, at 12:05 UTC, with `cargo fmt --check` and clippy quiet: 107 tests passed, among them 40 random scenes that both painters paint alike, with groups in groups that are partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes and boxes in larger pictures. **Three failed**, all of them new: `hits_are_what_every_triangle_says`, `boxes_are_what_every_corner_says` and `seen_places_are_what_every_triangle_says`, which compare with a slow search over all triangles.
+
+The pictures of `tests/looks.rs` were looked at, in both painters: nothing of the inside shows through what is partly there, and with few corners everything looks like with many.
+
+What the new tests found, all corrected:
 
 - **The box of many things that face the viewer was too small**, if their mesh isn't around its middle or if they are stretched. So rays missed them. It was so before the nine points, too.
 - On cards, something that shows only shadows and ignores light was painted with its color.
@@ -33,12 +37,6 @@ What there is now, by the numbers of the list:
 - Two tests expected too much: the same byte from both painters, and a tenth of the triangles where a quarter is right.
 
 ## To go on
-Written, but not compiled when this was pushed, because of a long queue for builds:
+Written since 12:05 UTC, but not compiled yet, because of a long queue for builds: something turned in something flat is only flat up to rounding, and then the way back into the mesh isn't exact enough for rays. This is probably why the three tests fail: `Matrix::inverse` gives nothing now if something is as flat as that, and rays look at its triangles in the world. The slow search says now for which scenes it fails.
 
-- the second merge;
-- `src/scene/slow.rs`: a slow search over all triangles with 64 bits, to compare hits, boxes and seen places with;
-- `tests/looks.rs`: what pictures have to show, in both painters;
-- tests that stop a picture at 25 moments and a stranger's model that would take half a minute, that paint a copy in another thread, and that compare shadows with rays for open shapes;
-- cloth that moves in the random scenes, `Hit::within`, and `speed find` for how long it takes to find things.
-
-Then: the numbers before and after, the README, clippy.
+Then: the numbers before and after, and the README.

@@ -579,6 +579,7 @@ impl Scene {
         let all = self.visible(None);
         all.flat_map(|(_, o)| o.items.iter().map(|item| (item, o.fade)))
     }
+
     /// All lights, with their matrices. Needs `update` before.
     pub(crate) fn lights(&self) -> impl Iterator<Item = (Light, Matrix)> {
         self.visible(None).flat_map(|(_, o)| {
@@ -960,7 +961,7 @@ impl Item {
 }
 
 /// A ray and a mesh in the same space, which is that of the mesh. If that is flat in the world, there is no way back, and it is
-/// the world, but with the origin of the mesh.
+/// the world, but with the origin of the mesh, and mirrored if the mesh is, so that its outer sides are the outer ones there.
 struct Near<'a> {
     item: &'a Item,
     ray: Ray,
@@ -969,13 +970,27 @@ struct Near<'a> {
 
 impl<'a> Near<'a> {
     fn new(item: &'a Item, world: &Matrix, ray: &Ray) -> Self {
-        let own = ray.within(world);
+        if let Some(ray) = ray.within(world) {
+            return Self {
+                item,
+                ray,
+                flat: None,
+            };
+        }
+        // Painters go by the same sign, also where only rounding decides it.
+        let side = if world.determinant() < 0.0 { -1.0 } else { 1.0 };
+        let own = |v: Vec3| v * vec3(side, 1.0, 1.0);
         Self {
             item,
-            flat: own.is_none().then_some(*world),
-            ray: own.unwrap_or(Ray {
-                from: ray.from - world.at,
-                to: ray.to,
+            ray: Ray {
+                from: own(ray.from - world.at),
+                to: own(ray.to),
+            },
+            flat: Some(Matrix {
+                x: own(world.x),
+                y: own(world.y),
+                z: own(world.z),
+                at: Vec3::ZERO,
             }),
         }
     }
