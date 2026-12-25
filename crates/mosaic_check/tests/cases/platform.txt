@@ -182,12 +182,12 @@ layout Lanes(gap: px) {
 
 app Dots {
   targets { linux }
-  window Main { Lanes(gap: 4px) { Dot(size: 4px) } }
+  window Main { Lanes(gap: raw 4px) { Dot(size: 4px) } }
 }
->> layout.function 5:6 `Dot`: `Dot` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
->>   fix (certain): call `point` so: 6:8 `point` -> `paint`
->> layout.function 9:8 `Lanes`: `Lanes` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
->>   fix (certain): call `place` so: 10:8 `place` -> `arrange`
+>> layout.function 6:6 `Dot`: `Dot` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (certain): call `point` so: 7:8 `point` -> `paint`
+>> layout.function 10:8 `Lanes`: `Lanes` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
+>>   fix (certain): call `place` so: 11:8 `place` -> `arrange`
 
 ## functions for other targets
 
