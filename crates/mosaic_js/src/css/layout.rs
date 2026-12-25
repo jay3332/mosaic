@@ -6,7 +6,7 @@ use super::form::{Form, has_plain_height};
 use super::length::Length;
 use super::rules::{BORDER_WIDTHS, Classes};
 use super::slot::{Format, Part, Test};
-use super::state::{Columns, Inside, Size, State, Val, plain};
+use super::state::{Columns, Inside, Size, State, plain};
 
 type C = Classes;
 
@@ -668,12 +668,14 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
         look.set("--ay", y);
     }
     let span = |prop| state.text(prop, Format::Count).filter(|n| n != "1");
+    let parent = state.place.parent;
     if state.is_across_all() {
-        look.add(C::SPAN);
-        look.set("--col", "1/-1");
+        if parent.columns != 1 {
+            look.add(C::SPAN);
+            look.set("--col", "1/-1");
+        }
     } else if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {
         look.add(C::SPAN);
-        let parent = state.place.parent;
         if parent.has(C::GRID) && parent.columns == 0 && !parent.has(C::FIT) {
             // Only the grid knows how many columns it has.
             look.set("grid-column", format!("span min({span},var(--n))"));
@@ -878,11 +880,6 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
                 Columns::Unknown => {
                     let count = state.part(PropId::Columns, Part::Whole, Format::ColumnCount);
                     look.set("--n", count.unwrap_or_default());
-                    if matches!(state.get(PropId::Columns), Some(Val::Token(_))) {
-                        // Those of one theme can be as many as fit, and those of another not.
-                        let gap = state.text(PropId::Gap, Format::Px);
-                        look.set("--cg", gap.filter(|gap| gap != "0").unwrap_or("0px".into()));
-                    }
                 }
             }
         }

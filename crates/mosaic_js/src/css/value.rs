@@ -152,20 +152,12 @@ fn listed(e: &Expr) -> Option<&[Expr]> {
     }
 }
 
-/// `Tracks` as `grid-template-columns`, and the number of columns. That is 1 for as many as fit, and the distance between them is in `--cg`.
+/// `Tracks` as `grid-template-columns`, and the number of columns. For as many as fit it is [`as_many`].
 pub(crate) fn columns(e: &Expr) -> (String, u32) {
     match (listed(e), case(e)) {
         (Some([]), _) => columns_of(1),
         (Some(list), _) => (list_of(list), list.len() as u32),
-        (_, Some((case, [least, rest @ ..]))) if case != 0 => {
-            let most = rest.first().and_then(most_columns);
-            let most = most.map(|n| format!("{n}.5"));
-            let least = Length::Px(positive(float(least)));
-            let gap = Length::Text("var(--cg,0px)".into());
-            let text = as_many(&least, most, &gap, case == u32::from(FILL));
-            (text, 1)
-        }
-        (_, Some((_, [count, ..]))) => columns_of(int(count)),
+        (_, Some((0, [count, ..]))) => columns_of(int(count)),
         _ => columns_of(int(e)),
     }
 }
@@ -680,15 +672,17 @@ pub(super) mod tests {
         let count = |n| columns(&variant(0, vec![int(n)]));
         assert_eq!(count(1), ("minmax(0,1fr)".into(), 1));
         assert_eq!(count(3), ("repeat(3,minmax(0,1fr))".into(), 3));
-        let fit = |case, most| columns(&variant(case, vec![float(240.0), int(most)])).0;
-        assert_eq!(fit(1, 0), "repeat(auto-fill,minmax(min(240px,100%),1fr))");
-        assert_eq!(fit(3, 0), "repeat(auto-fit,minmax(min(240px,100%),1fr))");
-        let gap = "var(--cg,0px)";
+        let gap = Length::Px(8.0);
+        let fit = |most: Option<&str>, fills| {
+            as_many(&Length::Px(240.0), most.map(str::to_string), &gap, fills)
+        };
         assert_eq!(
-            fit(1, 3),
-            format!(
-                "repeat(auto-fill,minmax(max(min(240px,100%),(100% + {gap})/3.5 - {gap}),1fr))"
-            )
+            fit(None, false),
+            "repeat(auto-fill,minmax(min(240px,100%),1fr))"
+        );
+        assert_eq!(
+            fit(Some("3.5"), true),
+            "repeat(auto-fit,minmax(max(min(240px,100%),(100% + 8px)/3.5 - 8px),1fr))"
         );
         let of = |all| variant(2, vec![list(all)]);
         let sizes = of(vec![

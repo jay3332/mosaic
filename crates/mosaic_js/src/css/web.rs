@@ -475,7 +475,7 @@ impl<'a, 'p> Web<'a, 'p> {
                     }
                 }
                 NodeKind::Text => self.form_of_text(node),
-                NodeKind::Grid if self.has_limited_columns(node) => Form::Limited,
+                NodeKind::Grid if self.has_own_columns(node) => Form::Limited,
                 NodeKind::Row | NodeKind::Column | NodeKind::Flow | NodeKind::Grid
                     if self.needs_cut(node) =>
                 {
@@ -494,14 +494,22 @@ impl<'a, 'p> Web<'a, 'p> {
 
     /// Whether the height of a picture or canvas comes from a cell, but isn't just that of the cell.
     fn asks_cell(&self, node: ViewId) -> bool {
-        let around = self.group[&node].iter().filter_map(|v| self.parents.get(v));
-        let has_rows = around.flatten().any(|parent| {
-            self.kind(*parent) == NodeKind::Grid
-                && self.group_can(self.node(*parent), &[PropId::Rows], &|state| {
-                    state.rows().is_some()
-                })
-        });
+        let has_rows = self.in_grid(node, PropId::Rows, &|state| state.rows().is_some());
         self.group_can(node, CELL, &|state| asks_cell(state, has_rows))
+    }
+
+    /// Whether something can be true for a grid around a view, which depends on one of its properties.
+    fn in_grid(
+        &self,
+        node: ViewId,
+        prop: PropId,
+        is_true: &dyn Fn(&State<'_, 'p>) -> bool,
+    ) -> bool {
+        let around = self.group[&node].iter().filter_map(|v| self.parents.get(v));
+        around.flatten().any(|parent| {
+            self.kind(*parent) == NodeKind::Grid
+                && self.group_can(self.node(*parent), &[prop], is_true)
+        })
     }
 
     /// Finds the views in scrolls for both axes whose height follows from their width. Safari finds the height before it makes such a view as wide as its
@@ -569,9 +577,12 @@ impl<'a, 'p> Web<'a, 'p> {
         self.group_can(node, &[PropId::Clip], &|state| state.flag(PropId::Clip))
     }
 
-    /// Whether a grid finds the number of its columns from limits that a browser would look at too early.
-    fn has_limited_columns(&self, node: ViewId) -> bool {
-        let props = [
+    /// Whether the columns of a grid need an element in that of the view. A browser would look at limits of the width too early to find as many as
+    /// fit. And a number of columns that the program knows would hide that of the grid around it, from which some are covered.
+    fn has_own_columns(&self, node: ViewId) -> bool {
+        let number = |state: &State<'_, 'p>| state.columns().map(|(_, number)| number);
+        let is_unknown = |state: &State<'_, 'p>| number(state) == Some(Columns::Unknown);
+        let limits = [
             PropId::Columns,
             PropId::Aspect,
             PropId::MinWidth,
@@ -579,10 +590,11 @@ impl<'a, 'p> Web<'a, 'p> {
             PropId::MinHeight,
             PropId::MaxHeight,
         ];
-        self.group_can(node, &props, &|state| {
-            let columns = state.columns().map(|(_, columns)| columns);
-            columns == Some(Columns::Fit) && has_width_limits(state)
-        })
+        self.group_can(node, &limits, &|state| {
+            number(state) == Some(Columns::Fit) && has_width_limits(state)
+        }) || self.group_can(node, &[PropId::Columns, PropId::ColumnSpan], &|state| {
+            is_unknown(state) && state.is_wide()
+        }) && self.in_grid(node, PropId::Columns, &is_unknown)
     }
 
     /// Whether a container cuts what is in it, and something around it would see how narrow that can be. An element around the container hides that, but it

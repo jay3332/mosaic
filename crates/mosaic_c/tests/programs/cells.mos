@@ -51,16 +51,12 @@ component Cells {
     Cards(columns: .fit(min: if wide { 0px } else { 9000px }, most: 4), count: count)
     Cards(columns: .fill(min: 90px, most: most), across: if wide { .all } else { .count(most) }, count: count)
     Cards(columns: if wide { .fill(min: 90px) } else { [2fr, 60px, .hug] }, across: .all, count: count)
-    Cards(
-      columns: cells.columns,
-      rows: cells.rows,
-      across: cells.across,
-      count: count,
-      theme: if wide { Many } else { Few },
-    )
-    Grid(columns: cells.columns, gap: space.sm, theme: if wide { Many } else { Few }) {
-      Cell(8, column_span: 2)
-      Cell(9)
+    Column(gap: space.md, theme: if wide { Many } else { Few }) {
+      Cards(columns: cells.columns, rows: cells.rows, across: cells.across, count: count)
+      Grid(columns: cells.columns, gap: space.sm) {
+        Cell(8, column_span: 2)
+        Cell(9)
+      }
     }
     Grid(columns: if wide { 3 } else { 4 }, gap: space.sm) {
       Grid(columns: if wide { 1 } else { 2 }, column_span: if wide { 2 } else { 3 }) {
@@ -87,6 +83,23 @@ component Cells {
       }
       Cell(3, align_self: .bottom_end)
       Cell(4, column_span: .all)
+    }
+    Row(gap: space.sm, align: .baseline) {
+      Button(on click => wide = !wide) { "Beside" }
+      Grid(
+        columns: .fit(min: 60px),
+        min_width: 140px,
+        pad: space.md,
+        background: .radial(
+          x: 30%,
+          y: 20%,
+          radius: 100%,
+          stops: [Stop(color.accent_soft, at: 0%), Stop(color.surface, at: 100%)],
+        ),
+      ) {
+        Cell(13)
+        Cell(14)
+      }
     }
   }
 }

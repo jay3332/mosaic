@@ -169,7 +169,7 @@ impl Gen {
             args.push(format!("{side}: {}", self.one_of(SPACES)));
         }
         let name = self.one_of(&[
-            "Row", "Row", "Column", "Column", "Box", "Grid", "Flow", "Scroll",
+            "Row", "Row", "Column", "Column", "Box", "Grid", "Grid", "Flow", "Scroll",
         ]);
         if !matches!(name, "Box" | "Scroll") && self.chance(60) {
             args.push(format!("gap: {}", self.one_of(SPACES)));

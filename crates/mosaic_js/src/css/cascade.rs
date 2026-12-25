@@ -71,9 +71,9 @@ type Values = BTreeMap<String, String>;
 type Layered = Rc<BTreeMap<String, (String, bool)>>;
 
 /// Custom properties that the layout style sheet calculates with. They mean something only for the element itself.
-const HELPERS: [&str; 17] = [
+const HELPERS: [&str; 16] = [
     "--fx", "--fy", "--fl", "--ax", "--ay", "--ratio", "--icon", "--least", "--span", "--col",
-    "--in", "--line", "--nx", "--xx", "--ny", "--xy", "--cg",
+    "--in", "--line", "--nx", "--xx", "--ny", "--xy",
 ];
 
 pub(crate) struct Cascade<'w, 'a, 'p> {

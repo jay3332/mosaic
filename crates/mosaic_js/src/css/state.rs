@@ -322,7 +322,7 @@ impl<'a, 'p> State<'a, 'p> {
     /// The columns of a grid, and how many there are if that is given.
     pub fn columns(&self) -> Option<(String, Columns)> {
         let val = self.get(PropId::Columns)?;
-        if let Some(case) = self.as_many(val) {
+        if let Some(Test::Tag(case)) = self.test(PropId::Columns) {
             return Some((
                 self.columns_that_fit(val, case == value::FILL),
                 Columns::Fit,
@@ -347,28 +347,6 @@ impl<'a, 'p> State<'a, 'p> {
             Val::Slot { .. } => Columns::Unknown,
         };
         Some((text, columns))
-    }
-
-    /// The case of `Tracks`, if it is one with as many columns as fit, in all themes.
-    fn as_many(&self, val: &Val) -> Option<u8> {
-        let of = |e: &Expr| match test(Kinds::Tracks, e) {
-            Some(Test::Tag(case)) => Some(case),
-            _ => None,
-        };
-        match val {
-            Val::Const(constant) => of(constant.expr()),
-            Val::Token(id) => {
-                let values = self.read.themes.values(*id);
-                let mut cases = values.iter().map(of);
-                let first = cases.next()?;
-                first.filter(|_| cases.all(|case| case == first))
-            }
-            Val::Slot {
-                test: Some(Test::Tag(case)),
-                ..
-            } => Some(*case),
-            Val::Slot { .. } => None,
-        }
     }
 
     /// As many equal columns as fit. `fills` leaves out those in which nothing stands.
