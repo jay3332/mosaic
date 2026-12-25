@@ -99,12 +99,18 @@ export theme Promise: Site {
   look { dark = true  keyword_weight = 700 }
   color {
     surface = color.indigo
+    // What is chosen or below the pointer, with white words on it too.
+    surface_raised = #4b4dcf
     text = #ffffff
     text_body = #ffffff
     text_muted = #ffffff
     text_accent = #ffffff
     text_string = #ffffff
     text_number = #ffffff
+    text_wrong = #ffffff
+    text_danger = #ffffff
+    text_success = #ffffff
+    text_warning = #ffffff
   }
 }
 

@@ -29,7 +29,7 @@ pub(crate) struct AppThemes {
 }
 
 /// A theme that the program uses, with where it says so.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Clone, Copy)]
 pub(super) struct UsedTheme {
     pub id: ThemeId,
     /// Its name in an expression, or the app.

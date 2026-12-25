@@ -436,7 +436,7 @@ component SaveBar {
 ```
 
 - **Tokens.** A theme holds groups of typed tokens, used as `color.accent`. Themes extend another theme, or the standard `Base` theme, so every
-  standard token always has a value. A token an app adds must have a value in every theme the app uses.
+  standard token always has a value. A theme that adds a token gives its value for every theme of another package. Among the themes of one package, each that the app uses must have a value for it, and an `app` without a `theme` can't use such a token.
 - `use StudioButton for Button` in a theme gives every button that template. Tokens stand in groups, and groups don't nest.
 - **Tokens from tokens.** A token's value may use other tokens, in any order but not in circles, and the theme's own `func`s, which are private to it and to themes that extend it. Replacing a token changes everything made from
   it, including inherited tokens: `theme Orchard { look { hue = 140.0 } }` recolors the whole of `Base`. The first theme to declare a token gives its type (`hue: float = 260.0`, or from the value).
