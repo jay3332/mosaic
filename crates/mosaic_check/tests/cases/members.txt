@@ -199,6 +199,36 @@ func g() -> int {
 >>   16:10 `add`: this would change it
 >>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
 
+## mutating functions of one name
+extend<T> List<T> {
+  mutating func cut(at: int) { self = slice(0, at) }
+}
+extend<T> List<T> {
+  mutating func cut(from: int, to: int) { self = slice(from, to) }
+}
+extend<T> List<T> {
+  func cut(from: int, to: int, step: int) -> int = to - from + step
+}
+func a() -> int {
+  var xs = [1, 2, 3]
+  xs.cut(at: 2)
+  xs.cut(from: 0, to: 1)
+  return xs.count + xs.cut(1, 2, 3)
+}
+func b(xs: List<int>) {
+  xs.cut(from: 0, to: 1)
+}
+func c() {
+  var xs = [1]
+  let f: (int) -> void = xs.cut
+}
+>> assign.mutating 17:3 `xs`: `xs` is a parameter, so it can't be changed by `cut`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = xs`
+>> warning name.unused 21:7 `f`: nothing uses the name `f`
+>>   fix (certain): use `_` where a value isn't needed: 21:7 `f` -> `_`
+>> name.not_a_value 21:26 `xs.cut`: `cut` changes the value it is called on, so it can only be called
+>>   note: a lambda can call it: `() => xs.cut(…)`
+
 ## self in a static function
 struct Counter { count: int }
 extend Counter {

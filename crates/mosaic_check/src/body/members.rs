@@ -35,6 +35,9 @@ pub(super) enum Target<'a> {
     Several {
         funcs: Vec<(FuncId, Vec<Option<TyId>>)>,
         this: Option<Box<Expr>>,
+        /// What it is called on, and which of the functions change that.
+        object: Option<Object<'a>>,
+        mutating: Vec<FuncId>,
     },
     Mutating {
         func: FuncId,
@@ -397,7 +400,7 @@ impl<'a> Body<'_, 'a> {
         name: Ident,
     ) -> Target<'a> {
         if found.len() > 1 {
-            return self.several(Some(value), &found, name);
+            return self.several(Some((value, object)), &found, name);
         }
         let Some(one) = found.into_iter().next() else {
             return Target::Error;
@@ -484,7 +487,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Several functions with the same name.
-    fn several(&mut self, value: Option<Expr>, found: &[Candidate], name: Ident) -> Target<'a> {
+    fn several(
+        &mut self,
+        value: Option<(Expr, Object<'a>)>,
+        found: &[Candidate],
+        name: Ident,
+    ) -> Target<'a> {
         let is_function = |candidate: &Candidate| match candidate {
             Candidate::Member { id, .. } => matches!(
                 self.c.members[*id].kind,
@@ -497,12 +505,17 @@ impl<'a> Body<'_, 'a> {
             return Target::Error;
         }
         let mut funcs = Vec::new();
+        let mut mutating = Vec::new();
         let mut on = None;
         let mut traits = Vec::new();
         for candidate in found {
             match candidate {
                 Candidate::Member { id, args, on: ty } => {
-                    if let Some(func) = self.c.members[*id].kind.func() {
+                    let kind = self.c.members[*id].kind;
+                    if let MemberKind::Mutating(func) = kind {
+                        mutating.push(func);
+                    }
+                    if let Some(func) = kind.func() {
                         funcs.push((func, args.clone()));
                         on = Some(*ty);
                     }
@@ -528,11 +541,17 @@ impl<'a> Body<'_, 'a> {
             );
             return Target::Error;
         }
+        let (value, object) = value.unzip();
         let this = match (value, on) {
             (Some(value), Some(on)) => Some(Box::new(self.up_to(value, on))),
             (value, _) => value.map(Box::new),
         };
-        Target::Several { funcs, this }
+        Target::Several {
+            funcs,
+            this,
+            object,
+            mutating,
+        }
     }
 
     /// `Type.name`
