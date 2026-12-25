@@ -7,6 +7,7 @@ Look comes from the theme through tokens. `mosaic docs tokens` says what each is
 | `color` | `surface surface_raised surface_sunken`, `text text_muted text_accent text_danger text_success text_warning`, `line line_strong fill track`, `accent on_accent accent_strong accent_soft on_accent_soft`, the same for `danger`, and without `_strong` for `success` and `warning`, `chosen on_chosen`, `hover press focus focus_edge selection scrim`, `data_1` … `data_6` |
 | `space` | `xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · group 48 · section 96`, and `row 12` above and below what is in a row |
 | `font` | `caption small body label lead subheading heading title display code`, each with `.bold .semibold .medium .numeric` |
+| `code` | `word name type text number comment sign plain`, the colors of programs in `Code(…, language: "swift")` |
 | `radius` | `xs sm md lg xl full` |
 | `shadow` | `sm md lg`, and `focus`, a ring drawn inside |
 | `motion` | `quick settle enter exit page` |
@@ -98,5 +99,5 @@ component Notice {
 A `draw` paints what views can't show, and is used like a component: `Ring(part: 40%, size: 48px, label: "Uploading")`. `mosaic docs draw` has it in full, and `mosaic docs Canvas` lists what it can paint.
 
 - Shapes that should touch need whole pixels, `let left = (size.width / 10.0 * i).rounded()`, or a line shows between them.
-- `font.body.measure("Total", width: 200px)` says how wide and high a `Text` would be, and in how many lines, before it is there. `canvas.measure` does it inside of a `draw`.
+- `font.body.measure("Total", width: 200px)` says how wide and high a `Text` would be, and in how many lines, before it is there. `canvas.measure` does it inside of a `draw`. `font.body.longest_word(name)` is the width at which no word is broken: `min_width: min(font.body.longest_word(name), 160px)`.
 - Text isn't exactly twice as wide at twice the size: measure and paint it at one size, and scale.

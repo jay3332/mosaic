@@ -461,6 +461,17 @@ test "in a second" {
 "#,
     ),
     error(
+        "text.unmeasured",
+        "Nothing here knows how large a text is",
+        "How large a text is depends on its font, and in JavaScript only a browser can measure with it. A program without a page, such as one that `node` runs, has none. Call `measure` where something is shown: in a view, in a handler, or in a `computed`. A `test` can call it everywhere, because `mosaic test` has its own fonts.",
+        r#"
+func main() { print("${Font().measure("Total").width}") }
+"#,
+        r#"
+component App { Text("${Font().measure("Total").width}") }
+"#,
+    ),
+    error(
         "turn.endless",
         "The program never comes to rest",
         "A change starts something that makes the next change, and so on. After 100 rounds the program stops instead of standing still. Usually a `watch` changes what it watches, or two of them change what the other one watches. What follows from something else is a `computed`, which needs no `watch`. Or change it only if it isn't right yet. A handler for `resize` that changes the size of its own view does the same.",

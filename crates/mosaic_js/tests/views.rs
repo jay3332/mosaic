@@ -454,8 +454,13 @@ fn icons_that_follow_the_line() {
                 .replace([' ', '\n'], "")
         };
         let found = sheet("crates/mosaic_js/tests/programs/back.mos");
-        assert!(found.contains("[data-m]{transform:scaleX(var(--dir,1))"));
-        assert!(found.contains("[dir=rtl]{--dir:-1"), "{found}");
+        for part in [
+            "path{scale:var(--flip,1)1",
+            "--flip:var(--dir,1)",
+            "[dir=rtl]{--dir:-1",
+        ] {
+            assert!(found.contains(part), "{part} in {found}");
+        }
         assert!(!sheet("examples/hello.mos").contains("--dir"));
     }
 }

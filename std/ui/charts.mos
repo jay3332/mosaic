@@ -399,7 +399,7 @@ export component Chart {
         parts: scale.marks.map(m => scale.part(m)),
         named: !names.is_empty,
         // There is always room for the chart itself.
-        most: window.width * 0.35,
+        most: window.width * 0.5,
         font: font.caption.numeric,
         color: color.text_muted,
       ) {
@@ -525,10 +525,6 @@ layout RingAndList(gap: px) {
   }
 }
 
-/// How wide the longest word of a text is.
-func longest_word(text: string, font: Font) -> px =
-  text.split(" ").map(word => font.measure(word).width).max()
-
 /// Parts of a whole, with a legend. Best for two to five parts.
 export component Donut {
   /// What it shows, such as "Costs by team". It is said and not shown.
@@ -557,13 +553,13 @@ export component Donut {
           Text(
             part.0,
             fill: true,
-            min_width: min(longest_word(part.0, font.small), 96px),
+            min_width: min(font.small.longest_word(part.0), 140px),
             color: color.text_muted,
           )
           Text(
             format(part.1),
             font: font.small.numeric,
-            min_width: min(space.sm + longest_word(format(part.1), font.small.numeric), 120px),
+            min_width: min(space.sm + font.small.numeric.longest_word(format(part.1)), 120px),
             pad_start: space.sm,
           )
         }
@@ -591,4 +587,15 @@ test "a chart is read in the direction of the window" {
     view.press(back)
     expect chart.value == "Monday: 120"
   }
+}
+
+test "a word of a usual length doesn't break beside a Donut with long numbers" {
+  let view = render Donut(
+    label: "Costs",
+    parts: [("Benachrichtigungen per Post", 400.0)],
+    format: v => "€ ${v.text()}.00 a month",
+  ) {}
+  view.resize(width: 245px, height: 400px)
+  // The ring, the gap and two lines.
+  expect view.find(.image).bounds.height == 148px + space.xl + 40px
 }

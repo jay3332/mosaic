@@ -208,6 +208,7 @@ mos_frame *mos_test_open_again(mos_test_view of, mos_node root, const mos_surrou
 
 const void *mos_test_events(mos_test_view of) {
   static const mos_list *const none = &mos_no_items;
+  mos_test_follow();
   uint32_t events = views[of].of->events;
   return events ? (const void *)((const char *)views[of].main + events) : (const void *)&none;
 }

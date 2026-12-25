@@ -122,6 +122,6 @@ func describe(step: Step, track: Track) -> string = match step {
 
 ## Files
 
-A file is a module. `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import. `export` shows something to other files, and the types that it names need an `export` of their own.
+A file is a module. `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import, except for `markdown`: `import markdown.{Markdown}`. `export` shows something to other files, and the types that it names need an `export` of their own.
 
 `mosaic add github.com/ana/charts` adds a package and names the modules to import, and `mosaic docs` knows it then. Look in the library first, and ask before you add code of somebody else.

@@ -96,7 +96,7 @@ pub(crate) enum Arrival {
     /// A foreign function has given its result.
     Called(Ticket, crate::foreign::Block),
     /// A picture was decoded, or can't be.
-    Picture(u32, Option<mosaic_paint::Pixmap>),
+    Picture(u32, crate::images::Made),
     /// Values can't be stored any more, or can be again.
     StorageProblem,
     /// Files, or a text, that were dropped here.

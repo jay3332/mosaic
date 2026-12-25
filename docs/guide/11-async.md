@@ -222,6 +222,24 @@ If the program stops all the same, nothing goes on, and nobody can catch it. But
 - `await isbns.map_async(isbn => load_book(isbn), at_once: 4)` does it for a whole list, four at a time.
 - `spawn send()` starts something and doesn't wait. In a handler that doesn't wait for anything else, `send()` alone does the same.
 
+## Compute for a long time
+
+While your code computes, the window can't move. For a sum of ten numbers nobody notices. For a file with a million lines, everything stands still. Then let the work happen in the background:
+
+```mosaic
+component Words {
+  property text: string
+  async computed count = in_background(() => count_words(text))
+  Text("${count.value ?? 0} words")
+}
+
+func count_words(text: string) -> int = text.split(" ").filter(word => word != "").count
+```
+
+- The part in the brackets runs beside the window, and `await` gives you its value when it is ready, just like an answer from a server.
+- It works with the values from the moment of the call. If `text` changes meanwhile, it doesn't notice, and `count` begins again by itself.
+- It can only compute. It can't change a `state` or ask a server. Do that before or after it.
+
 > **If you know React:** there is no `useEffect`. What was fetched is `async computed`, what follows is `computed`, and what happens because of a click is in the handler. `watch` and `mount` are left for the few other cases.
 
 ---

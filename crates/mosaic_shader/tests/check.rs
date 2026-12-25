@@ -2,10 +2,14 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use common::{compile, find};
 use mosaic_ir::Optimize;
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_shader::{Language, OnStop, Pixel, Stop, check, is_exact_with_cuda, translate};
+use mosaic_shader::{
+    Language, OnStop, Pixel, Stop, check, is_exact_with_cuda, translate, translate_pixel,
+};
 
 #[test]
 fn all_cases_can_be_translated() {
@@ -424,16 +428,46 @@ export func angle(a: float) -> deg = a.asin()";
         module.expect("both only compute").text
     };
     let (cuda, metal) = (text(Language::Cuda), text(Language::Metal));
-    for (in_cuda, in_metal) in [
-        ("0.4166666666666667", "0.41666666f"),
-        ("(-0.1)", "(-0.1f)"),
-        ("0.5f", "0.5f"),
-    ] {
-        for (text, exponent) in [(&cuda, in_cuda), (&metal, in_metal)] {
-            let call = format!("mo_pow_float32(a_l0, {exponent})");
-            assert!(text.contains(&call), "{call} isn't in\n{text}");
-        }
+    for exponent in ["0.4166666666666667", "(-0.1)", "0.5f"] {
+        let call = format!("mo_pow_float32(a_l0, {exponent})");
+        assert!(cuda.contains(&call), "{call} isn't in\n{cuda}");
     }
     assert!(cuda.contains("return mo_asin(a_l0);"), "{cuda}");
-    assert!(!metal.contains("mo_asin"), "{metal}");
+    assert!(metal.contains("mo_pow(a_l0, 0.5f)"), "{metal}");
+    assert!(
+        !metal.contains("_float32") && !metal.contains("mo_asin"),
+        "{metal}"
+    );
+}
+
+/// `mosaic_c` makes C of the text for CUDA of a pixel. It knows these words, and none else that C doesn't have.
+#[test]
+fn text_of_a_pixel_for_cuda_is_almost_c() {
+    const KNOWN: &[&str] = &[
+        "__device__",
+        "__float_as_uint",
+        "__fsqrt_rn",
+        "__mulhi",
+        "__uint_as_float",
+    ];
+    let (program, cases) = common::cases();
+    for case in &cases {
+        let module = translate_pixel(&program, case.func, Language::Cuda);
+        let text = module.expect("every one could be").text;
+        for word in text.split(|c: char| !c.is_ascii_alphanumeric() && !"_.".contains(c)) {
+            let is_known = !word.starts_with("__") || KNOWN.contains(&word);
+            assert!(is_known && word != "double", "`{word}` is in\n{text}");
+            let has_point = word.starts_with(|c: char| c.is_ascii_digit()) && word.contains('.');
+            assert!(
+                !has_point || word.ends_with(['f', 'e']),
+                "{word} in\n{text}"
+            );
+        }
+        let mut names = BTreeSet::new();
+        for line in text.lines().filter(|line| line.starts_with("__device__")) {
+            let head = line.strip_prefix("__device__ static inline ");
+            let name = head.and_then(|head| head.split('(').next());
+            assert!(name.is_some() && names.insert(name), "{line}");
+        }
+    }
 }

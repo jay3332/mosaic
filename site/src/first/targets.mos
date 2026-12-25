@@ -1,156 +1,96 @@
 //! Where programs run, and how alike they look there.
 
-import first.parts.{Lead, Paragraph, Say}
-import floor.{Cells, Floor, Tile, desk, tablet}
+import address.{site}
+import first.parts.{InCode, Paragraph, Topic}
+import floor.{desk, tablet}
+import go.{Go}
 import pictures.{narrow, picture, wide}
-import pieces.{Picture, Piece, Pieces}
 import sizes.{sizes}
 
 export component Targets {
   /// How many lines the program has that the pictures show.
   property lines: int
   consume sizes
-  computed size =
-    window.width * if window.width >= desk { 5.5% } else if window.width >= tablet { 8.3% } else { 7.9% }
+  computed is_wide = window.width >= desk
+  computed size = window.width * if is_wide { 4.7% } else if window.width >= tablet { 6.4% } else { 7.9% }
 
-  Floor(role: .region, label: "Targets") {
-    Text(
-      "targets {\n  web, macos, windows,\n  linux, ios, android,\n  terminal\n}",
-      font: Font(look.code_font, size: size, line: size * 1.14, tracking: size * -0.06),
-      color: color.on_cyan,
-      background: color.cyan,
-      pad_x: sizes.tile,
-      pad_y: raw 20px,
-      use Cells(12, 12, 8),
-    )
-    Tile(justify: .between, use Cells(12, 12, 4)) {
-      Say("Written once.")
-      Column(gap: space.text) {
-        Text(
-          "It becomes small HTML, CSS and JavaScript for browsers, native programs by way of C, and cells in a terminal.",
-          use Paragraph(sizes),
-        )
-        Text(
-          "What it does is defined once, by an interpreter that every compiled version is tested against.",
-          use Paragraph(sizes),
-        )
-      }
-    }
-
-    Shot(
-      "shots/dashboard",
-      label: "A dashboard with a side bar, three numbers with small curves, a chart of the revenue in two years, a ring with the seats of each plan, and the beginning of a table",
-      ratio: wide,
-      is_whole: true,
-      use Cells(12, 8, 9),
-    )
-    Shot(
-      "shots/dashboard-phone",
-      label: "The same dashboard on a phone: the side bar has become a button, and everything stands below each other",
-      ratio: narrow,
-      is_whole: window.width < tablet,
-      use Cells(12, 4, 3),
-    )
-    Tile(column_span: 12) {
-      Grid(columns: if window.width >= tablet { [2fr, 1fr] } else { 1 }, gap: sizes.tile, align: .end) {
-        Say("One program of $lines lines, in a window and on a phone.", level: 0, width: .fill)
-        Text(width: .fill, use Paragraph(sizes)) {
-          "Also painted by Mosaic’s engine. "
-          Span("Read the program", href: "/examples/dashboard", use Lead)
+  Topic {
+    Text("Written once.", role: .heading, level: 2, font: sizes.head_font, color: color.text)
+    Grid(columns: if is_wide { [7fr, 5fr] } else { 1 }, gap: sizes.edge, line_gap: raw 24px) {
+      Text(
+        "targets {\n  web, macos, windows,\n  linux, ios, android,\n  terminal\n}",
+        font: Font(look.code_font, size: size, line: size * 1.14, weight: 500, tracking: size * -0.06),
+        color: color.text,
+        wrap: .off,
+      )
+      Column(gap: raw 20px, align: .start) {
+        Text(use Paragraph(sizes)) {
+          "These are pictures of one program with $lines lines, in a window, on a phone and in a terminal. How alike it looks is your choice: "
+          Span(".native", use InCode(sizes))
+          " follows each system, "
+          Span(".balanced", use InCode(sizes))
+          " keeps your look, and "
+          Span(".exact", use InCode(sizes))
+          " keeps every pixel."
         }
+        Go(
+          "Read this program",
+          to: "/examples/dashboard",
+          size: if window.width < 480px { .wide } else { .usual },
+        )
+      }
+    }
+    if is_wide {
+      Grid(columns: [6fr, 2fr, 4fr], gap: sizes.edge) {
+        InWindow()
+        OnPhone()
+        InTerminal()
+      }
+    } else {
+      InWindow()
+      Grid(columns: [5fr, 6fr], gap: sizes.edge, height: if window.width >= tablet { 320px } else { 230px }) {
+        OnPhone()
+        InTerminal()
       }
     }
   }
 }
 
-/// A picture of a program that Mosaic has painted.
-component Shot {
-  property name: string
-  property label: string
-  /// How wide it is for its height.
-  property ratio: float
-  /// Otherwise it is as high as the tiles beside it, and ends where they do.
-  property is_whole: bool
-  consume sizes
-  Box(pad: sizes.tile, pad_bottom: 0px, align: .stretch, background: color.surface) {
-    FromTop(
-      source: picture(name),
-      ratio: ratio,
-      role: .image,
-      label: label,
-      clip: true,
-      when is_whole { set aspect = ratio },
-    )
-  }
-}
-
-/// A picture as wide as its place, from its top as far down as there is room.
-draw FromTop(source: image, ratio: float) {
-  func paint(canvas: Canvas, size: Size) {
-    canvas.image(source, Rect(0px, 0px, size.width, size.width / ratio))
-  }
-}
-
-/// The three ways to be alike, each with the same piece on three systems.
-export component Fidelity {
-  Floor(role: .region, label: "Fidelity") {
-    Tile(use Cells(12, 12, 3), when window.width >= desk { set row_span = 3 }) {
-      Say("How alike it looks is your choice.")
-    }
-
-    Box(background: color.orchid, use Cells(4, 2, 2))
-    Field([Piece(.violet, band)])
-    Field([Piece(.indigo, [(-1, -1), (2, 2), (-1, 2)])], joints: [[(-1, -1), (2, 2)]])
-    Way(".native", says: "Follows each platform: its fonts, its controls, its way of scrolling.")
-
-    Field([Piece(.violet, band, shift: 0.03)])
-    Field([Piece(.violet, band)])
-    Field([Piece(.violet, band, shift: -0.03)])
-    Way(".balanced", says: "The same look and the same layout, up to fonts and rounding. This is the default.")
-
-    for _ in 0..<3 { Field([Piece(.violet, band)]) }
-    Way(".exact", says: "The same down to the pixel, on the web too.")
-  }
-}
-
-/// A band from the upper left to the lower right, through a square.
-const band: List<(float, float)> = [(-0.5, -1), (1.5, 1), (1.5, 1.5), (-0.5, -0.5)]
-
-component Field {
-  property pieces: List<Piece>
-  property joints: List<List<(float, float)>> = [[(-0.5, -0.5), (1.5, 1.5)], [(-0.5, -1), (1.5, 1)]]
-  consume sizes
-  Pieces(
-    picture: Picture(columns: 1, rows: 1, pieces: pieces, joints: joints),
-    joint: Stroke(sizes.joint, color.line),
-    background: color.surface,
-    clip: true,
-    // At least a square, and as high as the tile beside it.
-    width: .fill,
-    min_height: self.width,
-    hidden: true,
-    use Cells(4, 2, 2),
+component InWindow {
+  Corner(
+    source: picture("shots/dashboard"),
+    ratio: wide,
+    aspect: wide,
+    role: .image,
+    label: "A dashboard with a side bar, three numbers with small curves, a chart of the revenue in two years, a ring with the seats of each plan, and the beginning of a table",
   )
 }
 
-component Way {
-  property name: string
-  property says: string
-  consume sizes
-  Tile(justify: .between, use Cells(12, 6, 3)) {
-    Text(
-      name,
-      role: .heading,
-      level: 3,
-      font: Font(
-        look.code_font,
-        size: sizes.text * 1.38,
-        line: sizes.text * 1.65,
-        weight: 500,
-        tracking: sizes.text * -0.06,
-      ),
-      color: color.text,
-    )
-    Text(says, use Paragraph(sizes))
+component OnPhone {
+  Corner(
+    source: picture("shots/dashboard-phone"),
+    ratio: narrow,
+    clip: true,
+    role: .image,
+    label: "The same dashboard on a phone: the side bar has become a button, and everything stands below each other",
+  )
+}
+
+component InTerminal {
+  Corner(
+    source: .url("$site/terminal.webp"),
+    ratio: 1.288,
+    clip: true,
+    background: raw #0b0c18,
+    role: .image,
+    label: "The same dashboard in a terminal: the numbers stand in frames made of lines, and the curves are made of dots",
+  )
+}
+
+/// A picture that fills its place from the upper left corner on. What is too much is cut off.
+draw Corner(source: image, ratio: float) {
+  func paint(canvas: Canvas, size: Size) {
+    let across = max(size.width, size.height * ratio)
+    canvas.image(source, Rect(0px, 0px, across, across / ratio))
   }
 }

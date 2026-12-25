@@ -340,6 +340,19 @@ impl<'a> Checker<'a> {
             if is_left_out(comp.span) {
                 continue;
             }
+            // Nearly no component has anything to do with pictures.
+            let mut called = Called {
+                at: comp.span,
+                found: Vec::new(),
+            };
+            called.component(comp);
+            if !called
+                .found
+                .iter()
+                .any(|(func, _)| reads.readers.contains_key(func))
+            {
+                continue;
+            }
             let mut comp = comp.clone();
             // Those that are called are found where that is.
             comp.funcs.clear();
