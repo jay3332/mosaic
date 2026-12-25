@@ -162,7 +162,10 @@ export async function content({ root, command, cache }) {
         const [, number, title] = /^(\d+) (.*)$/.exec(plain(head.inline));
         const page = { path: `reference/language/${slug(title.split(':')[0])}`, source: 'docs/design/language.md', title, number: Number(number), ids: [head.id], blocks: raise(blocks) };
         page.description = about[title.split(':')[0]];
-        if (!page.description) throw new Error(`site/pages/language.json has nothing about ${title}`);
+        if (!page.description) {
+          page.description = shorten(plain(blocks.find(b => b.type === 'paragraph')?.inline ?? head.inline), 150);
+          console.warn(`site/pages/language.json has nothing about ${title}, so its first sentences stand there`);
+        }
         return add(page);
       }),
     });
@@ -208,7 +211,13 @@ export async function content({ root, command, cache }) {
     all.blocks.push({ type: 'icons', list });
     groups[0].pages.push(words, all);
     const names = JSON.parse(read('site/pages/areas.json'));
-    for (const file of areas.keys()) if (!(file in names)) throw new Error(`site/pages/areas.json has no name for ${file}`);
+    // A new file of the library has its own name until somebody gives it a better one and a place.
+    for (const file of areas.keys()) {
+      if (file in names) continue;
+      const own = file.replace(/^.*\//, '').replace('.mos', '').replaceAll('_', ' ');
+      names[file] = own[0].toUpperCase() + own.slice(1);
+      console.warn(`site/pages/areas.json has no name for ${file}, so it is called “${names[file]}”`);
+    }
     for (const [file, title] of Object.entries(names)) if (areas.has(file)) groups.push({ title, pages: areas.get(file), file });
 
     // The command.

@@ -262,7 +262,7 @@ impl Action {
             Self::Shortcut(key) => Hands::new(session).shortcut(key),
             Self::Drag(target, by) => {
                 let node = find(session, target)?;
-                Hands::new(session).drag(node, *by)
+                Hands::new(session).drag(node, *by, 0.0)
             }
             Self::Scroll(target, by) => {
                 let node = find(session, target)?;

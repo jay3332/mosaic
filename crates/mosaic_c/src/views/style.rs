@@ -280,6 +280,8 @@ impl Sheet {
         }
         let mut text = String::new();
         let mut all = Vec::new();
+        // Kinds whose type was compared with that of the library.
+        let mut compared = Vec::new();
         for (i, (value, kind)) in self.constants.iter().enumerate() {
             let e = value.expr();
             let mut before = Vec::new();
@@ -290,11 +292,15 @@ impl Sheet {
                 all.push(initial);
                 continue;
             }
-            _ = writeln!(
-                text,
-                "static const {} {name} = {initial};",
-                cx.ty(needs, e.ty)
-            );
+            let c_type = cx.ty(needs, e.ty);
+            _ = writeln!(text, "static const {c_type} {name} = {initial};");
+            if let Some((_, library)) = super::nodes::by_pointer(*kind)
+                && is_aggregate(cx.program, e.ty)
+                && !compared.contains(kind)
+            {
+                compared.push(*kind);
+                _ = writeln!(text, "MOS_SAME_LAYOUT({}, {library});", c_type.trim_end());
+            }
             all.push(format!("&{name}"));
         }
         _ = writeln!(
@@ -338,6 +344,11 @@ pub(crate) fn kind_of(program: &Program, ty: mosaic_ir::TyId) -> ValueKind {
         Ty::Refined(id) => kind_of(program, program.refined[*id].base),
         _ => ValueKind::F32,
     }
+}
+
+/// Whether the library looks into values of a type.
+fn is_aggregate(program: &Program, ty: mosaic_ir::TyId) -> bool {
+    matches!(program.types.get(ty), Ty::Struct(..) | Ty::Enum(..))
 }
 
 fn slot_count(style: &Style) -> usize {
