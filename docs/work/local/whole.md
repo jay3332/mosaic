@@ -1,32 +1,44 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 18:45 UTC
+Updated: 2026-12-25 20:25 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means what is in the join. The task itself goes on.
 
 ## Now
 
-- **`local/join` is the shared branch `88340004` of 18:20 with what is [below](#localjoin).**
+- **`local/join` is the shared branch `9cfcf4c7b` of 20:00 with what is [below](#localjoin).**
 - **Who corrects what:** what `Whole` finds on the shared branch is the cloud's. I do what it can't see: a real browser, windows, terminals, and what lies between two joined parts.
-- **In work here at this moment:** the corrections of the eighth machine for chapters 18 to 20 (joined, being tested), then those for chapters 14 and 15.
+- **In work here at this moment:** `pages-2` with `library-4`, `pages-files` and `pages-contents` is joined with all of this on `local/pages-2-join`, and being compiled and tested. Then `live-2`.
 
 ## What fails
 
-On `60309659`, from `Whole` 51823602025, and here with all parts that need a browser, a window or a terminal.
+On `9cfcf4c7b`, from `Whole` 51840200222, and here with all parts that need a browser, a window or a terminal.
 
 | Where | What it says | Since | Whose part | State |
 | --- | --- | --- | --- | --- |
-| **Checker** `golden` | **a real mistake**: nobody said any more that an implementation of a service changes a state in a function that promises to have no effects, if another function of the same service was replaced | `c5d34535` | `mosaic_check/src/comps/rules/purity.rs` | **corrected in the join** |
-| | The other new texts are better answers, but one: `opacity: "50%"` had a certain fix, and got a likely one | `604de1c9` | `mosaic_check/src/body/css.rs` | **corrected in the join** |
-| **Site** | `mosaic_play` doesn't compile: `on_stop` is missing | `60309659` | the cloud | corrected by the cloud, and `CI` checks it from now on |
-| **Native**, **Previews** | only their last step: a test left something out that wasn't in the list yet | `60309659` | mine | **corrected in the join** |
-| **Command** `gallery::marked_things` | no thumb on the slider | `c5d34535`, unfinished work | cloud | cloud |
-| **Web** `rules_between_the_parts` | `Icon(stroke_width: …)` with a `float?` | `c5d34535`, unfinished work | cloud | corrected there |
-| **Terminal** `pictures_in_few_colors`, `squares_in_a_marked_row` | `Number(7) at 0, 5` | `604de1c9`, unfinished work | cloud | green in `Whole` since `60309659` |
-| **Prover** `problems_are_told_in_these_words` | `Text` in place of `` `Text` in `Button` ``, and other fixes | `604de1c9` | cloud | cloud |
-| **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | on its way |
+| **Interpreter** and **Web** `numbers` | `expect` stands in a loop on one line, and both tests read a file line by line | `9cfcf4c7b` | `mosaic_interp/tests/library/numbers.mos` | **corrected in the join** |
+| **Random programs** `codes_are_covered` | no program and no reason for `style.none` | `9cfcf4c7b` | `mosaic_fuzz` | **corrected in the join** |
+| **Checker** `what_nobody_uses_may_be_impossible` | `extend.clash`: two packages can't both give `int` a `step`, though each one's trait is its own, [below](#a-trait-that-nobody-else-can-see) | `604de1c9` | the Mac, `mosaic_check/src/member_blocks.rs` | reported |
+| **Command** `gallery::marked_things` | no thumb on the slider: the ring of the focus is drawn over it in a terminal | `c5d34535` | `mosaic_tui/src/draw/border.rs` | **corrected in the join** |
+| **Native**, most of its tests | `'mosaic/program.h' file not found` | `9cfcf4c7b` | cloud | cloud |
+| **Web** `sheet::a_rule_can_ask_for_the_widths_of_two_components` | a program without components in the test, and `css/finish.rs:124` asks for one | `9cfcf4c7b` | cloud | cloud |
+| **Web** `effects_see_words` | 134 pixels of 220,800 differ, 132 may | `0b6718ba` | mine | in work |
+| **Web** `rules_between_the_parts` | the picture of `pictures` doesn't come within 30 s | `c5d34535` | mine | in work |
+| **Prover** `problems_are_told_in_these_words`, `what_is_offered_helps` | ``no function `IconButton` ``: `tests/messages/specs.mos` uses `IconButton` and `Dialog`, which `tests/small/prelude.mos` doesn't have | `8e14e55b`, unfinished work of 18:20 | cloud | cloud |
+| **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | being joined |
+| **Vulkan**, seven tests | what a card gives and the interpreter doesn't | `0b6718ba` | cloud | cloud |
 | `mosaic_shader`, `browser`, both tests | SwiftShader rounds some functions in another way | before `dd972407` | `mosaic_shader` | only with a browser without a card, so not on GitHub |
+
+### A trait that nobody else can see
+
+```mosaic
+// The package `charts`, and the same in a package `main` that depends on it, without `import charts`:
+trait Steps { mutating func step() }
+extend int: Steps { mutating func step() { self += 1 } }
+```
+
+``error[extend.clash]: `int` already has a member with the name `step` `` in `charts`, which knows nothing about `main`. In `member_blocks.rs`, what an `extend` with a trait gives is seen by everybody who uses the package (`Visibility::Users`), even if the trait isn't exported. I would let nobody see it who can't see the trait: `Visibility::Module` or `Visibility::Package` then. The test is right, so I left it as it is.
 
 ## The examples, everywhere
 
@@ -121,14 +133,11 @@ What the pictures and the use of the programs showed, all **corrected in the joi
 
 ## `local/join`
 
-On top of `88340004`:
+On top of `9cfcf4c7b`:
 
-- **Every test that leaves something out says so**, in one line `left out: <test>: <reason>`, with `left_out(…)` from [`ci/left_out.rs`](../../../ci/left_out.rs). [`ci/left_out.txt`](../../../ci/left_out.txt) lists what may be missing. Anything else makes `ci/whole.py` and the job in `Whole` fail. `MOSAIC_ALL_TESTS=1` makes the test itself fail.
-  - What it found at once: 13 tests of `mosaic_bind` with real headers, real packages and the compilers of other systems had never run on GitHub, nor had those of the shells `zsh` and `fish`, those with `z3`, and six of `mosaic_media` that decode AAC.
-- **`mosaic_bind` with real packages**: 18 programs, and TypeScript's own reader for 5214 files. One mistake: an enum in which two names have the same text gave `node is there twice`, and nothing was written for `typescript`.
-- **`ci/whole.py`** tests the playground too, and says a result when it is there.
+- **Chapters 14 and 15** ([`attack-14-15-fixes`](attack-14-15-fixes.md)): a value that can't be worked out no longer stops a program that only asks whether it has changed, the inputs of an `async computed` are what its text names, a pause without `await` gets a warning, and more. **Pages and native programs don't follow the first rule yet**; the report says what to do in `mosaic_js` and `mosaic_c`.
+- **The playground knows what the editors know** ([`editor-preview-2`](editor-preview-2.md)): words, help, places and drawings while somebody types, from the same code as the language server.
 - The corrections of the table.
-- **Chapters 18 to 20** ([`attack-18-20-fixes`](attack-18-20-fixes.md)): `expanded` is a `bool?`, `router.push` takes relative places as a link does, only steps end a test, and what the specification says about these.
 
 ## Questions
 
