@@ -38,6 +38,7 @@ Settings have the form `name = e`, with a constant expression:
 )
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
+`on stop(p) { … }` runs when the program has stopped (#sec("execution-last-moment")).
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
@@ -172,7 +173,7 @@ A page contains the first screen as HTML, so that it can be seen before the scri
 + *Input before that.* What was typed into a text field, chosen or scrolled is kept: after the first turn, it is given to the program as `change` and `scroll`. Links work as links. Other input is lost.
 
 #algorithm("Make the HTML", takes: [a program and a place], gives: [elements])[
-  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion` and the results of all services _unknown_. `system.platform()` is `"web"`.
+  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion`, `can_hover` and the results of all services _unknown_. `system.platform()` is `"web"`.
   + No `mount`, `watch` or handler runs. `async computed` values are `loading`, and nothing is called for them.
   + If a block, or a `state` that a block shows, needs an unknown value, leave out this block.
   + Write the rest as HTML, with the styles that it needs.

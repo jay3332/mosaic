@@ -252,6 +252,7 @@ impl Play {
                 dark: around.dark,
                 reduced_motion: around.reduced_motion,
                 rtl: around.rtl,
+                can_hover: !around.touch,
             },
             // The app has it: see `use_theme`.
             theme: None,
@@ -454,6 +455,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         provides: Vec::new(),
         windows: Vec::new(),
         routes: Vec::new(),
+        on_stop: None,
         span: Default::default(),
     });
     program.app = Some(App {

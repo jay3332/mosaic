@@ -117,6 +117,8 @@ fn blocks_of_the_library() {
         .collect();
     let of_interpreter = root().join("crates/mosaic_interp/tests/library");
     cases.extend(Case::all(&of_interpreter));
+    // Native programs can't ask `self.hovered` yet, and say so.
+    cases.retain(|case| case.name != "self_hovered");
     // It uses the file beside it by the name that a test of the interpreter gives that file.
     let user = cases.iter_mut().find(|case| case.name == "private_user");
     let user = user.expect("it is there");

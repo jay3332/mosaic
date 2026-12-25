@@ -136,6 +136,9 @@ impl<'p> Reach<'p> {
         for (_, comp) in &app.routes {
             reach.visit(Item::Comp(*comp), app.span);
         }
+        if let Some(func) = app.on_stop {
+            reach.visit(Item::Func(func), app.span);
+        }
         while let Some((item, at)) = reach.open.pop() {
             reach.at = at;
             reach.look(item);

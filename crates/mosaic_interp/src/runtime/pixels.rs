@@ -158,6 +158,7 @@ impl Runtime {
                 stack_limit: self.stack_limit,
                 look: Look::default(),
                 shaders: None,
+                places: None,
             };
             let platform = Box::new(Memory::default());
             let mut runtime = Self::new(self.program.clone(), platform, options);

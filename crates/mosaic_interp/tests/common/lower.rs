@@ -222,6 +222,7 @@ impl Lower {
                 is_async,
                 params,
                 ret,
+                ..
             } => Ty::Func {
                 is_async: *is_async,
                 params: params.iter().map(|param| self.ty(param)).collect(),

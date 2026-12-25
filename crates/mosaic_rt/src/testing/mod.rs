@@ -74,6 +74,7 @@ pub(crate) struct Look {
     dark: i8,
     reduced_motion: i8,
     right_to_left: i8,
+    can_hover: i8,
     motion: i8,
     theme: i16,
 }
@@ -377,6 +378,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
             dark: -1,
             reduced_motion: -1,
             right_to_left: -1,
+            can_hover: -1,
             motion: -1,
             theme: -1,
         },

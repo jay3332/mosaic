@@ -149,7 +149,10 @@ pub enum CellKind {
     SelfWidth,
     /// Height the root view was last given.
     SelfHeight,
-    /// A fact about the surroundings: `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`.
+    /// Whether the pointer, a press or the focus is somewhere in the component: what this is for its root view. `self.hovered`,
+    /// `self.pressed` and `self.focused`, and none of the others.
+    SelfIs(Interaction),
+    /// A fact about the surroundings: `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`.
     Environment(Symbol),
 }
 
@@ -354,6 +357,8 @@ pub enum StyleCond {
     Dark,
     /// The user asked for less motion.
     ReducedMotion,
+    /// The main pointer can be over something without pressing it.
+    CanHover,
     /// The width the component was given is in this range, in px: at least, below. Backends may use container queries.
     SelfWidth(Option<f64>, Option<f64>),
     /// Same for the window.

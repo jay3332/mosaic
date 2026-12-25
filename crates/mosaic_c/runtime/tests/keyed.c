@@ -275,7 +275,7 @@ static void round_with(Rows *self, const Row *rows, uint32_t count, bool wide, b
 static void run(const char *name, bool repeats, bool keys, int rounds) {
   for (int round = 0; round < rounds; round++) {
     mos_node root = fake_window();
-    mos_surroundings around = {800, 600, false, false, false, 0};
+    mos_surroundings around = {800, 600, false, false, false, 0, true};
     Rows *self = (Rows *)mos_window_open(0, root, &around);
     now_count = 0;
     for (int n = 0; n < 30; n++) {
@@ -339,7 +339,7 @@ static void run(const char *name, bool repeats, bool keys, int rounds) {
 static void run_lazy(const char *name, bool keys, int rounds) {
   is_lazy = true;
   for (int round = 0; round < rounds; round++) {
-    mos_surroundings around = {800, 600, false, false, false, 0};
+    mos_surroundings around = {800, 600, false, false, false, 0, true};
     Rows *self = (Rows *)mos_window_open(0, fake_window(), &around);
     mos_node column = self->inst.frame.root;
     uint32_t count = 0, from = 0, to = 20;

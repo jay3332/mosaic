@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 15 // changes whenever something here changes
+#define MOS_INTERFACE 16 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -180,6 +180,7 @@ enum {
   MOS_WHEN_DARK, MOS_WHEN_REDUCED_MOTION,
   MOS_WHEN_SELF_WIDTH, MOS_WHEN_WINDOW_WIDTH, // from … up to, but not including, below
   MOS_WHEN_SLOT, MOS_WHEN_NOT, MOS_WHEN_ALL, MOS_WHEN_ANY,
+  MOS_WHEN_CAN_HOVER,
 };
 typedef struct mos_rule {
   const mos_cond *cond;
@@ -504,6 +505,7 @@ typedef struct mos_surroundings {
   bool dark, reduced_motion;
   bool right_to_left;
   uint8_t theme; // place in mos_app.themes
+  bool can_hover; // the main pointer is no finger
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

@@ -33,6 +33,7 @@ SEVERAL = {
     "pad_x": ["pad_start", "pad_end"],
     "pad_y": ["pad_top", "pad_bottom"],
     "border": [f"border_{e}_{part}" for part in BORDER for e in EDGES],
+    **{f"{limit}_{size}": [f"{limit}_{size}", f"{limit}_{size}_size"] for limit in ["min", "max"] for size in ["width", "height"]},
     "border_x": [f"border_{e}_{part}" for part in BORDER for e in ["start", "end"]],
     "border_y": [f"border_{e}_{part}" for part in BORDER for e in ["top", "bottom"]],
     **{f"border_{e}": [f"border_{e}_{part}" for part in BORDER] for e in EDGES},

@@ -26,7 +26,7 @@ enum Named {
     Instance(InstanceName),
     /// Something that the component consumes, by its place.
     Consumed(usize),
-    /// `dark`, `reduced_motion`, `direction`
+    /// `dark`, `reduced_motion`, `can_hover`, `direction`
     Fact(&'static str),
     /// `window`
     Window,
@@ -364,11 +364,19 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         };
         if self.role == Some(CodeRole::Default) && name.starts_with("self.") {
-            self.not_in_default(Symbol::new(name), "the size", span);
+            let what = match name {
+                "self.width" | "self.height" => "the size",
+                _ => "what people do with it,",
+            };
+            self.not_in_default(Symbol::new(name), what, span);
+            return self.error(span);
+        }
+        let is_size = matches!(name, "self.width" | "self.height");
+        if is_size && self.size_comes_otherwise(name, span) {
             return self.error(span);
         }
         let cell = self.c.fact_cell(comp, name);
-        if name.starts_with("self.") {
+        if is_size {
             self.c.comps[comp].sizes.push((Symbol::new(name), span));
         }
         self.effect(EffectKind::Read(Symbol::new(name)), span);

@@ -54,6 +54,15 @@ pub(super) fn is_float_literal(e: &ast::Expr) -> bool {
     }
 }
 
+/// A list, a map or a tuple that is written out, whose parts can take on the type that is on the other side.
+pub(super) fn is_written(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Paren(e) => is_written(e),
+        ast::ExprKind::List(_) | ast::ExprKind::Map(_) | ast::ExprKind::Tuple(_) => true,
+        _ => false,
+    }
+}
+
 /// `.a`, `.a.b`, `.a(x).b`
 fn is_chain_flexible(e: &ast::Expr) -> bool {
     use ast::ExprKind as K;

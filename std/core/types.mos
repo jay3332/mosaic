@@ -165,7 +165,7 @@ export enum Direction {
   }
 }
 
-/// Where lines of text start. `dark`, `direction` and `reduced_motion` are set like contexts in tests.
+/// Where lines of text start. `dark`, `direction`, `reduced_motion` and `can_hover` are set like contexts in tests.
 export enum TextDirection {
   /// As in English. The start is on the left.
   case left_to_right

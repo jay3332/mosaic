@@ -143,6 +143,8 @@ export component App {
 
 If your component has a property or a state with one of these names, `when` means that one. For `property selected: bool` that is what you want. But don't call a state `hovered`: then nobody asks for the pointer any more, and `mosaic check` warns you.
 
+To change something *inside* of a card while the pointer is on the card, ask the component: `Text(title, color: if self.hovered { color.accent } else { color.text })`. `self.hovered`, `self.pressed` and `self.focused` are about all of it.
+
 `animate: motion.quick` lets the changes happen softly instead of at once.
 
 ## The same look twice

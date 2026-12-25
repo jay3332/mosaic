@@ -297,6 +297,7 @@ Code is _pure_ if it has no effects. Its value then depends only on the names in
 
 - A function of a module or of a type must be pure, unless it declares `needs`. `needs { a, b }` allows it to use the services and contexts `a` and `b`, and to have effects. `needs { }` allows effects without a service.
 - A function of a component or a service may have effects.
+- A function of a service without a body has effects if it gives no value, is `async`, or declares `needs`. Otherwise it has none, and may stand in pure code.
 - Whether a function that may have effects has any is found by following its calls. All calls in its text count, also those that would never run.
 - A function of a trait without a body, called on a type parameter, counts as having all effects if it has `needs`, and as pure otherwise. An implementation has the same `needs`.
 - A function that implements one of a service may have effects only if the one of the service has.

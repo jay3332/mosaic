@@ -201,7 +201,7 @@ impl<'a> Checker<'a> {
         let needs = info.needs.is_some();
         match info.owner {
             Owner::Service(_) => Does {
-                effects: !has_code && !self.is_platform(id),
+                effects: !has_code && self.may_do_more(id) && !self.is_platform(id),
                 prints: false,
                 reads: true,
             },
@@ -239,6 +239,17 @@ impl<'a> Checker<'a> {
                 reads: needs,
             },
         }
+    }
+
+    /// Whether a function of a service that has no body there may do more than give a value: then an implementation can have effects. Those of the
+    /// library that have no body at all are part of the platform, and are taken as they are.
+    fn may_do_more(&self, id: FuncId) -> bool {
+        let info = &self.funcs[id];
+        let func = &self.program.funcs[id];
+        func.ret == TypeTable::VOID
+            || func.is_async
+            || info.needs.is_some()
+            || info.source.func().is_some_and(|ast| ast.is_intrinsic)
     }
 
     /// Whether this is `system.platform`. It asks nothing, since it is fixed when the program is built.

@@ -19,7 +19,7 @@ There are no margins and no positions. Containers place their children, `gap` se
 | `.hug` | The same, never stretched |
 | `.fill`, `2fr` | A share of the free space |
 | `320px`, `50%` | Fixed; part of the parent |
-| `min_width: max_width:` | Limits. A minimum wins |
+| `min_width: max_width:` | Limits: `320px`, `50%` or `.hug`, never `.fill`. A minimum wins |
 
 `fill: true` in a `Row` or `Column` takes the remaining space along it:
 

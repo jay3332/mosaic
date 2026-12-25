@@ -1,6 +1,6 @@
 //! Checks components and views.
 
-use mosaic_abi::{EventId, NodeKind, PropId, ValueKind};
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Idx;
 
 use super::{
@@ -226,10 +226,19 @@ impl<'a> Validator<'a> {
                     format!("`{name}` isn't a length")
                 });
             }
+            CellKind::SelfIs(what) => {
+                let is_known = matches!(
+                    what,
+                    Interaction::Hovered | Interaction::Pressed | Interaction::Focused
+                );
+                self.ensure(is_known && cell.ty == TypeTable::BOOL, || {
+                    format!("`{name}` isn't a `bool` about the pointer, a press or the focus")
+                });
+            }
             CellKind::Environment(of) => {
                 let fits = match of.as_str() {
                     "window.width" | "window.height" => cell.ty == TypeTable::PX,
-                    "dark" | "reduced_motion" => cell.ty == TypeTable::BOOL,
+                    "dark" | "reduced_motion" | "can_hover" => cell.ty == TypeTable::BOOL,
                     "direction" => matches!(program.types.get(cell.ty), Ty::Enum(..)),
                     "locale" => matches!(program.types.get(cell.ty), Ty::Struct(..)),
                     _ => false,

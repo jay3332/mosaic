@@ -490,6 +490,10 @@
           "named": true
         },
         {
+          "type": "event_handler",
+          "named": true
+        },
+        {
           "type": "modifiers",
           "named": true
         }
@@ -3497,6 +3501,32 @@
     }
   },
   {
+    "type": "named_type",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "needs_clause",
     "named": true,
     "fields": {},
@@ -3668,6 +3698,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "named_type",
+          "named": true
+        },
         {
           "type": "type",
           "named": true

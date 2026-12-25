@@ -783,6 +783,7 @@ $Gamma tack A arrow.r.squiggly B$ is decided by the first of these steps that ap
   [`px`], [`Insets`, `Corners`], [`.all(v)`],
   [`Color`], [`Paint`, `Border`], [`.solid(v)` #h(0.4em) `Border(v)`, which is 1px wide],
   [`bool`], [`Tristate`], [`.on` or `.off`],
+  [`bool?`], [`Tristate`], [`.on` or `.off`, and `.unset` for `none`],
   [`bool`], [`fr`], [`1fr` or `0fr`],
   [`string`], [`Label`, `View`], [`.text(v)` #h(0.4em) `Text(v)`],
 )

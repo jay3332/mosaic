@@ -265,6 +265,16 @@ fn reduced_motion() {
 }
 
 #[test]
+fn a_pointer_that_can_hover() {
+    let spec = block(10.0, 10.0, RED).when(Cond::CanHover, &[(PropId::Background, color(GREEN))]);
+    let (mut world, _) = world(spec);
+    assert_eq!(pixel(&world, 5, 5), 0x00ff00);
+    world.scene.set_can_hover(false);
+    world.check();
+    assert_eq!(pixel(&world, 5, 5), 0xff0000);
+}
+
+#[test]
 fn only_layout_properties_lay_out() {
     let custom = view(NodeKind::Custom).with([block(20.0, 20.0, RED)
         .slot(PropId::Background, 0)

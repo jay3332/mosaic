@@ -41,10 +41,28 @@ layout Steps(by: px) {
 }
 component Page { Steps(by: 4px) { "a"; "b" } }
 
-## the own size of a drawing and of a layout
-draw Dot { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, self.width / 4, #ff0000) } }
+## the own size of a drawing, of a layout and of a gesture
+draw Dot {
+  func paint(canvas: Canvas, area: Size) { canvas.fill_circle(area.center, self.width / 4, #ff0000); more(canvas) }
+  func more(canvas: Canvas) { canvas.fill_circle(Point(1px, 1px), self.height, #ff0000) }
+}
 layout Wide { func arrange(children: List<Child>, limits: Limits) -> Size { return Size(self.width / 2, self.height / 2) } }
+gesture Edge {
+  event reached()
+  when idle { on pointer_down(p) { if p.position.x > self.width - 8px { reached() } } }
+}
 component Page { Column { Dot(size: 20px); Wide { "a" } } }
+>> layout.no_component 2:76 `self.width`: a drawing has no `self.width`
+>>   note: `paint(canvas, size)` and `pixel(at, size)` get the size, as in `size.width`, and can give it to other functions
+>>   fix (likely): use `area.width`: 2:76 `self.width` -> `area.width`
+>> layout.no_component 3:67 `self.height`: a drawing has no `self.height`
+>>   note: `paint(canvas, size)` and `pixel(at, size)` get the size, as in `size.height`, and can give it to other functions
+>> layout.no_component 5:89 `self.width`: a layout has no `self.width`
+>>   note: a `layout` decides its size itself: `arrange(children, limits)` gets what there is room for, as in `limits.width`, and gives the size
+>> layout.no_component 5:105 `self.height`: a layout has no `self.height`
+>>   note: a `layout` decides its size itself: `arrange(children, limits)` gets what there is room for, as in `limits.height`, and gives the size
+>> layout.no_component 8:54 `self.width`: a gesture has no `self.width`
+>>   note: the pointer brings the size of the view: `p.view_size.width` in `on pointer_down(p) { … }`
 
 ## a shader
 draw Aurora(time: Duration, low: Color, high: Color) {

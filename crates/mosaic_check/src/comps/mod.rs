@@ -17,7 +17,7 @@ pub(crate) mod specs;
 use std::sync::Arc;
 
 use gesture::Phase;
-use mosaic_abi::NodeKind;
+use mosaic_abi::{Interaction, NodeKind};
 use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncId,
@@ -371,7 +371,10 @@ impl<'a> Checker<'a> {
         let (kind, ty) = match name {
             "self.width" => (CellKind::SelfWidth, TypeTable::PX),
             "self.height" => (CellKind::SelfHeight, TypeTable::PX),
-            "dark" | "reduced_motion" => {
+            "self.hovered" => (CellKind::SelfIs(Interaction::Hovered), TypeTable::BOOL),
+            "self.pressed" => (CellKind::SelfIs(Interaction::Pressed), TypeTable::BOOL),
+            "self.focused" => (CellKind::SelfIs(Interaction::Focused), TypeTable::BOOL),
+            "dark" | "reduced_motion" | "can_hover" => {
                 (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL)
             }
             "direction" => {

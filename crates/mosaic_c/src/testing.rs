@@ -19,7 +19,14 @@ use crate::maps::HashMap;
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock"), ("random", "TestRandom")];
 
 /// Contexts that are facts about a window.
-pub const FACTS: [&str; 5] = ["dark", "reduced_motion", "direction", "motion", "theme"];
+pub const FACTS: [&str; 6] = [
+    "dark",
+    "reduced_motion",
+    "direction",
+    "can_hover",
+    "motion",
+    "theme",
+];
 
 /// The tests of a program.
 #[derive(Clone, Debug, Default)]

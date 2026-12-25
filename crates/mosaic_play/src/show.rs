@@ -86,6 +86,7 @@ impl<'a> Wanted<'a> {
                 dark: flag("dark")?,
                 reduced_motion: flag("reduced_motion")?,
                 rtl: optional(request, "rtl", Json::as_bool, "true or false")?,
+                can_hover: !flag("touch")?,
             },
             language: optional(request, "language", Json::as_str, "a string")?.unwrap_or("en"),
             seed: number("seed", 1.0)?.to_bits(),
@@ -266,6 +267,7 @@ impl Shown {
             ..Setup::default()
         };
         // All of them are written here, because the usual ones would bring all fonts with them.
+        let places = sources.clone();
         let options = Options {
             fonts: Rc::new(fonts),
             step_limit: None,
@@ -275,6 +277,7 @@ impl Shown {
             look: wanted.look,
             // `pixel` of a drawing runs in the interpreter.
             shaders: None,
+            places: Some(Rc::new(move |span| places.locate(span))),
         };
         let outside = Box::new(Outside::new(wanted));
         let session = Session::start(program, outside, setup, options)

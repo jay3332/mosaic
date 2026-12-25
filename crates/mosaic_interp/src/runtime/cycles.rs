@@ -511,6 +511,7 @@ impl Thing {
                 refer_scopes(&*node.gestures.borrow(), visit);
                 refer_all(&node.root, visit);
                 refer_scopes(&*node.sized.borrow(), visit);
+                refer_scopes(&*node.asking.borrow(), visit);
                 refer_all(&node.level, visit);
                 refer_all(&*node.presses.borrow(), visit);
             }
@@ -611,6 +612,7 @@ impl Thing {
                 node.children.take();
                 node.gestures.take();
                 node.sized.take();
+                node.asking.take();
                 node.presses.take();
             }
             Self::Press(press) => {

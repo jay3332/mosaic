@@ -237,7 +237,9 @@ type A = ()
 ---
 type A = int | none
 ---
-type A = (a: int) -> int
+type A = (a: int, int)
+---
+type A = (in: int) -> int
 ---
 const a = 0b_1
 ---

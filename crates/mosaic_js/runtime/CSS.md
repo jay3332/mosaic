@@ -181,6 +181,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `checked`, `selected` | `.d[aria-checked=true]`, `.d[aria-selected=true]`; or a class that the program sets, if the attribute is another one |
 | `dark` | in values of tokens. Elsewhere `@media(prefers-color-scheme:dark)` and `[data-dark="1"] .d`, or a cell |
 | `reduced_motion` | `@media(prefers-reduced-motion:reduce)` |
+| `can_hover` | `@media(hover:hover)` |
 | `window.width < 600px` | `@media(width<600px)` |
 | `self.width < 600px` | `@container(width<600px)`, where css-mapping.md allows it. The view with `container-type` can't use the rule itself: then it is put into an element of its own with that property, or `self.width` is a cell. In something with `container-type` a browser can't find styles without the layout, so whatever reads a style or gives something the focus also lays out the page. For the to-do list that is one more layout each time a field gets the focus or is removed |
 

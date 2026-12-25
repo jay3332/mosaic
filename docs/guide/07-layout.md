@@ -30,7 +30,9 @@ If there is space left along the main axis, `justify:` says where: `.end` moves 
 | `.fill` | All the space that is left |
 | `.hug` | As large as what is inside, never stretched |
 
-`min_width`, `max_width` and the same for heights are limits. The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it.
+`min_width`, `max_width` and the same for heights are limits: a length, a percentage of the container, or `.hug`. `width: 50%, min_width: .hug` is half as wide as the container, but never narrower than what is inside.
+
+The most useful argument is the short one: `fill: true` takes the space that is left along the main axis, whichever that is, and in a `Box` all of it.
 
 A usual screen: something fixed at the top, and below it something that takes the rest and scrolls.
 

@@ -90,17 +90,19 @@ fn read_size(json: &Json) -> Option<Size> {
 
 fn look(look: Look) -> Json {
     let rtl = look.rtl.map_or(Json::Null, Json::from);
-    list([look.dark.into(), look.reduced_motion.into(), rtl])
+    let (dark, reduced_motion) = (look.dark.into(), look.reduced_motion.into());
+    list([dark, reduced_motion, rtl, look.can_hover.into()])
 }
 
 fn read_look(json: &Json) -> Option<Look> {
-    let [dark, reduced_motion, rtl] = json.as_arr()? else {
+    let [dark, reduced_motion, rtl, can_hover] = json.as_arr()? else {
         return None;
     };
     Some(Look {
         dark: dark.as_bool()?,
         reduced_motion: reduced_motion.as_bool()?,
         rtl: rtl.as_bool(),
+        can_hover: can_hover.as_bool()?,
     })
 }
 

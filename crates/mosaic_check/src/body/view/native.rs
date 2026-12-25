@@ -155,6 +155,7 @@ fn native(comp: &Component, e: &Expr) -> Option<StyleCond> {
             CellKind::Environment(name) if name == "reduced_motion" => {
                 Some(StyleCond::ReducedMotion)
             }
+            CellKind::Environment(name) if name == "can_hover" => Some(StyleCond::CanHover),
             _ => None,
         },
         ExprKind::Unary(UnaryOp::Not, e) => Some(StyleCond::Not(Box::new(native(comp, e)?))),

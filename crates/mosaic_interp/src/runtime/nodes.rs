@@ -334,6 +334,7 @@ fn cond(from: &ir::Cond) -> Cond {
         ir::Cond::Interaction(what) => Cond::Interaction(*what),
         ir::Cond::Dark => Cond::Dark,
         ir::Cond::ReducedMotion => Cond::ReducedMotion,
+        ir::Cond::CanHover => Cond::CanHover,
         ir::Cond::SelfWidth(widths) => Cond::SelfWidth(widths.from, widths.below),
         ir::Cond::WindowWidth(widths) => Cond::WindowWidth(widths.from, widths.below),
         ir::Cond::Slot(index) => Cond::Slot(*index),

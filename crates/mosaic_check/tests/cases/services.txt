@@ -428,6 +428,54 @@ component App {
 >> component.duplicate_member 17:11 `base`: `base` is consumed twice
 >>   16:11 `base`: the first time here
 
+## functions of a service without a body
+service shelf {
+  func is_demo() -> bool
+  func next() -> int needs { }
+  func save(name: string)
+  async func load() -> string
+}
+service Real for shelf {
+  state count = 0
+  func is_demo() -> bool = count > 3
+  func next() -> int { count += 1; return count }
+  func save(name: string) { count += 1 }
+  async func load() -> string = "a"
+}
+component App {
+  consume shelf
+  computed demo = shelf.is_demo()
+  Column {
+    if shelf.is_demo() { "Demo" }
+    if shelf.next() > 1 { "$demo" }
+    Button(on click => shelf.save("a")) { "${shelf.next()}" }
+  }
+}
+>> effect.not_pure 19:14 `next`: `shelf.next` has effects, so it can't be called in pure code
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
+>> effect.not_pure 20:52 `next`: `shelf.next` has effects, so it can't be called in pure code
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
+
+## an implementation that does more than its service says
+service shelf {
+  func is_demo() -> bool
+  func size() -> int = 1
+}
+service Counting for shelf {
+  state asked = 0
+  func is_demo() -> bool { asked += 1; return true }
+  func size() -> int { asked += 1; return 2 }
+}
+app Main { window Main { "a" } }
+>> effect.not_pure 7:28 `asked`: this changes `asked`, which pure code can't do
+>>   2:8 `is_demo`: this has no effects
+>>   note: whoever calls `shelf.is_demo` relies on what the service says about it
+>>   note: a function that gives a value has effects if the service says so with `needs { }`
+>>   fix (likely): let `shelf.is_demo` have effects: 2:25 `` -> ` needs { }`
+>> effect.not_pure 8:24 `asked`: this changes `asked`, which pure code can't do
+>>   3:8 `size`: this has no effects
+>>   note: whoever calls `shelf.size` relies on what the service says about it
+
 ## tokens that a service uses through functions
 func gap() -> px = space.md
 func wide() -> px = gap() * 2.0

@@ -108,16 +108,16 @@ component Page {
 ## the pointer in views
 component Page { Column { if hovered { Text("a") }  Text(if pressed { "b" } else { "c" }) } }
 >> style.condition 1:30 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 1:61 `pressed`: `pressed` is only known in the condition of a `when`
->>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when pressed { set … }` changes how a view looks, and `self.pressed` is about the whole component
 
 ## the pointer in code
 component Page { state n = 0  computed is_big = hovered && n > 1; Button("a $is_big", on click => { if pressed { n += 1 } }) }
 >> style.condition 1:49 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 1:104 `pressed`: `pressed` is only known in the condition of a `when`
->>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when pressed { set … }` changes how a view looks, and `self.pressed` is about the whole component
 
 ## media queries
 component Page {

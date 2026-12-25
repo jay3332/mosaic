@@ -259,7 +259,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let program = views.cx.program;
         let (start, source, map) = match to {
             LinkTo::Around => {
-                let mut map: Vec<(u32, u32)> = vec![(0, 0); 6];
+                let mut map: Vec<(u32, u32)> = vec![(0, 0); super::build::AROUND];
                 for (cell, of) in plan.cells.iter_enumerated() {
                     if let How::Around(_, n) = of.how {
                         map[n as usize] = plan.follow_of(Source::Cell(cell));

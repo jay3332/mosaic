@@ -1,0 +1,61 @@
+//! A name behind the arm for `none`.
+
+enum Value {
+  case text(string)
+  case number(int)
+  func words() -> string = match self {
+    case text(t) => t
+    case number(n) => "$n"
+  }
+}
+
+func title(value: Value?) -> string = match value {
+  case none => "nothing"
+  case text(t) => "$t is ${value.words()}"
+  case number(n) if value == .number(1) => "one"
+  case _ => value.words()
+}
+
+func last(value: string?) -> string {
+  match value {
+    case none => { return "-" }
+    case _ if value.is_empty => { return "empty" }
+    case _ => { return value.upper() }
+  }
+}
+
+component Shown {
+  property value: Value?
+  event chosen(words: string)
+  match value {
+    case none => "nothing"
+    case text(t) => Text("$t is ${value.words()}")
+    case _ => Button(on click => chosen(value.words())) { value.words() }
+  }
+}
+
+component Both {
+  state value: Value? = .number(3)
+  state chosen = ""
+  Column(gap: 10px) {
+    Shown(value: value, on chosen(words) => chosen = words)
+    Button("next", on click { value = none })
+    "chosen: $chosen"
+  }
+}
+
+test "the name has its value" {
+  expect title(none) == "nothing"
+  expect title(.text("a")) == "a is a"
+  expect title(.number(1)) == "one"
+  expect title(.number(2)) == "2"
+  expect [none, "", "a"].map(v => last(v)) == ["-", "empty", "A"]
+}
+
+test "in views too" {
+  let both = render Both()
+  both.find(.button, "3").click()
+  expect both.text == "3\nnext\nchosen: 3"
+  both.find(.button, "next").click()
+  expect both.text == "nothing\nnext\nchosen: 3"
+}

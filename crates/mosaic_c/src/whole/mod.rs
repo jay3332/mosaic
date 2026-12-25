@@ -166,6 +166,12 @@ fn translate_for(
     if program.app.is_none() {
         return Err(Error::NothingToShow);
     }
+    if let Some(func) = program.app.as_ref().and_then(|app| app.on_stop) {
+        return Err(Error::Problems(vec![Problem {
+            span: program.funcs[func].span,
+            text: "`on stop` doesn't work in native programs yet".into(),
+        }]));
+    }
     let program = ready(program, options, platform)?;
     let roots = Roots::app_of(&program);
     let output = generate_program(&program, sources, options, roots);
@@ -185,6 +191,7 @@ fn translate_tests(
     let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
     app.windows.clear();
     app.provides.clear();
+    app.on_stop = None;
     program.app = Some(app);
     let only = mono::MonoOptions {
         tests: true,
@@ -200,7 +207,7 @@ fn translate_tests(
     Ok(output)
 }
 
-/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays.
+/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays, except for its last moment.
 pub fn app_of(program: &Program, comp: CompId) -> App {
     let shown = &program.comps[comp];
     let windows = vec![Window {
@@ -212,6 +219,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
     if let Some(app) = &program.app {
         return App {
             windows,
+            on_stop: None,
             ..app.clone()
         };
     }
@@ -251,6 +259,7 @@ fn usual_app(program: &Program) -> App {
         windows: Vec::new(),
         routes: Vec::new(),
         provides: Vec::new(),
+        on_stop: None,
         span: Span::default(),
     }
 }
@@ -274,6 +283,7 @@ pub fn translate_library(
     let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
     app.windows.clear();
     app.routes.clear();
+    app.on_stop = None;
     program.app = Some(app);
     crate::exports::keep(&mut program, &exports.funcs);
     let paths: Vec<Symbol> = exports
