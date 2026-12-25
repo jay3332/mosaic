@@ -114,14 +114,25 @@ impl Checker<'_> {
                     continue;
                 };
                 let name = self.func_name(own);
-                let diagnostic = self.not_pure(&effect, does);
-                self.report(
-                    diagnostic
-                        .label(self.program.funcs[wanted].span, "this has no effects")
-                        .note(format!(
-                            "whoever calls `{of}.{name}` relies on what the service says about it"
-                        )),
-                );
+                let mut diagnostic = self
+                    .not_pure(&effect, does)
+                    .label(self.program.funcs[wanted].span, "this has no effects")
+                    .note(format!(
+                        "whoever calls `{of}.{name}` relies on what the service says about it"
+                    ));
+                let has_body = |ast: &mosaic_syntax::ast::Func| ast.body.is_some();
+                if !self.funcs[wanted].source.func().is_some_and(has_body)
+                    && let Some(edit) = self.needs_edit(wanted, &[])
+                {
+                    diagnostic = diagnostic
+                        .note("a function that gives a value has effects if the service says so with `needs { }`")
+                        .fix_edits(
+                            FixStatus::Likely,
+                            format!("let `{of}.{name}` have effects"),
+                            vec![edit],
+                        );
+                }
+                self.report(diagnostic);
             }
         }
     }
