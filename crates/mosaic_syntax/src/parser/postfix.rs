@@ -501,13 +501,18 @@ impl Parser<'_> {
             Some(inner) => edits.extend(inner.fixes.into_iter().flat_map(|f| f.edits)),
             None => edits.push(self.edit(no.span.end, no.span.end, " }")),
         }
+        // `[b? -1: 2]` can be meant as a map.
+        let status = match self.ctx.key {
+            true => FixStatus::Likely,
+            false => FixStatus::Certain,
+        };
         self.report(
             Diagnostic::error(
                 "syntax.ternary",
                 question,
                 "a choice between two values is written `if c { a } else { b }`",
             )
-            .fix_edits(FixStatus::Certain, "write `if`", edits),
+            .fix_edits(status, "write `if`", edits),
         );
         super::foreign::choice(self.span_from(start), cond, yes, no)
     }

@@ -1763,3 +1763,21 @@ component App {
     note: An argument has one value, but `16px` follows it.
 7:5 error syntax.argument at `border`: `border` goes in the parentheses: `Column(border: …)`
     note: An argument has one value, but `solid` follows it.
+
+=== a choice in brackets, which can be an entry of a map
+func f(b: int?, c: bool) {
+  let a = [b? -1: 2]
+  let d = c ? -1 : 2
+}
+---
+2:12 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+    fix (Likely): write `if`
+3:13 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+---
+func f(b: int?, c: bool) {
+  let a = [b? -1: 2]
+  let d = if c { -1 } else { 2 }
+}
+2:12 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+    fix (Likely): write `if`
